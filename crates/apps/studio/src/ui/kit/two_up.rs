@@ -436,6 +436,14 @@ impl Side<'_> {
         hit
     }
 
+    /// `picture` over it in `area`, clear where it has nothing: what is drawn
+    /// apart and seen by the same camera.
+    pub(crate) fn lay(&self, picture: TextureId, area: Area) {
+        let (a, b) = self.place(area).corners();
+        let [from, to] = self.part();
+        theme::paint().image(picture, a, b, from, to, theme::IMAGE);
+    }
+
     /// Where all of it is in `area`.
     fn place(&self, area: Area) -> Area {
         area.stick(Stick::Centre, whole(self.shape, area.size()))

@@ -6,16 +6,18 @@
 //!
 //! The camera is opened by a press and by nothing else, and let go when the
 //! page is left. Its pictures stay in memory: they are beside a take while
-//! ick is open, and are never written to a file or sent anywhere. What is
-//! kept is where the joints were ([`kept`]).
+//! ick is open, and are sent nowhere. What is kept is where the joints were
+//! ([`kept`]); the pictures are written beside it only while the person has
+//! asked for that ([`Act::Pictures`]).
 //!
 //! `body-camera` finds the person and `mocap` puts them on the skeleton.
 //! `mocap-desk` says when a recording starts and ends. The character is the
 //! Pose page's ([`App::pose_character`]), so both pages show the same one.
 
 pub(crate) mod kept;
+pub(crate) mod hold;
 mod motion;
-mod put;
+pub(crate) mod put;
 #[cfg(test)]
 mod tests;
 
@@ -25,7 +27,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use body_camera::{CameraInfo, Event, From as Source, Picture, Session};
-use mocap::{Clean, Frame, Joint, Take};
+use mocap::{Clean, Fix, Frame, Joint, Take};
 use mocap_desk::{Did, Ended, History, Recorder, Rules, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -35,7 +37,7 @@ use super::shell::{LinkPage, Page};
 use crate::ui::kit::two_up::{Stand, TwoUp};
 
 pub(crate) use motion::{LINES, Places};
-pub use put::Put;
+pub use put::{Joined, Put};
 
 /// A joint counts as seen from here on.
 pub const SEEN: f32 = 0.5;
@@ -122,12 +124,60 @@ pub enum Act {
     Clean { set: serde_json::Map<String, Value> },
     /// The person's height, in metres.
     Height { height: f32 },
+    /// A guess of the clip looks right: its number in the list.
+    LooksRight { guess: usize },
+    /// Put a joint somewhere at a time of the take, or where the playhead
+    /// is: metres from the hips, as a frame has it.
+    Fix { part: Joint, at: Option<f64>, to: [f32; 3] },
+    /// Forget where a joint was put near a time.
+    Unfix { part: Joint, at: Option<f64> },
+    /// Keep the part that something happens in.
+    TrimToAction {},
+    /// What is looked at of the movement.
+    Show { show: Show },
+    /// Put the playhead at a time of the take, in seconds.
+    Seek { at: f32 },
+    Play { on: bool },
+    /// Keep the pictures in files beside the takes, or take the files away.
+    Pictures { keep: bool },
     /// Where the clip goes: over the one of that number, or beside them all.
     Over { clip: Option<usize> },
+    /// How the clip joins the game's: any of [`Joined`], by name.
+    Join { set: serde_json::Map<String, Value> },
+    /// Look at yours in the game, or at the one it takes the place of.
+    Yours { yours: bool },
     /// Write the clip into the package.
     Put {},
+    /// Write it, then play the open level with it.
+    Try {},
+    /// Take what was written out of the package again.
+    PutBack {},
     /// How the two pictures stand.
     View { view: View },
+}
+
+/// What Clean up shows of the movement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Show {
+    /// The character as the clip has him, and both lines of each curve.
+    #[default]
+    Both,
+    After,
+    Before,
+}
+
+impl Show {
+    pub const ALL: [Self; 3] = [Self::Both, Self::After, Self::Before];
+
+    /// Its name, and what it is.
+    pub fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Both => ("Before and after", "Each curve as the camera saw it, faint, and as it is cleaned up"),
+            Self::After => ("After", "Only what the clip has"),
+            Self::Before => ("Before", "Only what the camera saw, on the curves and on him"),
+        }
+    }
 }
 
 /// [`Stand`] as a call names it.
@@ -167,6 +217,9 @@ pub struct Edits {
     /// What is cleaned of each take that is on the list.
     pub takes: BTreeMap<u32, Clean>,
     pub best: Option<u32>,
+    /// The pictures are kept in files with the takes.
+    pub pictures: bool,
+    pub joined: Joined,
 }
 
 /// A take with its pictures, one for each frame, while ick is open.
@@ -233,6 +286,7 @@ pub struct Bench {
     pub speed: f32,
     pub range: Option<[f32; 2]>,
     pub snap: bool,
+    pub show: Show,
     pub put: Put,
     pub(crate) motion: motion::Motion,
     /// What the last thing did, or why it did not.
@@ -271,6 +325,7 @@ impl Default for Bench {
             speed: 1.0,
             range: None,
             snap: true,
+            show: Show::Both,
             put: Put::default(),
             motion: motion::Motion::default(),
             said: None,
@@ -333,6 +388,11 @@ impl Bench {
     /// What is cleaned of the take in front.
     pub fn clean(&self) -> Option<&Clean> {
         self.edits.now().takes.get(&self.take?)
+    }
+
+    /// How the clip joins the game's.
+    pub fn joined(&self) -> &Joined {
+        &self.edits.now().joined
     }
 
     /// The number of the drag in hand.
@@ -406,6 +466,16 @@ fn beside(picture: &Picture) -> Option<Arc<[u8]>> {
     let mut out = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, QUALITY).encode(&rgb, wide, high, image::ExtendedColorType::Rgb8).ok()?;
     Some(out.into())
+}
+
+/// `of` with the settings `set` names, or why one of them is none of `whose`.
+fn with<T: Serialize + serde::de::DeserializeOwned>(of: &T, set: &serde_json::Map<String, Value>, whose: &str) -> Result<T, String> {
+    let mut value = serde_json::to_value(of).map_err(|e| e.to_string())?;
+    let all = value.as_object_mut().ok_or("The settings did not read")?;
+    for (name, to) in set {
+        *all.get_mut(name).ok_or_else(|| format!("{name:?} is no setting of {whose}"))? = to.clone();
+    }
+    serde_json::from_value(value).map_err(|e| e.to_string())
 }
 
 /// The parts of a person the page speaks of.
@@ -571,12 +641,7 @@ impl App {
             }
             Act::Clean { set } => {
                 let clean = bench.clean().ok_or("Record a take first")?;
-                let mut value = serde_json::to_value(clean).map_err(|e| e.to_string())?;
-                let all = value.as_object_mut().ok_or("The settings did not read")?;
-                for (name, to) in set {
-                    *all.get_mut(name).ok_or_else(|| format!("{name:?} is no setting of a take"))? = to.clone();
-                }
-                let clean: Clean = serde_json::from_value(value).map_err(|e| e.to_string())?;
+                let clean = with(clean, set, "a take")?;
                 self.mocap_clean("Clean up", None, |c| *c = clean)?;
                 return self.mocap_keep().and(quiet);
             }
@@ -586,8 +651,34 @@ impl App {
                 }
                 (bench.height, bench.measured) = (Some(*height), false);
             }
-            Act::Over { clip } => bench.put.over = *clip,
+            Act::LooksRight { guess } => return self.mocap_looks_right(*guess),
+            Act::Fix { part, at, to } => return self.mocap_fix(*part, *at, Some(*to), None),
+            Act::Unfix { part, at } => return self.mocap_fix(*part, *at, None, None),
+            Act::TrimToAction {} => return self.mocap_trim_to_action(),
+            Act::Show { show } => bench.show = *show,
+            Act::Seek { at } => {
+                bench.taken().ok_or("Record a take first")?;
+                if !at.is_finite() {
+                    return Err("The time is no number".to_owned());
+                }
+                self.mocap_go(*at);
+            }
+            Act::Play { on } => {
+                bench.taken().ok_or("Record a take first")?;
+                bench.playing = *on;
+            }
+            Act::Pictures { keep } => return self.mocap_pictures(*keep),
+            Act::Over { clip } => return self.mocap_over(*clip),
+            Act::Join { set } => return self.mocap_join(set),
+            Act::Yours { yours } => {
+                if !*yours && let Some(why) = self.mocap_his_off() {
+                    return Err(why.to_owned());
+                }
+                (self.mocap.put.his, self.mocap.put.head) = (!*yours, 0.0);
+            }
             Act::Put {} => return self.mocap_put(),
+            Act::Try {} => return self.mocap_try(),
+            Act::PutBack {} => return self.mocap_put_back(),
             Act::View { view } => {
                 bench.two.turn(view.stand());
             }
@@ -757,6 +848,7 @@ impl App {
             source,
             height: bench.height.unwrap_or(TALL),
             frames: frames.into_iter().map(|s| Frame { time: s.frame.time - first, ..s.frame }).collect(),
+            shape: bench.picture.as_ref().map(|(_, p)| [p.width, p.height]).filter(|[w, h]| w * h > 0),
         };
         let id = bench.add(take, pictures.unwrap_or_default());
         if video {
@@ -788,6 +880,67 @@ impl App {
         Ok(changed)
     }
 
+    /// The guess numbered `n` is right as it is: it is on the list no more.
+    fn mocap_looks_right(&mut self, n: usize) -> Result<String, String> {
+        let solved = self.mocap_solved_now()?;
+        let guess = solved.guesses.get(n).cloned().ok_or("The camera guessed no such part")?;
+        let words = format!("{} looks right", part_words(guess.part));
+        self.mocap_clean(&words, None, |c| c.settled.push(guess))?;
+        self.mocap_keep()?;
+        Ok(words)
+    }
+
+    /// Put `part` at `to` at one time of the take, or leave it to the camera
+    /// again near there. Edits with the same `run` are one step.
+    pub(crate) fn mocap_fix(&mut self, part: Joint, at: Option<f64>, to: Option<[f32; 3]>, run: Option<u64>) -> Result<String, String> {
+        let bench = &self.mocap;
+        let long = f64::from(bench.taken().ok_or("Record a take first")?.length());
+        let at = at.unwrap_or(f64::from(bench.head));
+        if !(0.0..=long).contains(&at) {
+            return Err(format!("The take goes from 0 to {long:.2} s"));
+        }
+        if part == Joint::Root {
+            return Err("The hips are what the rest is measured from. Put another joint right".to_owned());
+        }
+        if to.is_some_and(|to| to.iter().any(|v| !v.is_finite() || v.abs() > 3.0)) {
+            return Err("A joint is within 3 m of the hips".to_owned());
+        }
+        let near = |f: &Fix| f.part == part && (f.at - at).abs() < Fix::NEAR;
+        if to.is_none() && !bench.clean().is_some_and(|c| c.fixes.iter().any(near)) {
+            return Err(format!("{} was not put anywhere by hand here", part_words(part)));
+        }
+        let name = if to.is_some() { "Fix by hand" } else { "Leave it to the camera" };
+        self.mocap_clean(name, run, |c| {
+            c.fixes.retain(|f| !near(f));
+            c.fixes.extend(to.map(|to| Fix { part, at, to }));
+        })?;
+        if run.is_none() {
+            self.mocap_keep()?;
+        }
+        Ok(String::new())
+    }
+
+    /// Keep the part of the take that something happens in: the part that is
+    /// marked on the ruler, or from the first movement to the last.
+    fn mocap_trim_to_action(&mut self) -> Result<String, String> {
+        let bench = &self.mocap;
+        let taken = bench.taken().ok_or("Record a take first")?;
+        let marked = bench.range.map(|r| r.map(f64::from));
+        let [from, to] = marked.or_else(|| mocap::action(&taken.take)).ok_or("Nothing moves in this take, so there is no action to trim to")?;
+        self.mocap_clean("Trim to the action", None, |c| (c.trim_start, c.trim_end) = (Some(from), Some(to)))?;
+        self.mocap.range = None;
+        self.mocap_keep()?;
+        Ok(format!("The clip goes from {from:.1} to {to:.1} s. The rest stays in the take"))
+    }
+
+    /// Keep the pictures of the takes in files, or have no file of them.
+    fn mocap_pictures(&mut self, keep: bool) -> Result<String, String> {
+        let name = if keep { "Keep the pictures" } else { "Do not keep the pictures" };
+        self.mocap.edits.edit(name, None, |e| e.pictures = keep);
+        self.mocap_keep()?;
+        Ok(if keep { "The pictures are kept with the takes, on this Mac only" } else { "No picture is kept in a file" }.to_owned())
+    }
+
     /// Take a step of the page's own history.
     pub(crate) fn mocap_history(&mut self, undo: bool) {
         let bench = &mut self.mocap;
@@ -800,17 +953,37 @@ impl App {
         self.mocap.said = Some(kept.map(|_| format!("{}: {name}", if undo { "Undid" } else { "Redid" })));
     }
 
+    /// How long what is played is: the take, or in the game the clip with the
+    /// ones either side.
+    pub(crate) fn mocap_long(&mut self) -> f32 {
+        if self.mocap.step == Step::PutIn { self.mocap_game_long() } else { self.mocap.taken().map_or(0.0, Taken::length) }
+    }
+
+    /// Where the playhead of the part in front is.
+    pub(crate) fn mocap_head(&self) -> f32 {
+        if self.mocap.step == Step::PutIn { self.mocap.put.head } else { self.mocap.head }
+    }
+
+    /// Put the playhead at `at` seconds.
+    pub(crate) fn mocap_go(&mut self, at: f32) {
+        let at = at.clamp(0.0, self.mocap_long());
+        if self.mocap.step == Step::PutIn {
+            self.mocap.put.head = at;
+        } else {
+            self.mocap.head = at;
+        }
+    }
+
     fn mocap_plays(&mut self, dt: f32) {
+        let game = self.mocap.step == Step::PutIn;
+        let long = if !self.mocap.playing { None } else if game { Some(self.mocap_game_long()) } else { self.mocap.taken().map(Taken::length) };
+        let Some(long) = long.filter(|l| *l > 0.0) else { return };
         let bench = &mut self.mocap;
-        let Some(long) = bench.taken().map(Taken::length).filter(|_| bench.playing) else { return };
-        let [from, to] = bench.range.unwrap_or([0.0, long]);
-        bench.head += dt * bench.speed;
-        if bench.head >= to {
-            if bench.looping {
-                bench.head = from;
-            } else {
-                (bench.head, bench.playing) = (to, false);
-            }
+        let [from, to] = bench.range.filter(|_| !game).unwrap_or([0.0, long]);
+        let head = if game { &mut bench.put.head } else { &mut bench.head };
+        *head += dt * bench.speed;
+        if *head >= to {
+            (*head, bench.playing) = if bench.looping { (from, true) } else { (to, false) };
         }
     }
 

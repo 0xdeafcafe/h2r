@@ -1,24 +1,27 @@
-//! What is over time at the foot: while it records, what the camera sees of
-//! the person; in Clean up, when each foot is down, what was guessed and how
-//! high the hands are, with the buttons that play it.
+//! What is over time at the foot: while it records, how much each part of the
+//! person moves; in Clean up, when each foot is down, what was guessed and a
+//! curve for each part of the body before and after it is cleaned, with the
+//! buttons that play it.
 
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
-use mocap::{Clean, FPS, Foot, Frame, Joint, Plant, Solved};
+use mocap::{Clean, Curve, FPS, Foot, Group, Plant, Solved};
 
 use super::{act, go, next_guess, record_or_stop, secs, toggle};
 use crate::app::App;
-use crate::app::mocap::{Act, PARTS, SEEN, part_words, seen};
+use crate::app::mocap::{Act, PARTS, Show, part_words, seen};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Timeline, Track, ink};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::text;
+use crate::ui::kit::{bar, countdown, feedback};
+use crate::theme;
 use crate::ui::shell::Cx;
 
 const FRAME: f32 = 1.0 / FPS as f32;
@@ -30,8 +33,21 @@ const CURVE: f32 = 48.0;
 const GUESSED: u32 = 1;
 const LEFT: u32 = 2;
 const RIGHT: u32 = 3;
-const HAND_LEFT: u32 = 4;
-const HAND_RIGHT: u32 = 5;
+/// The first curve: the others are after it, in the order of [`CURVES`].
+const FIRST: u32 = 4;
+/// A curve, its name and what it is of.
+const CURVES: [(Group, &str, &str); 5] = [
+    (Group::Travel, "Moves him", "How far from where he began he is taken"),
+    (Group::Head, "Head", "How far the head leans"),
+    (Group::LeftArm, "Left arm", "How high the left hand is over the hips"),
+    (Group::RightArm, "Right arm", "How high the right hand is over the hips"),
+    (Group::Legs, "Body and legs", "How high the hips and the knees are"),
+];
+/// The lanes of a recording, in the order of [`PARTS`].
+const LANES: [Group; 3] = [Group::Body, Group::Arms, Group::Legs];
+/// The big numbers beside Stop, and how wide what is there is.
+const BIG: f32 = 22.0;
+const SIDE_W: f32 = 176.0;
 
 /// The number of a guess's bar; those of the feet are their places in the
 /// list.
@@ -46,44 +62,16 @@ pub(super) struct Tracks {
     held: bool,
     /// What the menu that is open is of, and the time it was asked at.
     menu: (Option<Item>, f32),
+    /// The curves that are drawn tall.
+    tall: BTreeSet<u32>,
+    curves: Option<(Clean, Vec<Curve>)>,
 }
 
 impl Default for Tracks {
     fn default() -> Self {
         let span = Span::editor_ruler(size::LEFT.0);
-        Self { of: None, span: span.clone(), seen: span, held: false, menu: (None, 0.0) }
+        Self { of: None, span: span.clone(), seen: span, held: false, menu: (None, 0.0), tall: BTreeSet::from([FIRST + 2]), curves: None }
     }
-}
-
-/// The times `joints` were seen, one stretch after another. `frames` are
-/// from the first.
-fn stretches<'a>(frames: impl Iterator<Item = &'a Frame>, joints: &[Joint]) -> Vec<[f32; 2]> {
-    let mut out: Vec<[f32; 2]> = Vec::new();
-    let mut start = None;
-    let mut on = false;
-    for frame in frames {
-        let at = (frame.time - *start.get_or_insert(frame.time)) as f32;
-        let is = seen(frame, joints);
-        match out.last_mut().filter(|_| on && is) {
-            Some(last) => last[1] = at + FRAME,
-            None if is => out.push([at, at + FRAME]),
-            None => {}
-        }
-        on = is;
-    }
-    out
-}
-
-/// How high `joint` is all through a take, 0 at the lowest it goes and 1 at
-/// the highest, as the camera saw it: in pieces, without what it did not.
-fn heights(frames: &[Frame], joint: Joint) -> Vec<Vec<[f32; 2]>> {
-    let n = joint as usize;
-    // Pictures are counted from the top.
-    let up = |f: &Frame| 1.0 - f.flat[n][1];
-    let there = |f: &Frame| f.seen[n] >= SEEN;
-    let (low, high) = frames.iter().filter(|f| there(f)).fold((f32::MAX, f32::MIN), |(a, b), f| (a.min(up(f)), b.max(up(f))));
-    let wide = (high - low).max(1e-3);
-    frames.chunk_by(|a, b| there(a) == there(b)).filter(|some| there(&some[0])).map(|some| some.iter().map(|f| [f.time as f32, (up(f) - low) / wide]).collect()).collect()
 }
 
 /// When the feet are down: as they were moved by hand, or as they were found.
@@ -95,6 +83,57 @@ pub(super) fn feet(clean: Option<&Clean>, solved: &Solved) -> Vec<Plant> {
 /// The same to change: a person has them in hand from now on.
 pub(super) fn in_hand<'a>(clean: &'a mut Clean, solved: &Solved) -> &'a mut Vec<Plant> {
     clean.plants.get_or_insert_with(|| solved.plants.clone())
+}
+
+/// How far from where he begins he is taken at the most.
+fn travelled(solved: &Solved) -> String {
+    let from = solved.root.first().copied().unwrap_or_default();
+    let far = solved.root.iter().map(|r| (r[0] - from[0]).hypot(r[1] - from[1])).fold(0.0, f32::max);
+    format!("{far:.1} units")
+}
+
+/// Stop, large, with how long it has been and the count before it.
+fn stop(ui: &Ui, app: &mut App, area: Area) {
+    let busy = app.mocap.busy();
+    let recording = matches!(app.mocap.state(), mocap_desk::State::Recording(_));
+    let mut pane = Dock::new(ui, area.pad(Pad::all(space::EDGE)));
+    pane.gap(space::ICON);
+    let off = if busy { None } else { app.mocap.no_camera() };
+    pane.top(size::dialog_button_height(), |row| {
+        let (words, does, icon, tone) = if busy {
+            ("Stop", "Keeps the take. Walking out of view does too", Icon::Stop, Tone::Danger)
+        } else {
+            ("Record", super::pictures::RECORD, Icon::Record, Tone::Primary)
+        };
+        let wide = if busy { row.width() - size::TOOL - space::ICON } else { row.width() };
+        if Button::new("mocap-stop", words, does).icon(icon).tone(tone).big().width(wide).key(Bound::Panel("Record, stop, or play the take")).off(off).show(ui) {
+            record_or_stop(app);
+        }
+        if busy {
+            row.stick(Stick::Right, [size::TOOL; 2]).draw(ui, |_| {
+                if Tool::new("mocap-discard", Icon::Delete, "Throw it away", "Stops, and keeps nothing of it").key(Bound::Panel("Throw the recording away")).show(ui) {
+                    act(app, &Act::Discard {});
+                }
+            });
+        }
+    });
+    let bench = &app.mocap;
+    let line = |area: Area, colour: [f32; 4], words: &str| {
+        let ([x, y], _) = area.corners();
+        text(ui, &theme::paint(), x, y, area.height(), area.width(), colour, words);
+    };
+    pane.top(size::CAPTION_LINE, |area| line(area, t::DIM, if busy { "Space or walk out of view" } else { "Space, then five to get ready" }));
+    let (long, frames) = match bench.taken().filter(|_| !busy) {
+        Some(taken) => (taken.length(), taken.take.frames.len()),
+        None if recording => (bench.so_far().0 as f32, bench.so_far().1),
+        None => (0.0, 0),
+    };
+    pane.top(BIG, |area| {
+        let _font = ui.push_font_with_size(theme::BOLD_FONT.get(), BIG);
+        line(area, t::TEXT, &secs(long));
+    });
+    pane.top(size::CAPTION_LINE, |area| line(area, t::DIM, &format!("{frames} frames")));
+    pane.top(size::TOOL, |_| countdown::cells(ui, mocap_desk::Rules::CAMERA.count_in as u32, bench.count()));
 }
 
 impl Tracks {
@@ -119,46 +158,16 @@ impl Tracks {
         let app = &mut *cx.app;
         let busy = app.mocap.busy();
         let recording = matches!(app.mocap.state(), mocap_desk::State::Recording(_));
-        pane.top(size::TOOLBAR, |head| {
-            bar::ground(ui, head.width(), head.height());
-            bar::tools(ui, "mocap-recording-more", head.width(), 0.0, |end, _| {
-                if end != bar::End::Left {
-                    return;
-                }
-                let (words, does, icon, tone) = if busy {
-                    ("Stop", "Keeps the take. Walking out of view does too", Icon::Stop, Tone::Danger)
-                } else {
-                    ("Record", super::pictures::RECORD, Icon::Record, Tone::Plain)
-                };
-                let off = if busy { None } else { app.mocap.no_camera() };
-                if Button::new("mocap-stop", words, does).icon(icon).tone(tone).beside_field().key(Bound::Panel("Record, stop, or play the take")).off(off).show(ui) {
-                    record_or_stop(app);
-                }
-                bar::next(ui);
-                let off = (!busy).then_some("Nothing is being recorded");
-                if Tool::new("mocap-discard", Icon::Delete, "Throw it away", "Stops, and keeps nothing of it").key(Bound::Panel("Throw the recording away")).off(off).show(ui) {
-                    act(app, &Act::Discard {});
-                }
-                bar::gap(ui);
-                let words = match (app.mocap.count(), app.mocap.taken()) {
-                    (Some(n), _) => format!("Starts in {n}"),
-                    _ if recording => {
-                        let (long, frames) = app.mocap.so_far();
-                        format!("{}, {frames} frames", secs(long as f32))
-                    }
-                    (_, Some(taken)) => format!("Take {}: {}, {} frames", taken.id, secs(taken.length()), taken.take.frames.len()),
-                    _ => "Nothing is recorded yet".to_owned(),
-                };
-                bar::word(ui, &words);
-            });
-        });
+        pane.left(Len::Is(SIDE_W), |area| stop(ui, app, area));
         let bench = &app.mocap;
-        let lanes = PARTS.map(|(_, joints)| match bench.taken().filter(|_| !busy) {
-            Some(taken) => stretches(taken.take.frames.iter(), joints),
-            None => stretches(bench.recorded(), joints),
+        let shown = bench.taken().filter(|_| !busy);
+        let lanes = LANES.map(|group| match shown {
+            Some(taken) => mocap::busy(&taken.take.frames, group),
+            None => mocap::busy(&bench.recorded().cloned().collect::<Vec<_>>(), group),
         });
+        let so_far = shown.map_or(bench.so_far().0 as f32, crate::app::mocap::Taken::length);
         // While it records the whole of the longest take is in sight.
-        let long = match (bench.taken().filter(|_| !busy), &bench.from) {
+        let long = match (shown, &bench.from) {
             (Some(taken), _) => taken.length(),
             (None, Some(crate::app::mocap::From::Video(_))) => bench.so_far().0 as f32,
             _ => mocap_desk::Rules::CAMERA.limit.unwrap_or(30.0) as f32,
@@ -168,17 +177,15 @@ impl Tracks {
             .iter()
             .zip(&lanes)
             .enumerate()
-            .map(|(n, ((name, _), lane))| {
-                let clips = lane.iter().enumerate().map(|(k, [from, to])| Clip {
-                    id: ((n as u32) << 16) + k as u32,
-                    from: *from,
-                    to: *to,
-                    name: "Seen",
-                    does: "The camera sees it here. In a gap it is guessed",
-                    colour: ink::PERSON,
-                    ..Clip::default()
-                });
-                Track { id: n as u32 + 1, icon: Some(Icon::Players), name: *name, does: "When the camera saw it", clips: clips.collect(), ..Track::default() }
+            .map(|(n, ((name, joints), lane))| {
+                let clip = Clip { id: n as u32, from: 0.0, to: so_far, does: "How much it moves. It is flat where the camera did not see it", colour: ink::PERSON, ..Clip::default() };
+                let note = match &bench.live {
+                    Some(frame) if seen(frame, joints) => "Seen",
+                    Some(_) => "Not seen",
+                    None => "",
+                };
+                let clips = if lane.is_empty() { Vec::new() } else { vec![clip] };
+                Track { id: n as u32 + 1, icon: Some(Icon::Players), name: *name, note, does: "How much it moves, and whether the camera sees it now", clips, wave: lane, ..Track::default() }
             })
             .collect();
         let timeline = Timeline {
@@ -215,9 +222,13 @@ impl Tracks {
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         pane.top(size::TOOLBAR, |head| {
             bar::ground(ui, head.width(), head.height());
-            bar::tools(ui, "mocap-timeline-more", head.width(), size::TOOL, |end, _| match end {
+            let long_words = app.mocap_solved().map(|s| s.rotations.len()).map(|n| format!("{:.1} s, {n} frames", n as f32 / FPS as f32)).unwrap_or_default();
+            let wide = ui.calc_text_size(&long_words)[0].ceil() + space::EDGE + size::TOOL;
+            bar::tools(ui, "mocap-timeline-more", head.width(), wide, |end, _| match end {
                 bar::End::Left => self.left(ui, app, long),
                 bar::End::Right => {
+                    bar::word(ui, &long_words);
+                    bar::next(ui);
                     if Tool::new("mocap-fit", Icon::Fit, "Show all of it", "Puts the whole take in sight").show(ui) {
                         self.span.fit();
                     }
@@ -226,6 +237,9 @@ impl Tracks {
         });
         if !self.span.scrubbing() {
             self.span.head = app.mocap.head;
+            let clean = app.mocap.clean();
+            let ends = |c: &Clean| [c.trim_start.unwrap_or(0.0) as f32, c.trim_end.map_or(long, |to| to as f32)];
+            self.span.kept = clean.map(ends);
         }
         let Some(solved) = app.mocap_solved() else {
             let why = match app.mocap_rig() {
@@ -235,7 +249,7 @@ impl Tracks {
             pane.fill(|area| feedback::empty(ui, "mocap-solving", Icon::Clock, "Not on the character yet", &why, None, area.size()));
             return;
         };
-        let hits = pane.fill(|area| self.show(ui, app, &taken.take.frames, &solved, long, area.size())).unwrap_or_default();
+        let hits = pane.fill(|area| self.show(ui, app, &taken.take, &solved, long, area.size())).unwrap_or_default();
         for hit in hits {
             self.hit(ui, app, &solved, long, hit);
         }
@@ -277,13 +291,9 @@ impl Tracks {
             bench.snap = !bench.snap;
         }
         bar::next(ui);
-        let off = bench.range.is_none().then_some("Drag along the ruler with Shift to mark the action first");
-        if Tool::new("mocap-trim", Icon::Slice, "Trim to the action", "Keeps the part marked on the ruler. The rest stays in the take").off(off).show(ui)
-            && let Some([from, to]) = bench.range
-        {
-            let trimmed = app.mocap_clean("Trim", None, |c| (c.trim_start, c.trim_end) = (Some(from.into()), Some(to.into())));
-            super::told(app, trimmed);
-            self.held = true;
+        let does = "Keeps from the first movement to the last, or the part marked on the ruler with Shift. The rest stays in the take";
+        if Button::new("mocap-trim", "Trim to the action", does).icon(Icon::Slice).beside_field().key(Bound::Panel("Trim to the action")).show(ui) {
+            act(app, &Act::TrimToAction {});
         }
         bar::next(ui);
         if Tool::new("mocap-guess", Icon::Warning, "The next guess", "Goes to the next part the camera did not see").key(Bound::Panel("The next part the camera guessed")).show(ui) {
@@ -291,7 +301,7 @@ impl Tracks {
         }
     }
 
-    fn show(&mut self, ui: &Ui, app: &App, frames: &[Frame], solved: &Solved, long: f32, room: [f32; 2]) -> Vec<Hit> {
+    fn show(&mut self, ui: &Ui, app: &App, take: &mocap::Take, solved: &Solved, long: f32, room: [f32; 2]) -> Vec<Hit> {
         let clean = app.mocap.clean();
         let by_hand = clean.is_some_and(|c| c.plants.is_some());
         let feet = feet(clean, solved);
@@ -323,14 +333,37 @@ impl Tracks {
         let count = solved.guesses.len().to_string();
         let note = if by_hand { "by hand" } else { "found" };
         let does = "When it is on the floor. A double click where there is no bar puts it down there";
-        let hand = "How high the hand is, as the camera saw it. A gap was not seen";
-        let tracks = [
+        let mut tracks = vec![
             Track { id: GUESSED, icon: Some(Icon::Warning), name: "Camera guessed", does: "What it did not see, and when", note: &count, clips: guesses.collect(), ..Track::default() },
             Track { id: LEFT, icon: Some(Icon::Ground), name: "Left foot", does, note, clips: foot(Foot::Left), ..Track::default() },
             Track { id: RIGHT, icon: Some(Icon::Ground), name: "Right foot", does, note, clips: foot(Foot::Right), ..Track::default() },
-            Track { id: HAND_LEFT, icon: Some(Icon::Curve), name: "Left hand", does: hand, high: CURVE, lines: heights(frames, Joint::LeftWrist), inks: &[t::LINK], ..Track::default() },
-            Track { id: HAND_RIGHT, icon: Some(Icon::Curve), name: "Right hand", does: hand, high: CURVE, lines: heights(frames, Joint::RightWrist), inks: &[t::LINK], ..Track::default() },
         ];
+        if let Some(clean) = clean
+            && self.curves.as_ref().is_none_or(|(of, _)| of != clean)
+        {
+            self.curves = Some((clean.clone(), mocap::curves(take, clean, &CURVES.map(|(group, ..)| group))));
+        }
+        let curves: &[Curve] = self.curves.as_ref().map_or(&[], |(_, all)| all);
+        let show = app.mocap.show;
+        let far = travelled(solved);
+        // The faint one lies under the other.
+        const INKS: [[f32; 4]; 2] = [t::DIM, t::LINK];
+        let (of, inks): (&str, &[[f32; 4]]) = match show {
+            Show::Both => ("before and after", &INKS),
+            Show::After => ("after", &INKS[1..]),
+            Show::Before => ("before", &INKS[..1]),
+        };
+        for (n, ((group, name, does), curve)) in CURVES.iter().zip(curves).enumerate() {
+            let id = FIRST + n as u32;
+            let tall = self.tall.contains(&id);
+            let lines = match show {
+                Show::Both => vec![curve.before.clone(), curve.after.clone()],
+                Show::After => vec![curve.after.clone()],
+                Show::Before => vec![curve.before.clone()],
+            };
+            let note = if *group == Group::Travel { far.as_str() } else { "" };
+            tracks.push(Track { id, icon: Some(Icon::Curve), name, does, note, under: of, folds: Some(tall), high: if tall { CURVE } else { 0.0 }, lines, inks, ..Track::default() });
+        }
         let timeline = Timeline {
             id: "mocap-timeline",
             length: long.max(FRAME),
@@ -350,6 +383,17 @@ impl Tracks {
         match hit {
             Hit::Head { at, .. } => go(app, at),
             Hit::Play => toggle(app),
+            Hit::Folded(id) => {
+                if !self.tall.remove(&id) {
+                    self.tall.insert(id);
+                }
+            }
+            Hit::Kept { part: [from, to], .. } => {
+                let run = Some(app.mocap.run());
+                let done = app.mocap_clean("Trim", run, |c| (c.trim_start, c.trim_end) = (Some(from.into()), Some(to.into())));
+                super::told(app, done);
+                self.held = true;
+            }
             Hit::Range(range) => app.mocap.range = range.filter(|[a, b]| b - a >= FRAME && !(*a <= 0.0 && *b >= long)),
             Hit::Trimmed { clip, from, to, .. } => self.edit(app, solved, "Move a foot", |plants| {
                 if let Some(plant) = plants.get_mut(clip as usize) {
@@ -462,29 +506,11 @@ impl Tracks {
 mod tests {
     use super::*;
 
-    fn frames(seen: &[bool]) -> Vec<Frame> {
-        let one = |(n, seen): (usize, &bool)| {
-            let mut frame = Frame { time: 2.0 + n as f64 * 0.5, ..Frame::default() };
-            frame.seen = [if *seen { 1.0 } else { 0.0 }; mocap::JOINTS];
-            frame.flat = [[0.5, 1.0 - n as f32 * 0.25]; mocap::JOINTS];
-            frame
-        };
-        seen.iter().enumerate().map(one).collect()
-    }
-
     #[test]
-    fn a_part_out_of_view_is_a_gap_in_its_lane() {
-        let lane = stretches(frames(&[true, true, false, true]).iter(), &[Joint::LeftWrist]);
-        assert_eq!(lane, [[0.0, 0.5 + FRAME], [1.5, 1.5 + FRAME]], "from the first frame, not from the clock");
-        assert!(stretches(frames(&[false, false]).iter(), &[Joint::LeftWrist]).is_empty());
-    }
-
-    #[test]
-    fn a_hand_goes_up_in_its_curve_as_it_does_in_the_picture() {
-        let lines = heights(&frames(&[true, true, false, true, true]), Joint::LeftWrist);
-        assert_eq!(lines.len(), 2, "not joined over what was not seen");
-        assert_eq!(lines[0][0], [2.0, 0.0]);
-        assert_eq!(lines[1][1], [4.0, 1.0]);
+    fn how_far_he_is_taken_is_across_the_ground() {
+        let root = vec![[0.0, 0.0, 0.0], [0.3, 0.4, 9.0], [0.1, 0.0, 0.0]];
+        let solved = Solved { name: String::new(), fps: FPS, root, rotations: Vec::new(), guesses: Vec::new(), plants: Vec::new() };
+        assert_eq!(travelled(&solved), "0.5 units");
     }
 
     #[test]

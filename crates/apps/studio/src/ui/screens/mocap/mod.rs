@@ -1,14 +1,18 @@
 //! Acting a movement out for a character (docs/apps/studio/mocap.md): where
 //! the camera and the character are chosen, the recording, what is cleaned
 //! of a take and the clip it becomes. The two pictures are in [`pictures`],
-//! the lists at the left in [`lists`], what is said and set at the right in
-//! [`side`], and what is over time in [`tracks`].
+//! the lists at the left in [`lists`] and [`clips`], what is said and set at the
+//! right in [`side`] and [`put`], and what is over time in [`tracks`] and
+//! [`joins`].
 //!
 //! What it shows and does is the app's (`app::mocap`), which `mocap.view`
 //! and `mocap.do` work on too.
 
+mod clips;
+mod joins;
 mod lists;
 mod pictures;
+mod put;
 mod side;
 mod tracks;
 
@@ -18,13 +22,14 @@ use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
 use mocap::FPS;
 
 use super::model::free;
-use crate::app::mocap::{Act, Step, Taken};
+use crate::app::mocap::{Act, Show, Step};
 use crate::app::shell::Page;
 use crate::app::App;
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::two_up::Names;
 use crate::ui::kit::{bar, tabs};
@@ -40,10 +45,15 @@ const TIMELINE: &str = "timeline";
 const CLEAN: &str = "clean";
 const CLIPS: &str = "clips";
 const PUT: &str = "put";
+const JOINS: &str = "joins";
 
 /// How tall the panes at the foot start.
 const WHO_H: f32 = 232.0;
-const RECORDING_H: f32 = 156.0;
+const RECORDING_H: f32 = 176.0;
+const JOINS_H: f32 = 156.0;
+/// How wide the choices in the bar are.
+const SHOW_W: f32 = 132.0;
+const HOLDING_W: f32 = 148.0;
 const TIMELINE_H: f32 = 260.0;
 
 const VIEWS: Names<'static> = Names([
@@ -52,6 +62,8 @@ const VIEWS: Names<'static> = Names([
     ("You big", "You over the page, the character small in a corner. Click the small one to swap them"),
     ("Character big", "The character over the page, you small in a corner. Click the small one to swap them"),
 ]);
+
+const WHOSE: [(&str, &str); 2] = [("Yours", "Yours, as it will be in the game"), ("The game's", "The one of his that yours takes the place of")];
 
 const OUT: &str = "Stop the recording first";
 
@@ -67,19 +79,23 @@ fn told(app: &mut App, done: Result<bool, String>) {
     }
 }
 
-/// Put the playhead at `at` seconds of the take in front.
+/// Put the playhead at `at` seconds of what is in front.
 fn go(app: &mut App, at: f32) {
-    let long = app.mocap.taken().map_or(0.0, Taken::length);
-    app.mocap.head = at.clamp(0.0, long);
+    app.mocap_go(at);
 }
 
 /// Play the take, or stop. At its end it starts again.
 fn toggle(app: &mut App) {
-    let Some(long) = app.mocap.taken().map(Taken::length) else { return };
+    let long = app.mocap_long();
+    if long <= 0.0 {
+        return;
+    }
+    let ended = app.mocap_head() >= long - 0.5 / FPS as f32;
     let bench = &mut app.mocap;
     bench.playing = !bench.playing;
-    if bench.playing && bench.head >= long - 0.5 / FPS as f32 {
-        bench.head = bench.range.map_or(0.0, |r| r[0]);
+    if bench.playing && ended {
+        let from = bench.range.filter(|_| bench.step != Step::PutIn).map_or(0.0, |r| r[0]);
+        go(app, from);
     }
 }
 
@@ -99,6 +115,20 @@ fn next_guess(app: &mut App) {
         Some(at) => go(app, at),
         None => app.mocap.said = Some(Ok("The camera guessed nothing in this take".to_owned())),
     }
+}
+
+/// The first guess at the playhead is right.
+fn looks_right(app: &mut App) {
+    match app.mocap_guessed().first() {
+        Some((guess, _)) => act(app, &Act::LooksRight { guess: *guess }),
+        None => app.mocap.said = Some(Err("Nothing is guessed at the playhead. G goes to the next guess".to_owned())),
+    }
+}
+
+/// Look at the one yours takes the place of, or at yours again.
+fn other_one(app: &mut App) {
+    let yours = app.mocap.put.his;
+    act(app, &Act::Yours { yours });
 }
 
 /// Whether the keyboard is the page's: it is in front, and none of the panes
@@ -122,8 +152,32 @@ pub(in crate::ui) struct Mocap {
     who: Option<(usize, Rc<Who>)>,
     pictures: pictures::Pictures,
     lists: lists::Lists,
+    clips: clips::Clips,
+    joins: joins::Joins,
     side: side::Side,
     tracks: tracks::Tracks,
+}
+
+/// What he holds: nothing, or one of the weapons of this level.
+fn holding(ui: &Ui, app: &mut App) {
+    bar::word(ui, "Holding:");
+    let read = app.mocap_weapons();
+    let off = match &read {
+        None => Some("The weapons of this level are being read".to_owned()),
+        Some(Err(why)) => Some(why.clone()),
+        Some(Ok(_)) => None,
+    };
+    let all = read.and_then(Result::ok).unwrap_or_default();
+    let now = app.mocap.joined().holding.clone();
+    let on = now.as_ref().map_or(Some(0), |path| all.iter().position(|w| w.path == *path).map(|n| n + 1));
+    let words: Vec<&str> = std::iter::once("As the clip").chain(all.iter().map(|w| w.name.as_str())).collect();
+    let shown = on.map_or("Not in this level", |n| words[n]);
+    let tip = Tip::new("Holding", "How he stands and where his hands stay go by it. As the clip: what the one it replaces is for");
+    if let Some(n) = Combo::new("mocap-holding", tip, shown, HOLDING_W).bar().off(off.as_deref()).choose(ui, &words, on.unwrap_or(words.len())) {
+        let holding = n.checked_sub(1).map(|n| all[n].path.clone());
+        let set = serde_json::json!({ "holding": holding });
+        act(app, &Act::Join { set: set.as_object().cloned().unwrap_or_default() });
+    }
 }
 
 impl Mocap {
@@ -141,7 +195,7 @@ impl Mocap {
         let who = Rc::new(studio.pose.who(cx.app, cx.gpu, &mut studio.map_list));
         self.who = Some((frame, who.clone()));
         // A drag that is let go of is one step, and is written once.
-        if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() && (self.side.let_go() | self.tracks.let_go()) {
+        if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() && (self.side.let_go() | self.tracks.let_go() | self.joins.let_go() | self.pictures.let_go()) {
             cx.app.mocap_settled();
         }
         who
@@ -160,6 +214,13 @@ impl Mocap {
         if matches!(app.mocap.step, Step::Record | Step::CleanUp) {
             app.mocap.two.keys(ui);
         }
+        if app.mocap.step != Step::CleanUp {
+            self.pictures.fixing = None;
+        }
+        // While a joint is put right, the arrows, N and Esc are its own.
+        if self.pictures.fixing.is_some() && self.pictures.fix_keys(ui, app) {
+            return;
+        }
         if pressed(ui, Key::B) {
             app.mocap.bones = !app.mocap.bones;
         }
@@ -174,8 +235,21 @@ impl Mocap {
             }
             return;
         }
-        if pressed(ui, Key::G) {
-            next_guess(app);
+        if app.mocap.step == Step::CleanUp {
+            if pressed(ui, Key::G) {
+                next_guess(app);
+            }
+            if pressed(ui, Key::L) {
+                looks_right(app);
+            }
+            if pressed(ui, Key::F) {
+                self.pictures.fix_by_hand(app);
+            }
+            if pressed(ui, Key::T) {
+                act(app, &Act::TrimToAction {});
+            }
+        } else if pressed(ui, Key::O) {
+            other_one(app);
         }
         if timeline {
             return;
@@ -193,7 +267,7 @@ impl Mocap {
         }
         for (key, by) in [(Key::Comma, -1.0), (Key::Period, 1.0)] {
             if ui.is_key_pressed(key) {
-                let at = ((app.mocap.head * FPS as f32).round() + by) / FPS as f32;
+                let at = ((app.mocap_head() * FPS as f32).round() + by) / FPS as f32;
                 go(app, at);
             }
         }
@@ -211,6 +285,23 @@ impl Mocap {
             bar::gap(ui);
             app.mocap.two.buttons(ui, "mocap-view", VIEWS);
         }
+        if app.mocap.step == Step::CleanUp {
+            bar::gap(ui);
+            bar::word(ui, "Show:");
+            let on = Show::ALL.iter().position(|s| *s == app.mocap.show).unwrap_or(0);
+            let words = Show::ALL.map(|s| s.words().0);
+            let tip = Tip::new("Show", Show::ALL[on].words().1);
+            if let Some(n) = Combo::new("mocap-show", tip, words[on], SHOW_W).bar().choose(ui, &words, on) {
+                act(app, &Act::Show { show: Show::ALL[n] });
+            }
+        }
+        if app.mocap.step == Step::PutIn {
+            bar::gap(ui);
+            let on = usize::from(app.mocap.put.his);
+            if let Some(n) = tabs::switch(ui, "mocap-whose-clip", &WHOSE, on).filter(|n| *n != on) {
+                act(app, &Act::Yours { yours: n == 0 });
+            }
+        }
         bar::gap(ui);
         if Tool::new("mocap-bones", Icon::Bone, "Bones", "Shows the bones over you and over him").switch(app.mocap.bones).key(Bound::Panel("Show the bones")).show(ui) {
             app.mocap.bones = !app.mocap.bones;
@@ -219,6 +310,10 @@ impl Mocap {
         let does = "Shows both as in a mirror: your left is at the left. The clip keeps left and right as they are";
         if Tool::new("mocap-mirror", Icon::Mirror, "Mirror", does).switch(app.mocap.mirror).key(Bound::Panel("Left is right, as in a mirror")).show(ui) {
             app.mocap.mirror = !app.mocap.mirror;
+        }
+        if app.mocap.step == Step::PutIn {
+            bar::gap(ui);
+            holding(ui, app);
         }
     }
 }
@@ -242,7 +337,6 @@ impl Screen for Mocap {
             ],
             Step::Record => vec![
                 takes,
-                Pane::new(YOU, "You", Icon::Players, Place::Right).size(size::RIGHT.0),
                 Pane::new(RECORDING, "Recording", Icon::Record, Place::Foot).size(RECORDING_H),
             ],
             Step::CleanUp => vec![
@@ -253,6 +347,7 @@ impl Screen for Mocap {
             Step::PutIn => vec![
                 Pane::new(CLIPS, "Clips", Icon::List, Place::Left).size(size::LEFT.0),
                 Pane::new(PUT, "Put it in the game", Icon::Package, Place::Right).size(size::RIGHT.0),
+                Pane::new(JOINS, "How it joins up", Icon::Film, Place::Foot).size(JOINS_H),
             ],
         }
     }
@@ -264,7 +359,7 @@ impl Screen for Mocap {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let who = self.ready(cx);
-        self.keys(cx, id == TIMELINE);
+        self.keys(cx, matches!(id, TIMELINE | JOINS));
         if id == WHO {
             // The Pose page's picker: it is his page's character too.
             let studio = &mut *cx.studio;
@@ -273,8 +368,9 @@ impl Screen for Mocap {
         let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         match id {
             CAMERA => self.lists.cameras(cx),
-            TAKES => self.lists.takes(cx),
-            CLIPS => self.lists.clips(cx),
+            TAKES => self.lists.takes(cx, &who),
+            CLIPS => self.clips.show(cx),
+            JOINS => self.joins.show(cx),
             YOU => self.side.you(cx, &who, &mut self.pictures),
             CLEAN => self.side.clean(cx, self.tracks.foot()),
             PUT => self.side.put(cx, &who),
@@ -334,9 +430,16 @@ impl Screen for Mocap {
                 if bench.busy() {
                     cell("mocap-now", format!("Recording take {}", bench.next_take()), "What it is called when it is kept", false);
                 }
-                cell("mocap-private", "Pictures stay on this Mac".to_owned(), "They are never written to a file and never sent anywhere. Only where your joints were is kept", false);
+                let does = if bench.edits.now().pictures { "They are kept in files beside the takes, as you asked, and never sent anywhere" } else { "They are not written to a file and never sent anywhere. Only where your joints were is kept" };
+                cell("mocap-private", "Pictures stay on this Mac".to_owned(), does, false);
             }
-            Step::CleanUp | Step::PutIn => {
+            Step::PutIn => {
+                let clips = bench.put.written.len();
+                if clips > 0 {
+                    cell("mocap-changed", format!("{clips} clip{} changed", if clips == 1 { "" } else { "s" }), "In your package, from this page. Put the old one back takes them out", false);
+                }
+            }
+            Step::CleanUp => {
                 if let Some(taken) = bench.taken() {
                     let frame = taken.at(bench.head) + 1;
                     cell("mocap-frame", format!("frame {frame} of {}", taken.take.frames.len()), "Where the playhead is. Press to go to the start", true);
@@ -365,7 +468,7 @@ fn hint(app: &App) -> String {
         Step::SetUp => "Stand where the camera sees all of you, then press Space.".to_owned(),
         Step::Record if bench.busy() => "Act it out. Space stops, Esc throws this take away.".to_owned(),
         Step::Record => "Space counts to five and records. Every recording is a take.".to_owned(),
-        Step::CleanUp => "Drag the end of a green bar to say when the foot lands or lifts. G goes to the next guess.".to_owned(),
+        Step::CleanUp => "Drag the end of a green bar to say when the foot lands or lifts. G goes to the next guess, L says it looks right, F fixes it by hand.".to_owned(),
         Step::PutIn => {
             let name = app.pose.character.as_ref().map_or("your package".to_owned(), |c| format!("{} in your package", short_name(&c.name)));
             format!("Save gives the clip to {name}. The clip on your disc is left as it is.")

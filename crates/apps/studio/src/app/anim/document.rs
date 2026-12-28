@@ -180,6 +180,11 @@ impl App {
             .collect()
     }
 
+    /// The editor of its graph shows document `doc` when it draws next.
+    pub(crate) fn anim_review(&mut self, doc: u64) {
+        self.anim.review = Some(doc);
+    }
+
     /// The clip Review in the unsaved-edits list asked the editor of graph
     /// `tag` to show ([`super::Anim::review`]), taken once that graph's
     /// editor draws: the document, and the retail clip it replaces when it
@@ -363,6 +368,35 @@ impl App {
         self.ensure_anim(id)?;
         let loaded = self.anim.loaded.as_ref().expect("loaded");
         Ok(loaded.animation_names.iter().any(|have| have == name))
+    }
+
+    /// Clip `animation` of graph `id` as the disc has it, whatever is made of
+    /// it in an open document.
+    pub(crate) fn anim_on_disc(&mut self, id: TagId, animation: usize) -> Result<AnimDoc, AnimError> {
+        let read = self.anim_read(id, animation, Tolerance::DEFAULT)?;
+        let name = Some(read.animation.name.clone()).filter(|n| !n.trim().is_empty());
+        document_from_read(&read, name.unwrap_or_else(|| format!("animation {animation}")))
+    }
+
+    /// `source` was taken out of `package`: the documents saved there are the
+    /// clips of the disc again, and a new clip is in no list any more.
+    pub(crate) fn anim_not_saved(&mut self, package: &str, source: &str) -> Result<(), AnimError> {
+        let there = self.anim.saved.iter().filter(|(_, mark)| mark.package == package && mark.source == source);
+        let docs: Vec<u64> = there.map(|(doc, _)| *doc).collect();
+        for doc in docs {
+            if let Some(index) = self.anim_document(doc)?.retail_index {
+                let tag = self.anim_doc_tag(doc)?;
+                let clip = self.anim_on_disc(tag, index)?;
+                let entry = self.anim.docs.get_mut(doc_index(doc)?).ok_or_else(|| unknown_doc(doc))?;
+                entry.clip.become_copy_of(&clip).map_err(AnimError::Refused)?;
+                entry.summary.frames = clip.frames();
+            } else {
+                // Its number is its place, so it cannot go.
+                self.anim.posing.insert(doc);
+            }
+            self.anim.saved.remove(&doc);
+        }
+        Ok(())
     }
 
     /// Take back draft `doc`, the newest document, whose save was refused

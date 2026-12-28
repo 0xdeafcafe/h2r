@@ -21,6 +21,7 @@ pub(crate) mod control_tiles;
 pub(crate) mod control_canvas;
 pub(crate) mod curve;
 pub(crate) mod coin;
+pub(crate) mod countdown;
 pub(crate) mod mission;
 pub(crate) mod event_strip;
 pub(crate) mod call_map;

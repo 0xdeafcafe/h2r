@@ -130,6 +130,7 @@ fn take(rate: usize, duration: usize, make: impl Fn(f64) -> Frame) -> Take {
         frames: (0..rate * duration)
             .map(|i| make(i as f64 / rate as f64))
             .collect(),
+        shape: Some([1080, 1920]),
     }
 }
 
@@ -341,4 +342,182 @@ fn cleanup_uses_trim_loop_and_hand_controls() {
             .abs()
             < 0.9
     );
+}
+
+fn hidden_wrist() -> Take {
+    let mut input = take(30, 3, |t| make_frame(t, 0.0, 0.0, (t as f32 * 1.7).sin().powi(2)));
+    for f in &mut input.frames[30..45] {
+        f.seen[Joint::LeftWrist as usize] = 0.0;
+    }
+    input
+}
+
+#[test]
+fn a_guess_goes_when_it_looks_right_or_is_put_right() {
+    let (skeleton, input) = (character(false), hidden_wrist());
+    let map = Map::guess(&skeleton);
+    let guessed = |clean: &Clean| solve(&input, clean, &skeleton, &map).guesses;
+    let found = guessed(&Clean::default());
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].part, Joint::LeftWrist);
+    assert!(guessed(&Clean { settled: found.clone(), ..Clean::default() }).is_empty());
+    let other = Guess { part: Joint::RightWrist, ..found[0].clone() };
+    assert_eq!(guessed(&Clean { settled: vec![other], ..Clean::default() }), found);
+
+    let to = [0.5, 0.9, 0.3];
+    let fixed = Clean { fixes: vec![Fix { part: Joint::LeftWrist, at: 1.25, to }], ..Clean::default() };
+    assert!(guessed(&fixed).is_empty());
+    let at = |clean: &Clean, time: f64| joints_at(&input, clean, time)[Joint::LeftWrist as usize].unwrap();
+    let far = |a: [f32; 3], b: [f32; 3]| Vec3::from_array(a).distance(Vec3::from_array(b));
+    assert!(far(at(&fixed, 1.25), to) < 1e-5, "the joint is where it was put");
+    assert_eq!(at(&fixed, 0.5), at(&Clean::default(), 0.5), "and nowhere else is changed");
+    let pose = |clean: &Clean| solve(&input, clean, &skeleton, &map).rotations[37].clone();
+    assert_ne!(pose(&fixed), pose(&Clean::default()), "the character follows it");
+}
+
+/// Where the camera saw a joint wrongly, what it saw close by is left out.
+#[test]
+fn a_joint_that_was_seen_is_put_right_too() {
+    let input = take(30, 2, |t| make_frame(t, 0.0, 0.0, 0.0));
+    let to = [1.0, 1.0, 1.0];
+    let clean = Clean { fixes: vec![Fix { part: Joint::RightWrist, at: 1.0, to }], ..Clean::default() };
+    let at = |time| Vec3::from_array(joints_at(&input, &clean, time)[Joint::RightWrist as usize].unwrap());
+    let seen = Vec3::from_array(input.frames[0].joints[Joint::RightWrist as usize]);
+    assert!(at(1.0).distance(Vec3::from_array(to)) < 1e-5);
+    assert!(at(1.0 + 2.0 * Fix::NEAR).distance(seen) < 1e-5);
+    assert!(at(1.0 + Fix::NEAR * 0.5).distance(seen) > 0.2, "it goes there and back");
+}
+
+#[test]
+fn lines_share_one_scale_and_say_what_smoothing_did() {
+    let mut input = take(30, 2, |t| make_frame(t, 0.0, 0.0, (t as f32 * 1.7).sin().powi(2)));
+    for (n, f) in input.frames.iter_mut().enumerate() {
+        f.joints[Joint::LeftWrist as usize][1] += if n % 2 == 0 { 0.03 } else { -0.03 };
+    }
+    let clean = Clean { trim_start: Some(0.5), trim_end: Some(1.0), smooth_arms: 0.9, keep_snap: false, ..Clean::default() };
+    let lines = curves(&input, &clean, &[Group::LeftArm, Group::RightArm, Group::Travel]);
+    let [left, right, travel] = lines.as_slice() else { panic!("{lines:?}") };
+    assert_eq!((left.before.len(), left.after.len()), (60, 60), "the whole take, whatever is trimmed");
+    assert!(left.before.iter().chain(&left.after).all(|p| (0.0..=1.0).contains(&p[1])));
+    let rough = |line: &[[f32; 2]]| line.windows(2).map(|w| (w[1][1] - w[0][1]).abs()).sum::<f32>();
+    assert!(rough(&left.after) < rough(&left.before) * 0.5);
+    assert!(left.range[1] - left.range[0] > 0.3);
+    for still in [right, travel] {
+        assert!(still.before.iter().all(|p| (p[1] - 0.5).abs() < 0.1), "{still:?}");
+    }
+    let waves = busy(&input.frames, Group::LeftArm);
+    assert_eq!(waves.len(), input.frames.len());
+    assert!(waves.iter().copied().fold(0.0, f32::max) > 0.3);
+    assert!(busy(&input.frames, Group::Legs).iter().all(|v| *v < 0.01));
+}
+
+#[test]
+fn the_action_is_what_is_between_standing_still() {
+    let busy = take(30, 6, |t| {
+        let wave = if (2.0..4.0).contains(&t) { ((t as f32 - 2.0) * std::f32::consts::FRAC_PI_2).sin() } else { 0.0 };
+        make_frame(t, 0.0, 0.0, wave)
+    });
+    let [from, to] = action(&busy).unwrap();
+    assert!((1.7..2.2).contains(&from) && (3.8..4.3).contains(&to), "{from} to {to}");
+    assert_eq!(action(&take(30, 2, |t| make_frame(t, 0.0, 0.0, 0.0))), None);
+}
+
+#[test]
+fn a_held_foot_does_not_slide_and_one_let_go_does() {
+    let skeleton = character(false);
+    let map = Map::guess(&skeleton);
+    let input = take(30, 2, |t| make_frame(t, 0.01 + t as f32 * 0.36, 0.0, 0.0));
+    let clean = Clean { stay_on_spot: false, ..Clean::default() };
+    let held = solve(&input, &clean, &skeleton, &map);
+    assert!(sliding(&held, 0.0, &skeleton, &map).unwrap() < 0.05);
+    let free: Vec<Plant> = held.plants.iter().map(|p| Plant { hold: false, ..p.clone() }).collect();
+    // Kept on the spot, the floor goes by under a step that nothing holds.
+    let on_spot = solve(&input, &Clean { plants: Some(free), ..Clean::default() }, &skeleton, &map);
+    assert!(sliding(&on_spot, 0.0, &skeleton, &map).unwrap() > 0.1);
+    let none = solve(&input, &Clean { plants: Some(Vec::new()), ..clean }, &skeleton, &map);
+    assert_eq!(sliding(&none, 0.0, &skeleton, &map), None);
+}
+
+/// A stance: turned, with both hands before him, `lift` up at the left.
+fn stance(skeleton: &Skeleton, map: &Map, turn: f32) -> Pose {
+    let mut rotations: Vec<Quat> = skeleton.bones.iter().map(|b| b.rotation).collect();
+    let mut put = |joint: Joint, axis: Vec3, by: f32| rotations[map.bones[&joint]] = Rotation::from_axis_angle(axis, by).to_array();
+    put(Joint::Root, Vec3::Z, turn);
+    put(Joint::LeftShoulder, Vec3::Z, -0.5);
+    put(Joint::LeftElbow, Vec3::Z, -0.7);
+    put(Joint::LeftWrist, Vec3::X, 0.4);
+    put(Joint::RightElbow, Vec3::Z, 0.6);
+    put(Joint::RightWrist, Vec3::Y, 0.3);
+    put(Joint::LeftKnee, Vec3::Y, 0.2);
+    Pose { root: [0.0, 0.0, -0.02], rotations }
+}
+
+#[test]
+fn a_take_joins_the_clips_either_side_and_goes_round() {
+    let skeleton = character(false);
+    let map = Map::guess(&skeleton);
+    let input = take(30, 1, |t| make_frame(t, 0.0, 0.0, (t as f32 * 1.7).sin().powi(2)));
+    let solved = solve(&input, &Clean::default(), &skeleton, &map);
+    assert_eq!(into_game(&solved, &skeleton, &map, &Joins::default(), Around::default()), solved, "nothing asked, nothing changed");
+
+    let (before, after) = (stance(&skeleton, &map, 0.4), stance(&skeleton, &map, -0.4));
+    let around = Around { before: Some(&before), after: Some(&after), stance: &[] };
+    let joins = Joins { blend_in: 6, blend_out: 4, times: 2, ..Joins::default() };
+    let out = into_game(&solved, &skeleton, &map, &joins, around);
+    assert_eq!((out.root.len(), out.rotations.len()), (60, 60));
+    let apart = |a: &[Quat], b: &[Quat]| a.iter().zip(b).map(|(a, b)| Rotation::from_array(*a).angle_between(Rotation::from_array(*b))).fold(0.0, f32::max);
+    assert!(apart(&out.rotations[0], &before.rotations) < apart(&out.rotations[0], &solved.rotations[0]));
+    assert!(apart(&out.rotations[59], &after.rotations) < apart(&out.rotations[59], &solved.rotations[29]));
+    let same = |a: usize, b: usize| apart(&out.rotations[a], &solved.rotations[b]) < 1e-2;
+    assert!(same(6, 6) && same(30, 0) && same(55, 25), "between the blends it is the take");
+    // Blends longer than the take share it.
+    let long = Joins { blend_in: 60, blend_out: 60, ..Joins::default() };
+    assert_eq!(into_game(&solved, &skeleton, &map, &long, around).root.len(), 30);
+}
+
+#[test]
+fn legs_keep_the_stance_and_hands_stay_on_the_weapon() {
+    let skeleton = character(false);
+    let map = Map::guess(&skeleton);
+    let input = take(30, 1, |t| make_frame(t, 0.0, 0.0, (t as f32 * 1.7).sin().powi(2) * 0.3));
+    let solved = solve(&input, &Clean::default(), &skeleton, &map);
+    let his = [stance(&skeleton, &map, 0.4)];
+    let around = Around { stance: &his, ..Around::default() };
+    let joins = Joins { legs: Legs::Stance, on_grip: true, on_barrel: true, ..Joins::default() };
+    let out = into_game(&solved, &skeleton, &map, &joins, around);
+    let bone = |joint: Joint| map.bones[&joint];
+    let theirs = world(&skeleton, &his[0].rotations, his[0].root);
+    for (n, rotations) in out.rotations.iter().enumerate() {
+        let now = world(&skeleton, rotations, out.root[n]);
+        let mine = world(&skeleton, &solved.rotations[n], solved.root[n]);
+        for leg in [Joint::Root, Joint::LeftKnee, Joint::RightAnkle] {
+            assert!(now[bone(leg)].0.distance(theirs[bone(leg)].0) < 1e-4, "{leg:?} at {n}");
+        }
+        for turned in [Joint::Spine, Joint::CenterHead, Joint::RightElbow] {
+            assert!(now[bone(turned)].1.angle_between(mine[bone(turned)].1) < 1e-2, "{turned:?} at {n}");
+        }
+    }
+
+    // The right arm goes a little way and takes the weapon with it.
+    let mut turned = his[0].clone();
+    let elbow = bone(Joint::RightElbow);
+    turned.rotations[elbow] = (Rotation::from_array(turned.rotations[elbow]) * Rotation::from_rotation_z(0.03)).to_array();
+    turned.rotations[bone(Joint::LeftShoulder)] = skeleton.bones[bone(Joint::LeftShoulder)].rotation;
+    let moved = Solved { root: vec![turned.root], rotations: vec![turned.rotations], ..solved.clone() };
+    let between = |pose: &[Quat], root: [f32; 3]| {
+        let w = world(&skeleton, pose, root);
+        let (right, left) = (w[bone(Joint::RightWrist)], w[bone(Joint::LeftWrist)]);
+        right.1.conjugate() * (left.0 - right.0)
+    };
+    let on = between(&his[0].rotations, his[0].root);
+    let far = |joins: &Joins| {
+        let out = into_game(&moved, &skeleton, &map, joins, around);
+        between(&out.rotations[0], out.root[0]).distance(on)
+    };
+    assert!(far(&Joins { on_barrel: true, ..Joins::default() }) < 0.02, "the left hand stays on the weapon");
+    assert!(far(&Joins::default()) > 0.05, "and is left alone when it is not asked");
+    let arms = into_game(&solved, &skeleton, &map, &Joins { moves: Moves::Arms, legs: Legs::Stance, ..Joins::default() }, around);
+    let now = world(&skeleton, &arms.rotations[5], arms.root[5]);
+    assert!(now[bone(Joint::CenterHead)].0.distance(theirs[bone(Joint::CenterHead)].0) < 1e-4);
+    assert!(now[bone(Joint::LeftElbow)].1.angle_between(world(&skeleton, &solved.rotations[5], solved.root[5])[bone(Joint::LeftElbow)].1) < 1e-2);
 }

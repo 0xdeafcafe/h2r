@@ -36,6 +36,8 @@ const CORNER: f32 = 9.0;
 /// A key, half across, and the painted diamond inside it.
 const KEY: f32 = 5.0;
 const KEY_MARK: f32 = 4.5;
+/// How wide the line at an end of the part that is kept is.
+const KEPT: f32 = 2.0;
 /// The least a bar is wide, on the screen.
 const LEAST: f32 = 4.0;
 /// Space above and below a clip.
@@ -215,6 +217,8 @@ pub(crate) enum Hit {
     Menu { on: Option<Item>, at: f32, anchor: Option<crate::ui::kit::popup_anchor::Rect> },
     /// The part that repeats, or none.
     Range(Option<[f32; 2]>),
+    /// The part that is kept ([`Span::kept`]).
+    Kept { part: [f32; 2], done: bool },
     Play,
     Delete,
     Duplicate,
@@ -236,6 +240,7 @@ enum Hand {
     Pan,
     Head,
     Range { from: f32 },
+    Kept { end: usize, was: [f32; 2], moved: bool },
     Names,
     Clips { from: f32, was: Vec<(u32, f32, f32)>, first: usize, rows: [usize; 3], moved: bool, alone: u32 },
     Sweep(sweep::Sweep),
@@ -258,6 +263,9 @@ pub(crate) struct Span {
     wide: f32,
     pub head: f32,
     pub picked: BTreeSet<Item>,
+    /// The part of the time that is kept: a line at each end drags over all
+    /// the tracks, and what is outside is dark.
+    pub kept: Option<[f32; 2]>,
     names: f32,
     names_home: f32,
     ruler: f32,
@@ -279,6 +287,7 @@ impl Default for Span {
             wide: 0.0,
             head: 0.0,
             picked: BTreeSet::new(),
+            kept: None,
             names: NAMES,
             names_home: NAMES,
             ruler: size::RULER,
@@ -708,6 +717,7 @@ impl Timeline<'_> {
         // What takes a press is laid from the top down: the first one under
         // the pointer has it.
         let lit = self.edge(ui, "names-edge", [x + names, sight], room[1], live, span);
+        let kept = self.kept(ui, [[x + names, sight], [x + width, sight + room[1]]], across, live, span, hits);
         let mut drawn: Vec<Drawn> = Vec::new();
         for (n, row) in rows.iter().enumerate() {
             if names > 0.0 && (row.top + row.high < sight || row.top > sight + room[1]) {
@@ -751,6 +761,15 @@ impl Timeline<'_> {
         self.paint_stretch(&dl, &rows, across, span);
         let end = across.x(self.length);
         fill(&dl, [end, sight], [x + width, sight + room[1]], t::SHADE);
+        if let Some([from, to]) = span.kept {
+            let ([left, top], [right, foot]) = ([x + names, sight], [x + width, sight + room[1]]);
+            let (from, to) = (across.x(from).round(), across.x(to).round());
+            fill(&dl, [left, top], [from.max(left), foot], t::SHADE);
+            fill(&dl, [to.max(left), top], [right.min(end).max(to.max(left)), foot], t::SHADE);
+            for (n, at) in [from, to - KEPT].into_iter().enumerate() {
+                fill(&dl, [at, top], [at + KEPT, foot], if kept == Some(n) { t::LINK } else { t::ACCENT });
+            }
+        }
         let head = across.x(span.head).round();
         fill(&dl, [head, sight], [head + 1.0, sight + room[1]], t::TEXT);
         drop(clip);
@@ -762,6 +781,48 @@ impl Timeline<'_> {
             hits.push(Hit::Dropped { what, track, at: self.held(across.at(mouse[0])) });
         }
         super::touch::end_at(ui, [x, top + all]);
+    }
+
+    /// The two ends of the part that is kept, over `view`. The one under the
+    /// pointer or in the hand.
+    fn kept(&self, ui: &Ui, [min, max]: [[f32; 2]; 2], across: &Across, live: bool, span: &mut Span, hits: &mut Vec<Hit>) -> Option<usize> {
+        let part = span.kept?;
+        let mut lit = None;
+        for (n, name, does) in [(0, "Starts here", "Drag to where it starts. What is before stays, and is not in it"), (1, "Ends here", "Drag to where it ends. What is after stays, and is not in it")] {
+            let at = across.x(part[n]);
+            if at < min[0] - END || at > max[0] + END {
+                continue;
+            }
+            // Inside the part, so that the first and the last frame have it.
+            let left = if n == 0 { at - 1.0 } else { at + 1.0 - END };
+            ui.set_cursor_screen_pos([left.max(min[0]), min[1]]);
+            let id = format!("##{}-kept-{n}", self.id);
+            let on = aside(ui, || exact(touch(ui, &id, [END, (max[1] - min[1]).max(1.0)], &Tip::new(name, does))));
+            if on.hovered || on.held {
+                lit = Some(n);
+                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+            }
+            if live && on.pressed {
+                span.hand = Hand::Kept { end: n, was: part, moved: false };
+            }
+        }
+        let down = ui.is_mouse_down(MouseButton::Left);
+        if let Hand::Kept { end, was, moved } = &mut span.hand {
+            let end = *end;
+            *moved |= ui.mouse_drag_delta_with_threshold(MouseButton::Left, 0.0)[0].abs() > SLOP;
+            if *moved {
+                let to = self.catch(across.at(ui.io().mouse_pos()[0]), across.per, span.head, &BTreeSet::new());
+                let next = trimmed(*was, end, to.min(self.length), self.step);
+                if next != part || !down {
+                    hits.push(Hit::Kept { part: next, done: !down });
+                }
+            }
+            lit = Some(end);
+            if !down {
+                span.hand = Hand::None;
+            }
+        }
+        lit
     }
 
     /// A track's name with its tick and its arrow.
@@ -1051,7 +1112,7 @@ impl Timeline<'_> {
                 !ui.is_mouse_down(MouseButton::Middle)
             }
             // The ruler's own.
-            Hand::Head | Hand::Range { .. } | Hand::Names => {
+            Hand::Head | Hand::Range { .. } | Hand::Names | Hand::Kept { .. } => {
                 span.hand = hand;
                 return;
             }
@@ -1364,6 +1425,7 @@ impl Timeline<'_> {
                 hits.push(Hit::Picked);
             }
             Hand::Clips { was, moved: true, .. } => hits.push(Hit::Moved { clips: was.iter().map(|w| (w.0, w.1)).collect(), done: true }),
+            Hand::Kept { was, moved: true, .. } => hits.push(Hit::Kept { part: was, done: true }),
             Hand::Trim { clip, was, moved: true, .. } => hits.push(Hit::Trimmed { clip, from: was[0], to: was[1], done: true }),
             Hand::Spread { clip, was, moved: true, .. } => hits.push(Hit::Spread { clip, spread: was, done: true }),
             Hand::Fade { clip, was, moved: true, .. } => hits.push(Hit::Faded { clip, fades: was, done: true }),

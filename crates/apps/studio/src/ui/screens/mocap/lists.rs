@@ -1,27 +1,98 @@
 //! The lists at the left: the cameras and what was recorded before, the
-//! takes with what the camera guessed in each, and the clips he has.
+//! takes with what the camera guessed in each.
 
-use dear_imgui_rs::StyleVar;
+use std::collections::BTreeMap;
+
+use dear_imgui_rs::{StyleVar, TextureId};
+use dear_imgui_wgpu::ExternalTextureId;
+use mocap_desk::Rules;
 
 use super::super::model::parts::tools;
+use super::super::parts::{fact, inset};
 use super::{OUT, act, go, next_guess};
-use crate::app::mocap::{Act, From, Step, VIDEOS, part_words, take_words};
+use crate::app::mocap::{Act, From, LINES, Places, SEEN, Step, Taken, VIDEOS, part_words, take_words};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
-use crate::ui::kit::feedback;
-use crate::ui::kit::field::search;
+use crate::ui::kit::button::{Tool, check};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::pane_search;
+use crate::ui::kit::layout::Pad;
 use crate::ui::kit::row::{Row, group};
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
+use crate::ui::pose::{Who, short_name};
 use crate::ui::shell::Cx;
+use crate::viewport::Gpu;
 
 const NO_DIALOG: &str = "There is no file dialog here: mocap.do's video takes a file";
 
+/// Room for the picture of a take in its row.
+const PICTURE: [f32; 2] = [64.0, 48.0];
+/// The size of the stand-in for one, and how thick its bones are.
+const DRAWN: [u32; 2] = [128, 96];
+const THICK: i32 = 1;
+const FACE: &str = "This version of ick does not film the face. The Lips page moves it from a sound";
+const HANDS: &str = "This version of ick does not film the hands. Hands, at the right, says how they are held";
+
+/// The picture of a take on the GPU, with what it is of.
+struct Small {
+    /// The capture, and whether it is a picture of the person.
+    of: (String, bool),
+    id: ExternalTextureId,
+    /// Its width over its height.
+    shape: f32,
+}
+
 #[derive(Default)]
-pub(super) struct Lists;
+pub(super) struct Lists {
+    small: BTreeMap<u32, Small>,
+}
+
+/// A row's room for a picture of `shape`, whole.
+fn room_for(shape: f32) -> [f32; 2] {
+    let [w, h] = PICTURE;
+    if w / h > shape { [(h * shape).round().max(1.0), h] } else { [w, (w / shape).round().max(1.0)] }
+}
+
+/// The person of a frame in lines, for a take whose pictures are gone: `size`
+/// large, on nothing.
+fn drawn(places: &Places, size: [u32; 2]) -> Vec<u8> {
+    let [w, h] = size.map(|v| v as i32);
+    let mut out = vec![0; (w * h * 4) as usize];
+    let at = |n: usize| places[n].map(|[x, y]| [x * w as f32, y * h as f32]);
+    for (a, b) in LINES {
+        let Some((a, b)) = at(a as usize).zip(at(b as usize)) else { continue };
+        let steps = ((b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil() as i32).clamp(1, w.max(h) * 2);
+        for n in 0..=steps {
+            let share = n as f32 / steps as f32;
+            let [x, y] = [0, 1].map(|k| (a[k] + (b[k] - a[k]) * share) as i32);
+            for (dx, dy) in (-THICK..=THICK).flat_map(|x| (-THICK..=THICK).map(move |y| (x, y))) {
+                let (x, y) = (x + dx, y + dy);
+                if (0..w).contains(&x) && (0..h).contains(&y) {
+                    let at = ((y * w + x) * 4) as usize;
+                    out[at..at + 4].copy_from_slice(&[255; 4]);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The middle of a take as a picture: of the person while there is one, else
+/// their bones.
+fn middle(taken: &Taken) -> Option<([u32; 2], Vec<u8>)> {
+    let n = taken.take.frames.len() / 2;
+    if let Some(file) = taken.pictures.get(n) {
+        let picture = image::load_from_memory_with_format(file, image::ImageFormat::Jpeg).ok()?;
+        let [w, h] = DRAWN;
+        let small = picture.thumbnail(w, h).to_rgba8();
+        return Some(([small.width(), small.height()], small.into_raw()));
+    }
+    let frame = taken.take.frames.get(n)?;
+    let places: Places = std::array::from_fn(|k| (frame.seen[k] >= SEEN).then_some(frame.flat[k]));
+    let shape = taken.take.shape.map_or(1.0, |[w, h]| w as f32 / h.max(1) as f32);
+    let size = if shape > 1.0 { [DRAWN[0], (DRAWN[0] as f32 / shape) as u32] } else { [(DRAWN[1] as f32 * shape) as u32, DRAWN[1]] }.map(|v| v.max(1));
+    Some((size, drawn(&places, size)))
+}
 
 /// Ask for a video and make a take of it.
 fn video(cx: &mut Cx<'_, '_>) {
@@ -32,6 +103,29 @@ fn video(cx: &mut Cx<'_, '_>) {
 }
 
 impl Lists {
+    /// The pictures of the takes on the list, each made once.
+    fn pictures(&mut self, cx: &mut Cx<'_, '_>) -> BTreeMap<u32, (TextureId, [f32; 2])> {
+        let bench = &cx.app.mocap;
+        let takes: Vec<Taken> = bench.takes().cloned().collect();
+        let gone: Vec<u32> = self.small.iter().filter(|(id, s)| !takes.iter().any(|t| t.id == **id && s.of == (bench.name.clone(), !t.pictures.is_empty()))).map(|(id, _)| *id).collect();
+        for id in gone {
+            if let Some(was) = self.small.remove(&id) {
+                let _ = cx.gpu.renderer.unregister_external_texture(was.id);
+            }
+        }
+        for taken in &takes {
+            if self.small.contains_key(&taken.id) {
+                continue;
+            }
+            let Some((size, rgba)) = middle(taken) else { continue };
+            if let Some(id) = upload(cx.gpu, size, &rgba) {
+                let shape = size[0] as f32 / size[1] as f32;
+                self.small.insert(taken.id, Small { of: (bench.name.clone(), !taken.pictures.is_empty()), id, shape });
+            }
+        }
+        self.small.iter().map(|(id, s)| (*id, (s.id.texture_id(), room_for(s.shape)))).collect()
+    }
+
     /// The cameras, a video in place of one, and the recordings kept.
     pub(super) fn cameras(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
@@ -85,7 +179,7 @@ impl Lists {
             for name in kept {
                 let id = format!("mocap-kept-{name}");
                 let on = *name == bench.name;
-                if Row::new(&id, name).icon(Icon::Record).selected(on, cx.focused).does("Opens it with its takes. The pictures of you were never kept").off(busy).show(ui).clicked && !on {
+                if Row::new(&id, name).icon(Icon::Record).selected(on, cx.focused).does("Opens it with its takes. The pictures of you are there only when they were kept").off(busy).show(ui).clicked && !on {
                     asked = Some(Act::Open { name: Some(name.clone()) });
                 }
             }
@@ -100,8 +194,9 @@ impl Lists {
 
     /// The takes, and in Clean up what the camera guessed in the one in
     /// front.
-    pub(super) fn takes(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn takes(&mut self, cx: &mut Cx<'_, '_>, who: &Who) {
         let ui = cx.ui;
+        let small = self.pictures(cx);
         let front = cx.app.mocap.take;
         let busy = cx.app.mocap.busy().then_some(OUT);
         let none = busy.or(front.is_none().then_some("Record a take first"));
@@ -109,6 +204,12 @@ impl Lists {
             let off = busy.or_else(|| cx.app.mocap.no_camera());
             if Tool::new("mocap-again", Icon::Record, "Record another", super::pictures::RECORD).off(off).show(ui) {
                 act(cx.app, &Act::Record {});
+            }
+            bar::next(ui);
+            let playing = cx.app.mocap.playing;
+            let (icon, name) = if playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play it") };
+            if Tool::new("mocap-take-play", icon, name, "Plays the take in front").off(none).show(ui) {
+                super::toggle(cx.app);
             }
             bar::next(ui);
             let best = front.is_some() && cx.app.mocap.edits.now().best == front;
@@ -130,29 +231,48 @@ impl Lists {
         let room = [cx.room[0], h];
         let (mut pick, mut to) = (None, None);
         let mut next = false;
+        let (mut right, mut star) = (None, None);
+        let mut keep = None;
         scroll(ui, "##mocap-takes", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let bench = &cx.app.mocap;
-            if bench.takes().next().is_none() {
-                feedback::empty(ui, "mocap-none", Icon::Film, "No takes yet", "Every recording is a take, and all of them are kept", None, room);
-                return;
+            let recording = matches!(bench.state(), mocap_desk::State::Recording(_));
+            if recording {
+                let words = format!("{} so far", super::secs(bench.so_far().0 as f32));
+                Row::new("mocap-take-now", &format!("Take {}", bench.next_take())).subtitle(&words).note("Recording").icon(Icon::Record).selected(true, cx.focused).does("It is on the list once it stops").show(ui);
+            }
+            if bench.takes().next().is_none() && !recording {
+                super::super::parts::words_in(ui, "No takes yet. Every recording is a take, and all of them are kept.");
             }
             let best = bench.edits.now().best;
             for taken in bench.takes() {
                 let (id, name) = (format!("mocap-take-{}", taken.id), format!("Take {}", taken.id));
                 let (words, long) = (take_words(&taken.take), super::secs(taken.length()));
-                let icon = if best == Some(taken.id) { Icon::Star } else { Icon::Film };
-                if Row::new(&id, &name).subtitle(&words).note(&long).icon(icon).selected(front == Some(taken.id), cx.focused).does("Puts it in front").off(busy).show(ui).clicked {
+                let (picture, side) = small.get(&taken.id).map_or((None, PICTURE), |(id, side)| (Some(*id), *side));
+                let row = Row::new(&id, &name).subtitle(&words).note(&long).picture_in(picture, side).pitch(PICTURE[1] + space::ICON);
+                let row = if best == Some(taken.id) { row.trail(Icon::Star, "The best one", "It is the one that opens next time. Press to unmark it") } else { row.trail_on_hover(Icon::Star, "Mark it as the best", "It is the one that opens next time") };
+                let hit = row.selected(front == Some(taken.id), cx.focused).does("Puts it in front").off(busy).show(ui);
+                if hit.trail {
+                    star = Some(taken.id);
+                } else if hit.clicked {
                     pick = Some(taken.id);
                 }
+            }
+            if !cleans {
+                keep = this_take(cx, who);
+                return;
             }
             let Some(solved) = &solved else { return };
             group(ui, &format!("Camera guessed {}", solved.guesses.len()));
             for (n, guess) in solved.guesses.iter().enumerate() {
                 let id = format!("mocap-guess-{n}");
-                let note = format!("{:.1} to {:.1} s", guess.from, guess.to);
-                let does = "It was not seen here. The movement goes on from before it to after it";
-                if Row::new(&id, part_words(guess.part)).icon(Icon::Warning).note(&note).does(does).show(ui).clicked {
+                let note = format!("{:.1} s", guess.from);
+                let does = format!("It was not seen from {:.1} to {:.1} s. The movement goes on from before it to after it", guess.from, guess.to);
+                let row = Row::new(&id, part_words(guess.part)).icon(Icon::Warning).note(&note).does(&does).trail_on_hover(Icon::Star, "Looks right", "It stays as it is, and is off this list");
+                let hit = row.show(ui);
+                if hit.trail {
+                    right = Some(n);
+                } else if hit.clicked {
                     to = Some(guess.from as f32);
                 }
             }
@@ -160,7 +280,19 @@ impl Lists {
                 let row = Row::new("mocap-next-guess", "The next one").icon(Icon::Forward).does("G goes there too");
                 next = row.show(ui).clicked;
             }
+            group(ui, "Add to this take");
+            Row::new("mocap-film-face", "Film the face").icon(Icon::Camera).does("Moves his face as yours does").off(Some(FACE)).show(ui);
+            Row::new("mocap-film-hands", "Film the hands").icon(Icon::Hand).does("Moves his fingers as yours do").off(Some(HANDS)).show(ui);
         });
+        if let Some(guess) = right {
+            act(cx.app, &Act::LooksRight { guess });
+        }
+        if let Some(keep) = keep {
+            act(cx.app, &Act::Pictures { keep });
+        }
+        if let Some(take) = star {
+            act(cx.app, &Act::Best { take });
+        }
         if let Some(take) = pick {
             act(cx.app, &Act::Take { take });
         }
@@ -171,44 +303,48 @@ impl Lists {
             next_guess(cx.app);
         }
     }
+}
 
-    /// His clips, for one to be replaced.
-    pub(super) fn clips(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, room) = (cx.ui, cx.room);
-        pane_search(ui, room[0], |area| {
-            let tip = Tip::new("Search his clips", "Shows only the clips with this in their name").key(Bound::None);
-            search(ui, "mocap-find", tip, "Search his clips", &mut cx.app.mocap.put.find, area.width())
-        });
-        let h = (room[1] - size::PANE_SEARCH - space::ICON).max(size::ROW);
-        let room = [room[0], h];
-        let clips = match cx.app.mocap_clips() {
-            Ok(clips) => clips,
-            Err(why) => {
-                feedback::empty(ui, "mocap-no-clips", Icon::Film, "No clips to list", &why, None, room);
-                return;
-            }
-        };
-        let find = cx.app.mocap.put.find.trim().to_lowercase();
-        let rows: Vec<_> = clips.iter().filter(|c| find.is_empty() || c.name.to_lowercase().contains(&find)).collect();
-        let over = cx.app.mocap.put.over;
-        let mut picked = None;
-        scroll(ui, "##mocap-clips", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            if rows.is_empty() {
-                feedback::empty(ui, "mocap-no-clip", Icon::Search, "No clip like that", "Search for part of its name, such as idle", None, room);
-                return;
-            }
-            crate::ui::kit::row::tree::clipped(ui, 0..rows.len(), None, |n| (0, None, over == Some(rows[n].index)), |n| {
-                let clip = rows[n];
-                let (id, note) = (format!("mocap-clip-{}", clip.index), clip.frames.to_string());
-                let does = "Yours takes its place in your package. The one on the disc is left as it is";
-                if Row::new(&id, &clip.name).tree(0, None).icon(Icon::Film).note(&note).selected(over == Some(clip.index), cx.focused).does(does).off(clip.error.as_deref()).show(ui).clicked {
-                    picked = Some(clip.index);
-                }
-            });
-        });
-        if let Some(clip) = picked {
-            act(cx.app, &Act::Over { clip: Some(clip) });
-        }
+fn upload(gpu: &mut Gpu<'_>, size: [u32; 2], rgba: &[u8]) -> Option<ExternalTextureId> {
+    super::pictures::texture(gpu, size, rgba).map(|(_, id)| id)
+}
+
+/// What the recording is of and how it ends. The answer is whether the
+/// pictures are to be kept, when that changed.
+fn this_take(cx: &Cx<'_, '_>, who: &Who) -> Option<bool> {
+    let ui = cx.ui;
+    let bench = &cx.app.mocap;
+    group(ui, "This take");
+    let from = bench.from.as_ref().map_or("None".to_owned(), From::name);
+    fact(ui, "mocap-take-from", "Camera", "Chosen under Set up", &from);
+    let whose = if let Who::Here(c) | Who::Away(c, _) = who { short_name(&c.name) } else { "Nobody" };
+    fact(ui, "mocap-take-who", "Character", "Picked at the foot of Set up", whose);
+    let ends = Rules::CAMERA.limit.map_or("No".to_owned(), |limit| format!("at {limit:.0} s"));
+    fact(ui, "mocap-take-ends", "Stops by itself", "And when you walk out of view. The take is kept", &ends);
+    let mut keep = bench.edits.now().pictures;
+    let tip = Tip::new("Keep the pictures", "Files of what the camera saw, beside the takes on this Mac. Without it only where your joints were is kept");
+    let hit = inset(ui, Pad::sides(space::EDGE, space::ICON), |_| check(ui, "mocap-keep-pictures", &tip, &mut keep, keep, None));
+    hit.then_some(keep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_is_whole_in_its_row() {
+        assert_eq!(room_for(16.0 / 9.0), [64.0, 36.0]);
+        assert_eq!(room_for(0.5), [24.0, 48.0]);
+    }
+
+    #[test]
+    fn a_take_without_pictures_is_its_bones() {
+        let mut places: Places = [None; mocap::JOINTS];
+        (places[mocap::Joint::Root as usize], places[mocap::Joint::Spine as usize]) = (Some([0.5, 0.75]), Some([0.5, 0.25]));
+        let rgba = drawn(&places, [16, 16]);
+        let lit = |x: usize, y: usize| rgba[(y * 16 + x) * 4 + 3] > 0;
+        assert!(lit(8, 8) && !lit(2, 8) && !lit(8, 1));
+        places[0] = Some([9.0, -9.0]);
+        assert_eq!(drawn(&places, [16, 16]).len(), 16 * 16 * 4, "a joint out of the picture is no harm");
     }
 }

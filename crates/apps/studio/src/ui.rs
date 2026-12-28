@@ -739,6 +739,10 @@ impl Studio {
         // their pages (`tool_pages`).
         screens::maker::tick(app);
         app.mocap_tick(ui.io().delta_time());
+        // "Try it in the game" starts the level as F5 does.
+        if app.mocap_plays_level() {
+            self.play.play_shortcut(app);
+        }
         self.modals(ui, app, &mut actions, gpu);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);

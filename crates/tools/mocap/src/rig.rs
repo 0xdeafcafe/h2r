@@ -85,7 +85,7 @@ fn aliases(joint: Joint) -> &'static [&'static str] {
     }
 }
 
-const METRES_PER_WORLD_UNIT: f32 = 3.048;
+pub(super) const METRES_PER_WORLD_UNIT: f32 = 3.048;
 pub(super) const HUMAN_HEIGHT: f32 = 1.8;
 pub(super) type Joints = [Option<Vec3>; crate::JOINTS];
 
@@ -133,6 +133,7 @@ struct Limb {
     foot: Option<Foot>,
 }
 
+#[derive(Clone)]
 pub(super) struct Fitted {
     pub root: Vec3,
     pub rotations: Vec<Quat>,
@@ -238,6 +239,66 @@ impl Rig {
             Some(height + (height - neck).max(0.0) * 0.5)
         })?;
         (top > ankles + 1e-4).then_some(top - ankles)
+    }
+
+    pub fn len(&self) -> usize {
+        self.local.len()
+    }
+
+    pub fn node(&self, joint: Joint) -> Option<usize> {
+        self.nodes[joint as usize]
+    }
+
+    pub fn parent(&self, node: usize) -> Option<usize> {
+        self.parent[node]
+    }
+
+    pub fn root(&self) -> Option<usize> {
+        self.parent.iter().position(Option::is_none)
+    }
+
+    /// Every node after the one it hangs from.
+    pub fn order(&self) -> &[usize] {
+        &self.order
+    }
+
+    /// Which way each node is turned in the character's space.
+    pub fn turns(&self, pose: &Fitted) -> Vec<Quat> {
+        self.world(&pose.rotations, pose.root).into_iter().map(|t| t.q).collect()
+    }
+
+    /// The right wrist and what hangs from it, held as `his` holds them.
+    pub fn hold_grip(&self, pose: &mut Fitted, his: &Fitted) {
+        self.hold_hand(pose, his, Joint::RightWrist);
+    }
+
+    fn hold_hand(&self, pose: &mut Fitted, his: &Fitted, wrist: Joint) {
+        let Some(hand) = self.node(wrist) else { return };
+        for node in 0..self.len() {
+            if node == hand || self.is_descendant(node, hand) {
+                pose.rotations[node] = his.rotations[node];
+            }
+        }
+    }
+
+    /// The left hand where `his` has it from the right hand: on the weapon the
+    /// right hand holds.
+    pub fn hold_barrel(&self, pose: &mut Fitted, his: &Fitted) {
+        let (Some(limb), Some(right)) = (self.limbs[0], self.node(Joint::RightWrist)) else { return };
+        let [shoulder, elbow, left] = limb.nodes;
+        self.hold_hand(pose, his, Joint::LeftWrist);
+        let theirs = self.world(&his.rotations, his.root);
+        let mine = self.world(&pose.rotations, pose.root);
+        let back = theirs[right].q.conjugate();
+        let held = Transform {
+            p: back * (theirs[left].p - theirs[right].p),
+            q: back * theirs[left].q,
+        };
+        let target = mine[right].then(held);
+        let axis = (target.p - mine[shoulder].p).normalize_or_zero();
+        let bent = reject(mine[elbow].p - mine[shoulder].p, axis);
+        let pole = bent.try_normalize().unwrap_or(limb.pole);
+        self.reach(pose, limb, target.p, pole, 2.67, Some(target.q));
     }
 
     fn is_descendant(&self, child: usize, ancestor: usize) -> bool {
@@ -352,7 +413,7 @@ impl Rig {
         world
     }
 
-    fn set_world(&self, pose: &mut Fitted, node: usize, q: Quat) {
+    pub fn set_world(&self, pose: &mut Fitted, node: usize, q: Quat) {
         let parent = self.parent[node].map_or(Quat::IDENTITY, |parent| {
             let mut q = pose.rotations[parent];
             let mut ancestor = self.parent[parent];

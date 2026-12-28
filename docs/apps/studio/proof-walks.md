@@ -185,3 +185,15 @@ so their picture checks use the whole view.
 The light bake needs the matching `h2` executable. To select the landscape
 walks with the disc options above, use
 `-E 'test(headless::walks::landscape::)'`.
+
+## Motion capture
+
+`headless/walks/mocap.rs` draws a figure that stands, waves and stands again,
+writes it as a QuickTime movie in the walk's folder, and gives that to the
+page. No person and nothing of the disc is in the movie. Both walks need a
+Mac whose Vision finds a body in the drawing, and say so when it does not.
+
+| Walk | Needs | What it checks |
+|---|---|---|
+| `a_video_is_a_take_that_is_trimmed_undone_and_there_again` | no disc (`walk_bare`) | the take, Trim to the action, Undo and Redo, and the same after opening the capture again |
+| `a_video_becomes_a_clip_of_his` | the disc | also the blend and its Undo, Save, Put the old one back, Save again, and the package after reopening |

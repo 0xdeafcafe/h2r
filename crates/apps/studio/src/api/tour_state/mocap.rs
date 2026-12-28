@@ -74,7 +74,7 @@ pub(super) fn open(app: &mut App, params: &Value) -> Reply {
     if app.mocap.name.is_empty() {
         app.mocap_act(&Act::Open { name: None }).map_err(refused)?;
     }
-    let take = Take { format: TAKE_FORMAT, name: "Take 1".to_owned(), source: Source::File("invented".to_owned()), height: 1.8, frames: (0..FRAMES).map(frame).collect() };
+    let take = Take { format: TAKE_FORMAT, name: "Take 1".to_owned(), source: Source::File("invented".to_owned()), height: 1.8, frames: (0..FRAMES).map(frame).collect(), shape: None };
     let id = app.mocap.add(take, Vec::new());
     app.mocap.head = 1.9;
     app.mocap_act(&Act::Step { step }).map_err(refused)?;

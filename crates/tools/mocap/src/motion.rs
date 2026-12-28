@@ -1,20 +1,21 @@
 use glam::{Quat, Vec3};
 
-use crate::rig::{Fitted, HUMAN_HEIGHT, Joints, Rig, game_axes};
+use crate::rig::{Fitted, HUMAN_HEIGHT, Joints, METRES_PER_WORLD_UNIT, Rig, game_axes};
 use crate::{
-    Clean, FPS, Foot, Frame, Guess, JOINTS, Joint, Map, Plant, Pose, Skeleton, Solved, Take,
+    Clean, FPS, Fix, Foot, Frame, Guess, JOINTS, Joint, Map, Plant, Pose, Skeleton, Solved, Take,
 };
 
 const STEP: f64 = 1.0 / FPS as f64;
-const ROOT: usize = JOINTS;
+pub(super) const ROOT: usize = JOINTS;
 const POINTS: usize = JOINTS + 1;
 const MAX_FRAMES: usize = i16::MAX as usize;
 
-type Points = [Option<Vec3>; POINTS];
+pub(super) type Points = [Option<Vec3>; POINTS];
 
-struct Sample {
-    time: f64,
-    points: Points,
+#[derive(Clone)]
+pub(super) struct Sample {
+    pub time: f64,
+    pub points: Points,
 }
 
 fn observed(frame: &Frame) -> Points {
@@ -41,7 +42,7 @@ fn seconds(a: f64, b: f64) -> f32 {
     (b - a) as f32
 }
 
-fn weight(x: f32) -> f32 {
+pub(super) fn weight(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
@@ -169,6 +170,127 @@ fn smooth(samples: &mut [Sample], clean: &Clean) {
     }
 }
 
+/// Whether a person said the guess is right, or put the joint where it goes.
+fn looked_at(guess: &Guess, clean: &Clean, interval: f64) -> bool {
+    let settled = |s: &Guess| s.part == guess.part && s.from <= guess.to && guess.from <= s.to;
+    let near = guess.from - interval..=guess.to + interval;
+    clean.settled.iter().any(settled) || clean.fixes.iter().any(|f| f.part == guess.part && near.contains(&f.at))
+}
+
+/// Where each point of a take was seen, or was put by hand, and the part of
+/// the take that is kept.
+pub(super) struct Tracks {
+    frames: Vec<Sample>,
+    interval: f64,
+    start: f64,
+    end: f64,
+    points: [Vec<(f64, Vec3)>; POINTS],
+}
+
+impl Tracks {
+    fn at(&self, time: f64) -> Points {
+        std::array::from_fn(|point| interpolate(&self.points[point], time))
+    }
+
+    /// One sample a frame of the game over the part that is kept, with every
+    /// gap filled from its two sides.
+    pub fn samples(&self) -> Vec<Sample> {
+        let count = ((self.end - self.start) * FPS as f64 - 1e-7).ceil() as usize;
+        (0..count)
+            .map(|i| self.start + i as f64 * STEP)
+            .map(|time| Sample {
+                time,
+                points: self.at(time),
+            })
+            .collect()
+    }
+}
+
+/// `None` for a take with nobody in it, or with nothing left of it.
+pub(super) fn tracks(take: &Take, clean: &Clean) -> Option<Tracks> {
+    let mut frames: Vec<_> = take
+        .frames
+        .iter()
+        .filter(|frame| frame.time.is_finite())
+        .map(|frame| Sample {
+            time: frame.time,
+            points: observed(frame),
+        })
+        .collect();
+    frames.sort_by(|a, b| a.time.total_cmp(&b.time));
+    frames.dedup_by(|a, b| a.time == b.time);
+    let (first, last) = (frames.first()?.time, frames.last()?.time);
+    // PTS names the start of each sample. Infer the final sample's
+    // duration from the input cadence, since Frame only carries PTS.
+    let interval = sample_interval(&frames);
+    let source_end = last + interval;
+    let trim = |at: Option<f64>| at.filter(|x| x.is_finite());
+    let start = trim(clean.trim_start).unwrap_or(first).max(first);
+    let end = trim(clean.trim_end).unwrap_or(source_end).min(source_end);
+    let count = ((end - start) * FPS as f64 - 1e-7).ceil();
+    if !(1.0..=MAX_FRAMES as f64).contains(&count) {
+        return None;
+    }
+    let mut points: [Vec<_>; POINTS] = std::array::from_fn(|point| {
+        frames
+            .iter()
+            .filter_map(|frame| Some((frame.time, frame.points[point]?)))
+            .collect()
+    });
+    for fix in &clean.fixes {
+        let to = game_axes(fix.to);
+        if !fix.at.is_finite() || !to.is_finite() {
+            continue;
+        }
+        let track = &mut points[fix.part as usize];
+        let by_hand = |at: f64| clean.fixes.iter().any(|f| f.part == fix.part && f.at == at);
+        track.retain(|(at, _)| (at - fix.at).abs() >= Fix::NEAR || by_hand(*at) && *at != fix.at);
+        let place = track.partition_point(|(at, _)| *at < fix.at);
+        track.insert(place, (fix.at, to));
+    }
+    if points[..JOINTS].iter().all(Vec::is_empty) {
+        return None;
+    }
+    Some(Tracks {
+        frames,
+        interval,
+        start,
+        end,
+        points,
+    })
+}
+
+pub(super) fn smoothed(tracks: &Tracks, clean: &Clean) -> Vec<Sample> {
+    let mut samples = tracks.samples();
+    smooth(&mut samples, clean);
+    samples
+}
+
+/// Where each joint is at `time`, seen, guessed or put by hand, before any
+/// smoothing: hip-relative metres in a frame's axes.
+pub fn joints_at(take: &Take, clean: &Clean, time: f64) -> [Option<[f32; 3]>; JOINTS] {
+    let points = tracks(take, clean).map(|tracks| tracks.at(time));
+    std::array::from_fn(|joint| points.as_ref()?[joint].map(|p| [p.y, p.z, p.x]))
+}
+
+/// How far a foot slides over the floor while it is down, at the most, in
+/// metres in the game. `from` is the source time of the first frame. `None`
+/// when no foot is ever down.
+pub fn sliding(solved: &Solved, from: f64, skeleton: &Skeleton, map: &Map) -> Option<f32> {
+    let rig = Rig::new(skeleton, map);
+    let poses: Vec<Fitted> = solved.root.iter().zip(&solved.rotations).map(|(root, turns)| Fitted::new(*root, turns)).collect();
+    let frame = |time: f64| ((time - from) * FPS as f64).round().clamp(0.0, poses.len() as f64) as usize;
+    let slide = |plant: &Plant| {
+        // One that is held comes to rest over its first frames.
+        let ease = if plant.hold { plant.ease as usize } else { 0 };
+        let (first, last) = (frame(plant.from) + ease, (frame(plant.to) + 1).min(poses.len()).saturating_sub(ease));
+        let feet: Vec<Vec3> = poses.get(first..last)?.iter().filter_map(|pose| Some(rig.foot(pose, plant.foot)?.0)).collect();
+        let rest = *feet.get(feet.len() / 2)?;
+        Some(feet.iter().map(|p| (p.x - rest.x).hypot(p.y - rest.y)).fold(0.0, f32::max) * METRES_PER_WORLD_UNIT)
+    };
+    solved.plants.iter().filter_map(slide).reduce(f32::max)
+}
+
 /// Repair visible-joint gaps, smooth the take, fit its fixed-length rig and
 /// bake parent-local rotations at 30 Hz. Root offsets are in rig units and
 /// use the target skeleton's +X forward, +Y left and +Z up basis.
@@ -181,60 +303,13 @@ pub fn solve(take: &Take, clean: &Clean, skeleton: &Skeleton, map: &Map) -> Solv
         guesses: Vec::new(),
         plants: Vec::new(),
     };
-    let mut frames: Vec<_> = take
-        .frames
-        .iter()
-        .filter(|frame| frame.time.is_finite())
-        .map(|frame| Sample {
-            time: frame.time,
-            points: observed(frame),
-        })
-        .collect();
-    frames.sort_by(|a, b| a.time.total_cmp(&b.time));
-    frames.dedup_by(|a, b| a.time == b.time);
-
-    let (Some(first), Some(last)) = (frames.first(), frames.last()) else {
+    let Some(tracks) = tracks(take, clean) else {
         return out;
     };
-    // PTS names the start of each sample. Infer the final sample's
-    // duration from the input cadence, since Frame only carries PTS.
-    let interval = sample_interval(&frames);
-    let source_end = last.time + interval;
-    let start = clean
-        .trim_start
-        .filter(|x| x.is_finite())
-        .unwrap_or(first.time)
-        .max(first.time);
-    let end = clean
-        .trim_end
-        .filter(|x| x.is_finite())
-        .unwrap_or(source_end)
-        .min(source_end);
-    let count = ((end - start) * FPS as f64 - 1e-7).ceil();
-    if !(1.0..=MAX_FRAMES as f64).contains(&count) {
-        return out;
-    }
-
-    let tracks: [Vec<_>; POINTS] = std::array::from_fn(|point| {
-        frames
-            .iter()
-            .filter_map(|frame| Some((frame.time, frame.points[point]?)))
-            .collect()
-    });
-    if tracks[..JOINTS].iter().all(Vec::is_empty) {
-        return out;
-    }
-    out.guesses = gaps(&frames, start, end, interval);
-    let mut samples: Vec<_> = (0..count as usize)
-        .map(|i| {
-            let time = start + i as f64 * STEP;
-            Sample {
-                time,
-                points: std::array::from_fn(|point| interpolate(&tracks[point], time)),
-            }
-        })
-        .collect();
-    smooth(&mut samples, clean);
+    let (start, end) = (tracks.start, tracks.end);
+    out.guesses = gaps(&tracks.frames, start, end, tracks.interval);
+    out.guesses.retain(|guess| !looked_at(guess, clean, tracks.interval));
+    let samples = smoothed(&tracks, clean);
 
     let rig = Rig::new(skeleton, map);
     let origin = samples[0].points[ROOT].unwrap_or_default();

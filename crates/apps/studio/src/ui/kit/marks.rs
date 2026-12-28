@@ -38,6 +38,8 @@ const HANDLE_HIT: f32 = 10.0;
 /// A square that sizes, to each side, and a dash.
 const SQUARE: f32 = 3.5;
 const DASH: f32 = 5.0;
+/// The pieces a dashed bone is made of.
+const DASHES: usize = 64;
 /// How far a kept part's corner runs along its two edges.
 const CORNER: f32 = 16.0;
 /// A health tag, and the bar in it.
@@ -187,6 +189,19 @@ impl Over {
             dl.add_circle(self.at(*j), JOINT, theme::ink(t::BONE))
                 .filled(true)
                 .build();
+        }
+    }
+
+    /// Bones that are a guess: a dashed line each.
+    pub(crate) fn guessed_bones(&self, bones: &[([f32; 2], [f32; 2])]) {
+        // Many short pieces, for the dashes to be cut from.
+        let along = |a: [f32; 2], b: [f32; 2], n: usize| {
+            let share = n as f32 / DASHES as f32;
+            Some([a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share])
+        };
+        for (a, b) in bones {
+            let points: Vec<_> = (0..=DASHES).map(|n| along(*a, *b, n)).collect();
+            self.trace(&points, t::STAGE_GOLD, true);
         }
     }
 
