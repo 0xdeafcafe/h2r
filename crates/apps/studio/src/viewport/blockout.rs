@@ -25,7 +25,7 @@ mod plan;
 pub(crate) use plan::UnderlayTexture;
 
 use super::{Pointer, Press};
-use crate::ui::kit::tokens;
+use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
 use crate::app::blockout::{self as bo, Drag};
 use crate::app::blockout_tools::{self as tools, Gesture};
 use crate::viewport::desk::{Desk, DeskMut};
@@ -36,8 +36,6 @@ const CUT: [f32; 4] = [1.0, 0.45, 0.35, 0.95];
 const STAND: [f32; 4] = [0.55, 0.90, 0.60, 0.95];
 const VEHICLE: [f32; 4] = [1.0, 0.78, 0.30, 0.95];
 const RING: [f32; 4] = [0.55, 0.90, 0.60, 0.55];
-const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
-const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 /// Maximum density along either construction-plane axis.
 const GRID_LINES: f32 = 64.0;
 /// How near a face handle the pointer is to take it, pixels.
@@ -608,27 +606,16 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
     }
 
     // Chips stack up from above the World's own chip at the picture's foot.
-    let room = (size[0] - 30.0).max(40.0);
-    let chip = |at: [f32; 2], text: &str| {
-        let shown = crate::ui::kit::overlay::fit_text(ui, text, room);
-        let [w, h] = ui.calc_text_size(&shown);
-        let (lo, hi) = ([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0]);
-        list.add_rect(lo, hi, CHIP_FILL).filled(true).rounding(4.0).build();
-        list.add_text(at, CHIP_TEXT, &shown);
-        crate::ui::kit::overlay::record_overlay(&shown, at, [w, h]);
-        let m = ui.io().mouse_pos();
-        if shown != text && m[0] >= lo[0] && m[0] <= hi[0] && m[1] >= lo[1] && m[1] <= hi[1] {
-            ui.tooltip_text(text);
-        }
-    };
-    let mut y = origin[1] + size[1] - 26.0 - tokens::size::TOOL - tokens::space::WORD;
+    let picture = Area::new(origin, size);
+    let x = origin[0] + space::WORD;
+    let pitch = size::TOOL + space::ICON;
+    let mut y = origin[1] + size[1] - pitch - size::TOOL - space::WORD;
     if b.show_gauges && let Some(e) = &b.gauges_error {
-        let short: String = e.chars().take(110).collect();
-        chip([origin[0] + 10.0, y], &format!("Gauges not drawn: {short}"));
-        y -= 24.0;
+        super::picture_marks::tool_readout(ui, picture, [x, y], &format!("Gauges not drawn: {e}"), t::TEXT);
+        y -= pitch;
     }
     if let Some(error) = &b.preview.error {
-        chip([origin[0] + 10.0, y], &format!("Blockout: {error}"));
+        super::picture_marks::tool_readout(ui, picture, [x, y], &format!("Block-out: {error}"), t::TEXT);
     }
 }
 

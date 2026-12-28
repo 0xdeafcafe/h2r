@@ -10,6 +10,7 @@ use super::desk::Desk;
 use crate::app::level_tab::LevelTab;
 use crate::app::playtest_static::Kind;
 use crate::theme;
+use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
 
 /// A finding's dot radius, and the picked one's, in points.
 const DOT: f32 = 5.0;
@@ -104,18 +105,9 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
                 dl.add_circle(at, PICKED, c).filled(true).build();
                 dl.add_circle(at, PICKED + 5.0, c).thickness(1.5).build();
             }
-            let text = p.plain.as_str();
-            let size = ui.calc_text_size(text);
-            let from = [at[0] + PICKED + 8.0, at[1] - size[1] * 0.5];
-            dl.add_rect(
-                [from[0] - 4.0, from[1] - 2.0],
-                [from[0] + size[0] + 4.0, from[1] + size[1] + 2.0],
-                theme::faded(theme::SHADOW, 0.85),
-            )
-            .rounding(theme::CONTROL_R)
-            .filled(true)
-            .build();
-            dl.add_text(from, theme::TEXT, text);
+            let picture = Area::new([rect[0], rect[1]], [rect[2], rect[3]]);
+            let from = [at[0] + PICKED + space::WORD, at[1] - size::TOOL * 0.5];
+            super::picture_marks::tool_readout(ui, picture, from, &p.plain, t::TEXT);
         } else if !by_game {
             dl.add_circle(at, DOT + 1.5, theme::SHADOW).filled(true).build();
             dl.add_circle(at, DOT, c).filled(true).build();

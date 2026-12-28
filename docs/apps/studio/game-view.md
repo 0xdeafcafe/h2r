@@ -1560,9 +1560,10 @@ marks (`Published::drawn_by_game`) each overlay's `overlay` takes `by_game` and
 skips only its lines, rings, dots and fills; the Game panel's spots layer
 (`picture_spots`) is a picture of its own and stays 2D.
 
-Water, fog and the Place tools use the kit's glass chip for measurements
-and refusals (`viewport/picture_marks.rs`). The chip stays inside the
-picture. Hover to read its full text when it is shortened.
+Water, fog, Place, Ground, Building, Block-out and Readiness use the kit's
+glass chip for measurements, refusals and finding details
+(`viewport/picture_marks.rs`). The chip stays inside the picture. Hover to
+read its full text when it is shortened.
 
 Everything above rides in the placements' entry, so it is sent only while the
 placements are (a paired game on this level, the Selection overlay on). An

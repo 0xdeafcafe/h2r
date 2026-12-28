@@ -22,14 +22,13 @@ use super::{ViewportView, snap_to_grid};
 use crate::app::building::{BuildingTool, InHand, pulled};
 use crate::app::rays::axis_param;
 use crate::theme;
+use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
 
 const LINES: [f32; 4] = [0.62, 0.84, 1.0, 0.85];
 const WRONG: [f32; 4] = theme::WARN;
 const FOOT: [f32; 4] = [1.0, 0.62, 0.20, 0.9];
 const ARROW: [f32; 4] = theme::MARK_GREEN;
 const HOT: [f32; 4] = theme::MARK_YELLOW;
-const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
-const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 /// How near an arrow the pointer is to take it, pixels.
 const REACH: f32 = 9.0;
 /// Bays or storeys one drag adds or takes away, at most.
@@ -244,14 +243,11 @@ impl BuildingInput {
                     None if handle.adds || handle.drops => format!("{name}: drag it, or press for what fits there"),
                     None => format!("{name}: press for what fits there"),
                 };
-                chip = Some((words, [b[0] + 14.0, b[1] - 8.0]));
+                chip = Some((words, [b[0] + size::ICON, b[1] - space::WORD]));
             }
         }
         if let Some((words, p)) = chip {
-            let [w, h] = ui.calc_text_size(&words);
-            list.add_rect([p[0] - 5.0, p[1] - 3.0], [p[0] + w + 5.0, p[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
-            list.add_text(p, CHIP_TEXT, &words);
-            crate::ui::kit::overlay::record_overlay(&words, p, [w, h]);
+            super::picture_marks::tool_readout(ui, Area::new(origin, size), p, &words, t::TEXT);
         }
     }
 }
