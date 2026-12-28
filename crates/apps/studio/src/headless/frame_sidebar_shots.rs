@@ -54,7 +54,7 @@ fn strip(app: &App) -> (Vec<String>, String) {
     let home = &view["strip"][0];
     assert_eq!(home["key"], "home");
     assert_eq!(home["title"], "Home");
-    assert_eq!(home["pinned"], true);
+    assert_eq!(home["pinned"], false, "Home closes as any tab does");
     let keys = view["strip"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect();
     (keys, view["front"].as_str().unwrap().to_owned())
 }
@@ -164,10 +164,11 @@ fn both_library_scopes_use_path_and_type() {
     assert!(missing.is_empty(), "{missing:?}");
 }
 
-/// Home stays in the document list while World uses the whole strip.
-/// Bringing Home forward restores its tab beside the open level.
+/// Home is the first tab at the start and beside a level, and closes as any
+/// tab does: a middle-click and Cmd+W take it away and leave the level. With
+/// no tab left the window is empty, and View > Home brings it back.
 #[test]
-fn home_is_pinned_first_in_each_state() {
+fn home_is_first_until_it_is_closed_in_each_state() {
     use dear_imgui_rs::{Key, MouseButton};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = crate::app::shell_tests::Temp::new("sidebar-home");
@@ -186,12 +187,16 @@ fn home_is_pinned_first_in_each_state() {
         assert!(app.home_front());
         assert!(h.scene.find("###workspace-resume").is_err(), "Home alone has no editor to return to");
         // No tag tree: Home says so itself, under Needs you.
-        assert!(h.scene.find("win:pane-home-library").is_err(), "the library does not stand beside Home");
+        h.scene.find("win:pane-home-library").expect("the Library stands beside every page, Home too");
         h.scene.find("###home-tags-setup").expect("no tag tree: a row under Needs you");
         assert_eq!(app.frame.body_drawn, Some("page:home"));
-        assert!(app.close_front_page().is_err(), "Home stays while it is the only page");
+        app.close_front_page().unwrap();
+        snap(&mut h, &mut app, &mut found, "home-closed");
+        assert_eq!(app.frame_view()["strip"], serde_json::json!([]));
+        assert!(!app.home_open(), "nothing is open");
+        assert!(app.close_front_page().is_err());
 
-        // A level open: World in front, Home only in the list.
+        // A level open: World in front, Home's tab before it.
         let mut app = opened_level(&t);
         snap(&mut h, &mut app, &mut found, "level-open-tab-behind");
         let (keys, front) = strip(&app);
@@ -199,7 +204,7 @@ fn home_is_pinned_first_in_each_state() {
         assert_eq!(keys[1], "world");
         assert_eq!(keys.iter().filter(|k| *k == "home").count(), 1);
         let target = "##document-tabs>###page-home";
-        assert!(h.scene.find(target).is_err());
+        h.scene.find(target).unwrap();
         h.scene.find("##document-tabs>###document-Map").unwrap();
         assert!(!app.home_front());
 
@@ -208,7 +213,6 @@ fn home_is_pinned_first_in_each_state() {
         snap(&mut h, &mut app, &mut found, "home-with-a-level-open");
         assert_eq!(strip(&app).1, "home");
         assert!(app.session.is_open());
-        assert!(app.close_front_page().unwrap_err().contains("pinned"));
         let home = h.scene.find(target).unwrap().0;
         let world = h.scene.find("##document-tabs>###document-Map").unwrap().0;
         assert!(home[2] <= world[0], "Home {home:?} precedes World {world:?}");
@@ -218,24 +222,33 @@ fn home_is_pinned_first_in_each_state() {
         h.frames(&mut app, 1).unwrap();
         h.button(MouseButton::Middle, false);
         h.frames(&mut app, 2).unwrap();
-        assert_eq!(strip(&app).1, "home", "middle-click keeps Home");
+        let gone = |app: &App| app.frame_view()["strip"].as_array().unwrap().iter().all(|p| p["key"] != "home");
+        assert!(gone(&app), "middle-click closes Home");
+        assert_eq!(app.front_page(), crate::app::shell::Page::World);
+        app.dispatch(Action::ShowHome);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(strip(&app).1, "home", "View > Home brings it back, first");
         h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
         h.step(&mut app, &Step::Key(Key::W, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
-        assert_eq!(strip(&app).1, "home", "Cmd+W keeps Home");
+        assert!(gone(&app), "Cmd+W closes Home");
         assert!(app.session.is_open());
+        assert_eq!(app.front_page(), crate::app::shell::Page::World);
+        assert!(app.close_front_page().unwrap_err().contains("pinned"), "the level is closed by name");
+        app.dispatch(Action::ShowHome);
         app.open_page("world").unwrap();
         assert_eq!(strip(&app).1, "world");
 
-        // The last tab closed: Home again, and it will not close.
+        // The level closed: Home, still open behind it, is in front.
         app.dispatch(Action::CloseDoc(Doc::Map));
         if app.pending().is_some() {
             app.resolve(crate::app::Answer::Discard);
         }
         snap(&mut h, &mut app, &mut found, "last-tab-closed");
         assert_eq!(strip(&app).1, "home");
-        assert!(app.close_front_page().is_err());
+        app.close_front_page().unwrap();
+        assert!(!app.home_open(), "nothing is open");
     }
     drop(turn);
     found.done();

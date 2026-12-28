@@ -495,6 +495,12 @@ pub(crate) fn exact(on: Touch) -> Touch {
     on
 }
 
+/// The part just drawn has its words reading downwards.
+pub(crate) fn down() {
+    #[cfg(feature = "native")]
+    crate::probe::down_last_item();
+}
+
 /// The part just drawn shows `shown` of `words`: what the tests measure is
 /// what is on the screen. Words shortened with a … are said to be, in the
 /// font in hand, and the check of the layout then wants all of `words` in

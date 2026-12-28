@@ -492,6 +492,8 @@ fn with_nothing_open_the_shell_answers_the_keys_the_empty_page_names() {
     let t = Temp::new("home-empty-keys");
     let mut app = crate::app::level_catalog_tests::scanned(&t);
     h.capture(&mut app, 4).unwrap();
+    app.close_front_page().unwrap();
+    h.capture(&mut app, 3).unwrap();
     assert!(crate::ui::shell::is_empty(&app));
     assert!(h.scene.find("###empty-open").is_ok() && h.scene.find("###empty-new").is_ok());
     let press = |h: &mut Headless, app: &mut App, key| {

@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-[Home](home.md#home) stays first in the document list. It opens or creates a
+[Home](home.md#home) is first in the document list until it is closed. It opens or creates a
 level, continues a session and opens Devices, Packages, Game content or
 Games. A start with nothing to reopen shows it. With content ready and the
 last document or page closed, the desktop shows the empty document with the
@@ -279,7 +279,7 @@ package or a file brings it in front of Home.
 | Home | `home` | its own page (`page:home`, `ui::screens::home`): where you were, the ways in, and [what needs an answer](home.md#needs-attention) |
 | Getting ready | `getting-ready` | its own page (`page:getting-ready`, `ui::screens::getting_ready`): [the disc being read](home.md#getting-ready), level by level. Its tab opens and closes with the reading |
 | Guide | `guide` | its own page (`page:guide`, `ui::screens::guide`): [the guide](design/guide.md). `guide:<page>` opens one page of it, and the tab has that page's name |
-| World | `world` | the dock. First when Home is hidden, otherwise just after Home. The map's tab is this page |
+| World | `world` | the dock. First when Home is closed, otherwise just after Home. The map's tab is this page |
 | Scripts, Cinematics, Sky | `scripts:<map>`, `cinematics:<map>`, `sky:<map>` (`scripts`, `cinematics`, `sky` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`, `ui::screens::skybox`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | one screen and one tab, opened at that part: [the running game](design/running-game.md) |
 | Devices | `devices` | its own screen (`page:devices`): [Devices](design/devices.md) |
@@ -307,14 +307,14 @@ tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 (`game:face/...` or `game:pixel/...`) brings up Inspect in the World.
 Following a live object or render pass opens Objects or Rendering.
 
-Home is always in the document list. Each other link page joins the strip the
+Home is in the document list from the start until it is closed. Each other link page joins the strip the
 first time its link comes to the front (`App::sync_pages`). Selecting
 its tab returns to the link it was left on.
 
 Middle-click or **Close page** removes an unpinned link page. When it
 was in front, Studio shows the front document, then the newest remaining
-link page, then Home (`App::close_link_page`). Closing the last tag or
-tool tab with no level open also returns to Home.
+link page, then Home if it is open (`App::close_link_page`), else the empty
+page. Closing the last tag or tool tab with no level open does the same.
 
 **Opening a page.** Every page opens one way, by its key
 (`App::open_page`, run as `Action::OpenPage`): the menus'

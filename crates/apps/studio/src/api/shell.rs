@@ -283,7 +283,8 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
-            if p.has("pinned") || p.has("size") {
+            // A size of null is asked for too: the usual one.
+            if p.has("pinned") || p.0.get("size").is_some() {
                 return super::layout::edit_pane(app, id, p);
             }
             if let Some(query) = p.opt_str("query")? {

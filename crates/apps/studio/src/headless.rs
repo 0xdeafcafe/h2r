@@ -3642,8 +3642,14 @@ mod tests {
             h.scene.find("##document-tabs>###page-home").unwrap();
             h.scene.find("win:screen-home").unwrap();
             h.scene.find("###get-started-open").unwrap();
-            // The library does not stand beside Home until it is asked for.
-            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-home-library")), "the library does not stand beside Home");
+            // Closing the library puts it away, on Home as anywhere.
+            let beside = |h: &Headless| h.scene.windows.iter().any(|w| w.name.contains("pane-home-library"));
+            app.open_library();
+            h.frames(&mut app, 2).unwrap();
+            assert!(beside(&h), "the library stands beside Home");
+            app.close_library();
+            h.frames(&mut app, 2).unwrap();
+            assert!(!beside(&h), "closed, it is put away");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
             h.scene.find("###library-scope").unwrap();

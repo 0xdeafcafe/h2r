@@ -323,11 +323,17 @@ pub fn check_items(items: &[Item], windows: &[Window]) -> Vec<Finding> {
     out
 }
 
+/// The room an item has for its words: its width, or its height when they
+/// read downwards.
+fn along(i: &Item) -> f32 {
+    size(i.rect)[usize::from(i.down)]
+}
+
 /// Whether words the kit shortened on purpose are right: what is left of
 /// them fits the widget, and its tooltip says them in full.
 fn shortened_well(i: &Item, cut: &Cut) -> bool {
     let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    cut.width <= size(i.rect)[0] + SLOP && one_line(&i.tip).contains(&one_line(&cut.whole))
+    cut.width <= along(i) + SLOP && one_line(&i.tip).contains(&one_line(&cut.whole))
 }
 
 /// Widgets narrower than the text their label shows ([`Kind::TextCut`]).
@@ -341,7 +347,7 @@ pub fn check_text(items: &[Item], width_of: impl Fn(&str) -> Option<f32>) -> Vec
         .filter_map(|i| {
             let cut = match &i.cut {
                 Some(cut) => !shortened_well(i, cut),
-                None => width_of(visible_text(&i.label)?)? > size(i.rect)[0] + SLOP,
+                None => width_of(visible_text(&i.label)?)? > along(i) + SLOP,
             };
             cut.then(|| Finding {
                 kind: Kind::TextCut,
@@ -534,6 +540,15 @@ mod tests {
         // shortened it, so it is cut by the widget's edge.
         let wide = Item { tip: whole.into(), ..item("Rebuild the whole map###rebuild", "w", [0.0, 0.0, 60.0, 24.0]) };
         assert_eq!(found(wide), [Kind::TextCut]);
+    }
+
+    /// A pane put away at the window's side has its name down the edge.
+    #[test]
+    fn words_that_read_downwards_have_the_height_of_their_tab() {
+        let edge = |high: f32| Item { down: true, ..item("Library###edge-library", "w", [0.0, 0.0, 24.0, high]) };
+        assert!(check_text(&[edge(50.0)], width_of).is_empty());
+        assert_eq!(check_text(&[edge(30.0)], width_of).len(), 1, "too short for its name");
+        assert_eq!(check_text(&[Item { down: false, ..edge(50.0) }], width_of).len(), 1);
     }
 
     #[test]
