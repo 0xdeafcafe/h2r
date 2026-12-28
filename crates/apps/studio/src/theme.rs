@@ -163,9 +163,10 @@ pub struct Fonts {
     pub icons: FontId,
     /// Three platform marks, kept out of the general UI icon range.
     device_marks: FontId,
-    /// JetBrains Mono at [`CODE_SIZE`], for code in the script editor and
-    /// the log.
+    /// JetBrains Mono for code in logs and read-only views.
     pub code: FontId,
+    /// The same glyphs on the script editor’s taller line box.
+    pub(crate) editor_code: FontId,
     /// JetBrains Mono at [`TERMINAL_SIZE`] (box drawing, blocks, arrows and
     /// geometric shapes are its own) with the symbol font merged in for the
     /// private-use ranges (Powerline, Nerd Font icons); see
