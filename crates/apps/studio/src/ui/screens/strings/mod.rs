@@ -41,7 +41,7 @@ use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::{self, Column};
+use crate::ui::kit::row::{self, Column, TableRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::text;
@@ -64,7 +64,6 @@ const LENSES: [(&str, &str); 2] = [
 const TABLE_VIEWS: [(&str, &str); 2] = [("Strings", "The words it holds"), ("Form", "Every field of the tag")];
 const FIND: &str = "Find a string";
 const FIND_W: f32 = size::LEFT.1[0];
-const LANGUAGE_W: f32 = size::FORM_INLINE_MIN;
 
 #[derive(Default)]
 pub(in crate::ui) struct Strings {
@@ -114,9 +113,9 @@ impl Strings {
             n => format!("{} matches", crate::ui::library::grouped(n)),
         };
         let count = if self.find.trim().is_empty() { "" } else { matches.as_str() };
-        let right = FIND_W + LANGUAGE_W + size::TOOL + 2.0 * bar::NEXT;
+        let right = FIND_W + size::LANGUAGE_FIELD + size::TOOL + 2.0 * bar::NEXT;
         let right = right.min((room[0] - lead_w).max(0.0));
-        let find_w = (right - LANGUAGE_W - size::TOOL - 2.0 * bar::NEXT).max(size::VALUE_ROW_INLINE);
+        let find_w = (right - size::LANGUAGE_FIELD - size::TOOL - 2.0 * bar::NEXT).max(size::VALUE_ROW_INLINE);
         let mut dock = Dock::new(ui, Area::here(ui, room));
         dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "strings-foot", area.width(), right, |end, _| match end {
             bar::End::Left => {
@@ -156,7 +155,7 @@ impl Strings {
         let names = Language::ALL.map(language_name);
         let at = Language::ALL.iter().position(|l| *l == on).unwrap_or(0);
         let tip = Tip::new("Language", "The language the strings are shown and changed in");
-        if let Some(n) = Combo::new("strings-language", tip, names[at], LANGUAGE_W).bar().choose(ui, &names, at) {
+        if let Some(n) = Combo::new("strings-language", tip, names[at], size::LANGUAGE_FIELD).bar().choose(ui, &names, at) {
             self.language = Some(Language::ALL[n]);
         }
     }
@@ -307,7 +306,9 @@ impl Strings {
         body.scroll(ui, "##strings", |column| column.put(|_| {
             let mut on = self.on.as_ref().and_then(|(id, tag)| self.shown.iter().position(|n| all[*n].is((id, tag))));
             let mut go = std::mem::take(&mut self.go);
-            let page = (body.height() / size::row()) as usize;
+            let row = TableRow::Dense;
+            let height = row.height();
+            let page = (body.height() / height) as usize;
             let owns = cx.focused && !crate::ui::kit::keys::steering() && !ui.is_any_item_active()
                 && !interact::text_active(ui) && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
             if owns
@@ -319,7 +320,7 @@ impl Strings {
                 on = Some(n);
                 go = true;
             }
-            let mut clip = ListClipper::new(self.shown.len()).items_height(size::ROW).begin(ui);
+            let mut clip = ListClipper::new(self.shown.len()).items_height(height).begin(ui);
             if let Some(on) = on.filter(|_| go) {
                 clip.include_item_by_index(on);
             }
@@ -336,16 +337,16 @@ impl Strings {
                 let selected = on == Some(i);
                 let was = line.own.as_ref().map(|own| format!("The game's own words are {own:?}"));
                 let does_say = was.unwrap_or_else(|| line.table.clone());
-                let hit = row::drawn_row(ui, &id, &Tip::new(&line.name, &does_say), &columns, selected, cx.focused, |n, [x, y], w, ink| {
+                let hit = row.drawn(ui, &id, &Tip::new(&line.name, &does_say), &columns, selected, cx.focused, |n, [x, y], w, ink| {
                     let (x, w) = (x + space::EDGE, (w - 2.0 * space::EDGE).max(0.0));
                     let marked = if state.is_empty() || ink != t::TEXT { ink } else { t::GOLD };
                     match n {
-                        0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &crate::ui::kit::words::fit_key(ui, &line.name, w)),
+                        0 => _ = text(ui, &theme::paint(), x, y, height, w + 1.0, ink, &crate::ui::kit::words::fit_key(ui, &line.name, w)),
                         1 => {
                             let said = draft.unwrap_or(&line.text).lines().next().unwrap_or_default();
-                            glyphs::words(ui, sheet, [x, y], size::ROW, w, marked, said);
+                            glyphs::words(ui, sheet, [x, y], height, w, marked, said);
                         }
-                        _ => _ = text(ui, &theme::paint(), x, y, size::ROW, w, marked, state),
+                        _ => _ = text(ui, &theme::paint(), x, y, height, w, marked, state),
                     }
                 });
                 interact::copy_cursor_row(ui, &[&line.name, draft.unwrap_or(&line.text), state], Some(selected && cx.focused));
@@ -563,7 +564,7 @@ impl Strings {
         let alone = cx.app.string_table().is_some();
         let views = if alone { Some(&TABLE_VIEWS) } else { page_lenses() };
         let switch = views.map_or(0.0, |views| bar::NEXT + tabs::switch_width(ui, views));
-        let right = FIND_W + switch + if front { 0.0 } else { LANGUAGE_W + bar::NEXT };
+        let right = FIND_W + switch + if front { 0.0 } else { size::LANGUAGE_FIELD + bar::NEXT };
         bar::tools(ui, "strings-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => {
                 #[cfg(feature = "native")]
