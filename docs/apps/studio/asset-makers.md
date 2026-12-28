@@ -159,8 +159,9 @@ For a picture, **From a file** shows the file before it writes anything.
 Choose or drop a picture. Zoom, fit and switch between Colour and Alpha.
 Properties shows the source file, size and transparency, and checks the name, use and destination. **Keep and open** checks
 again, writes the previewed pixels and opens Picture. A marked file from
-the disc is refused. **Pictures** appears for an existing
-local destination. Each thumbnail shows the picture's name, use and size.
+the disc is refused. For an existing local destination, the shelf title
+shows **Pictures in** followed by the package name. Each thumbnail shows
+the picture's name, use and size.
 Open a picture there or use its size and type for a blank. **Open package**
 at the right of the shelf leaves the draft in Make. **Blank** goes to [New picture](new-asset.md),
 where a game picture can supply dimensions without supplying its pixels.
@@ -174,10 +175,12 @@ commands appear in the Library and command pane.
 ### Picture AI
 
 The **Start** menu keeps the other ways to begin beside the preview.
-Describe the change in the single prompt under **What do you want?**. Choose the program just below **Make**. Drop pictures on the
-reference strip, paste them or use **+** to pick a file, an open picture
-or a Library tag. Open a square to choose **Style**, **Shape**, **Colours**
-or **Words and measurements only**. The menu also undoes reference changes.
+Describe the change in the single prompt under **What do you want?**.
+Choose the program just below **Make**. Drop pictures on the reference
+strip, paste them or select **Drop pictures here, or pick** to choose a file,
+an open picture or a Library tag. Open a square to choose **Style**,
+**Shape**, **Colours** or **Words and measurements only**.
+The menu also undoes reference changes.
 
 Picking a disc picture in the window and pressing **Make** sends that
 picture to the selected program. There is no confirmation dialog. A
