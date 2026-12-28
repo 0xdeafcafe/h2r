@@ -394,6 +394,7 @@ impl App {
             self.games_looked();
         }
         self.take_level_pictures();
+        self.poll_games_look();
         self.poll_games_shared();
         self.poll_games_away();
         self.poll_games_keep();

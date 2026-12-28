@@ -25,7 +25,7 @@ use cmd_import::Game;
 
 const FIND: &str = "Search games and levels";
 const ADD: (&str, &str) = ("Add a game\u{2026}", "Picks a disc image, or one of the .map files of a folder. Dropping it on the window does the same");
-const LOOK: (&str, &str) = ("Look in a folder\u{2026}", "Picks a folder. What is in it is listed, and it is looked in again each time");
+const LOOK: (&str, &str) = ("Look in a folder\u{2026}", "Picks a folder and lists the discs and maps in it. Only those you tick are added");
 pub(super) use host_shell::words::show_in_manager;
 
 /// The name of a group of rows, and what is true of all of them.
@@ -278,9 +278,16 @@ impl Games {
             return feedback::empty(ui, "games-looking", Icon::Disc, "Looking for your games", "The folder ick was given, and every place you added", act, room)
                 .then_some(Ask::CancelScan);
         }
-        let act = cx.studio.dialogs.then_some(("Choose…", ADD.1));
-        let hint = "Drop it on this page, or choose it: a disc image, a folder, or loose .map files. It is read where it is.";
-        feedback::empty(ui, "games-first", Icon::Disc, "Add your Halo 2 disc", hint, act, room).then_some(Ask::Add)
+        let hint = "Drop it on this page, or choose it: a disc image, a folder, or loose .map files. It is read where it is and never copied or changed.";
+        let downloads = crate::app::games::downloads().is_none().then_some("There is no Downloads folder in your home folder");
+        let acts = [
+            Button::new("games-first", "Choose\u{2026}", ADD.1).tone(Tone::Primary).off((!cx.studio.dialogs).then_some(NO_WINDOW)),
+            Button::new("games-downloads", "Look in Downloads", "Lists the discs and maps in your Downloads folder. Only those you tick are added").off(downloads),
+        ];
+        Some(match feedback::empty_choices(ui, Icon::Disc, "Add your Halo 2 disc", hint, &acts, room)? {
+            0 => Ask::Add,
+            _ => Ask::Downloads,
+        })
     }
 }
 
@@ -323,6 +330,12 @@ fn said(cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
         let acts = [Button::new("games-add-cancel", "Cancel", "Stops looking at this disc or folder")];
         return Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &acts }
             .show(ui, width).map(|_| Ask::CancelScan);
+    }
+    if let Some(folder) = cx.app.games_looking() {
+        let words = format!("Looking in {}", super::details::leaf(folder));
+        let acts = [Button::new("games-look-stop", "Cancel", "Stops looking, and adds nothing")];
+        let about = "What is there is listed next, to tick what you want. Nothing is added before that.";
+        return Banner { level: Meant::Info, words: &words, amount: "", bar: Some(None), about, note: "", acts: &acts }.show(ui, width).map(|_| Ask::LookStop);
     }
     if let Some(files) = cx.app.games_copying() {
         let words = format!("Looking for {files}");

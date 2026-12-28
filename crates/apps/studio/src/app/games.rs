@@ -38,6 +38,11 @@ use super::kept::Kept;
 use super::shell::LinkPage;
 use super::{Action, App, store_levels};
 
+#[path = "games_look.rs"]
+mod look;
+
+pub use look::{FolderFound, downloads};
+
 const FILE: &str = "games.json";
 /// The row of Campaign Evolved while no folder of it was added.
 pub const ADD_EVOLVED: &str = "evolved";
@@ -546,8 +551,11 @@ pub struct Games {
     list: Kept<List>,
     pick: Pick,
     queue: Vec<Waiting>,
-    /// What was added last, until a look has been in it.
-    adding: Option<PathBuf>,
+    /// What was added, until a look has been in it.
+    adding: Vec<PathBuf>,
+    /// A folder that is looked in, and what one holds.
+    looking: Option<look::Looking>,
+    found: Option<FolderFound>,
     pub said: Option<Said>,
     /// The files that are copied in beside a game's levels.
     pub(super) copying: Option<Copying>,
@@ -574,7 +582,9 @@ impl Games {
             list,
             pick: Pick::First,
             queue: Vec::new(),
-            adding: None,
+            adding: Vec::new(),
+            looking: None,
+            found: None,
             said: None,
             copying: None,
             away: Away::default(),
@@ -1114,11 +1124,21 @@ impl App {
             // It is in the list already, and was looked for.
             return self.games_show(&id);
         }
-        self.games.adding = Some(place.clone());
+        self.games_take_in(vec![place], &[]);
+    }
+
+    /// Put `places` on the list. What somebody `left` in a folder that is
+    /// listed whole is taken off it.
+    fn games_take_in(&mut self, places: Vec<PathBuf>, left: &[PathBuf]) {
+        self.games.said = None;
+        self.games.adding.extend(places.iter().cloned());
         self.games_keep(|list| {
-            list.away.retain(|a| !a.starts_with(&place));
-            if !list.places.iter().any(|p| p.path == place) {
-                list.places.push(Place { path: place, kinds: Vec::new() });
+            list.away.retain(|a| !places.iter().any(|p| a.starts_with(p)));
+            list.away.extend(left.iter().filter(|l| places.iter().any(|p| l.starts_with(p))).cloned());
+            for path in places {
+                if !list.places.iter().any(|p| p.path == path) {
+                    list.places.push(Place { path, kinds: Vec::new() });
+                }
             }
         });
         self.games_changed();
@@ -1164,27 +1184,33 @@ impl App {
                 }
             });
         }
-        let Some(place) = self.games.adding.take() else { return };
-        let source = look.scan.sources.iter().find(|s| s.path.starts_with(&place)).map(source_id);
-        let evolved = look.levels.iter().find(|f| f.game == campaign_evolved_view::GAME && f.path.starts_with(&place));
-        if let Some(id) = source.or_else(|| evolved.map(|f| format!("evolved:{}", f.path.display()))) {
+        let added = std::mem::take(&mut self.games.adding);
+        let id = |place: &Path| {
+            let source = look.scan.sources.iter().find(|s| s.path.starts_with(place)).map(source_id);
+            let evolved = look.levels.iter().find(|f| f.game == campaign_evolved_view::GAME && f.path.starts_with(place));
+            source.or_else(|| evolved.map(|f| format!("evolved:{}", f.path.display())))
+        };
+        if let Some(id) = added.iter().find_map(|place| id(place)) {
             self.games.pick = Pick::Row(id);
             (self.imports.picked, self.imports.log) = (None, None);
-            return;
         }
+        // Those that hold no game go again, and the first says why.
+        let none: Vec<PathBuf> = added.into_iter().filter(|place| id(place).is_none()).collect();
+        let Some(place) = none.first().cloned() else { return };
         let why = look.scan.unknown.iter().find(|u| u.path.starts_with(&place)).map_or_else(
             || if place.is_dir() { "There are no discs and no .map files in it".to_owned() } else { "There are no levels on it".to_owned() },
             |u| u.reason.clone(),
         );
-        self.games_keep(|list| list.places.retain(|p| p.path != place));
+        self.games_keep(|list| list.places.retain(|p| !none.contains(&p.path)));
         self.games.said = Some(Said::NoGame(place, why));
         self.games_changed();
     }
 
     /// A cancelled look leaves no unlisted disc in the saved list.
     pub(super) fn cancel_games_add(&mut self) {
-        if let Some(path) = self.games.adding.take() {
-            self.games_keep(|list| list.places.retain(|p| p.path != path));
+        let left = std::mem::take(&mut self.games.adding);
+        if !left.is_empty() {
+            self.games_keep(|list| list.places.retain(|p| !left.contains(&p.path)));
             self.games.rev += 1;
         }
     }
@@ -1195,7 +1221,7 @@ impl App {
     }
 
     pub fn games_adding(&self) -> Option<&Path> {
-        self.games.adding.as_deref()
+        self.games.adding.first().map(PathBuf::as_path)
     }
 
     /// Why the row can't be taken off the list, if it can't.
@@ -1442,10 +1468,16 @@ impl App {
     /// `games.list`: the rows, which is picked, and what is under way.
     pub fn games_json(&mut self) -> Value {
         let rows = self.games_rows();
+        let found = self.games.found.as_ref().map(|f| {
+            let held = f.held.iter().map(|h| json!({ "path": h.path, "name": h.name, "says": h.says(), "listed": h.listed, "off": h.off() }));
+            json!({ "folder": f.folder, "held": held.collect::<Vec<_>>() })
+        });
         json!({
             "games": rows.iter().map(Row::json).collect::<Vec<_>>(),
             "picked": self.games_picked(&rows).map(|r| &r.id),
-            "adding": self.games.adding,
+            "adding": self.games_adding(),
+            "looking": self.games_looking(),
+            "found": found,
             "copying": self.games_copying(),
             "making_room": self.games_freeing(),
             "kept": self.games_keep_json(),

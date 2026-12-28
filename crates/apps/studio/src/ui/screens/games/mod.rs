@@ -28,7 +28,7 @@ use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::interact;
-use crate::ui::kit::button;
+use crate::ui::kit::{self, button};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
@@ -49,6 +49,7 @@ const NARROW: f32 = size::GAMES_COMPACT;
 const TAKE_OFF: &str = "Remove from list###games-take-off-ask";
 const START: &str = "Start a level###games-start-ask";
 const DELETE: &str = "Delete converted levels###games-delete-ask";
+const FOUND: &str = "Look in a folder###games-found-ask";
 
 /// The page is in front, so its keys are the keyboard's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
@@ -62,7 +63,7 @@ pub(in crate::ui) fn choose_folder(app: &mut App) {
     }
 }
 
-/// Pick a folder of games, which is looked in from now on.
+/// Pick a folder of games, which is looked in from now on, whole.
 pub(in crate::ui) fn look_in(app: &mut App) {
     if let Some(folder) = FileDialog::new().set_title("Choose a folder to look for games in").pick_folder() {
         app.games_add(&folder);
@@ -89,8 +90,12 @@ fn again(row: &Row) -> What {
 enum Ask {
     /// Pick a disc or a map file to add.
     Add,
-    /// Pick a folder to look in.
+    /// Pick a folder and list what is in it.
     Look,
+    /// The same of the folder downloads go in.
+    Downloads,
+    /// Stop looking in a folder.
+    LookStop,
     CancelScan,
     Rescan,
     Pick(String),
@@ -223,7 +228,7 @@ impl Games {
         self.half = (wide < NARROW).then(|| (tall * 0.5).floor());
         cx.app.poll_content();
         self.read(cx.app);
-        if cx.app.games_adding().is_some() || cx.app.games_copying().is_some() || cx.app.content_scanning() {
+        if cx.app.games_adding().is_some() || cx.app.games_looking().is_some() || cx.app.games_copying().is_some() || cx.app.content_scanning() {
             crate::perf::keep_drawing("games");
         }
     }
@@ -353,8 +358,18 @@ impl Games {
                     cx.app.games_add(&path);
                 }
             }
-            Ask::Look if picker => look_in(cx.app),
-            Ask::Look => {}
+            Ask::Look => {
+                let folder = picker.then(|| FileDialog::new().set_title("Choose a folder to look for games in").pick_folder()).flatten();
+                if let Some(folder) = folder {
+                    cx.app.games_look_in(&folder);
+                }
+            }
+            Ask::Downloads => {
+                if let Some(folder) = crate::app::games::downloads() {
+                    cx.app.games_look_in(&folder);
+                }
+            }
+            Ask::LookStop => cx.app.games_look_stop(),
             Ask::CancelScan => cx.app.cancel_content_scan(),
             Ask::Rescan => cx.app.content_rescan(),
             Ask::Pick(id) => {
@@ -656,6 +671,49 @@ impl Games {
     }
 }
 
+/// What the folder that was looked in holds, to tick what is wanted of it.
+fn found(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let Some(found) = cx.app.games_found() else { return };
+    let title = format!("Found in {}", details::leaf(&found.folder));
+    let (mut want, mut add) = (true, false);
+    crate::ui::kit::dialog::Dialog::new(FOUND).title(&title).show(ui, &mut want, |d| {
+        d.body(|| {
+            let mut flip = None;
+            d.list("##games-found-list", found.held.len(), false, || {
+                for (n, held) in found.held.iter().enumerate() {
+                    let (id, place) = (format!("games-found-{n}"), held.path.display().to_string());
+                    let row = kit::row::Row::new(&id, &held.name).list().tick(held.on).note(held.says()).does(&place).off(held.off());
+                    if row.show(ui).clicked {
+                        flip = Some(n);
+                    }
+                }
+            });
+            if let Some(n) = flip {
+                found.flip(n);
+            }
+        });
+        let words = match found.count() {
+            0 => "Add".to_owned(),
+            n => format!("Add {n}"),
+        };
+        match d.action("games-found", &words, false, found.add_off()) {
+            Some(true) => {
+                add = true;
+                true
+            }
+            hit => hit.is_some(),
+        }
+    });
+    if add {
+        if let Err(why) = cx.app.games_add_found() {
+            cx.app.games.said = Some(crate::app::games::Said::Refused(why));
+        }
+    } else if !want {
+        cx.app.games_look_stop();
+    }
+}
+
 impl Screen for Games {
     fn id(&self) -> &'static str {
         "games"
@@ -682,6 +740,7 @@ impl Screen for Games {
         self.question(cx);
         self.start(cx);
         self.which(cx);
+        found(cx);
     }
 
     /// A narrow window's panes are kept apart, so that moving one there

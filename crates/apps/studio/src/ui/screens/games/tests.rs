@@ -395,6 +395,7 @@ fn a_game_goes_off_the_list_once_it_is_said_yes_to() {
 fn with_no_game_the_page_asks_for_the_disc() {
     page("games-none", Vec::new(), |h, app, _| {
         assert!(has(h, "###games-add") && !has(h, "###games-row-evolved"), "one empty page, not a list of what is missing");
+        assert!(has(h, "###games-first") && has(h, "###games-downloads"), "a disc is chosen, or looked for");
         assert!(on(app).is_none());
         assert!(!has(h, "win:pane-games-levels") && !has(h, "win:pane-games-details"));
     });
@@ -459,5 +460,42 @@ fn later_puts_the_offer_to_convert_away_and_keeps_the_game() {
         assert!(!has(h, "###games-later"), "the offer is put away");
         assert!(has(h, &format!("###games-row-{}", ids[1])), "the game stays");
         assert!(app.content_progress().is_none(), "nothing was started");
+    });
+}
+
+#[test]
+fn a_folder_looked_in_lists_what_it_holds_and_adds_what_is_ticked() {
+    page("games-look-page", three(), |h, app, _| {
+        let shelf = app.data_root().join("shelf");
+        for (dir, map) in [("one", "timberland"), ("two", "gephyrophobia")] {
+            crate::app::games::tests::custom_edition(&shelf.join(dir), &[map]);
+        }
+        for answer in ["cancel", "ok"] {
+            app.games_look_in(&shelf);
+            app.wait_games_look();
+            frames(h, app, 3);
+            assert!(has(h, "###games-found-0") && has(h, "###games-found-1"));
+            press(h, app, "###games-found-1", Button::Left);
+            assert_eq!(app.games_found().unwrap().count(), 1, "a press takes the tick off");
+            press(h, app, &format!("###games-found-{answer}"), Button::Left);
+            assert!(app.games_found().is_none() && !has(h, "###games-found-0"));
+        }
+        assert!(app.content_wait(std::time::Duration::from_secs(10)));
+        let listed: Vec<PathBuf> = app.games_rows().iter().map(|r| r.path.clone()).collect();
+        assert!(listed.contains(&shelf.join("one")) && !listed.contains(&shelf.join("two")), "{listed:?}");
+    });
+}
+
+#[test]
+fn a_folder_with_nothing_in_it_says_so() {
+    page("games-look-empty", three(), |h, app, _| {
+        let empty = app.data_root().join("holiday");
+        std::fs::create_dir_all(&empty).unwrap();
+        app.games_look_in(&empty);
+        app.wait_games_look();
+        frames(h, app, 3);
+        assert!(!has(h, "###games-found-ok") && has(h, "###games-another"));
+        press(h, app, "###games-heard", Button::Left);
+        assert!(!has(h, "###games-another"));
     });
 }

@@ -18,22 +18,22 @@ use crate::app::imports;
 
 pub struct GamesApi;
 
-const LIST: &str = r#"{"games":"[{id,game,kind,name,path,bytes,state,says,next,needs_you,levels:[{map,title,group,state,left_out,why,lacks,can_come_back}]}]","picked":"string|null","adding":"string|null","making_room":"boolean","kept":{"path":"string","elsewhere":"boolean","there":"boolean","moving":"{to,runs,done,total,clearing,time_left,why}|null"},"waiting":"[string]","time_left":"string|null","taken_off":"[string]","said":"string|null"}"#;
+const LIST: &str = r#"{"games":"[{id,game,kind,name,path,bytes,state,says,next,needs_you,levels:[{map,title,group,state,left_out,why,lacks,can_come_back}]}]","picked":"string|null","adding":"string|null","looking":"string|null","found":"{folder,held:[{path,name,says,listed,off}]}|null","making_room":"boolean","kept":{"path":"string","elsewhere":"boolean","there":"boolean","moving":"{to,runs,done,total,clearing,time_left,why}|null"},"waiting":"[string]","time_left":"string|null","taken_off":"[string]","said":"string|null"}"#;
 
 impl Provider for GamesApi {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
             def(
                 m::GAMES_LIST,
-                "The Games page's list: each disc and folder of maps, with its `state` (ready, in_game, new, part, converting, next, older, failed, stopped, unchecked, gone, kept, unread or missing), what it `says`, the one thing it needs `next` and its levels with why one failed. `waiting` are those that are converted after the one that runs, `time_left` is said once two levels of the one that runs are done, `adding` is being looked at, and `said` is what came of the last thing asked",
+                "The Games page's list: each disc and folder of maps, with its `state` (ready, in_game, new, part, converting, next, older, failed, stopped, unchecked, gone, kept, unread or missing), what it `says`, the one thing it needs `next` and its levels with why one failed. `waiting` are those that are converted after the one that runs, `time_left` is said once two levels of the one that runs are done, `adding` is being looked at, `looking` is a folder whose games are listed next in `found`, and `said` is what came of the last thing asked",
                 "{}",
                 LIST,
                 "{}",
             ),
             def(
                 m::GAMES_ADD,
-                "Add the disc image, the folder or the .map file at `path` to the list, or with `put_back` list again what was taken off. It is looked at in the background: games.list has it in `adding` until then, and says so in `said` when there is no game in it. Nothing is copied. REFUSED for a path with nothing at it",
-                r#"{"path?":"string","put_back?":"boolean"}"#,
+                "Add the disc image, the folder or the .map file at `path` to the list, or with `put_back` list again what was taken off. It is looked at in the background: games.list has it in `adding` until then, and says so in `said` when there is no game in it. With `look_in` a folder is looked in first: games.list has what it holds in `found`, and `held` adds those of its paths, or none with `[]`. Nothing is copied. REFUSED for a path with nothing at it, and for one `found` has not got or can't add",
+                r#"{"path?":"string","put_back?":"boolean","look_in?":"string","held?":"[string]"}"#,
                 LIST,
                 r#"{"put_back":true}"#,
             ),
@@ -143,12 +143,44 @@ fn add(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
         app.games_put_back();
         return Ok(());
     }
+    if let Some(folder) = p.opt_str("look_in")? {
+        let folder = PathBuf::from(folder);
+        if !folder.is_dir() {
+            return Err(err(code::REFUSED, format!("there is no folder at {}", folder.display())));
+        }
+        app.games_look_in(&folder);
+        return Ok(());
+    }
+    if let Some(held) = p.0["held"].as_array() {
+        return add_found(app, &held.iter().filter_map(Value::as_str).map(PathBuf::from).collect::<Vec<_>>());
+    }
     let path = PathBuf::from(p.str("path")?);
     if !path.exists() {
         return Err(err(code::REFUSED, format!("there is nothing at {}", path.display())));
     }
     app.games_add(&path);
     Ok(())
+}
+
+/// Tick `paths` of what the last look in a folder found, and add them.
+fn add_found(app: &mut App, paths: &[PathBuf]) -> Result<(), RpcError> {
+    app.poll_content();
+    let refused = |why: String| err(code::REFUSED, why);
+    let Some(found) = app.games_found() else { return Err(refused("no folder was looked in, or it is still being looked in".to_owned())) };
+    if paths.is_empty() {
+        app.games_look_stop();
+        return Ok(());
+    }
+    for path in paths {
+        let held = found.held.iter().find(|h| h.path == *path).ok_or_else(|| refused(format!("{} is not in what was found", path.display())))?;
+        if let Some(why) = held.off() {
+            return Err(refused(format!("{}: {why}", path.display())));
+        }
+    }
+    for held in &mut found.held {
+        held.on = paths.contains(&held.path);
+    }
+    app.games_add_found().map_err(refused)
 }
 
 fn convert(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
@@ -254,6 +286,14 @@ mod tests {
         assert!(app.content_wait(std::time::Duration::from_secs(10)));
         let list = call(&mut app, m::GAMES_LIST, json!({})).unwrap();
         let row = list["games"].as_array().unwrap().iter().find(|g| g["state"] == "new").unwrap_or_else(|| panic!("{list}")).clone();
+        assert_eq!(call(&mut app, m::GAMES_ADD, json!({"held": []})).unwrap_err().code, code::REFUSED, "no folder was looked in");
+        assert_eq!(call(&mut app, m::GAMES_ADD, json!({"look_in": t.0.join("nowhere")})).unwrap_err().code, code::REFUSED);
+        call(&mut app, m::GAMES_ADD, json!({"look_in": t.0})).unwrap();
+        app.wait_games_look();
+        let found = call(&mut app, m::GAMES_LIST, json!({})).unwrap()["found"].clone();
+        assert_eq!((&found["held"][0]["path"], &found["held"][0]["says"]), (&json!(folder), &json!("Added already")), "{found}");
+        assert_eq!(call(&mut app, m::GAMES_ADD, json!({"held": [folder]})).unwrap_err().code, code::REFUSED, "it is there already");
+        assert!(call(&mut app, m::GAMES_ADD, json!({"held": []})).unwrap()["found"].is_null());
         assert_eq!((&list["picked"], &row["levels"][0]["map"]), (&row["id"], &json!("timberland")));
         let after = call(&mut app, m::GAMES_TAKE_OFF, json!({"id": row["id"]})).unwrap();
         assert_eq!(after["taken_off"], json!([folder]));

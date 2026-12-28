@@ -94,7 +94,7 @@ multiplayer is listed as the others are.
 | Part | Click | Else |
 |---|---|---|
 | **Add a game...** | Picks a disc image or a map file. A map file adds the folder it is in | A drop anywhere on the page does the same |
-| **Look in a folder...** | Picks a folder, and lists every game in it | |
+| **Look in a folder...** | Picks a folder and lists what is in it, to tick ([below](#looking-in-a-folder)) | |
 | **All, Need you, Ready** | Which games are listed | |
 | A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, cancel a conversion, its log, show it in Finder, take it off. **Converted** shows what opens and the last conversion time when recorded. **Where converted levels are** shows the converted-level folder and lets you move it |
 | The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
@@ -280,6 +280,22 @@ are in the game's row menu when the banner asks for files.
 What does not fit is not copied, and the page says why. This is the one time
 ick writes in a folder of games.
 
+## Looking in a folder
+
+**Look in a folder...**, and **Look in Downloads** on the empty page, look in
+the folder and its immediate subfolders on a worker. What is there comes up as
+a list, **Found in Downloads**, before anything is added.
+
+| A row | |
+|---|---|
+| Ticked | A disc or a folder of maps, with its game and how many levels it has |
+| **Added already** | It is on the list, so it has no tick to give |
+| Grey, with the reason | A kind ick does not read |
+
+**Add 2** puts what is ticked on the list. Where the folder itself holds loose
+maps and is ticked, what was left unticked inside it stays off the list.
+A folder with no game in it says so. One dropped on the page is added whole.
+
 ## Campaign Evolved
 
 Its row's details have what can be brought in: the level e10 as a grey box, and
@@ -324,6 +340,7 @@ App::games_rows() -> ui::screens::games
 |---|---|
 | `App::games_rows`, `games_picked`, `games_pick`, `games_show` | the list, what is picked in it, and Games on one of them |
 | `App::games_add`, `games_moved`, `games_take_off`, `games_put_back` | the places |
+| `App::games_look_in`, `games_found`, `games_add_found` (`app/games_look.rs`) | what a folder holds, ticked before it is added |
 | `App::games_convert`, `games_leave_alone`, `games_open` | what is done with a game or a level |
 | `App::games_start` (`app/games_start.rs`) | a level of one's own from another |
 | `App::games_copy_in` (`app/games_shared.rs`), `h1_store::shared_maps` | a missing file, looked for, checked and copied |
@@ -342,4 +359,3 @@ levels share the store's.
 | What | Why |
 |---|---|
 | Deleting the levels of Campaign Evolved, the Map Pack and Halo 2 for Windows | They are not converted level by level, so there is no receipt of what one reads |
-| Choosing which games of a folder to list | All are listed, and each can be taken off |
