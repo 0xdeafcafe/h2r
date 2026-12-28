@@ -250,7 +250,7 @@ impl Bytes {
     }
 
     /// Go to the field at `offset`: the whole of it when it starts there.
-    fn go(&mut self, offset: u32) {
+    fn pick_at(&mut self, offset: u32) {
         let at = self.map.base + offset;
         let len = self.map.leaf_at(at).map(|i| &self.map.nodes[i]).filter(|n| n.address == at).map_or(1, |n| n.len);
         self.pick_run(offset, len);
@@ -373,7 +373,7 @@ impl Bytes {
     fn follow(&mut self, app: &App, id: TagId, actions: &mut Vec<Action>) {
         if let Some(to) = self.holds() {
             self.open.extend(self.current());
-            self.go(self.map.offset(to));
+            self.pick_at(self.map.offset(to));
         } else if let Some(tag) = self.names(app.shown_tags(), id) {
             go_to_tag(app, tag, actions);
         }

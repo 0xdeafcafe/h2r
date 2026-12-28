@@ -45,7 +45,7 @@ fn corners(w: &Walk<'_>) -> Result<Vec<[i64; 3]>> {
 }
 
 /// The picture's camera, and where the picture is.
-fn seen(w: &Walk<'_>, id: TagId) -> Result<(Camera, Rect)> {
+fn seen(w: &mut Walk<'_>, id: TagId) -> Result<(Camera, Rect)> {
     let field = rect(w, PICTURE)?;
     let room = [field[2] - field[0], field[3] - field[1]];
     let posed = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?;
@@ -60,7 +60,7 @@ fn on_screen(camera: &Camera, [l, t, r, b]: Rect, p: math::Vec3) -> Result<[f32;
 }
 
 /// The middle of the largest face that is seen whole from here.
-fn a_face(w: &Walk<'_>, id: TagId) -> Result<[f32; 2]> {
+fn a_face(w: &mut Walk<'_>, id: TagId) -> Result<[f32; 2]> {
     let (camera, field) = seen(w, id)?;
     let mesh = mesh(w)?;
     let eye = camera.eye();

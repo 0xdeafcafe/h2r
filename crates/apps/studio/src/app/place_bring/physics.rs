@@ -84,20 +84,35 @@ impl App {
         let set = self.package_set();
         let fresh = self.place_bring.physics.saved.as_ref().is_some_and(|s| Arc::ptr_eq(&s.set, &set) && s.map == map);
         if !fresh {
-            let mut drives = BTreeMap::new();
-            for package in self.stack_packages() {
-                for p in self.patches_read(&package).unwrap_or_default() {
-                    let drive = p.take.as_ref().and_then(|t| parse_key(t.drive.as_deref()?).ok());
-                    if let (Some(drive), Ok(key)) = (drive, p.key())
-                        && brings(&p, &key, &map)
-                    {
-                        drives.entry(key).or_insert(drive);
-                    }
-                }
-            }
+            let drives = self.drives_saved(&map);
             self.place_bring.physics.saved = Some(Saved { set, map, drives });
         }
         self.place_bring.physics.saved.as_ref()?.drives.get(key).cloned()
+    }
+
+    /// The Halo 2 vehicles the packages in use say `map`'s own run.
+    fn drives_saved(&self, map: &str) -> BTreeMap<TagKey, TagKey> {
+        let mut drives = BTreeMap::new();
+        for package in self.stack_packages() {
+            for p in self.patches_read(&package).unwrap_or_default() {
+                let drive = p.take.as_ref().and_then(|t| parse_key(t.drive.as_deref()?).ok());
+                if let (Some(drive), Ok(key)) = (drive, p.key())
+                    && brings(&p, &key, map)
+                {
+                    drives.entry(key).or_insert(drive);
+                }
+            }
+        }
+        drives
+    }
+
+    /// What [`App::drive_of`] says of each vehicle, read once for a build.
+    pub(super) fn drives_now(&self) -> impl Fn(&TagKey) -> Option<TagKey> + '_ {
+        let saved = self.session.map_name().map(|map| self.drives_saved(map)).unwrap_or_default();
+        move |key| match self.place_bring.physics.made.get(key) {
+            Some(made) => made.clone(),
+            None => saved.get(key).cloned(),
+        }
     }
 
     /// Run the vehicle `id` on Halo 2's physics, or on its own game's. Takes

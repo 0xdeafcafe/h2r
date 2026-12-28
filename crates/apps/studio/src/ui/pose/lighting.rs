@@ -158,7 +158,7 @@ fn controls(ui: &Ui, app: &mut App) {
     });
     crate::ui::kit::form::layout::field_row(ui, "Fill", "", column, |w| lamp(ui, "fill", "Fill", &mut rig.fill, FILL_MAX, w));
     crate::ui::kit::form::layout::field_row(ui, "Rim", "", column, |w| lamp(ui, "rim", "Rim", &mut rig.rim, RIM_MAX, w));
-    if !compact && crate::ui::kit::disclosure::fold(ui, "Fill and rim directions##pose-light-more", false) {
+    if crate::ui::kit::disclosure::fold(ui, "Fill and rim directions##pose-light-more", false) {
         action_group(ui, |row| {
             for (id, l) in [("fill", &mut rig.fill), ("rim", &mut rig.rim)] {
                 row.item(SMALL_BALL, |ui| {

@@ -502,7 +502,7 @@ fn finish(doc: &TagDoc, b: &mut Bytes, id: TagId, typed: Typing, actions: &mut V
     }
     let bytes = match typed.what {
         What::At => match byte_map::go_to(&b.map, b.caret.at(), &typed.text) {
-            Ok(to) => return b.go(to),
+            Ok(to) => return b.pick_at(to),
             Err(why) => Err(why),
         },
         What::Hex => byte_map::parse_hex(&typed.text),

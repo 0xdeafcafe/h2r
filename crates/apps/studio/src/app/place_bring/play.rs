@@ -381,9 +381,10 @@ impl App {
     /// The takes of the tags to come among `placed`, for a build to add.
     fn takes_to_add(&self, placed: &BTreeSet<TagId>) -> Vec<Add> {
         let coming = self.place_bring.coming.iter().filter(|(id, _)| placed.contains(id));
+        let drive_of = self.drives_now();
         coming
             .map(|(_, c)| {
-                let drive = self.drive_of(&c.key).as_ref().map(key_text);
+                let drive = drive_of(&c.key).as_ref().map(key_text);
                 let what = What::Taken { from: c.from.clone(), drive };
                 Add { group: fourcc_text(c.key.group), path: c.key.path.clone(), what }
             })
