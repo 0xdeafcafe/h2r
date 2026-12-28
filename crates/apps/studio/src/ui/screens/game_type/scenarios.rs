@@ -44,6 +44,7 @@ pub(super) struct Side {
 struct Keep {
     name: String,
     seed: f32,
+    error: Option<String>,
 }
 
 /// The line `line` of the script (from 1) as a place to jump to.
@@ -190,29 +191,33 @@ fn printout(ui: &Ui, run: Option<&CaseRun>, lines: &mut Pick, focused: bool, roo
 fn keep_dialog(ui: &Ui, app: &mut App, side: &mut Side) {
     let Some(mut ask) = side.keep.take() else { return };
     let mut want = true;
-    let mut go = false;
     let lead = format!("Keep the first *{KEPT_SECONDS} seconds* of a simulated match to check that the script scores it the same way.");
     crate::ui::kit::dialog::Dialog::new(KEEP).lead(&lead).show(ui, &mut want, |d| {
         d.body(|| {
             let name = Tip::new("Name", "What the scenario is called. Its file is named for the script and this");
-            d.input("Name", "rules-keep-name-value", name, "first blood", &mut ask.name, None);
+            if d.input("Name", "rules-keep-name-value", name, "first blood", &mut ask.name, ask.error.as_deref()) {
+                ask.error = None;
+            }
             let seed = Tip::new("Seed", "Another number is another match. The same one is the same match every time");
             d.form("Seed", |w| Number::new("rules-keep-seed-value", seed, w).step(1.0, 0).ends(SEEDS).show(ui, &mut ask.seed));
         });
-        let foot = d.action("rules-keep-match", "Keep", false, None);
-        go = foot == Some(true);
-        foot.is_some()
-    });
-    if go {
-        match app.rules.keep_match(&ask.name, ask.seed.round() as u64) {
-            Ok((path, left)) => {
-                side.picked = path.file_stem().map(|s| s.to_string_lossy().into_owned());
-                let more = if left.is_empty() { String::new() } else { format!(". A file cannot hold {}", left.join(", ")) };
-                app.info(format!("Kept {}{more}", path.display()));
-            }
-            Err(why) => app.error(why),
+        match d.action("rules-keep-match", "Keep", false, None) {
+            Some(true) => match app.rules.keep_match(&ask.name, ask.seed.round() as u64) {
+                Ok((path, left)) => {
+                    side.picked = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+                    let more = if left.is_empty() { String::new() } else { format!(". A file cannot hold {}", left.join(", ")) };
+                    app.info(format!("Kept {}{more}", path.display()));
+                    true
+                }
+                Err(why) => {
+                    ask.error = Some(why);
+                    false
+                }
+            },
+            pressed => pressed.is_some(),
         }
-    } else if want {
+    });
+    if want {
         side.keep = Some(ask);
     }
 }
@@ -256,7 +261,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
             let at = place(&cx.app.rules, line);
             cx.app.rules.jump(at);
         }
-        Some(Asked::Keep) => side.keep = Some(Keep { name: String::new(), seed: SEEDS[0] }),
+        Some(Asked::Keep) => side.keep = Some(Keep { name: String::new(), seed: SEEDS[0], error: None }),
         None => {}
     }
     keep_dialog(ui, cx.app, side);
