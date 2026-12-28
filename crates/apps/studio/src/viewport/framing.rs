@@ -10,7 +10,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::stage::Stage;
 use super::{CameraPointer, ViewportView, World};
 use crate::ui::kit::marks::{Edge, Over};
-use crate::ui::kit::tokens::MESH_EDGE;
+use crate::ui::kit::tokens::{self, MESH_EDGE};
 
 /// A level's picture, wide over high.
 pub(crate) const SHAPE: f32 = PREVIEW_W as f32 / PREVIEW_H as f32;
@@ -224,6 +224,10 @@ impl ViewportView {
         if !frame.hide_thirds {
             over.lines(&thirds(rect), MESH_EDGE, false);
         }
+        // Above its top left corner, or in it when the view ends there.
+        let corner = [origin[0] + rect[0] * size[0], origin[1] + rect[1] * size[1]];
+        let words = format!("Level picture  {PREVIEW_W} \u{d7} {PREVIEW_H}");
+        over.chip(ui, [corner[0], corner[1] - tokens::size::TOOL - tokens::space::ICON], &words, tokens::LABEL);
         true
     }
 }
