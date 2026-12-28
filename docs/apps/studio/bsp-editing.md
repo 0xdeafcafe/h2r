@@ -36,6 +36,10 @@ Tab takes it, and the whole level opens as one mesh with it
 `ui/screens/world/geometry/mod.rs` (`Geometry`) has the options bar, the
 chip and the status bar, `geometry/form.rs` (`Form`) the pane, `geometry/looks.rs` its material cards.
 
+The arrow at the end of the bar holds tools that do not fit. With Soft
+on, focus Reach or Falloff and use Up and Down to change it. During a
+move, the wheel or Page Up and Page Down change Reach.
+
 ```text
  [Vertex | Edge | Face | Piece] [Box  Lasso  Paint] [Move  Turn  Size] [Soft]
  Level structure      World stage                Rail    Geometry
@@ -56,7 +60,7 @@ chip and the status bar, `geometry/form.rs` (`Form`) the pane, `geometry/looks.r
 | Selection | everything, nothing, the rest, more, less, joined, facing the same way | `WholeAction::Select` | `bsp.whole.select` |
 | Move, turn and size | the three typed, done as one step | `WholeAction::Shape` | `bsp.whole.shape` |
 | Shape the ground | raise, smooth, round off; how far a soft edit reaches | `WholeAction::Shape` | `bsp.whole.shape` |
-| Surface | the selected faces' material, the four most used as cards, each on a ball in the level's light, or its texture when nothing of it draws alone (`looks.rs`); the texture's size and turn; painting it ([below](#retexture-and-paint)) | `MeshOp::SetMaterial`, `MeshOp::UvTransform` | `bsp.whole.op`, `bsp.whole.paint` |
+| Surface | the selected faces' material, texture size and turn, and [painting](#retexture-and-paint). Cards for the four most used materials wrap to fit their names. Hover for the full path. Each shows a ball in the level's light or the base texture (`looks.rs`). Water uses an icon because its reflections depend on the scene. | `MeshOp::SetMaterial`, `MeshOp::UvTransform` | `bsp.whole.op`, `bsp.whole.paint` |
 | Level structure | structure, cluster or instance definition, with face counts and access to the raw tags | `WholeAction::Open`, `WholeSelect::Room`, `AreaAction::Edit` | `area.list`, `area.select`, `bsp.whole.select {room}` |
 | Room | include placed pieces, keep collision in step and choose what the stage shows | `WholeAction::Open`, `BspAction::KeepCollision`, `CollisionView`, `RebuildCollision` | `bsp.whole.open`, `area.mode`, `bsp.mesh.rebuild_collision` |
 | Pieces | take the rest of a piece, move it, copy it, make it a placed piece, set placed pieces into their rooms, as a save does ([bsp-surgery.md](bsp-surgery.md)) | `BspAction::Surgery` | `bsp.mesh.snip`, `bsp.mesh.transform`, `bsp.mesh.settle` |

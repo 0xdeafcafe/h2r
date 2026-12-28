@@ -159,6 +159,10 @@ fn the_facts_and_the_hint_follow_the_selection_and_the_checks_what_is_open() {
     assert!(hand.status(&app).hint.starts_with("Click the level"));
     assert!(hand.now.off(BuildOp::Inset).is_some(), "nothing is selected to work on");
     assert!(hand.now.save_off.is_some(), "and nothing was changed to save");
+    act(&mut app, WholeAction::Select(WholeSelect::All));
+    hand.now.read(&mut app);
+    assert!(hand.now.off(BuildOp::Pull).is_some());
+    assert!(!hand.status(&app).hint.contains("E pulls it out"));
     act(&mut app, WholeAction::Select(WholeSelect::Room(0)));
     hand.now.read(&mut app);
     assert_eq!(hand.facts(&app).unwrap().0, "2 faces");

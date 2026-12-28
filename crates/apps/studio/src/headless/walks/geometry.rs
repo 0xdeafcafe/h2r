@@ -49,9 +49,15 @@ fn controls(w: &mut Walk<'_>) -> Result<()> {
     for name in ["Vertex", "Edge", "Face", "Piece"] {
         w.words("tools-world", name);
     }
-    for id in ["box", "lasso", "brush", "move", "turn", "size", "soft", "reach", "falloff"] {
-        let target = format!("tools-world>##geometry-{id}");
-        w.check(w.h.scene.find(&target).is_ok(), target);
+    let tools = ["box", "lasso", "brush", "move", "turn", "size", "soft", "reach", "falloff"];
+    let hidden: Vec<_> = tools.into_iter().map(|id| format!("##geometry-{id}"))
+        .filter(|id| w.h.scene.find(&format!("tools-world>{id}")).is_err()).collect();
+    if !hidden.is_empty() {
+        w.click("tools-world>##world-more")?;
+        for id in hidden {
+            w.check(w.h.scene.find(&id).is_ok(), format!("{id} missing from bar and overflow"));
+        }
+        w.click("win:tools-world@1,1")?;
     }
     for op in BuildOp::ALL {
         let target = format!("pane-world-geometry>###{}", op.id());
@@ -83,7 +89,7 @@ fn material(app: &App, wall: Wall) -> Result<u16> {
     used.into_iter()
         .take(4)
         .map(|(index, _)| index)
-        .find(|&slot| shader(slot).is_some() && shader(slot) != shader(wall.old))
+        .find(|&slot| whole.materials.iter().any(|m| m.index == slot && !m.water && m.shader.is_some() && m.shader != shader(wall.old)))
         .context("no card with a different shader")
 }
 
@@ -224,7 +230,8 @@ fn coagulation_base_wall() -> Result<()> {
             w.click("###geometry-put-back")?;
             ensure!(w.app.desk().whole_trying().is_none(), "Put it back left a preview");
             wall.surface(&w.app, 0., wall.old)?;
-            w.h.aim(&point(w.project(wall.centre)?))?;
+            let centre = point(w.project(wall.centre)?);
+            w.h.aim(&centre)?;
             w.input(Step::Wait(2))
         });
         w.step("pointer-pull", |w| {

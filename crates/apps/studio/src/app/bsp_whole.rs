@@ -81,6 +81,9 @@ pub struct WholeMaterial {
     pub name: String,
     /// The bitmap a paint stroke on its faces lands in.
     pub base: Option<TagId>,
+    /// Water needs the scene behind it. Its first bitmap can be a
+    /// distortion map, unsuitable as a colour swatch.
+    pub water: bool,
 }
 
 /// A whole structure as it is read, to open: its meshes and its materials.
@@ -927,8 +930,11 @@ pub(super) fn read_materials<R: std::io::Read + std::io::Seek>(map: &mut map::Ma
 pub(super) fn material_at<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, index: usize, id: TagId) -> WholeMaterial {
     let shader = map.tag(id).ok().filter(|t| t.group.0 == *b"shad").map(|t| (t.id, t.name.clone()));
     let base = shader.as_ref().and_then(|(id, _)| native_render::load::base_map(map, *id));
+    let water = shader.is_some() && scenario_edit::scene::shader_bitmaps(map, id)
+        .is_ok_and(|(template, _)| scenario_edit::scene::is_water_template(&template));
     WholeMaterial {
         index: index as u16,
+        water,
         name: shader
             .as_ref()
             .and_then(|(_, n)| n.clone())

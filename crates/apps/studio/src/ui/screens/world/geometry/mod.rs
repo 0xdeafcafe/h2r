@@ -145,7 +145,7 @@ impl Now {
 }
 
 const fn key(keys: &'static str) -> Bound {
-    if keys.is_empty() { Bound::None } else { Bound::Own(keys) }
+    if keys.is_empty() { Bound::Focused("Return") } else { Bound::Own(keys) }
 }
 
 /// `1 face`, `14,622 faces`.
@@ -200,6 +200,9 @@ fn hint(app: &App, now: &Now) -> String {
         return "Drag on the level to paint its texture. P goes back to selecting.".into();
     }
     if now.status.as_ref().is_some_and(|s| s.selected > 0) {
+        if now.off(BuildOp::Pull).is_some() {
+            return "G moves it, R turns it, S sizes it. Pick a face to pull it out.".into();
+        }
         return "G moves it, R turns it, S sizes it, E pulls it out. Esc lets it go.".into();
     }
     let click = if app.bsp.build.piece { "Click a piece of the level" } else { "Click the level" };
@@ -211,11 +214,6 @@ fn hint(app: &App, now: &Now) -> String {
 }
 
 impl Geometry {
-    /// Whether what is next in the bar, `width` wide, still has room.
-    fn fits(cx: &Cx<'_, '_>, start: f32, width: f32) -> bool {
-        cx.ui.cursor_screen_pos()[0] - start + width < cx.room[0]
-    }
-
     fn picks(&self, cx: &mut Cx<'_, '_>) {
         if let Some(t) = focused(cx.app) {
             let mode = cx.app.modeling.session.mesh(t).map(|m| m.selection().mode());
@@ -235,7 +233,7 @@ impl Geometry {
         }
     }
 
-    fn soft(cx: &mut Cx<'_, '_>, tools: &mut WholeTools, start: f32) {
+    fn soft(cx: &mut Cx<'_, '_>, tools: &mut WholeTools) {
         use geometry_edit::mesh_edit::Falloff;
         let ui = cx.ui;
         let does = "A move also draws along what is near, less the further it is";
@@ -246,18 +244,15 @@ impl Geometry {
             return;
         }
         bar::next(ui);
-        if Self::fits(cx, start, RADIUS_W) {
-            let tip = Tip::new("Reach", "How far from what is selected a soft edit goes. The wheel changes it during a move");
-            let reach = Number::new("geometry-reach", tip, RADIUS_W).ends([0.05, 50.0]).step(0.05, 1).unit("units");
-            bar::centred(ui, size::FIELD, || reach.show(ui, &mut tools.radius));
-            bar::next(ui);
-        }
-        if Self::fits(cx, start, FALLOFF_W) {
-            let on = Falloff::ALL.iter().position(|f| *f == tools.falloff).unwrap_or(0);
-            let tip = Tip::new("Falls off", "The shape a soft edit draws the ground into");
-            if let Some(n) = Combo::new("geometry-falloff", tip, FALLOFFS[on], FALLOFF_W).bar().choose(ui, &FALLOFFS, on) {
-                tools.falloff = Falloff::ALL[n];
-            }
+        let tip = Tip::new("Reach", "How far a soft edit reaches. During a move, use the wheel or Page Up and Page Down")
+            .key(Bound::Focused("Up / Down"));
+        let reach = Number::new("geometry-reach", tip, RADIUS_W).ends([0.05, 500.0]).step(0.05, 1).unit("units");
+        bar::centred(ui, size::FIELD, || reach.show(ui, &mut tools.radius));
+        bar::next(ui);
+        let on = Falloff::ALL.iter().position(|f| *f == tools.falloff).unwrap_or(0);
+        let tip = Tip::new("Falloff", "How quickly a soft edit weakens with distance").key(Bound::Focused("Up / Down"));
+        if let Some(n) = Combo::new("geometry-falloff", tip, FALLOFFS[on], FALLOFF_W).bar().choose(ui, &FALLOFFS, on) {
+            tools.falloff = Falloff::ALL[n];
         }
     }
 }
@@ -285,13 +280,13 @@ impl Hand for Geometry {
             return;
         }
         let ui = cx.ui;
-        let start = ui.cursor_screen_pos()[0];
+        // Submit every group. bar::tools measures even the items it
+        // leaves out, then offers them under the overflow arrow.
         self.picks(cx);
         let was = cx.app.bsp.whole_tools.clone();
         let mut tools = was.clone();
-        let group = 3.0 * size::TOOL;
         bar::gap(ui);
-        if Self::fits(cx, start, group) && part.is_none_or(|t| t.kind == TargetKind::Cluster) {
+        if part.is_none_or(|t| t.kind == TargetKind::Cluster) {
             for (n, (tool, id, icon, name, does, keys)) in DRAGS.into_iter().take(if part.is_some() { 2 } else { 3 }).enumerate() {
                 if n > 0 {
                     bar::next(ui);
@@ -302,7 +297,7 @@ impl Hand for Geometry {
             }
             bar::gap(ui);
         }
-        if Self::fits(cx, start, group) {
+        {
             let op = &mut cx.studio.viewport.op;
             for (n, (handle, id, icon, name, does, keys)) in HANDLES.into_iter().enumerate() {
                 if n > 0 {
@@ -314,8 +309,8 @@ impl Hand for Geometry {
             }
             bar::gap(ui);
         }
-        if part.is_none() && Self::fits(cx, start, size::TOOL) {
-            Self::soft(cx, &mut tools, start);
+        if part.is_none() {
+            Self::soft(cx, &mut tools);
         }
         if tools != was {
             cx.actions.push(Action::Bsp(BspAction::WholeTools(tools)));
