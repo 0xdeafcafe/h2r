@@ -54,6 +54,8 @@ fn a_picked_flock_has_its_rows_and_its_graph() {
     assert!(h.scene.find("pane-world-flock>###flock-creature").is_ok());
     assert!(h.scene.find("pane-world-behaviour>###creature-node-2").is_ok(), "Turn is in the graph");
     assert!(h.scene.find("tools-world>##creature-flight").is_err());
+    assert!(h.scene.find("tools-world>##world-snap").is_err());
+    assert!(h.scene.find("pane-world-flock>###flock-graph").is_ok());
     let row = |field: &str| h.scene.find(&format!("pane-world-flock>{field}")).unwrap().0;
     assert!(row("##flock-least-press")[1] < row("##flock-most-press")[1]);
     let sizes = [row("##flock-size_low-press"), row("##flock-size_high-press")];
