@@ -20,8 +20,16 @@ export interface PlaySetup {
   timeLimit?: number;
   score?: number;
   difficulty?: string;
+  /** How many bots play the round, and how well: the level is then hosted as a lobby they join, inside the runtime. */
+  bots?: number;
+  skill?: string;
   /** Nothing moves once it is loaded, until `sim.mount`. */
   hold?: boolean;
+}
+
+/** What the lobby's keys are drawn from: the runtime has no randomness of its own. */
+function lobbySeed(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** The runtime's option string for `s`: a value it could not hold is refused here, not passed on. */
@@ -41,6 +49,7 @@ export function playOptions(s: PlaySetup): string {
     `play=${s.stem}`, "agent=1",
     word("variant", s.variant), word("difficulty", s.difficulty),
     count("time_limit", s.timeLimit), count("score", s.score),
+    count("bots", s.bots), word("skill", s.skill), s.bots ? `live_seed=${lobbySeed()}` : null,
     s.hold ? "hold=1" : null,
   ].filter(Boolean).join(" ");
 }

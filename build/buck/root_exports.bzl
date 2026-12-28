@@ -1627,6 +1627,7 @@ def root_exports():
             "web/src/halo2/studio/play.ts",
             "web/src/halo2/studio/structures.ts",
             "web/src/halo2/studio/tagLists.ts",
+            "web/src/halo2/studio/tryRange.ts",
             "web/src/halo2/studio/xbox.ts",
             "web/src/halo2/studioPlay.ts",
             "web/src/halo2/styles.css",

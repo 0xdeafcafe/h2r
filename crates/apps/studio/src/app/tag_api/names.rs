@@ -281,6 +281,15 @@ pub fn placement_label(scenario: &Scenario, kind: BlockKind, index: usize) -> St
     format!("{index}: {name}")
 }
 
+/// The placement `target` names by its `block` and `index`, if the open level
+/// has it.
+pub fn placement_at(app: &crate::App, target: &serde_json::Value) -> Option<(BlockKind, usize)> {
+    let block = target["block"].as_str()?;
+    let index = usize::try_from(target["index"].as_u64()?).ok()?;
+    let kind = scenario_edit::layout::BLOCKS.iter().map(|def| def.kind).find(|kind| block_name(*kind) == block)?;
+    (index < app.session.scenario()?.block(kind).len()).then_some((kind, index))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

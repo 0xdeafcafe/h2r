@@ -8,11 +8,8 @@ use content_kit::stage::texture::{Image, Rgba};
 use content_kit::stage::{Layout, Player, sky};
 use forge_shapes::Shape;
 
-use super::Kind;
-use super::stage::{BOARDS, Spot};
-use crate::app::pose_background::{Background, grid};
-
-pub(super) const SPOT: Spot = Spot { at: [0.0; 3], quarter: 0, built: true };
+use crate::spot::BOARDS;
+use crate::{Colours, Kind, SPOT, grid};
 
 /// How far to each side of the start's line the targets stand. A shot is
 /// taken from the start; a vehicle, up to a tank, drives between them.
@@ -21,7 +18,7 @@ fn aside(driven: bool) -> f32 {
 }
 
 /// `driven` leaves a vehicle a lane between the targets.
-pub(super) fn build(player: Player, driven: bool) -> Result<(Layout, Brushed), String> {
+pub(crate) fn build(player: Player, driven: bool, colours: Colours) -> Result<(Layout, Brushed), String> {
     let template = starter_map::Template::named("range").map_err(|e| e.to_string())?;
     let mut layout = template.lit_layout(player).map_err(|e| e.to_string())?;
     let bay = &mut layout.bays[0];
@@ -34,7 +31,7 @@ pub(super) fn build(player: Player, driven: bool) -> Result<(Layout, Brushed), S
     bay.light = Light::Flat;
     layout.floor.size = 128.0;
     layout.floor.label_every = grid::MAJOR.step;
-    layout.dome = Some(dome());
+    layout.dome = Some(dome(colours));
     layout.check().map_err(|e| e.to_string())?;
 
     let mut doc = template.structure.ok_or("The range template has no structure")?;
@@ -47,7 +44,7 @@ pub(super) fn build(player: Player, driven: bool) -> Result<(Layout, Brushed), S
     }
 
     let mut brushed = built.brushed;
-    brushed.materials = vec![picture("preview_grid", tile()), picture("target", target())];
+    brushed.materials = vec![picture("preview_grid", tile(colours)), picture("target", target(colours))];
     // The builder projects dev UVs along the dominant axis in world space.
     // Keep that projection across joins, with one tile per heavy line.
     let scale = starter.repeat("dev") as f32 / grid::MAJOR.step;
@@ -124,21 +121,20 @@ fn picture(name: &str, image: Image) -> Material {
     Material::Picture(Picture { name: name.into(), image, cut_out: false })
 }
 
-fn colour(strength: f32) -> [f32; 3] {
-    let palette = Background::grid_colours();
+fn colour(palette: Colours, strength: f32) -> [f32; 3] {
     std::array::from_fn(|i| palette.wall[i] + palette.floor[i] * strength)
 }
 
-fn rgba(strength: f32) -> Rgba {
-    let [r, g, b] = colour(strength).map(|c| (c * 255.0).round() as u8);
+fn rgba(palette: Colours, strength: f32) -> Rgba {
+    let [r, g, b] = colour(palette, strength).map(|c| (c * 255.0).round() as u8);
     [r, g, b, 255]
 }
 
 /// The shader's grid at full strength. In the map the footprint is a
 /// texel and the game's texture filtering thins the lines with distance.
-fn tile() -> Image {
+fn tile(colours: Colours) -> Image {
     const SIDE: u32 = 512;
-    let mut image = Image::new(SIDE, SIDE, rgba(grid::FLOOR));
+    let mut image = Image::new(SIDE, SIDE, rgba(colours, grid::FLOOR));
     let coverage = |lines: grid::Lines| -> [f32; SIDE as usize] {
         let step = lines.step / grid::MAJOR.step * SIDE as f32;
         std::array::from_fn(|i| {
@@ -153,16 +149,16 @@ fn tile() -> Image {
     for y in 0..SIDE as usize {
         for x in 0..SIDE as usize {
             let ink = fine[x].max(fine[y]) + major[x].max(major[y]);
-            image.set(x as u32, y as u32, rgba(grid::FLOOR + ink));
+            image.set(x as u32, y as u32, rgba(colours, grid::FLOOR + ink));
         }
     }
     image
 }
 
 /// Concentric marks in the grid's two line colours, one per board.
-fn target() -> Image {
-    let mut image = Image::new(128, 128, rgba(grid::FLOOR + grid::FINE.strength));
-    let ink = rgba(grid::FLOOR + grid::FINE.strength + grid::MAJOR.strength);
+fn target(colours: Colours) -> Image {
+    let mut image = Image::new(128, 128, rgba(colours, grid::FLOOR + grid::FINE.strength));
+    let ink = rgba(colours, grid::FLOOR + grid::FINE.strength + grid::MAJOR.strength);
     for y in 0..image.height {
         for x in 0..image.width {
             let radius = (x as f32 - 63.5).hypot((y as f32 - 63.5) * 1.2);
@@ -174,30 +170,30 @@ fn target() -> Image {
     image
 }
 
-fn dome() -> Dome {
-    let mut image = Image::new(512, 256, rgba(0.0));
+fn dome(colours: Colours) -> Dome {
+    let mut image = Image::new(512, 256, rgba(colours, 0.0));
     for y in 0..image.height {
         let (_, elevation) = sky::angles(0.0, (y as f32 + 0.5) / image.height as f32);
         let ray_z = elevation.to_radians().sin();
-        let row = rgba(grid::GLOW * (-ray_z.abs() * grid::FALLOFF).exp());
+        let row = rgba(colours, grid::GLOW * (-ray_z.abs() * grid::FALLOFF).exp());
         for x in 0..image.width {
             image.set(x, y, row);
         }
     }
-    Dome { picture: image.into(), sky: None, haze: colour(grid::GLOW), fog: None, beyond: None }
+    Dome { picture: image.into(), sky: None, haze: colour(colours, grid::GLOW), fog: None, beyond: None }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::LIFT;
-    use crate::play::try_it::Part;
+    use crate::{LIFT, Part};
 
     const PLAYER: Player = Player { height: 0.7, radius: 0.2 };
+    const COLOURS: Colours = Colours { floor: [0.3, 0.7, 1.0], wall: [0.02, 0.05, 0.1] };
 
     #[test]
     fn one_start_facing_down_the_grid() {
-        let (layout, course) = build(PLAYER, false).unwrap();
+        let (layout, course) = build(PLAYER, false, COLOURS).unwrap();
         assert_eq!(layout.player, PLAYER);
         assert_eq!(layout.bays.len(), 1);
         let bay = &layout.bays[0];
@@ -210,7 +206,7 @@ mod tests {
 
         let sky = &layout.dome.as_ref().unwrap().picture;
         assert_eq!(sky.width, 2 * sky.height);
-        assert_eq!(sky.get(0, 0), rgba(0.0));
+        assert_eq!(sky.get(0, 0), rgba(COLOURS, 0.0));
         assert!(sky.get(0, sky.height / 2)[2] > sky.get(0, 0)[2]);
         let [Material::Picture(grid), Material::Picture(_)] = course.materials.as_slice() else {
             panic!("the grid and boards need only their own pictures");
@@ -225,7 +221,7 @@ mod tests {
     /// fired at.
     #[test]
     fn a_vehicle_has_a_lane_between_the_targets() {
-        let (_, course) = build(PLAYER, true).unwrap();
+        let (_, course) = build(PLAYER, true, COLOURS).unwrap();
         for far in BOARDS {
             let x = -8.0 + f32::from(far) + 0.05;
             for y in [-2.4, -1.5, 0.0, 1.5, 2.4] {
@@ -237,7 +233,7 @@ mod tests {
 
     #[test]
     fn the_driving_surfaces_and_boards_are_solid() {
-        let (_, course) = build(PLAYER, false).unwrap();
+        let (_, course) = build(PLAYER, false, COLOURS).unwrap();
         let open = |p| course.collision.leaf_at(p).is_some();
         let surface = |x, y, z: f32| {
             assert!(open([x, y, z + 0.02]), "blocked above {x}, {y}, {z}");

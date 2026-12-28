@@ -6628,6 +6628,7 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "tempfile",
+ "try-range",
  "workspace",
  "xbe",
  "xiso",
@@ -10228,6 +10229,7 @@ name = "page-play"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "try-range",
 ]
 
 [[package]]
@@ -13923,6 +13925,7 @@ dependencies = [
  "term-keys",
  "texture-upscale",
  "timeline",
+ "try-range",
  "ureq",
  "variants",
  "vfs",
@@ -14967,6 +14970,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "try-range"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blockout-build",
+ "content-kit",
+ "forge-shapes",
+ "map",
+ "scenario-core",
+ "serde",
+ "serde_json",
+ "starter-map",
+ "tag-repo-build",
+ "tags",
+]
+
+[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15883,6 +15903,7 @@ dependencies = [
  "audio",
  "background",
  "bink-hle",
+ "bots",
  "campaign-evolved-game",
  "content",
  "dsound",

@@ -723,8 +723,19 @@ pub struct Worker {
     /// is empty; `true` when the map is not counted in the summary yet.
     later: VecDeque<(String, bool)>,
     log: Box<dyn FnMut(&str) + Send>,
+    /// No files: the last mesh stays in `kept`.
+    in_memory: bool,
+    kept: Option<Kept>,
     on_built: Box<dyn FnMut(&str, &MapData) + Send>,
     shared: Arc<Shared>,
+}
+
+/// What a pass has to do, and did.
+#[derive(Default)]
+struct Pass {
+    q: Queue,
+    seen: HashSet<String>,
+    sum: Summary,
 }
 
 impl Worker {
@@ -745,6 +756,8 @@ impl Worker {
                 threads: crate::vis::Threads::foreground(),
                 later: VecDeque::new(),
                 log: Box::new(|l| eprintln!("{l}")),
+                in_memory: false,
+                kept: None,
                 on_built: Box::new(|_, _| {}),
                 shared: Arc::clone(&shared),
             },
@@ -799,6 +812,12 @@ impl Worker {
         self
     }
 
+    /// Reads and writes no file: the browser's worker, which has no disk.
+    pub fn in_memory(mut self, on: bool) -> Self {
+        self.in_memory = on;
+        self
+    }
+
     /// After the pass, wait for [`Handle::want`] until [`Handle::stop`].
     pub fn stay(mut self, stay: bool) -> Self {
         self.stay = stay;
@@ -825,61 +844,13 @@ impl Worker {
     /// [`Worker::stay`]) the maps asked for until stopped. Returns the
     /// summary of everything done.
     pub fn run(mut self) -> Summary {
-        let mut q = Queue::default();
-        let mut seen: HashSet<String> = HashSet::new();
-        for s in (self.scan)().into_iter().filter(|s| played(s.as_ref())) {
-            seen.insert(s.key().to_ascii_lowercase());
-            q.push(s);
-        }
-        if let Some(f) = self.first.take() {
-            q.prioritise(&f);
-        }
+        let mut pass = self.begin();
         let start = Instant::now();
-        let mut sum = Summary::default();
         let mut summarised = false;
-        loop {
-            let (wants, stop) = self.take_wants();
-            if stop {
-                break;
-            }
-            for w in wants.iter().rev() {
-                // Again from the scan: the map may be new, or changed
-                // since it was looked at.
-                for s in (self.scan)().into_iter().filter(|s| played(s.as_ref())) {
-                    let key = s.key().to_ascii_lowercase();
-                    if s.key().eq_ignore_ascii_case(&w.name) || seen.insert(key) {
-                        q.push(s);
-                    }
-                }
-                if let Some(src) = self
-                    .lookup
-                    .as_mut()
-                    .and_then(|lookup| lookup(&w.name, w.path.as_deref()))
-                    && played(src.as_ref())
-                {
-                    q.push_for(src, w.generation);
-                } else if w.generation.is_some() {
-                    (self.log)(&format!(
-                        "bots: {}: active map source unavailable; walking without a mesh",
-                        w.name
-                    ));
-                }
-                q.prioritise(&w.name);
-            }
-            if let Some(job) = q.jobs.pop_front() {
-                self.one(job, &mut sum);
-                continue;
-            }
-            if let Some((map, count)) = self.later.pop_front() {
-                match crate::vis::status(&self.dir, &map) {
-                    crate::vis::Status::Fresh => {}
-                    why => self.grids(&map, why, &mut sum, count, None),
-                }
-                continue;
-            }
+        while self.drain(&mut pass) {
             if !summarised {
                 summarised = true;
-                let line = summary_line(&sum, start.elapsed().as_secs_f32());
+                let line = summary_line(&pass.sum, start.elapsed().as_secs_f32());
                 (self.log)(&line);
             }
             if !self.stay {
@@ -893,7 +864,73 @@ impl Worker {
                     .unwrap_or_else(|e| e.into_inner()),
             );
         }
-        sum
+        pass.sum
+    }
+
+    /// The worker where no thread can wait: each call does what was asked
+    /// since the last, and answers `false` once it was stopped.
+    pub fn turns(mut self) -> impl FnMut() -> bool + Send {
+        let mut pass = self.begin();
+        move || self.drain(&mut pass)
+    }
+
+    fn begin(&mut self) -> Pass {
+        let mut pass = Pass::default();
+        for s in (self.scan)().into_iter().filter(|s| played(s.as_ref())) {
+            pass.seen.insert(s.key().to_ascii_lowercase());
+            pass.q.push(s);
+        }
+        if let Some(f) = self.first.take() {
+            pass.q.prioritise(&f);
+        }
+        pass
+    }
+
+    /// Everything queued and asked for, until none is left. `false` once
+    /// the worker was stopped.
+    fn drain(&mut self, pass: &mut Pass) -> bool {
+        loop {
+            let (wants, stop) = self.take_wants();
+            if stop {
+                return false;
+            }
+            for w in wants.iter().rev() {
+                // Again from the scan: the map may be new, or changed
+                // since it was looked at.
+                for s in (self.scan)().into_iter().filter(|s| played(s.as_ref())) {
+                    let key = s.key().to_ascii_lowercase();
+                    if s.key().eq_ignore_ascii_case(&w.name) || pass.seen.insert(key) {
+                        pass.q.push(s);
+                    }
+                }
+                if let Some(src) = self
+                    .lookup
+                    .as_mut()
+                    .and_then(|lookup| lookup(&w.name, w.path.as_deref()))
+                    && played(src.as_ref())
+                {
+                    pass.q.push_for(src, w.generation);
+                } else if w.generation.is_some() {
+                    (self.log)(&format!(
+                        "bots: {}: active map source unavailable; walking without a mesh",
+                        w.name
+                    ));
+                }
+                pass.q.prioritise(&w.name);
+            }
+            if let Some(job) = pass.q.jobs.pop_front() {
+                self.one(job, &mut pass.sum);
+                continue;
+            }
+            if let Some((map, count)) = self.later.pop_front() {
+                match crate::vis::status(&self.dir, &map) {
+                    crate::vis::Status::Fresh => {}
+                    why => self.grids(&map, why, &mut pass.sum, count, None),
+                }
+                continue;
+            }
+            return true;
+        }
     }
 
     fn one(&mut self, job: Job, sum: &mut Summary) {
@@ -932,6 +969,9 @@ impl Worker {
             name: cache::source_key(&key, &header.name),
             ..header
         };
+        if self.in_memory {
+            return self.one_in_memory(src.as_mut(), &header, generation, sum);
+        }
         let stamp = Stamp::now(header.fingerprint);
         let mut status = status(&self.dir, &header.name, header.fingerprint);
         drop(read_header);
@@ -1017,7 +1057,45 @@ impl Worker {
     }
 }
 
+/// The mesh of the last map built, where no file can hold it.
+struct Kept {
+    name: String,
+    fingerprint: u64,
+    data: Arc<MapData>,
+}
+
 impl Worker {
+    /// [`Self::one`] with no files: the mesh is kept for the load it was
+    /// built ahead of. Its grids and the spots are left out, since each is
+    /// minutes on the one thread there is; without them line of sight walks
+    /// the cells.
+    fn one_in_memory(&mut self, src: &mut dyn Source, header: &MapHeader, generation: Option<u64>, sum: &mut Summary) {
+        let name = header.name.as_str();
+        let same = |kept: &&Kept| kept.name == name && kept.fingerprint == header.fingerprint;
+        if self.force || self.kept.as_ref().filter(same).is_none() {
+            let t = Instant::now();
+            let data = match src.build_with(self.threads) {
+                Ok(bsps) => bsps.into_iter().next(),
+                Err(e) => {
+                    (self.log)(&format!("bots: nav mesh for {name} not built: {e}"));
+                    None
+                }
+            };
+            let Some(data) = data else {
+                sum.failed.push(name.to_owned());
+                return;
+            };
+            (self.log)(&format!("bots: built the nav mesh for {name}: {} polygons in {:.1} s", data.nav.polys.len(), t.elapsed().as_secs_f32()));
+            (self.on_built)(name, &data);
+            sum.built.push(name.to_owned());
+            self.kept = Some(Kept { name: name.to_owned(), fingerprint: header.fingerprint, data: Arc::new(data) });
+        }
+        let (Some(generation), Some(kept)) = (generation, &self.kept) else { return };
+        if offer(name, Arc::clone(&kept.data), generation) {
+            (self.log)(&format!("bots: {name}: the new nav mesh is in use"));
+        }
+    }
+
     /// The map's superbounce spots: read from the file beside its nav
     /// data when that is the scan the map and scanner are at, else
     /// scanned and saved ([`crate::spots`]). Published either way.

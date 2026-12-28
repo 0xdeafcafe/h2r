@@ -28,13 +28,13 @@ use scenario_edit::layout::{self, BLOCKS, FieldDef};
 use scenario_edit::scenario::PlacementId;
 use scenario_edit::{BlockKind, Scenario};
 
-use super::objects::drive::placements::live;
+use super::placed::live;
 
 /// The scenario's placement blocks as the game is taken to hold them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Baseline {
     blocks: BTreeMap<BlockKind, LoadedBlock>,
-    object_rows: super::objects::Rows,
+    object_rows: super::placed::Rows,
     creation: Creation,
 }
 
@@ -132,7 +132,7 @@ pub struct Diff {
 impl Baseline {
     pub fn source(s: &Scenario) -> Self {
         Self {
-            object_rows: super::objects::source(s),
+            object_rows: super::placed::source(s),
             creation: Creation::default(),
             blocks: BLOCKS
                 .iter()
@@ -170,13 +170,13 @@ impl Baseline {
             .collect();
         Baseline {
             blocks,
-            object_rows: super::objects::document(s),
+            object_rows: super::placed::document(s),
             creation: Creation::default(),
         }
     }
 
     /// Placement frames in the file, independent of subsequent field acknowledgements.
-    pub(super) fn object_rows(&self) -> &super::objects::Rows {
+    pub(super) fn object_rows(&self) -> &super::placed::Rows {
         &self.object_rows
     }
 
@@ -185,9 +185,9 @@ impl Baseline {
         &self,
         kind: BlockKind,
         index: usize,
-    ) -> Option<super::objects::Frame> {
+    ) -> Option<super::placed::Frame> {
         let bytes = self.blocks.get(&kind)?.entries.get(index)?;
-        super::objects::Frame::from_entry(kind, bytes)
+        super::placed::Frame::from_entry(kind, bytes)
     }
 
     pub(super) fn creation_slots(&self) -> impl Iterator<Item = (BlockKind, usize)> + '_ {
@@ -408,17 +408,17 @@ impl Baseline {
         old.layout_rev = t.layout_rev;
 
         if layout::block(t.block).object_type.is_some() {
-            let (mut kept, mut rows): (super::objects::Rows, super::objects::Rows) =
+            let (mut kept, mut rows): (super::placed::Rows, super::placed::Rows) =
                 std::mem::take(&mut self.object_rows)
                     .into_iter()
                     .partition(|(key, _)| key.block == t.block);
             for (index, id) in t.ids.iter().enumerate() {
-                let key = super::objects::Key { block: t.block, id: *id };
+                let key = super::placed::Key { block: t.block, id: *id };
                 let frame = kept.remove(&key).map_or_else(
-                    || super::objects::Frame::from_entry(t.block, &t.entries[index]),
+                    || super::placed::Frame::from_entry(t.block, &t.entries[index]),
                     |row| row.frame,
                 );
-                rows.insert(key, super::objects::Row { index, frame });
+                rows.insert(key, super::placed::Row { index, frame });
             }
             self.object_rows = rows;
         }
@@ -488,7 +488,7 @@ impl Transaction {
         let n16 = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
         let n32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         PlacementEditParams {
-            block: crate::api::block_name(self.block),
+            block: crate::app::tag_api::block_name(self.block),
             was_count: n32(self.was_count),
             count: n32(self.count),
             records: self
@@ -795,7 +795,7 @@ mod tests {
         assert_eq!(base.len(kind), 1);
         let rows: Vec<_> = base.object_rows().iter().filter(|(k, _)| k.block == kind).collect();
         assert_eq!(rows.len(), 1);
-        let survivor = super::super::objects::key(s.scenario().unwrap(), kind, 0).unwrap();
+        let survivor = super::super::placed::key(s.scenario().unwrap(), kind, 0).unwrap();
         assert_eq!((*rows[0].0, rows[0].1.index), (survivor, 0));
 
         // Undo is the inverse call: the removed placement comes back to its

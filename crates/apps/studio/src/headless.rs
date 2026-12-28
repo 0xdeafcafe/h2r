@@ -1455,7 +1455,6 @@ mod tests {
             ("play/stage_act.rs", "time scales"),
             ("play/pane_size.rs", "texture coordinates"),
             ("play/apart.rs", "a sample frame's spheres"),
-            ("play/try_it/course.rs", "grayscale pixels in the course's generated textures"),
         ];
         fn check(src: &Path, file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {

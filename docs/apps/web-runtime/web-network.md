@@ -83,6 +83,10 @@ Nothing waits: an empty socket answers `WSAEWOULDBLOCK` and readiness is
 answered at once. `live-hle`'s feature `memory-sockets` uses the same
 adapter natively, to run a game with the browser's sockets.
 
+A round with bots that Studio starts ([web-play.md](../studio-web/web-play.md#bots))
+is hosted on the same sockets. The bots are peers in the host's own
+process, and no datagram of it leaves the page.
+
 ## Game traffic
 
 The browser's datagrams leave the in-memory sockets on one of two paths

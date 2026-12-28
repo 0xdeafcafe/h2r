@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { folderImage, type FolderFile } from "../../src/halo2/folderImage";
-import { droppedFiles, folderFiles, gameFolder } from "../../src/halo2/gameFolder";
+import { pick } from "../../src/halo2/files";
+import { cannotPlayFolder, droppedFiles, folderFiles, gameFolder } from "../../src/halo2/gameFolder";
 
 const sector = 2048;
 function part(path: string, text = path): FolderFile {
@@ -138,4 +139,11 @@ test("webkit drop reads all directory batches where lasting handles are unavaila
   const { files, handle } = await droppedFiles({ items: [entry], files: [] } as unknown as DataTransfer);
   expect(handle).toBeNull();
   expect(files.map((file) => file.webkitRelativePath)).toEqual(["game/default.xbe", "game/media.dat"]);
+});
+
+test("a whole game's folder is played, and one of maps says what it lacks", () => {
+  const game = gameFolder(["default.xbe", "maps/mainmenu.map", "maps/shared.map", "maps/fonts/a"].map((path) => at(`disc/${path}`)));
+  const source = pick([game.image!]);
+  expect(source).toEqual({ kind: "iso", image: game.image! });
+  expect(cannotPlayFolder(gameFolder([at("game/maps/mainmenu.map")]).missing)).toContain("no default.xbe");
 });

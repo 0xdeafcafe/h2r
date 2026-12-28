@@ -301,6 +301,7 @@ pub(crate) mod shader_users;
 pub mod shader_override;
 pub mod shell;
 pub mod shortcuts;
+pub mod spawn_tag;
 pub mod subject;
 pub mod tag_api;
 pub(crate) mod attach;

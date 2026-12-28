@@ -7,6 +7,8 @@
 pub(in crate::ui::screens) mod bar;
 #[cfg(not(feature = "native"))]
 mod browser;
+#[cfg(not(feature = "native"))]
+mod page_trial;
 mod bytes;
 pub(in crate::ui) mod changes;
 mod copy_to;
@@ -23,6 +25,7 @@ mod shape;
 pub(in crate::ui) mod side;
 mod ground;
 pub(in crate::ui) mod steer;
+mod trial_tools;
 /// The browser build shows the globals as their fields.
 #[cfg(feature = "native")]
 mod values;

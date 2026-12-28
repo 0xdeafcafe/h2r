@@ -5,7 +5,9 @@
 
 use dear_imgui_rs::TextureId;
 
-pub use page_play::{Ask, Eye, Game, GameType, Level, Phase, Place, Said, Start, View, Way};
+pub use page_play::{Ask, Bots, Eye, Game, GameType, Level, Phase, Place, Said, Skill, Spawn, Start, View, Way};
+
+use scenario_edit::RotationField;
 
 use crate::app::App;
 use crate::app::environment::SunAt;
@@ -29,6 +31,21 @@ pub fn place_of(app: &App) -> Place {
     let camera = app.session.camera();
     let (yaw, pitch) = agent_proto::sim::yaw_pitch(camera.forward().map(f64::from)).unwrap_or_default();
     Place { pos: camera.eye(), yaw, pitch }
+}
+
+/// Where a game that starts at `spawn` puts him: the level's own spawn needs
+/// no place, and has the camera's.
+pub fn start_place(app: &App, spawn: Spawn) -> Result<Place, &'static str> {
+    if spawn != Spawn::Selection {
+        return Ok(place_of(app));
+    }
+    let at = app.session.selected_transform().ok_or("Pick something in the level first: the game starts you at it")?;
+    let [x, y, z] = at.position;
+    let yaw = match at.rotation {
+        Some(RotationField::Ypr([yaw, ..]) | RotationField::Facing(yaw)) => f64::from(yaw).to_degrees(),
+        None => 0.0,
+    };
+    Ok(Place { pos: [x, y, z + ::try_range::LIFT], yaw, pitch: 0.0 })
 }
 
 /// The editor's camera as the game takes it, in a picture of `aspect` (width

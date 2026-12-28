@@ -6,7 +6,8 @@ use dear_imgui_rs::Ui;
 
 use super::{GameSays, Request, WebStudio};
 use crate::app::shortcuts;
-use crate::play::game::{Ask, GameType, Level, Phase, Picture, Said, Start, View, Way, hour_of, place_of};
+use crate::play::game::{Ask, Bots, GameType, Level, Phase, Picture, Place, Said, Skill, Spawn, Start, View, Way, hour_of, place_of, start_place};
+use crate::play::{page_sync, try_it};
 use crate::ui::interact;
 use crate::ui::kit::button::{self, Split, Stands, Tool};
 use crate::ui::kit::field::Combo;
@@ -21,7 +22,10 @@ const STOP: &str = "Stop the game";
 const PAUSE: &str = "Pause or resume the game";
 const PAUSE_HERE: &str = "Resume the game with your character at the camera";
 
-const NO_BOTS: &str = "Bots join through a System Link game, which a page has no sockets for. The desktop app has them";
+/// Why the level's own rows rest while a tag is tried.
+const TRIED: &str = "A tag is tried in the range. End it, and play the level";
+
+const ALONE: &str = "Bots play a round. A mission has none";
 
 /// What a press of the Play button does as things stand.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,24 +106,39 @@ impl WebStudio {
             }
             Press::GoOn => self.editor.game().pause(false),
             Press::Walk => self.walk_here(ui),
-            Press::Focus => self.take_controls(),
+            Press::Focus => self.take_controls(ui),
         }
     }
 
     fn start_game(&mut self, ui: &Ui) {
         let Some(level) = self.level() else { return };
-        let place = place_of(self.editor.app());
+        let Some(place) = self.place_to_start(false) else { return };
         self.show_level();
         self.editor.game().play(level, place, ui.time());
     }
 
+    /// Where the game starts you, or why it cannot, said.
+    fn place_to_start(&mut self, again: bool) -> Option<Place> {
+        let spawn = self.editor.game().starts_at(again);
+        match start_place(self.editor.app(), spawn) {
+            Ok(place) => Some(place),
+            Err(why) => {
+                self.say(super::Tone::Info, why);
+                None
+            }
+        }
+    }
+
     fn restart_game(&mut self, ui: &Ui) {
         let Some(level) = self.level() else { return };
-        let place = place_of(self.editor.app());
+        let Some(place) = self.place_to_start(true) else { return };
         self.editor.game().restart(level, place, ui.time());
     }
 
     fn walk_here(&mut self, ui: &Ui) {
+        if self.editor.game().trial().is_some() {
+            return self.say(super::Tone::Info, TRIED);
+        }
         let place = place_of(self.editor.app());
         self.show_level();
         let game = self.editor.game();
@@ -127,7 +146,15 @@ impl WebStudio {
         game.focus(true);
     }
 
-    fn take_controls(&mut self) {
+    fn take_controls(&mut self, ui: &Ui) {
+        // The room is in the pane of the tag that is tried, not in the World.
+        if self.editor.game().trial().is_some() {
+            return self.editor.game().focus(true);
+        }
+        // Nobody is in a level that runs by itself: he is put in it.
+        if self.editor.game().nobody() {
+            return self.walk_here(ui);
+        }
         self.show_level();
         let game = self.editor.game();
         game.see(View::Spartan);
@@ -204,6 +231,42 @@ impl WebStudio {
         }
     }
 
+    fn spawn_rows(&mut self, ui: &Ui) {
+        let nothing = start_place(self.editor.app(), Spawn::Selection).err();
+        let game = self.editor.game();
+        for spawn in Spawn::ALL {
+            let does = match spawn {
+                Spawn::Level => "Where the level puts you",
+                Spawn::Camera => "Where ick's camera is when it starts",
+                Spawn::Selection => "At what is picked in the level when it starts",
+            };
+            let off = nothing.filter(|_| spawn == Spawn::Selection && spawn != game.spawn);
+            if MenuRow::new(spawn.id(), spawn.words()).does(does).radio(spawn == game.spawn).off(off).show(ui) {
+                game.spawn = spawn;
+            }
+        }
+    }
+
+    fn bot_rows(&mut self, ui: &Ui) {
+        let game = self.editor.game();
+        for n in 0..=Bots::MOST {
+            let words = if n == 0 { "None".to_owned() } else { n.to_string() };
+            if MenuRow::new(&format!("web-bots-{n}"), &words).does("Bots in a round, in this page alone").radio(n == game.bots.count).show(ui) {
+                game.bots.count = n;
+            }
+        }
+    }
+
+    fn skill_rows(&mut self, ui: &Ui) {
+        let game = self.editor.game();
+        for skill in Skill::ALL {
+            let row = MenuRow::new(skill.name(), skill.words()).does("Mixed is Normal, Heroic and Easy in turn");
+            if row.radio(skill == game.bots.skill).show(ui) {
+                game.bots.skill = skill;
+            }
+        }
+    }
+
     /// The ways to play, what can be done in the game that runs, and its end.
     /// They are the Game menu's too.
     pub(super) fn play_rows(&mut self, ui: &Ui) {
@@ -223,23 +286,32 @@ impl WebStudio {
         menu::sub_with_icon(ui, "web-play-types", "Game type", "What a round is played as, from the next start", own_type, Some(Icon::Flag), || {
             self.type_rows(ui);
         });
-        menu::sub_with_icon(ui, "web-play-bots", "Bots", "How many play, and how well", Some(NO_BOTS), Some(Icon::Bot), || {});
+        menu::sub_with_icon(ui, "web-play-spawn", "Spawn", "Where a round or a mission starts you, from the next start", None, Some(Icon::Walk), || self.spawn_rows(ui));
+        let alone = mission.then_some(ALONE);
+        menu::sub_with_icon(ui, "web-play-bots", "Bots", "How many play a round with you, from its next start", alone, Some(Icon::Bot), || self.bot_rows(ui));
+        let none = alone.or((self.editor.game().bots.count == 0).then_some("Add a bot first"));
+        menu::sub(ui, "web-play-skill", "Skill of the bots", "How well they play, from the next start", none, || self.skill_rows(ui));
         menu::rule(ui);
         let game = self.editor.game();
         let (running, stop) = (game.running_off(), game.stop_off());
         let (free, paused) = (game.running() && game.view() == View::Free, game.paused());
+        let level = running.or(game.trial().is_some().then_some(TRIED));
         let here = MenuRow::new("web-put-here", "Put my Spartan here").does("Puts your Spartan where the camera is, in the game that runs");
-        if here.icon(Icon::Walk).key(Bound::Panel(PAUSE_HERE)).off(running).show(ui) {
+        if here.icon(Icon::Walk).key(Bound::Panel(PAUSE_HERE)).off(level).show(ui) {
             self.walk_here(ui);
             self.editor.game().pause(false);
         }
         let camera = MenuRow::new("web-free", "Free camera").does("The game goes on, seen from ick's own camera");
-        if camera.icon(Icon::Camera).check(free).off(running).show(ui) {
-            self.editor.game().see(if free { View::Spartan } else { View::Free });
+        if camera.icon(Icon::Camera).check(free).off(level).show(ui) {
+            if free {
+                self.take_controls(ui);
+            } else {
+                self.editor.game().see(View::Free);
+            }
         }
         let take = MenuRow::new("web-take", "Take controls").does("Gives the game the mouse and keys. Escape gives them back");
         if take.icon(Icon::Controller).off(running).show(ui) {
-            self.take_controls();
+            self.take_controls(ui);
         }
         menu::rule(ui);
         let (icon, words) = if paused { (Icon::Play, "Resume") } else { (Icon::Pause, "Pause") };
@@ -328,13 +400,20 @@ impl WebStudio {
     pub(super) fn play_asks(&mut self, ui: &Ui) {
         self.take_heard(ui);
         let now = ui.time();
+        if std::mem::take(&mut self.editor.app().pairing.restart_due) {
+            self.restart_game(ui);
+        }
+        self.start_trial(now);
         let app = self.editor.app();
         app.pairing.game_in_view = false;
+        app.follow_play();
+        page_sync::follow(app, now);
         let hour = hour_of(app);
         let game = &mut app.pairing.game;
         game.hour(hour);
         game.tick(now);
         let (asks, said) = (game.take_asks(), game.take_said());
+        try_it::follow(app);
         for said in said {
             match said {
                 Said::Info(text) => self.say(super::Tone::Info, text),
@@ -355,6 +434,18 @@ impl WebStudio {
         }
     }
 
+    /// A tag the Preview pane asked to try: the room is made over the open level.
+    fn start_trial(&mut self, now: f64) {
+        let level = self.level();
+        let pairing = &mut self.editor.app().pairing;
+        let Some(trying) = pairing.trial_due.take() else { return };
+        if let Some(level) = level {
+            return pairing.game.try_it(level, trying, now);
+        }
+        pairing.trying = try_it::View::default();
+        self.say(super::Tone::Info, "Open a level first: the range is made out of what it has");
+    }
+
     /// Start the open map with the edits it has, saved or not.
     fn ask_start(&mut self, start: Start) {
         // What is painted goes in beside bytes that may be on their way.
@@ -363,7 +454,10 @@ impl WebStudio {
         }
         match self.editor.play_copy(&start.level.stem) {
             Ok(changes) => {
-                let ask = serde_json::json!({ "setup": start.setup(), "changed": changes.is_some(), "size": start.size });
+                if start.range.is_none() {
+                    page_sync::started(self.editor.app());
+                }
+                let ask = serde_json::json!({ "setup": start.setup(), "changed": changes.is_some(), "size": start.size, "range": start.range });
                 self.requests.push(Request::Play { ask: ask.to_string(), patches: changes.unwrap_or_default() });
             }
             Err(why) => {

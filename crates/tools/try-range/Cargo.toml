@@ -1,0 +1,36 @@
+[package]
+name = "try-range"
+description = "Where a vehicle, a weapon or a thing with health is tried: the grid room as a map of its own, its stage of ramps, and the places on it"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/try-range/try-range.md"]
+status = "in progress"
+
+# Builds for wasm32: the page's worker makes the room, and Studio's page has
+# the places on it alone.
+[features]
+# The room as a map: `course` and `room`.
+build = [
+    "dep:anyhow", "dep:blockout-build", "dep:content-kit", "dep:forge-shapes", "dep:starter-map",
+    "dep:tag-repo-build", "dep:tags",
+]
+
+[dependencies]
+map.workspace = true
+scenario-core = { path = "../scenario-core" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow = { workspace = true, optional = true }
+blockout-build = { path = "../blockout-build", optional = true }
+content-kit = { path = "../content-kit", optional = true }
+forge-shapes = { path = "../../formats/forge-shapes", optional = true }
+starter-map = { path = "../starter-map", optional = true }
+tag-repo-build = { workspace = true, optional = true }
+tags = { workspace = true, optional = true }
+
+[lints]
+workspace = true

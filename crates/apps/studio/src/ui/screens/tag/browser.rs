@@ -91,31 +91,8 @@ pub(in crate::ui::screens) mod try_it {
 
     use map::TagId;
 
-    use super::{Cx, feedback, Level};
+    use super::Cx;
     use crate::ui::kit::button::Button;
-    use crate::play::try_it::Kind;
 
-    #[derive(Default)]
-    pub(in super::super) struct TrialUi;
-
-    impl TrialUi {
-        pub(in super::super) fn switch(&mut self, _: &mut crate::app::App, _: TagId, _: Option<Kind>, _: Option<Kind>) {}
-    }
-
-    pub(in super::super) fn draw(
-        cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2],
-        _: &mut TrialUi, still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2]),
-    ) {
-        let label = match kind {
-            Kind::Drive => "Drive",
-            Kind::Fire => "Fire",
-            Kind::Damage => "Live damage",
-        };
-        use crate::ui::kit::{layout::{Area, Dock}, tokens::size};
-        let ui = cx.ui;
-        let mut page = Dock::new(ui, Area::here(ui, room));
-        let why = format!("Use the {} desktop app to try {} in a running game.", crate::brand::PRODUCT, label.to_lowercase());
-        page.top(size::row(), |line| feedback::message(ui, Level::Info, &why, line.width()));
-        page.fill(|body| still(cx, body.size()));
-    }
+    pub(in super::super) use super::super::page_trial::{TrialUi, draw};
 }

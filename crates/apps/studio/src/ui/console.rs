@@ -167,8 +167,7 @@ impl ConsoleUi {
     }
 
     pub(super) fn game_status_hint(&self) -> Option<&'static str> {
-        (self.view == View::Game && self.game.connected())
-            .then_some("Tab completes the name. Return runs it in the game. Up and Down recall earlier commands.")
+        if self.view == View::Game { self.game.hint() } else { None }
     }
 
     /// Draw the Console over `room`: its tabs with the shown one's tools,

@@ -71,6 +71,8 @@ starter-map = { path = "../../tools/starter-map", optional = true }
 # The ready-made structures of a level (src/structures.rs).
 structure-pack = { path = "../../tools/structure-pack", optional = true }
 anyhow = { workspace = true, optional = true }
+# The room a tag open in Studio is tried in.
+try-range = { path = "../../tools/try-range", features = ["build"], optional = true }
 # File > Export structure as GLB.
 structure-import = { path = "../../tools/structure-import", optional = true }
 # A package's build, and what it changes of a level's file.

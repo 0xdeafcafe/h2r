@@ -406,7 +406,10 @@ installed levels and their campaign cards. See
 With option `play=<map file's name>` the game starts that level at once, with no
 menus (`src/play.rs`, `game_core::level_boot`). `variant`, `time_limit` and
 `score` choose a stock game type, `difficulty` a mission's, and `hold=1` leaves
-the simulation unmounted until `sim.mount`. A map given by `h2rt_play_map` is
+the simulation unmounted until `sim.mount`. `bots` (1 to 15) and `skill`
+host the level as a System Link lobby those bots join, as
+`game::editor_bots` does natively. Its XNet keys come of `live_seed`, 32
+random bytes in hex, which the page gives. A map given by `h2rt_play_map` is
 served byte for byte over the content packages' rewrite; without one the
 disc's own level goes through it. Saves and settings are neither read nor
 kept ([web-play.md](../studio-web/web-play.md)).

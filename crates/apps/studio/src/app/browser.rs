@@ -190,6 +190,7 @@ pub mod map_cards {
 }
 pub mod map_tags;
 mod map_undo;
+pub(crate) mod play_changes;
 pub(crate) mod together;
 pub mod material;
 pub(crate) mod mesh_model;
@@ -353,6 +354,7 @@ mod stage {
     mod sky;
 }
 pub mod sky_from;
+pub(crate) mod spawn_tag;
 pub mod sky_list;
 pub mod sky_outside;
 pub mod sky_pick;
@@ -964,6 +966,8 @@ pub struct App {
     /// What the visitor is told of a long job while they look at something
     /// else.
     pub notices: notices::Notices,
+    /// What was changed during play (`app::play_changes`).
+    pub(crate) play_changes: play_changes::PlayChanges,
     /// Edits that were made together and are one step (`app::together`).
     pub(crate) together: together::Groups,
     /// The time of day that could not be kept, so it is not tried each frame.
@@ -1069,6 +1073,7 @@ impl App {
             xbox: Default::default(),
             dialogs: Default::default(),
             notices: Default::default(),
+            play_changes: Default::default(),
             together: Default::default(),
             unkept: None,
             package_sets: Default::default(),

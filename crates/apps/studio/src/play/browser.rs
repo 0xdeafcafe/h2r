@@ -15,6 +15,10 @@ pub mod engine {
     pub use page::Engine;
 }
 pub mod local;
+pub mod page_sync;
+mod placed;
+mod sync;
+mod tag_diff;
 /// The scripts the game has of its own, by what a start would name them.
 pub mod mode;
 pub mod sun;
@@ -25,10 +29,14 @@ pub mod issues {
     pub use index::{Issue, IssueIndex, Kind};
 }
 
-/// What the running game would be asked to do with a tag.
+/// What the page's game is asked to do with a tag.
 pub mod try_it {
-    mod kind;
-    pub use kind::Kind;
+    mod needs;
+    mod page;
+    pub use ::try_range::{Kind, Part};
+    use needs::made_of;
+    pub use needs::{fired_by, seats};
+    pub use page::{Op, View, ended, follow, off, request, waits};
 }
 
 /// The words for when an edit shows in a game.
@@ -58,6 +66,14 @@ pub struct Bridge {
     pub game_picture: Option<game::Picture>,
     /// The World showed it, or would have, in the last frame.
     pub game_in_view: bool,
+    /// The tag that is tried in it.
+    pub trying: try_it::View,
+    /// A trial whose start is still to be asked of the page.
+    pub trial_due: Option<page_play::Trying>,
+    /// What the game has of the level's edits.
+    pub sync: page_sync::PageSync,
+    /// The Changes pane asked for the game to start again.
+    pub restart_due: bool,
 }
 
 impl Bridge {

@@ -148,6 +148,11 @@ the nav mesh, and shared read-only by every bot in the process.
   (`vis/tests.rs`), `a_built_grid_is_saved_where_the_game_loads_it_and_used`
   (`autonav/tests.rs`: written to `cache::dir`, where the glue loads).
   Bump `vis::VERSION` when the cells, the proof or the margins change.
+- **In the browser.** The game there has one thread and no disk. The
+  worker takes a turn between frames (`autonav::Worker::turns`) and keeps
+  the level's mesh in memory (`in_memory`), so each visit builds it again
+  and the game stands still meanwhile. It makes no visibility grid and
+  finds no superbounce spots, and every sight ray is cast.
 - **Loading.** The glue reads the `.vis` with the `.bots` and attaches it
   only when its stamp and walls hash match. Otherwise it logs why and
   every sight ray is cast:

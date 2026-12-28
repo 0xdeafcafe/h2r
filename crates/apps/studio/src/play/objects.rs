@@ -10,105 +10,14 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use agent_proto::{Kind, ObjectId};
 use live_mirror::Sample;
-use scenario_edit::geometry::{Vec3, rotation};
+use scenario_edit::BlockKind;
 use scenario_edit::layout::{self, BLOCKS};
-use scenario_edit::scenario::PlacementId;
-use scenario_edit::{BlockKind, Role, Scenario};
 
 pub(super) mod definitions;
 pub(super) mod drive;
 pub(super) mod previews;
 pub(super) use drive::State;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Key {
-    pub block: BlockKind,
-    pub id: PlacementId,
-}
-
-pub(super) fn key(s: &Scenario, block: BlockKind, index: usize) -> Option<Key> {
-    Some(Key {
-        block,
-        id: s.block(block).placement_id(index)?,
-    })
-}
-
-/// The document row of a placement, wherever removals moved it.
-pub(super) fn key_index(s: &Scenario, key: Key) -> Option<usize> {
-    let block = s.block(key.block);
-    (0..block.len()).find(|&i| block.placement_id(i) == Some(key.id))
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Frame {
-    pub pos: Vec3,
-    pub forward: Vec3,
-    pub up: Vec3,
-}
-
-impl Frame {
-    pub(super) fn from_entry(block: BlockKind, bytes: &[u8]) -> Option<Self> {
-        let vector = |role| -> Option<Vec3> {
-            let at = layout::block(block).role(role)?.offset as usize;
-            let mut result = [0.; 3];
-            for (component, value) in result.iter_mut().enumerate() {
-                let start = at + component * 4;
-                *value = f32::from_le_bytes(bytes.get(start..start + 4)?.try_into().ok()?);
-            }
-            result.iter().all(|v| v.is_finite()).then_some(result)
-        };
-        let pos = vector(Role::Position)?;
-        let [forward, _, up] = rotation(vector(Role::Rotation)?);
-        Some(Self { pos, forward, up })
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Row {
-    pub index: usize,
-    pub frame: Option<Frame>,
-}
-
-pub(super) type Rows = BTreeMap<Key, Row>;
-
-fn placements(s: &Scenario, source: bool) -> Rows {
-    let mut rows = Rows::new();
-    for def in BLOCKS.iter().filter(|b| b.object_type.is_some()) {
-        let block = s.block(def.kind);
-        let len = if source {
-            block.capacity()
-        } else {
-            block.len()
-        };
-        for index in 0..len {
-            let (id, bytes) = if source {
-                (
-                    PlacementId::Source(index),
-                    block.source_entries()[index].as_slice(),
-                )
-            } else {
-                let (Some(id), Some(bytes)) = (block.placement_id(index), block.entry(index)) else {
-                    continue;
-                };
-                (id, bytes)
-            };
-            let row = Row {
-                index,
-                frame: Frame::from_entry(def.kind, bytes),
-            };
-            rows.insert(Key { block: def.kind, id }, row);
-        }
-    }
-    rows
-}
-
-pub(super) fn document(s: &Scenario) -> Rows {
-    placements(s, false)
-}
-
-pub(super) fn source(s: &Scenario) -> Rows {
-    placements(s, true)
-}
+pub(super) use super::placed::{Frame, Key, Row, Rows, document, key, key_index, source};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Ack {
@@ -469,6 +378,7 @@ pub(super) fn respawn(
 mod tests {
     use super::*;
     use crate::play::testing::session;
+    use scenario_edit::scenario::PlacementId;
     use agent_proto::live::Object;
 
     fn diff(

@@ -48,6 +48,7 @@ pub mod overlays;
 pub mod shading;
 pub mod env_sync;
 pub mod pane_size;
+mod placed;
 pub mod picture;
 pub mod session;
 pub mod playtest;
@@ -60,6 +61,7 @@ pub(crate) mod raw_sync;
 pub(crate) mod select;
 pub mod stream;
 pub mod sync;
+mod tag_diff;
 pub mod tag_sync;
 pub mod warm;
 pub(crate) mod with_package;
@@ -181,7 +183,7 @@ pub const SPAWN_AFTER_TICKS: u64 = 30;
 /// Time for the local player and move acknowledgement after the game connects or reloads.
 const SPAWN_WAIT: Duration = Duration::from_secs(30);
 /// Lifted this far above the ground a spawn or teleport lands on.
-pub const LIFT: f32 = 0.25;
+pub use ::try_range::LIFT;
 
 /// Where a launched game puts the player.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3930,7 +3932,7 @@ impl Play {
 /// Whether the running game takes what is added to `kind`, taken from it and
 /// moved in it, without loading the level again.
 pub(crate) fn placed_live(kind: BlockKind) -> bool {
-    objects::drive::placements::live(kind).is_some()
+    placed::live(kind).is_some()
 }
 
 /// The one quiet line while Studio's engine prepares the live view of

@@ -94,3 +94,42 @@ pub(super) fn text_change(before: &str, after: &str) -> String {
     let more = if short.len() < line.len() { "\u{2026}" } else { "" };
     format!("{verb} {}{more}", short.trim_end())
 }
+
+/// `word` with a capital first.
+pub(super) fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// A placement edit's label as it is said: the second word is a field's or
+/// a block's own name (`set starting_profile`, `add NetgameFlags`).
+pub(super) fn spoken(label: &str) -> Cow<'_, str> {
+    let mut words = label.splitn(3, ' ');
+    let (Some(verb), Some(name)) = (words.next(), words.next()) else { return label.into() };
+    if !name.contains(|c: char| c == '_' || c.is_uppercase()) {
+        return label.into();
+    }
+    let mut out = verb.to_owned();
+    let mut last = ' ';
+    out.push(' ');
+    for c in name.chars() {
+        if c.is_uppercase() && last.is_lowercase() {
+            out.push(' ');
+        }
+        out.push(if c == '_' { ' ' } else { c.to_ascii_lowercase() });
+        last = c;
+    }
+    if let Some(rest) = words.next() {
+        out.push(' ');
+        out.push_str(rest);
+    }
+    out.into()
+}
+
+impl App {
+    /// The steps the open level has had since it was saved, the newest first,
+    /// each with its number.
+    pub fn unsaved_level_steps(&self) -> impl Iterator<Item = (u64, String)> {
+        self.session.unsaved_steps().map(|(serial, name)| (serial, capital(name)))
+    }
+}

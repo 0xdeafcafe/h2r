@@ -1,14 +1,12 @@
 //! A local game has its own evaluator, vocabulary and history. No line from
 //! here can be passed to the terminal, even while the game reconnects.
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::Duration;
 
-use agent_proto::{CallError, Client, Endpoint};
 use dear_imgui_rs::{HistoryDirection, InputTextCallback as Callback, InputTextCallbackHandler, Key, MouseButton, TextCallbackData, Ui};
 use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::theme;
+use crate::ui::interact::set_system_text;
 use crate::ui::kit::{bar, feedback, keys, lines::{self, Pick}, pane, touch, words};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::TextField;
@@ -20,14 +18,30 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 
+#[cfg(feature = "native")]
+mod wire;
+#[cfg(not(feature = "native"))]
+#[path = "game/page_wire.rs"]
+mod wire;
+
+/// The game the commands go to.
+struct There {
+    /// Another game, or the same started again, has another.
+    session: String,
+    level: String,
+    /// It runs on this computer, by itself.
+    local: bool,
+    paused: bool,
+}
+
 #[derive(Default)]
-pub(super) struct Game {
+pub(in crate::ui) struct Game {
     session: String,
     level: String,
     local: bool,
     stand_in: bool,
     off: Option<&'static str>,
-    pending: Option<Receiver<Result<Value, String>>>,
+    pending: Option<wire::Reply>,
     loading: bool,
     unavailable: Option<String>,
     prompt: Prompt,
@@ -184,30 +198,8 @@ impl InputTextCallbackHandler for Edit<'_> {
     }
 }
 
-fn request(endpoint: Endpoint, expression: Option<String>) -> Receiver<Result<Value, String>> {
-    let (send, receive) = mpsc::channel();
-    std::thread::spawn(move || {
-        let call = || {
-            let timeout = Some(Duration::from_secs(5));
-            let mut client = Client::connect_with_timeout(&endpoint, timeout).map_err(|e| e.to_string())?;
-            client.set_timeout(timeout).map_err(|e| e.to_string())?;
-            let (method, params) = match expression {
-                Some(text) => ("hs.eval", json!({"expression":text})),
-                None => ("hs.builtins", json!({})),
-            };
-            client.call(method, params).map_err(|e| match e {
-                CallError::Rpc(e) => e.message,
-                other => other.to_string(),
-            })
-        };
-        let _ = send.send(call());
-        crate::api::server::wake();
-    });
-    receive
-}
-
 impl Game {
-    pub(super) fn draft(&mut self, text: String) {
+    pub(in crate::ui) fn draft(&mut self, text: String) {
         self.prompt.dismissed = false;
         self.prompt.recall = None;
         self.prompt.selected = 0;
@@ -217,16 +209,21 @@ impl Game {
         self.focus = true;
     }
 
-    pub(super) fn level(&self) -> &str {
+    pub(in crate::ui) fn level(&self) -> &str {
         if self.level.is_empty() { "No game running" } else { &self.level }
     }
 
-    pub(super) fn connected(&self) -> bool {
+    fn connected(&self) -> bool {
         !self.stand_in && !self.level.is_empty() && self.off.is_none()
     }
 
-    pub(super) fn sync(&mut self, app: &App) {
-        if app.dialogs.game_stand_in {
+    /// What the keys do, for the status bar.
+    pub(in crate::ui) fn hint(&self) -> Option<&'static str> {
+        self.connected().then_some("Tab completes the name. Return runs it in the game. Up and Down recall earlier commands.")
+    }
+
+    pub(in crate::ui) fn sync(&mut self, app: &mut App) {
+        if wire::stand_in(app) {
             if !self.stand_in {
                 self.use_stand_in();
             }
@@ -235,27 +232,20 @@ impl Game {
         if self.stand_in {
             *self = Self::default();
         }
-        let Ok((endpoint, paused)) = crate::api::preview::paired(app) else {
-            self.off = Some("No game is running. Start a game or connect to one to use Game commands.");
+        let Some(There { session, level, local, paused }) = wire::there(app) else {
+            self.off = Some(wire::NONE);
             self.level.clear();
             return;
         };
-        let Some(state) = app.pairing.published.as_ref() else { return };
-        let level = state["map"].as_str().unwrap_or("Local game");
-        let session = format!("{}:{}:{level}", endpoint, state["session"]["instance"]);
         if session != self.session {
-            // Dropping the receiver also discards a late reply from an old game.
+            // The answer that was waited for was the old game's.
             *self = Self { session, focus: true, ..Self::default() };
         }
-        self.level = level.to_owned();
-        self.local = matches!(&endpoint, Endpoint::Unix(_));
+        self.level = level;
+        self.local = local;
         self.off = paused.then_some("The game is paused. Resume it to send a command.");
-        if let Some(rx) = &self.pending {
-            let answer = match rx.try_recv() {
-                Ok(value) => value,
-                Err(TryRecvError::Disconnected) => Err("The connection closed".into()),
-                Err(TryRecvError::Empty) => return,
-            };
+        if let Some(reply) = &self.pending {
+            let Some(answer) = reply.take(app) else { return };
             self.pending = None;
             if self.loading {
                 match answer {
@@ -287,8 +277,8 @@ impl Game {
             }
         }
         if !paused && self.prompt.names.is_empty() && self.unavailable.is_none() {
-            self.loading = true;
-            self.pending = Some(request(endpoint, None));
+            self.pending = wire::ask(app, "hs.builtins", json!({}));
+            self.loading = self.pending.is_some();
         }
     }
 
@@ -321,7 +311,7 @@ impl Game {
 
     fn copy(&self, ui: &Ui) {
         let rows = self.pick.of(&self.lines).unwrap_or(&self.lines);
-        super::copy_text(ui, &rows.iter().map(|l| l.words.as_str()).collect::<Vec<_>>().join("\n"));
+        set_system_text(ui, &rows.iter().map(|l| l.words.as_str()).collect::<Vec<_>>().join("\n"));
     }
 
     fn clear(&mut self) {
@@ -329,14 +319,14 @@ impl Game {
         self.pick.clear();
     }
 
-    pub(super) fn tools(&mut self, ui: &Ui) {
+    pub(in crate::ui) fn tools(&mut self, ui: &Ui) {
         let off = self.lines.is_empty().then_some("There are no replies yet");
         if Tool::new("game-copy", Icon::Copy, "Copy", "Copies the selection or the whole conversation").off(off).show(ui) { self.copy(ui); }
         bar::next(ui);
         if Tool::new("game-clear", Icon::Delete, "Clear", "Clears the replies and keeps command history").off(off).show(ui) { self.clear(); }
     }
 
-    pub(super) fn draw(&mut self, ui: &Ui, app: &App, room: [f32; 2], focused: bool) {
+    pub(in crate::ui) fn draw(&mut self, ui: &Ui, app: &mut App, room: [f32; 2], focused: bool) {
         pane::ground(ui, room, true);
         let mut page = Dock::new(ui, Area::here(ui, room));
         let reason = self.off.or(if self.loading { Some("Reading commands from the game…") }
@@ -383,8 +373,8 @@ impl Game {
             };
             let hit = lines::line(ui, "game-reply", n, &mut self.pick, prompt, text, line.ink, false);
             if let Some(_menu) = menu::context(ui, &format!("game-line-{n}"), &hit) {
-                if MenuRow::new("copy", "Copy").does("Copies this line").show(ui) { super::copy_text(ui, &line.words); }
-                if MenuRow::new("command", "Copy command").does("Copies the expression without the prompt").show(ui) { super::copy_text(ui, &line.command); }
+                if MenuRow::new("copy", "Copy").does("Copies this line").show(ui) { set_system_text(ui, &line.words); }
+                if MenuRow::new("command", "Copy command").does("Copies the expression without the prompt").show(ui) { set_system_text(ui, &line.command); }
                 clear = MenuRow::new("clear", "Clear").does("Clears the conversation").show(ui);
             }
         }));
@@ -392,7 +382,7 @@ impl Game {
         if reason.is_none() { self.completions(ui, body); }
     }
 
-    fn draw_prompt(&mut self, ui: &Ui, app: &App, reason: Option<&str>, area: Area) -> bool {
+    fn draw_prompt(&mut self, ui: &Ui, app: &mut App, reason: Option<&str>, area: Area) -> bool {
         let previous = self.text.clone();
         let hint = reason.is_none() && !self.prompt.matches.is_empty();
         let badge = if hint { feedback::badge::key_hint_width(ui, "Tab", "") } else { 0.0 };
@@ -410,7 +400,7 @@ impl Game {
         typing
     }
 
-    fn prompt_field(&mut self, ui: &Ui, app: &App, reason: Option<&str>, width: f32, previous: String) -> bool {
+    fn prompt_field(&mut self, ui: &Ui, app: &mut App, reason: Option<&str>, width: f32, previous: String) -> bool {
         if reason.is_none() && std::mem::take(&mut self.focus) { ui.set_keyboard_focus_here(); }
         let tip = Tip::new("Game command", "Tab completes a name. Up and Down choose a match or recall a command").key(Bound::Own("Enter"));
         let _mono = words::push_code(ui);
@@ -434,14 +424,14 @@ impl Game {
             self.text = previous;
             self.focus = true;
         }
-        if send && off.is_none() && let Ok((endpoint, false)) = crate::api::preview::paired(app) {
+        if send && off.is_none() && wire::there(app).is_some_and(|game| !game.paused) {
             let text = std::mem::take(&mut self.text);
             self.lines.push(Line { command: text.clone(), words: format!("> {text}"), reply: None, ink: t::TEXT });
             self.prompt.history.push(text.clone());
             self.prompt.recall = None;
             self.prompt.signature = None;
             self.prompt.matches.clear();
-            self.pending = Some(request(endpoint, Some(text)));
+            self.pending = wire::ask(app, "hs.eval", json!({"expression": text}));
             self.focus = true;
             self.grown = true;
         }
@@ -514,6 +504,7 @@ mod tests {
         assert_eq!(p.previous(false, "count").as_deref(),Some("ratio"));
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn switching_back_from_log_exposes_an_inactive_game_prompt_without_starting_a_shell() {
         use crate::headless::{Headless, ONE_CONTEXT};
