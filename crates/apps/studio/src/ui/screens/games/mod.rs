@@ -42,10 +42,10 @@ const FILES: &str = "files";
 const DETAILS: &str = "details";
 const LEFT_OUT: &str = "left-out";
 /// The levels shelf in the desktop drawing.
-const LEVELS_H: f32 = 238.0;
+const LEVELS_H: f32 = crate::ui::kit::things::Grid::two_rows();
 /// Under this wide the window has no room for a column at the right: what
 /// is there stands under the list, beside its levels.
-const NARROW: f32 = 900.0;
+const NARROW: f32 = size::LEFT.0 + size::RIGHT.0 + size::EMPTY_WIDTH;
 const TAKE_OFF: &str = "Remove from list###games-take-off-ask";
 const START: &str = "Start a level###games-start-ask";
 const DELETE: &str = "Delete converted levels###games-delete-ask";

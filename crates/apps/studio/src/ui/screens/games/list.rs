@@ -1,6 +1,6 @@
 //! The list of games, under the tools that add one and narrow it.
 
-use dear_imgui_rs::{Key as K, MouseButton, StyleVar, Ui};
+use dear_imgui_rs::{Key as K, MouseButton, Ui};
 
 use super::{Ask, Games, Keep};
 use crate::app::films::size_line;
@@ -12,18 +12,18 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level as Meant};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Rows;
 use crate::ui::kit::tabs;
 use crate::ui::kit::things::{self, Banner, Columns, Dot, Thing};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::touch::Touch;
 use crate::ui::shell::Cx;
 use cmd_import::Game;
 
 const FIND: &str = "Search games and levels";
-const FIND_W: f32 = 220.0;
 const ADD: (&str, &str) = ("Add a game\u{2026}", "Picks a disc image, or one of the .map files of a folder. Dropping it on the window does the same");
 const LOOK: (&str, &str) = ("Look in a folder\u{2026}", "Picks a folder. What is in it is listed, and it is looked in again each time");
 pub(super) use host_shell::words::show_in_manager;
@@ -58,7 +58,7 @@ impl Games {
         let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
         let needs = self.rows.iter().filter(|r| r.needs()).count();
         let mut ask = None;
-        let find_width = (cx.room[0] * 0.42).clamp(size::FORM_VALUE_MIN, FIND_W);
+        let find_width = (cx.room[0] * 0.42).clamp(size::FORM_VALUE_MIN, size::FORM_LABEL_W);
         bar::tools(ui, "games-more", cx.room[0], find_width, |end, _| match end {
             bar::End::Left => {
                 let compact = self.half.is_some();
@@ -103,15 +103,22 @@ impl Games {
 
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let kept = kept(cx);
-        let mut ask = said(cx).or(kept);
-        let top = ui.cursor_screen_pos()[1];
-        let room = [cx.room[0], (cx.room[1] - (top - y)).max(1.0)];
-        ui.set_cursor_screen_pos([x, top]);
-        if self.shown.is_empty() || self.bare() {
-            return self.nothing(cx, room).or(ask);
-        }
+        let room = cx.room;
+        let mut ask = None;
+        Area::here(ui, room).scroll(ui, "##games-list", |column| {
+            let kept = column.put(|width| kept(cx, width));
+            ask = column.put(|width| said(cx, width)).or(kept);
+            if self.shown.is_empty() || self.bare() {
+                ask = column.put(|wide| self.nothing(cx, [wide, room[1]])).or(ask.take());
+            } else {
+                ask = self.rows(cx, column).or(ask.take());
+            }
+        });
+        ask
+    }
+
+    fn rows(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>) -> Option<Ask> {
+        let ui = cx.ui;
         let rows = self.rows.clone();
         let shown: Vec<&Row> = self.shown.iter().map(|n| &rows[*n]).collect();
         let sizes: Vec<String> = shown.iter().map(|r| if r.bytes > 0 { size_line(r.bytes) } else { String::new() }).collect();
@@ -134,15 +141,14 @@ impl Games {
                 off: no_window.filter(|_| matches!(row.next(), Some(Next::Add | Next::Find))),
             })
             .collect();
-        let wide = room[0];
+        let wide = column.width();
         let columns = Columns::of(ui, &things, wide);
-        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         if self.half.is_none() && columns.shows_levels() {
-            things::heads(ui, &columns, wide);
+            column.put(|wide| things::heads(ui, &columns, wide));
         }
-        let used = ui.cursor_screen_pos()[1] - top;
+        let mut ask = None;
         let focused = cx.focused && !self.in_levels;
-        Rows::default().scroll(ui, "##games-list", [wide, (room[1] - used).max(1.0)], || {
+        column.put(|wide| Rows::default().within(ui, || {
             let mut last = None;
             for (row, thing) in shown.iter().zip(&things) {
                 if self.half.is_none() && last != Some(row.game) {
@@ -151,10 +157,10 @@ impl Games {
                     last = Some(row.game);
                 }
                 let on = self.picked().is_some_and(|p| p.id == row.id);
-                if on && std::mem::take(&mut self.go) {
-                    in_sight(ui);
-                }
                 let hit = thing.show(ui, &columns, wide, on, focused);
+                if on && std::mem::take(&mut self.go) {
+                    in_sight(ui, &hit.on);
+                }
                 if hit.on.clicked || (hit.on.asks_menu(ui) && !on) {
                     self.in_levels = false;
                     ask = Some(Ask::Pick(row.id.clone()));
@@ -173,7 +179,7 @@ impl Games {
             if let Some(back) = put_back(cx, wide) {
                 ask = Some(back);
             }
-        });
+        }));
         ask
     }
 
@@ -269,20 +275,19 @@ fn icon(next: Next) -> Icon {
 }
 
 /// Bring the row at the cursor into the list's sight.
-fn in_sight(ui: &Ui) {
-    let at = ui.cursor_screen_pos()[1] - ui.window_pos()[1];
+fn in_sight(ui: &Ui, row: &Touch) {
+    let at = row.min[1] - ui.window_pos()[1];
     let tall = ui.window_size()[1];
     if at < size::BAND {
         ui.set_scroll_y((ui.scroll_y() + at - size::BAND).max(0.0));
-    } else if at + size::row() > tall {
-        ui.set_scroll_y(ui.scroll_y() + at + size::row() - tall);
+    } else if row.max[1] > ui.window_pos()[1] + tall {
+        ui.set_scroll_y(ui.scroll_y() + row.max[1] - ui.window_pos()[1] - tall);
     }
 }
 
 /// What came of what was asked for last, over the list.
-fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
+fn said(cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
     let ui = cx.ui;
-    let width = cx.room[0];
     if let Some(place) = cx.app.games_adding() {
         let about = format!("ick is finding out what is in {}.", place.display());
         let acts = [Button::new("games-add-cancel", "Cancel", "Stops looking at this disc or folder")];
@@ -319,7 +324,7 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
 
 /// How a move of the converted levels stands, and that their folder can't
 /// be reached.
-fn kept(cx: &mut Cx<'_, '_>) -> Option<Ask> {
+fn kept(cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
     let ui = cx.ui;
     let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
     let (level, words, amount, bar, about, acts) = match cx.app.games_keeping() {
@@ -361,7 +366,7 @@ fn kept(cx: &mut Cx<'_, '_>) -> Option<Ask> {
     };
     let buttons: Vec<Button<'_>> = acts.iter().map(|a| a.0).collect();
     let banner = Banner { level, words, amount: &amount, bar, about: &about, note: "", acts: &buttons };
-    banner.show(ui, cx.room[0]).and_then(|n| acts.get(n)).map(|a| Ask::Keep(a.1))
+    banner.show(ui, width).and_then(|n| acts.get(n)).map(|a| Ask::Keep(a.1))
 }
 
 /// The end of the list, where some were taken off it.
@@ -371,13 +376,16 @@ fn put_back(cx: &Cx<'_, '_>, width: f32) -> Option<Ask> {
     if count == 0 {
         return None;
     }
-    let [x, y] = ui.cursor_screen_pos();
     let words = if count == 1 { "Put back the one you took off".to_owned() } else { format!("Put back the {count} you took off") };
     let button = Button::new("games-put-back", &words, "Lists them again, where ick finds them").tone(Tone::Link);
-    ui.set_cursor_screen_pos([x + (width - button.natural(ui)) * 0.5, y + space::EDGE]);
-    let hit = button.show(ui);
-    end_at(ui, [x, y + 2.0 * space::EDGE + size::BUTTON]);
-    hit.then_some(Ask::PutBack)
+    layout::column_wide(ui, width, |column| {
+        column.inset(Pad::sides(0.0, space::EDGE), |inset| {
+            inset.band(size::button(), |line| {
+                let area = line.stick(Stick::Top, [button.natural(ui), size::button()]);
+                area.draw(ui, |area| button.width(area.width()).show(ui))
+            })
+        })
+    }).flatten().filter(|hit| *hit).map(|_| Ask::PutBack)
 }
 
 #[cfg(test)]

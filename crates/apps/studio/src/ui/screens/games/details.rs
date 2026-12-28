@@ -20,12 +20,12 @@ use crate::ui::kit::card::Shot;
 use crate::ui::kit::feedback::{self, Level as Meant};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu;
 use crate::ui::kit::row::Row as Line;
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::screens::parts::facts::{band, fact};
 use crate::ui::shell::Cx;
@@ -241,7 +241,7 @@ impl Games {
             return None;
         };
         let mut ask = None;
-        scroll(ui, "##games-details", room, || {
+        Area::here(ui, room).scroll(ui, "##games-details", |column| column.put(|_| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for told in [self.told(cx.app, &row, cx.studio.dialogs), Self::deleted(cx.app, &row)].into_iter().flatten() {
                 let acts: Vec<Button<'_>> = told.acts.iter().map(|a| a.0).collect();
@@ -275,7 +275,7 @@ impl Games {
                     ask = Some(Ask::TakeOff(row.id.clone()));
                 }
             }
-        });
+        }));
         ask
     }
 
@@ -368,8 +368,7 @@ impl Games {
                 fact(ui, "games-level-file", "Map file", "What the game calls it", &level.file);
                 if let Some(picture) = levels::picture(cx, row, level) {
                     let shot = Shot { id: "games-level-picture", tip: Tip::new(&title, "Opens it"), note: "", picture: Some(picture), icon: Icon::Level, off: None };
-                    let width = size::RIGHT.0 - 2.0 * space::EDGE;
-                    if shot.alone(ui, [width, (width * 9.0 / 16.0).round()]).clicked {
+                    if shot.alone(ui, [size::DIALOG_PREVIEW, size::LIST_SIDE_MIN]).clicked {
                         ask = Some(Ask::Open(row.id.clone(), Some(level.stem.clone())));
                     }
                 }
@@ -446,7 +445,7 @@ impl Games {
             return None;
         }
         let mut ask = None;
-        crate::ui::kit::row::Rows::default().scroll(ui, "##games-left-out", room, || {
+        Area::here(ui, room).scroll(ui, "##games-left-out", |column| column.put(|_| crate::ui::kit::row::Rows::default().within(ui, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let of = level.as_ref().map(|l| &l.title).or(row.as_ref().map(|r| &r.name)).cloned().unwrap_or_default();
             words_in(ui, &format!("{of}: what the conversion could not write, and what Halo 2 has no such thing for."));
@@ -479,7 +478,7 @@ impl Games {
                     }
                 }
             }
-        });
+        })));
         ask
     }
 }
