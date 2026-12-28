@@ -22,9 +22,9 @@ pub struct Tools;
 const METHODS: &[MethodDef] = &[
     MethodDef {
         name: m::TOOL_OPTIONS,
-        summary: "Read the viewport's tool options, or set any of them: the translate nudge (world units) and angular nudge (degrees) one key press makes, the max nudge slope (degrees from flat; with gravity a nudge onto a steeper surface is refused), gravity (new and nudged entries rest on the surface below), snap to markers (a new entry within a unit of a placement's marker goes onto it), snap to normal (a new entry tilts to the surface's normal), ground_align (snap to ground and a slide tilt a placement that turns to the surface's normal), slide (the move gizmo slides the selection over the surface under the pointer), random yaw/pitch/roll on create (yaw a full turn, pitch and roll within 15 degrees), the footer readout, and `seed` for the random turns. Defaults: nudge 0.1, angular 5, slope 45, everything else off, readout on",
-        params: r#"{"nudge?":"number > 0","angle_nudge?":"number > 0","max_slope?":"number (0 to 90)","gravity?":"boolean","snap_markers?":"boolean","snap_normal?":"boolean","ground_align?":"boolean","slide?":"boolean","random?":"{yaw?,pitch?,roll?: boolean}","readout?":"boolean","seed?":"integer"}"#,
-        result: r#"{"nudge":"number","angle_nudge":"number","max_slope":"number","gravity":"boolean","snap_markers":"boolean","snap_normal":"boolean","ground_align":"boolean","slide":"boolean","random":"{yaw,pitch,roll}","readout":"boolean"}"#,
+        summary: "Read the viewport's tool options, or set any of them: the translate nudge (world units) and angular nudge (degrees) one key press makes, the max nudge slope (degrees from flat; with gravity a nudge onto a steeper surface is refused), gravity (new and nudged entries rest on the surface below), snap to markers (a new entry within a unit of a placement's marker goes onto it), snap to normal (lean from 0 to 1), sink in world units, piece_size [smallest, largest] for Library pieces, ground_align (snap to ground and a slide tilt a placement that turns to the surface's normal), slide (the move gizmo slides the selection over the surface under the pointer), random yaw/pitch/roll on create (yaw a full turn, pitch and roll within 15 degrees), the footer readout, and `seed` for the random turns. Defaults: nudge 0.1, angular 5, slope 45, everything else off, readout on",
+        params: r#"{"nudge?":"number > 0","angle_nudge?":"number > 0","max_slope?":"number (0 to 90)","gravity?":"boolean","snap_markers?":"boolean","snap_normal?":"boolean","lean?":"number 0..1","sink?":"number 0..1","piece_size?":"[number,number] 0.1..10","ground_align?":"boolean","slide?":"boolean","random?":"{yaw?,pitch?,roll?: boolean}","readout?":"boolean","seed?":"integer"}"#,
+        result: r#"{"nudge":"number","angle_nudge":"number","max_slope":"number","gravity":"boolean","snap_markers":"boolean","snap_normal":"boolean","lean":"number","sink":"number","piece_size":"[number,number]","ground_align":"boolean","slide":"boolean","random":"{yaw,pitch,roll}","readout":"boolean"}"#,
         example: r#"{"gravity":true,"nudge":0.5}"#,
         planned: None,
     },
@@ -54,9 +54,9 @@ const METHODS: &[MethodDef] = &[
     },
     MethodDef {
         name: m::TOOL_PLACE,
-        summary: "Place a new entry of `block` as a click on the level would, with the tool options applied (gravity, snap to markers, snap to normal, random turns): `ray` ({origin, dir}) is where the cursor meets the level, or `at` is that point itself (the surface's normal is taken from below it). `like` copies an entry. One add, then one turn when an option turns it. Answers the entry, where it went and its yaw, pitch, roll in degrees",
-        params: r#"{"block":"string","ray?":"{origin:[x,y,z],dir:[x,y,z]}","at?":"[x,y,z]","like?":"integer"}"#,
-        result: r#"{"block":"string","index":"integer","position":"[x,y,z]","ypr":"[yaw,pitch,roll] degrees","turned":"boolean"}"#,
+        summary: "Place a new entry of `block` as a click on the level would, with the tool options applied (gravity, snap to markers, snap to normal, random turns): `ray` ({origin, dir}) is where the cursor meets the level, or `at` is that point itself (the surface's normal is taken from below it). `like` copies an entry. A Library tag instead of block takes the size range, optional turn in degrees and keep_height, in a single undo step. Answers the entry, where it went and its yaw, pitch, roll in degrees",
+        params: r#"{"block?":"string","tag?":"tag:group:path","keep_height?":"boolean","turn?":"degrees","ray?":"{origin:[x,y,z],dir:[x,y,z]}","at?":"[x,y,z]","like?":"integer"}"#,
+        result: r#"{"block":"string","index":"integer","position":"[x,y,z]","ypr":"[yaw,pitch,roll] degrees","turned":"boolean","scale?":"number"}"#,
         example: r#"{"block":"starting_locations","at":[0,0,3]}"#,
         planned: None,
     },
@@ -101,6 +101,9 @@ fn options_json(o: &ToolOptions) -> Value {
         "gravity": o.gravity,
         "snap_markers": o.snap_markers,
         "snap_normal": o.snap_normal,
+        "lean": if o.snap_normal { o.lean } else { 0.0 },
+        "sink": o.sink,
+        "piece_size": o.piece_size,
         "ground_align": o.ground_align,
         "slide": o.slide,
         "random": {"yaw": o.random[0], "pitch": o.random[1], "roll": o.random[2]},
@@ -139,6 +142,26 @@ fn options(app: &mut App, p: &P) -> Reply {
     let gravity = flag(p, "gravity")?;
     let snap_markers = flag(p, "snap_markers")?;
     let snap_normal = flag(p, "snap_normal")?;
+    let lean = p.opt_f32("lean")?;
+    let sink = p.opt_f32("sink")?;
+    for (name, value) in [("lean", lean), ("sink", sink)] {
+        if value.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
+            return Err(err(code::INVALID_PARAMS, format!("{name}: expected 0 to 1")));
+        }
+    }
+    if let (Some(on), Some(fraction)) = (snap_normal, lean) && on != (fraction > 0.0) {
+        return Err(err(code::INVALID_PARAMS, "snap_normal and lean disagree"));
+    }
+    let size = match p.get("piece_size") {
+        None => None,
+        Some(v) => {
+            let pair = v.as_array().filter(|a| a.len() == 2)
+                .and_then(|a| Some([a[0].as_f64()? as f32, a[1].as_f64()? as f32]))
+                .filter(|&[lo, hi]| (0.1..=10.0).contains(&lo) && (lo..=10.0).contains(&hi))
+                .ok_or_else(|| err(code::INVALID_PARAMS, "piece_size: expected [smallest, largest] from 0.1 to 10"))?;
+            Some(pair)
+        }
+    };
     let ground_align = flag(p, "ground_align")?;
     let slide = flag(p, "slide")?;
     let readout = flag(p, "readout")?;
@@ -157,7 +180,15 @@ fn options(app: &mut App, p: &P) -> Reply {
     o.max_slope = slope.unwrap_or(o.max_slope);
     o.gravity = gravity.unwrap_or(o.gravity);
     o.snap_markers = snap_markers.unwrap_or(o.snap_markers);
-    o.snap_normal = snap_normal.unwrap_or(o.snap_normal);
+    if let Some(fraction) = lean {
+        o.snap_normal = fraction > 0.0;
+        o.lean = if o.snap_normal { fraction } else { 1.0 };
+    } else if let Some(on) = snap_normal {
+        o.snap_normal = on;
+        o.lean = 1.0;
+    }
+    o.sink = sink.unwrap_or(o.sink);
+    o.piece_size = size.unwrap_or(o.piece_size);
     o.ground_align = ground_align.unwrap_or(o.ground_align);
     o.slide = slide.unwrap_or(o.slide);
     o.readout = readout.unwrap_or(o.readout);
@@ -252,9 +283,25 @@ fn face(app: &mut App, p: &P) -> Reply {
 
 /// `tool.place`.
 fn place(app: &mut App, p: &P) -> Reply {
-    let kind = p.block()?;
     super::scenario::open(app)?;
+    let tag = p.opt_str("tag")?;
     let like = p.opt_usize("like")?;
+    let turn = p.opt_f32("turn")?;
+    let keep = flag(p, "keep_height")?;
+    let kind = if let Some(id) = tag {
+        if p.get("block").is_some() || like.is_some() {
+            return Err(err(code::INVALID_PARAMS, "give tag or block, not both"));
+        }
+        id.strip_prefix("tag:").and_then(|rest| rest.split_once(':'))
+            .and_then(|(group, _)| ::tags::defs::parse_fourcc(group))
+            .and_then(|group| app.placing_block(group))
+            .ok_or_else(|| err(code::INVALID_PARAMS, "expected a Library piece tag:group:path"))?
+    } else {
+        if keep.is_some() || turn.is_some() {
+            return Err(err(code::INVALID_PARAMS, "turn and keep_height require a Library tag"));
+        }
+        p.block()?
+    };
     let world = app.session.world().0;
     let hit = match (p.get("ray"), p.opt_vec3("at")?) {
         (Some(_), Some(_)) | (None, None) => {
@@ -277,9 +324,20 @@ fn place(app: &mut App, p: &P) -> Reply {
             placing::Hit { point: at, normal }
         }
     };
-    let jitter = app.tool_options.jitter();
-    let placed = placing::resolve(&app.tool_options, world, app.session.markers(), hit, jitter);
-    apply(app, placing::place_actions(kind, like, placed))?;
+    let placed = if let Some(asset) = tag {
+        let mut placed = app.tool_options.piece(world, app.session.markers(), hit, keep.unwrap_or(false));
+        if let Some(turn) = turn {
+            placed.ypr[0] += turn.to_radians();
+            placed.turned = true;
+        }
+        apply(app, vec![Action::PlacePiece(asset.to_owned(), placed)])?;
+        placed
+    } else {
+        let jitter = app.tool_options.jitter();
+        let placed = placing::resolve(&app.tool_options, world, app.session.markers(), hit, jitter);
+        apply(app, placing::place_actions(kind, like, placed))?;
+        placed
+    };
     let index = app
         .session
         .selected()
@@ -292,6 +350,7 @@ fn place(app: &mut App, p: &P) -> Reply {
         "position": placed.at,
         "ypr": degrees(placed.ypr),
         "turned": placed.turned,
+        "scale": app.session.markers().iter().find(|m| m.block == kind && m.index == index).map_or(1.0, |m| m.scale),
     }))
 }
 

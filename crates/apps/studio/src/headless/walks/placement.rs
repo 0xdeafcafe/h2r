@@ -14,6 +14,7 @@ use crate::app::{App, Doc, package_doc};
 
 mod encounters;
 mod forge;
+mod library;
 mod volume;
 
 const MP: &str = "coagulation";

@@ -472,6 +472,9 @@ picture places through the same code as the viewport.
 | Snap to markers | off | A new entry within 1 unit of a placement's marker goes onto it, over gravity |
 | Align to the surface (`ground_align`) | off | Snap to ground and a slide tilt a placement that turns to the surface's normal ([Snap to ground](../../apps/studio/editor-scenario.md#snap-to-ground-and-move-along-the-ground)) |
 | Slide (`slide`) | off | A Move drag follows the surface under the pointer; Shift does it for one drag |
+| Leans with slope (`lean`) | 0 | A fraction between upright (0) and the full slope (1). Switching Snap to normal on sets full tilt |
+| Sinks in (`sink`) | 0 | Lower a placement by 0 to 1 world units. A marker snap or a Shift click on a Library piece keeps its height |
+| Size (`piece_size`) | [1, 1] | Smallest and largest scale of a Library piece, each from 0.1 to 10 |
 | Snap to normal | off | A new entry's pitch and roll tilt its up to the surface's normal; walls and ceilings leave it upright |
 | Random yaw, pitch, roll | off | A new entry is turned by chance: yaw a full circle, pitch and roll within 15 degrees; `seed` repeats a run |
 | Transparent geometry | on | Draw blended scene passes, including glass and water. Cut-out surfaces still draw. This view setting is also available through `view.layers`. |

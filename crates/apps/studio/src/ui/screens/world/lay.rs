@@ -16,7 +16,7 @@ use crate::ui::kit::words::thousands;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Combo, Limit};
+use crate::ui::kit::field::{Combo, Limit, Number};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
@@ -68,6 +68,7 @@ pub(super) fn set_leans(cx: &mut Cx<'_, '_>, on: bool) {
         cx.app.place_tools.scatter.spec.align = on;
     } else {
         cx.app.tool_options.snap_normal = on;
+        cx.app.tool_options.lean = 1.0;
     }
 }
 
@@ -255,6 +256,18 @@ fn lands(cx: &mut Cx<'_, '_>, way: Way) {
             cx.app.tool_options.gravity = ground;
         }
     }
+    if !scatter {
+        let options = &mut cx.app.tool_options;
+        let mut percent = if options.snap_normal { options.lean * 100.0 } else { 0.0 };
+        let tip = Tip::new("Leans with slope", "At 0% it stands upright. At 100% it follows the slope");
+        if land::number(cx.ui, "place-slope", tip, 0.0, &mut percent, |n| n.ends([0.0, 100.0]).step(0.5, 0).unit("%")) {
+            options.snap_normal = percent > 0.0;
+            options.lean = if options.snap_normal { percent / 100.0 } else { 1.0 };
+        }
+        let tip = Tip::new("Sinks in", "How far below the surface the base sits. Shift click keeps its height");
+        land::number(cx.ui, "place-sink", tip, 0.0, &mut options.sink, |n| n.ends([0.0, 1.0]).step(0.01, 2).unit("units"));
+        return;
+    }
     let mut lean = leans(cx);
     let tip = Tip::new("Leans with slope", "Tips each new one to lie flat on a slope");
     land::property(cx.ui, "place-slope", tip, None, |_| {
@@ -270,6 +283,19 @@ fn differs(cx: &mut Cx<'_, '_>, way: Way) {
         set_turns(cx, turn);
     }
     if way != Way::Scatter {
+        let off = (!cx.app.piece_scales()).then_some("Things of this kind have one size");
+        let range = &mut cx.app.tool_options.piece_size;
+        let tip = Tip::new("Size", "The smallest and largest size of the next piece, relative to its own size");
+        land::property(cx.ui, "place-size", tip, None, |width| {
+            layout::across(cx.ui, [width, size::FIELD], &[Len::REST; 2], space::ICON, |i, cell| {
+                let (id, name) = [("place-size-low", "Smallest"), ("place-size-high", "Largest")][i];
+                let field = Number::new(id, Tip::new(name, tip.does), cell.width())
+                    .ends([0.1, 10.0]).step(0.01, 2).unit("×").off(off);
+                if field.show(cx.ui, &mut range[i]) && range[0] > range[1] {
+                    range[1 - i] = range[i];
+                }
+            });
+        });
         return;
     }
     let scales = match scatter_block(cx) {

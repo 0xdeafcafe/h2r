@@ -488,6 +488,7 @@ pub struct ViewportView {
     /// Each left click places this tag there (`tag:<class>:<path>`), until
     /// it is put away.
     pub placing_tag: Option<String>,
+    turning_piece: Option<tools::PieceDrag>,
     /// The ray under the pointer, wherever it is, as the last picture was
     /// drawn: what a thing carried over the picture lands on.
     pub(crate) under: Option<geometry::Ray>,
@@ -611,6 +612,7 @@ impl ViewportView {
             placing: None,
             placing_label: None,
             placing_tag: None,
+            turning_piece: None,
             under: None,
             placing_text: None,
             drawing_volume: false,
@@ -968,6 +970,11 @@ impl ViewportView {
         }
         if double && !self.tool_armed() && !editing_mesh && objects {
             self.focus_at(stage, &ray, &linked, actions);
+            return;
+        }
+        if self.placing_tag.is_some() && !stage.forge_armed() && !press.cancel
+            && self.piece_input(ui, stage, &pointer, press, actions)
+        {
             return;
         }
         let press = Press { double, ..press };

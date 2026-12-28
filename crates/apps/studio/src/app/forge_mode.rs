@@ -108,6 +108,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::GestureScale(_)
         | Action::MovePlacement { .. }
         | Action::PlaceAt(..)
+        | Action::PlacePiece(..)
         | Action::PlaceLabelAt { .. }
         | Action::PlaceMapTextAt(_)
         | Action::Delete

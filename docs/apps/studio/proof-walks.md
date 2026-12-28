@@ -35,6 +35,10 @@ numbers change. Both camera angles have picture checks.
 The placement walks in `headless/walks/placement.rs` use the World context
 menu and Shift+A to place scenery, weapons, vehicles, player starts and CTF
 markers on Coagulation. The flag walk also types a return goal in Properties.
+`turn_a_library_piece` picks scenery in the Library, types the slope, depth
+and size, drags to turn a piece and Shift clicks to keep the second one's
+height. It checks the original scenery entries through Undo, Redo and a
+fresh launch.
 Separate walks drag a trigger volume, place a squad and a firing position on
 Delta Approach, and save and reopen a Forge variant. Each walk checks the
 edited entries, picture, Undo and Redo, and the saved package after a fresh

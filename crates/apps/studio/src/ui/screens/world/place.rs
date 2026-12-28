@@ -222,6 +222,12 @@ impl Hand for Place {
         Area::here(ui, room).scroll(ui, "##place-pane", |col| col.put(|_| self.lay.draw(cx, way)));
     }
 
+    #[cfg(feature = "native")]
+    fn facts(&self, app: &App) -> Option<(String, String)> {
+        let (rev, id, count) = app.world.last_piece.as_ref()?;
+        (*rev == app.session.world_rev()).then(|| (format!("{} placed", piece_words(id)), format!("{count} this session")))
+    }
+
     #[cfg(not(feature = "native"))]
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let piece = app.world.piece.as_deref()?;
@@ -243,6 +249,8 @@ impl Hand for Place {
                     _ => "Drag on the ground to draw a scatter area.",
                 }
             }
+        } else if app.world.piece.as_deref().is_some_and(|id| world_tool::piece_block(id).is_none()) {
+            "Click places one. Drag turns it. Shift click keeps its height. Esc puts the tool away."
         } else if app.world.piece.is_some() {
             "Click places one. Esc puts the tool away."
         } else {

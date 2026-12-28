@@ -53,6 +53,12 @@ pub struct ToolOptions {
     pub snap_markers: bool,
     /// New entries tilt to the surface's normal.
     pub snap_normal: bool,
+    /// Fraction of the surface tilt when snapping is enabled.
+    pub lean: f32,
+    /// Distance below the landing point, in world units.
+    pub sink: f32,
+    /// Scale range for a Library piece.
+    pub piece_size: [f32; 2],
     /// Snap to ground and a slide tilt the placement to the surface's
     /// normal. Off: it keeps its own turn.
     pub ground_align: bool,
@@ -80,6 +86,9 @@ impl Default for ToolOptions {
             gravity: false,
             snap_markers: false,
             snap_normal: false,
+            lean: 1.0,
+            sink: 0.0,
+            piece_size: [1.0; 2],
             ground_align: false,
             slide: false,
             random: [false; 3],
@@ -111,6 +120,21 @@ impl ToolOptions {
         self.seed = x;
         let r = x.wrapping_mul(0x2545_f491_4f6c_dd1d);
         (r >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    /// One Library piece. A preview uses a copy of the generator, so it
+    /// lands with exactly the same turn and size as the next click.
+    pub fn piece(&mut self, world: &[Tri], markers: &[Marker], hit: Hit, keep_height: bool) -> Placed {
+        let jitter = self.jitter();
+        let mut options = *self;
+        if keep_height {
+            options.gravity = false;
+            options.sink = 0.0;
+        }
+        let mut placed = resolve(&options, world, markers, hit, jitter);
+        let [lo, hi] = self.piece_size;
+        placed.scale = if lo == hi { lo } else { lo + self.next() * (hi - lo) };
+        placed
     }
 
     /// The units in [0, 1) for a new entry's yaw, pitch and roll: drawn
@@ -185,6 +209,7 @@ pub struct Placed {
     pub at: Vec3,
     pub ypr: Vec3,
     pub turned: bool,
+    pub scale: f32,
 }
 
 /// Where a new entry goes and how it sits, from where the cursor met the
@@ -216,7 +241,7 @@ pub fn resolve(
     let tilt = RANDOM_TILT_DEGREES.to_radians();
     let yaw = if options.random[0] { jitter[0] * tau } else { 0.0 };
     let [mut pitch, mut roll] = if options.snap_normal && !snapped {
-        tilt_to_normal(yaw, normal).unwrap_or([0.0; 2])
+        tilt_to_normal(yaw, normal).unwrap_or([0.0; 2]).map(|angle| angle * options.lean)
     } else {
         [0.0; 2]
     };
@@ -226,8 +251,12 @@ pub fn resolve(
     if options.random[2] {
         roll += (jitter[2] * 2.0 - 1.0) * tilt;
     }
+    if !snapped {
+        at[2] -= options.sink;
+    }
     Placed {
         at,
+        scale: 1.0,
         ypr: [yaw, pitch, roll],
         turned: options.snap_normal && !snapped || options.any_random(),
     }
@@ -498,8 +527,24 @@ mod tests {
     fn the_default_options_place_with_no_turn() {
         let hit = Hit { point: [1.0, 2.0, 3.0], normal: [0.0, 0.6, 0.8] };
         let placed = resolve(&ToolOptions::default(), &flat(3.0), &[], hit, [0.5; 3]);
-        assert_eq!(placed, Placed { at: hit.point, ypr: [0.0; 3], turned: false });
+        assert_eq!(placed, Placed { at: hit.point, ypr: [0.0; 3], turned: false, scale: 1.0 });
         assert_eq!(place_actions(BlockKind::Weapons, None, placed).len(), 1);
+    }
+
+    #[test]
+    fn piece_preview_keeps_the_same_size_tilt_and_depth_as_the_click() {
+        let world = ramp(20.0);
+        let hit = surface_hit(&world, &down([3.0, 0.0, 9.0])).unwrap();
+        let mut options = ToolOptions {
+            snap_normal: true, lean: 0.4, sink: 0.1, piece_size: [0.85, 1.2], ..ToolOptions::default()
+        };
+        let mut preview = options;
+        let expected = preview.piece(&world, &[], hit, false);
+        assert_eq!(options.piece(&world, &[], hit, false), expected);
+        assert!((0.85..=1.2).contains(&expected.scale));
+        assert!((expected.ypr[1].to_degrees().abs() - 8.0).abs() < 1e-4);
+        assert_eq!(expected.at[2], hit.point[2] - 0.1);
+        assert_eq!(options.piece(&world, &[], hit, true).at, hit.point);
     }
 
     #[test]

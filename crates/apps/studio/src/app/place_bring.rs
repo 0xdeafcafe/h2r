@@ -220,10 +220,13 @@ impl App {
 
     /// Put the thing `asset` names, which another map holds, on the open
     /// level at `at`, as one undo step. What it did, for the status bar.
-    pub(super) fn drop_brought(&mut self, asset: &str, at: Vec3) -> Result<String, String> {
+    pub(super) fn drop_brought(&mut self, asset: &str, at: Vec3, pose: Option<crate::viewport::placing::Placed>) -> Result<String, String> {
         let id = self.bring_named(asset)?;
         let item = self.brush_item(id)?;
-        let point = Point { at, ypr: [0.0; 3], scale: 1.0, normal: self.session.facing_at(at) };
+        let point = Point {
+            at, ypr: pose.map_or([0.0; 3], |p| p.ypr), scale: pose.map_or(1.0, |p| p.scale),
+            normal: self.session.facing_at(at),
+        };
         self.brush_commit(&[item], &[point], &[0])?;
         let from = self.place_bring.coming.get(&id).map(|c| format!(" from {}", c.from)).unwrap_or_default();
         let name = asset.rsplit(['\\', '/']).next().unwrap_or(asset);
