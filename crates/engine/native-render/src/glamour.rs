@@ -24,7 +24,10 @@
 //! smoke blends over opaque depth, the cavity runs separately before
 //! the smoke, reusing the same surfaces and leaving the grade late.
 
+use std::sync::{Mutex, MutexGuard};
+
 use bytemuck::{Pod, Zeroable};
+pub use sky_light::grade::{Grade, NAMES};
 use wgpu::util::DeviceExt;
 
 use crate::frame_graph::targets::{COLOUR_FORMAT, Target};
@@ -124,6 +127,53 @@ impl Look {
             sharpen: if sharpen { Self::SHARPEN } else { 0.0 },
             ..self
         }
+    }
+
+    /// This look with a map's own contrast and strength of colour. Retail's
+    /// ([`Grade::default`]) are this look's, so a map that sets none is drawn
+    /// as it was.
+    pub fn graded(self, grade: Grade) -> Self {
+        Self { contrast: grade.contrast, saturation: grade.colour, ..self }
+    }
+}
+
+/// The grade in force: the map load's, under what the `grade.*` params say,
+/// which an editor sends while a level is given its look.
+struct LevelGrade {
+    saved: Grade,
+    said: [f32; NAMES.len()],
+}
+
+static LEVEL_GRADE: Mutex<LevelGrade> =
+    Mutex::new(LevelGrade { saved: Grade { contrast: 0.0, colour: 1.0 }, said: [f32::NAN; NAMES.len()] });
+
+fn grade_state() -> MutexGuard<'static, LevelGrade> {
+    LEVEL_GRADE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl LevelGrade {
+    fn now(&self) -> Grade {
+        let said = Grade { contrast: self.said[0], colour: self.said[1] };
+        if said.check().is_ok() { said } else { self.saved }
+    }
+}
+
+/// Puts a map load's in force; retail's for a map that sets none.
+pub fn set_grade(grade: Grade) {
+    grade_state().saved = grade;
+}
+
+/// The map's own contrast and strength of colour.
+pub fn level_grade() -> Grade {
+    grade_state().now()
+}
+
+/// Declares the `grade.*` params. With one of them unset, or out of its range,
+/// the map load's hold.
+pub(crate) fn declare(hub: &hot_render::Hub) {
+    for (i, name) in NAMES.into_iter().enumerate() {
+        let doc = "the map's own contrast (0 retail) and strength of colour (1 retail) under Dynamic lighting (NaN: its saved environment)";
+        hub.declare_param_with(name, f32::NAN, doc, move |v| grade_state().said[i] = v);
     }
 }
 
@@ -855,6 +905,22 @@ mod tests {
             last = on;
         }
         assert!(shadow_strength(f32::NAN, true).is_nan(), "a NaN is retail's to refuse");
+    }
+
+    #[test]
+    fn a_map_that_sets_no_grade_is_drawn_as_it_was() {
+        for (glare, sharpen) in [(true, true), (true, false), (false, true), (false, false)] {
+            let look = Look::GLAMOUR.with(glare, sharpen);
+            assert_eq!(look.graded(Grade::default()), look);
+        }
+        let mut level = LevelGrade { saved: Grade::default(), said: [f32::NAN; NAMES.len()] };
+        assert_eq!(level.now(), Grade::default());
+        level.said = [0.2, 0.9];
+        assert_eq!(level.now(), Grade { contrast: 0.2, colour: 0.9 });
+        level.said[1] = f32::NAN;
+        assert_eq!(level.now(), Grade::default(), "half of one is none");
+        level.said[1] = 9.0;
+        assert_eq!(level.now(), Grade::default(), "and so is one out of its range");
     }
 
     #[test]

@@ -479,6 +479,8 @@ fn put_start(
         // What the level's own sky gives its clouds and mist; a map with
         // none takes the last one's away.
         native_render::own_light::set(start.own_light);
+        // Its own contrast and strength of colour; retail's with none.
+        native_render::glamour::set_grade(start.grade);
         // The map's own adaptive exposure (a doc read from the file is checked).
         let _ = native_render::exposure::set_settings(start.exposure);
         // The saved night's dials over the preset; every other dial is the

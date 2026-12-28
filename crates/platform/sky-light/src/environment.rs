@@ -179,6 +179,9 @@ pub struct EnvDoc {
     /// What the level's own sky, one whose clock stands, gives its clouds
     /// and its mist (`"own_light"`). `None`: it has no such sky.
     pub own_light: Option<crate::own_light::OwnLight>,
+    /// The contrast and the strength of colour the map is drawn with under
+    /// Dynamic lighting (`"grade"`). Not in the file when it is retail's.
+    pub grade: crate::grade::Grade,
 }
 
 impl Default for EnvDoc {
@@ -200,6 +203,7 @@ impl Default for EnvDoc {
             exposure: crate::exposure::ExposureDoc::default(),
             night: BTreeMap::new(),
             own_light: None,
+            grade: crate::grade::Grade::default(),
         }
     }
 }
@@ -218,6 +222,9 @@ impl EnvDoc {
         }
         if let Some(light) = &self.own_light {
             v["own_light"] = light.json();
+        }
+        if self.grade != crate::grade::Grade::default() {
+            v["grade"] = self.grade.json();
         }
         if !self.edits.is_empty() {
             v["edits"] = crate::selection::edits_json(&self.edits);
@@ -351,8 +358,13 @@ impl EnvDoc {
             None | Some(Value::Null) => None,
             Some(light) => Some(crate::own_light::OwnLight::from_json(light)?),
         };
+        let grade = match v.get("grade") {
+            None | Some(Value::Null) => d.grade,
+            Some(grade) => crate::grade::Grade::from_json(grade)?,
+        };
         let doc = Self {
             own_light,
+            grade,
             package,
             exposure,
             night,
@@ -423,6 +435,7 @@ impl EnvDoc {
         self.exposure.check()?;
         crate::night::check(&self.night)?;
         self.own_light.as_ref().map_or(Ok(()), crate::own_light::OwnLight::check)?;
+        self.grade.check()?;
         if let Some(p) = &self.preset
             && !valid_preset_name(p)
         {
@@ -480,6 +493,7 @@ impl EnvDoc {
             clouds: self.clouds.clone(),
             night: self.night.clone(),
             own_light: self.own_light,
+            grade: self.grade,
             sky: self.sky,
             preset: self.preset.clone(),
             edits: self.edits.clone(),
@@ -508,6 +522,8 @@ pub struct Start {
     /// What the level's own sky gives its clouds and mist
     /// ([`EnvDoc::own_light`]).
     pub own_light: Option<crate::own_light::OwnLight>,
+    /// The map's own contrast and strength of colour ([`EnvDoc::grade`]).
+    pub grade: crate::grade::Grade,
     /// The sky the map is seen under.
     pub sky: SkyChoice,
     /// The sky preset picked ([`EnvDoc::preset`]).
@@ -580,6 +596,10 @@ mod tests {
         assert_eq!(EnvDoc::parse(&own.to_text()).unwrap(), own, "what the level's own sky gives is saved with it");
         assert_eq!(own.start().own_light, Some(light));
         assert!(EnvDoc::default().json().get("own_light").is_none());
+        let quiet = EnvDoc { grade: crate::grade::Grade { contrast: 0.1, colour: 0.85 }, ..EnvDoc::default() };
+        assert_eq!(EnvDoc::parse(&quiet.to_text()).unwrap(), quiet, "a map's contrast and colour are saved with it");
+        assert_eq!(quiet.start().grade, quiet.grade, "and go to the map's load");
+        assert!(EnvDoc::default().json().get("grade").is_none(), "retail's are not written");
         assert!(EnvDoc::default().night.is_empty(), "the preset is the default");
         let picked = EnvDoc::from_json(&json!({"sky": {"preset": "delta_halo"}})).unwrap();
         assert_eq!((picked.sky, picked.preset.as_deref()), (SkyChoice::Threed, Some("delta_halo")), "a pick is a 3D sky");
