@@ -12,11 +12,11 @@ use crate::app::profiler::Jump;
 use crate::play::engine::live::{Live, ObjectRow, PAGE, Table, Which};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
@@ -24,10 +24,10 @@ use crate::ui::shell::Cx;
 /// The object name has what the details leave.
 const COLUMNS: [Column<'static>; 5] = [
     Column { title: "Object", width: 0.0, right: false },
-    Column { title: "Kind", width: 132.0, right: false },
-    Column { title: "ID", width: 160.0, right: false },
-    Column { title: "Position", width: 228.0, right: true },
-    Column { title: "Team", width: 88.0, right: true },
+    Column { title: "Kind", width: size::FACT_LABEL[1], right: false },
+    Column { title: "ID", width: size::LIST_SIDE_MIN, right: false },
+    Column { title: "Position", width: size::SCREEN_STRIP[1], right: true },
+    Column { title: "Team", width: size::DIALOG_MIN_BUTTON, right: true },
 ];
 
 pub(super) fn icon(kind: &str) -> Icon {
@@ -141,7 +141,7 @@ impl Objects {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area) -> Option<Does> {
         let ui = cx.ui;
         let now = Instant::now();
         let mut said = lacks(cx.app, Which::Objects, now);
@@ -152,7 +152,7 @@ impl Objects {
             said.push((Level::Warning, format!("{words}: the list is as it was then")));
         }
         let mut rows = table.map(|t| t.value.rows.clone()).unwrap_or_default();
-        let ([w, h], mut asked) = over(cx.app, Which::Objects, ui, &said, cx.room);
+        let (body, mut asked) = over(cx.app, Which::Objects, ui, &said, area);
         if rows.is_empty() {
             self.listed.clear();
             let filtered = live.query.filtered();
@@ -167,18 +167,18 @@ impl Objects {
                 ),
                 Some(true) => ("The game's world is empty", "A level that has not loaded holds nothing", None),
             };
-            if feedback::empty(ui, "running-empty", Icon::Crate, words, hint, act, [w, h]) {
+            if body.draw(ui, |body| feedback::empty(ui, "running-empty", Icon::Crate, words, hint, act, body.size())).unwrap_or(false) {
                 cx.app.pairing.engine_live.set_filter("");
             }
             return asked;
         }
         order(&mut rows, self.sorted);
         self.listed = rows.iter().map(|r| r.id.clone()).collect();
-        let [x, y] = ui.cursor_screen_pos();
-        if let Some(by) = row::table_head(ui, "running-objects", &COLUMNS, self.sorted) {
+        let mut dock = Dock::new(ui, body);
+        if let Some(by) = dock.top(size::BAND, |_| row::table_head(ui, "running-objects", &COLUMNS, self.sorted)).flatten() {
             row::sort_by(&mut self.sorted, by);
         }
-        scroll(ui, "##running-objects", [w, (h - size::BAND).max(1.0)], || {
+        dock.rest().scroll(ui, "##running-objects", |column| column.put(|_| {
             let sight = Sight::of(ui);
             for r in &rows {
                 let on = cx.app.pairing.engine_live.query.selected.as_deref() == Some(r.id.as_str());
@@ -189,8 +189,7 @@ impl Objects {
                     asked = self.object(cx, r, on).or(asked.take());
                 }
             }
-        });
-        end_at(ui, [x, y + h]);
+        }));
         asked
     }
 

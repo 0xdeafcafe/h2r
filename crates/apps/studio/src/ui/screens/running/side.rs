@@ -13,9 +13,9 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{bar, form, live, row, tabs, words};
 use crate::ui::screens::parts::facts::fact;
 use crate::ui::screens::parts::{button, leaf, opens, words_in};
@@ -57,11 +57,9 @@ fn title(name: &str) -> String {
 
 /// How far something is, on a line under its words.
 fn along(ui: &Ui, part: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    feedback::progress(ui, w.max(1.0), Some(part));
-    end_at(ui, [x, y + 3.0 * space::ICON]);
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+        inner.put(|width| feedback::progress(ui, width, Some(part)));
+    }));
 }
 
 /// Players shown before their list scrolls.
@@ -127,11 +125,15 @@ fn pools(ui: &Ui, live: &Live) {
         words_in(ui, "The game has not reported any data arrays");
         return;
     }
-    let width = ui.content_region_avail()[0];
+    let columns = layout::solve(&[
+        Len::Part { share: 0.3, least: size::VALUE_ROW_NUMBER, most: size::LEVEL_CARD },
+        Len::Part { share: 0.18, least: size::VALUE_ROW_INLINE, most: size::DIALOG_MIN_BUTTON },
+        Len::Part { share: 0.18, least: size::VALUE_ROW_INLINE, most: size::DIALOG_MIN_BUTTON },
+        Len::REST,
+    ], ui.content_region_avail()[0], 0.0);
     let Some(table) = row::Table::data(ui, "##running-arrays", 4, [0.0; 2]) else { return };
-    table.column("Data array", Some(TableColumnWidth::Fixed((width * 0.3).clamp(72.0, 176.0))));
-    for title in ["Used", "Capacity"] {
-        table.column(title, Some(TableColumnWidth::Fixed((width * 0.18).clamp(52.0, 88.0))));
+    for (title, &(_, width)) in ["Data array", "Used", "Capacity"].iter().zip(&columns) {
+        table.column(title, Some(TableColumnWidth::Fixed(width.max(1.0))));
     }
     table.column("Share in use", Some(TableColumnWidth::Stretch(1.0)));
     table.head(&[1, 2]);
@@ -147,10 +149,10 @@ fn pools(ui: &Ui, live: &Live) {
         }
         table.next_cell();
         if let Some(part) = pool.fraction() {
-            let [x, y] = ui.cursor_screen_pos();
-            let top = y + (size::row() - 8.0) * 0.5;
-            let right = x + ui.content_region_avail()[0].max(1.0);
-            feedback::progress_at(ui, [x, top], [right, top + 8.0], Some(part));
+            let width = ui.content_region_avail()[0];
+            let ([x, y], end) = Area::here(ui, [width, size::row()])
+                .stick(Stick::Centre, [width, space::EDGE]).corners();
+            feedback::progress_at(ui, [x, y], end, Some(part));
         }
     }
 }
@@ -191,7 +193,7 @@ impl Reading {
     /// The disc model is a picture of the tag, never a camera in the game.
     /// The worker resolves just this key. An older request completing while
     /// the person arrows through the list cannot replace the current one.
-    fn picture(&self, cx: &mut Cx<'_, '_>, [width, height]: [f32; 2]) -> bool {
+    fn picture(&self, cx: &mut Cx<'_, '_>, area: Area) -> bool {
         use crate::app::object_pictures::Stands;
 
         let Some(map) = self.map.as_deref().filter(|s| !s.is_empty()) else { return false };
@@ -207,20 +209,45 @@ impl Reading {
         };
         let Some(texture) = cx.studio.map_list.picture(cx.gpu, "running-tag", &image) else { return false };
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        icon::fitted(ui, texture, [image.width as f32, image.height as f32], [width, height]);
-        let caption = "Tag preview from the disc";
-        let inset = space::EDGE;
-        let foot = y + height - inset;
-        bar::facts(ui, [x + inset, foot], width - 2.0 * inset, caption, "");
-        let age = format!("Read {} s ago", self.at.elapsed().as_secs());
-        let age_w = ui.calc_text_size(&age)[0].ceil() + 2.0 * space::WORD;
-        if width >= age_w + ui.calc_text_size(caption)[0] + 5.0 * inset {
-            bar::facts(ui, [x + width - inset - age_w, foot], age_w, &age, "");
-        }
-        end_at(ui, [x, y + height]);
-        true
+        area.draw(ui, |area| {
+            icon::fitted(ui, texture, [image.width as f32, image.height as f32], area.size());
+            let caption = "Tag preview from the disc";
+            let age = format!("Read {} s ago", self.at.elapsed().as_secs());
+            let overlay = area.pad(Pad::all(space::EDGE));
+            let caption_width = picture_chip(ui, overlay, Stick::BottomLeft, caption);
+            let age_width = chip_width(ui, &age);
+            if overlay.width() >= caption_width + age_width + space::EDGE {
+                picture_chip(ui, overlay, Stick::BottomRight, &age);
+            }
+        }).is_some()
     }
+}
+
+fn chip_width(ui: &Ui, text: &str) -> f32 {
+    ui.calc_text_size(text)[0].ceil() + 2.0 * space::WORD
+}
+
+fn picture_chip(ui: &Ui, overlay: Area, stick: Stick, text: &str) -> f32 {
+    let chip = overlay.stick(stick, [chip_width(ui, text), size::CHIP]);
+    if chip.height() >= size::CHIP {
+        let ([x, _], [_, foot]) = chip.corners();
+        bar::facts(ui, [x, foot], chip.width(), text, "");
+    }
+    chip.width()
+}
+
+fn mission_choice(ui: &Ui, id: &str, tip: Tip<'_>, names: &[&str], on: usize) -> Option<usize> {
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |fields| {
+        fields.band(size::field(), |field| {
+            Combo::new(id, tip, names.get(on).copied().unwrap_or("None"), field.width()).choose(ui, names, on)
+        }).flatten()
+    }))
+}
+
+fn after_notice(ui: &Ui, id: &str, said: &[(Level, String)], room: Area) -> Area {
+    let mut dock = Dock::new(ui, room);
+    dock.top(live::NOTE, |_| live::note(ui, id, said));
+    dock.rest()
 }
 
 /// A tag datum on its own does not identify a model on another level.
@@ -394,16 +421,12 @@ impl Side {
             given(ui, "apart-tick", "Tick", "How far the game is, 30 to a second of its clock", said.tick);
             given(ui, "apart-speed", "Speed", "Over the last second", said.speed.map(crate::app::playtest_words::speed));
             given(ui, "apart-memory", "Memory", "What the whole process holds", app.apart.pid().and_then(mem_watch::footprint).map(bytes));
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
             let on = PACES.iter().position(|(id, _)| Some(*id) == said.pace.as_deref()).unwrap_or(0);
             let names = PACES.map(|(_, name)| name);
-            let room = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
             let tip = Tip::new("Pace", "The most it may go at. It is the same game at any pace");
-            if let Some(n) = Combo::new("running-apart-pace", tip, names[on], room).choose(ui, &names, on) {
+            if let Some(n) = mission_choice(ui, "running-apart-pace", tip, &names, on) {
                 op = Some(Op::Pace(PACES[n].0.to_owned()));
             }
-            end_at(ui, [x, y + space::ICON + size::FIELD]);
             if button(ui, Button::new("apart-look", "Look at it", "Shows everything in the World as it is at this moment").icon(Icon::Target)) {
                 op = Some(Op::Look);
             }
@@ -450,14 +473,10 @@ impl Side {
             return None;
         }
         let list = |id: &str, tip: Tip<'_>, words: &[&str], on: &mut usize| {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-            let room = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
             *on = (*on).min(words.len().saturating_sub(1));
-            if let Some(n) = Combo::new(id, tip, words.get(*on).copied().unwrap_or("None"), room).choose(ui, words, *on) {
+            if let Some(n) = mission_choice(ui, id, tip, words, *on) {
                 *on = n;
             }
-            end_at(ui, [x, y + space::ICON + size::FIELD]);
         };
         let mut op = None;
         if said.squads.is_empty() {
@@ -511,7 +530,7 @@ impl Side {
         let now = Instant::now();
         cx.app.pairing.reads_game(now);
         if let Some(it) = instead(cx.app, Which::Session, now) {
-            scroll(ui, "##running-cost", cx.room, || {
+            Area::here(ui, cx.room).scroll(ui, "##running-cost", |column| column.put(|_| {
                 if cx.app.pairing.engine_live.session_key().is_none() {
                     if let Some(map) = cx.app.session.map_name() {
                         let name = cx.app.name_of_map(map);
@@ -523,7 +542,7 @@ impl Side {
                 }
                 self.cost(ui, cx.app, now);
                 self.apart(ui, cx.app);
-            });
+            }));
             return None;
         }
         let mut said = lacks(cx.app, Which::Session, now);
@@ -533,8 +552,8 @@ impl Side {
         let gate = live.gate(Which::Session);
         // A load says its own age (`lacks`).
         said.extend(gate.answered.filter(|_| !gate.loading).and_then(|at| old(at, now)).map(|words| (Level::Warning, words)));
-        let room = live::above(ui, "running-session-said", &said, cx.room);
-        scroll(ui, "##running-session", room, || {
+        let body = after_notice(ui, "running-session-said", &said, Area::here(ui, cx.room));
+        body.scroll(ui, "##running-session", |column| column.put(|_| {
             if opens(ui, "running-level", "Level", "", &mut self.level) {
                 given(ui, "map", "Name", "The level the game has loaded", s.map.as_deref().map(|map| cx.app.name_of_map(leaf(map))));
                 given(ui, "mode", "Mode", "Campaign, multiplayer or the menus", s.mode.as_deref().map(title));
@@ -592,7 +611,7 @@ impl Side {
                 given(ui, "load", "Loading", "The level that is on its way", Some(value));
                 feedback::progress(ui, ui.content_region_avail()[0], Some(*part as f32));
             }
-        });
+        }));
         None
     }
 
@@ -606,53 +625,55 @@ impl Side {
         let ready = |w| cx.app.pairing.engine_live.state(w) == State::Ready;
         let live = &cx.app.pairing.engine_live;
         let view = &mut self.memory_view;
-        let [w, h] = cx.room;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let summary = live.objects.memory.as_ref().filter(|_| *view != 0).map(|p| {
             format!("In use · {}    Peak · {}", bytes(p.value.footprint), bytes(p.value.peak))
         });
         let width = tabs::switch_width(ui, &MEMORY);
-        let right = summary.as_deref().filter(|s| width + ui.calc_text_size(s)[0] + 4.0 * space::EDGE <= w);
-        bar::pane_tools(ui, w, right.map_or(0.0, |s| ui.calc_text_size(s)[0]), |end| match end {
-            bar::End::Left => {
-                let pick = if width + 2.0 * space::EDGE <= w {
-                    tabs::switch(ui, "running-memory-view", &MEMORY, *view)
-                } else {
-                    let tip = Tip::new("Memory", "Choose which figures to show");
-                    let room = (w - 2.0 * space::EDGE).max(1.0);
-                    Combo::new("running-memory-view", tip, MEMORY[*view].0, room)
-                        .choose(ui, &MEMORY.map(|(title, _)| title), *view)
-                };
-                if let Some(n) = pick {
-                    *view = n;
+        dock.top(size::PANE_TOOLS, |tools| {
+            let inner = tools.pad(Pad::sides(space::EDGE, 0.0)).width();
+            let right = summary.as_deref().filter(|s| width + ui.calc_text_size(s)[0] + 2.0 * space::EDGE <= inner);
+            bar::pane_tools(ui, tools.width(), right.map_or(0.0, |s| ui.calc_text_size(s)[0]), |end| match end {
+                bar::End::Left => {
+                    let pick = if width <= inner {
+                        tabs::switch(ui, "running-memory-view", &MEMORY, *view)
+                    } else {
+                        let tip = Tip::new("Memory", "Choose which figures to show");
+                        Combo::new("running-memory-view", tip, MEMORY[*view].0, inner.max(1.0))
+                            .choose(ui, &MEMORY.map(|(title, _)| title), *view)
+                    };
+                    if let Some(n) = pick {
+                        *view = n;
+                    }
                 }
-            }
-            bar::End::Right => {
-                if let Some(summary) = right {
-                    bar::said(ui, summary);
+                bar::End::Right => {
+                    if let Some(summary) = right {
+                        bar::said(ui, summary);
+                    }
                 }
-            }
+            });
         });
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+        let body = dock.rest();
         if live.session_key().is_none() {
             let (title, hint) = [
                 ("Process memory", "Track current and peak memory use and how fast it grows."),
                 ("Data array capacity", "Compare the number of objects and effects in use with the space available for each."),
                 ("GPU memory", "See how much memory the renderer uses for its pictures."),
             ][*view];
-            feedback::empty(ui, "running-no-memory", Icon::Layers, title, hint, None, room);
+            body.draw(ui, |body| feedback::empty(ui, "running-no-memory", Icon::Layers, title, hint, None, body.size()));
             return None;
         }
         if !ready(Which::Objects) && !ready(Which::Rendering)
             && let Some(it) = instead(cx.app, Which::Objects, now)
         {
-            say(ui, "running-no-memory", &it, false, room);
+            body.draw(ui, |body| say(ui, "running-no-memory", &it, false, body.size()));
             return None;
         }
         let mut said = if *view == 2 { lacks(cx.app, Which::Rendering, now) } else { Vec::new() };
         said.extend(pressing(live, now));
-        let room = if said.is_empty() { room } else { live::above(ui, "running-memory-said", &said, room) };
+        let body = if said.is_empty() { body } else { after_notice(ui, "running-memory-said", &said, body) };
         let id = format!("##running-memory-{view}");
-        scroll(ui, &id, room, || match *view {
+        body.scroll(ui, &id, |column| column.put(|_| match *view {
             0 => process(ui, live),
             1 => pools(ui, live),
             _ => {
@@ -664,7 +685,7 @@ impl Side {
                     fact(ui, &format!("running-gpu-{name}"), &title(name), name, &census(name, *value));
                 }
             }
-        });
+        }));
         None
     }
 
@@ -688,12 +709,12 @@ impl Side {
 
     /// Keep the selection and its actions above the table, including when
     /// the Properties pane is closed. A missing model leaves the list tall.
-    pub(super) fn preview(&mut self, cx: &mut Cx<'_, '_>) -> ([f32; 2], Option<Does>) {
+    pub(super) fn preview(&mut self, cx: &mut Cx<'_, '_>, area: Area) -> (Area, Option<Does>) {
         let ui = cx.ui;
         let live = &cx.app.pairing.engine_live;
         let Some(id) = live.query.selected.as_deref() else {
             self.last = None;
-            return (cx.room, None);
+            return (area, None);
         };
         let gone = live.objects.selected.as_ref().is_some_and(|s| matches!(s.value, Selected::Gone));
         let off = gone.then_some("This object has left the level");
@@ -704,34 +725,15 @@ impl Side {
         ];
         let last = self.remember(live, id);
         let name = object_name(live, id, last);
-        let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
-        let width = acts.iter().map(|(button, _)| button.natural(ui)).sum::<f32>() + 2.0 * space::ICON;
-        let mut asked = None;
-        bar::ground(ui, w, size::BAND);
-        bar::ends(ui, w, width, |end| match end {
-            bar::End::Left => {
-                bar::word(ui, &name);
-                if name != id {
-                    bar::said(ui, id);
-                }
-            }
-            bar::End::Right => bar::centred(ui, size::button(), || {
-                bar::action_group_spaced(ui, space::ICON, |row| {
-                    for (button, action) in acts {
-                        if row.show(button) {
-                            asked = Some(action);
-                        }
-                    }
-                });
-            }),
-        });
-        end_at(ui, [x, y + size::BAND]);
-        let room = (h - size::BAND).max(1.0);
-        let height = (room * 0.6).floor();
-        let shown = room - height >= size::BAND + 3.0 * size::ROW
-            && last.is_some_and(|r| r.picture(cx, [w, height]));
-        ([w, if shown { room - height } else { room }], asked)
+        let mut dock = Dock::new(ui, area);
+        let asked = dock.top(size::BAND, |bar| selection_tools(ui, bar, &name, id, acts)).flatten();
+        let body = dock.rest();
+        let mut dock = Dock::new(ui, body);
+        let picture = dock.cut(Edge::Top, Len::Part { share: 0.6, least: 0.0, most: f32::MAX });
+        let list = dock.rest();
+        let shown = list.height() >= size::BAND + 3.0 * size::ROW
+            && last.is_some_and(|r| r.picture(cx, picture));
+        (if shown { list } else { body }, asked)
     }
 
     /// The Properties of the object that is picked. It stays picked through
@@ -741,7 +743,7 @@ impl Side {
         let live = &cx.app.pairing.engine_live;
         let Some(id) = live.query.selected.clone() else {
             self.last = None;
-            scroll(ui, "##running-filters", cx.room, || {
+            Area::here(ui, cx.room).scroll(ui, "##running-filters", |column| column.put(|_| {
                 if opens(ui, "running-kinds", "Find objects by kind", "", &mut self.filters) {
                     let live = &mut cx.app.pairing.engine_live;
                     for (kind, label) in [
@@ -759,7 +761,7 @@ impl Side {
                 if cx.app.pairing.engine_live.session_key().is_some() {
                     words_in(ui, "Select an object to see its properties.");
                 }
-            });
+            }));
             return None;
         };
         let mut asked = None;
@@ -779,8 +781,8 @@ impl Side {
         } else {
             said.push((Level::Info, unread(live).to_owned()));
         }
-        let room = live::above(ui, "running-object-said", &said, cx.room);
-        scroll(ui, "##running-object", room, || {
+        let body = after_notice(ui, "running-object-said", &said, Area::here(ui, cx.room));
+        body.scroll(ui, "##running-object", |column| column.put(|_| {
             let note = if name == id { "" } else { id.as_str() };
             form::band_with(ui, "object-id", &name, note, &mut expanded, size::TOOL, || {
                 if crate::ui::kit::button::Tool::new("object-copy", Icon::Copy, "Copy ID", "Copies the object ID")
@@ -816,12 +818,36 @@ impl Side {
                     }
                 }
             }
-        });
+        }));
         self.fields = expanded;
         self.tag = tag;
         self.details = details;
         asked
     }
+}
+
+fn selection_tools(ui: &Ui, area: Area, name: &str, id: &str, actions: [(Button<'_>, Does); 3]) -> Option<Does> {
+    let width = actions.iter().map(|(button, _)| button.natural(ui)).sum::<f32>() + 2.0 * space::ICON;
+    let mut asked = None;
+    bar::ground(ui, area.width(), area.height());
+    bar::ends(ui, area.width(), width, |end| match end {
+        bar::End::Left => {
+            bar::word(ui, name);
+            if name != id {
+                bar::said(ui, id);
+            }
+        }
+        bar::End::Right => bar::centred(ui, size::button(), || {
+            bar::action_group_spaced(ui, space::ICON, |row| {
+                for (button, action) in actions {
+                    if row.show(button) {
+                        asked = Some(action);
+                    }
+                }
+            });
+        }),
+    });
+    asked
 }
 
 fn object_name(live: &Live, id: &str, last: Option<&Reading>) -> String {

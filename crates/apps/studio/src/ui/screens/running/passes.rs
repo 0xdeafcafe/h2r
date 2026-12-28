@@ -16,12 +16,12 @@ use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::live;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::bar;
 use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::{button, fact, words_in};
@@ -29,8 +29,8 @@ use crate::ui::shell::Cx;
 
 const COLUMNS: [Column<'static>; 4] = [
     Column { title: "Pass", width: 0.0, right: false },
-    Column { title: "Requested", width: 98.0, right: false },
-    Column { title: "Last frame", width: 116.0, right: false },
+    Column { title: "Requested", width: size::COMBO_MIN, right: false },
+    Column { title: "Last frame", width: size::FORM_INLINE_MIN, right: false },
     Column { title: "Why not", width: 0.0, right: false },
 ];
 
@@ -285,39 +285,40 @@ impl Passes {
         let hint = reset_hint(cx);
         let reset = Button::new("running-compact-status-act", "Draw all", &hint)
             .off(self.held.is_empty().then_some("Every pass is drawn"));
-        let mut pressed = false;
-        let [w, h] = cx.room;
-        let status_h = if said.iter().any(|(level, _)| *level == Level::Warning) {
-            pressed = live::note_with(ui, "running-compact-status", &said, (!self.held.is_empty()).then_some(("Draw all", hint.as_str())));
-            live::NOTE
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        let pressed = if said.iter().any(|(level, _)| *level == Level::Warning) {
+            dock.top(live::NOTE, |_| live::note_with(ui, "running-compact-status", &said, (!self.held.is_empty()).then_some(("Draw all", hint.as_str())))).unwrap_or(false)
         } else {
-            bar::pane_tools(ui, w, reset.natural(ui), |end| match end {
-                bar::End::Left => {
-                    if let Some((_, words)) = said.first() {
-                        bar::word(ui, words);
+            dock.top(size::PANE_TOOLS, |tools| {
+                let mut pressed = false;
+                bar::pane_tools(ui, tools.width(), reset.natural(ui), |end| match end {
+                    bar::End::Left => {
+                        if let Some((_, words)) = said.first() {
+                            bar::word(ui, words);
+                        }
                     }
-                }
-                bar::End::Right => pressed = bar::centred(ui, size::button(), || reset.show(ui)),
-            });
-            size::PANE_TOOLS
+                    bar::End::Right => pressed = bar::centred(ui, size::button(), || reset.show(ui)),
+                });
+                pressed
+            }).unwrap_or(false)
         };
         if pressed {
             self.reset(cx);
         }
-        let room = [w, (h - status_h).max(1.0)];
         if !self.rows.iter().any(|r| r.kind == RowKind::Group) {
             let what = if cx.studio.play.play.render_passes_offered() {
                 "Waiting for a frame"
             } else {
                 "This game does not report passes"
             };
-            feedback::empty(ui, "running-no-groups", Icon::Layers, what, "", None, room);
+            dock.fill(|body| feedback::empty(ui, "running-no-groups", Icon::Layers, what, "", None, body.size()));
             return;
         }
         let mut asked = None;
-        let columns = [Column { title: "Pass", width: 0.0, right: false }, Column { title: "State", width: 96.0, right: false }];
-        let _ = row::table_head(ui, "running-compact-passes", &columns, None);
-        scroll(ui, "##running-compact", [w, (room[1] - size::BAND - size::PANE_TOOLS).max(1.0)], || {
+        let columns = [Column { title: "Pass", width: 0.0, right: false }, Column { title: "State", width: size::COMBO_MIN, right: false }];
+        dock.top(size::BAND, |_| row::table_head(ui, "running-compact-passes", &columns, None));
+        let tools = dock.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS));
+        dock.rest().scroll(ui, "##running-compact", |column| column.put(|_| {
             for r in self.rows.iter().filter(|r| r.kind == RowKind::Group) {
                 let id = format!("running-compact-{}", r.id);
                 let note = match (r.requested.as_str(), r.effective.as_str()) {
@@ -344,8 +345,8 @@ impl Passes {
                 }
                 asked = Self::menu(cx, r, &id, &hit.at, self.can_undo()).or(asked.take());
             }
-        });
-        bar::pane_tools(ui, w, 0.0, |end| {
+        }));
+        tools.draw(ui, |tools| bar::pane_tools(ui, tools.width(), 0.0, |end| {
             if matches!(end, bar::End::Left) {
                 let off = self.row().map_or(Some("Pick a pass first"), fixed);
                 bar::centred(ui, size::button(), || bar::action_group(ui, |row| {
@@ -359,7 +360,7 @@ impl Passes {
                     }
                 }));
             }
-        });
+        }));
         match asked {
             Some(Does::Set(mode)) => self.turn(cx, mode),
             Some(Does::Copy) => self.copy(cx),
@@ -368,7 +369,7 @@ impl Passes {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area) -> Option<Does> {
         let ui = cx.ui;
         cx.app.pairing.engine.wanted = true;
         let mut said = self.refresh(cx);
@@ -376,22 +377,22 @@ impl Passes {
         let paired = play.is_paired();
         let offered = play.render_passes_offered();
         said.extend(hung(cx.app, Which::Rendering, Instant::now()).map(|words| (Level::Warning, words)));
-        let ([w, h], mut asked) = over(cx.app, Which::Rendering, ui, &said, cx.room);
+        let (body, mut asked) = over(cx.app, Which::Rendering, ui, &said, area);
         if self.rows.is_empty() {
             let words = if paired && !offered {
                 "This game does not say how it draws"
             } else {
                 "Waiting for a frame of the game"
             };
-            feedback::empty(ui, "running-no-passes", Icon::Layers, words, "", None, [w, h]);
+            body.draw(ui, |body| feedback::empty(ui, "running-no-passes", Icon::Layers, words, "", None, body.size()));
             return asked;
         }
-        let [x, y] = ui.cursor_screen_pos();
+        let mut dock = Dock::new(ui, body);
         // They stand in the order they are drawn, which is what they are
         // read for: a column pressed changes nothing.
-        let _ = row::table_head(ui, "running-passes", &COLUMNS, None);
+        dock.top(size::BAND, |_| row::table_head(ui, "running-passes", &COLUMNS, None));
         let shown: Vec<Row> = self.listed().into_iter().cloned().collect();
-        scroll(ui, "##running-passes", [w, (h - size::BAND).max(1.0)], || {
+        dock.rest().scroll(ui, "##running-passes", |column| column.put(|_| {
             let sight = Sight::of(ui);
             for r in &shown {
                 if r.kind == RowKind::Heading && r.depth == 0 {
@@ -416,8 +417,7 @@ impl Passes {
                     asked = self.pass(cx, r, picked).or(asked.take());
                 }
             }
-        });
-        end_at(ui, [x, y + h]);
+        }));
         asked
     }
 
@@ -497,8 +497,9 @@ impl Passes {
         };
         let mut asked = None;
         let why: Vec<_> = r.reason.iter().map(|_| (Level::Info, reason(&r).to_owned())).collect();
-        let room = live::above(ui, "running-pass-said", &why, cx.room);
-        scroll(ui, "##running-pass", room, || {
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(live::NOTE, |_| live::note(ui, "running-pass-said", &why));
+        dock.rest().scroll(ui, "##running-pass", |column| column.put(|_| {
             fact(ui, "pass-name", "Pass", &r.id, &r.label);
             fact(ui, "pass-want", "Requested", "What the game was asked to draw", stands(&r));
             fact(ui, "pass-stands", "In the picture", "Whether the last frame drew it", result(&r));
@@ -508,23 +509,25 @@ impl Passes {
             if !r.settable() {
                 return;
             }
-            for (id, words, does, key, mode) in
-                [("pass-off", "Leave it out", OFF, "O", "off"), ("pass-solo", "Draw it alone", SOLO, "S", "solo")]
-            {
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-                let mut on = r.requested == mode;
-                if check(ui, id, &Tip::new(words, does).key(Bound::Own(key)), &mut on, false, None) {
-                    asked = Some(Does::Set(mode));
+            layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |fields| {
+                fields.gap(space::GROUP);
+                for (id, words, does, key, mode) in
+                    [("pass-off", "Leave it out", OFF, "O", "off"), ("pass-solo", "Draw it alone", SOLO, "S", "solo")]
+                {
+                    let mut on = r.requested == mode;
+                    fields.band(size::button(), |_| {
+                        if check(ui, id, &Tip::new(words, does).key(Bound::Own(key)), &mut on, false, None) {
+                            asked = Some(Does::Set(mode));
+                        }
+                    });
                 }
-                end_at(ui, [x, y + space::ICON + size::BUTTON]);
-            }
+            }));
             let none = (self.turned() == 0).then_some("Every pass is drawn");
             let hint = reset_hint(cx);
             if button(ui, Button::new("pass-reset", "Draw them all", &hint).key(Bound::Own("R")).off(none)) {
                 asked = Some(Does::Reset);
             }
-        });
+        }));
         asked
     }
 }
@@ -533,7 +536,6 @@ impl Passes {
 /// measured itself.
 pub(super) fn timing(cx: &mut Cx<'_, '_>) -> Option<Does> {
     let ui = cx.ui;
-    let [w, h] = cx.room;
     if cx.app.pairing.engine_live.session_key().is_none() {
         feedback::empty(ui, "running-no-timing", Icon::Clock, "Frame timings",
             "Compare average and peak times for each part of the frame during play.", None, cx.room);
@@ -555,13 +557,12 @@ pub(super) fn timing(cx: &mut Cx<'_, '_>) -> Option<Does> {
         );
         return None;
     };
-    let [x, y] = ui.cursor_screen_pos();
-    scroll(ui, "##running-timing", [w, h], || {
+    Area::here(ui, cx.room).scroll(ui, "##running-timing", |column| column.put(|_| {
         words_in(
             ui,
             &format!("{:.0} fps over {}", perf.fps, crate::app::frame::plural(perf.frames as usize, "frame", "frames")),
         );
-        let columns = [("Part", 0.0), ("Mean, ms", 72.0), ("95 of 100", 72.0), ("Longest", 64.0)]
+        let columns = [("Part", 0.0), ("Mean, ms", size::VALUE_ROW_NUMBER), ("95 of 100", size::VALUE_ROW_NUMBER), ("Longest", size::VALUE_ROW_INLINE)]
             .map(|(title, width)| Column { title, width, right: width > 0.0 });
         let _ = row::table_head(ui, "running-timing", &columns, None);
         for r in &perf.rows {
@@ -577,8 +578,7 @@ pub(super) fn timing(cx: &mut Cx<'_, '_>) -> Option<Does> {
                 None,
             );
         }
-    });
-    end_at(ui, [x, y + h]);
+    }));
     None
 }
 
