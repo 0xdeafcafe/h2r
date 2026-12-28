@@ -1377,6 +1377,28 @@ fn a_page_opened_after_a_placement_pick_stays_in_front() {
     assert_eq!(app.session.selection(), vec![placement]);
 }
 
+#[test]
+fn a_pick_in_a_forge_variant_leaves_the_variant_in_front() {
+    let t = Temp::new("forge-pick-front");
+    let mut app = level_app(&t.0);
+    app.sync_bench();
+    app.forge_mode_begin("fixture", forge_doc::Sha256::of(b"an invented map")).unwrap();
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::Doc(Doc::Forge));
+    let placement = (BlockKind::Weapons, 0);
+    for pick in [Some(placement), None, Some(placement)] {
+        app.dispatch(Action::Select(pick));
+        app.sync_bench();
+        assert_eq!(app.session.selection(), Vec::from_iter(pick));
+        assert_eq!(app.front_page(), Page::Doc(Doc::Forge), "after picking {pick:?}");
+    }
+    // The level in front again has the pick, as one made in it.
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::World);
+    assert_eq!(app.session.selection(), vec![placement]);
+}
+
 /// A level opened from a link page takes the front from it; one opened
 /// after the level is in keeps it.
 #[test]
