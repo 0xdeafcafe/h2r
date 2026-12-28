@@ -46,7 +46,7 @@ The bar over the picture has **New path**, **Closed loop** and **Delete the poin
 | The picked point | **A corner** or **A curve**, tilt, size, **Add one after** (the line keeps its shape), **Remove it** |
 | Level → Paths | the placed paths, each with its piece count or how many were deleted by hand. A press picks one |
 
-A new path shows the meshes from the chosen palette entries and writes nothing until **Place it**. Drag either gold end label or focus it and use the arrow keys to leave room at that end. The selected point is numbered from one. A change to a placed path is written when the gesture ends, as one undo step.
+A new path shows the meshes from the chosen palette entries and writes nothing until **Place it**. Drag either gold end label or focus it and use the arrow keys to leave room at that end. A drag follows the curve in the picture and measures the trim along the curve in the level. The selected point is numbered from one. A change to a placed path is written when the gesture ends, as one undo step.
 
 ## The Level target
 
