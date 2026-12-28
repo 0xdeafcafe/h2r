@@ -40,12 +40,15 @@ fn a_first_run_asks_for_the_disc() -> anyhow::Result<()> {
         w.step("the-disc-is-read", |w| {
             let disc = w.run.disc.clone();
             say(w, &disc)?;
+            // The page while the disc is read, and its Stop.
+            w.mid_read = true;
             w.key(Key::Enter)?;
             w.until("the reading", |w| w.app.workspace.extraction().is_some())?;
             w.h.scene.find("###start-disc-cancel").map(drop)
         });
         w.step("stop-keeps-the-disc", |w| {
             w.click("###start-disc-cancel")?;
+            w.mid_read = false;
             w.until("the end of the level being read", |w| w.app.workspace.extraction().is_none())?;
             ensure!(w.app.source().is_some(), "the disc went with it");
             Ok(())

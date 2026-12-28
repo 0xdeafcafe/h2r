@@ -61,6 +61,7 @@ pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
+pub(crate) mod being_read;
 pub(crate) mod kept;
 mod kept_geometry;
 pub(crate) mod kept_read;

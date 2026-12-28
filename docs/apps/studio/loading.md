@@ -439,6 +439,9 @@ made from is another.
   `problems.list` and `check.run` read there and then.
 - The files of the tag store are listed once and kept until it is written
   (`workspace::store_files`), whatever number of packages ask.
+- A read on a thread is counted while it runs (`app/being_read.rs`). The
+  [proof walks](proof-walks.md) wait for that count before a picture and
+  before the next press.
 - A reader that takes longer than a frame says so with
   `perf::reads_files`. `headless::never_blocks` opens every page and pane
   over 40 packages and fails when the window's thread runs one while it

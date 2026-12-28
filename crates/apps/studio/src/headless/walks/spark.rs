@@ -30,7 +30,7 @@ fn open(run: &mut Run) -> Result<(Walk<'_>, Fakes)> {
     app.no_window = true;
     let fake = Fakes::install(&mut app);
     app.open_page("settings").map_err(anyhow::Error::msg)?;
-    Ok((Walk { run, h, app: Box::new(app), faults: Vec::new(), last: None }, fake))
+    Ok((Walk::of(run, h, Box::new(app)), fake))
 }
 
 #[test]

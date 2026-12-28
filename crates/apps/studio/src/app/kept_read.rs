@@ -99,7 +99,9 @@ impl<K: Clone + PartialEq, T: Send + 'static> Kept<K, T> {
     #[cfg(feature = "native")]
     fn start(&mut self, key: &K, job: impl FnOnce() -> T + Send + 'static) {
         let (tx, rx) = mpsc::channel();
+        let being_read = super::being_read::BeingRead::begin();
         let run = move || {
+            let _being_read = being_read;
             // Nobody listens once the pane is gone.
             let _ = tx.send(job());
             super::new_map::wake();
@@ -146,6 +148,7 @@ mod tests {
         };
         assert_eq!(kept.get(&5, true, slow).map(|(k, t)| (*k, **t)), Some((4, 8)));
         assert_eq!(shown(&mut kept, 5, true), Some((4, 8)), "one read at a time");
+        assert!(crate::app::being_read::running() > 0, "a walk waits for it");
         go.send(()).unwrap();
         // One that needs the answer waits for the read under way.
         assert_eq!(shown(&mut kept, 5, false), Some((5, 10)));

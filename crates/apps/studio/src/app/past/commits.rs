@@ -109,7 +109,9 @@ impl App {
         let data = self.data_root();
         let folders: Vec<(String, PathBuf)> = self.past_packages().into_iter().filter_map(|(id, _)| Some((id.clone(), dir_of(&data, &id).ok()??))).collect();
         let (tx, rx) = channel();
+        let being_read = crate::app::being_read::BeingRead::begin();
         let read = move || {
+            let _being_read = being_read;
             let one = |(id, dir): (String, PathBuf)| {
                 let (repo, within) = repo_of(&dir, &data)?;
                 Some((id, repo.under(&within, MOST).ok()?))

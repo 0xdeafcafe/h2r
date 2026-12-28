@@ -20,7 +20,7 @@ fn open(run: &mut Run) -> Result<Walk<'_>> {
     let sound = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"snd!").context("no invented sound")?.id;
     let open = app.brings(sound);
     app.dispatch(open);
-    let mut w = Walk { run, h, app: Box::new(app), faults: Vec::new(), last: None };
+    let mut w = Walk::of(run, h, Box::new(app));
     w.step("my-face", |w| {
         w.input(Step::Wait(5))?;
         w.click("My face###sound-side-2")?;

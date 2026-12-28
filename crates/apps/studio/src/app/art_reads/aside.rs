@@ -67,9 +67,11 @@ impl<K: Clone + PartialEq, V: Send + 'static> Reads<K, V> {
             return Some(job());
         }
         let (tx, rx) = mpsc::channel();
+        let being_read = crate::app::being_read::BeingRead::begin();
         let spawned = std::thread::Builder::new()
             .name("studio-art".into())
             .spawn(move || {
+                let _being_read = being_read;
                 let _ = tx.send(job());
                 // The window takes it on its next turn.
                 #[cfg(feature = "native")]
