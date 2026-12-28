@@ -10,16 +10,19 @@
 // The tag definitions for these tests (`tags::defs::install`).
 tag_defs_data::install_for_tests!();
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use game_values::areas::Home;
 use map::build::{Block, RawRef, TagPayload, TagSet};
 use map::{CacheType, FourCC, Map, TagId};
 use sim_tags::generated as game;
 use sim_tags::{Decode, Fault, TagBytes, TagLoc};
 use tags::defs::{Defs, Record, StructDef, Target, Val, default_record, to_built};
 use tags::localization::{Language, Localization, StringId};
+use tags::registry::{Kind, Registry};
 use tags::repo::TagKey;
 use vfs::{Backend, BasicInfo, DirectoryEntry, Error, Metadata, Result, RewriteBackend, VolumeInfo};
 use workspace::rewrite::KitInputs;
@@ -602,4 +605,113 @@ fn a_new_tag_a_new_picture_and_new_words_are_what_the_game_reads() {
     let say = |id| said.first_text(StringId(id), Language::English);
     assert_eq!(say(HELLO).as_deref(), Some("Good evening, all of you"));
     assert_eq!(say(BYE).as_deref(), Some("Bye"));
+}
+
+/// The fields the Game values page shows, by the tag that keeps each.
+fn game_values() -> BTreeMap<Home, BTreeSet<String>> {
+    let mut fields: BTreeMap<Home, BTreeSet<String>> = BTreeMap::new();
+    let mut add = |home, path: String| {
+        fields.entry(home).or_default().insert(path);
+    };
+    for area in game_values::areas::all() {
+        for group in area.groups {
+            group.rows.iter().for_each(|r| add(group.home, r.path.to_owned()));
+        }
+        for list in area.lists {
+            list.rows.iter().for_each(|r| add(list.home, format!("{}[0].{}", list.path, r.path)));
+        }
+    }
+    for row in game_values::difficulty::rows() {
+        (0..4).for_each(|n| add(Home::Globals, row.path(n)));
+    }
+    fields
+}
+
+/// Where a field is, from its tag: the lists on the way, its offset, and
+/// what it holds.
+fn place(group: FourCC, path: &str) -> (Vec<(u32, u32, u32)>, u32, Kind) {
+    let mut layout = Registry::builtin().group(group).expect("a known kind");
+    let mut way = Vec::new();
+    for step in path.split('.') {
+        let name = step.split('[').next().unwrap();
+        let field = layout.fields.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("{path}: no {name}"));
+        match &field.kind {
+            Kind::Block(child) if step.ends_with(']') => {
+                way.push((field.offset, 0, child.size));
+                layout = child;
+            }
+            kind => return (way, field.offset, kind.clone()),
+        }
+    }
+    panic!("{path} is a list")
+}
+
+/// Breaks when a number of the Game values page is written to another
+/// field's place, or not at all: each is given a number of its own, all in
+/// one package, and each is read back where the game keeps it.
+#[test]
+fn every_number_of_the_game_values_page_reaches_its_own_place() {
+    let fields = game_values();
+    let path = |home: Home| if home == Home::Globals { "globals\\globals" } else { "invented\\values" };
+    let mut set = TagSet::new(CacheType::Multiplayer, "tiny", "invented\\scenarios\\tiny");
+    let mut edits = Vec::new();
+    let mut wanted: Vec<(String, String, Vec<(u32, u32, u32)>, u32, u32)> = Vec::new();
+    let mut n = 0;
+    for (home, paths) in &fields {
+        let group = FourCC(home.group());
+        let tag = format!("{group}:{}", path(*home));
+        // One element of each list on the way to a value, the outer first.
+        let mut lists: Vec<&str> = Vec::new();
+        for p in paths {
+            for (at, _) in p.match_indices("[0].") {
+                if !lists.contains(&&p[..at]) {
+                    lists.push(&p[..at]);
+                }
+            }
+        }
+        let def = Defs::builtin().group(group).unwrap();
+        let block = to_built(def, &record(def, &lists, &[]), &mut |_| None).unwrap();
+        set.add_group(group, None, None);
+        let id = set.add_tag(group, path(*home), TagPayload::Built(block)).unwrap();
+        if *home == Home::Globals {
+            set.globals = id;
+        }
+        let mut lines = String::from("  set:\n");
+        for p in paths {
+            let (way, offset, kind) = place(group, p);
+            let mut keep = |i: u32, bits| wanted.push((tag.clone(), p.clone(), way.clone(), offset + 4 * i, bits));
+            match kind {
+                Kind::Float { count, .. } => {
+                    let values: Vec<f32> = (0..count).map(|i| (n + i) as f32 + 0.5).collect();
+                    n += count;
+                    values.iter().enumerate().for_each(|(i, v)| keep(i as u32, v.to_bits()));
+                    if let [one] = values[..] {
+                        lines += &format!("    - {{path: '{p}', value: {one:?}}}\n");
+                    } else {
+                        lines += &format!("    - {{path: '{p}', value: {values:?}}}\n");
+                    }
+                }
+                Kind::Int { bytes: 4, count: 1, .. } => {
+                    n += 1;
+                    keep(0, n);
+                    lines += &format!("    - {{path: '{p}', value: {n}}}\n");
+                }
+                // A link, a choice, a switch or a small whole number: the
+                // test of each common kind has those.
+                _ => {}
+            }
+        }
+        edits.push((tag, lines));
+    }
+    assert!(wanted.len() > 60, "{} numbers", wanted.len());
+
+    let disc = Arc::new(set.build().unwrap().0);
+    let data = Data::new("values");
+    let edits: Vec<(&str, &str)> = edits.iter().map(|(t, l)| (t.as_str(), l.as_str())).collect();
+    data.save(&edits);
+    let (m, record) = start(&disc, &data.0);
+    assert!(record.refused.is_empty() && record.error.is_none(), "{record:?}");
+    for (tag, field, way, offset, bits) in &wanted {
+        assert_eq!(m.at(tag, way, *offset), *bits, "{tag} {field}");
+    }
 }
