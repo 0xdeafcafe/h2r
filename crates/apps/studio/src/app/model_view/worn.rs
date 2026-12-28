@@ -48,7 +48,7 @@ impl ResourceOverlay for Painted {
 
 /// What is painted on the open level's pictures as a save writes it, and the
 /// pictures that are new.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Painting {
     grown: Vec<Grown>,
     paint: Vec<(ResourceFile, Runs)>,
@@ -127,6 +127,13 @@ impl App {
     pub(crate) fn painted_shown_map(&mut self) -> Result<ShownMap, String> {
         let painting = self.painting(|_| true);
         Ok(self.shown_map()?.with_painting(painting))
+    }
+
+    /// What [`App::painted_shown_map`] lays on it, for reads that open the
+    /// map more than once.
+    #[cfg(not(feature = "native"))]
+    pub(in crate::app) fn all_painting(&mut self) -> Painting {
+        self.painting(|_| true)
     }
 
     /// [`App::painted_shown_map`] with the pictures that are new and no

@@ -40,7 +40,6 @@ use super::bsp_areas::AreaMode;
 use super::bsp_build::{BuildOp, BuildTools, Trying};
 use super::mesh_tool::{self, ToolKey};
 use super::side_reads::{Kind, Then, Want};
-#[cfg(feature = "native")]
 use super::textures::BitmapAction;
 use crate::viewport::desk::Desk;
 
@@ -287,9 +286,6 @@ pub struct WholeStatus {
 
 /// Why no whole BSP is open.
 pub const NOT_OPEN: &str = "no whole BSP is open (bsp.whole.open)";
-
-/// Why a picture is not painted on the level in a page.
-pub const NO_PAINT: &str = "Not in the browser: a texture is painted in the Picture editor's documents, and the page has none";
 
 /// A selection op only reads or sets the selection.
 fn is_selection_op(op: &MeshOp) -> bool {
@@ -787,7 +783,6 @@ impl App {
     /// the base map of its face's shader, painted with the Textures tool's
     /// brush as one stroke. A jump to another bitmap, or across a texture
     /// seam (more than four brush widths), starts a new stroke.
-    #[cfg(feature = "native")]
     fn whole_paint(&mut self, ray: Ray) -> Result<(), String> {
         let Some(hit) = self.desk().whole_hit(&ray) else {
             return Ok(());
@@ -800,6 +795,15 @@ impl App {
                 material.map_or_else(|| format!("material {}", hit.material), |m| m.name.clone())
             ));
         };
+        // A page reads the picture first: the drag goes on once it is in.
+        #[cfg(not(feature = "native"))]
+        if !self.textures.open.contains_key(&base) {
+            self.sync_textures();
+            self.sync_tags();
+            if self.read_waits(&Want::Bitmap { rev: self.picture_world(), tag: base }, None) {
+                return Ok(());
+            }
+        }
         self.ensure_bitmap(base)?;
         let (width, height) = self
             .textures
@@ -828,7 +832,6 @@ impl App {
 
     /// [`WholeAction::PaintEnd`]: the stroke kept as one undo step of
     /// the bitmap.
-    #[cfg(feature = "native")]
     fn whole_paint_end(&mut self) {
         if let Some(w) = &mut self.bsp.whole
             && w.painting.take().is_some()
@@ -837,15 +840,6 @@ impl App {
             let _ = self.bitmap_action(BitmapAction::StrokeEnd);
         }
     }
-
-    /// The page paints on no picture of the disc.
-    #[cfg(not(feature = "native"))]
-    fn whole_paint(&mut self, _: Ray) -> Result<(), String> {
-        Err(NO_PAINT.into())
-    }
-
-    #[cfg(not(feature = "native"))]
-    fn whole_paint_end(&mut self) {}
 
     /// How many faces of the whole BSP use each material.
     pub fn whole_material_faces(&self) -> std::collections::BTreeMap<u16, usize> {

@@ -69,11 +69,6 @@ pub const GATED: &[Gated] = &[
         instead: "the World shows them. Any other level takes clouds of its own, and Build in the Skybox makes the level with them",
     },
     Gated {
-        name: "Painting a texture on the level",
-        why: "the page draws the level with the disc's pictures, so paint on it would not show",
-        instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one, and puts any of the level's materials on a face",
-    },
-    Gated {
         name: "Painting with things, and new ground in a level of the disc",
         why: "the things come from a list of what every map of the disc has, and only a map made here is built again",
         instead: "Place puts down what is in the level. Ground is built into a map made with File > New, and saves its land as a file for any other level",
