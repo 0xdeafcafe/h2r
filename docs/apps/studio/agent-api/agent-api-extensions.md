@@ -1096,6 +1096,7 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 | `level_sky.undo {redo?}` | the last change of the sky, the water or the light |
 | `level_water.state {}` | `water`, the ground's `level`, the `bodies` as they lie with their size, depth and notes, `needs_ground` (lakes and rivers with no sheet to lie on), `looks`, `shows` |
 | `level_water.do {ops}` | 1 to 64 changes as one undo step. The height of the level is the ground's: `terrain.do` |
+| `level_water.of {of?}` | whose all of the level's water is, and the water made next: `halo1`, `halo2` or `halo3`, in one undo step ([Water of](../water-and-sky.md#water-of)). Without `of` it reads. Answers `all`, `next`, `listed` and what was `said` |
 | `level_water.select {id?}` | Pick a named body in the Water inspector or omit `id` to clear the selection. Returns `selected`. |
 
 No level open is `NO_DOCUMENT`. A change that does not read, or that the document cannot take, is `INVALID_PARAMS`. A level with no sky, and a document whose file does not read, are `REFUSED`.

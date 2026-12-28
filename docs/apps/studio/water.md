@@ -49,7 +49,7 @@ To use Halo 3 water on a Halo 1 or Halo 2 map, take **Water** and choose **Halo 
 
 | Scope | Control | Studio API |
 |---|---|---|
-| A single surface | Click a surface or its row, then pick **Halo 3** as its Style | `water.tool {"select":"water-1","style":"halo3"}` |
+| A single surface | Click a surface or its row, then pick **Halo 3** at **Water of** | `water.tool {"select":"water-1","style":"halo3"}` |
 | Every built-in part in the loaded area, including a lake split into many parts | **The level's own > Halo 3** in the bar | `water.tool {"built_in_style":"halo3"}` |
 | Rectangles placed after it | none | `water.tool {"new_style":"halo3"}` |
 | A single new rectangle | Set the style directly in the add call | `water.add {"rect":[0,0,8,6],"height":1.5,"style":"halo3"}` |

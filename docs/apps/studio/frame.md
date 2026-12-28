@@ -175,8 +175,8 @@ catalogue ──► the window's menus, and the system's on macOS
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
 | File | New ▸ (New..., level from mesh, picture, picture like another, picture or sound from code, material, sound, sound or model from a file, effect, tag: [what each is made with](asset-makers.md#what-each-kind-is-made-with-makekinds)), Open ▸ (Open a level, disc or map, maps folder, package), Games, Save, Save all, Close level, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane.... Edit follows the panel with the keys |
-| View | Back, Forward, Home (Cmd+1), World, Frame level, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Assistant, Layout ▸ (Fold the panes away, Lock layout, Reset layout) |
-| Level | Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Skybox (⌥⌘K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
+| View | Back, Forward, Home (Cmd+1), World, Frame level, Frame selection, Snapping ▸, Halo 1 overlay, Sky and weather, Review, Assistant, Layout ▸ (Fold the panes away, Lock layout, Reset layout) |
+| Level | Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and weather (K), Skybox (⌥⌘K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
 | Tag | Library, Clear tag filters, Extract, Strings, Fonts, Cursors and buttons, Menus and HUD, HUD |
 | Game | **Run:** Play, Play from here (Cmd+F5), Play set-up. **Hold:** Pause, Resume, Step, Stop, Rebuild. **Where:** Play on ▸ and Bots ▸ (the window's own menu, not the macOS menu bar), Play in the headset. **Look:** Profiler, Take a picture (F12). Then Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Running game ▸ (Session, Rendering, Objects), Physics, VR |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
@@ -744,7 +744,7 @@ Studio saves the last tool for each level in the session
 | Level, left | The tree of what is in the level ([The Level pane](#the-level-pane)) |
 | Library, left | The tags, and the pieces to place |
 | Properties, right | The fields of what is selected |
-| The tool's own, right | Place, Water, Sky and air ([light-lens.md](light-lens.md)), Light: in front when the tool is taken |
+| The tool's own, right | Place, Water, Sky and weather ([light-lens.md](light-lens.md)), Light: in front when the tool is taken |
 | Block-out, Firefight, Siege, Playtest, Physics, right | Each while it is in front |
 
 | Document | Holds |

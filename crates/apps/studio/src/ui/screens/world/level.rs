@@ -1392,7 +1392,7 @@ impl Level {
             let groups: &[&str] = match tool {
                 WorldTool::Event | WorldTool::Squad => &["squads", "level-events"],
                 WorldTool::Creature => &["level-flocks"],
-                WorldTool::Fog => &["level-sky"],
+                WorldTool::Fog | WorldTool::Sky => &["level-sky"],
                 WorldTool::Volume => &["volumes"],
                 _ => &[],
             };

@@ -333,6 +333,7 @@ Undo and Redo take the changes of all three in the order they were made
 
 | In the pane | Has |
 |---|---|
+| **Water of** | [Halo 1, Halo 2 or Halo 3](#water-of), first in the pane, with **All water in this level** |
 | The picked water | Its name, height and what the ground beneath it allows |
 | **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. Use **More looks** on the heading for the rest |
 | **Moves**, **Under the water** | Flow, whether things float, how far one sees under water and the colour there, the looping sound of the level heard there, and whether it drowns |
@@ -347,27 +348,52 @@ What a gesture makes of a body is `app::pools`, with no screen. **Tests:**
 `app::pools`, `one_drag_on_the_ground_is_a_sheet_of_water`,
 `a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture`.
 
-The pane does not say which look the game will draw otherwise
-([What the game draws](#what-the-game-draws)). The sound under water, floating
+The sound under water, floating
 and drowning are kept in `water.json`; the game does none of them.
+
+### Water of
+
+Any level can have the water of any of the three. `Body::of` and `Level::of`
+(`water_edit::Halo`) say whose a sheet, a lake, a stream or the low ground is,
+and the game draws it with that Halo's own preset
+([water.md](../../engine/native-render/water.md#sheets)). A document says
+nothing for Halo 3's, which is what water is until it is told otherwise.
+
+| Water of | Has | Off in the pane, with why |
+|---|---|---|
+| Halo 1 | a tint, ripples that cross | Clear to, waves, foam, shine |
+| Halo 2 | ripples over what is under it | Colour, Clear to, waves, foam, shine |
+| Halo 3 | all of it | |
+
+| Where | What it changes |
+|---|---|
+| **Water of** on the options bar | water about to be made. It is remembered for every level (`water-of.json`) |
+| **Water of** in the pane | the picked water. A rectangle of [`water.add`](water.md) and water the level came with have **Original** too, as they were made |
+| **All water in this level** ticked | a pick is for all of it and for what is made next, as one step of Undo (`App::water_all_is`) |
+| "halo 3 water" in the search, `level_water.of` | the same |
+
+Water the level came with is part of it once a running game has listed it, and
+the status line says when it has not. A look that is drawn with one of the
+level's own materials has no Halo of its own; a pick for all of the water sets
+such a look back to its numbers. The row **Water** in the level's list says
+whose it is when all of it is one's.
+
+**Tests:** `crates/tools/water-edit/src/tests/halos.rs`, `app::water_of`,
+`a_sheet_of_another_game_s_water_is_flat_and_has_that_game_s_maps`; the walk
+`lay_the_water_of_any_halo`.
 
 ## The Sky tool
 
-**Sky** in the World's strip. The options bar runs the day, sets the time and
-says what a drag turns; the sun has its handle in the picture. The pane, from
-the top:
+**Sky** in the World's strip. Its pane is **Sky and weather**. The options bar runs the day, sets the time and
+says what a drag turns; the sun has its handle in the picture. The pane has
+four tabs:
 
-| Band | Has |
+| Tab | Has |
 |---|---|
-| **Sky**, **Skies** | Three preset pictures for the level’s own sky, or four smaller ones with an authored sky. **More skies** and **More sky settings** are on the heading. A press applies a whole sky |
-| **Day**, **The day** | Drag the sun to set the hour. The curve shows the keyed hours. The toolbar's **Run the day** starts the clock. Set how long a running day takes here |
-| **Sun** | An authored sky's strength, colour, size, glow and reddening. The swatch opens **Sun colour**. The band's menu holds its path |
-| **Behind it all** | An authored sky's backdrop, strength and rotation. The colour strip edits the colours at their current heights. The band's menu holds the horizon setting and individual colour and height tracks |
-| **In the sky** | The authored sky's [layers](design/skybox.md#the-list). The band's menu adds layers |
-| **Clouds** | The picked cloud layer or the first one. For an authored sky, this band is in **More sky settings**. A level with its own cloud tag has **More cloud settings** for pictures and presets |
-| **Fog** | Visibility and **Open the Fog tool** for the [full editor](design/fog.md) |
-| **Night**, **Weather** or **Lightning and weather**, **Wind** | The night light, the sky's weather and wind. With an authored sky, the night light is in **More sky settings** |
-| **More sky settings** | Skybox, the authored sky's clock, day keyframes, hour presets, [ready-made looks](design/skybox.md#ready-made-looks), light, air and exposure |
+| **Weather** | A weather in one pick or in words, how much of it, the time of day, and a row for each thing it set ([sky-weather.md](sky-weather.md#the-weather-tab)) |
+| **Clouds** | The clouds of the level, whichever kind it has, with the same cards, numbers and marks ([clouds-editor.md](clouds-editor.md#two-homes)) |
+| **Sky** | **Skies**, a press of which applies a whole sky; **Sun**; **Behind it all**, the backdrop and the colours from the top to the horizon; **In the sky**, the authored sky's [layers](design/skybox.md#the-list); **Night**; the day's keyframes, the world it stands on, its light and exposure. The way to the Skybox is here too |
+| **Air** | **Fog** and the way to the Fog tool ([full editor](design/fog.md)), **Wind**, rain, snow and lightning in full, and the air of the game's own light |
 
 Under the bands, while the day or the light of the level is not saved, **Save** and
 **Put back**, and **As the game has it** while anything is changed.

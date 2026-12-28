@@ -181,7 +181,7 @@ Limits: the vertex values are constant over a surface, so there is no bank fade 
 
 ### Sheets
 
-A `water` item may also hold bodies with a mesh of their own (`level_packs::water_sheets::Sheet`): the seas, lakes and rivers Studio lays on a map's ground ([water-and-sky.md](../../apps/studio/water-and-sky.md)). `game_render::native_water_authored::sheets::lay` puts each into the pack after the rectangles, as a surface under a look of its own.
+A `water` item may also hold bodies with a mesh of their own (`level_packs::water_sheets::Sheet`): the seas, lakes and rivers Studio lays on a map's ground ([water-and-sky.md](../../apps/studio/water-and-sky.md)). `game_render::native_water_authored::sheets::lay` puts each into the pack after the rectangles, as a surface under a look of its own. That look is the `halo3` preset with the sheet's numbers. A sheet whose `look.style` is `halo1` or `halo2` has that preset instead: flat, with the ripples' strength, Halo 1's tint and the way it flows from the sheet, and the map's own sky in its cube.
 
 | Of a sheet | In the pack |
 |---|---|

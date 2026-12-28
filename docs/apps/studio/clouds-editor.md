@@ -102,6 +102,20 @@ The tag has one set of numbers for the whole day: the hour colours them, and
 none of them is kept by the hour. On a map whose script moves the sun the
 cards are off, and say so.
 
+## Two homes
+
+A level has one kind of clouds. `app::clouds_home` says which, and the tab, the
+marks and the agent work on that one:
+
+| The level has | The clouds are | What they cannot have |
+|---|---|---|
+| a sky of its own | its nearest Clouds layer, painted on the sky | depth: Thickness, Edges, High streaks and Far off are off and say why |
+| none | the `clds` tag, clouds with depth | |
+
+A card gives either its cover, height, size, raggedness and streaks. **Before and
+after** and **Hour by hour** are pictures of clouds with depth, so a painted
+layer has neither.
+
 ## The numbers
 
 Seven bands hold the numbers and colours (`dials.rs`): Shape, Height and
@@ -155,11 +169,15 @@ meets it, so they are as large to the eye as a cloud there.
 and `clouds_let_go` ends or undoes it. Each step is worked out from the layer
 the drag began on, so it does not drift. Clouds the painted sky places cannot
 be moved, sized or given a cover, and `clouds_hold` says so. A sky's own clouds
-have none of these marks.
+have the same marks without the stem, for they have no depth.
 
 The Skybox screen draws the marks and takes the drags
 ([skybox.md](design/skybox.md#the-picture), `ui/screens/skybox/picture.rs`).
-The World's Sky tool drags the clouds with no marks.
+World's picture has the same marks while the Clouds tab is in front
+(`viewport/cloud_marks.rs`, `viewport/daylight.rs`): the blue ring is the cover,
+the white one the size, the stem the thickness and the gold arrow the wind.
+Escape puts a drag back. **Test** the walk
+`change_the_clouds_by_card_and_by_mark`.
 
 The eye on the clouds' row takes them out of every picture here and leaves
 the level as it is (`clouds::set_hidden`).

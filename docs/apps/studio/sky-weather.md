@@ -1,7 +1,8 @@
 # Weather in one pick
 
-Status: Partly built. Nothing here has been seen in a window.
-Code: `crates/tools/sky-weather/src/` (`Pick`, `read`, `change`, `now`), `crates/tools/sky-weather/src/kinds.rs` (the numbers).
+Status: Built. Nothing here has been seen in a window.
+Code: `crates/tools/sky-weather/src/` (`Pick`, `read`, `change`, `now`), `crates/tools/sky-weather/src/kinds.rs` (the numbers); in Studio `crates/apps/studio/src/app/weather.rs` (`weather_set`, `weather_words`, `weather_show`), `crates/apps/studio/src/ui/screens/world/sky/weather.rs` (the tab), `crates/apps/studio/src/app/commands/bar/said.rs` (the search), `crates/apps/studio/src/api/level_sky.rs` (`level_sky.weather`).
+Tests: `crates/tools/sky-weather/src/`, `a_weather_card_sets_all_of_the_sky_in_one_step_and_a_locked_row_stays`, `words_for_the_weather_and_the_water_are_a_row_of_their_own`; the walk `make_it_rain_in_one_pick`.
 Switch: none.
 
 One pick, or a few plain words, sets everything a weather is made of in the
@@ -29,6 +30,29 @@ then how much of the sky the clouds cover.
 
 Halo 2 has rain in its levels and no looping sound that is only rain, so Rain
 names none.
+
+## The Weather tab
+
+The first of the four tabs of **Sky and weather**
+([water-and-sky.md](water-and-sky.md#the-sky-tool)).
+
+| From the top | Does |
+|---|---|
+| Words, and **Set it** or Return | what they ask for; what was not known is named under them |
+| Eight cards | pointing at one shows it in the level's picture until the pointer leaves. A press gives it to the level |
+| **How much** | the same weather, more or less of it. One drag is one step of Undo |
+| **Time of day** | the day line, the hour and whether the day runs |
+| **What Rain set** | a row for each thing it changed, to change by itself |
+
+**Lock** beside the tabs has a tick for each row a weather is to
+leave alone. What the game does not draw yet says so on its row.
+
+The search knows the same words: "make it rain" or "stormy night" is its first
+row. An agent has `level_sky.weather`
+([the agent API](agent-api/agent-api-extensions.md#sky-and-water-of-a-level)).
+In the level's list the row **Sky and weather** says the weather and the hour.
+Under it are **Rain** or **Snow** while one falls, **Clouds** and **Fog**, and
+each opens its tab.
 
 ## Words
 
