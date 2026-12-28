@@ -137,7 +137,7 @@ async fn stuck_count<H: BipedHost>(host: &mut H, object: u32) -> u32 {
         } else {
             f32::from_bits(host.actor_speed(actor).await)
         };
-        let gravity = crate::gravity::scaled(f(host, host.read32(GRAVITY)), core(host, object, ObjectCore::DEFINITION).raw());
+        let gravity = crate::gravity::scaled(f(host, host.read32(GRAVITY)));
         let fall = (f(host, hit_position.wrapping_add(8)) - hit_z) * gravity * f(host, K_45DC0C);
         let fast = speed * f(host, K_43FF08);
         if fast * fast > fall + vz * vz {

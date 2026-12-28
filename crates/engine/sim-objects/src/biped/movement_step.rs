@@ -321,11 +321,11 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
 
     // The physics block and what it hands the body and the out block.
     let state_at = BipedPart::STATE.at(kind_part(body));
-    // A game's factor on the world's gravity for its biped (the gravity
+    // The match's physics' factor on the world's gravity (the gravity
     // seam): the character physics reads the physics constants' gravity
     // (`[[51e9c4]]`, in `1ec690` at `1ece19`), so the scaled value stands
     // in that word for this one call and the world's is put back after.
-    let factor = crate::gravity::factor(h.read_u32(body));
+    let factor = crate::gravity::factor();
     let gravity = (factor != 1.0).then(|| {
         let cell = h.read_u32(at::PHYSICS_CONSTANTS);
         let world = h.read_u32(cell);

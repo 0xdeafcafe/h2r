@@ -141,9 +141,9 @@ impl<H: StepHost> Run<'_, H> {
             }
         }
 
-        // Gravity: the world's, times a game's factor for its definition
-        // (the gravity seam; 1 for Halo 2's tags).
-        let g = crate::gravity::scaled(self.host.gravity(), b.field(ObjectCore::DEFINITION).raw());
+        // Gravity: the world's, times the match's physics' factor (the
+        // gravity seam; 1 under Halo 2's).
+        let g = crate::gravity::scaled(self.host.gravity());
         let g_scale = if b.field(ObjectCore::BODY_FLAGS) & 8 != 0 {
             self.def.f32(def::GRAVITY_ALT)
         } else {

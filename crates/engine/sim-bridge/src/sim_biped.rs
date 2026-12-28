@@ -956,7 +956,7 @@ impl BipedHost for BipedCalls {
     }
 
     fn step_player_info(&self) -> Option<sim_objects::player_traits::PlayerInfo> {
-        let model = sim_objects::movement::model();
+        let model = sim_objects::movement::physics();
         let layout = sim_objects::steps::registered().for_model(model)?.globals()?;
         let Some(matg) = self.cx.read(|m| crate::tag_store::globals(&sim_objects::defs::GuestTags(m), layout.format)) else {
             logging::gap!(

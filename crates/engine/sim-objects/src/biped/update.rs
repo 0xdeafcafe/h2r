@@ -130,7 +130,7 @@ fn words(host: &impl BipedHost, from: u32) -> [u32; 3] {
 /// `dd360 (object: stack 0) -> al`; `ret 4`.
 pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let definition = super::object_definition::<Bipd>(host, object);
-    // One dispatch by the match's movement model and the data the
+    // One dispatch by the match's physics and the data the
     // definition carries (docs/games/h1/physics.md, "Which objects").
     let datum = core(host, object, ObjectCore::DEFINITION).raw();
     let model = host.movement_model();
@@ -144,10 +144,11 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         _ => None,
     };
     let player = !unit(host, object, UnitPart::PLAYER).is_none();
-    let required = player && steps.for_model(model).is_some_and(|step| step.requires_records());
+    let records = steps.for_model(model).is_some_and(|step| step.requires_records());
+    let required = player && records;
     let mut record = false;
-    if required && claim == Claim::Lacks && let Some(step) = steps.for_model(model) {
-        host.step_tags(&mut |tags| record = step.player_record(tags, datum));
+    if records && claim == Claim::Lacks && let Some(step) = steps.for_model(model) {
+        host.step_tags(&mut |tags| record = step.biped_record(tags, datum));
     }
     let data = Data { claim, globals: table.is_some() || record, native: false };
     // A registered step replaces the movement step and mode moves. The
@@ -156,22 +157,9 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let registered = match route(model, Kind::Biped, data) {
         Route::Registered(model) => Some(model),
         Route::Halo2 | Route::Native(_) => None,
-        // A campaign can retain actors from another game alongside a
-        // replacement player. Only an actual actor with no player may
-        // use its definition's step when the match has no numbers for it.
         Route::Gap(model) => {
-            let own = if claim == Claim::Lacks
-                && unit(host, object, UnitPart::PLAYER).is_none()
-                && !unit(host, object, UnitPart::ACTOR).is_none()
-            {
-                steps.model_for(Kind::Biped, format)
-            } else {
-                None
-            };
-            if own.is_none() {
-                crate::movement::note_gap(model, Kind::Biped, datum);
-            }
-            own
+            crate::movement::note_gap(model, Kind::Biped, datum);
+            None
         }
     };
     let parent = core(host, object, ObjectCore::PARENT).raw();
@@ -300,7 +288,10 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             Some(model) => super::step_host::run(host, &steps, model, object, datum, table).await,
             None => false,
         };
-        if required && !stepped && part(host, object, BipedPart::STATE) != 3 {
+        // Never another game's step under this physics: a player is an
+        // error, an actor stands until its level is built with its record.
+        let held = records && !stepped && part(host, object, BipedPart::STATE) != 3;
+        if held && player {
             panic!("{model} cannot move player {datum:#010x}. Rebuild the level with its movement records");
         }
         if !stepped && owns_facing {
@@ -318,7 +309,8 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             at(body, ObjectCore::FORWARD.offset),
         )
         .await;
-        if stepped {
+        let moved = stepped || held;
+        if moved {
             // A registered step still needs the clip request (e2e90) for
             // the next tick's root motion. Only the full e24f0 moves the
             // body, and the step has already done that.
@@ -328,8 +320,8 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             let did = host.movement_step(object, record, out, &ids).await;
             result |= did;
         }
-        // A biped the step moved takes none of Halo 2's mode moves.
-        match if stepped { 0 } else { part(host, object, BipedPart::STATE) } {
+        // A biped the step moved, or holds, takes none of Halo 2's mode moves.
+        match if moved { 0 } else { part(host, object, BipedPart::STATE) } {
             1 => {
                 if post::landing_test(host, object) {
                     super::airborne::airborne_move(host, object, record).await;
@@ -516,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn only_an_actor_without_match_numbers_takes_its_definitions_step() {
+    fn an_actor_never_takes_its_own_games_step_under_the_matchs_physics() {
         use crate::steps::{MovementTable, Step};
         use guest_layout::Datum;
 
@@ -541,8 +533,9 @@ mod tests {
         let none = Datum::NONE;
         let (one, three) = (MovementModel::Halo1, MovementModel::Halo3);
         let (first, third) = (TagFormat::Halo1, TagFormat::Halo3);
-        assert_eq!(run(one, third, actor, none, None, true), (true, true));
-        assert_eq!(run(three, first, actor, none, None, true), (true, false));
+        // The actor's own game has a step too: it is never asked.
+        assert_eq!(run(one, third, actor, none, None, true), (false, true));
+        assert_eq!(run(three, first, actor, none, None, true), (false, true));
         let table = Some(MovementTable::default());
         assert_eq!(run(three, first, actor, none, table, true), (true, true), "match table wins");
         assert_eq!(run(one, first, actor, none, None, true), (true, false), "matching definition");

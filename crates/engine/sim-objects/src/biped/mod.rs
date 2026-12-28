@@ -304,10 +304,10 @@ pub trait BipedHost {
         crate::steps::registered()
     }
 
-    /// The match's movement model; the first call of a match seals it
-    /// against a rules override ([`crate::movement`]).
+    /// The match's physics; the first call of a match seals it against a
+    /// rules override ([`crate::movement`]).
     fn movement_model(&mut self) -> crate::movement::MovementModel {
-        crate::movement::resolve()
+        crate::movement::resolve_physics()
     }
 
     /// The format of the definition `datum` (the loaded map's format

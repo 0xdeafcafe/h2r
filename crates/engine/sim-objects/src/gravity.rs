@@ -1,12 +1,12 @@
 //! The gravity seam (docs/dev/multi-game.md, "Seams"; docs/games/h1/physics.md,
-//! "Gravity"): a game whose objects fall at their own gravity under Halo 2's
-//! update registers a [`GravityScale`] at startup, and the places Halo 2's
-//! native update applies the world's gravity scale it for an object the
-//! shared router ([`crate::bridge`], `object.gravity`) gives the scale.
+//! "Gravity"): a game whose objects fall at their own gravity registers a
+//! [`GravityScale`] at startup. The match's physics
+//! ([`crate::movement::physics`]) picks the one factor every object falls
+//! by, whatever game the object came from:
 //!
 //! | Where Halo 2 applies gravity | Here |
 //! |---|---|
-//! | the projectile step's flight (`f8eb0`, the physics constants' gravity `[[51e9c4]]` times the definition's scale) | [`crate::projectile_step`] |
+//! | the projectile step's flight (`f8eb0`, the physics constants' gravity `[[51e9c4]]` times the definition's scale), a thrown grenade's included | [`crate::projectile_step`] |
 //! | the item update's fall (`10b593..10b5ce`, the vector `4687bc` times the step and `[[51e9c4]]`) | [`crate::item`] |
 //! | the biped's character physics (`1e55d0`, whose callee `1ec690` reads `[[51e9c4]]` at `1ece19`) | [`crate::biped::movement_step`], for the one guest call |
 //!
@@ -15,20 +15,19 @@
 //! Dynamic bodies use the factor through the registered Havok owner filter.
 //!
 //! The engine names no game: a scale is registered under its model word;
-//! the world's gravity is the native entry (Halo 2's, [`crate::native`]), a
-//! host's objects fall by it, and an object with no bridge is a named gap
-//! that falls at the world's gravity.
+//! the world's gravity is the native entry (Halo 2's, [`crate::native`]) and
+//! a host's.
 
 use std::sync::Arc;
 
-use crate::bridge::{self, Capability, Entry, Global, Registry, Route};
+use crate::bridge::{Entry, Global, Registry};
 use crate::movement::{self, MovementModel};
 
-/// A game's gravity for its objects that Halo 2's update moves.
+/// A game's gravity.
 pub trait GravityScale: Send + Sync {
     /// The model word the scale is registered under.
     fn model(&self) -> MovementModel;
-    /// The factor on the world's gravity for such an object.
+    /// The factor on the world's gravity.
     fn factor(&self) -> f32;
 }
 
@@ -41,14 +40,10 @@ impl Registry<dyn GravityScale> {
         self.insert(scale.model(), Entry::Step(scale));
     }
 
-    /// The factor for an object whose data is in `data` under the match's
-    /// `model`: the scale's when the router gives it one, else 1 (a gap is
-    /// noted for `datum`).
-    pub fn factor(&self, model: MovementModel, data: MovementModel, datum: u32) -> f32 {
-        match bridge::route_data(self, Capability::Gravity, model, data, datum) {
-            Route::Step(_, s) => s.factor(),
-            Route::Native(_) | Route::Off | Route::Gap(_) => 1.0,
-        }
+    /// The factor every object falls by under `physics`: its scale's, else
+    /// 1 (the world's gravity).
+    pub fn factor(&self, physics: MovementModel) -> f32 {
+        self.step(physics).map_or(1.0, |s| s.factor())
     }
 }
 
@@ -71,11 +66,10 @@ pub fn registered() -> Arc<GravityScales> {
     REGISTRY.get()
 }
 
-/// The factor on the world's gravity for an object of `definition` (the
-/// full salted datum) under the match's model ([`GravityScales::factor`]).
-pub fn factor(definition: u32) -> f32 {
-    let data = bridge::model_of(Capability::Gravity, definition);
-    REGISTRY.load().factor(movement::model(), data, definition)
+/// The factor on the world's gravity under the match's physics
+/// ([`GravityScales::factor`]).
+pub fn factor() -> f32 {
+    REGISTRY.load().factor(movement::physics())
 }
 
 /// `world` times `factor`; `world` itself, to the bit, when the factor
@@ -84,10 +78,10 @@ pub fn apply(world: f32, factor: f32) -> f32 {
     if factor == 1.0 { world } else { world * factor }
 }
 
-/// The gravity an object of `definition` falls at when the world's is
-/// `world` ([`factor`], [`apply`]).
-pub fn scaled(world: f32, definition: u32) -> f32 {
-    apply(world, factor(definition))
+/// The gravity an object falls at when the world's is `world`
+/// ([`factor`], [`apply`]).
+pub fn scaled(world: f32) -> f32 {
+    apply(world, factor())
 }
 
 #[cfg(test)]
@@ -106,11 +100,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn gravity_routes_by_the_shared_table() {
-        bridge::check_table::<dyn GravityScale>(Capability::Gravity, || Arc::new(Scale(Halo1, 0.5)));
-    }
-
     /// Halo 2's world gravity native, Halo 1's scale, Halo 3 a host.
     fn all() -> GravityScales {
         let mut s = GravityScales::default();
@@ -121,21 +110,19 @@ mod tests {
     }
 
     #[test]
-    fn a_scale_applies_only_to_its_data_under_its_model() {
+    fn the_physics_scale_is_every_objects() {
         let s = all();
-        assert_eq!(s.factor(Halo1, Halo1, 1), 0.5);
-        assert_eq!(s.factor(Halo2, Halo1, 1), 1.0, "another model: a gap");
-        assert_eq!(s.factor(Halo1, Halo3, 1), 1.0, "another game's data: a gap");
-        assert_eq!(s.factor(Halo2, Halo2, 1), 1.0, "Halo 2's world gravity");
-        assert_eq!(s.factor(Halo3, Halo3, 1), 1.0, "a host falls by the world's");
-        assert_eq!(s.factor(Halo3, Halo2, 1), 1.0, "a host and the native word meet");
+        assert_eq!(s.factor(Halo1), 0.5);
+        assert_eq!(s.factor(Halo2), 1.0, "the world's gravity");
+        assert_eq!(s.factor(Halo3), 1.0, "a host falls by the world's");
+        assert_eq!(GravityScales::default().factor(Halo1), 1.0, "none registered");
     }
 
     #[test]
     fn a_second_registration_of_a_model_replaces_the_first() {
         let mut s = all();
         s.register(Arc::new(Scale(Halo1, 0.25)));
-        assert_eq!(s.factor(Halo1, Halo1, 1), 0.25);
+        assert_eq!(s.factor(Halo1), 0.25);
     }
 
     #[test]
@@ -147,8 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn a_halo_2_definition_takes_the_world_gravity() {
-        // No format table holds the datum, so it is Halo 2's.
-        assert_eq!(factor(0xe001_0001), 1.0);
+    fn a_match_with_no_start_takes_the_world_gravity() {
+        assert_eq!(factor(), 1.0);
     }
 }
