@@ -1365,6 +1365,9 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
             if context == Context::Scene {
                 lines.push(("Tab, Enter".into(), "Geometry: choose Piece, move or copy, choose caps to join, frame a check or find a flat face".into()));
             }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Model: choose a starting point or fill a missing part".into()));
+            }
             (!lines.is_empty()).then_some((context, lines))
         })
         .collect()

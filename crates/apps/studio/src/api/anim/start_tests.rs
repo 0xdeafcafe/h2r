@@ -48,6 +48,27 @@ fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
 }
 
 #[test]
+fn unavailable_model_generation_leaves_the_start_list_and_tag_alone() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("blank-start");
+    let (mut app, mut api) = open(&t);
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": BLANK}));
+    call(&mut api, &mut app, m::TAG_VIEW, json!({"tab":"biped"}));
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    let before = app.shown_tags().rev();
+    let id = "screen-model>###model-start-words";
+    assert!(h.scene.find(id).is_ok());
+    h.step(&mut app, &Step::Click(id.into(), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(before, app.shown_tags().rev());
+    assert_eq!(call(&mut api, &mut app, m::MODEL_NEEDS, json!({"tag":BLANK}))["blank"], true);
+    assert!(h.scene.find("screen-model>###model-start-file").is_ok());
+}
+
+#[test]
 fn a_thing_says_what_it_still_needs() {
     let t = Temp::new("needs");
     let (mut app, mut api) = open(&t);
