@@ -38,16 +38,28 @@ again.
 
 ```sh
 voice-f5 teach BASE LINES.jsonl OUT [--steps N] [--rate R] [--seed N]
-         [--say WORDS.txt --every N [--like PART]]
-voice-f5 samples BASE LINES.jsonl OUT WORDS.txt SAMPLES [--like PART] [--seed N]
+         [--rank N] [--batch N] [--held HELD.jsonl [--check N]]
+         [--rest SHARE] [--for MINUTES]
+         [--say WORDS.txt --every N [--like PART] [--tone calm|even|tense]]
+voice-f5 samples BASE LINES.jsonl OUT WORDS.txt SAMPLES [--like PART]
+         [--tone calm|even|tense] [--seed N]
 ```
 
 `teach` learns from every row of `LINES.jsonl` ([its rows](#train-and-reload)).
-It works in `OUT.part`, where it keeps its place every ten steps, and names the
+It works in `OUT.part`, where it keeps its place every 25 steps, and names the
 folder `OUT` once it is done. In it are `adapter.safetensors` and a `README.md`
 with the numbers of the run, the rows that were left out and why, the licence
 and the command that makes it again. With no `--steps` it makes one for each
 row, 120 at least and 600 at most.
+
+| Option | What it does | Default |
+|---|---|---|
+| `--batch` | rows a step is made from | 4 |
+| `--rank` | how much is learnt on each layer | 32 |
+| `--rate` | the highest rate, reached after a tenth of the steps | 0.0001 |
+| `--held` | rows that are never learnt from. Every `--check` steps (25) it is tried on them, `held.tsv` keeps each loss, and the step with the lowest is the one that is kept | none, and the last is kept |
+| `--rest` | leaves the device alone after each row, for that share of the time the row took | 0 |
+| `--for` | stops after so many minutes and keeps its place. The same command goes on | runs to its end |
 
 With `--say` it says each line of `WORDS.txt` before the first step, after every
 `N` steps and at the end, always with one seed and one copied line, so that what
@@ -63,7 +75,7 @@ copied line, and puts the takes side by side in `SAMPLES`: `01-untrained.wav`,
 are what the model made: not trimmed, not levelled and not cleaned. A take past
 full scale is made quieter as a whole, and the output says by how much it was
 over. The line that is copied is the one `--like` names by a part of its path,
-or else one of 3 to 10 seconds nearest 7, a subtitled one before any other.
+or else the best for `--tone` ([The line that is copied](#the-line-that-is-copied)).
 [samples.txt](samples.txt) has twelve lines to begin with. In a list of words,
 a line that starts with `#` is passed over.
 
@@ -71,9 +83,50 @@ a line that starts with `#` is passed over.
 |---|---|---|
 | The base on the device | 1.3 GB | 643 MB of 16-bit weights, held as 32-bit |
 | While it loads | 0.7 GB more | The file is read whole |
-| What a step needs beside that | grows with the square of the longest row | Four blocks are differentiated, with 16 heads of rows by rows in each. Not measured |
-| `OUT` | 1.2 MB, and 3.7 MB for its place until it is done | 303,904 numbers, three times |
+| What a step needs beside that | grows with the square of the longest row | All 22 blocks are differentiated, a row at a time, with 16 heads of frames by frames in each. Not measured |
+| `OUT` | about 62 MB, and four times that for its place until it is done | rank 32 on every dense layer |
 | `SAMPLES` | 48 KB for each second | 24 kHz, 16-bit |
+
+## The line that is copied
+
+A take has the sound and the delivery of the line it copies, so the choice
+matters as much as what is taught. `lines` lists every row with its numbers,
+the best to copy first:
+
+```sh
+voice-f5 lines LINES.jsonl [--tone calm|even|tense]
+```
+
+A row is only scored when it is 4 to 9 seconds long, has a pitch, and has at
+most 0.1 per mille of its samples within 0.2 dB of full scale. The score is
+against the other rows of the same voice (`scores` in `src/measure.rs`):
+
+| Counts for | What |
+|---|---|
+| 0.40 | how much there is under 300 Hz |
+| 0.43 | how near the middle pitch is to the tone asked for: calm is a fifth of the way up her lines, even half way, tense 85% |
+| 0.10 | a length near 6 seconds |
+| 0.07 | words that were written for it and not heard |
+
+The line is readied as F5 readies one: what is under -42 dBFS goes from both
+ends, 50 ms of silence is put after it, and a quiet one is lifted to an RMS of
+0.1. Words get the spaces the base was taught with, `Slip- space` and
+`wait ...`, both here and in teaching.
+
+## Whose voice it is
+
+```sh
+voice-f5 alike NET.safetensors HELD.jsonl TAKE.wav...
+```
+
+`NET.safetensors` is
+[WeSpeaker ResNet34-LM](https://huggingface.co/aufklarer/WeSpeaker-ResNet34-LM-MLX)
+(MIT, made from the CC-BY-4.0 weights of the WeSpeaker authors), a network that
+tells speakers apart. For each take it prints the cosine to the middle of the
+held-back lines, the mean cosine to each of them, what is under 300 Hz, the
+pitch and the length. A take that is one of those lines is compared with the
+others, which gives the top of the scale. Lines of somebody else give the
+bottom. Use it to choose between takes. It does not tell that one is good.
 
 ## Inputs
 
@@ -107,7 +160,7 @@ The optional last arguments are Euler steps (default 32), seed (default 0)
 and an initial noise file. Explicit noise uses the full sequence including
 the prompt, with the same layout as the mel file. The sampler uses classifier-free
 guidance 2, sway −1 and the duration estimate and prompt spacing of
-[speech-swift F5TTS](https://github.com/soniqo/speech-swift/tree/v0.0.30/Sources/F5TTS).
+[F5-TTS](https://github.com/SWivid/F5-TTS/blob/main/src/f5_tts/infer/utils_infer.py).
 
 For `batch`, each tab-separated row contains the arguments after `say`,
 without a header, quotes or escapes. Paths are relative to the working
@@ -128,12 +181,12 @@ metadata. Reserve test lines and cloning prompts separately.
 {"path":"dataset/line.wav","text":"An example transcript."}
 ```
 
-The four arguments after the manifest are updates, Adam learning rate,
-random seed and checkpoint path. Each update uses one utterance. The trainer
+The four arguments after the manifest are updates, the highest learning rate,
+random seed and checkpoint path. Each update uses four utterances. The trainer
 shuffles the rows without replacement each epoch.
 
 ```sh
-nice -n 15 target/debug/voice-f5 wgpu "$BUNDLE" train train.jsonl 120 0.0002 42 voice.safetensors
+nice -n 15 target/debug/voice-f5 wgpu "$BUNDLE" train train.jsonl 120 0.0001 42 voice.safetensors
 nice -n 15 target/debug/voice-f5 wgpu "$BUNDLE" adapted voice.safetensors lines.tsv
 ```
 
@@ -145,11 +198,21 @@ draws drop audio with probability 0.3 and both conditions with probability
 0.2. The initial and final probes replay one example from the training set
 with identical noise, time and mask. They measure optimization only.
 
-The adapter has rank and alpha 8. It targets attention Q, V and output plus
-the feed-forward down projection of blocks 18–21, and the final mel
-projection. The 34 float32 tensors use `.lora_A.weight` [rank, input] and
-`.lora_B.weight` [output, rank]. The base and Vocos stay frozen. Checkpoints
-contain the adapter only. Training starts fresh and does not resume Adam state.
+The rest of the recipe is that of F5's
+[fine-tune](https://github.com/SWivid/F5-TTS/blob/main/src/f5_tts/train/finetune_cli.py):
+AdamW with a decay of 0.01, a rate that goes up in a straight line and then
+down to nothing, gradients that are scaled when they are longer than 1
+together, and averaged weights. Two things differ. The rows of a step are
+added up one at a time, each counted by its hidden frames, so nothing is
+padded and the memory is that of one row. And an adapter is learnt where F5
+learns every weight, with a peak rate of 0.0001 where F5 takes 0.00001.
+
+The adapter has rank and alpha 32, or `--rank`. It targets every dense layer:
+the four text blocks, the way in, the time, all seven in each of the 22 blocks
+and the way out. The 334 float32 tensors use `.lora_A.weight` [rank, input] and
+`.lora_B.weight` [output, rank]. The base's convolutions and letters, and Vocos,
+stay frozen. A checkpoint holds the average of the adapter only. One that has
+fewer layers or another rank loads as it is.
 
 ## Answer requests
 
@@ -173,8 +236,8 @@ one is read.
 | Op | Asked with | Answered with |
 |---|---|---|
 | `hello` | nothing | `model`, `on` (the device) |
-| `say` | `text`, `reference`, `out`; `speed` (0.25 to 4, default 1), `seed` (default 0), `checkpoint` | `out`, `on`. 32 steps. A take past full scale is made quieter, where `say` on the command line cuts it off |
-| `train` | `manifest`, `out` (a folder); `steps`, `rate` (default 0.0002), `seed` (default 42) | `checkpoint`, a file of its own in that folder, `steps`, `clips` and how many lines were `left_out` |
+| `say` | `text`, `reference`, `out`; `speed` (0.25 to 4, default 1), `seed` (default 0), `checkpoint` | `out`, `on`. 32 steps. A take past full scale is made quieter |
+| `train` | `manifest`, `out` (a folder); `steps`, `rate` (default 0.0001), `seed` (default 42) | `checkpoint`, a file of its own in that folder, `steps`, `clips` and how many lines were `left_out` |
 
 `train` leaves out a line it can't use, and says how many and why the first
 was. With no `steps` it makes one update for each line, 120 at least and 600 at
@@ -184,8 +247,8 @@ nothing asked, or at once when standard input closes, whatever it is making.
 
 ## Re-export a loud take
 
-The default WAV matches the Swift PCM16 export, which saturates over-range
-samples. To preserve the peaks, decode the original floating-point mel with
+`say` makes a take past full scale quieter as a whole. To choose the gain
+instead, decode the original floating-point mel with
 a fixed linear gain before quantization. Only Vocos is loaded. Gain is
 relative to the raw decoder output before reference RMS compensation.
 The command rejects gains that would reach full scale.
