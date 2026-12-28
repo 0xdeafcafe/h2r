@@ -14,7 +14,7 @@ use crate::play::possession::{self, Op};
 use crate::play::{Apply, pair::Request};
 use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Button, Split, Tool, ToolHit};
-use crate::ui::kit::field::{self, Combo};
+use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -28,13 +28,13 @@ use crate::ui::{Studio, package_bar, package_dialogs, play_on, rebuild};
 const SETUP: f32 = 132.0;
 const SETUP_NARROW: f32 = 90.0;
 const PACKAGE: f32 = 168.0;
+/// Between "Saves to" and its box.
+const SAVES_GAP: f32 = bar::NEXT + 4.0;
 const PACKAGE_LEAST: f32 = 60.0;
 /// The window's width under which the setup's combo is narrow.
 const NARROW: f32 = 1100.0;
 /// Below this width the game tools open together, leaving room for Saves to.
 const GAME_FLYOUT: f32 = 620.0;
-/// The width of the device choice when it sits beside Play.
-const PLACE: f32 = 132.0;
 const HISTORY: usize = 15;
 
 /// What the toolbar keeps between frames.
@@ -56,6 +56,7 @@ struct Notice {
 #[derive(Clone, Copy)]
 enum Act {
     Reload,
+    GameAudio,
     /// It only says how far something is.
     None,
 }
@@ -94,7 +95,7 @@ impl Studio {
                 self.game(ui, app, w, actions);
             }
             bar::gap(ui);
-            self.right(ui, app, x + w - space::edge(), actions);
+            self.right(ui, app, x + w - space::icon(), actions);
             super::account::show(ui, app, actions);
             package_dialogs::import_dialog(ui, app);
         });
@@ -125,7 +126,7 @@ impl Studio {
         let does = app.edit_menu_text(undo);
         let mut tool = Tool::new(if undo { "bar-undo" } else { "bar-redo" }, icon, d.label, &does).key(bound(d)).off(why.as_deref());
         if why.is_none() {
-            tool = tool.more();
+            tool = tool.behind();
         }
         let hit = tool.answer(ui);
         if hit == Some(ToolHit::Run) {
@@ -149,7 +150,7 @@ impl Studio {
             let tool_id = format!("bar-{id}");
             let mut tool = Tool::new(&tool_id, icon, d.label, d.explain).key(bound(d)).off(why.as_deref());
             if app.frame.chain.links.len() > 1 {
-                tool = tool.more();
+                tool = tool.behind();
             }
             let hit = tool.answer(ui);
             if hit == Some(ToolHit::Run) {
@@ -169,7 +170,7 @@ impl Studio {
         button::fly_out(ui, "bar-new-kinds", hit == Some(ToolHit::More), || self.new_rows(ui, app, actions));
         bar::next(ui);
         let hit = Tool::new("bar-maps", Icon::Open, "Open", "Choose a level, tag, package or recent level")
-            .key(bound(catalogue::get("open-source"))).more().answer(ui);
+            .key(bound(catalogue::get("open-source"))).behind().answer(ui);
         if hit == Some(ToolHit::Run) {
             self.level_picker.ask(0);
         }
@@ -197,23 +198,18 @@ impl Studio {
         let on = app.devices.target_name().map(|name| format!("Play on {name}"));
         let named = on.or_else(|| app.play_with().map(|with| format!("Play with {}", with.name)));
         let name = if playing { "Playing" } else { named.as_deref().unwrap_or("Play") };
-        let compact = width < NARROW || (app.saved_sound_is_silent() && width < NARROW + 160.0);
+        let compact = width < NARROW;
         let short = if playing { "Playing" } else { "Play" };
-        let shown = if compact || ui.calc_text_size(name)[0] > SETUP { short } else { name };
-        let tip = Tip::new(shown, d.explain).key(bound(d)).note(if name == shown { "" } else { name });
+        let tip = Tip::new(short, d.explain).key(bound(d)).note(if name == short { "" } else { name });
         let hit = button::split(ui, "bar-play", Icon::Play, &tip, playing, why.as_deref());
         if hit == Some(Split::Main) {
             self.run_command(ui, app, "play", actions);
         }
-        button::fly_out(ui, "bar-play-ways", hit == Some(Split::Menu), || self.play_rows(ui, app, actions));
-        if !compact {
-            if app.saved_sound_is_silent() {
-                bar::next(ui);
-                self.silent(ui);
-            }
-            bar::next(ui);
-            self.place(ui, app);
-        }
+        button::fly_out(ui, "bar-play-ways", hit == Some(Split::Menu), || {
+            self.play_rows(ui, app, actions);
+            menu::rule(ui);
+            self.play_where(ui, app, actions);
+        });
         bar::next(ui);
         self.setup(ui, app, if compact { SETUP_NARROW } else { SETUP });
         if width >= GAME_FLYOUT {
@@ -228,91 +224,46 @@ impl Studio {
         }
         bar::next(ui);
         self.command(ui, app, "stop", Icon::Stop, actions);
-        if width < GAME_FLYOUT {
-            self.more_game_tools(ui, app, view.can_stop, actions);
-            return;
-        }
         bar::next(ui);
-        if compact {
-            let silent = app.saved_sound_is_silent();
-            let icon = if silent { Icon::Warning } else { Icon::More };
-            let name = if silent { "Game audio is off" } else { "More game tools" };
-            let open = Tool::new("bar-more-game", icon, name, "Choose a device, restart, take over or rebuild").show(ui);
-            button::fly_out(ui, "bar-more-game", open, || self.more_game_tools(ui, app, view.can_stop, actions));
-        } else {
-            self.game_tools(ui, app, view.can_stop, actions);
-        }
+        self.restart(ui, view.can_stop);
     }
 
-    fn more_game_tools(&mut self, ui: &Ui, app: &mut App, can_stop: bool, actions: &mut Vec<Action>) {
-        self.place(ui, app);
-        bar::next(ui);
-        self.game_tools(ui, app, can_stop, actions);
-        if app.saved_sound_is_silent() {
-            self.silent(ui);
-        }
-    }
-
-    fn game_tools(&mut self, ui: &Ui, app: &mut App, can_stop: bool, actions: &mut Vec<Action>) {
+    fn restart(&mut self, ui: &Ui, can_stop: bool) {
         let off = (!can_stop).then_some("No game is running");
-        if Tool::new("bar-restart", Icon::Repeat, "Restart the game", "Stops the game and starts it again on this level").off(off).show(ui) {
+        if Tool::new("bar-restart", Icon::Refresh, "Restart the game", "Stops the game and starts it again on this level").off(off).show(ui) {
             self.restart_game();
         }
-        bar::next(ui);
-        self.body(ui, app, actions);
-        // None where the running game is no build of a source here.
-        for offer in rebuild::offers(app) {
-            let builds = offer.id == "rebuild-game";
-            let (icon, key) = if builds { (Icon::Refresh, bound(catalogue::get(offer.id))) } else { (Icon::Split, Bound::None) };
-            bar::next(ui);
-            if Tool::new(offer.id, icon, offer.words, &offer.does).key(key).on(builds && app.rebuild.busy()).off(offer.off).show(ui) {
-                rebuild::press(app, &mut self.rebuild, offer.id);
-            }
-        }
     }
 
-    /// Where Play goes: this computer, or a device or a headset.
-    fn place(&mut self, ui: &Ui, app: &mut App) {
+    /// Under the ways to play: where Play goes, who you are in the running
+    /// level, and the game's own code where it is built here.
+    fn play_where(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let shown = play_on::shown(app);
-        let tip = Tip::new("Play on", "Where Play starts the game: here, or on a device or a headset of yours").note(&shown);
-        if play_on::picture(ui, app, &self.fonts) {
-            bar::next(ui);
-        }
-        Combo::new("bar-play-on", tip, &shown, PLACE).bar().list(ui, || play_on::rows(ui, app, &self.fonts));
-    }
-
-    /// Who you are in the running level: the vehicles and the characters
-    /// near you to get into or take over, what one can do, and the way back.
-    fn body(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        menu::sub_with_icon(ui, "bar-play-on", &format!("Play on: {shown}"), "Here, or on a device or a headset of yours", None, Some(Icon::Device), || {
+            play_on::rows(ui, app, &self.fonts);
+        });
         let state = &app.pairing.possession;
-        let (seated, name) = (state.seated(), state.label().map(str::to_owned));
-        let words = match &name {
+        let seated = state.seated();
+        let words = match state.label() {
             None => "Get in or take over".to_owned(),
             Some(name) if seated => format!("You are in: {name}"),
             Some(name) => format!("You are: {name}"),
         };
-        let does = "Lists the vehicles and characters near you, to drive one or be one. Escape gives it back";
+        let does = "The vehicles and characters near you, to drive one or be one. Escape gives it back";
         let off = possession::off(app);
-        let hit = Tool::new("bar-possess", if seated { Icon::Vehicle } else { Icon::Players }, &words, does)
-            .switch(name.is_some())
-            .more()
-            .off(off.as_deref())
-            .answer(ui);
-        if hit.is_some() && !app.pairing.possession.busy() {
-            crate::ui::play::possession::send(app, Op::Refresh);
-        }
-        button::fly_out(ui, "bar-possess", hit.is_some(), || crate::ui::play::possession::rows(ui, app, actions));
-    }
-
-    /// Beside Play once a sound was saved: the game is silent, and the way
-    /// out of that.
-    fn silent(&mut self, ui: &Ui) {
-        const WORDS: &str = "Game audio is off";
-        bar::said(ui, WORDS);
-        bar::next(ui);
-        let button = Button::new("bar-game-audio", "Turn on", "The game plays its sounds, so you hear the one you saved. A game at rest starts again");
-        if bar::centred(ui, size::BUTTON, || button.show(ui)) {
-            self.play.play.request(Request::GameAudio(true));
+        menu::sub_with_icon(ui, "bar-possess", &words, does, off.as_deref(), Some(if seated { Icon::Vehicle } else { Icon::Players }), || {
+            if ui.is_window_appearing() && !app.pairing.possession.busy() {
+                crate::ui::play::possession::send(app, Op::Refresh);
+            }
+            crate::ui::play::possession::rows(ui, app, actions);
+        });
+        // None where the running game is no build of a source here.
+        for offer in rebuild::offers(app) {
+            let builds = offer.id == "rebuild-game";
+            let (icon, key) = if builds { (Icon::Refresh, bound(catalogue::get(offer.id))) } else { (Icon::Split, Bound::None) };
+            if MenuRow::new(offer.id, offer.words).does(&offer.does).icon(icon).key(key).check(builds && app.rebuild.busy()).off(offer.off).show(ui) {
+                rebuild::press(app, &mut self.rebuild, offer.id);
+            }
         }
     }
 
@@ -349,7 +300,7 @@ impl Studio {
 
         let reserve = if notices.is_empty() { 0.0 } else { size::TOOL + bar::NEXT };
         let package_room = (room - reserve).max(0.0);
-        let label_width = ui.calc_text_size(LABEL)[0].ceil() + bar::NEXT;
+        let label_width = ui.calc_text_size(LABEL)[0].ceil() + SAVES_GAP;
         let worded = package_room >= PACKAGE + label_width;
         let label_width = if worded { label_width } else { 0.0 };
         let package = (package_room - label_width).min(PACKAGE);
@@ -391,13 +342,16 @@ impl Studio {
             }
             if worded {
                 bar::said(ui, LABEL);
-                bar::next(ui);
+                ui.same_line_with_spacing(0.0, SAVES_GAP);
             }
             package_bar::saves_to(ui, app, package, actions);
         }
         match pressed {
             Some(Act::Reload) => {
                 self.play.play.request(Request::Apply(Apply::Reload));
+            }
+            Some(Act::GameAudio) => {
+                self.play.play.request(Request::GameAudio(true));
             }
             Some(Act::None) | None => {}
         }
@@ -413,6 +367,15 @@ impl Studio {
                 does: does.into(),
                 off: Some("It is under way. Stop calls it off"),
                 act: Act::None,
+            });
+        }
+        if app.saved_sound_is_silent() {
+            out.push(Notice {
+                id: "bar-game-audio".into(),
+                words: "Turn on game audio".into(),
+                does: "The game plays its sounds, so you hear the one you saved. A game at rest starts again".into(),
+                off: None,
+                act: Act::GameAudio,
             });
         }
         let waiting = app.waiting_count();
@@ -530,8 +493,8 @@ mod tests {
         h.frames(&mut app, 4).unwrap();
         let front = app.front_page();
         h.scene.find("###bar-writes").expect("the save destination stays in reach");
-        h.step(&mut app, &Step::Click("##bar-more-game".into(), Press::Left)).unwrap();
-        h.scene.find("###bar-play-on").expect("device picker in the compact toolbar");
+        h.step(&mut app, &Step::Click("##studio-bar>##bar-play-more".into(), Press::Left)).unwrap();
+        h.scene.find("###menu-bar-play-on").expect("where Play goes, in Play's menu");
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         let click = |h: &mut Headless, app: &mut App, id: &str, press| {
             h.step(app, &Step::Click(id.into(), press)).unwrap();

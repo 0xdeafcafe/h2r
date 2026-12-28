@@ -73,13 +73,3 @@ pub(in crate::ui) fn rows(ui: &Ui, app: &mut App, fonts: &Fonts) {
     }
 }
 
-/// The picture of the device Play goes to, before the choice. It takes the
-/// height of a tool.
-pub(in crate::ui) fn picture(ui: &Ui, app: &App, fonts: &Fonts) -> bool {
-    let Some(device) = app.devices.target() else { return false };
-    let [x, y] = ui.cursor_screen_pos();
-    let bright = if device.reach.here() { 1.0 } else { 0.6 };
-    Model::new(device.kind, &device.code).plate(ui, fonts, [x, mid(y, size::TOOL, PICTURE)], [PICTURE; 2], bright);
-    ui.dummy([PICTURE, size::TOOL]);
-    true
-}

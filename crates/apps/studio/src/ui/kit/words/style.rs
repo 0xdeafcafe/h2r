@@ -108,6 +108,7 @@ pub(crate) fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
 
 /// A title: SemiBold 16.
 pub(crate) fn title(ui: &Ui, fonts: &Fonts, text: &str) {
+    let _paint = crate::paint_probe::role("title");
     let _font = ui.push_font(fonts.title);
     body(ui, text);
 }
@@ -121,6 +122,7 @@ pub(crate) fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4
 /// A hero line: Home's name and the Agent's setup only
 /// (one per screen).
 pub(crate) fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
+    let _paint = crate::paint_probe::role("title");
     let _font = ui.push_font(fonts.hero);
     body(ui, text);
 }

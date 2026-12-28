@@ -310,6 +310,7 @@ impl<'a> Row<'a> {
             grid.name = x + space::word();
         }
         let dl = theme::paint();
+        let _paint = crate::paint_probe::role("list-row");
         let face = Touch { hovered: on.hovered || (!disabled && trail && over(ui, [on.max[0], y], b)), ..on };
         let lit = !disabled && row_lit(&on, self.selected, self.focused);
         if !disabled {
@@ -365,6 +366,8 @@ impl<'a> Row<'a> {
         let shown = if self.changed { format!("{line} *") } else { line.to_owned() };
         if !natural {
             super::audit::row(ui, self.id, grid, y, height);
+            super::audit::list_row(self.words, [x, y, b[0], b[1]], grid, self.open.is_some(),
+                self.icon.is_some() || self.picture_slot || self.swatch.is_some() || self.tick.is_some());
         }
         // The number stands at the row's end, and makes way for the action
         // only while that is shown.
@@ -830,6 +833,8 @@ pub(crate) fn drawn_row(
     super::focus::row(ui);
     let dl = theme::paint();
     let lit = !disabled && row_lit(&on, selected, focused);
+    let _paint = crate::paint_probe::role("list-row");
+    super::audit::list_row(tip.name, [x, y, on.max[0], on.max[1]], grid, false, false);
     if !disabled {
         fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     }

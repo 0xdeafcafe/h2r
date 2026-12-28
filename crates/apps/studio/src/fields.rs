@@ -892,6 +892,7 @@ struct Cx<'a, 'm> {
 #[derive(Clone, Copy, Debug)]
 struct RowAt {
     x: f32,
+    top: f32,
     wx: f32,
     grid: sheet::Grid,
     place: sheet::Place,

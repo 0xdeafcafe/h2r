@@ -473,7 +473,7 @@ impl Cx<'_, '_> {
         }
         let control_y = size::form_field() + if place.under { top + size::form_row() } else { top };
         ui.set_cursor_screen_pos([x + place.x, control_y]);
-        self.row = Some(RowAt { x, wx, grid, place, control_y });
+        self.row = Some(RowAt { x, top, wx, grid, place, control_y });
     }
 
     /// Another row's value, dropped on this one, as one undo step.
@@ -505,8 +505,16 @@ impl Cx<'_, '_> {
         let (foot, cursor) = (ui.item_rect_max()[1], ui.cursor_screen_pos()[1]);
         let spaced = (cursor - foot - ui.clone_style().item_spacing()[1]).abs() < 0.5;
         let end = if spaced { foot + size::form_field() } else { cursor };
+        let bottom = end.max(row.control_y - size::form_field() + size::form_row());
         let mut x = row.x + row.place.x + row.place.w + space::WORD;
         let right = row.x + row.grid.avail;
+        if crate::paint_probe::active() {
+            let [field_left, field_top] = ui.item_rect_min();
+            let field_right = ui.item_rect_max()[0];
+            crate::paint_probe::form_row(&r.label, [row.x, row.top, right, bottom],
+                if row.place.under { 0.0 } else { row.grid.label_w },
+                [field_left, field_top, field_right, foot]);
+        }
         if let Some(chip) = r.chip {
             let w = feedback::state_width(ui, chip);
             if x + w <= right {
@@ -541,7 +549,7 @@ impl Cx<'_, '_> {
         } else if hit.reset {
             self.reset_row(r, disc);
         }
-        crate::ui::kit::touch::end_at(ui, [row.x, end.max(row.control_y - size::form_field() + size::form_row())]);
+        crate::ui::kit::touch::end_at(ui, [row.x, bottom]);
     }
 
     /// Put the row's value back to the disc's, else to the saved one.
