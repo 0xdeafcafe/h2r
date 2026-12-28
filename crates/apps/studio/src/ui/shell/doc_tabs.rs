@@ -233,7 +233,7 @@ pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: 
         let first = entries.iter().filter(|e| e.page.stays_first()).count();
         let landed = drag::land_along(ui, [x, y], [x + w - size::TOOL, y + size::TAB], &stops, |c, n| {
             matches!(&c.what, Cargo::Entry { of, .. } if of == tabs::TAB).then(|| {
-                if gap(n) < first { Err("Start and the level stay first".to_owned()) } else { Ok("Put it here".to_owned()) }
+                if gap(n) < first { Err("Home and the level stay first".to_owned()) } else { Ok("Put it here".to_owned()) }
             })
         });
         if let Some((n, carried)) = landed
@@ -337,7 +337,7 @@ fn menu_rows(ui: &Ui, shell: &Shell, app: &mut App, entries: &[Entry], i: usize,
         }
     };
     menu::rule(ui);
-    let stays = e.page.stays_first().then_some("Start and the level stay first");
+    let stays = e.page.stays_first().then_some("Home and the level stay first");
     let first = i == 0 || entries[i - 1].page.stays_first();
     let last = i + 1 == entries.len();
     let left = MenuRow::new("move-left", "Move left").does("Puts it before the tab at its left").off(stays.or(first.then_some("It is the first"))).show(ui);
@@ -443,7 +443,7 @@ enum StripClose {
 }
 
 /// The close the strip offers on `page`, if any. Home and the level stay:
-/// File > Close scenario closes the level, its scripts and its cinematics.
+/// File > Close level closes the level, its scripts and its cinematics.
 fn close_from_strip(page: Page) -> Option<StripClose> {
     match page {
         Page::World | Page::Doc(Doc::Map) => None,

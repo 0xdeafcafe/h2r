@@ -1,5 +1,5 @@
 //! The window's screens (docs/apps/studio/screens.md), one a file. Add a
-//! new one to [`all`] and take its page out of the old panels.
+//! new one to [`all`] before the general document screen.
 
 /// The browser build has no files of films and screenshots.
 #[cfg(feature = "native")]
@@ -84,11 +84,16 @@ use super::shell::{Screen, SharedPane};
 
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
+    use crate::app::shell::LinkPage;
+    use super::frame::docking::Document;
+    use super::tool_pages::Tools;
     vec![
+        Box::new(super::frame::docking::Reading),
         Box::new(home::Home::default()),
         Box::new(guide::Guide::default()),
         Box::new(games::Games::default()),
         Box::new(world::World::default()),
+        Box::new(super::frame::level_panel::Reference::default()),
         Box::new(cinematic::Cinematic::default()),
         Box::new(settings::Settings::default()),
         Box::new(shortcuts::Shortcuts::default()),
@@ -126,6 +131,15 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(setup::Skulls::default()),
         Box::new(setup::Campaigns::default()),
         Box::new(training::Training::default()),
+        Box::new(Tools(LinkPage::Kit)),
+        Box::new(Tools(LinkPage::GenerateLightmaps)),
+        Box::new(Document::new("wave")),
+        Box::new(Document::new("music")),
+        Box::new(Document::new("dialogue")),
+        Box::new(Document::new("structure")),
+        Box::new(Document::new("source")),
+        Box::new(Document::new("forge")),
+        Box::new(Document::new("document")),
     ]
 }
 
@@ -184,5 +198,33 @@ pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
         Box::new(colour::Colour),
         #[cfg(feature = "native")]
         Box::new(assistant::Assistant::default()),
+        #[cfg(feature = "native")]
+        Box::new(super::frame::docking::Inspect),
     ]
+}
+
+/// The reference viewer keeps navigation and layer visibility. Editing
+/// controls need a writable scenario.
+pub(super) fn reference_tools(cx: &mut super::shell::Cx<'_, '_>) {
+    use crate::app::Action;
+    use crate::app::shortcuts::Command;
+    use super::kit::{bar, button::Tool, icon::Icon, tips::Bound};
+    let ui = cx.ui;
+    bar::tools(ui, "reference-more", cx.room[0], world::view::SHOW_W, |end, _| match end {
+        bar::End::Left => {
+            if Tool::new("reference-all", Icon::Fit, "Show the whole level", "Moves back until the level fits")
+                .key(Bound::Shell(Command::FrameAll)).show(ui)
+            {
+                cx.actions.push(Action::FrameAll);
+            }
+            bar::next(ui);
+            let off = cx.app.session.selected().is_none().then_some("Select a placement first");
+            if Tool::new("reference-focus", Icon::Target, "Go to selection", "Centres the view on this placement")
+                .off(off).key(Bound::Shell(Command::Frame)).show(ui)
+            {
+                cx.actions.push(Action::FocusSelected);
+            }
+        }
+        bar::End::Right => world::view::show(cx),
+    });
 }

@@ -743,7 +743,7 @@ pub(crate) fn files_overlay(ui: &Ui, assistant: bool, references: bool) {
     let words = match (assistant, references) {
         (true, _) => "Drop to send it along with your message",
         (_, true) => "Drop a picture to add it as a reference",
-        _ => "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open",
+        _ => "Drop to open a level or add files to your project",
     };
     crate::ui::kit::drag::files_feedback(ui, words);
 }

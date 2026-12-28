@@ -1,6 +1,5 @@
 //! What the bar's and menus' rows do that no [`Action`] of its own does:
-//! the Games page, the tag views, the lightmaps section, the game type
-//! editors and the engine's tests of the open level. The pages (Tag
+//! the Games page, the tag views and the running game's tools. The pages (Tag
 //! library, Games, the Inspect pages) are [`Action::OpenPage`]. The bar
 //! pushes [`Action::Row`] for a click and `shell.menu` runs the same
 //! action, so a row means one thing for the window and for an agent
@@ -9,12 +8,45 @@
 use serde_json::Value;
 
 use super::frame;
+use crate::app::level_tab::LevelTab;
+use crate::app::panes::Place;
 use crate::app::{Action, App};
+
+/// Read-only counterparts of level commands. A second press brings the
+/// pane back even when the user has since closed it or moved it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reference {
+    Geometry,
+    Characters,
+    CameraTracks,
+}
+
+impl Reference {
+    pub(crate) fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Geometry => ("Geometry", "Browse the areas of this Halo 1 level"),
+            Self::Characters => ("Characters", "Browse the characters on this Halo 1 level"),
+            Self::CameraTracks => ("Camera tracks", "Browse this Halo 1 level's camera tracks"),
+        }
+    }
+
+    fn show(self, app: &mut App) {
+        let (pane, tab) = match self {
+            Self::Geometry => ("geometry", LevelTab::Geometry),
+            Self::Characters => ("characters", LevelTab::Encounters),
+            Self::CameraTracks => ("camera-tracks", LevelTab::Cinematics),
+        };
+        if app.loaded_halo1().is_some() && app.choose_level_tab(tab) {
+            let layout = app.frame.panes.edit("world");
+            layout.show(pane, layout.place(pane, Place::Right));
+        }
+    }
+}
 
 /// A menu row run by [`run`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
-    /// Level > Scenarios: the picker of scenarios (the window's popup).
+    /// File > Open > Open a level.
     Maps,
     /// File > Sources > Games: the Games page.
     Games,
@@ -22,15 +54,10 @@ pub enum Row {
     All,
     /// Scenario tags: the open scenario's tags.
     MapTags,
-    /// Level > Lightmaps: the World's Light tool on its Bake section.
-    Lightmaps,
-    /// The .rules script editor: the `rules` page ([`App::open_page`]).
-    RulesScript,
-    /// The Superbounce view of Bots and training.
-    EngineSimulations,
+    /// Level > Geometry, Characters or Camera tracks on a Halo 1 reference.
+    Reference(Reference),
     /// Game > Physics: the World's physics pane.
     EnginePhysics,
-    MapReview,
     /// Game > Pending edits.
     EnginePatches,
 }
@@ -40,7 +67,7 @@ impl Row {
     pub fn needs_scenario(self) -> Option<&'static str> {
         match self {
             Self::MapTags => Some("Open a scenario first: it lists that scenario's tags"),
-            Self::EnginePhysics | Self::MapReview | Self::EngineSimulations | Self::EnginePatches => Some("Open a scenario first: it is tested in one"),
+            Self::EnginePhysics | Self::EnginePatches => Some("Open a scenario first: it is tested in one"),
             _ => None,
         }
     }
@@ -64,27 +91,12 @@ pub(crate) fn run(app: &mut App, row: Row) {
             app.frame.tags_show_all = true;
         }
         Row::MapTags => frame::show_map_tags(app),
-        Row::Lightmaps => app.dispatch(Action::OpenLightmaps),
-        Row::RulesScript => app.dispatch(Action::OpenPage("rules".into())),
+        Row::Reference(view) => view.show(app),
         Row::EnginePhysics => {
             // The tab it has now: the tool in hand stays.
             let tab = app.level_tab().unwrap_or_default();
             app.choose_level_tab(tab);
             app.physics_lab.open = true;
-        }
-        Row::EngineSimulations => {
-            app.training.view = crate::app::training::View::Superbounce;
-            app.dispatch(Action::OpenPage("training".into()));
-        }
-        Row::MapReview => {
-            app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
-            app.map_review.open = true;
-            if !app.map_review.running()
-                && (app.review_stale() || app.map_review.report.is_none())
-                && let Err(why) = app.review_map()
-            {
-                app.error(why);
-            }
         }
         Row::EnginePatches => {
             app.pairing.open_pending = true;
