@@ -787,7 +787,7 @@ mod tests {
         }
         let second = "Set 2###curve-set";
         assert!(h.scene.find(second).is_err());
-        let at = h.scene.find("Ranged###curve-ranged").unwrap().1;
+        let at = h.scene.find("###curve-ranged").unwrap().1;
         for down in [false, true, false, false] {
             h.mouse(at, down);
             draw(&mut h, &mut app);

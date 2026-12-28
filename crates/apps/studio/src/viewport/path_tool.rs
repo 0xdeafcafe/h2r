@@ -830,6 +830,8 @@ mod tests {
         frame(&mut app, pull, false, Press { released: true, ..Press::default() });
         assert_eq!(app.path_tool.doc.recipe.start_offset, 2.0, "a trim that leaves no room for a piece is refused");
         app.dispatch(Action::Undo);
+        // The viewport and path API refresh the placed recipes from the level.
+        app.desk_mut().paths_follow();
         assert_eq!(app.path_tool.doc_of(app.path_tool.find(&id).unwrap()).recipe, recipe);
     }
 }
