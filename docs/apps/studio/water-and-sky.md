@@ -78,7 +78,7 @@ down all the way with both banks above the water (**Test**
 `Look` has a colour, clarity (how deep the bed is seen), waves (height,
 length, speed), ripples, foam (width at the shore, how much, how much on
 crests), shine and optionally one of the game's own water materials by name.
-The presets are `sea`, `lake`, `river`, `marsh`, `ice melt`, `plain` and
+The presets are `sea`, `lake`, `river`, `marsh`, `ice melt`, `shallows`, `plain` and
 `halo 3 water`. A map has up to 32 of its own, and one with a preset's name
 takes its place.
 
@@ -233,7 +233,7 @@ document names a picture; its pixels are kept beside it by the caller.
 
 | Part | Holds |
 |---|---|
-| `Fog` | everywhere, or a rectangle or outline with a floor and a ceiling; soft at its edge; its own colour or the sky's; where it starts, where it is full, how much it hides there; how low it lies |
+| `Fog` | everywhere, or a rectangle or outline with a floor and a ceiling; soft at its edge; its own colour or the sky's; where it starts, where it is full, how much it hides there, how much of the light on it it gives back; how low it lies |
 | `Fall` (rain, snow) | amount, speed, size, share of the wind |
 | `weather.dry` | up to 256 places neither falls: under a roof, in a cave |
 | `Lightning` | strikes a minute, how bright, how far off, thunder. The same moment always has the same strikes |
@@ -291,7 +291,9 @@ The calls are in [the agent API](agent-api/agent-api-extensions.md#sky-and-water
 ## The Water tool
 
 **Water** in the World's strip makes these bodies and changes them. The
-options bar has the three ways to make one.
+options bar has the three ways to make one, then the eyedropper and the
+mirror. The keys 1 to 5 take them in that order while the pointer is over the
+picture.
 
 | Way | Gesture on ground with no water | Makes |
 |---|---|---|
@@ -300,6 +302,13 @@ options bar has the three ways to make one.
 | **Stream** | press for each bend, from its source down; Return or a double click ends it | a `River`. Delete takes the last bend back, Escape all of them |
 
 The last two are off, with why, on a level with no ground sheet.
+
+| Tool | Gesture | Does |
+|---|---|---|
+| **Take a look** | press on water | the picked water has the look of that one. With none picked, the next water made has |
+| **Mirror** | drag a line | a copy of the picked water on the other side of the line, as high and with all that is set of it. Its flow goes as a mirror shows. The copy is picked |
+
+Neither moves the water it is pressed on. Each is one step of Undo.
 
 | Gesture on water | Does |
 |---|---|
@@ -321,7 +330,7 @@ Undo and Redo take the changes of all three in the order they were made
 |---|---|
 | The picked water | Its name, height and what the ground beneath it allows |
 | **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. Use **More looks** on the heading for the rest |
-| **Moves**, **Under the water** | Flow, whether things float, how far one sees under water and whether it drowns |
+| **Moves**, **Under the water** | Flow, whether things float, how far one sees under water and the colour there, the looping sound of the level heard there, and whether it drowns |
 | **More water settings** on Look | Shape, position, wave and foam details. **Keep as new** makes a look for this water alone. **As it was** restores a preset |
 | **Shape** | Size, position and turn for a rectangle placed with [`water.add`](water.md) |
 
@@ -334,8 +343,8 @@ What a gesture makes of a body is `app::pools`, with no screen. **Tests:**
 `a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture`.
 
 The pane does not say which look the game will draw otherwise
-([What the game draws](#what-the-game-draws)), and there is no sound under
-water.
+([What the game draws](#what-the-game-draws)). The sound under water, floating
+and drowning are kept in `water.json`; the game does none of them.
 
 ## The Sky tool
 

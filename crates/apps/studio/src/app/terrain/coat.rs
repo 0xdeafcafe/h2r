@@ -7,7 +7,7 @@
 use std::sync::LazyLock;
 
 use ground_edit::materials::{Biome, SOURCES, source};
-use ground_edit::{Look, Op, Paint, Repaint, Rule};
+use ground_edit::{Kind, Look, Material, Op, Paint, Repaint, Rule, lay};
 
 use crate::app::App;
 #[cfg(feature = "native")]
@@ -68,6 +68,15 @@ pub fn material_words(name: &str) -> String {
     let leaf = name.rsplit(['/', '\\', ':']).next().unwrap_or(name).replace('_', " ");
     let mut letters = leaf.chars();
     letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or(leaf)
+}
+
+/// What a layer can sound like.
+pub const SOUNDS: [Kind; 5] = [Kind::Grass, Kind::Dirt, Kind::Sand, Kind::Snow, Kind::Rock];
+
+/// What the material `name` sounds like when its layer does not say: what it
+/// is a picture of, and stone for what is made.
+pub fn usual_sound(name: &str) -> Kind {
+    source(name).map(|s| s.kind).filter(|k| SOUNDS.contains(k)).unwrap_or(Kind::Rock)
 }
 
 /// `paint` without the layer at `at`, its rules with it. The rest keep theirs.
@@ -137,7 +146,7 @@ impl App {
         if paint.materials.len() >= LAYERS {
             return Err(format!("the ground has {LAYERS} layers, the most the game draws: take one off first"));
         }
-        paint.materials.push(ground_edit::Material::new(material));
+        paint.materials.push(Material::new(material));
         let at = paint.materials.len() - 1;
         self.coat_set("Layer", paint, Vec::new())?;
         self.terrain.layer = at;
@@ -168,6 +177,48 @@ impl App {
         }
         let was = std::mem::replace(&mut paint.materials[at].name, material.to_owned());
         self.coat_set("Material", paint, vec![[was, material.to_owned()]])
+    }
+
+    /// Takes the material off the layer at `at`: it is drawn plain. What is
+    /// painted in it stays.
+    pub fn coat_clear(&mut self, at: usize) -> Result<(), String> {
+        let paint = self.coat_layer(at)?;
+        match paint.find(PLAIN) {
+            Some(other) if other != at => Err("another layer has no material already".into()),
+            _ => self.coat_material(at, PLAIN),
+        }
+    }
+
+    /// Changes how the layer at `at` lies or sounds, as one step called
+    /// `name`.
+    fn coat_change(&mut self, at: usize, name: &str, change: impl FnOnce(&mut Material)) -> Result<(), String> {
+        let mut paint = self.coat_layer(at)?;
+        let was = paint.materials[at].clone();
+        change(&mut paint.materials[at]);
+        if paint.materials[at] == was {
+            return Ok(());
+        }
+        self.coat_set(name, paint, Vec::new())
+    }
+
+    /// Has the picture of the layer at `at` repeat about every `units`: a
+    /// whole number of times in a square of ground, so its edges meet.
+    pub fn coat_size(&mut self, at: usize, units: f32) -> Result<(), String> {
+        let times = lay::times(units);
+        self.coat_change(at, "Texture size", |m| m.times = (times > 1).then_some(times))
+    }
+
+    /// Turns the picture of the layer at `at` to the quarter turn nearest
+    /// `degrees`.
+    pub fn coat_turn(&mut self, at: usize, degrees: f32) -> Result<(), String> {
+        let turns = (degrees / 90.0).round().rem_euclid(4.0) as u8;
+        self.coat_change(at, "Turn a texture", |m| m.turns = turns)
+    }
+
+    /// Has the layer at `at` sound like `kind` underfoot, or with `None`
+    /// like what it is a picture of.
+    pub fn coat_sound(&mut self, at: usize, kind: Option<Kind>) -> Result<(), String> {
+        self.coat_change(at, "Sounds like", |m| m.sounds = kind)
     }
 
     /// Lays the layer at `at` by `rule`, or by hand alone.
@@ -352,6 +403,31 @@ mod tests {
         app.coat_remove(1).unwrap();
         assert!(app.coat_remove(0).is_err());
         assert!(app.coat_remove(7).unwrap_err().contains("no layer 8"));
+    }
+
+    #[test]
+    fn a_layers_size_turn_and_sound_are_a_step_each_and_stay_with_another_material() {
+        let t = Temp::new("coat-lie");
+        let mut app = on_ground(&t);
+        app.coat_add("ground/coagulation_grass").unwrap();
+        app.coat_add("starter/dirt").unwrap();
+        app.coat_size(0, 4.2).unwrap();
+        app.coat_turn(0, 100.0).unwrap();
+        app.coat_sound(0, Some(Kind::Snow)).unwrap();
+        let layer = |app: &App| app.coat().unwrap().materials[0].clone();
+        assert_eq!((layer(&app).times, layer(&app).turns, layer(&app).sounds), (Some(4), 1, Some(Kind::Snow)));
+        assert_eq!(layer(&app).drawn(), "ground/coagulation_grass?times=4&turns=1");
+        app.coat_size(0, 3.9).unwrap();
+        app.desk_mut().terrain_undo_redo(true);
+        assert_eq!((layer(&app).turns, layer(&app).sounds), (1, None), "the same size again is no step");
+        app.coat_clear(0).unwrap();
+        assert_eq!((names(&app)[0].as_str(), layer(&app).drawn().as_str(), layer(&app).turns), ("dev", "dev", 1));
+        assert!(app.coat_clear(1).is_err(), "one layer at most has none");
+        app.desk_mut().terrain_undo_redo(true);
+        assert_eq!(names(&app)[0], "ground/coagulation_grass");
+        app.coat_size(0, 16.0).unwrap();
+        assert_eq!(layer(&app).times, None);
+        assert_eq!([usual_sound("ground/coagulation_grass"), usual_sound("dev")], [Kind::Grass, Kind::Rock]);
     }
 
     #[test]

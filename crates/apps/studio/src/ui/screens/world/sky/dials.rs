@@ -89,6 +89,7 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("fog", "starts") => ("Starts at", "How far off it begins", 500.0),
         ("fog", "full") => ("Full at", "How far off it is at its thickest", 1_000.0),
         ("fog", "thickest") => ("Thickest", "How much of what is there it hides at its thickest", 1.0),
+        ("fog", "takes") => ("Takes the light", "How much of the light that falls on it the air gives back. 0 is black", 1.0),
         ("fog", "colour") => ("Colour", "The fog's own colour", 0.0),
         ("fog", "beyond_starts") => ("Starts", "How far off the second fog begins", 500.0),
         ("fog", "beyond_full") => ("Full at", "How far off the second fog is at its thickest", 1_000.0),

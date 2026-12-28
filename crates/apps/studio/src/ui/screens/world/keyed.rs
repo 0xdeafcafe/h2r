@@ -41,6 +41,15 @@ pub(super) fn key(ui: &Ui, id: &str, here: bool, keyed: bool, off: Option<&str>)
     hit.clicked
 }
 
+/// Whether the pointer is on what `rows` draws, one under the other.
+pub(super) fn pointed(ui: &Ui, rows: impl FnOnce()) -> bool {
+    let from = ui.cursor_screen_pos();
+    let wide = ui.content_region_avail()[0];
+    rows();
+    let to = [from[0] + wide, ui.cursor_screen_pos()[1]];
+    ui.is_window_hovered() && ui.is_mouse_hovering_rect(from, to)
+}
+
 /// The hour rows are at.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Hour {

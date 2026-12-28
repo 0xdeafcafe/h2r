@@ -462,6 +462,16 @@ impl<'a> Combo<'a> {
         }
     }
 
+    /// [`Self::list`] under a field that is already drawn as `at`.
+    fn list_at(&self, ui: &Ui, at: Touch, rows: impl FnOnce()) {
+        if self.open {
+            super::keys::take();
+        }
+        if let Some(_list) = self.begin_list_at(ui, at) {
+            rows();
+        }
+    }
+
     /// A menu audited at its opener, before the popup draws any rows.
     pub(super) fn list_as_menu(&self, ui: &Ui, rows: impl FnOnce()) {
         if let Some(_list) = self.begin_list(ui, true) {
@@ -476,6 +486,10 @@ impl<'a> Combo<'a> {
             super::audit::record_shown(super::audit::Kind::Menu, self.label.unwrap_or(&default_label),
                 &format!("{} {}", self.shown, super::audit::CHEVRON));
         }
+        self.begin_list_at(ui, at)
+    }
+
+    fn begin_list_at<'ui>(&self, ui: &'ui Ui, at: Touch) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
         let list = format!("##{}-list", self.id);
         let asked = at.pressed || self.open || (at.clicked && at.focused) || at.key(ui, Key::DownArrow);
         if self.off.is_none() && asked && !ui.is_popup_open(&list) {
@@ -1404,6 +1418,15 @@ impl TagField<'_> {
         let opener = Touch { pressed: false, clicked: false, max: [at.min[0] + self.width, at.max[1]], ..at };
         let choice = combo.choose_at(ui, opener, options, on, None::<fn(f32)>);
         (hit, choice)
+    }
+
+    /// As [`Self::choose_named`], with the caller's own rows in the list.
+    pub(crate) fn list_named(&self, ui: &Ui, name: &str, rows: impl FnOnce()) -> Option<TagHit> {
+        let (hit, at) = self.face(ui, name, &mut ActionBounds::default());
+        let combo = Combo::new(self.id, self.tip, name, self.width).off(self.off).open(hit == Some(TagHit::Pick));
+        let opener = Touch { pressed: false, clicked: false, max: [at.min[0] + self.width, at.max[1]], ..at };
+        combo.list_at(ui, opener, rows);
+        hit
     }
 
     fn face(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> (Option<TagHit>, Touch) {

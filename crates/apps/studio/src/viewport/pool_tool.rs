@@ -38,6 +38,8 @@ const ARROW: f32 = 46.0;
 const HOLD: f32 = 0.12;
 /// How far one notch of Shift and the wheel moves the height, in world units.
 const NOTCH: f32 = 0.125;
+/// The bar's tools in its order. `app::shortcuts` lists them.
+const TOOLS: [Key; 5] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5];
 
 pub(super) struct Screen<'a> {
     pub camera: &'a Camera,
@@ -140,6 +142,17 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
     if press.cancel || !inside {
         return false;
     }
+    let io = ui.io();
+    if !io.want_text_input() && !io.key_ctrl() && !io.key_super() && !io.key_alt() {
+        for (key, way) in TOOLS.into_iter().zip(Way::ALL) {
+            if ui.is_key_pressed_with_repeat(key, false)
+                && let Some(pools) = stage.pools()
+            {
+                pools.take(way);
+                return true;
+            }
+        }
+    }
     if (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace)) && !ui.io().want_text_input() {
         if drawing {
             stage.desk_mut().water.pools.stream.pop();
@@ -168,6 +181,12 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
         return bend(stage, press, ground);
     }
     stage.desk_mut().water.pools.gesture += 1;
+    if !way.makes() {
+        // A line or a press may begin on the picked water: nothing of it moves.
+        let from = ground.map(|p| [snap(p[0]), snap(p[1]), p[2]]);
+        stage.desk_mut().water.pools.drag = Some(Drag::Press { from, to: from, pixel, moved: false });
+        return true;
+    }
     if grip(stage, pointer, press, pixel, size) {
         return true;
     }
@@ -298,7 +317,19 @@ fn finish(stage: &mut dyn Stage, pointer: &Pointer, drag: Drag, ground: Option<V
         return;
     }
     let Some(pools) = stage.pools() else { return };
+    if moved && way == Way::Mirror {
+        if let Some((a, b)) = from.zip(to) {
+            pools.mirror([a[0], a[1]], [b[0], b[1]]);
+        }
+        return;
+    }
     let on = pools.at(&pointer.ray, ground);
+    if way == Way::Look {
+        if let Some(id) = on {
+            pools.take_look(&id);
+        }
+        return;
+    }
     let nothing = on.is_none();
     pools.pick(on);
     match (way, from) {
@@ -373,6 +404,13 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
                 if let Some(at) = s.at(*to) {
                     say(at, &size_words(&shape));
                 }
+            }
+        }
+        Some(Drag::Press { from: Some(from), to: Some(to), moved: true, .. }) if tool.way == Way::Mirror => {
+            lines(&[*from, *to], false, WORDS);
+            let copy = pools.picked().and_then(|b| pools::mirrored(&b.shape, [from[0], from[1]], [to[0], to[1]]));
+            if let Some(shape) = copy {
+                lines(&placed(pools, &shape), pools::closed(&shape), faded(ACCENT, 0.6));
             }
         }
         Some(Drag::Corner(_)) => {

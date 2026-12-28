@@ -180,9 +180,9 @@ pub fn ready(
 /// [`ready`] over any disc.
 pub fn ready_from<D: Disc>(recipe: &Recipe, base: &str, disc: &D) -> Result<Ready> {
     let mut ready = shaped(recipe)?;
-    let names: Vec<String> = ready.ground.paint().materials.iter().map(|m| m.name.clone()).collect();
-    let cloths = names.iter().enumerate().map(|(k, name)| match ready.shows(k) {
-        true => cloth(name, base, disc).map(Some),
+    let materials = ready.ground.paint().materials.clone();
+    let cloths = materials.iter().enumerate().map(|(k, material)| match ready.shows(k) {
+        true => cloth(&material.name, base, disc).map(|c| Some(c.laid_as(material))),
         false => Ok(None),
     });
     // More than one of them may be of the same level.
@@ -307,6 +307,32 @@ fn woven(name: String, image: Image, across: f32, made_of: &'static str) -> Resu
     let image = Image { width: grain.picture.width, height: grain.picture.height, pixels: grain.picture.rgba };
     let picture = Arc::new(Picture { name, image, cut_out: false });
     Ok(Cloth { picture, tones: Tones(grain.tones), tile, across, made_of })
+}
+
+impl Cloth {
+    /// It in the size and turn, and with the sound, its layer gives it.
+    fn laid_as(mut self, layer: &ground_edit::Material) -> Cloth {
+        if let Some(times) = layer.times {
+            self.across = ground_edit::lay::across(times);
+        }
+        if layer.turns > 0 {
+            // The built ground's coordinates go up where a live patch's go
+            // down, so the same turn is the other way round here.
+            let turns = 4 - layer.turns % 4;
+            let turned = |image: &Image| {
+                let p = disc_ground::Picture { width: image.width, height: image.height, rgba: image.pixels.clone() };
+                let p = disc_ground::turned(&p, turns);
+                Image { width: p.width, height: p.height, pixels: p.rgba }
+            };
+            let name = format!("{}_{}", self.picture.name, layer.turns);
+            self.picture = Arc::new(Picture { name, image: turned(&self.picture.image), cut_out: self.picture.cut_out });
+            self.tile = Arc::new(turned(&self.tile));
+        }
+        if layer.sounds.is_some() {
+            self.made_of = made_of(layer.sounds);
+        }
+        self
+    }
 }
 
 /// The material `name`, from the level that has it.

@@ -250,6 +250,9 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
     let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
     let over = ground.filter(|_| inside);
     mists.placing_mut().cursor = over;
+    if over.is_some() {
+        mists.placing_mut().last = over;
+    }
     let on = if inside { mists.at(&pointer.ray, ground) } else { None };
     mists.placing_mut().over = on.clone();
     if press.cancel || !inside {
@@ -275,7 +278,7 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
         bend(mists, press, ground, |p| Screen { camera: &pointer.camera, aspect: pointer.aspect, origin: [0.0; 2], size }.at(p).is_some_and(|s| apart(s, pixel) <= REACH));
         return true;
     }
-    if grip(mists, pointer, press, pixel, size, ground) {
+    if grip(mists, pointer, press, pixel, size, ground, io.key_alt()) {
         return true;
     }
     let picked = mists.picked().cloned();
@@ -337,8 +340,9 @@ fn bend(mists: &mut dyn Mists, press: Press, ground: Option<Vec3>, on: impl Fn(V
     }
 }
 
-/// A press on a handle of the picked mist.
-fn grip(mists: &mut dyn Mists, pointer: &Pointer, press: Press, pixel: [f32; 2], size: [f32; 2], ground: Option<Vec3>) -> bool {
+/// A press on a handle of the picked mist. With `other` a press on the
+/// ceiling's arrow takes the floor.
+fn grip(mists: &mut dyn Mists, pointer: &Pointer, press: Press, pixel: [f32; 2], size: [f32; 2], ground: Option<Vec3>, other: bool) -> bool {
     let Some(place) = mists.picked().cloned() else { return false };
     let screen = Screen { camera: &pointer.camera, aspect: pointer.aspect, origin: [0.0; 2], size };
     let hour = mists.hour();
@@ -346,9 +350,10 @@ fn grip(mists: &mut dyn Mists, pointer: &Pointer, press: Press, pixel: [f32; 2],
     let near = |p: &Option<[f32; 2]>| p.is_some_and(|p| apart(p, pixel) <= REACH);
     let floor = on_floor(pointer, &place, hour, ground);
     let grip = if let Some(end) = at.ends.iter().position(&near) {
-        let foot = stem(&place, hour, end == 1);
+        let low = end == 1 || other;
+        let foot = stem(&place, hour, low);
         let base = base(&place, [foot[0], foot[1]]);
-        axis_param(&pointer.ray, foot, [0.0, 0.0, 1.0]).map(|grab| Grip::Height { at: foot, base, grab, floor: end == 1 })
+        axis_param(&pointer.ray, foot, [0.0, 0.0, 1.0]).map(|grab| Grip::Height { at: foot, base, grab, floor: low })
     } else if near(&at.knob) {
         floor.map(|p| Grip::Turn { from: angle(&place, p) - place.shape.turn().unwrap_or_default() })
     } else if let Some(n) = at.corners.iter().position(&near) {

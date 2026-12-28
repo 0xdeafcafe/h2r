@@ -3,29 +3,34 @@
 //! editor"). What a layer or a thing does is `app::terrain::coat`'s.
 
 #[cfg(feature = "native")]
+mod grass;
+#[cfg(feature = "native")]
 mod things;
 
 use std::sync::Arc;
 
 use dear_imgui_rs::{TextureId, Ui};
-use ground_edit::{By, Look, Op, Paint as Coat, Repaint, Rule, When};
+use ground_edit::lay;
+use ground_edit::materials::source;
+use ground_edit::{By, Kind, Look, Material, Op, Paint as Coat, Repaint, Rule, When};
+use level_objects::ground::TILE;
 
 use super::hand::Hand;
 use super::land::{self, Draft};
 use super::materials::Materials;
 use crate::app::App;
 use crate::app::map_pack::Picture;
-use crate::app::terrain::coat::{LAYERS, material_words, rule_of};
+use crate::app::terrain::coat::{LAYERS, SOUNDS, material_words, rule_of, usual_sound};
 use crate::app::terrain::{CoatTool, Tally, Under};
 use crate::app::world_tool::WorldTool;
 use crate::ui::kit::button::{self, Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Combo, Shown};
+use crate::ui::kit::field::{Change, Combo, TagField, TagHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::tile::Layer;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, form};
 use crate::ui::shell::{Cx, Pane, Place, Status};
@@ -39,6 +44,9 @@ pub(super) struct Paint {
     open: [bool; 4],
     show_strength: bool,
     rule: Draft<Option<Rule>>,
+    /// The picked layer's texture size and turn while they are dragged.
+    size: Draft<f32>,
+    turned: Draft<f32>,
     materials: Materials,
     plants: Option<fn(&mut Paint)>,
     /// The store the pictures on the GPU are of (`ObjectPictures::turn`).
@@ -46,6 +54,8 @@ pub(super) struct Paint {
     turn: u32,
     #[cfg(feature = "native")]
     things: things::Things,
+    #[cfg(feature = "native")]
+    grass: grass::Grass,
 }
 
 impl Default for Paint {
@@ -54,12 +64,16 @@ impl Default for Paint {
             open: [true; 4],
             show_strength: false,
             rule: Draft::default(),
+            size: Draft::default(),
+            turned: Draft::default(),
             materials: Materials::default(),
             plants: None,
             #[cfg(feature = "native")]
             turn: 0,
             #[cfg(feature = "native")]
             things: Default::default(),
+            #[cfg(feature = "native")]
+            grass: Default::default(),
         }
     }
 }
@@ -75,12 +89,15 @@ const fn look(look: Look) -> &'static str {
     }
 }
 
-const fn coat_tool(tool: CoatTool) -> (Icon, &'static str, &'static str) {
+/// A tool's icon, name, what it does, and its key as `app::shortcuts` has it.
+const fn coat_tool(tool: CoatTool) -> (Icon, &'static str, &'static str, &'static str) {
     match tool {
-        CoatTool::Brush => (Icon::Paint, "Brush", "Paints the picked layer along a drag"),
-        CoatTool::Eraser => (Icon::Eraser, "Eraser", "Takes paint off, back to what lies there on its own"),
-        CoatTool::Fill => (Icon::Fill, "Fill", "Lays the picked layer over the whole ground"),
-        CoatTool::Pick => (Icon::Eyedrop, "Pick", "Picks the layer under the pointer"),
+        CoatTool::Brush => (Icon::Paint, "Brush", "Paints the picked layer along a drag", "Paint: the bar's first tool, and Water's"),
+        CoatTool::Eraser => (Icon::Eraser, "Eraser", "Takes paint off, back to what lies there on its own", "Paint: the bar's second tool, and Water's"),
+        CoatTool::Fill => (Icon::Fill, "Fill", "Lays the picked layer over the whole ground", "Paint: the bar's third tool, and Water's"),
+        CoatTool::Blend => (Icon::Smooth, "Blend", "Runs the layers under the brush into each other", "Paint: the bar's fourth tool, and Water's"),
+        CoatTool::Stamp => (Icon::Clone, "Stamp", "Copies the paint of one place onto another", "Paint: the bar's fifth tool, and Water's"),
+        CoatTool::Pick => (Icon::Eyedrop, "Pick", "Picks the layer under the pointer", "Paint: the bar's sixth tool"),
     }
 }
 
@@ -128,10 +145,15 @@ fn lays(coat: &Coat, at: usize) -> String {
         None => "Painted by hand".into(),
         Some(rule) => {
             let words = rule.when.iter().map(test_words).collect::<Vec<_>>().join(", ");
-            let mut letters = words.chars();
-            letters.next().map_or_else(|| "Everywhere".into(), |c| c.to_uppercase().chain(letters).collect())
+            if words.is_empty() { "Everywhere".into() } else { capital(&words) }
         }
     }
+}
+
+/// `words` with a capital first.
+fn capital(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |c| c.to_uppercase().chain(letters).collect())
 }
 
 /// The limits `rule` has on `by`, and how soft they are.
@@ -231,6 +253,43 @@ fn own(ui: &Ui, rule: &mut Option<Rule>, show_strength: bool) -> bool {
     changed
 }
 
+/// The path of the shader a material's name says; "" for a plain layer.
+fn shader(name: &str) -> &str {
+    match source(name) {
+        Some(listed) => listed.shader,
+        None if name == "dev" => "",
+        None => name.strip_prefix("shad:").unwrap_or(name),
+    }
+}
+
+/// Opens a material's shader in a tab, or says which level has it.
+fn open_shader(cx: &mut Cx<'_, '_>, name: &str, path: &str) {
+    let here = cx.app.tag_named(path, Some(*b"shad")).is_some();
+    match source(name).filter(|_| !here) {
+        Some(listed) => {
+            let level = cx.app.name_of_map(listed.map);
+            cx.app.info(format!("{} is a shader of {level}. Open that level to open it", listed.title));
+        }
+        None => super::parts::open_tag(cx, path, Some(*b"shad")),
+    }
+}
+
+/// What grows on a layer, where there is no disc to read plants from.
+#[cfg(not(feature = "native"))]
+fn no_grass(ui: &Ui) {
+    let off = Some("Plant palettes need the desktop editor and the disc maps");
+    let tip = Tip::new("Grass blades", "The small plants that grow where this layer lies");
+    land::property(ui, "paint-grass", tip, None, |width| {
+        let field = TagField {
+            id: "paint-grass", tip, icon: Icon::Scenery, path: "", class: "DECR", missing: false, takes: &["DECR"],
+            width, change: Change::None, off,
+        };
+        field.show(ui);
+    });
+    let tip = Tip::new("How thick", "How close the plants stand");
+    land::number(ui, "paint-grass-thick", tip, 0.0, &mut 0.0, |n| n.ends([0.0, 100.0]).step(0.5, 0).unit("%").off(off));
+}
+
 /// `picture` on the GPU, once it is drawn.
 pub(super) fn texture(cx: &mut Cx<'_, '_>, id: &str, picture: Option<Arc<Picture>>) -> Option<TextureId> {
     cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}{id}"), &picture?)
@@ -319,20 +378,29 @@ impl Paint {
             let offers: Vec<_> = cx.app.coat_offers().iter().filter(|name| coat.find(name).is_none_or(|at| at == picked)).cloned().collect();
             let tip = Tip::new("Material", "What the layer is made of: the ground and cliffs of the disc's levels");
             let off = offers.is_empty().then_some("No other material is available for this layer");
-            let mut to = None;
-            land::property(ui, "paint-material", tip, None, |w| {
-                let field = Combo::new("paint-material", tip, &name, w).icon(Icon::Material).off(off);
-                to = self.materials.pick(cx, "paint-material", &field, &offers, Some(&material.name));
+            let path = shader(&material.name);
+            let (mut hit, mut to) = (None, None);
+            land::property(ui, "paint-material", tip, None, |width| {
+                let field = TagField {
+                    id: "paint-material", tip, icon: Icon::Material, path, class: "shad", missing: false, takes: &["shad"],
+                    width, change: Change::None, off,
+                };
+                (hit, to) = self.materials.browse(cx, &field, &name, &offers, &material.name);
             });
             if let Some(n) = to {
                 self.rule = Draft::default();
                 asked = asked.and(cx.app.coat_material(picked, &offers[n]));
             }
-            let repeat = level_objects::ground::units_per_repeat(coat.materials.iter().map(|m| &m.name));
-            let tip = Tip::new("Texture size", "The distance at which all layers repeat");
-            land::property(ui, "paint-repeat", tip, None, |w| {
-                Shown::new("paint-repeat-value", tip, &format!("{repeat} units"), w).show(ui);
-            });
+            match hit {
+                Some(TagHit::Open) => open_shader(cx, &material.name, path),
+                Some(TagHit::Clear) => asked = asked.and(cx.app.coat_clear(picked)),
+                Some(TagHit::Drop(path)) => {
+                    let listed = offers.iter().find(|n| shader(n) == path).cloned();
+                    asked = asked.and(cx.app.coat_material(picked, &listed.unwrap_or_else(|| format!("shad:{path}"))));
+                }
+                Some(TagHit::Pick) | None => {}
+            }
+            asked = asked.and(self.lies(cx, picked, material));
         }
         if picked > 0 {
             let mut more_pressed = false;
@@ -351,8 +419,14 @@ impl Paint {
                 }
             }
         }
-        form::band(ui, "paint-plants", "Plants", "", &mut self.open[3]);
+        form::band(ui, "paint-plants", "Plants on this layer", "", &mut self.open[3]);
         if self.open[3] {
+            #[cfg(feature = "native")]
+            {
+                asked = asked.and(self.grass.draw(cx, picked));
+            }
+            #[cfg(not(feature = "native"))]
+            no_grass(ui);
             let plants = self.plants;
             let off = plants.is_none().then_some("Plant palettes need the desktop editor and the disc maps");
             let mut paint_plants = false;
@@ -372,6 +446,41 @@ impl Paint {
             land::say(ui, Level::Error, "The layer could not be changed");
             crate::ui::kit::tips::says(ui, why);
         }
+    }
+
+    /// How large the picked layer's picture is, which way it lies and what
+    /// it sounds like.
+    fn lies(&mut self, cx: &mut Cx<'_, '_>, at: usize, material: &Material) -> Result<(), String> {
+        let ui = cx.ui;
+        let mut asked = Ok(());
+        // A plain layer has no picture to size or turn.
+        let plain = shader(&material.name).is_empty().then_some("The layer has no material");
+        let tip = Tip::new("Texture size", "How far one repeat of its picture reaches. Its edges always meet");
+        let now = lay::across(material.times.unwrap_or(1));
+        let size = self.size.show(ui, &now, |v| land::number(ui, "paint-repeat", tip, TILE, v, |n| n.ends([1.0, TILE]).step(0.05, 1).unit("units").off(plain)));
+        if let Some(units) = size {
+            asked = asked.and(cx.app.coat_size(at, units));
+        }
+        let tip = Tip::new("Turn", "Turns its picture, a quarter at a time so its edges still meet");
+        let now = 90.0 * f32::from(material.turns);
+        let turn = self.turned.show(ui, &now, |v| land::number(ui, "paint-turn", tip, 0.0, v, |n| n.ends([0.0, 270.0]).step(1.0, 0).unit("\u{b0}").off(plain)));
+        if let Some(degrees) = turn {
+            asked = asked.and(cx.app.coat_turn(at, degrees));
+        }
+        let usual = usual_sound(&material.name);
+        let words: Vec<String> = SOUNDS.iter().map(|k| capital(k.words())).collect();
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let place = |kind: Kind| SOUNDS.iter().position(|k| *k == kind).unwrap_or(0);
+        let on = place(material.sounds.unwrap_or(usual));
+        let tip = Tip::new("Sounds like", "What feet, wheels and shots sound like on it in the built level");
+        let was = material.sounds.map(|_| words[place(usual)]);
+        let mut to = None;
+        if land::property(ui, "paint-sound", tip, was, |w| to = Combo::new("paint-sound", tip, words[on], w).choose(ui, &words, on)) {
+            asked = asked.and(cx.app.coat_sound(at, None));
+        } else if let Some(n) = to {
+            asked = asked.and(cx.app.coat_sound(at, Some(SOUNDS[n]).filter(|k| *k != usual)));
+        }
+        asked
     }
 
     /// Actions in the Layers heading, with the layer list free for picking.
@@ -476,12 +585,12 @@ impl Hand for Paint {
             if n > 0 {
                 bar::next(ui);
             }
-            let (icon, name, does) = coat_tool(coat);
-            if Tool::new(coat.id(), icon, name, does).switch(tool.coat == coat).show(ui) {
+            let (icon, name, does, key) = coat_tool(coat);
+            if Tool::new(coat.id(), icon, name, does).key(Bound::Panel(key)).switch(tool.coat == coat).show(ui) {
                 tool.coat = coat;
             }
         }
-        if matches!(tool.coat, CoatTool::Brush | CoatTool::Eraser) {
+        if tool.coat.brushes() {
             bar::gap(ui);
             land::bristles(cx, size::PAINT_BRUSH, Some("Flow"), true);
         }
@@ -550,6 +659,9 @@ impl Hand for Paint {
                     }),
                     CoatTool::Eraser => "Drag or Return takes paint off. What lies there on its own comes back.".into(),
                     CoatTool::Fill => layer.map_or_else(String::new, |layer| format!("Click to fill the whole ground with {layer}.")),
+                    CoatTool::Blend => "Drag or Return runs the layers there into each other.".into(),
+                    CoatTool::Stamp if app.terrain.stamp_from.is_none() => "Click the place to copy the paint of.".into(),
+                    CoatTool::Stamp => "Drag or Return lays the copied paint. Ctrl click picks another place to copy.".into(),
                     CoatTool::Pick => "Press picks the layer under the pointer.".into(),
                 }
             })

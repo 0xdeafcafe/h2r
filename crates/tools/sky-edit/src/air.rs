@@ -84,6 +84,14 @@ pub struct Beyond {
     pub thickest: Number,
 }
 
+fn all_of_it() -> Number {
+    1.0.into()
+}
+
+fn is_all_of_it(takes: &Number) -> bool {
+    *takes == all_of_it()
+}
+
 /// One area of fog. An eye in it sees it all round.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -101,6 +109,10 @@ pub struct Fog {
     pub full: Number,
     /// How much it hides there, 0 to 1.
     pub thickest: Number,
+    /// How much of the light that falls on it it gives back, of what its
+    /// colour does: 0 to 1, over both its ramps.
+    #[serde(default = "all_of_it", skip_serializing_if = "is_all_of_it")]
+    pub takes: Number,
     /// More of it, further off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beyond: Option<Beyond>,
@@ -124,6 +136,7 @@ impl Fog {
             starts: starts.into(),
             full: full.into(),
             thickest: thickest.into(),
+            takes: all_of_it(),
             beyond: None,
             low: None,
             heights: None,
@@ -400,23 +413,35 @@ struct Part {
 struct Sheet {
     /// None: the sky's.
     colour: Option<Vec3>,
+    /// How much of that is seen, 0 to 1.
+    takes: f32,
     starts: f32,
     full: f32,
     thickest: f32,
 }
 
 impl Sheet {
-    fn of(colour: &Tint, starts: &Number, full: &Number, thickest: &Number, hour: f32) -> Sheet {
+    fn of(colour: &Tint, takes: &Number, [starts, full, thickest]: [&Number; 3], hour: f32) -> Sheet {
         let starts = day::at(starts, hour);
         Sheet {
             colour: match colour {
                 Tint::Sky => None,
                 Tint::Own(c) => Some(day::at(c, hour)),
             },
+            takes: day::at(takes, hour),
             starts,
             full: day::at(full, hour).max(starts + 0.01),
             thickest: day::at(thickest, hour),
         }
+    }
+
+    /// Its colour in the light there is, under a sky that is `sky`.
+    fn lit(&self, sky: Vec3) -> Vec3 {
+        scaled(self.colour.unwrap_or(sky), self.takes)
+    }
+
+    fn ramp(&self, sky: Vec3) -> Ramp {
+        Ramp { colour: self.lit(sky), starts: self.starts, full: self.full, thickest: self.thickest }
     }
 
     /// How much it hides so far off.
@@ -520,8 +545,7 @@ fn share(area: &Area, soft: f32, eye: Vec3, left: f32) -> f32 {
 impl Fog {
     /// It at an hour. What has the sky's colour gets `sky`.
     pub(crate) fn standing(&self, hour: f32, sky: Vec3) -> Standing {
-        let ramp =
-            |s: Sheet| Ramp { colour: s.colour.unwrap_or(sky), starts: s.starts, full: s.full, thickest: s.thickest };
+        let ramp = |s: Sheet| s.ramp(sky);
         let (near, beyond) = self.sheets(hour);
         Standing {
             area: self.area.clone(),
@@ -535,8 +559,8 @@ impl Fog {
 
     fn sheets(&self, hour: f32) -> (Sheet, Option<Sheet>) {
         (
-            Sheet::of(&self.colour, &self.starts, &self.full, &self.thickest, hour),
-            self.beyond.as_ref().map(|b| Sheet::of(&b.colour, &b.starts, &b.full, &b.thickest, hour)),
+            Sheet::of(&self.colour, &self.takes, [&self.starts, &self.full, &self.thickest], hour),
+            self.beyond.as_ref().map(|b| Sheet::of(&b.colour, &self.takes, [&b.starts, &b.full, &b.thickest], hour)),
         )
     }
 }
@@ -562,8 +586,12 @@ impl Fog {
             }
             Ok(())
         };
+        // A ramp has its colour in the light it takes. With none any is black.
+        let takes = day::at(&self.takes, hour);
+        let unlit = |c: Vec3| if takes > 0.0 { scaled(c, 1.0 / takes) } else { c };
         let paint = |tint: &mut Tint, was: Vec3, to: Vec3| -> Result<()> {
             if was != to {
+                let to = unlit(to);
                 *tint = Tint::Own(match &*tint {
                     Tint::Own(colour) => crate::dial::turned(&self.id, colour, hour, to)?,
                     Tint::Sky => to.into(),
@@ -580,7 +608,7 @@ impl Fog {
         out.beyond = match (out.beyond.take(), to.beyond) {
             (_, None) => None,
             (None, Some(b)) => Some(Beyond {
-                colour: Tint::Own(b.colour.into()),
+                colour: Tint::Own(unlit(b.colour).into()),
                 starts: b.starts.into(),
                 full: b.full.into(),
                 thickest: b.thickest.into(),
@@ -600,7 +628,7 @@ impl Fog {
 
 impl From<Ramp> for Sheet {
     fn from(r: Ramp) -> Sheet {
-        Sheet { colour: Some(r.colour), starts: r.starts, full: r.full, thickest: r.thickest }
+        Sheet { colour: Some(r.colour), takes: 1.0, starts: r.starts, full: r.full, thickest: r.thickest }
     }
 }
 
@@ -656,8 +684,7 @@ impl Air {
     /// The fogs an eye is in, each with the share of what it sees that is its
     /// to hide. What has the sky's colour gets `sky`.
     pub fn parts(&self, sky: Vec3) -> Vec<(f32, Standing)> {
-        let ramp =
-            |s: Sheet| Ramp { colour: s.colour.unwrap_or(sky), starts: s.starts, full: s.full, thickest: s.thickest };
+        let ramp = |s: Sheet| s.ramp(sky);
         let one = |p: &Part| {
             let (near, beyond) = (ramp(p.near), p.beyond.map(ramp));
             let whole =
@@ -691,7 +718,7 @@ impl Air {
         let (mut colour, mut hides) = ([0.0; 3], 0.0);
         for part in &self.parts {
             let low = part.low.map_or(1.0, |low| low.between(eye[2], place[2]));
-            let sheet = |s: &Sheet| (s.colour.unwrap_or_else(|| sky(to)), s.at(far) * low);
+            let sheet = |s: &Sheet| (scaled(s.colour.unwrap_or_else(|| sky(to)), s.takes), s.at(far) * low);
             let beyond = part.beyond.as_ref().map_or(([0.0; 3], 0.0), sheet);
             let (mut own, hid) = over(sheet(&part.near), beyond);
             if let Some(heights) = &part.heights {
@@ -720,7 +747,7 @@ impl Air {
                 let mut out = Ramp { colour: [0.0; 3], starts: 0.0, full: 0.0, thickest };
                 for (sheet, thick) in &parts {
                     let by = thick / thickest;
-                    out.colour = plus(out.colour, scaled(sheet.colour.unwrap_or(sky), by));
+                    out.colour = plus(out.colour, scaled(sheet.lit(sky), by));
                     out.starts += sheet.starts * by;
                     out.full += sheet.full * by;
                 }

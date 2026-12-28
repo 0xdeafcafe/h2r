@@ -277,3 +277,53 @@ fn a_corner_more_is_an_outline_and_the_last_three_stay() {
     assert_eq!(without(&stream, 0), None);
     assert!(matches!(with_more(&stream, 0, [0.5, 1.0]), Shape::River { path, .. } if path[1] == Bend { at: [0.5, 1.0], width: 3.0 }));
 }
+
+#[test]
+fn a_mirror_copies_the_picked_water_and_the_eyedropper_gives_it_another_s_look() {
+    let t = Temp::new("pools-mirror");
+    let mut app = app(&t);
+    assert!(app.pool_mirror([0.0; 2], [0.0, 4.0]).unwrap_err().contains("Pick the water"));
+    let id = app.pool_new(Shape::Rectangle { at: [-3.0, 1.0], size: [4.0, 2.0], turn: 30.0, z: 1.5 }).unwrap();
+    let flows = Body { flow: [1.0, 0.5], look: "sea".into(), ..app.pool().unwrap().clone() };
+    app.pool_put(flows.clone()).unwrap();
+    assert!(app.pool_mirror([0.0; 2], [0.0, 0.01]).is_err(), "a press is no line");
+
+    app.pool_way(Way::Mirror).unwrap();
+    assert_eq!(app.pool().map(|b| b.id.clone()), Some(id.clone()), "it is still the picked one");
+    let copy = app.pool_mirror([1.0, 0.0], [1.0, 4.0]).unwrap();
+    let made = app.pool().cloned().unwrap();
+    assert_eq!((made.id.as_str(), made.look.as_str(), made.shape.z()), (copy.as_str(), "sea", Some(1.5)));
+    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3;
+    assert!(near(made.flow, [-1.0, 0.5]), "it flows as the mirror shows: {:?}", made.flow);
+    for p in corners(&flows.shape) {
+        let over = [2.0 - p[0], p[1]];
+        assert!(corners(&made.shape).into_iter().any(|q| near(q, over)), "no corner at {over:?}");
+    }
+
+    let plain = Body { look: "shallows".into(), ..made.clone() };
+    app.pool_put(plain).unwrap();
+    app.pool_way(Way::Look).unwrap();
+    app.pool_take_look(&id).unwrap();
+    assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea"));
+    app.dispatch(Action::Undo);
+    assert_eq!(app.pool().map(|b| b.look.as_str()), Some("shallows"), "one step");
+    app.pool_pick(None);
+    app.pool_take_look(&id).unwrap();
+    assert_eq!(app.water.pools.next_look(), "sea", "with none picked it is for the next");
+    app.pool_way(Way::Sheet).unwrap();
+    assert_eq!(app.water.pools.next_look(), "sea");
+}
+
+#[test]
+fn a_mirror_turns_every_kind_of_water() {
+    let (a, b) = ([0.0, 0.0], [3.0, 3.0]);
+    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
+    let lake = mirrored(&Shape::Lake { at: [4.0, 1.0], z: 2.0 }, a, b).unwrap();
+    assert!(near(corners(&lake)[0], [1.0, 4.0]) && lake.z() == Some(2.0));
+    let points = vec![[1.0, 0.0], [4.0, 0.0], [4.0, 2.0]];
+    let outline = corners(&mirrored(&Shape::Outline { points, z: 0.0 }, a, b).unwrap());
+    assert!(near(outline[0], [2.0, 4.0]) && near(outline[2], [0.0, 1.0]), "it goes round the way it did: {outline:?}");
+    let path = vec![Bend { at: [5.0, 0.0], width: 2.0 }, Bend { at: [5.0, 3.0], width: 1.0 }];
+    let stream = corners(&mirrored(&Shape::River { path, deep: 0.4, speed: 1.0 }, a, b).unwrap());
+    assert!(near(stream[0], [0.0, 5.0]) && near(stream[1], [3.0, 5.0]), "its source is still first: {stream:?}");
+}

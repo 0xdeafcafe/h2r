@@ -697,6 +697,26 @@ pub fn relief(of: &[&Picture]) -> Option<Picture> {
     Some(Picture { width: side as u32, height: side as u32, rgba: rgba.collect() })
 }
 
+/// `p` turned anticlockwise by `turns` quarters, its first row on top.
+pub fn turned(p: &Picture, turns: u8) -> Picture {
+    let (w, h) = (p.width as usize, p.height as usize);
+    let (width, height) = if turns % 2 == 0 { (w, h) } else { (h, w) };
+    let mut rgba = Vec::with_capacity(p.rgba.len());
+    for y in 0..height {
+        for x in 0..width {
+            let (c, r) = match turns % 4 {
+                0 => (x, y),
+                1 => (w - 1 - y, x),
+                2 => (w - 1 - x, h - 1 - y),
+                _ => (y, h - 1 - x),
+            };
+            let at = (r * w + c) * 4;
+            rgba.extend_from_slice(&p.rgba[at..at + 4]);
+        }
+    }
+    Picture { width: width as u32, height: height as u32, rgba }
+}
+
 /// `p` repeated `times` by `times` in one picture, for a material whose own
 /// repeat is shorter than a [`TILE`].
 pub fn repeated(p: &Picture, times: u32) -> Option<Picture> {
@@ -726,6 +746,19 @@ fn len(a: [f32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_turns_by_quarters_and_comes_round_again() {
+        let texel = |n: u8| [n, n, n, 255];
+        let p = Picture { width: 3, height: 2, rgba: (0..6).flat_map(texel).collect() };
+        let shown = |p: &Picture| (p.width, p.height, p.rgba.chunks(4).map(|c| c[0]).collect::<Vec<_>>());
+        // 0 1 2      2 5
+        // 3 4 5  ->  1 4
+        //            0 3
+        assert_eq!(shown(&turned(&p, 1)), (2, 3, vec![2, 5, 1, 4, 0, 3]));
+        assert_eq!(shown(&turned(&p, 2)), (3, 2, vec![5, 4, 3, 2, 1, 0]));
+        assert_eq!(shown(&turned(&turned(&p, 1), 3)), shown(&p));
+    }
 
     fn names(rest: &[&str]) -> Vec<String> {
         ["maps\\some_bump"].iter().chain(rest).map(|n| (*n).to_owned()).collect()

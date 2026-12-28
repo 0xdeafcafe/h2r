@@ -28,6 +28,7 @@ pub mod picture;
 pub use host::{Block, GroundStage, HostGround, Sheet};
 pub use sim_collision::patches::{CELLS, Grid};
 pub use surface_materials::ground::{PREFIX, TILE, draws_built};
+use surface_materials::lay::MARK;
 
 /// World units a material's base map repeats over: the structure's and the
 /// live instances' tile, so a block's ground lines up with them.
@@ -58,9 +59,10 @@ impl Painted<'_> {
 /// The world units every material of a set repeats over. One number serves
 /// all of them. As soon as one is a level's own ground it is that ground's
 /// square ([`TILE`]), in which each picture has the size it has on its level;
-/// any other material is repeated to fill one ([`picture::filled`]).
+/// any other material is repeated to fill one ([`picture::laid`]). A layer
+/// with a size or a turn of its own is one too (`surface_materials::lay`).
 pub fn units_per_repeat<'a>(mut materials: impl Iterator<Item = &'a String>) -> f32 {
-    if materials.any(|m| m.starts_with(PREFIX)) { TILE } else { UNITS_PER_REPEAT }
+    if materials.any(|m| m.starts_with(PREFIX) || m.contains(MARK)) { TILE } else { UNITS_PER_REPEAT }
 }
 
 /// Central differences across shared edges give adjoining patches the

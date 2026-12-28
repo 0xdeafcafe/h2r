@@ -618,17 +618,23 @@ impl App {
 
     /// Does `op`. A drag of one control is one step of Undo.
     pub fn level_sky_edit(&mut self, op: &Op) -> Result<(), String> {
-        edit(self, op).map(drop)
+        self.level_sky_edit_all(std::slice::from_ref(op))
     }
 
     /// Does all of `ops` or none, as one step of Undo.
     pub fn level_sky_edit_all(&mut self, ops: &[Op]) -> Result<(), String> {
+        if let Some(fog) = self.fog_in_new_wind(ops) {
+            return self.wind_change(ops, fog);
+        }
         edit_all(self, ops).map(drop)
     }
 
     /// The same while something is dragged: all of the drag `number` is one
     /// step.
     pub(in crate::app) fn level_sky_drag(&mut self, ops: &[Op], number: u64) -> Result<(), String> {
+        if let Some(fog) = self.fog_in_new_wind(ops) {
+            return self.wind_change(ops, fog);
+        }
         edit_as(self, ops, |_| Some(format!("{DRAG}{number}"))).map(drop)
     }
 

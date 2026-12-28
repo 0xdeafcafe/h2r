@@ -33,19 +33,36 @@ pub const LEAST: f32 = 0.25;
 /// Water this little behind the ground is still in front of it.
 const BEHIND: f32 = 0.05;
 
-const NO_SHEET: &str = "This level has no ground of its own for water to run on: make some with the Ground tool, or draw a sheet";
+pub const NO_SHEET: &str = "This level has no ground of its own for water to run on: make some with the Ground tool, or draw a sheet";
 
-/// What a press on the ground makes.
+/// What a press on the picture does: the first three make water, the others
+/// work on what is there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Way {
     #[default]
     Sheet,
     Fill,
     Stream,
+    /// Takes the look of the water it is pressed on.
+    Look,
+    /// A line dragged beside the picked water: a copy of it goes on the other
+    /// side.
+    Mirror,
 }
 
 impl Way {
-    pub const ALL: [Way; 3] = [Way::Sheet, Way::Fill, Way::Stream];
+    /// In the order of the bar, which is that of the keys 1 to 5.
+    pub const ALL: [Way; 5] = [Way::Sheet, Way::Fill, Way::Stream, Way::Look, Way::Mirror];
+    pub const MAKES: [Way; 3] = [Way::Sheet, Way::Fill, Way::Stream];
+
+    pub fn makes(self) -> bool {
+        Way::MAKES.contains(&self)
+    }
+
+    /// It needs ground water can run on.
+    pub fn runs(self) -> bool {
+        matches!(self, Way::Fill | Way::Stream)
+    }
 }
 
 /// A gesture under way.
@@ -255,6 +272,54 @@ pub fn moved(shape: &Shape, by: [f32; 2]) -> Shape {
     next
 }
 
+/// `shape` as a mirror along the line from `a` to `b` shows it, as high as it
+/// was. `None` while the line is too short to have a direction.
+pub fn mirrored(shape: &Shape, a: [f32; 2], b: [f32; 2]) -> Option<Shape> {
+    let along = unit(a, b)?;
+    let to = |p: &mut [f32; 2]| {
+        let [x, y] = reflected([p[0] - a[0], p[1] - a[1]], along);
+        *p = [a[0] + x, a[1] + y];
+    };
+    let mut next = shape.clone();
+    match &mut next {
+        Shape::Rectangle { at, turn, .. } => {
+            to(at);
+            // A rectangle is its own mirror image, so a turn is all it takes.
+            *turn = (2.0 * along[1].atan2(along[0]).to_degrees() - *turn).rem_euclid(360.0);
+        }
+        Shape::Lake { at, .. } => to(at),
+        Shape::Outline { points, .. } => {
+            points.iter_mut().for_each(to);
+            // It goes round the way it did.
+            points.reverse();
+        }
+        Shape::River { path, .. } => path.iter_mut().for_each(|b| to(&mut b.at)),
+    }
+    Some(next)
+}
+
+/// The way from `a` to `b`, one unit long.
+fn unit(a: [f32; 2], b: [f32; 2]) -> Option<[f32; 2]> {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let long = d[0].hypot(d[1]);
+    (long >= LEAST).then(|| [d[0] / long, d[1] / long])
+}
+
+/// `v` on the other side of a line that goes `along`.
+fn reflected(v: [f32; 2], along: [f32; 2]) -> [f32; 2] {
+    let k = 2.0 * (v[0] * along[0] + v[1] * along[1]);
+    [k * along[0] - v[0], k * along[1] - v[1]]
+}
+
+/// What water of `shape` is called before its number.
+fn stem(shape: &Shape) -> &'static str {
+    match shape {
+        Shape::Rectangle { .. } | Shape::Outline { .. } => "water",
+        Shape::Lake { .. } => "lake",
+        Shape::River { .. } => "stream",
+    }
+}
+
 /// `shape` at height `to`. A stream has none of its own.
 pub fn at_height(shape: &Shape, to: f32) -> Shape {
     let mut next = shape.clone();
@@ -311,11 +376,7 @@ impl App {
 
     /// Lays new water of `shape` and picks it. Answers its id.
     pub fn pool_new(&mut self, shape: Shape) -> Result<String, String> {
-        let named = match shape {
-            Shape::Rectangle { .. } | Shape::Outline { .. } => "water",
-            Shape::Lake { .. } => "lake",
-            Shape::River { .. } => "stream",
-        };
+        let named = stem(&shape);
         let id = self.level_water().map_or_else(|| Waters::default().new_id(named), |w| w.new_id(named));
         let known = |look: &String| self.level_water().map_or_else(|| Waters::default().look(look), |w| w.look(look)).is_some();
         let look = Some(self.water.pools.next_look()).filter(known).unwrap_or_else(|| "lake".to_owned());
@@ -323,6 +384,53 @@ impl App {
         self.pool_put(body)?;
         self.pool_pick(Some(id.clone()));
         Ok(id)
+    }
+
+    /// Takes `way` in hand. What makes water lets go of the picked water; the
+    /// others work on it.
+    pub fn pool_way(&mut self, way: Way) -> Result<(), String> {
+        if way.runs() && let Some(why) = self.pools_need_ground() {
+            return Err(why.to_owned());
+        }
+        self.water.pools.let_go();
+        self.water.pools.way = way;
+        if way.makes() {
+            self.pool_pick(None);
+        }
+        Ok(())
+    }
+
+    /// Copies the picked water to the other side of the line from `a` to `b`,
+    /// and picks the copy: all that is set of it is the same, and it moves as
+    /// a mirror shows. Answers its id.
+    pub fn pool_mirror(&mut self, a: [f32; 2], b: [f32; 2]) -> Result<String, String> {
+        let Some(body) = self.pool().cloned() else { return Err("Pick the water to mirror first".to_owned()) };
+        let Some((shape, along)) = mirrored(&body.shape, a, b).zip(unit(a, b)) else {
+            return Err("Drag a longer line to mirror it over".to_owned());
+        };
+        let id = self.level_water().map_or_else(|| Waters::default().new_id(stem(&shape)), |w| w.new_id(stem(&shape)));
+        self.pool_put(Body { id: id.clone(), shape, flow: reflected(body.flow, along), ..body })?;
+        self.pool_pick(Some(id.clone()));
+        Ok(id)
+    }
+
+    /// Gives the picked water the look of the water `id`, or the next water
+    /// made while none is picked.
+    pub fn pool_take_look(&mut self, id: &str) -> Result<(), String> {
+        let waters = self.level_water().ok_or("This level has no water of its own")?;
+        let look = if id == LEVEL { Some(&waters.level.look) } else { waters.body(id).map(|b| &b.look) };
+        let look = look.cloned().ok_or("That water is gone")?;
+        let op = if self.pool_level() {
+            let level = waters.level.clone();
+            (level.look != look).then(|| Op::Level { level: water_edit::Level { look: look.clone(), ..level } })
+        } else if let Some(body) = self.pool() {
+            (body.look != look).then(|| Op::Put { body: Body { look: look.clone(), ..body.clone() }, at: None })
+        } else {
+            self.water.pools.look = Some(look);
+            self.info(format!("The next water looks like {}", if id == LEVEL { "all low ground".to_owned() } else { words(id) }));
+            return Ok(());
+        };
+        op.map_or(Ok(()), |op| self.pools_do(&[op]))
     }
 
     /// Water that fills the ground round `at` up to where it would run over.
@@ -472,6 +580,21 @@ impl Pools for App {
 
     fn lay(&mut self, shape: Shape) {
         let done = self.pool_new(shape);
+        self.pools_say(done);
+    }
+
+    fn take(&mut self, way: Way) {
+        let done = self.pool_way(way);
+        self.pools_say(done);
+    }
+
+    fn mirror(&mut self, a: [f32; 2], b: [f32; 2]) {
+        let done = self.pool_mirror(a, b);
+        self.pools_say(done);
+    }
+
+    fn take_look(&mut self, id: &str) {
+        let done = self.pool_take_look(id);
         self.pools_say(done);
     }
 

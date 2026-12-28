@@ -69,6 +69,7 @@ game puts a sky tag's `fog_a` and `fog_b` together
 | Its colours | a stop for each fog, where it is full. A second stop is a second fog, and one taken out is a fog less. A third is not taken |
 | **You see**, in the air band's menu | the distance at which nine tenths is hidden, or where the fog is full when it never hides so much. Setting it scales every distance |
 | The numbers | **Starts, full** shows both distances side by side for fixed fog. The air band's menu has the second fog's numbers when there are two. On a map made here each field has a key for the hour, as the Sky tool's do |
+| Takes the light | how much of the light that falls on it the air gives back, of what its colours do: 1 is all of it, 0 is black. One number for both fogs. A map made here has it in its sky, with keys (`sky_edit::Fog::takes`); another level's is in its fog document (`LevelAir::takes`, **Test** `the_air_gives_back_less_light_and_keeps_its_colour`). The lamp on the band has the picture without that light while it is held down |
 
 Colours are shown as a screen has them, and end at white: the game has no fog
 brighter than that. There is no colour by height, since the game has none.
@@ -112,7 +113,11 @@ Picking mist in one place brings its list and inspector to the top of the
 Fog pane. **Show the air**, in the Mist band's menu, also shows the air and
 ready-made presets. The picked mist's band menu holds its name, shape, ground
 attachment, exclusion, patch size and removal. **In a game** says how the
-game draws the picked mist.
+game draws the picked mist, and its heading, pointed at, says what is left out
+piece by piece: only what this mist has (`places::left_out`, **Test**
+`a_game_leaves_out_what_the_mist_has_and_nothing_else`). While **See in it** is
+pointed at, the picture has a ring that wide round the place the pointer last
+was on the ground, or round the mist's middle.
 
 The bar's tools, the handles and the numbers are there while the level is lit
 as Evolve (`App::mist_off`, **Test**
@@ -139,7 +144,7 @@ round it, and a hilltop is refused.
 | A corner, or the middle of a side | shapes it. A double click on a side of an outline adds a corner |
 | The knob | turns it. Shift goes by 15 degrees |
 | The dashed line inside its sides | its soft edge |
-| The arrow up, the arrow down | its ceiling, its floor |
+| The arrow up, the arrow down | its ceiling, its floor. Option and the arrow up is its floor too |
 | The gold arrow | its [drift](#handles-in-the-picture), where it has patches |
 
 | Key over the level | Does |
@@ -147,7 +152,7 @@ round it, and a hilltop is refused.
 | `,` `.` | the hour back and on by a quarter |
 | `[` `]` | a smaller brush, a larger one |
 | Up, Down | the ceiling by 0.05, with Shift by 0.5 |
-| K | keys all of it at this hour |
+| K | keys what changed of it since it was picked, or since the last key, at this hour. **Key all of it** in a row's menu keys the rest (**Test** `a_key_on_the_whole_level_s_mist_is_for_what_changed`) |
 | H | hides every other mist, then shows them |
 | G | [As in game](#in-the-picture), on and off |
 | Shift G | [Without fog](#in-the-picture), on and off |
@@ -179,8 +184,9 @@ level as well:
 
 | Band | Holds |
 |---|---|
-| Torn and moving | Patches: how torn it is. With any, how fast it drifts and the way it drifts. Patch size is in the mist's band menu |
+| Torn and moving | Patches: how torn it is. With any, **Drift**: with the wind, or its own way. With the wind it has the way of the sky's wind and **How much** of its speed; its own way has a speed and a direction, and dragging the gold arrow gives it one. Patch size is in the mist's band menu |
 | Light in it | how much light it takes, how much brighter it is towards the light, whether the level's shadows show in it, and its own glow. The lamp beside the first has the picture without that light while it is held down (**Test** `a_mist_whose_light_is_held_off_is_dark_in_the_picture_alone`) |
+| | Mist takes the wind as it blows at noon, without gusts. The document keeps the share (`Drift::wind`) and the way and speed that come of it, so a game reads those alone; changing the wind changes both in one step (**Test** `mist_with_the_wind_goes_along_when_the_wind_is_changed_and_that_is_one_step`). A level with no sky of its own has no wind |
 | Painted | what the brush did, seen from above in the mist's colour. **Fill** makes all of it as thick as its thickest. **Clear** takes the paint off: a shape is whole again, and mist that is all paint is empty |
 
 A level holds 32 (`MAX_PLACES`). A row's menu also lays one over the whole
@@ -288,6 +294,7 @@ browser's has no shadows in it either: its light is the hour's.
 | Control | Retail | Evolve | Kept in |
 |---|---|---|---|
 | The air's two fogs: distances, colours, how much they hide | `sky ` `fog_a`, `fog_b` | the same | tags |
+| The air: how much light it takes | in the colours of `fog_a`, `fog_b` | the same | document |
 | Mist: height, colour, how far one sees, how it thins | a `fog ` tag on a plane of each BSP | the volume, which stands in for that plane | tags and document |
 | Mist: the most it hides | the `fog ` tag | not read by the volume | tags |
 | Mist: sheets | `patchy_fog` with one of the level's `fpch` | not read by the volume | tags |
