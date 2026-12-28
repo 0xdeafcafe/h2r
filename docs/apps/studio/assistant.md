@@ -19,9 +19,10 @@ model, no account and no sign-in of its own.
 ## The panel
 
 `Shift+Cmd+J`, or **Assistant** in the View menu, brings the pane out beside
-any page (`AssistantPane` on the frame). Press the shortcut in the message
-box to put the pane away and keep the draft. It has three views: the
-conversations, one conversation, and the connections.
+any page (`AssistantPane` on the frame). The **Chat** tab at the foot of the
+window shows the same conversation and draft. Press the shortcut in the
+message box to put the pane away and keep the draft. The pane shows the
+conversation list, one conversation, or Connections.
 
 | Part | What it does |
 |---|---|
@@ -33,7 +34,7 @@ conversations, one conversation, and the connections.
 | A step only the owner takes | The card gives the reason and the action. Picture generation stays in its editor, where the owner picks the references and presses **Make**. |
 | A question, or a permission | A card with the choices and a field, or **Allow**, **Always here** and **No**. |
 | The owner's message | Pressed, it has **Edit and send again** and **Copy**. |
-| The box | `Return` sends, `Shift+Return` begins a line. What is sent while it works waits above the box, and goes back into it when pressed. |
+| The box | `Return` sends and `Shift+Return` begins a line. Messages sent while it works wait above the box. Press one to take it back. The composer scrolls when the queue or draft needs more room. |
 | **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
 
 **Take back** reverses the step while it is still the newest of its document

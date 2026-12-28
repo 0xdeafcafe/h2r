@@ -32,18 +32,16 @@ use crate::ui::kit::card::Shown;
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{feedback, talk};
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 use crate::ui::Studio;
 use crate::viewport::Gpu;
 
-/// How wide it starts.
-const WIDE: f32 = 396.0;
 const LARGE: &str = "Picture###assistant-large";
 
 /// The pictures of the conversation shown, read off the window's thread.
@@ -131,7 +129,7 @@ fn of(app: &App, c: &Conversation) -> String {
 
 impl SharedPane for Assistant {
     fn pane(&self) -> Pane {
-        Pane::new(ASSISTANT, "Assistant", Icon::Chat, Place::Right).size(WIDE).key(Bound::Shell(K::Row(ASSISTANT)))
+        Pane::new(ASSISTANT, "Assistant", Icon::Chat, Place::Right).size(size::EMPTY_WIDTH).key(Bound::Shell(K::Row(ASSISTANT)))
     }
 
     fn beside(&self, app: &App, _: Page) -> bool {
@@ -153,37 +151,37 @@ impl SharedPane for Assistant {
             self.say.take();
         }
         let shown = cx.app.assistant.shown.clone().filter(|id| cx.app.assistant.get(id).is_some());
-        let [x, y] = cx.ui.cursor_screen_pos();
-        self.tools(cx, shown.as_deref());
-        let [w, h] = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)];
+        let ui = cx.ui;
+        let pane = Area::here(ui, cx.room);
+        let mut dock = Dock::new(ui, pane);
+        dock.top(size::PANE_TOOLS, |bar| self.tools(cx, shown.as_deref(), bar.width()));
         if cx.app.assistant.connect {
-            return self.connect.draw(cx, [w, h]);
+            return self.connect.draw(cx, dock.rest());
         }
         self.connect.left();
-        let foot = self.say.height(cx, w).min(h * 0.7);
-        let room = [w, (h - foot).max(1.0)];
-        match shown.as_deref() {
+        let room = dock.rest();
+        let mut dock = Dock::new(ui, room);
+        let height = self.say.height(cx, room).min(room.height() * 0.7);
+        let foot = dock.cut(Edge::Bottom, Len::Is(height));
+        dock.fill(|room| match shown.as_deref() {
             Some(id) => self.conversation(cx, id, room),
             None => self.list(cx, room),
-        }
-        end_at(cx.ui, [x, y + size::PANE_TOOLS + room[1]]);
-        self.foot(cx, shown.as_deref(), w);
+        });
+        self.foot(cx, shown.as_deref(), foot, pane);
         self.enlarged(cx);
     }
 }
 
 impl Assistant {
-    fn tools(&mut self, cx: &mut Cx<'_, '_>, shown: Option<&str>) {
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, shown: Option<&str>, width: f32) {
         let ui = cx.ui;
         let name = match shown.and_then(|id| cx.app.assistant.get(id)) {
             _ if cx.app.assistant.connect => "Connections".to_owned(),
             Some(c) => c.name(),
             None => "Conversations".to_owned(),
         };
-        let right = 2.0 * size::TOOL + bar::NEXT + space::ICON;
-        let room = (cx.room[0] - right - 2.0 * size::TOOL - 2.0 * bar::NEXT - 4.0 * space::ICON).max(1.0);
-        let words = crate::ui::kit::words::fit(ui, &name, room);
-        bar::pane_tools(ui, cx.room[0], right, |end| match end {
+        let right = 2.0 * size::TOOL;
+        bar::pane_bar(ui, "assistant-more-tools", width, right, |end, room| match end {
             End::Left => {
                 let back = cx.app.assistant.connect || shown.is_some();
                 let does = "Lists the conversations about what is open";
@@ -197,8 +195,11 @@ impl Assistant {
                     cx.app.assistant_new();
                     self.say.take();
                 }
-                bar::next(ui);
+                bar::gap(ui);
                 let _bold = crate::ui::kit::words::push_bold(ui);
+                let columns = [Len::Is(size::TOOL), Len::Is(size::TOOL), Len::Is(bar::strip_rule_width()), Len::REST];
+                let title = layout::solve(&columns, room, 0.0).last().map_or(0.0, |(_, width)| *width);
+                let words = crate::ui::kit::words::fit(ui, &name, title);
                 bar::centred(ui, ui.text_line_height(), || crate::ui::kit::words::body(ui, &words));
             }
             End::Right => {
@@ -217,7 +218,7 @@ impl Assistant {
     }
 
     /// The conversations, those of what is open first.
-    fn list(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+    fn list(&mut self, cx: &mut Cx<'_, '_>, room: Area) {
         let ui = cx.ui;
         let now = cx.app.assistant_about();
         let mine: HashSet<String> = cx.app.assistant.about(&now).0.iter().map(|c| c.id.clone()).collect();
@@ -231,40 +232,45 @@ impl Assistant {
                 true => ("Reading the conversations", ""),
                 false => ("Ask about what is open, or say what to change", ""),
             };
-            feedback::empty(ui, "assistant-none", Icon::Chat, words, hint, None, room);
+            feedback::empty(ui, "assistant-none", Icon::Chat, words, hint, None, room.size());
             return;
         }
         let about = [now.package.as_deref().map(|p| cx.app.package_name(p)), now.map.as_deref().map(|m| cx.app.name_of_map(m))];
         let about = about.into_iter().flatten().next();
-        scroll(ui, "##assistant-list", room, || {
+        room.scroll(ui, "##assistant-list", |column| {
             let mut group = None;
             for one in &rows {
                 let its = mine.contains(&one.id);
                 if group.replace(its) != Some(its) {
-                    row::group(ui, if its { about.as_deref().unwrap_or("With nothing open") } else { "Others" });
+                    column.put(|_| row::group(ui, if its { about.as_deref().unwrap_or("With nothing open") } else { "Others" }));
                 }
-                self.listed(cx, one);
+                column.put(|width| self.listed(cx, one, width));
             }
             if more > 0 && own > 0 {
                 let words = if self.all { "Fewer".to_owned() } else { format!("All, {more} more") };
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-                if Button::new("assistant-all", &words, "Lists the conversations about other maps and packages too").tone(Tone::Link).show(ui) {
-                    self.all ^= true;
-                }
+                column.inset(Pad { top: space::ICON, ..Pad::sides(space::EDGE, 0.0) }, |tail| {
+                    tail.put(|_| {
+                        if Button::new("assistant-all", &words, "Lists the conversations about other maps and packages too").tone(Tone::Link).show(ui) {
+                            self.all ^= true;
+                        }
+                    });
+                });
             }
         });
     }
 
-    fn listed(&mut self, cx: &mut Cx<'_, '_>, one: &Listed) {
+    fn listed(&mut self, cx: &mut Cx<'_, '_>, one: &Listed, width: f32) {
         let ui = cx.ui;
         let Listed { id, name, note } = one;
         if let Some(draft) = self.renames.as_mut().filter(|draft| &draft.of == id) {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
             let tip = Tip::new("Name", "What the conversation is called in the list. Return keeps it");
-            let field = TextField::new("assistant-name", tip, "Name", ui.content_region_avail()[0] - 2.0 * space::EDGE);
-            if draft.show_checked(ui, field, |name| cx.app.assistant_rename(id, name)).is_some() {
+            let renamed = layout::column_wide(ui, width, |column| {
+                column.inset(Pad::sides(space::EDGE, 0.0), |field| field.put(|width| {
+                    let field = TextField::new("assistant-name", tip, "Name", width);
+                    draft.show_checked(ui, field, |name| cx.app.assistant_rename(id, name)).is_some()
+                }))
+            });
+            if renamed {
                 self.renames = None;
                 self.wrong.clear();
             }
@@ -278,7 +284,7 @@ impl Assistant {
             (_, true) => "Working",
             _ => note.as_str(),
         };
-        let hit = Row::new(&key, name).list().icon(Icon::Chat).note(note).changed(news).does("Opens it, to read and go on with").show(ui);
+        let hit = Row::new(&key, name).list().icon(Icon::Chat).note(note).changed(news).does("Opens it, to read and go on with").show_width(ui, width);
         let more = format!("assistant-more-{id}");
         if let Some(_menu) = menu::context(ui, &more, &hit.at) {
             if MenuRow::new("assistant-rename", "Rename").does("Gives it another name in the list").show(ui) {
@@ -308,7 +314,7 @@ impl Assistant {
                 match shown {
                     Some(shown) => talk::large(ui, shown, room),
                     None if lost => feedback::message(ui, feedback::Level::Warning, "The picture is not there any more", room[0]),
-                    None => ui.dummy(room),
+                    None => { Area::here(ui, room).draw(ui, |_| {}); }
                 }
             });
             d.dismiss()
