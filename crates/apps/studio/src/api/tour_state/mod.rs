@@ -583,6 +583,10 @@ pub(crate) fn memory_tab() -> Option<usize> {
     })
 }
 
+pub(crate) fn paused_tick() -> Option<u64> {
+    (CAPTURE.get().game == Game::Paused).then_some(game::TICK)
+}
+
 pub(crate) fn game_readings() -> bool {
     CAPTURE.get().game != Game::None
 }
@@ -721,10 +725,12 @@ mod tests {
         let got = capture(Pose { game: Game::Paused, ..Pose::default() }, &mut app, |app| {
             let shown = displayed_link(app, view.clone());
             assert!(shown.paired && shown.paused);
+            assert_eq!(paused_tick(), Some(game::TICK));
             assert_eq!(app.pairing.engine_live.session.as_ref().unwrap().paused, Some(true));
             Ok(json!({"state":{}}))
         }).unwrap();
         assert_eq!(got["state"]["game"], "paused");
+        assert_eq!(paused_tick(), None);
         assert!(!displayed_link(&app, view).paired);
     }
 

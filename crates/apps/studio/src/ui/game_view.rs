@@ -242,7 +242,7 @@ impl GameViewUi {
                         .and_then(|p| app.session.surface_hit(&p.ray)),
                 });
                 let before = *app.session.camera();
-                let drew = !play_input(ui, app, hovered, origin, size)
+                let drew = !input_with_camera(ui, app, hovered, origin, size, camera.as_ref())
                     && edit(ui, app, gpu, viewport, origin, size, hovered, stats.tick, camera, cancel, actions);
                 if drew && before != *app.session.camera() && (viewport.steering() || ui.io().mouse_wheel() != 0.) {
                     play.camera_moved(app);
@@ -330,6 +330,9 @@ impl GameViewUi {
             let world = World { origin, size, camera, steer: true, cancel, marks_by_game: false, gizmo_by_game: false };
             let mut asked = Vec::new();
             viewport.draw(ui, app, gpu, &world, &mut asked);
+            if app.pairing.inspect.on {
+                super::inspect::overlay(ui, app, view, Some(&camera));
+            }
             actions.extend(crate::viewport::action::queued(asked));
             if before != *app.session.camera() {
                 // Both are sent it before this frame is submitted, so the
@@ -663,13 +666,13 @@ fn sample(ui: &Ui) -> Frame {
 /// controller, which the game never gets, takes over and gives back. Returns
 /// true when the input is held, so the picture is not also edited.
 pub(super) fn play_input(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], size: [f32; 2]) -> bool {
+    input_with_camera(ui, app, hovered, origin, size, None)
+}
+
+fn input_with_camera(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], size: [f32; 2], camera: Option<&Camera>) -> bool {
     // The Inspect tool: a click picks what is under it, in any camera.
     if app.pairing.inspect.on && !app.pairing.input.captured() {
-        if let Some(point) = app.pairing.inspect.point {
-            let rect = crate::play::pane_size::pick_rect(app);
-            let uv = [0, 1].map(|i| (point[i] - rect[i]) / (rect[i + 2] - rect[i]).max(f32::EPSILON));
-            crate::ui::kit::face_pair::crosshair(origin, size, uv);
-        }
+        super::inspect::overlay(ui, app, Area::new(origin, size), camera);
         if hovered && ui.is_mouse_clicked(MouseButton::Left) {
             let m = ui.io().mouse_pos();
             let uv = [(m[0] - origin[0]) / size[0].max(1.0), (m[1] - origin[1]) / size[1].max(1.0)];

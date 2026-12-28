@@ -26,6 +26,11 @@ answering `NOT_YET` until their tools register.
 `world.tool {"tool":"inspect"}` keeps picks beside the World picture.
 `inspect.pick {"x":0.5,"y":0.5,"shift":true}` requests a pixel with lights
 and transparent surfaces. Coordinates are fractions of the picture.
+With `"source":"draft"` the call traces the editor camera through the
+level’s cluster triangles immediately, even offline. Supply `size` in
+pixels (default `[960,540]`) and `bsp` (default 0). The answer has
+`asked: false`, the selected address, lens and other hits. It excludes
+objects, instanced geometry, colour and renderer passes.
 `inspect.face {"address":"game:face/0/c0/0/0","show":true}` opens an existing
 face from the level without needing a running game. Omit `show` to read
 without navigating. `inspect.time {"step":5}` sets the step size. See
@@ -439,6 +444,7 @@ An isolated serve capture accepts `pose`.
 | Field | Effect |
 | --- | --- |
 | `focus` | Bring a pane forward and give it focus by pane ID. |
+| `closed` | Close these dockable pane IDs for the capture, then restore the layout. The focused pane must stay open. |
 | `scroll` | Bring a `target` (exact kit caption or ID) to `align` (`top`, `middle` or `bottom`). An optional `window` name substring narrows the target. |
 | `folds` | Apply each `{target, window?, open}` to its band or row. |
 | `lights: true` | Draw the stand-in for the three resting window controls. |

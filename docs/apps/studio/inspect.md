@@ -151,9 +151,12 @@ a past frame marked `picture only`. Nothing can be picked in it.
 Press **I** to take Inspect. A click in the released game picture keeps the
 nearest hit beside the game. Other hits are links. Shift-click asks for a
 pixel, including dynamic light readings and transparent surfaces. Arrow
-keys over the focused picture move the crosshair one game pixel. Why
-labels the last sample with its frame. Resuming a paused game clears
-that sample. An object's hit is a sphere intersection.
+keys over the focused picture move the crosshair one game pixel. **Why**
+shows the last pixel's frame, view and window size. The copy button
+keeps its full address. The brightest measured dynamic light and any
+probe notes appear above **Surface**. **Hits at this pixel** lists the
+intersections nearest first, with their distance, test and source.
+Object hits use bounding spheres. Resuming a paused game clears the sample.
 
 Face compares an edge and its neighbour in a local projection and in
 lightmap UV space. Select a row below the picture to change edges.
@@ -226,13 +229,19 @@ A face is explained by Studio from the level it has open, not by the game.
 `render.pick` already names `bsp`, `cluster` or `instance`, `part` and
 `triangle` of the drawn structure, and the open level's `sbsp` holds the
 same mesh. So the Face lens has a Draft, works with no game, and the same
-analysis runs over a whole level as a check. The **Draft geometry** heading
-marks the source. In **Pick details**, a pixel's surface row opens the Face lens in the same pane. Other hits open their
+analysis runs over a whole level as a check. The **Level geometry** heading
+marks the source. In **Surface**, a pixel's face row opens the Face lens in the same pane. Other hits open their
 own details and object hits open [Running game](design/running-game.md).
-The **Lightmap coordinates** grid labels the picked triangle and its
-neighbour, with the selected edge in gold. **Face measurements** keeps
-the geometry and UV plots together for comparison. Findings appear when
-the geometry check detects a problem.
+The picture outlines cluster faces and marks the selected edge in gold.
+Selecting a **Finding** shows its explanation below the list and selects
+the corresponding edge when it has one. **Face measurements** in the
+face heading shows the local projection, UV plot and **Copy face**.
+
+The **Lightmap coordinates** grid labels both faces and marks the selected
+edge on each. When the centres of two UV islands are more than three
+times the larger island's span apart, **Shortened gap** brings them closer
+at the same scale. Use **Page spacing** in the heading to see the actual
+separation. **Gap** always gives the measured fraction of the page.
 
 The pane below the picture switches between **Neighbours** and **Vertices**.
 Select an edge to compare the two faces or double-click to open the

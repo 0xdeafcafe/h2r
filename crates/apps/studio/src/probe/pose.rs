@@ -13,6 +13,8 @@ use crate::app::shortcuts::{self, Chord, bindings};
 #[serde(deny_unknown_fields)]
 pub(crate) struct Pose {
     focus: Option<String>,
+    #[serde(default)]
+    closed: Vec<String>,
     scroll: Option<Scroll>,
     home_tab: Option<bool>,
     #[serde(default)]
@@ -138,7 +140,11 @@ impl Pose {
         {
             return Err("pose package_move needs a source and either to or new_name, without close_level".into());
         }
+        if self.closed.iter().any(|id| self.focus.as_ref() == Some(id)) {
+            return Err("A pane cannot be focused and closed in the same capture".into());
+        }
         if self.focus.as_deref().is_some_and(blank)
+            || self.closed.iter().any(|id| blank(id))
             || self
                 .scroll
                 .as_ref()
@@ -325,6 +331,11 @@ impl Capture {
         SHOT.with_borrow(|slot| {
             let shot = slot.as_ref().expect("active capture");
             let mut problems = Vec::new();
+            for id in &shot.pose.closed {
+                if !app.frame.panes.seen.iter().any(|p| p.id == id && !p.open) {
+                    problems.push(format!("pane {id:?} was missing or did not close"));
+                }
+            }
             if let Some(target) = shot.pose.focus.as_deref()
                 && focused_pane(app) != Some(target)
             {
@@ -725,6 +736,14 @@ pub(crate) fn reveal(app: &mut App) -> Option<[f32; 4]> {
                 .entry(screen)
                 .or_insert_with(|| app.frame.panes.edit(screen).clone());
         }
+        for id in &shot.pose.closed {
+            if app.frame.panes.seen.iter().any(|p| p.id == id && p.home.is_some() && p.open) {
+                let screen = app.frame.panes.key();
+                let layout = app.frame.panes.edit(screen);
+                shot.layouts.entry(screen).or_insert_with(|| layout.clone());
+                layout.shut.insert(id.clone());
+            }
+        }
         let id = shot.pose.focus.as_deref()?;
         let p = app.frame.panes.seen.iter().find(|p| p.id == id)?;
         if let Some(rect) = p.rect {
@@ -859,6 +878,8 @@ mod tests {
 
     #[test]
     fn tour_pose_rejects_unknown_fields_and_duplicate_folds() {
+        let conflict: Pose = serde_json::from_value(json!({"focus":"level","closed":["level"]})).unwrap();
+        assert!(conflict.validate().is_err());
         assert!(serde_json::from_value::<Pose>(json!({"focus": "level", "typo": true})).is_err());
         let pose: Pose = serde_json::from_value(json!({"folds": [
             {"target": "Properties", "open": true}, {"target": "properties", "open": false}

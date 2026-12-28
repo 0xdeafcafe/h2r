@@ -46,7 +46,16 @@ pub(super) fn choose(ui: &Ui, app: &mut App, width: f32) {
 }
 
 fn leaf(name: &str) -> String {
-    name.rsplit(['\\', '/']).next().unwrap_or(name).replace('_', " ")
+    name.rsplit(['\\', '/']).next().unwrap_or(name).to_owned()
+}
+
+pub(super) fn pixel(ui: &Ui, sample: &serde_json::Value) {
+    if let Some(view) = sample["view"].as_str() {
+        property(ui, "inspect-pixel-view", Tip::new("View", "The view that supplied the pick"), view, false);
+    }
+    if let (Some(w), Some(h)) = (sample["window"][0].as_u64(), sample["window"][1].as_u64()) {
+        property(ui, "inspect-pixel-window", Tip::new("Window", "Size in game pixels when picked"), &format!("{w} × {h}"), false);
+    }
 }
 
 fn copied(ui: &Ui, id: &str, title: &str, shown: &str, detail: &str) {
@@ -67,9 +76,21 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&
     let mut face = false;
     let mut material = None;
     layout::column(ui, |column| {
-        if let Some(notes) = answer["notes"].as_array().filter(|notes| notes.iter().any(|note| note.is_string())) {
+        let notes = answer["notes"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let brightest = answer["lights"].as_array().and_then(|lights| lights.first())
+            .and_then(|light| Some((light["n"].as_u64()?, light["contribution"].as_f64()?)));
+        if brightest.is_some() || notes.iter().any(|note| note.is_string()) {
             column.put(|_| {
                 if band(ui, "inspect-why", "Why", "", true) {
+                    if let Some((n, contribution)) = brightest {
+                        let name = format!("Light {n}");
+                        let tip = format!("Luminance over black {contribution:.4}. Click or press Return to copy");
+                        if Row::new("inspect-brightest", &name).list().icon(Icon::Light).note("Brightest light")
+                            .selected(true, false).does(&tip).show(ui).clicked
+                        {
+                            crate::ui::interact::copy_table([vec![name, contribution.to_string()]]);
+                        }
+                    }
                     for note in notes.iter().filter_map(|note| note.as_str()) {
                         inspector_note(ui, &crate::plain::told(note));
                     }
@@ -90,7 +111,10 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&
             }
         });
         column.put(|_| {
-            if band(ui, "inspect-colour-sources", "Colour sources", "", true) {
+            if (hit.is_some_and(|h| h["shader"].is_string() || h["parts"].is_array())
+                || answer["lights"].is_array()
+                || answer["transparents"].as_array().is_some_and(|parts| !parts.is_empty()))
+                && band(ui, "inspect-colour-sources", "Colour sources", "", true) {
                 material = colour_sources(ui, app, hit, answer);
             }
         });
@@ -110,10 +134,12 @@ fn surface_hit(ui: &Ui, hit: Option<&serde_json::Value>) -> Option<Address> {
     };
     if let Some(distance) = hit["distance"].as_f64() {
         let test = if hit["tested"] == "bounding_sphere" { "Object bounds" } else { "Surface" };
-        let value = format!("{distance:.3} units");
-        let tip = Tip::new("Distance", "Distance along the ray. Click or press Return to copy").note(test);
+        let value = format!("{distance:.2} units");
+        let precise = format!("{distance:.3} units");
+        let detail = format!("{test} · {precise}");
+        let tip = Tip::new("Distance", "Distance along the ray. Click or press Return to copy").note(&detail);
         if property(ui, "inspect-distance", tip, &value, false) {
-            crate::ui::interact::copy_table([vec![value]]);
+            crate::ui::interact::copy_table([vec![precise]]);
         }
     }
     let mut open = None;
@@ -126,7 +152,9 @@ fn surface_hit(ui: &Ui, hit: Option<&serde_json::Value>) -> Option<Address> {
             copied(ui, "inspect-object", "Object", &leaf(name), name);
         }
     }
-    if band(ui, "inspect-hit-details", "Hit details", "", false) {
+    if (hit["point"].is_array() || hit["bary"].is_array())
+        && band(ui, "inspect-hit-details", "Hit details", "", false)
+    {
         for (key, name) in [("point", "Hit position"), ("bary", "Corner weights")] {
             if let Some(value) = hit.get(key).and_then(|value| serde_json::from_value::<[f32; 3]>(value.clone()).ok()) {
                 copied(ui, &format!("inspect-{key}"), name, &v3(value), name);
@@ -153,24 +181,26 @@ fn colour_sources(ui: &Ui, app: &App, hit: Option<&serde_json::Value>, answer: &
                 material = addr;
             }
         }
-        if let Some(parts) = hit["parts"].as_array().filter(|p| !p.is_empty())
-            && band(ui, "inspect-material-parts", "Parts with this material", "", false)
-        {
-            for (i, part) in parts.iter().enumerate() {
-                if let (Some(layer), Some(n)) = (part["layer"].as_u64(), part["part"].as_u64()) {
-                    copied(ui, &format!("inspect-part-{i}"), &format!("Layer {layer}"), &format!("Part {n}"), "Part in the same structure");
-                }
-            }
-        }
     }
     if let Some(lights) = answer["lights"].as_array() {
-        let count = if lights.is_empty() { "None".to_owned() } else { lights.len().to_string() };
-        if band(ui, "inspect-lights", "Dynamic lights", &count, !lights.is_empty()) {
+        if lights.is_empty() {
+            Row::new("inspect-lights", "Dynamic lights").list().icon(Icon::Light).note("None")
+                .does("The light probe found no dynamic lights at this pixel").show(ui);
+        } else if band(ui, "inspect-lights", "Dynamic lights", &lights.len().to_string(), true) {
             for (i, light) in lights.iter().enumerate() {
                 let (Some(n), Some(layer), Some(v)) = (light["n"].as_u64(), light["layer"].as_u64(), light["contribution"].as_f64()) else { continue };
                 let kind = match layer { 12 => "Diffuse".into(), 13 => "Specular".into(), _ => format!("Layer {layer}") };
                 let tip = format!("Luminance over black. RGB {} at {}", light["rgb"], light["position"]);
                 copied(ui, &format!("inspect-light-{i}"), &format!("Light {n} · {kind}"), &format!("{v:.4}"), &tip);
+            }
+        }
+    }
+    if let Some(parts) = hit.and_then(|h| h["parts"].as_array()).filter(|p| !p.is_empty())
+        && band(ui, "inspect-material-parts", "Parts with this material", &parts.len().to_string(), false)
+    {
+        for (i, part) in parts.iter().enumerate() {
+            if let (Some(layer), Some(n)) = (part["layer"].as_u64(), part["part"].as_u64()) {
+                copied(ui, &format!("inspect-part-{i}"), &format!("Layer {layer}"), &format!("Part {n}"), "Part in the same structure");
             }
         }
     }

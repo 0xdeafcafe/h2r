@@ -21,19 +21,25 @@ use crate::ui::kit::{bar, face_pair, field::Shown, form, tabs, words};
 
 mod table;
 mod views;
+mod lightmap;
+mod picture;
+
+pub(crate) use picture::overlay;
 
 use crate::app::world_tool::WorldTool;
 use crate::ui::shell::{Cx, Pane, Place as DockSide, Status};
 use crate::ui::kit::button::{Button, Tool as ToolButton};
 
 const FACE_PANE: &str = "inspect-face";
+const VERTEX_PANE: &str = "inspect-vertices";
+const HIT_PANE: &str = "inspect-hits";
 
 pub(crate) struct Tool;
 
 impl crate::ui::screens::world::Hand for Tool {
     fn tool(&self) -> WorldTool { WorldTool::Inspect }
     fn name(&self) -> &'static str { "Inspect" }
-    fn icon(&self) -> Icon { Icon::Search }
+    fn icon(&self) -> Icon { Icon::Eyedrop }
     fn does(&self) -> &'static str { "Pick a face or object in the game. Shift-click samples lights at a pixel" }
 
     fn taken(&mut self, cx: &mut Cx<'_, '_>) {
@@ -42,16 +48,31 @@ impl crate::ui::screens::world::Hand for Tool {
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
-        bar::centred(cx.ui, size::field(), || views::choose(cx.ui, cx.app, cx.room[0]));
+        let ui = cx.ui;
+        let mut width = cx.room[0];
+        let title = ui.calc_text_size("Inspect")[0].ceil() + size::TOOL + t::space::WORD;
+        if width >= title + bar::gap_width() + size::COMBO_MIN {
+            if Row::new("inspect-show", "Inspect").list().icon(Icon::Eyedrop).pitch(size::TOOL)
+                .does("Shows the Inspect pane").show_width(ui, title).clicked
+            {
+                cx.show_pane("inspect-details");
+            }
+            bar::gap(ui);
+            width -= title + bar::gap_width();
+        }
+        bar::centred(ui, size::field(), || views::choose(ui, cx.app, width));
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let mut panes = vec![Pane::new("inspect-details", "Inspect", Icon::Search, DockSide::Right).size(size::RIGHT.0)];
+        let mut panes = vec![Pane::new("inspect-details", "Inspect", Icon::Eyedrop, DockSide::Right).size(size::RIGHT.0)];
+        // The shell owns the tabs. Reserve room for three edges and one spare row.
+        let height = size::PANE_TITLE + size::PANE_TOOLS + size::BAND
+            + 4.0 * table::ROW.height() + size::FOOT_TAB;
         if app.pairing.inspect.lens == 0 && current(app).is_some() {
-            // The header, tools, three edges, one spare row and the foot tabs.
-            let height = size::PANE_TITLE + size::PANE_TOOLS + size::BAND
-                + 4.0 * table::ROW.height() + size::FOOT_TAB;
             panes.push(Pane::new(FACE_PANE, "Neighbours", Icon::Graph, DockSide::Foot).size(height));
+            panes.push(Pane::new(VERTEX_PANE, "Vertices", Icon::Mesh, DockSide::Foot).size(height));
+        } else if app.pairing.inspect.lens == 1 && app.pairing.inspect.sample.is_some() {
+            panes.push(Pane::new(HIT_PANE, "Hits at this pixel", Icon::Target, DockSide::Foot).size(height));
         }
         panes
     }
@@ -59,9 +80,13 @@ impl crate::ui::screens::world::Hand for Tool {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, app) = (cx.ui, &mut *cx.app);
         let rest = current(app);
-        if id == FACE_PANE {
+        if id == HIT_PANE {
+            foot(cx, None, false);
+            return;
+        }
+        if matches!(id, FACE_PANE | VERTEX_PANE) {
             if let Some(e) = rest.and_then(|s| app.explain_face(&s).ok()) {
-                face_foot(cx, &e);
+                foot(cx, Some(&e), id == VERTEX_PANE);
             }
             return;
         }
@@ -89,6 +114,12 @@ impl crate::ui::screens::world::Hand for Tool {
 fn current(app: &App) -> Option<String> {
     let Address::Other { rest, .. } = app.pairing.inspect.landed.as_ref()? else { return None };
     face_of(app, rest).ok()
+}
+
+fn tick_label(app: &App) -> Option<String> {
+    app.pairing.published.as_ref().and_then(|state| state["tick"].as_u64())
+        .or_else(crate::api::tour_state::paused_tick)
+        .map(|tick| format!("Tick {}", words::thousands(tick as usize)))
 }
 
 fn v3(v: [f32; 3]) -> String {
@@ -143,17 +174,26 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
             column.put(|width| views::choose(ui, app, width));
         }
         let lens = app.pairing.inspect.lens;
-        let mut face_foot_shown = !show_comparison && lens == 0
-            && app.frame.panes.rect(FACE_PANE).is_some();
+        let mut foot_shown = !show_comparison && match lens {
+            0 => [FACE_PANE, VERTEX_PANE].iter().any(|id| app.frame.panes.rect(id).is_some()),
+            1 => app.frame.panes.rect(HIT_PANE).is_some(),
+            _ => false,
+        };
 
         if let Some(rest) = picked.filter(|rest| inspect::place_of(rest) == Place::Pixel) {
             let heading = title(rest);
             let (name, note) = heading.split_once(" · ").unwrap_or((&heading, ""));
             column.put(|_| {
-                if band(ui, "inspect-pixel", name, note, true)
-                    && (lens != 1 || app.pairing.inspect.sample.is_none())
-                    && let Some(face) = &source
-                {
+                if !band_tools(ui, "inspect-pixel", name, note, true, size::TOOL, || {
+                    if ToolButton::new("inspect-copy-pixel", Icon::Copy, "Copy pixel", "Copies the pixel address and frame").show(ui) {
+                        crate::ui::interact::copy_table([vec![format!("game:{rest}")]]);
+                    }
+                }) {
+                    return;
+                }
+                if lens == 1 && let Some(sample) = &app.pairing.inspect.sample {
+                    views::pixel(ui, sample);
+                } else if let Some(face) = &source {
                     open_face(ui, app, face, &title(face));
                 }
             });
@@ -178,10 +218,10 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
                 if show_comparison && let Some(e) = &explained {
                     column.put(|_| comparison(ui, app, e));
                 }
-                face_foot_shown &= explained.is_some();
-                if !face_foot_shown && column.put(|_| check(ui, app)) {
+                foot_shown &= explained.is_some();
+                if !foot_shown && column.put(|_| check(ui, app)) {
                     cx.studio.problems.only("check", "geometry.seams");
-                } else if face_foot_shown && let Some(note) = &app.pairing.inspect.check_note {
+                } else if foot_shown && let Some(note) = &app.pairing.inspect.check_note {
                     column.put(|_| words::note(ui, note, None));
                 }
             }
@@ -190,11 +230,11 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
         if lens == 0 && source.is_some() && !show_comparison {
             column.put(|_| {
                 if band(ui, "inspect-pixel-colour", "Pixel colour", "", true) {
-                    inspector_note(ui, "The game reports the face. It cannot say which passes drew this pixel.");
+                    inspector_note(ui, "This game can show the face only. It cannot say which passes drew this pixel.");
                 }
             });
         }
-        if !show_comparison && !face_foot_shown {
+        if !show_comparison && !foot_shown {
             column.put(|width| {
                 if band(ui, "inspect-time", "Time", "", true) {
                     strip(ui, app, width);
@@ -203,7 +243,7 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
                     }
                 }
             });
-        } else if face_foot_shown && let Some(note) = &app.pairing.inspect.note {
+        } else if foot_shown && let Some(note) = &app.pairing.inspect.note {
             column.put(|_| words::note(ui, &crate::plain::told(note), Some(theme::WARN)));
         }
     });
@@ -211,9 +251,13 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
 
 /// A fold belongs to its pane's ImGui window and ID scope.
 fn band(ui: &Ui, id: &str, title: &str, note: &str, initially_open: bool) -> bool {
+    band_tools(ui, id, title, note, initially_open, 0.0, || {})
+}
+
+fn band_tools(ui: &Ui, id: &str, title: &str, note: &str, initially_open: bool, width: f32, tools: impl FnOnce()) -> bool {
     let key = ui.get_id(id);
     let mut open = ui.with_current_state_storage(|state| state.get_bool(key, initially_open));
-    if form::band(ui, id, title, note, &mut open) {
+    if form::band_with(ui, id, title, note, &mut open, width, tools) {
         ui.with_current_state_storage(|mut state| state.set_bool(key, open));
     }
     open
@@ -273,19 +317,9 @@ fn show_face(ui: &Ui, app: &mut App, rest: &str, e: &Explained) {
     layout::column(ui, |column| {
         column.put(|_| face_properties(ui, rest, e, &material, gap, neighbour.as_ref(), edge));
         if !e.findings.is_empty() {
-            column.put(|_| face_findings(ui, e));
+            column.put(|_| face_findings(ui, e, &mut app.pairing.inspect.edge));
         }
-        if column.put(|_| band(ui, "inspect-lightmap", "Lightmap coordinates", "", true)) {
-            let f = &e.face;
-            column.inset(Pad { top: t::space::GROUP, bottom: t::space::EDGE, ..Pad::sides(t::space::EDGE, 0.0) }, |picture| {
-                picture.band(size::UV_PLOT, |area| {
-                    face_pair::show_lightmap(
-                        ui, area.width(), f.positions, neighbour.as_ref().map(|n| n.face.positions),
-                        f.lightmap_uvs, neighbour.as_ref().map(|n| n.face.lightmap_uvs), edge,
-                        [Some(rest), next].map(|s| s.and_then(|s| inspect::FaceAddr::parse(s).ok()).map(|a| a.triangle)),
-                    );
-                });
-            });
+        if lightmap::plot(ui, column, e, neighbour.as_ref(), edge) {
             column.put(|_| {
                 if let Some(gap) = gap {
                     let mut note = format!("Lightmap gap {gap:.5}");
@@ -344,7 +378,16 @@ fn face_properties(
     edge: usize,
 ) {
     let Ok(at) = inspect::FaceAddr::parse(rest) else { return };
-    if !band(ui, "inspect-face-properties", &format!("Face {}", at.triangle), "Level geometry", true) {
+    let key = ui.get_id("inspect-show-measurements");
+    let mut measurements = ui.with_current_state_storage(|s| s.get_bool(key, false));
+    if !band_tools(ui, "inspect-face-properties", &format!("Face {}", at.triangle), "Level geometry", true, size::TOOL, || {
+        if ToolButton::new("#inspect-face-more", Icon::More, "Face measurements", "Shows the lightmap scale, local projection and Copy face")
+            .switch(measurements).show(ui)
+        {
+            measurements = !measurements;
+            ui.with_current_state_storage(|mut s| s.set_bool(key, measurements));
+        }
+    }) {
         return;
     }
     let f = &e.face;
@@ -363,7 +406,7 @@ fn face_properties(
     ] {
         property(ui, &format!("inspect-face-{id}"), Tip::new(name, note), value, false);
     }
-    if band(ui, "inspect-face-more", "Face measurements", "", false) {
+    if measurements {
         let rect = format!("{} to {} on the page", v2(e.lightmap_rect[0]), v2(e.lightmap_rect[1]));
         let scale = format!("{:.4} per unit", f.lightmap_uv_per_unit);
         property(ui, "inspect-lightmap-scale", Tip::new("Lightmap", &rect), &scale, false);
@@ -385,18 +428,50 @@ fn face_properties(
     }
 }
 
-fn face_findings(ui: &Ui, e: &Explained) {
-    if band(ui, "inspect-findings", "Finding", &e.findings.len().to_string(), true) {
-        for (i, finding) in e.findings.iter().enumerate() {
-            let words = crate::plain::told(&finding.why);
-            let icon = if inspect::severity(finding.kind) == "warning" { Icon::Warning } else { Icon::Info };
-            let edge = (0..e.face.positions.len())
-                .find(|&n| table::on_edge(e, finding, n))
-                .map(|n| format!("Edge {}", table::edge_ends(e, n)));
-            Row::new(&format!("inspect-finding-{i}"), table::finding_name(finding.kind))
-                .icon(icon).note(edge.as_deref().unwrap_or("")).does(&words).list().show(ui);
-            inspector_note(ui, &words);
+fn face_findings(ui: &Ui, e: &Explained, edge: &mut usize) {
+    if !band(ui, "inspect-findings", "Finding", &e.findings.len().to_string(), true) {
+        return;
+    }
+    let edges: Vec<_> = e.findings.iter().map(|finding| {
+        (0..e.face.positions.len()).find(|&n| table::on_edge(e, finding, n))
+    }).collect();
+    // Several findings can belong to one edge. Keep the chosen explanation
+    // until the user moves to a different edge in the table.
+    let key = ui.get_id("inspect-selected-finding");
+    let owner = ui.get_id("inspect-finding-owner");
+    let face_edge = |n: usize| ui.get_id(&format!("{}-{n}", e.address)).raw() as i32;
+    let active = face_edge(*edge);
+    let mut selected = ui.with_current_state_storage(|s| {
+        let last = s.get_int(key, -1) as usize;
+        (s.get_int(owner, -1) == active && last < edges.len()).then_some(last)
+    }).or_else(|| edges.iter().position(|&n| n == Some(*edge)))
+        .or_else(|| edges.iter().position(Option::is_none));
+    for (i, (finding, &side)) in e.findings.iter().zip(&edges).enumerate() {
+        let detail = crate::plain::told(&finding.why);
+        let note = side.map(|n| format!("Edge {}", table::edge_ends(e, n))).unwrap_or_default();
+        if Row::new(&format!("inspect-finding-{i}"), table::finding_name(finding.kind))
+            .icon(table::finding_icon(finding.kind)).note(&note).does(&detail)
+            .selected(selected == Some(i), false).list().show(ui).clicked
+        {
+            if let Some(side) = side {
+                *edge = side;
+            }
+            selected = Some(i);
+            let active = face_edge(*edge);
+            ui.with_current_state_storage(|mut s| {
+                s.set_int(key, i as i32);
+                s.set_int(owner, active);
+            });
         }
+    }
+    if let Some(i) = selected {
+        let finding = &e.findings[i];
+        let detail = if finding.kind == geometry_edit::mesh_edit::seams::Kind::LightmapSeam {
+            "The faces meet in the level. Their shared edge falls in two places on the lightmap.".to_owned()
+        } else {
+            crate::plain::told(&finding.why)
+        };
+        inspector_note(ui, &detail);
     }
 }
 
@@ -408,16 +483,18 @@ fn inspector_note(ui: &Ui, note: &str) {
     });
 }
 
-fn face_foot(cx: &mut Cx<'_, '_>, e: &Explained) {
+fn foot(cx: &mut Cx<'_, '_>, face: Option<&Explained>, vertices: bool) {
     let (ui, app) = (cx.ui, &mut *cx.app);
-    select_edge(app, e);
+    if let Some(e) = face {
+        select_edge(app, e);
+    }
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-    let seams = seam_button(app);
-    let tick = app.pairing.published.as_ref().and_then(|state| state["tick"].as_u64())
-        .map(|tick| format!("Tick {tick}"));
-    let tick_width = tick.as_ref().map_or(0.0, |tick| ui.calc_text_size(tick)[0].ceil() + t::space::WORD);
+    let seams = face.map(|_| seam_button(app));
+    let tick = tick_label(app);
+    let tick_width = tick.as_ref().map_or(0.0, |tick| ui.calc_text_size(tick)[0].ceil() + size::TOOL + t::space::WORD);
     let strip_w = strip_width(ui);
-    let action_w = seams.natural(ui) + tick_width;
+    let action_w = seams.as_ref().map_or(0.0, |b| b.natural(ui)) + tick_width
+        + if seams.is_some() && tick.is_some() { bar::strip_rule_width() } else { 0.0 };
     let transport_w = 2.0 * size::TOOL + t::space::ICON;
     let ran = if cx.room[0] >= transport_w + strip_w + action_w + 2.0 * t::space::EDGE {
         dock.top(size::PANE_TOOLS, |area| {
@@ -430,10 +507,18 @@ fn face_foot(cx: &mut Cx<'_, '_>, e: &Explained) {
                 }
                 bar::End::Right => {
                     if let Some(tick) = &tick {
-                        bar::said(ui, tick);
-                        ui.same_line_with_spacing(0.0, t::space::WORD);
+                        if Row::new("inspect-tick", tick).list().icon(Icon::Clock).pitch(size::TOOL)
+                            .does("Copies the current game tick").show_width(ui, tick_width).clicked
+                        {
+                            crate::ui::interact::copy_table([vec![tick.clone()]]);
+                        }
+                        if seams.is_some() {
+                            bar::gap(ui);
+                        }
                     }
-                    ran = bar::centred(ui, size::button(), || seams.clone().show(ui));
+                    if let Some(seams) = &seams {
+                        ran = bar::centred(ui, size::button(), || seams.show(ui));
+                    }
                 }
             });
             ran
@@ -441,23 +526,38 @@ fn face_foot(cx: &mut Cx<'_, '_>, e: &Explained) {
     } else {
         let height = if cx.room[0] < strip_w { 2.0 * size::PANE_TOOLS } else { size::PANE_TOOLS };
         dock.top(height, |area| strip(ui, app, area.width()));
-        dock.top(size::PANE_TOOLS, |area| action_right(ui, area, &seams))
+        dock.top(size::PANE_TOOLS, |area| {
+            let mut ran = false;
+            bar::pane_tools(ui, area.width(), seams.as_ref().map_or(0.0, |b| b.natural(ui)), |end| match end {
+                bar::End::Left => transport(ui, &mut cx.studio.play, app),
+                bar::End::Right => {
+                    if let Some(seams) = &seams {
+                        ran = bar::centred(ui, size::button(), || seams.show(ui));
+                    }
+                }
+            });
+            ran
+        })
     };
     if ran == Some(true) && check_seams(app) {
         cx.studio.problems.only("check", "geometry.seams");
     }
-    dock.bottom(size::FOOT_TAB, |area| table::foot_tabs(ui, &mut app.pairing.inspect.vertices, area.width()));
     dock.fill(|area| {
-        let (mut edge, vertices) = (app.pairing.inspect.edge, app.pairing.inspect.vertices);
-        table::body(ui, app, e, &mut edge, vertices, area.size());
-        app.pairing.inspect.edge = edge;
+        if let Some(e) = face {
+            let mut edge = app.pairing.inspect.edge;
+            table::body(ui, app, e, &mut edge, vertices, area.size());
+            app.pairing.inspect.edge = edge;
+        } else {
+            table::hits(ui, app, area.size());
+        }
     });
 }
 
 fn transport(ui: &Ui, play: &mut super::play::PlayUi, app: &App) {
     let view = play.play.displayed_link(app);
     let pause = play.pause_ask(app, &view, false);
-    let resume = view.paused || matches!(&pause, Some(Request::Mode { play: true, .. } | Request::Resume));
+    let resume = view.paused || crate::api::tour_state::paused_tick().is_some()
+        || matches!(&pause, Some(Request::Mode { play: true, .. } | Request::Resume));
     let (icon, name, does) = if resume {
         (Icon::Play, "Resume", "Lets the game run on from here")
     } else {
@@ -530,8 +630,15 @@ fn rail(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&str>, init
         return;
     }
     for (i, address, name) in hits {
-        if Row::new(&format!("pick-rail-{i}"), &name).list().icon(Icon::Target)
-            .does("Open another hit from the same pick").show(ui).clicked
+        let hit = app.pairing.inspect.hits.get(&address.to_string());
+        let asset = hit.and_then(|h| h["shader"].as_str().or_else(|| h["definition"].as_str()))
+            .and_then(|path| path.rsplit(['/', '\\']).next());
+        let (target, detail) = name.split_once(" · ").unwrap_or((&name, ""));
+        let (title, note) = asset.map_or((target, detail), |asset| (asset, target));
+        let icon = if target.starts_with("Face ") { Icon::Mesh } else { Icon::Target };
+        let tip = format!("Open another hit from the same pick. {name}");
+        if Row::new(&format!("pick-rail-{i}"), title).list().icon(icon).note(note)
+            .does(&tip).show(ui).clicked
         {
             frame::hop(app, address);
         }
@@ -548,9 +655,13 @@ fn strip_sizes(ui: &Ui, steps: &[String], speeds: &[String]) -> [[f32; 2]; 5] {
     ]
 }
 
+fn speed_labels() -> [String; SPEEDS.len()] {
+    SPEEDS.map(|(label, _)| label.replace('x', "×"))
+}
+
 fn strip_width(ui: &Ui) -> f32 {
     let steps = STEPS.map(|step| step.to_string());
-    let speeds = SPEEDS.map(|(label, _)| label.to_owned());
+    let speeds = speed_labels();
     let sizes = strip_sizes(ui, &steps, &speeds);
     sizes.iter().map(|size| size[0]).sum::<f32>() + (sizes.len() - 1) as f32 * t::space::ICON
 }
@@ -559,7 +670,7 @@ fn strip_width(ui: &Ui) -> f32 {
 /// is off with no game; the game refuses it unless it is Studio's own.
 fn strip(ui: &Ui, app: &mut App, width: f32) {
     let paired = app.pairing.published.as_ref().is_some_and(|s| s["paused"].is_boolean());
-    let speeds = SPEEDS.map(|(label, _)| label.to_owned());
+    let speeds = speed_labels();
     let steps = STEPS.map(|step| step.to_string());
     let speed_labels = speeds.each_ref().map(String::as_str);
     let step_labels = steps.each_ref().map(String::as_str);
