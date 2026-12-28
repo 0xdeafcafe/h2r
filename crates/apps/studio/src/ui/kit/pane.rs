@@ -98,10 +98,10 @@ impl Title<'_> {
             let _paint = crate::paint_probe::role("band");
             wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
         }
-        let (icon, id, label, does) = self.pin.tool();
+        let (icon, id, name, does) = self.pin.tool();
         let all = [
             (self.menu, Icon::Down, "Pane menu", "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
-            (!matches!(self.pin, Pin::None | Pin::Half), icon, id, label, does, PaneHit::Pin),
+            (!matches!(self.pin, Pin::None | Pin::Half), icon, id, name, does, PaneHit::Pin),
             (self.closes, Icon::Close, "Close", "Close", closes, PaneHit::Close),
         ];
         let tools = all.iter().filter(|(has, ..)| *has).count() as f32 * TITLE_TOOL + TITLE_RIGHT;
