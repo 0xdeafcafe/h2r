@@ -160,7 +160,7 @@ pub(super) fn packages(d: &Body<'_>, app: &App, picker: &mut Picker, from: Optio
     if picker.focus && picker.new_name.is_empty() && picker.error.is_none() {
         picker.new_name = suggested_name(&app.known_packages());
     }
-    let issue = picker.error.clone().or_else(|| picker.checked_name.then(|| picker.refusal(app)).flatten());
+    let issue = picker.error.clone().or_else(|| picker.checked_name.then(|| package_name_issue(&picker.new_name, &app.known_packages())).flatten());
     let editing = picker.creating;
     let draw = || {
         if editing {

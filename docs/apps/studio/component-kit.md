@@ -1204,7 +1204,7 @@ belong to that level alone.
 
 | Control | Behaviour |
 |---|---|
-| Cmd/Ctrl+K or Cmd/Ctrl+P | Opens a focused search under the toolbar. Recent work comes first |
+| Cmd/Ctrl+K or Cmd/Ctrl+P | Opens a focused search under the toolbar. What was used last comes first, then [what the page wants](command-pane.md#with-no-words) |
 | Search | The [command index](command-pane.md) ranks every kind in one list. Type a prefix to narrow it |
 | Up, Down | Move one row |
 | Page Up, Page Down | Move one screenful |

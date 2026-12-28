@@ -240,8 +240,6 @@ fn catalogue(label: &str) -> (&str, &str, &str) {
         "The conversion's log" => "Log",
         "Only what went wrong, in the log" => "Errors",
         "The one thing the game needs next, or open the level" => "Open",
-        "The one opened after" => "Next",
-        "The one opened before" => "Prev",
         "The character picked, large" => "Glyph",
         "What the package is made of" => "Files",
         "What the package changes" => "Changes",

@@ -2,7 +2,7 @@
 # HUD and Vehicles remain halo2; Unreal material effects and independent
 # first-person weapon mechanics are unconverted.
 sandbox: campaign-evolved
-name: Campaign Evolved — weapons and player
+name: "Campaign Evolved: weapons and player"
 prefix: 'campaign-evolved\'
 health: halo2
 movement: halo2

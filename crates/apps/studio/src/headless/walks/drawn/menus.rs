@@ -4,6 +4,7 @@ use dear_imgui_rs::{Key, MouseButton};
 use scenario_edit::BlockKind;
 
 use super::{Step, Walk, walk, workspace};
+use crate::app::shell::LinkPage;
 use crate::app::{Action, Doc};
 
 const FILE: usize = 0;
@@ -27,11 +28,25 @@ fn the_game_menu_sets_the_next_start() -> anyhow::Result<()> {
             let was = bots(w);
             let to = if was == 4 { 3 } else { 4 };
             w.click(&format!("##menu-row>###menus-head-{GAME}"))?;
-            w.input(Step::Hover("###game-bots".into()))?;
-            w.click(&format!("###bots-{to}"))?;
+            w.input(Step::Hover("###menu-game-bots".into()))?;
+            w.click(&format!("###menu-bots-{to}"))?;
             ensure!(bots(w) == to, "{} bots, not {to}", bots(w));
             Ok(())
         });
+        w.step("play-on", |w| {
+            w.click(&format!("##menu-row>###menus-head-{GAME}"))?;
+            w.input(Step::Hover("###menu-game-play-on".into()))?;
+            w.input(Step::Wait(3))?;
+            w.h.scene.find("###menu-play-on-here")?;
+            w.h.scene.find("###menu-play-on-add").context("no way to link a device")?;
+            Ok(())
+        });
+        w.step("play-on-links-a-device", |w| {
+            w.click("###menu-play-on-add")?;
+            w.input(Step::Wait(3))?;
+            workspace::page(w, LinkPage::Devices)
+        });
+        w.step("back-to-the-level", |w| w.click("##document-tabs>###document-Map"));
         w.step("play-set-up", |w| {
             workspace::menu(w, GAME, &["play-setup"])?;
             w.input(Step::Wait(3))?;
@@ -73,9 +88,9 @@ fn the_menu_on_an_object_acts_on_it() -> anyhow::Result<()> {
                 .position(|tag| !tag.is_none() && *tag != was).context("only one kind of scenery")?;
             w.app.dispatch(Action::Select(Some((KIND, 0))));
             at_the_pointer(w)?;
-            w.input(Step::Hover("###pie-swap".into()))?;
-            w.reveal("pie-swap-rows", &format!("###swap-{to}"))?;
-            w.click(&format!("###swap-{to}"))?;
+            w.input(Step::Hover("###menu-pie-swap".into()))?;
+            w.reveal("pie-swap-rows", &format!("###menu-swap-{to}"))?;
+            w.click(&format!("###menu-swap-{to}"))?;
             w.input(Step::Wait(3))?;
             let now = made_of(w).context("it is gone")?;
             ensure!(now != was, "it is still what it was");
@@ -95,7 +110,7 @@ fn the_menu_on_an_object_acts_on_it() -> anyhow::Result<()> {
         w.step("open-its-tag", |w| {
             let tag = w.app.session.scenario().and_then(|s| s.object_tag(KIND, 0)).context("no scenery")?;
             at_the_pointer(w)?;
-            w.click("###pie-open")?;
+            w.click("###menu-pie-open")?;
             w.input(Step::Wait(3))?;
             ensure!(w.app.front_doc() == Some(Doc::Tag(tag.id)), "in front: {:?}", w.app.front_doc());
             Ok(())

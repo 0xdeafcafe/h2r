@@ -7,7 +7,7 @@ use crate::ui::guide;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::{self, Shown};
 use crate::ui::kit::icon::{self, Icon};
-use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick, across, solve, tiles};
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick, across, solve};
 use crate::ui::kit::start::{self, INSET};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -214,18 +214,42 @@ pub(super) const CARD_H: f32 = LINE * 2.0 + CAPTION * 2.0 + space::ICON;
 const CAPTION: f32 = size::HOME_TOPIC_CAPTION;
 const PHOTO: [f32; 2] = size::HOME_TOPIC_PICTURE;
 
-pub(super) fn across_count(width: f32) -> usize {
-    [5, 2].into_iter().find(|&n| (width + space::ICON) / n as f32 >= size::LEVEL_CARD).unwrap_or(1)
+/// What of a card is not its words: the edges, the picture and the gaps.
+const BESIDE_WORDS: f32 = 2.0 * BORDER + space::ICON + space::EDGE + PHOTO[0] + space::WORD;
+
+/// How many cards stand side by side: five as drawn, or as many as leave
+/// each the room its words need, which `holds` answers.
+pub(super) fn across_count(width: f32, holds: impl Fn(f32) -> bool) -> usize {
+    let words = |n: usize| ((width - space::ICON * (n - 1) as f32) / n as f32).floor() - BESIDE_WORDS;
+    (2..=5).rev().find(|&n| holds(words(n))).unwrap_or(1)
+}
+
+fn about(topic: &Topic) -> &'static str {
+    if topic.id == "level" { "Ground, bases, starts" } else { topic.about }
+}
+
+/// Every card's name and line stand in two lines of `room` with no word cut.
+fn words_fit(ui: &Ui, room: f32) -> bool {
+    let fits = |body: &str| {
+        let lines = words::wrap_lines(ui, body, room);
+        lines.len() <= 2 && body.split(' ').all(|word| ui.calc_text_size(word)[0] <= room)
+    };
+    TOPICS.iter().all(|topic| fits(topic.name)) && {
+        let _small = words::push_caption(ui);
+        TOPICS.iter().all(|topic| fits(about(topic)))
+    }
 }
 
 pub(super) fn topics(ui: &Ui, col: &mut Column<'_>, mut picture: impl FnMut(&str) -> Option<Shown>) -> Option<&'static Topic> {
     let mut hit = None;
     col.inset(Pad::all(space::EDGE), |inner| {
         inner.gap(space::ICON);
-        for row in TOPICS.chunks(across_count(inner.width())) {
+        let count = across_count(inner.width(), |room| words_fit(ui, room));
+        for row in TOPICS.chunks(count) {
             inner.put(|w| {
-                tiles(ui, w, [0.0, CARD_H], space::ICON, row.len(), |i, a| {
-                    let topic = &row[i];
+                // A last row with fewer keeps the width of those above it.
+                across(ui, [w, CARD_H], &vec![Len::REST; count], space::ICON, |i, a| {
+                    let Some(topic) = row.get(i) else { return };
                     let level = if topic.id == "game-type" { "midship" } else { topic.picture() };
                     let photo = (!level.is_empty()).then(|| picture(level)).flatten();
                     if topic_card(ui, a, topic, photo) {
@@ -240,7 +264,7 @@ pub(super) fn topics(ui: &Ui, col: &mut Column<'_>, mut picture: impl FnMut(&str
 
 fn topic_card(ui: &Ui, area: Area, topic: &Topic, photo: Option<Shown>) -> bool {
     let id = format!("home-topic-{}", topic.id);
-    let about = if topic.id == "level" { "Ground, bases, starts" } else { topic.about };
+    let about = about(topic);
     let tip = Tip::new(topic.name, topic.line).note(about).key(Bound::Focused("Return"));
     let on = touch(ui, &label(topic.name, &id), area.size(), &tip);
     crate::ui::kit::focus::row(ui);

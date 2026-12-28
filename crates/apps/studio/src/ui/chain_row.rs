@@ -139,8 +139,13 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
             let query = state.query.trim().to_lowercase();
             let catalog = app.level_catalog("");
             let games: Vec<_> = catalog.tabs.iter().filter(|t| t.key != crate::app::level_catalog::CONTENT).collect();
-            let mut game = games.iter().position(|t| state.tab.as_deref() == Some(t.key.as_str()))
-                .or_else(||games.iter().position(|t| t.groups.iter().flat_map(|g| &g.entries).any(|e| e.current))).unwrap_or(0);
+            // Asked for again, it starts on the game in use, not on the one
+            // looked through last time.
+            if ask.is_some() { state.tab = None; }
+            let mut game = games.iter().position(|t| state.tab.as_deref() == Some(t.key.as_str())).unwrap_or_else(|| {
+                let last = crate::app::tags_side::resolve(&recent, &catalog);
+                starts_on(&games, last.first().map(|shown| shown.entry.id.as_str()))
+            });
             let controls = open_controls(ui, d.width(), app, &games, state.page, game);
             if let Some(page) = controls.page {
                 state.page = page;
@@ -159,6 +164,8 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                     for group in &tab.groups {
                         rows.extend(group.entries.iter().map(|e| Choice::level(e,&group.label)));
                     }
+                    // A source brought in whole follows the levels.
+                    rows.sort_by_key(|r| matches!(r.action, Some(Pick::Import(_))));
                 },
                 1 => {
                     let doc = app.shown_tags();
@@ -208,7 +215,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                 at = pick;
             }
             let (one, many) = [("level","levels"), ("tag","tags"), ("package","packages"), ("recent level","recent levels")][state.page];
-            d.note(frame::plural(rows.len(), one, many));
+            d.note(frame::plural(rows.iter().filter(|r| !matches!(r.action, Some(Pick::Import(_)))).count(), one, many));
             let mut accept = false;
             d.split_preview(["##open-list","open-divider","##open-detail"],&mut state.side,|pane,room| match pane {
                 PreviewPane::Choices => {
@@ -336,10 +343,12 @@ fn open_controls(ui: &Ui, width: f32, app: &App, games: &[&Tab<'_>], page: usize
     let browse_button = Button::new("open-browse", "Browse", browse_tip);
     let options = [Len::Is(size::TOOL), Len::Is(size::OPEN_GAME)];
     let browse = [Len::Is(browse_button.natural(ui))];
-    let extras = if games.is_empty() {
-        if has_menu { &options[..1] } else { &browse[..] }
-    } else {
-        &options[..]
+    // The games are the levels' alone: with no such field the menu stands at
+    // the end of the row.
+    let extras = match (has_menu, page == 0 && !games.is_empty()) {
+        (false, _) => &browse[..],
+        (true, false) => &options[..1],
+        (true, true) => &options[..],
     };
     let mut controls = OpenControls::default();
     let picked = open_parts::filters(
@@ -380,8 +389,17 @@ struct Choice {
     picture:Option<std::sync::Arc<crate::app::map_pack::Picture>>, off:Option<String>, location:Option<String>,
 }
 
-/// An import command can precede every level on the disc. Preview the
-/// current level, then a level that can open, ahead of the disc itself.
+/// The game whose levels Open starts on: that of the open level, else of
+/// `last`, the entry of the level opened last, else Halo 2.
+fn starts_on(games: &[&Tab<'_>], last: Option<&str>) -> usize {
+    let has = |test: &dyn Fn(&Entry<'_>) -> bool| games.iter().position(|t| t.groups.iter().flat_map(|g| &g.entries).any(test));
+    has(&|e| e.current)
+        .or_else(|| last.and_then(|id| has(&|e| e.id == id)))
+        .or_else(|| games.iter().position(|t| t.key == level_sources::host::GAME))
+        .unwrap_or(0)
+}
+
+/// The row in front: the current level, else the first that can open.
 fn first_level(rows: &[Choice]) -> usize {
     rows.iter().position(|r| matches!(r.action, Some(Pick::Back)))
         .or_else(|| rows.iter().position(|r| matches!(r.action, Some(Pick::Level(_) | Pick::ImportOpen(..)))))
@@ -794,6 +812,24 @@ mod tests {
         assert_eq!(first_level(&rows[..2]), 1);
         assert_eq!(first_level(&rows[..1]), 0);
         assert_eq!(first_level(&[]), 0);
+    }
+
+    #[test]
+    fn open_starts_on_the_game_in_use_and_else_on_halo_2() {
+        use crate::app::level_catalog::Group;
+        let entry = |id: &str, current| Entry {
+            id: id.into(), title: id.into(), stem: id.into(), line: String::new(), mode: level_sources::Mode::Multiplayer,
+            what: What::Open(OpenWith::Select(id.into())), current, card: None, picture: None, package_dir: None,
+            tip: None, edition: String::new(), rank: 0, also: Vec::new(),
+        };
+        let tab = |key: &str, entries| Tab { key: key.into(), label: key.into(), groups: vec![Group { label: String::new(), entries }] };
+        let tabs = |open| [tab("halo1", vec![entry("a10", false)]), tab("halo2", vec![entry("lockout", false)]), tab("halo3", vec![entry("guardian", open)])];
+        let on = |open, last| starts_on(&tabs(open).iter().collect::<Vec<_>>(), last);
+        assert_eq!(on(false, None), 1, "Halo 2 with none");
+        assert_eq!(on(false, Some("a10")), 0, "the last");
+        assert_eq!(on(false, Some("gone")), 1);
+        assert_eq!(on(true, Some("a10")), 2, "the open level's");
+        assert_eq!(starts_on(&[], None), 0);
     }
 
     #[test]

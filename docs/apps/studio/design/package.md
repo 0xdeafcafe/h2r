@@ -148,6 +148,9 @@ the package saves go to, as a tree, in the groups of **What it is made of**. A
 press on an item opens it where it is edited, and one on the package opens its
 page. **Its history** goes to [History](history.md) with this package alone.
 
+On a package's own page the same tab is the list of packages, titled
+**Packages**: yours in load order and those that come with the game.
+
 ## The tools
 
 | Tool | Does | Off when |

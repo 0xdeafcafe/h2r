@@ -11,7 +11,7 @@ use ark_install::discovery::Snapshot;
 use cmd_import::{Game, Kind};
 use level_sources::Mode;
 
-use super::{App, Said, kind_words, plural};
+use super::{App, Said, kind_words, known_as, plural};
 use crate::app::content_sources::opens;
 use crate::app::new_map::wake;
 
@@ -100,7 +100,10 @@ fn held(look: &Snapshot) -> Result<Vec<Held>, String> {
     for found in &look.levels {
         let kind = Kind::from_slug(found.slug);
         let name = match kind {
-            Some(kind) => kind_words(kind),
+            Some(kind) => {
+                let maps: Vec<String> = found.levels.iter().map(|l| l.stem.clone()).collect();
+                kind_words(known_as(kind, &maps))
+            }
             None if found.game == campaign_evolved_view::GAME => Game::CampaignEvolved.label(),
             None => continue,
         };

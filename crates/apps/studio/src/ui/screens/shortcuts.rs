@@ -908,6 +908,7 @@ mod tests {
             (Context::Global, "F1", "Guide"), (Context::Global, "F11", "Panes"),
             (Context::Scene, "O", "Objects"), (Context::Scene, "Esc", "Cancel"),
             (Context::Scene, "G", "Move"), (Context::Scene, "Z", "Lighting"),
+            (Context::Home, "Up", "Up"), (Context::Home, "Down", "Down"),
         ] {
             let i = page.lines.iter().position(|line| line.place == place
                 && line.original.is_some_and(|c| c.label() == key)).unwrap();

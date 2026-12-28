@@ -106,13 +106,14 @@ allowing for the inset of the picture. Keep the 1 pt bevel around the pane and p
 
 ### The panes at the foot
 
-Six panes belong to the window (`ui/shell/window_panes.rs`). They dock under
+Six names belong to the window (`ui/shell/window_panes.rs`). They dock under
 the document of every page, one in front and the rest as tabs. Problems,
 Changes and Review count their findings, edits and pending reviews. Put
 away, their names sit at the window's edge and a press slides one out over
-the page ([Docking](frame.md#docking)). Chat and the side Assistant share
-the same [conversation](assistant.md#the-panel). Running work, errors and
-messages appear in the [status bar](frame.md#the-status-bar).
+the page ([Docking](frame.md#docking)). Chat is the word of the
+[assistant](assistant.md#the-panel) while it is put away: a press brings it
+to its own place, the right unless it was docked elsewhere. Running work,
+errors and messages appear in the [status bar](frame.md#the-status-bar).
 
 The dock draws each pane's title and tabs. Under the title every pane has one
 row of tools (`kit::bar::pane_tools`), its lists and an empty state that says
@@ -125,7 +126,6 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 | Changes | Undo, Redo, Save all, and Reload level when a change needs it | Each change and where it is kept, and where it stands in the running game |
 | Review | Back to the queue and **History** | Work awaiting a verdict. A row opens the review with the same owner controls as in History |
 | Console | **Game**, **Terminal**, **Log** and **Director**. The Game shows the connected game, Copy and Clear | HaloScript queries, a terminal, the app log, or the [Director](director.md)'s run |
-| Chat | **Conversations**, new conversation, **Connections** and **Settings** | Conversations, responses and the message box shared with the side Assistant |
 
 **Original Xbox** in the **Check again** menu keeps the check for the
 original console on ([xbox-export.md](xbox-export.md)). All its rows show
