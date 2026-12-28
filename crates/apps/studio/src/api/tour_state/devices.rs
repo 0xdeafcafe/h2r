@@ -13,7 +13,16 @@ use crate::{
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum Devices {
+    /// No machine: ick as it is in a build that reaches no devices.
     None,
+    /// It looked and found nothing.
+    Empty,
+    /// The Apple TV was found and no link was made with it.
+    Unlinked,
+    /// The phone has not agreed to this computer.
+    Untrusted,
+    /// The run to the Apple TV stopped, for it was locked.
+    Failed,
     List,
     Setup,
     Debug,
@@ -25,6 +34,9 @@ const TV: &str = "tv";
 pub(super) fn board(pose: Devices) -> Board {
     if matches!(pose, Devices::None) {
         return Board::default();
+    }
+    if matches!(pose, Devices::Empty) {
+        return Board { looked: true, ..Board::default() };
     }
     let mut board = stand_in::board();
     board
@@ -154,7 +166,22 @@ pub(super) fn board(pose: Devices) -> Board {
             board.live.push(live);
         }
         Devices::Installing => board.runs.push(stand_in::run(TV)),
-        Devices::None => {}
+        Devices::Unlinked => {
+            for device in board.devices.iter_mut().filter(|d| d.id == TV) {
+                device.holds = Holds::Unknown;
+            }
+            board.unlinked.push(TV.into());
+        }
+        Devices::Untrusted => {
+            for device in board.devices.iter_mut().filter(|d| d.id == "phone") {
+                (device.reach, device.holds) = (Reach::Untrusted, Holds::Unknown);
+            }
+        }
+        Devices::Failed => {
+            let name = board.device(TV).map(|d| d.name.clone()).unwrap_or_default();
+            board.runs.push(stand_in::failed(TV, &name));
+        }
+        Devices::None | Devices::Empty => {}
     }
     board
 }
@@ -182,7 +209,8 @@ pub(super) fn apply(app: &mut App, pose: Devices) {
             },
         });
         app.devices.adds = matches!(pose, Devices::Setup);
-        app.devices.picked = Some(if app.devices.adds { "phone" } else { TV }.into());
+        let phone = matches!(pose, Devices::Setup | Devices::Untrusted);
+        app.devices.picked = (!matches!(pose, Devices::Empty)).then(|| if phone { "phone" } else { TV }.into());
         app.devices.performance = matches!(pose, Devices::Debug).then(|| TV.into());
     }
 }
