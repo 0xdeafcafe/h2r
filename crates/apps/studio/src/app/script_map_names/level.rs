@@ -189,6 +189,13 @@ fn add_objects(builder: &mut Builder, level: &Scenario) {
                     Some(row.kind.script_value(i)),
                 );
                 builder.add("object_name", entry.clone());
+                builder.add(
+                    "object_list",
+                    Name {
+                        value: None,
+                        ..entry.clone()
+                    },
+                );
                 if let Some(engine_type) = def.object_type {
                     for &(key, accepts) in SUBTYPES {
                         if accepts.contains(&engine_type) {
@@ -375,8 +382,8 @@ fn add_encounters(builder: &mut Builder, level: &Scenario, tags: &TagDoc) {
     }
     for (i, (group, count)) in now.groups.iter().zip(group_counts).enumerate() {
         let noun = if count == 1 { "squad" } else { "squads" };
-        builder.add(
-            "ai",
+        add_ai(
+            builder,
             placement(
                 encounters::name32(group, 0),
                 "squad_group",
@@ -415,7 +422,7 @@ fn add_encounters(builder: &mut Builder, level: &Scenario, tags: &TagDoc) {
             &[i],
             Some(NameKind::Squad.script_value(i)),
         );
-        builder.add("ai", entry.clone());
+        add_ai(builder, entry.clone());
         builder.add("rules:squad", entry);
         if name.is_empty() || i >= 0x4000 {
             continue;
@@ -437,8 +444,8 @@ fn add_encounters(builder: &mut Builder, level: &Scenario, tags: &TagDoc) {
                 || format!("{name} · {point}"),
                 |kind| format!("{name} · {kind} · {point}"),
             );
-            builder.add(
-                "ai",
+            add_ai(
+                builder,
                 placement(
                     format!("{name}/{start}"),
                     "squad_start",
@@ -515,6 +522,19 @@ fn add_encounters(builder: &mut Builder, level: &Scenario, tags: &TagDoc) {
         builder.add("ai_orders", entry.clone());
         builder.add("rules:order", entry);
     }
+}
+
+fn add_ai(builder: &mut Builder, entry: Name) {
+    builder.add("ai", entry.clone());
+    // The compiler performs the cast from an AI or object-name literal.
+    // This group supplies suggestions without manufacturing a list datum.
+    builder.add(
+        "object_list",
+        Name {
+            value: None,
+            ..entry
+        },
+    );
 }
 
 fn add_recordings(builder: &mut Builder, level: &Scenario, tags: &TagDoc) {

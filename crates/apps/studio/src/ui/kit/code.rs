@@ -519,8 +519,8 @@ fn script_name_icon(name: &script_names::Name) -> Icon {
         return crate::ui::tags::class::icon(group);
     }
     match name.kind.as_str() {
-        "squad" | "squad_group" | "starting_location" | "ai_order" | "ai_line" => Icon::Encounter,
-        "trigger_volume" | "zone" | "area" => Icon::Volume,
+        "squad" | "squad_group" | "squad_start" | "starting_location" | "ai_order" | "ai_line" => Icon::Encounter,
+        "trigger_volume" | "zone" | "area" | "ai_zone" | "ai_area" => Icon::Volume,
         "flag" | "cutscene_flag" | "objective" | "goal" => Icon::Flag,
         "cutscene_camera_point" => Icon::Camera,
         "cutscene_recording" | "animation" => Icon::Film,

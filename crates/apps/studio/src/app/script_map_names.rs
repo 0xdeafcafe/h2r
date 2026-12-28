@@ -171,7 +171,11 @@ impl App {
                 source,
             } => self.open_script_tag(&class, &path, source.as_deref()),
             Target::StringId { id } => {
-                let name = self.tags.string(id).ok_or("That string ID is no longer on the level")?.to_owned();
+                let name = self
+                    .tags
+                    .string(id)
+                    .ok_or("That string ID is no longer on the level")?
+                    .to_owned();
                 #[cfg(feature = "native")]
                 self.set_browse(None);
                 self.dispatch(Action::StringIds(super::string_ids::Ask::Inspect(name)));
@@ -191,6 +195,7 @@ impl App {
         source: Option<&str>,
     ) -> Result<(), String> {
         self.sync_tags();
+        let path = path.replace('\\', "/");
         let name = format!("{class}:{path}");
         let group =
             tags::defs::parse_fourcc(class).ok_or_else(|| format!("Unknown tag class {class}"))?;
@@ -199,7 +204,7 @@ impl App {
             .tags()
             .iter()
             .find(|tag| {
-                tag.group == group && tag.name.replace('\\', "/").eq_ignore_ascii_case(path)
+                tag.group == group && tag.name.replace('\\', "/").eq_ignore_ascii_case(&path)
             })
             .map(|tag| tag.id);
         if let Some(id) = tag {
@@ -219,7 +224,7 @@ impl App {
                 .find(|row| {
                     row.map == source
                         && row.group == class
-                        && row.path.replace('\\', "/").eq_ignore_ascii_case(path)
+                        && row.path.replace('\\', "/").eq_ignore_ascii_case(&path)
                 })
                 .map(|row| map::TagId(row.tag));
             if let Some(tag) = tag {
@@ -239,7 +244,7 @@ impl App {
                 entry.loaded.package.manifest.items.iter().position(|item| {
                     ::workspace::added_tag(item).is_some_and(|key| {
                         super::kinds::group_id(key.group) == class
-                            && key.path.replace('\\', "/").eq_ignore_ascii_case(path)
+                            && key.path.replace('\\', "/").eq_ignore_ascii_case(&path)
                     })
                 })
             })
