@@ -1170,7 +1170,7 @@ fn selection_and_saved_copy_use_the_draft_without_changing_play_setup() {
     let (temp, session) = crate::play::testing::session("mixer-settings");
     let mut app = App::new();
     app.set_data_root(temp.0.join("data"));
-    app.session = session;
+    *app.session = session;
     assert_eq!(id(&app), NATIVE);
     select(&mut app, "halo2").unwrap();
     assert_eq!(id(&app), "halo2");

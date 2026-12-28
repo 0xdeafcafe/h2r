@@ -412,7 +412,7 @@ mod tests {
     fn with_bound_sandbox(tag: &str, id: &str) -> (super::super::testing::Temp, App) {
         let (temp, session) = super::super::testing::session(tag);
         let mut app = App::new();
-        app.session = session;
+        *app.session = session;
         app.set_data_root(temp.0.clone());
         crate::app::package_doc::new(&temp.0, "arena", "Arena").unwrap();
         crate::app::package_doc::edit_target(&temp.0, Some("arena"), false).unwrap();

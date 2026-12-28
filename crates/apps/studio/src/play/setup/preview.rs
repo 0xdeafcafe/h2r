@@ -395,7 +395,7 @@ mod tests {
     fn native_needs_no_store_and_a_foreign_sandbox_does() {
         let (t, session) = session("preview-prepare");
         let mut app = crate::App::new();
-        app.session = session;
+        *app.session = session;
         assert!(!from_store(&app, &t.0, &t.0, "example", &Sandbox::Native).unwrap());
         let why = from_store(&app, &t.0, &t.0, "example", &Sandbox::Halo1).unwrap_err();
         assert!(why.contains("tag store") && why.contains("Halo 1"), "{why}");

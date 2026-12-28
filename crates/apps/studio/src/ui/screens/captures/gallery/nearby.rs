@@ -117,7 +117,9 @@ impl Nearby {
                     for at in clip.iter() {
                         let key = &keys[at];
                         if let Some(thing) = Thing::at(cx.app, key) {
-                            ask = self.row(cx, key, &thing, here.as_ref(), follow.as_ref(), &mut ringed).or(ask);
+                            if let Some(new) = self.row(cx, key, &thing, here.as_ref(), follow.as_ref(), &mut ringed) {
+                                ask = Some(new);
+                            }
                         }
                     }
                 }

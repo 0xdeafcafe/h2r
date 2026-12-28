@@ -10,7 +10,7 @@ Nothing is uploaded and nothing from the game is hosted: the visitor's disc is r
 
 **View > Theme** and **Settings > Appearance** share the
 [Studio palette](../studio/component-kit.md#colour). The loading page
-reads `h2r.studio.theme` before starting WebAssembly. `web/page.rs`
+reads `h2r.studio.theme` before starting WebAssembly. `crates/apps/studio/src/web/page.rs`
 sets the background and browser tab colour with the canvas, including
 when the computer's appearance changes.
 

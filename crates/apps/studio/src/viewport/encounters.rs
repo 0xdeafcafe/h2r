@@ -546,7 +546,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
     let project = |p: Vec3| cam.project(p, aspect).filter(|uv| uv.iter().all(|n| n.is_finite()));
     let pixels = |uv: [f32; 2]| [0, 1].map(|i| origin[i] + uv[i] * viewport_size[i]);
     let screen = |p: Vec3| project(p).map(pixels);
-    let visible = |p: [f32; 2]| p.iter().all(|n| (0.0..=1.0).contains(n));
+    let on_picture = |p: [f32; 2]| p.iter().all(|n| (0.0..=1.0).contains(n));
     let picture = Over::new(origin, viewport_size);
     let selected = desk.encounter_selected();
     let squad = squad_of(selected);
@@ -663,7 +663,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
     }
     let cursor = ui.cursor_screen_pos();
     for line in routes {
-        if let Some(uv) = project(line.to).filter(|&uv| visible(uv)) {
+        if let Some(uv) = project(line.to).filter(|&uv| on_picture(uv)) {
             let [x, y] = pixels(uv);
             // Keep the roles apart when both sets name the same area.
             let dy = match line.set {
@@ -675,7 +675,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
     }
     if let Some((s, squad)) = squad.and_then(|s| e.squads.get(s).map(|q| (s, q))) {
         for (i, start) in squad.starts.iter().enumerate() {
-            if let Some(uv) = project(enc::start_position(start)).filter(|&uv| visible(uv)) {
+            if let Some(uv) = project(enc::start_position(start)).filter(|&uv| on_picture(uv)) {
                 let [x, y] = pixels(uv);
                 let ink = if selected == Some(Target::Start(s, i)) { t::LINK } else { t::TEXT };
                 picture.chip(ui, [x + space::WORD, y + space::ICON], &(i + 1).to_string(), ink);

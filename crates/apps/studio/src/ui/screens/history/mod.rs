@@ -312,7 +312,7 @@ impl Screen for History {
                 if open {
                     self.asks.push(Ask::Point(String::new()));
                 } else {
-                    let _ = cx.app.dialog_set("scenarios", true, &serde_json::Value::Null, true);
+                    cx.actions.push(Action::Go(crate::app::shell::Dest::Key("games".into())));
                 }
             }
             self.send(cx);

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use super::App;
-use super::pose::{RigBench, RigPane};
+use super::pose::RigBench;
 use super::shell::{Doc, LinkPage, Page};
 use crate::web::start::Ask;
 
@@ -42,17 +42,6 @@ impl App {
             (RigBench::Bones, _) if self.map_step(undo) => {}
             _ => self.edit_nothing(undo),
         }
-    }
-
-    /// The pose in front is kept: its name takes the keys. Whether one is in
-    /// front.
-    pub(crate) fn save_pose(&mut self) -> bool {
-        let front = self.pose_in_front();
-        if front {
-            self.pose.asked = Some(RigPane::Poses);
-            self.pose.save_asked = true;
-        }
-        front
     }
 
     /// Shows the picker for a file of clips to match to him.

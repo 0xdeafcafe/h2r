@@ -730,6 +730,17 @@ impl App {
         }
     }
 
+    /// The pose in front is kept: its name takes the keys. Whether one is in
+    /// front.
+    pub(crate) fn save_pose(&mut self) -> bool {
+        let front = self.pose_in_front();
+        if front {
+            self.pose.asked = Some(RigPane::Poses);
+            self.pose.save_asked = true;
+        }
+        front
+    }
+
     /// Keep the pose's keyed bones as preset `name`, replacing one of that
     /// name, and write the file.
     pub fn pose_preset_save(&mut self, name: &str) -> Result<&Preset, String> {

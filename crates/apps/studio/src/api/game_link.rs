@@ -907,7 +907,7 @@ mod sandbox_tests {
     fn settings_returns_the_canonical_mix_and_preserves_it_after_refusal() {
         let (temp, session) = crate::play::testing::session("settings-mix");
         let mut app = App::new();
-        app.session = session;
+        *app.session = session;
         app.set_data_root(temp.0.clone());
         crate::app::package_doc::new(&temp.0, "arena", "Arena").unwrap();
         crate::app::package_doc::edit_target(&temp.0, Some("arena"), false).unwrap();
