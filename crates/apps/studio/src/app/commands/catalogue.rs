@@ -835,8 +835,10 @@ pub(crate) fn off(app: &App, d: &Def) -> Option<String> {
         return Some(why);
     }
     match d.run {
-        Run::Window(item) => (!app.window_menus.enabled.contains(&item))
-            .then(|| app.window_menus.reason(item).unwrap_or("Open the ick window first").to_owned()),
+        Run::Window(item) => match app.own_item_off(item) {
+            Some(why) => why.map(str::to_owned),
+            None => (!app.window_menus.enabled.contains(&item)).then(|| app.window_menus.reason(item).unwrap_or("Open the ick window first").to_owned()),
+        },
         Run::Command(c) => {
             let item = c.item(app);
             match item.action {
@@ -861,7 +863,7 @@ pub(crate) fn on(app: &App, d: &Def) -> Option<bool> {
         Run::Command(MenuCommand::AllowGrowth) => Some(app.session.allow_growth()),
         Run::Command(MenuCommand::AllowUnverifiedGeometry) => Some(app.modeling.allow_unverified),
         Run::Command(MenuCommand::Overlay) => Some(app.overlay_shown()),
-        Run::Window(item) => Some(app.window_menus.checked.contains(&item)),
+        Run::Window(item) => Some(app.own_item_on(item).unwrap_or_else(|| app.window_menus.checked.contains(&item))),
         _ => None,
     }
 }

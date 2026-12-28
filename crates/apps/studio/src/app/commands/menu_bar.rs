@@ -300,10 +300,18 @@ pub(crate) fn request(app: &mut App, window: bool, p: &P) -> Reply {
         // A bar item or the account: the caller runs it ([`bar_target`]).
         return Err(err(code::INVALID_PARAMS, format!("{id} is not a window item")));
     };
+    // What only ick itself keeps needs no window to change.
+    let own = app.own_item_off(item);
+    if let Some(Some(why)) = own {
+        return Err(err(code::REFUSED, format!("{} — {why}", item.label())));
+    }
     if !window {
+        if own.is_some() && app.run_own_item(item) {
+            return Ok(json!({"ran": id}));
+        }
         return Err(err(code::REFUSED, "this item needs the ick window"));
     }
-    if !app.window_menus.enabled.contains(&item) {
+    if own.is_none() && !app.window_menus.enabled.contains(&item) {
         return Err(err(
             code::REFUSED,
             format!("{} — {}", item.label(), app.window_menus.reason(item).unwrap_or("Wait for the ick window")),
@@ -462,6 +470,36 @@ mod tests {
         let Some(BarTarget::Action(action)) = bar_target(&app, "siege") else { panic!("siege runs an action") };
         app.dispatch(action);
         assert_eq!(app.game_setup.hub_focus, Some(crate::app::game_setup::MapMode::Siege));
+    }
+
+    /// The items that change what ick itself keeps run with no window, and
+    /// each says how it stands; a file picker and Play need the window.
+    #[test]
+    fn what_ick_keeps_changes_without_a_window() {
+        use crate::play::pair::GameStart;
+
+        let mut app = App::new();
+        let press = |app: &mut App, id: &str| request(app, false, &P(&json!({"item": id})));
+        let on = |app: &App, id: &str| catalogue::on(app, catalogue::find(id).unwrap());
+        for (id, item) in [("fold-panes", WindowItem::FoldPanes), ("lock-layout", WindowItem::LockLayout)] {
+            assert_eq!(on(&app, id), Some(false), "{id}");
+            assert_eq!(press(&mut app, id).unwrap()["ran"], id);
+            assert_eq!(app.own_item_on(item), Some(true), "{id}");
+            assert_eq!(on(&app, id), Some(true), "{id}");
+        }
+        assert!(press(&mut app, "reset-layout").unwrap_err().message.contains("unlock it first"));
+        press(&mut app, "lock-layout").unwrap();
+        press(&mut app, "reset-layout").unwrap();
+        press(&mut app, "game-start-never").unwrap();
+        assert_eq!(app.pairing.game_start(), GameStart::Never);
+        assert_eq!(on(&app, "game-start-never"), Some(true));
+        assert!(app.window_menus.queued.is_empty());
+        for id in ["open-source", "play"] {
+            assert!(press(&mut app, id).unwrap_err().message.contains("window"), "{id}");
+        }
+        for item in WindowItem::ALL {
+            assert_eq!(app.own_item_on(*item).is_some(), app.own_item_off(*item).is_some(), "{item:?}");
+        }
     }
 
     #[test]

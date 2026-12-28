@@ -369,6 +369,8 @@ pub(crate) struct Shell {
     /// Every pane is at the window's edge until one is asked for, on every
     /// page.
     folded: bool,
+    /// [`Self::folded`] as the App was last told (`Panes::folded`).
+    told: bool,
     /// The window's own pane open at the foot in the last frame.
     foot: Option<window_panes::WindowPane>,
     /// The search of the pane at the left is asked for, and for how many
@@ -431,6 +433,7 @@ impl Shell {
             docked: Vec::new(),
             filled: None,
             folded: false,
+            told: false,
             foot: None,
             seek: None,
             out: None,

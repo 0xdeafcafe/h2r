@@ -512,6 +512,21 @@ fn home_folds_the_left_and_a_page_unfolds_it() {
     assert!(!docked(&rig), "nor Home's the page's");
 }
 
+/// An agent folds every pane with no window to press in, and what brings
+/// one back here is told to the App.
+#[test]
+fn the_app_folds_the_panes_and_hears_when_one_comes_back() {
+    let Some(mut rig) = Rig::new() else { return };
+    let docked = |rig: &Rig| rig.app.frame.panes.seen.iter().any(|p| p.id == LIBRARY && p.docked);
+    assert!(docked(&rig));
+    rig.app.frame.panes.folded = true;
+    rig.wait();
+    assert!(!docked(&rig) && rig.app.frame.panes.folded);
+    rig.app.frame.library.focus = true;
+    rig.wait();
+    assert!(docked(&rig) && !rig.app.frame.panes.folded);
+}
+
 /// Cmd and ; goes to the pane at the left, from away too: to its search
 /// when it has one (`the_left_panes_search_has_a_key`), else to its rows.
 #[test]

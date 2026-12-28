@@ -16,6 +16,7 @@ pub(crate) use bar::{BarEntry, BarTarget, CommandSources, Content, Snapshot, ope
 pub(crate) use bar::command_rows;
 pub(crate) mod catalogue;
 pub(crate) mod menu_bar;
+mod own_items;
 pub(crate) mod panels;
 mod quick_open;
 mod useful;

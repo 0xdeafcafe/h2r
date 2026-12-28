@@ -226,6 +226,9 @@ pub struct Panes {
     pub seen: Vec<Seen>,
     /// Pin commands from `shell.panel`, answered by the shell on its next frame.
     pub(crate) pins: Vec<(&'static str, bool)>,
+    /// Every pane is at the window's edge until one is asked for, on every
+    /// page. The shell's own, which an agent can turn over too.
+    pub(crate) folded: bool,
 }
 
 impl Panes {

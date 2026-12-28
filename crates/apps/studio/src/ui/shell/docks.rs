@@ -517,6 +517,12 @@ impl Shell {
         if std::mem::replace(&mut self.foot, foot) != foot && foot.is_some() {
             self.folded = false;
         }
+        // An agent folds them too, with or without a window.
+        let asked = &mut cx.app.frame.panes.folded;
+        if *asked != self.told {
+            self.folded = *asked;
+        }
+        (*asked, self.told) = (self.folded, self.folded);
         if self.folded {
             away.append(&mut docked);
             away.sort_by_key(|g| Place::ALL.iter().position(|p| *p == g.place));
@@ -968,11 +974,6 @@ impl Shell {
             }
             Ask::Close(i) => self.close(cx, id, items, i),
         }
-    }
-
-    /// Every pane is folded away ([`Go::Fold`]).
-    pub(in crate::ui) fn folded(&self) -> bool {
-        self.folded
     }
 
     /// Send the keyboard to a part of the page.

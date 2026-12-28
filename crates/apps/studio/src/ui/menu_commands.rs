@@ -11,9 +11,9 @@ use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::device_hub::Walk;
 use crate::app::play_way::Way;
 use crate::app::world::GameAt;
-use crate::app::{Action, App, Doc, Surface};
+use crate::app::{Action, App, Surface};
 use crate::devices::{self, Ask};
-use crate::play::pair::{self, GameStart, Request};
+use crate::play::pair::{self, Request};
 use crate::play::warm::PlayState;
 
 /// Why `item` is off, or that it is not, where it is the device's that Play
@@ -191,18 +191,18 @@ impl Studio {
         if let Some(off) = device_off(item, app) {
             return off;
         }
+        if let Some(off) = app.own_item_off(item) {
+            return off;
+        }
         match item {
             ExportHud | ImportPng | ExportPng | ExportPlaylist
             | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder | ImportWav | ImportModel => None,
-            ExportMap => (!app.session.is_open()).then_some("Open a level first"),
-            ExportXbox => app.xbox_export_off(),
             ShareMap => app.share_map_off(),
             BringBackMap => app.bring_back_off(),
             // Local packages open with no scenario; its own are listed when one is.
             OpenPackage => None,
-            CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a level first"),
             ImportMesh => app.import_mesh_off(),
             ReplaceStructure => app.replace_structure_off(),
             ExportStructure => app.export_structure_off(),
@@ -215,7 +215,6 @@ impl Studio {
             AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open level"),
             Play => self.play_off(app),
             PlayHere => self.play.walk_off(app),
-            PlaySetup => app.session.map_name().is_none().then_some("Open a level first"),
             PlayHeadset => {
                 if self.play.play.vr.busy() {
                     return Some("Waiting for the game");
@@ -242,15 +241,8 @@ impl Studio {
             }
             // The held editor game can step without a session pause.
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
-            Blockout => (!app.session.is_open()).then_some("Open a level first"),
-            LightLens | GameText => (!app.surface().is_map()).then_some("Switch to World"),
-            FoldPanes | LockLayout | ColourTheme(_) => None,
-            ResetLayout => app.frame.panel.locked
-            .then_some("The layout is locked: unlock it first"),
-            About => None,
-            GameWarmsUp => (app.pairing.game_start() != GameStart::Auto).then_some("Only when the game starts when needed"),
-            NewMap | NewAsset | NewMade | DeviceBuilds | CommandBar | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | AskSpark | CheatSheet | Back | Forward => None,
+            // The rest are on, or answered above (`App::own_item_off`).
+            _ => None,
         }
     }
 
@@ -261,53 +253,34 @@ impl Studio {
     }
 
     pub(super) fn item_checked(&self, item: WindowItem, app: &App) -> bool {
+        if let Some(on) = app.own_item_on(item) {
+            return on;
+        }
         match item {
             Local => self.viewport.local,
             SnapGrid => self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle,
-            SlideGround => app.tool_options.slide,
-            Blockout => app.blockout.on,
-            PauseEditing => app.pairing.pause_while_editing,
             GameAudio => app.pairing.game_audio,
-            GameWhenNeeded => app.pairing.game_start() == GameStart::Auto,
-            GameWarmsUp => app.pairing.game_warms,
-            GameInBackground => app.pairing.game_start() == GameStart::Background,
-            GameOnPlay => app.pairing.game_start() == GameStart::Play,
-            GameNever => app.pairing.game_start() == GameStart::Never,
-            GameText => app.game_text() != crate::app::game_says::Show::Off,
             AimSelect => app.pairing.selection.enabled,
             PlayHeadset => self.play.play.vr.on(),
             Edit => self.play.play.live_edits,
-            Review => app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::History)
-                && app.past.page.filter.reviews_only,
             Assistant => app.frame.assistant.out,
-            FoldPanes => self.shell.folded(),
-            LockLayout => app.frame.panel.locked,
-            ColourTheme(theme) => crate::theme::shown_choice() == theme,
             _ => false,
         }
     }
 
     pub(super) fn run_window_item(&mut self, item: WindowItem, app: &mut App, actions: &mut Vec<Action>) {
+        // Folding with the window here also gives the document the keyboard.
+        if item == FoldPanes {
+            return self.shell.go(super::shell::Go::Fold);
+        }
+        if app.run_own_item(item) {
+            return;
+        }
         match item {
-            // ick's own About window (`ui::about`), on every host.
-            About => {
-                let _ = app.dialog_set("about", true, &serde_json::Value::Null, true);
-            }
-            NewMap => {
-                app.dialogs.new_map.get_or_insert_default();
-            }
-            NewAsset => app.dialogs.new_map.get_or_insert_default().route = 2,
-            NewMade => app.ask_new_asset(),
             OpenSource | OpenFolder => self.level_picker.ask(4),
-            ExportMap => app.ask_game_export(),
-            ExportXbox => app.ask_xbox_export(),
             ShareMap => app.run_share_map(),
             BringBackMap => app.run_bring_back(),
-            // The scenario closes here, not from the strip: World is pinned
-            // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
-            // asked about first.
-            CloseScenario => actions.push(Action::CloseDoc(Doc::Map)),
             OpenPackage => self.level_picker.ask(2),
             DeviceBuilds => screens::devices::open(app),
             ExportHud => actions.extend(file_dialog::hud_map(app).map(Action::HudSaveAs)),
@@ -318,24 +291,13 @@ impl Studio {
             ExportPng => actions.extend(screens::picture::write_out(app).map(Action::Bitmap)),
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),
-            LightLens => {
-                app.dispatch(Action::OpenSky);
-            }
-            GameText => app.toggle_game_text(),
             CommandBar => self.palette.open(),
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,
-            SlideGround => app.tool_options.slide = !app.tool_options.slide,
-            Blockout => {
-                app.blockout_toggle(!app.blockout.on);
-            }
             Play | Stop | Pause | Resume if device_run(item, app) => {}
             Play => self.play_as_picked(app),
             PlayHere => self.play.walk_here(app, None),
-            PlaySetup => {
-                let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
-            }
             PlayHeadset => {
                 let ask = self.headset_ask();
                 self.play.play.request(ask);
@@ -345,13 +307,7 @@ impl Studio {
                 Err(why) => app.error(format!("No picture was kept: {why}")),
             },
             Stop => self.play.play.request(Request::Stop),
-            PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,
             GameAudio => self.play.play.set_game_audio(app, !app.pairing.game_audio),
-            GameWhenNeeded => app.pairing.set_game_start(GameStart::Auto),
-            GameWarmsUp => app.pairing.game_warms = !app.pairing.game_warms,
-            GameInBackground => app.pairing.set_game_start(GameStart::Background),
-            GameOnPlay => app.pairing.set_game_start(GameStart::Play),
-            GameNever => app.pairing.set_game_start(GameStart::Never),
             AimSelect => {
                 let aim = app.pairing.selection.enabled;
                 if let Err(why) = crate::play::Play::set_aim_select(app, !aim) {
@@ -364,13 +320,6 @@ impl Studio {
                 .play
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
-            Review => {
-                if app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::History) && app.past.page.filter.reviews_only {
-                    app.past.page.filter = Default::default();
-                } else {
-                    app.open_review_history();
-                }
-            }
             Assistant => Self::toggle_assistant(app),
             AskSpark => {
                 #[cfg(feature = "native")]
@@ -381,16 +330,8 @@ impl Studio {
             // ahead leaves it where it is.
             Back => frame::step(app, false),
             Forward => frame::step(app, true),
-            FoldPanes => self.shell.go(super::shell::Go::Fold),
-            LockLayout => {
-                app.frame.panel.locked = !app.frame.panel.locked;
-            }
-            ResetLayout => app.reset_layout(),
-            ColourTheme(theme) => {
-                if let Err(why) = crate::theme::choose(theme) {
-                    app.error(format!("The theme was not kept: {why}"));
-                }
-            }
+            // The rest ran above (`App::run_own_item`).
+            _ => {}
         }
     }
 
