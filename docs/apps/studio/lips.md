@@ -190,6 +190,8 @@ The Shortcuts page and the cheat sheet have them all, under Lips
 
 **Only picked tracks** keeps the tracks of selected rows, clips and keys.
 Pasting keeps existing keys outside the pasted ticks and is one undo step.
+In Lines, **Filter** can limit the list to the current speaker.
+**Show all** expands a scene or speaker's list.
 
 ## Agent API
 
