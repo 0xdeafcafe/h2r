@@ -9,6 +9,7 @@
 //! input and view), so the item has client scope and peers need not agree.
 use std::path::Path;
 
+use content::controls::Headset;
 use content::package::{Kind, MANIFEST_FILE, Manifest};
 use vr_tuning::{self, VrTuning};
 
@@ -52,6 +53,16 @@ pub fn load_dir(dir: &Path) -> Loaded {
     out
 }
 
+/// Only the five pointer controls override a map's VR tuning.
+fn with_pointer(mut tuning: VrTuning, settings: Headset) -> VrTuning {
+    tuning.menu.cursor_deg = settings.cursor_deg;
+    tuning.menu.dominant_left = settings.dominant_left;
+    tuning.menu.ray_width_m = settings.ray_width_m;
+    tuning.menu.distance_m = settings.distance_m;
+    tuning.menu.width_m = settings.width_m;
+    tuning
+}
+
 /// Makes the package in `dir` the tuning in force, or the defaults when it
 /// names none, and logs once what did not read.
 pub fn install(dir: &Path) -> Loaded {
@@ -59,9 +70,12 @@ pub fn install(dir: &Path) -> Loaded {
     for problem in &loaded.problems {
         logging::gap!((), "vr tuning package: {problem}; the shipped defaults stay");
     }
-    match loaded.tuning {
-        Some(tuning) => vr_tuning::set(tuning),
-        None => vr_tuning::reset(),
+    // Reading a map reloads the tuning file after the hosts install the
+    // active controls. Keep the winning pointer settings across map loads.
+    match (loaded.tuning, game_core::pointer_cursor::headset_settings()) {
+        (base, Some(settings)) => vr_tuning::set(with_pointer(base.unwrap_or_default(), settings)),
+        (Some(tuning), None) => vr_tuning::set(tuning),
+        (None, None) => vr_tuning::reset(),
     }
     loaded
 }
@@ -69,6 +83,24 @@ pub fn install(dir: &Path) -> Loaded {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_keeps_its_motion_tuning_and_the_active_pointer() {
+        let mut base = VrTuning::default();
+        base.menu.smooth_ms = 24.0;
+        base.menu.press_hold_ms = 78.0;
+        base.menu.stick_threshold = 0.4;
+        let settings = Headset {
+            cursor_deg: 1.4, dominant_left: true, ray_width_m: 0.007,
+            distance_m: 1.8, width_m: 1.3, ..Headset::default()
+        };
+        let tuned = with_pointer(base, settings);
+        base.menu = vr_tuning::Menu {
+            cursor_deg: 1.4, dominant_left: true, ray_width_m: 0.007,
+            distance_m: 1.8, width_m: 1.3, ..base.menu
+        };
+        assert_eq!(tuned, base);
+    }
 
     #[test]
     fn the_repo_package_reads_and_equals_the_shipped_defaults() {
