@@ -119,7 +119,7 @@ impl App {
     /// What [`Self::water_all_is`] did, for the status line.
     pub fn water_all_said(&self, of: Halo, count: usize) -> String {
         let name = of.name();
-        let short = if self.water.listed { "" } else { ". Water the level came with is not in it: the game has not listed it yet" };
+        let short = self.water.short().map(|why| format!(". Water the level came with is not in it. {why}")).unwrap_or_default();
         if count == 0 {
             return format!("The next water is {name} water{short}");
         }

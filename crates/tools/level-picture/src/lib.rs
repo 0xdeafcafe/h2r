@@ -52,13 +52,16 @@ pub const NO_OBJECTS_GAP: &str =
 pub const NO_DECALS_GAP: &str = "decals: the level's own are not loaded";
 /// What a level lacks with no layer of its decorators.
 pub const NO_DECORATORS_GAP: &str = "decorators: the level's own are not loaded";
+/// What a level lacks with no layer of its own water.
+pub const NO_WATER_GAP: &str = "water: the level's own pools and lakes are not loaded";
 /// What every level lacks here, each with its cause: the page's table
 /// (docs/apps/studio/level-view.md, "What the renderer alone does not
 /// draw").
 pub const GAPS: &[&str] = &[
     "animated objects and cloth: the simulation poses them",
     "effects, particles and weather: the simulation spawns them",
-    "dynamic lights and the map's own water: read from the game's memory",
+    "dynamic lights: read from the game's memory",
+    "open water: the sea round a level is drawn from the game's memory",
 ];
 
 /// The level a frame is drawn of.

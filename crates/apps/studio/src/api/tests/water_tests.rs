@@ -384,3 +384,92 @@ fn unlisted_or_ambiguous_water_style_targets_do_not_write() {
     assert_eq!(app.water.new_style(), "original");
     assert!(!water_file(&t, &tool).exists() && !app.water.can_undo() && !app.water.reload_outbox);
 }
+
+/// Two lakes over the origin, the second over the first, as a level's tags
+/// have them.
+fn own_water() -> scenario_edit::water::LevelWater {
+    use scenario_edit::water::{Body, LevelWater};
+    let lake = |n: usize, z: f32| Body {
+        id: format!("bsp:000000af:{n}"),
+        look: "scenarios\\shaders\\lake".into(),
+        centre: [0.0, 0.0, z],
+        tris: vec![scenario_edit::geometry::Tri { p: [[-4.0, -4.0, z], [4.0, -4.0, z], [0.0, 4.0, z]], n: [0.0, 0.0, 1.0] }],
+    };
+    LevelWater { bodies: vec![lake(0, 1.0), lake(3, 2.0)], ..LevelWater::default() }
+}
+
+#[test]
+fn a_levels_own_water_is_listed_and_styled_with_no_game() {
+    let t = Temp::new("water-own");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.session.set_water_for_tests(Ok(own_water()));
+    let listed = call(&mut api, &mut app, m::WATER_LIST, json!({}));
+    assert_eq!(listed["built_in"].as_array().unwrap().len(), 2);
+    assert_eq!((listed["built_in"][1]["id"].clone(), listed["built_in"][1]["centre"].clone()), (json!(BUILTIN), json!([0.0, 0.0, 2.0])));
+    assert_eq!(listed["built_in"][1]["loaded_style"], Value::Null, "no game has loaded it");
+    assert!(app.water.listed() && app.water.short().is_none());
+
+    let styled = call(&mut api, &mut app, m::WATER_TOOL, json!({"select": BUILTIN, "style": "halo3"}));
+    assert_eq!((styled["source"].clone(), styled["style"].clone()), (json!("built_in"), json!("halo3")));
+    assert_eq!(on_disk(&water_file(&t, &styled)).styles.get(BUILTIN).map(String::as_str), Some("halo3"));
+    let sent: Vec<_> = app.water.own_styles().map(|(id, style)| (id.as_str(), style.as_str())).collect();
+    assert_eq!(sent, [(BUILTIN, "halo3")], "the level view is told");
+    assert!(app.desk_mut().water_undo_redo(true));
+    assert_eq!(app.water.own_styles().count(), 0);
+}
+
+#[test]
+fn a_running_games_list_is_kept_until_the_game_is_gone() {
+    let t = Temp::new("water-own-game");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.session.set_water_for_tests(Ok(own_water()));
+    let map = call(&mut api, &mut app, m::WATER_LIST, json!({}))["map"].clone();
+    app.water_take_state(&game_state(&map));
+    app.water_keep_up();
+    assert_eq!(app.water.built_in.len(), 1, "the game lists the area it is in");
+    assert_eq!(app.water.built_in[0].loaded_style.as_deref(), Some("original"));
+    app.water_select_builtin(BUILTIN).unwrap();
+    app.water.game_gone(&app.session);
+    assert_eq!(app.water.built_in.len(), 2);
+    assert_eq!(app.water.builtin_selected.as_deref(), Some(BUILTIN), "the pick stays");
+    assert!(!app.water.looks_asked, "the next game is asked");
+}
+
+#[test]
+fn a_click_picks_the_levels_own_water_with_no_game() {
+    let t = Temp::new("water-own-pick");
+    let mut app = app(&t);
+    app.session.set_water_for_tests(Ok(own_water()));
+    app.desk_mut().water_set_tool(true).unwrap();
+    let down = scenario_edit::geometry::Ray { origin: [0.0, 0.0, 5.0], dir: [0.0, 0.0, -1.0] };
+    app.session.set_world_for_tests(Vec::new());
+    app.water.pick_ray = Some(down);
+    app.water_keep_up();
+    assert_eq!(app.water.builtin_selected.as_deref(), Some(BUILTIN), "the upper lake");
+    assert!(app.water.pick_ray.is_none());
+
+    // Ground over both.
+    app.water.deselect();
+    let roof = scenario_edit::geometry::Tri { p: [[-4.0, -4.0, 4.0], [4.0, -4.0, 4.0], [0.0, 4.0, 4.0]], n: [0.0, 0.0, 1.0] };
+    app.session.set_world_for_tests(vec![roof]);
+    app.water.pick_ray = Some(down);
+    app.water_keep_up();
+    assert_eq!(app.water.builtin_selected, None);
+}
+
+#[test]
+fn a_level_whose_water_is_not_all_known_says_why() {
+    let t = Temp::new("water-own-short");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.session.set_water_for_tests(Ok(scenario_edit::water::LevelWater { in_pack: 2, ..Default::default() }));
+    call(&mut api, &mut app, m::WATER_LIST, json!({}));
+    assert!(!app.water.listed());
+    assert!(app.water.short().is_some_and(|why| why.contains("running game")));
+    app.session.set_water_for_tests(Err("a block runs past its tag".into()));
+    app.water_keep_up();
+    assert!(app.water.short().is_some_and(|why| why.contains("could not be read")));
+    assert!(app.water.built_in.is_empty());
+}

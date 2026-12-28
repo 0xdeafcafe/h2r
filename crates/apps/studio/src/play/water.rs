@@ -17,13 +17,16 @@ impl Play {
     /// With no game paired nothing is asked: the game's next load of the
     /// map reads the package.
     pub(super) fn send_water(&mut self, app: &mut App) {
+        if !self.is_paired() {
+            app.water.game_gone(&app.session);
+        }
         app.water_keep_up();
         // A game still on another level, or loading this one, has nothing to
         // say of it yet.
         let here = self.game_load().is_none() && self.map().is_some_and(|map| app.water_target().is_ok_and(|(_, open)| open.eq_ignore_ascii_case(&crate::app::water::bare(map))));
-        // A paired game is asked once per level which looks its water has,
-        // whatever tool is in hand: the Level pane counts them.
-        if here && !app.water.looks_asked && app.water.game_looks.is_empty() && self.is_paired() && self.methods.is_some() {
+        // A paired game is asked once per level which looks its water has
+        // and which water the level came with, whatever tool is in hand.
+        if here && !app.water.looks_asked && self.is_paired() && self.methods.is_some() {
             app.water.looks_asked = true;
             app.water.state_outbox = true;
         }
@@ -50,11 +53,7 @@ impl Play {
             && app.water.on && self.has_method(agent_proto::method::WATER_STATE)
         {
             app.water.pick_serial = app.water.pick_serial.wrapping_add(1);
-            // A click on the bank must not pick a second lake behind it.
-            let limit = app.session.surface_hit_visible(&ray, &app.layers).map(|p| {
-                let v = scenario_edit::geometry::sub(p, ray.origin);
-                scenario_edit::geometry::dot(v, ray.dir) / scenario_edit::geometry::dot(ray.dir, ray.dir)
-            });
+            let limit = app.water_pick_limit(&ray);
             self.call(agent_proto::method::WATER_STATE,
                 json!({"ray":{"origin":ray.origin,"dir":ray.dir}}),
                 Purpose::WaterPick(app.session.world_rev(), app.water.pick_serial, limit));

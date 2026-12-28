@@ -41,7 +41,7 @@ const SELECT: MethodDef = def(
 const OF_METHOD: &str = "level_water.of";
 const OF: MethodDef = def(
     OF_METHOD,
-    "Make all water in the level Halo 1's, Halo 2's or Halo 3's, and the water made next: the level's own (sheets, lakes, streams, low ground), placed rectangles, and what the level came with once the game has listed it. One step of Undo (level_sky.undo takes it back). With no `of` nothing changes. `all` is whose all of it is, null when it is not one's or there is none. REFUSED when the level cannot keep water yet",
+    "Make all water in the level Halo 1's, Halo 2's or Halo 3's, and the water made next: the level's own (sheets, lakes, streams, low ground), placed rectangles, and what the level came with. One step of Undo (level_sky.undo takes it back). With no `of` nothing changes. `all` is whose all of it is, null when it is not one's or there is none. REFUSED when the level cannot keep water yet",
     r#"{"of?":"halo1|halo2|halo3"}"#,
     r#"{"all":"string|null","next":"string","listed":"boolean (whether the water the level came with is known)","said":"string|null"}"#,
     r#"{"of":"halo3"}"#,
@@ -120,7 +120,7 @@ fn whose(app: &mut App, p: &P) -> Reply {
     Ok(json!({
         "all": app.water_all_of().map(Halo::id),
         "next": app.water_next_of().id(),
-        "listed": app.water.listed,
+        "listed": app.water.listed(),
         "said": said,
     }))
 }

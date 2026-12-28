@@ -169,6 +169,10 @@ impl Server {
                 self.shared.air(read(params)?)?;
                 plain(json!({}))
             }
+            method::WATER => {
+                self.shared.water(read(params)?)?;
+                plain(json!({}))
+            }
             method::GROUND => plain(json!({"blocks": self.shared.ground(&read(params)?)?})),
             method::PLANTS => plain(json!({"plants": self.shared.plants(&read(params)?)?})),
             method::SPARE => {

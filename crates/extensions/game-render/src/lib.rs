@@ -115,8 +115,9 @@ pub mod native_flare_query_glue;
 pub mod native_ocean_glue;
 #[cfg(feature = "gpu")]
 pub mod native_water_glue;
+// A level's own water, which a process with no game draws too.
 #[cfg(feature = "gpu")]
-pub mod native_water_h2;
+pub use level_water::h2 as native_water_h2;
 #[cfg(feature = "gpu")]
 pub mod native_water_authored;
 #[cfg(feature = "gpu")]

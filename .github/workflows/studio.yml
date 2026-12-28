@@ -34,6 +34,7 @@ on:
       - 'crates/extensions/game-render/**'
       - 'crates/extensions/level-mist/**'
       - 'crates/extensions/level-objects/**'
+      - 'crates/extensions/level-water/**'
       - 'crates/formats/tags-material/**'
       - 'crates/runtime/background/**'
       - 'crates/runtime/timeline/**'

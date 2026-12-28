@@ -735,10 +735,8 @@ pub fn install(set: &mut ProgramSet, device: &wgpu::Device, queue: &wgpu::Queue,
     set.install_level_water(new(device, queue, built, lightmaps));
 }
 
-/// The commands that draw the level's Halo 2 water for `view` on `t` at
-/// `time` seconds under the Reflections row's `mode`, the surfaces whose
-/// bounds `visible` passes. `None` when the level has no water or the view
-/// sees none of it.
+/// The commands that draw the level's Halo 2 water of `gpu` ([`encode`]).
+/// `None` too when none was installed.
 pub fn draw(
     gpu: &GpuWorld,
     t: &ExternalAttachments,
@@ -747,7 +745,21 @@ pub fn draw(
     mode: Mode,
     visible: &dyn Fn(&Aabb) -> bool,
 ) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
-    let water = gpu.level_water()?;
+    encode(gpu.level_water()?, t, view, time, mode, visible)
+}
+
+/// The commands that draw `water` for `view` on `t` at
+/// `time` seconds under the Reflections row's `mode`, the surfaces whose
+/// bounds `visible` passes. `None` when the level has no water or the view
+/// sees none of it.
+pub fn encode(
+    water: &Water,
+    t: &ExternalAttachments,
+    view: &ViewInputs,
+    time: f32,
+    mode: Mode,
+    visible: &dyn Fn(&Aabb) -> bool,
+) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
     let c = view.constants[7];
     let eye = [c[0], c[1], c[2]];
     let daylight = native_render::water::Daylight::now();

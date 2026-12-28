@@ -5,7 +5,7 @@
 //! ```text
 //!  Sketch, Objects, Facts ─> on show at once
 //!  World, its programs compiled ─> drawn out of sight once ─> on show
-//!  Camera, Collision, Sky, Lit, Decals, Plants ─> in the picture they come
+//!  Camera, Collision, Sky, Lit, Decals, Plants, Water ─> in the picture they come
 //!  to: a sketch, the world, or both
 //!
 //!  look, placements, pose, size ─> LevelPicture ─> Frame (own texture, alpha 1)
@@ -20,7 +20,7 @@ use level_frame::SharedScene;
 use level_mist::LevelMists;
 use level_picture::layers::NO_COLLISION_GAP;
 use level_picture::{
-    GAPS, LevelLook, LevelPicture, NO_DECALS_GAP, NO_DECORATORS_GAP, NO_OBJECTS_GAP, NO_SKY_GAP,
+    GAPS, LevelLook, LevelPicture, NO_DECALS_GAP, NO_DECORATORS_GAP, NO_OBJECTS_GAP, NO_SKY_GAP, NO_WATER_GAP,
 };
 use native_render::HostedFrame;
 use scenario_edit::collision_view::LevelCollision;
@@ -70,6 +70,9 @@ struct Loaded {
     lit: Option<Part<Lit>>,
     decals: Option<Part<Decals>>,
     plants: Option<Part<Plants>>,
+    water: Option<Part<Water>>,
+    /// The worlds leave to `water` what it draws.
+    parted: bool,
     /// The sets of `level.plants` in the last frame that waited for nothing.
     laid: Vec<String>,
     /// The last frame wore a sky of the map's own ([`Wanted::dressing`]).
@@ -101,6 +104,7 @@ impl Loaded {
         self.worlds = Some(worlds);
         self.whole = whole;
         self.painted.clear();
+        self.parted = false;
         self.told = false;
     }
 
@@ -116,6 +120,10 @@ impl Loaded {
             }
             Step::Decals(decals) => self.decals = Some(decals),
             Step::Plants(plants) => self.plants = Some(plants),
+            Step::Water(water) => {
+                self.water = Some(water);
+                self.parted = false;
+            }
             step => return Err(step),
         }
         Ok(())
@@ -150,6 +158,10 @@ impl Loaded {
             Some(plants) => gaps.extend(scene::gaps(plants, "decorators", Plants::gaps)),
             None => gaps.push(NO_DECORATORS_GAP.to_owned()),
         }
+        match &self.water {
+            Some(water) => gaps.extend(scene::gaps(water, "water", Water::gaps)),
+            None => gaps.push(NO_WATER_GAP.to_owned()),
+        }
         if let Some(fog) = &self.fog {
             gaps.extend(scene::gaps(fog, "screen fog", Fog::gaps));
         }
@@ -183,6 +195,26 @@ impl Loaded {
     fn plants_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Plants>>> {
         let plants = self.plants.as_ref()?.as_ref().ok()?;
         (look.world && look.view == Lighting::Game).then_some(plants)
+    }
+
+    /// The level's own water, when `look` draws it: a debug view has none.
+    fn water_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Water>>> {
+        let water = self.water.as_ref()?.as_ref().ok()?;
+        (look.world && look.view == Lighting::Game).then_some(water)
+    }
+
+    /// Lays the water in the styles `wanted` has, and has the worlds leave it
+    /// to its layer.
+    fn lay_water(&mut self, wanted: &Wanted) {
+        let (Some(Ok(water)), Some(worlds)) = (&self.water, &self.worlds) else {
+            return;
+        };
+        let mut water = lock(water);
+        water.lay(&wanted.water);
+        if !self.parted {
+            water.take_from(&mut lock(worlds));
+            self.parted = true;
+        }
     }
 
     /// Notes which sets of `level.plants` the last frame drew in `look`. One
@@ -230,6 +262,10 @@ impl Loaded {
         }
         if let Some(sky) = self.sky_in(look) {
             layers.push(Arc::clone(sky) as SharedScene);
+        }
+        // Seen through to all of that, and under the fog.
+        if let Some(water) = self.water_in(look) {
+            layers.push(Arc::clone(water) as SharedScene);
         }
         // Over the sky, as the game draws it.
         if let Some(fog) = self.fog_in(look) {
@@ -384,6 +420,7 @@ impl Loaded {
         if let Some(Ok(plants)) = &self.plants {
             lock(plants).lay(&wanted.plants, &wanted.built);
         }
+        self.lay_water(wanted);
         self.own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
         self.own_air = wanted.air.as_ref().is_some_and(|air| !air.air_is_drawn);
         lock(&self.weather).wear(wanted.dressing.as_ref().and_then(|d| d.weather.as_ref()), wanted.open.as_ref());
@@ -424,6 +461,9 @@ impl Loaded {
             }
             if let Some(decals) = self.decals_in(&look) {
                 lock(decals).show_bsps(indices);
+            }
+            if let Some(water) = self.water_in(&look) {
+                lock(water).show_bsps(indices);
             }
         }).frame;
         self.note_laid(&look);
@@ -661,6 +701,7 @@ impl Level {
             | Step::Sky(_)
             | Step::Lit(_)
             | Step::Decals(_)
+            | Step::Water(_)
             | Step::Plants(_) => {}
             Step::Facts(facts) => self.coming.facts = Some(facts),
             Step::Objects(objects) => self.coming.objects = Some(objects),

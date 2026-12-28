@@ -10,7 +10,7 @@
 //! item is the level as it was.
 //!
 //! Water with a mesh of its own (`level_packs::water_sheets`) is laid after
-//! the rectangles ([`sheets`]), each body under a look made from its
+//! the rectangles (`level_water::sheets`), each body under a look made from its
 //! document's numbers.
 //!
 //! `water.reload` rereads nothing itself: the load does, so asking for one
@@ -19,15 +19,11 @@
 //! answers [`state`], which `water.state` also answers: the looks the
 //! level's own water has (what an author may name), what the last load laid
 //! and what it left out.
-#[cfg(test)]
-mod reflection_tests;
-mod sheets;
-mod styles;
-mod surfaces;
 pub(crate) mod inlets;
 pub(crate) mod interaction;
 
-pub(crate) use surfaces::water_maps;
+pub(crate) use level_water::surfaces::water_maps;
+use level_water::{styles, surfaces};
 use std::sync::{Arc, Mutex};
 use level_packs::texture_pack::Texture;
 

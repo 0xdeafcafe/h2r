@@ -7,7 +7,8 @@
 //!                                                      ├─> the sky model ─> Sky
 //!                                                      ├─> the lit objects ─> Lit
 //!                                                      ├─> the decals ─> Decals
-//!                                                      └─> the plants ─> Plants
+//!                                                      ├─> the plants ─> Plants
+//!                                                      └─> the water ─> Water
 //!  facts    placements, sun and fog ── Facts ─> the camera ── Camera ─> collision ── Collision
 //! ```
 //!
@@ -37,6 +38,7 @@ use crate::fog::{Fog, Haze};
 use crate::plants::Plants;
 use crate::scene::{Light, Lit, Part, Sky, Tables};
 use crate::state::Shared;
+use crate::water::Water;
 use crate::wire::OpenParams;
 
 /// What the scenario says of a level: nothing of the structure is read for it.
@@ -93,6 +95,8 @@ pub enum Step {
     Decals(Part<Decals>),
     /// The level's decorators, whenever they are loaded.
     Plants(Part<Plants>),
+    /// The level's own water, whenever its shaders are read.
+    Water(Part<Water>),
 }
 
 /// A read's steps, or why it stopped.
@@ -383,6 +387,15 @@ impl Job {
                     self.part("the plants", load, Step::Plants)
                 })
             };
+            // What is seen through goes with it: the shapes are the world's.
+            let water = {
+                let palette = palette.clone();
+                let parts: Vec<_> = shapes.iter().filter_map(Shape::see_through).collect();
+                threads.spawn(move || {
+                    let load = || Water::load(&self.ctx, source, palette.as_ref(), parts);
+                    self.part("the water", load, Step::Water)
+                })
+            };
             let lit = {
                 let (facts, floors) = (Arc::clone(&facts), drawn(&coarse));
                 threads.spawn(move || {
@@ -399,8 +412,8 @@ impl Job {
                 })
             };
             let layers = || {
-                self.stage("the sky, the objects, the decals and the plants", || {
-                    (joined(sky), joined(lit), joined(decals), joined(plants))
+                self.stage("the sky, the objects, the decals, the plants and the water", || {
+                    (joined(sky), joined(lit), joined(decals), joined(plants), joined(water))
                 })
             };
 
@@ -428,7 +441,7 @@ impl Job {
             // A level read again is shown once, with all that stands in it.
             // A new one is not kept waiting for that.
             let survey = || self.stage("the camera and the collision", || joined(survey))?;
-            let ((sky, lit, decals, plants), survey) = if self.open.keep {
+            let ((sky, lit, decals, plants, water), survey) = if self.open.keep {
                 let read = (layers()?, survey()?);
                 self.world(source, &mut loads, &haze, gaps.clone())?;
                 read
@@ -450,6 +463,7 @@ impl Job {
                         lit,
                         decals,
                         plants,
+                        water,
                     },
                 );
             }
@@ -471,6 +485,7 @@ impl Job {
         self.send(Step::Lit(level.lit.clone()));
         self.send(Step::Decals(level.decals.clone()));
         self.send(Step::Plants(level.plants.clone()));
+        self.send(Step::Water(level.water.clone()));
         self.world(source, &mut loads, &level.haze, level.gaps.clone())
     }
 
@@ -602,6 +617,7 @@ struct KeptLevel {
     lit: Part<Lit>,
     decals: Part<Decals>,
     plants: Part<Plants>,
+    water: Part<Water>,
 }
 
 /// The last levels read, decoded and compiled, so opening one again costs

@@ -1,0 +1,18 @@
+//! A Halo 2 level's own water and a package's placed water, as the renderer
+//! draws them, for the game and for the level view that draws a level with no
+//! game (docs/engine/native-render/water.md).
+//!
+//! ```text
+//!  the BSP's water shaders ─> h2::discover ─> h2::build ─┐
+//!  the package's document: styles, rectangles, sheets ───┴─> surfaces::apply ─> h2::new, h2::encode
+//! ```
+//!
+//! [`surfaces::BuiltIn`] is a water of the level's own as it is listed,
+//! picked and styled: its ID is the key of its style in the document.
+
+pub mod h2;
+#[cfg(test)]
+mod reflection_tests;
+mod sheets;
+pub mod styles;
+pub mod surfaces;

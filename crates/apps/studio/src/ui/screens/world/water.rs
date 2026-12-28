@@ -31,10 +31,6 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::{Cx, Pane, Place, Status};
 use placed::style_at;
-#[cfg(feature = "native")]
-const NOT_LISTED: &str = "The game has not listed this level's own water yet";
-#[cfg(not(feature = "native"))]
-const NOT_LISTED: &str = "Not in the browser: a running game lists the water a level came with";
 
 const WAY_NAMES: [&str; 3] = ["Sheet", "Fill the ground", "Stream"];
 const WAY_TIPS: [&str; 3] = ["Draws a flat sheet of water", "Fills a hollow up to where it would run over", "Draws a stream from its source down"];
@@ -78,7 +74,7 @@ pub(super) fn everywhere(app: &App) -> Option<f32> {
 /// How many waters the level has, and what that number leaves out.
 pub(super) fn count(app: &App) -> (usize, Option<&'static str>) {
     let n = app.pool_count() + usize::from(everywhere(app).is_some()) + app.water.doc().surfaces.len() + app.water.built_in.len();
-    (n, (!app.water.listed).then_some(NOT_LISTED))
+    (n, app.water.short())
 }
 
 /// A body in the level's list and in the pane's: how high it is, or that it
@@ -386,11 +382,8 @@ fn ways(cx: &mut Cx<'_, '_>) {
 /// The style of all the water the level came with.
 fn own_style(cx: &mut Cx<'_, '_>) {
     let words = STYLES.map(|(_, words)| words);
-    let off = match (cx.app.water.built_in.is_empty(), cx.app.water.listed) {
-        (true, false) => Some(NOT_LISTED),
-        (true, true) => Some("This level came with no water"),
-        _ => None,
-    };
+    let none = cx.app.water.built_in.is_empty();
+    let off = none.then(|| cx.app.water.short().unwrap_or("This level came with no water"));
     let own = &cx.app.water.built_in;
     let styles: Vec<usize> = own.iter().map(|b| style_at(cx.app.water.style_of(&b.id))).collect();
     let on = styles.first().copied().filter(|first| styles.iter().all(|s| s == first));
@@ -485,7 +478,7 @@ impl Hand for Water {
                 _ => "Drag a corner to shape it or the arrow to change its height.",
             }
         } else if let Some(of) = app.water_all_of() {
-            return Status { hint: format!("{} is {} water. Drag on the ground for more.", if app.water.listed { "All water in this level" } else { "All water made here" }, of.name()), cells: Vec::new() };
+            return Status { hint: format!("{} is {} water. Drag on the ground for more.", if app.water.listed() { "All water in this level" } else { "All water made here" }, of.name()), cells: Vec::new() };
         } else {
             ""
         };

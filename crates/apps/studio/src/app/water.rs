@@ -11,8 +11,8 @@
 //! (`water.reload`, `play::water`): the game's loader lays the surfaces
 //! into the level's own water (`game_render::water_authored`).
 //!
-//! Any water, placed or the level's own ([`BuiltIn`], as the game lists
-//! it in `water.state`), can take a Halo game's style. A style is an
+//! Any water, placed or the level's own ([`BuiltIn`], as the level's tags
+//! have it or a running game lists it), can take a Halo game's style. A style is an
 //! override in the document's `styles`; the water's look is never changed
 //! by it, so Original is the absence of an entry.
 //!
@@ -22,6 +22,8 @@
 use level_packs::water_authored::{self as wa, Doc, Placed};
 use scenario_edit::Session;
 use scenario_edit::geometry::{Ray, Vec3};
+
+mod own;
 
 use super::App;
 use super::step_order::{Steps, next_on};
@@ -41,15 +43,17 @@ pub enum Drag {
     Move { id: String, grab: [f32; 2], at: [f32; 2] },
 }
 
-/// A water of the level's own, as the game's `water.state` lists it
-/// (`built_in`). It can be picked and styled, never moved or removed.
+/// A water of the level's own, as its tags have it ([`own`]) or the game's
+/// `water.state` lists it (`built_in`). It can be picked and styled, never
+/// moved or removed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuiltIn {
     /// `bsp:<checksum>:<index>`: the key of its style in the document.
     pub id: String,
     pub look: String,
-    /// Effective style from the game's last load, which can include other packages.
-    pub loaded_style: String,
+    /// Effective style from the game's last load, which can include other
+    /// packages; none where no game has listed it.
+    pub loaded_style: Option<String>,
     pub centre: Vec3,
 }
 
@@ -116,14 +120,17 @@ pub struct Water {
     pub selected: Option<String>,
     /// The picked water of the level's own.
     pub builtin_selected: Option<String>,
-    /// The level's own waters, as the game listed them.
+    /// The level's own waters, as its tags or the game listed them.
     pub built_in: Vec<BuiltIn>,
-    /// The game has listed them for this level. Until then an empty list
-    /// is not an answer.
-    pub listed: bool,
+    /// Who listed them ([`Water::listed`]).
+    own_from: own::Lister,
+    /// The `Session::world_rev` whose tags were asked for them last.
+    own_level: Option<u64>,
+    /// Why those did not read, until it is said.
+    own_why: Option<String>,
     /// The pointer's ray of a click that hit no placed water, for
-    /// `play::water` to take and ask the game which built-in water it
-    /// meets. Another pick, the tool or another map drops it.
+    /// [`App::water_keep_up`] to find the built-in water it meets, or for
+    /// `play::water` to ask the game that listed them. Another pick, the tool or another map drops it.
     pub pick_ray: Option<Ray>,
     /// The look new water takes; none is the level's first look.
     pub look: Option<String>,
@@ -324,9 +331,14 @@ impl App {
         self.water_target().err()
     }
 
-    /// Another level was opened: its water is read, and the game is asked
-    /// for the level's own, whatever tool is in hand. Once a frame.
+    /// Another level was opened: its water is read, placed and its own,
+    /// whatever tool is in hand. Once a frame.
     pub fn water_keep_up(&mut self) {
+        self.water_document_keep_up();
+        self.water_own_keep_up();
+    }
+
+    fn water_document_keep_up(&mut self) {
         let open = self.session.is_open().then(|| self.loaded_map().or_else(|| self.session.map_name()).map(bare)).flatten();
         if open == self.water.kept_up {
             return;
@@ -414,6 +426,7 @@ impl DeskMut<'_> {
     pub(crate) fn water_follow(&mut self) -> Result<(), String> {
         let key = self.water_target()?;
         if self.water.key.as_ref() == Some(&key) {
+            self.water.follow_own(self.session);
             return Ok(());
         }
         // Another level than the one followed: its looks are asked for
@@ -421,10 +434,9 @@ impl DeskMut<'_> {
         if self.water.key.is_some() {
             self.water.looks_asked = false;
             self.water.game_looks.clear();
-            self.water.built_in.clear();
-            self.water.listed = false;
-            self.water.builtin_selected = None;
+            self.water.forget_own();
         }
+        self.water.follow_own(self.session);
         let file = wa::file_for(&key.1);
         let doc = match self.store.read_water(&key.0, &file) {
             Ok(Some(text)) => Doc::parse(&text).map_err(|e| format!("{file} in {} does not read: {e}", key.0))?,
@@ -481,11 +493,7 @@ impl DeskMut<'_> {
             self.water.game_looks = looks.iter().filter_map(|l| l.as_str().map(str::to_owned)).collect();
         }
         if let Some(list) = state.get("built_in").and_then(|l| l.as_array()) {
-            self.water.built_in = list.iter().filter_map(built_in).collect();
-            self.water.listed = true;
-            if self.water.builtin_selected.as_ref().is_some_and(|id| !self.water.built_in.iter().any(|b| b.id == *id)) {
-                self.water.builtin_selected = None;
-            }
+            self.water.list_own(list.iter().filter_map(built_in).collect(), own::Lister::Game);
         }
     }
 
@@ -506,7 +514,7 @@ impl DeskMut<'_> {
     pub(crate) fn water_select_builtin(&mut self, id: &str) -> Result<(), String> {
         self.water_follow()?;
         if !self.water.built_in.iter().any(|b| b.id == id) {
-            return Err(format!("This level lists no built-in water {id:?}: the game has listed {}", self.water.built_in.len()));
+            return Err(format!("This level came with no water {id:?}: {} are listed", self.water.built_in.len()));
         }
         self.water.selected = None;
         self.water.pools.pick(None);
@@ -543,13 +551,14 @@ impl DeskMut<'_> {
         Ok(())
     }
 
-    /// One lake may span several mesh parts. Style all the built-ins the game
-    /// lists for this BSP in one edit, preserving placed water and other BSPs.
+    /// One lake may span several mesh parts. Style all the built-ins that are
+    /// listed in one edit, preserving placed water. A running game lists those
+    /// of the BSP it is in.
     pub(crate) fn water_set_built_in_style(&mut self, style: &str) -> Result<(), String> {
         let style = checked_builtin_style(style)?;
         self.water_follow()?;
         if self.water.built_in.is_empty() {
-            return Err("The game has listed no built-in water for this area".to_owned());
+            return Err(self.water.short().unwrap_or("This level came with no water").to_owned());
         }
         let mut next = self.water.doc.clone();
         for row in &self.water.built_in {
@@ -559,7 +568,7 @@ impl DeskMut<'_> {
             return Ok(());
         }
         next.check()?;
-        self.water_commit(next, "style all built-in water in this area".into())
+        self.water_commit(next, "style the level's own water".into())
     }
 
     /// The document is `next`: written to the package first, then one undo
@@ -686,7 +695,7 @@ fn built_in(v: &serde_json::Value) -> Option<BuiltIn> {
     Some(BuiltIn {
         id: text("id")?,
         look: text("look")?,
-        loaded_style: text("style").unwrap_or_else(|| ORIGINAL.into()),
+        loaded_style: Some(text("style").unwrap_or_else(|| ORIGINAL.into())),
         centre: [axis(0)?, axis(1)?, axis(2)?],
     })
 }

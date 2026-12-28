@@ -5,8 +5,8 @@
 //!
 //! | Preset | Look | What sets it apart |
 //! |---|---|---|
-//! | `halo1` | `native_water_h2::look_of` of a Halo 1 shader (the converted `swat`'s path) | four ripple layers scrolling across each other (`h1_render::preset_water_ripples` through `native_water_h2::h1_slopes`); no refraction: a tinted body seen through at a fixed alpha (bank alpha by depth over a constant depth), as Halo 1 blends its water; the cube by the look's Fresnel; never a planar mirror |
-//! | `halo2` | `native_water_h2::look_of` of a Halo 2 pool shader | a clear body: the scene behind moved by the bump (`texbem`, refraction 2), the cube by Halo 2's linear Fresnel ramp; no waves, no colour |
+//! | `halo1` | `h2::look_of` of a Halo 1 shader (the converted `swat`'s path) | four ripple layers scrolling across each other (`h1_render::preset_water_ripples` through `h2::h1_slopes`); no refraction: a tinted body seen through at a fixed alpha (bank alpha by depth over a constant depth), as Halo 1 blends its water; the cube by the look's Fresnel; never a planar mirror |
+//! | `halo2` | `h2::look_of` of a Halo 2 pool shader | a clear body: the scene behind moved by the bump (`texbem`, refraction 2), the cube by Halo 2's linear Fresnel ramp; no waves, no colour |
 //! | `halo3` | `h3_render::water::style` | displaced, animated waves, slope array main, aux and detail, crest foam, depth-lost refraction (refraction 1), the cube with a sun spot |
 //!
 //! [`make`] keys a preset's maps `first_key + slot` (`water_pack::map`),
@@ -16,15 +16,15 @@
 use level_packs::texture_pack::{Format, Texture};
 use level_packs::water_pack::{Layout, Look, param as q};
 
-use crate::native_water_h2::{self as h2, Bump, H1Water, Reflection, Shader};
+use crate::h2::{self, Bump, H1Water, Reflection, Shader};
 
 /// The keys a preset may use from its first: one per map slot, at most.
-pub(super) const KEYS: u64 = 16;
+pub const KEYS: u64 = 16;
 
 /// The preset `id` (`halo1`, `halo2`, `halo3`): its look, the textures its
 /// maps name (keyed from `first_key`, under `first_key + KEYS`), and the
 /// water values of every vertex. `None` for another id.
-pub(super) fn make(id: &str, first_key: u64) -> Option<(Look, Vec<Texture>, [f32; 9])> {
+pub fn make(id: &str, first_key: u64) -> Option<(Look, Vec<Texture>, [f32; 9])> {
     let made = match id {
         "halo1" => halo1(first_key),
         "halo2" => halo2(first_key, None),
@@ -202,7 +202,7 @@ const H2_SINES: [Sine; 8] = [
     Sine { k: [-4, -11], height: 0.15, phase: 9 },
 ];
 
-pub(super) fn halo2(first_key: u64, slopes: Option<Bump>) -> (Look, Vec<Texture>, [f32; 9]) {
+pub fn halo2(first_key: u64, slopes: Option<Bump>) -> (Look, Vec<Texture>, [f32; 9]) {
     let shader = Shader {
         name: "halo2".to_owned(),
         h1: None,

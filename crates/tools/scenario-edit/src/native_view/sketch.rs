@@ -61,6 +61,22 @@ pub struct Shape {
     pub(super) names: Arc<[String]>,
 }
 
+/// The see-through parts of a BSP ([`Shape::see_through`]).
+#[derive(Clone)]
+pub struct SeeThrough {
+    pub bsp: TagId,
+    /// The scenario's index of it.
+    pub index: usize,
+    /// Its structure checksum.
+    pub checksum: u32,
+    /// The shaders its parts' materials index.
+    pub shaders: Vec<TagId>,
+    /// Its vertices and indices, with the see-through parts alone.
+    pub world: World,
+    /// The lightmap pages those parts name, where they decoded.
+    pub pages: HashMap<LightmapKey, Image>,
+}
+
 impl Shape {
     /// BSP `index` with its pages.
     pub(super) fn read<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, index: usize) -> Result<Self, String> {
@@ -156,6 +172,29 @@ impl Shape {
             }));
         }
         both.map(|parts| parts.into_iter().collect())
+    }
+
+    /// What of it is seen through (glass, water), for a layer that draws some
+    /// of it by a pass of its own; `None` when nothing is.
+    pub fn see_through(&self) -> Option<SeeThrough> {
+        let world = &self.loaded.world;
+        if world.transparents.is_empty() {
+            return None;
+        }
+        let pages = world.transparents.iter().filter_map(|t| t.lightmap);
+        Some(SeeThrough {
+            bsp: self.loaded.bsp,
+            index: self.index,
+            checksum: self.loaded.checksum,
+            shaders: self.loaded.shaders.clone(),
+            pages: pages.filter_map(|key| Some((key, self.pages.get(&key)?.clone()))).collect(),
+            world: World {
+                vertices: world.vertices.clone(),
+                indices: world.indices.clone(),
+                transparents: world.transparents.clone(),
+                ..World::default()
+            },
+        })
     }
 
     /// The BSP of the map it is.

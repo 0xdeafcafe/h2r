@@ -65,7 +65,8 @@ impl ScenePalette {
         &self.0
     }
 
-    fn decoder(palette: Option<&Self>) -> StageDecoder {
+    /// Decodes a stage's bitmap by these palettes.
+    pub fn decoder(palette: Option<&Self>) -> StageDecoder {
         StageDecoder::new(Self::stage_palettes(palette))
     }
 
@@ -1237,6 +1238,13 @@ pub struct NativeWorld {
     /// The sections left out ([`Self::leave_sections`]), each with where its
     /// vertices were in its own space.
     without: HashMap<Owner, Vec<[f32; 3]>>,
+    /// When it was made: the clock its materials animate by, unless
+    /// [`Self::at`] gave them another.
+    since: timeline::host_clock::Instant,
+    clock: Option<f64>,
+    /// Why the game's world drew nothing in the last frame of the Game
+    /// look, when it did not ([`Self::gap`]).
+    undrawn: Option<String>,
 }
 
 /// Where `p` is in the space of what `place` puts there, whose axes are at
@@ -1490,6 +1498,9 @@ impl NativeWorld {
             names: Arc::clone(&load.names),
             folded: None,
             without: HashMap::new(),
+            since: timeline::host_clock::Instant::now(),
+            clock: None,
+            undrawn: None,
         }
     }
 
@@ -1526,6 +1537,9 @@ impl NativeWorld {
             names: Arc::default(),
             folded: None,
             without: HashMap::new(),
+            since: timeline::host_clock::Instant::now(),
+            clock: None,
+            undrawn: None,
         }
     }
 
@@ -1543,6 +1557,24 @@ impl NativeWorld {
         self.sketch
     }
 
+    /// Draws the materials as they are at `seconds`, for a picture of a moment
+    /// and not of now. None goes by the time since it was made.
+    pub fn at(&mut self, seconds: Option<f64>) {
+        self.clock = seconds;
+    }
+
+    fn time(&self) -> f64 {
+        self.clock.unwrap_or_else(|| self.since.elapsed().as_secs_f64())
+    }
+
+    /// Leaves the see-through parts `parts` to another layer of the frame that
+    /// draws them: the level's water, for one.
+    pub fn leave_see_through(&mut self, parts: &std::collections::HashSet<(Owner, u32)>) {
+        for layer in self.layers.iter_mut().filter(|l| l.layer == layers_load::TRANSPARENT_LAYER) {
+            layer.selected.retain(|part| !parts.contains(part));
+        }
+    }
+
     /// Whether this world draws the game's world programs (a map whose
     /// materials compile).
     pub fn draws_game_world(&self) -> bool {
@@ -1551,13 +1583,16 @@ impl NativeWorld {
 
     /// Why this world draws nothing of its BSP in its look, when it does
     /// not (docs/apps/studio/frame.md, "One World"): in the Game look the
-    /// game's world compiled no material (and there is no own layer 3);
+    /// game's world compiled no material (and there is no own layer 3),
+    /// or its last frame was refused whole;
     /// in Flat and Lightmap only the world was uploaded without the debug
     /// views' base maps. Nothing stands in for it. Collision draws no
     /// world by design (its collision stage draws the level): no gap.
     pub fn gap(&self) -> Option<String> {
         match self.lighting {
             Lighting::Collision => None,
+            Lighting::Game if self.undrawn.is_some() => self.undrawn.as_ref()
+                .map(|why| format!("BSP {:#x}: the game's world draws nothing ({why})", self.bsp.0)),
             // Some of a BSP may have no layer 3 at all: glass, for one.
             Lighting::Game if self.sketch || self.some => None,
             Lighting::Game => (self.game_parts.is_none() && !self.layers.iter().any(|l| l.layer == LAYER_3))
@@ -2107,11 +2142,15 @@ impl NativeWorld {
                     if let Some(parts) = &world.game_parts {
                         // The game's world stage's draw (`level_world::GameWorldDraw`):
                         // its packets under the Lighting row, its sun frame.
+                        // An animated material samples only at a time: with
+                        // none the whole world is refused.
+                        let time = world.time();
                         let casters = (world.casters.0, world.casters.1.as_slice());
-                        let draw = native_render::level_world::GameWorldDraw { parts, camera: view, stencil: structure.clone(), time: None, casters };
+                        let draw = native_render::level_world::GameWorldDraw { parts, camera: view, stencil: structure.clone(), time: Some(time), casters };
                         let on = native_render::level_world::On { uploads: arena, device, queue, color, depth, depth_format, size: extent };
                         let texaccum = accumulation.as_ref().map(|t| (&t.view, ACCUMULATION.size));
                         let inputs = inputs_of(world);
+                        world.undrawn = None;
                         match draw.encoded(&mut world.gpu, &on, (color_format, depth_format), lighting, &inputs, texaccum) {
                             Ok(drawn) => {
                                 // A material that cannot draw leaves out its own
@@ -2126,6 +2165,7 @@ impl NativeWorld {
                             Err(why) => {
                                 *world.refused.lock().unwrap_or_else(|e| e.into_inner())
                                     .entry(format!("layer 3: the game's world draws nothing ({why})")).or_default() += 1;
+                                world.undrawn = (!parts.is_empty()).then_some(why);
                             }
                         }
                     } else if world.sketch {

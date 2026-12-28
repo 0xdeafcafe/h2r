@@ -857,6 +857,15 @@ impl Session {
         }
     }
 
+    /// Give the open map water it came with: the invented map has none.
+    #[doc(hidden)]
+    pub fn set_water_for_tests(&mut self, water: std::result::Result<crate::water::LevelWater, String>) {
+        if let Some(d) = self.doc.as_mut() {
+            d.water = water;
+            self.world_rev += 1;
+        }
+    }
+
     /// The structure BSP's triangles, and how many sections failed to load.
     pub fn world(&self) -> (&[Tri], usize) {
         match (&self.doc, &self.reference) {

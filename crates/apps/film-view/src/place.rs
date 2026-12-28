@@ -29,6 +29,7 @@ pub struct Place {
     sky: Option<Arc<Mutex<level_view::scene::Sky>>>,
     decals: Option<SharedScene>,
     plants: Option<Arc<Mutex<level_view::plants::Plants>>>,
+    water: Option<Arc<Mutex<level_view::water::Water>>>,
     fog: Option<SharedScene>,
     /// The view the level opens on.
     opening: Option<Camera>,
@@ -56,6 +57,7 @@ impl Place {
             sky: None,
             decals: None,
             plants: None,
+            water: None,
             fog: None,
             opening: None,
             placed: false,
@@ -106,6 +108,7 @@ impl Place {
                 Step::Lit(lit) => self.lit = self.part("objects", lit),
                 Step::Decals(decals) => self.decals = self.part("decals", decals).map(|d| d as SharedScene),
                 Step::Plants(plants) => self.plants = self.part("plants", plants),
+                Step::Water(water) => self.water = self.part("water", water),
             }
         }
         if let (false, Some(lit), Some(facts)) = (self.placed, &self.lit, &self.facts) {
@@ -177,12 +180,18 @@ impl Place {
         if let Some(sky) = &self.sky {
             lock(sky).at(Some(seconds));
         }
+        if let Some(water) = &self.water {
+            let mut water = lock(water);
+            water.at(Some(seconds));
+            water.take_from(&mut lock(worlds));
+        }
         let own = [
             self.decals.clone(),
             self.plants.clone().map(|p| p as SharedScene),
             self.lit.clone().map(|l| l as SharedScene),
             Some(cast),
             self.sky.clone().map(|s| s as SharedScene),
+            self.water.clone().map(|w| w as SharedScene),
             self.fog.clone(),
         ];
         let facts = self.facts.as_deref();

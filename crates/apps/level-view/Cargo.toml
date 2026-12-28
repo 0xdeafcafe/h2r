@@ -21,7 +21,7 @@ default = ["process"]
 # what is left are the layers of a level's scene, which the browser's Studio
 # draws too (docs/apps/studio-web/viewport-desk.md, "The level's art").
 process = [
-    "dep:agent-proto", "dep:agent-proto-render", "dep:background", "dep:canvas-fit", "dep:editor-core", "dep:level-picture", "dep:libc",
+    "dep:agent-proto", "dep:agent-proto-render", "dep:background", "dep:canvas-fit", "dep:editor-core", "dep:level-packs", "dep:level-picture", "dep:level-water", "dep:libc",
     "dep:mem-watch", "dep:serde", "dep:serde_json", "dep:sky-edit",
     "dep:level-weather", "dep:weather-plates",
 ]
@@ -51,6 +51,10 @@ level-frame = { path = "../../engine/level-frame" }
 level-objects = { path = "../../extensions/level-objects" }
 # The mists of a level's fog document as the renderer draws them.
 level-mist = { path = "../../extensions/level-mist" }
+# The level's own water and the packages', by the lift the game draws it with.
+level-water = { path = "../../extensions/level-water", optional = true }
+# The document of a package's water (`level.water`).
+level-packs = { workspace = true, optional = true }
 # The level's frame and its look, which Studio and the browser draw too.
 level-picture = { path = "../../tools/level-picture", optional = true }
 map.workspace = true
