@@ -24,13 +24,12 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Key, Mark, Span, Timeline, Track, ink};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::tokens::size;
 use crate::ui::screens::parts::{Run, open_tag};
 use crate::ui::shell::Cx;
 
 /// A curve's track, to start, among the picked item's.
-const TALL: f32 = size::VALUE_ROW_INLINE;
+const TALL: f32 = size::EFFECT_CURVE_TRACK;
 /// How tall a curve's track is before it has its numbers.
 const NUMBERED: f32 = size::WAVE_TRACK;
 const MENU: &str = "##effect-line-menu";
@@ -197,7 +196,7 @@ pub(super) struct Line {
 impl Default for Line {
     fn default() -> Self {
         Self {
-            span: Span::default(),
+            span: Span::editor_ruler(size::EFFECT_TRACK_NAMES),
             shut: BTreeSet::new(),
             open: BTreeSet::new(),
             curves: false,
@@ -505,18 +504,8 @@ impl Line {
     fn tools(&mut self, cx: &mut Cx<'_, '_>, film: &mut Film, length: f32, off: Option<&str>, open: Option<&Open>) {
         const VIEWS: [(&str, &str); 2] = [("Clips", "Everything in the effect, over time"), ("Curves", "The curves of what is picked, together")];
         let ui = cx.ui;
-        let strip = Area::here(ui, [ui.content_region_avail()[0], size::PANE_TOOLS]);
-        strip.draw(ui, |strip| {
-            let mut tools = Dock::new(ui, strip.pad(Pad::sides(space::ICON, 0.0)));
-            tools.gap(space::ICON);
-            let fit = tools.cut(Edge::Right, Len::Is(size::TOOL));
-            fit.stick(Stick::Centre, [size::TOOL; 2]).draw(ui, |_| {
-                if Tool::new("effect-line-fit", Icon::Fit, "Fit", "Shows all of the time there is").key(Bound::Own("F")).show(ui) {
-                    self.span.fit();
-                }
-            });
-            let main = tools.rest();
-            main.stick(Stick::Left, [main.width(), size::TOOL]).draw(ui, |_| {
+        bar::pane_bar(ui, "effect-line-more", ui.content_region_avail()[0], size::TOOL, |end, _| match end {
+            bar::End::Left => {
                 film.transport(ui, "effect-line", length, off);
                 bar::gap(ui);
                 let lanes = self.parts().into_iter().filter(|p| matches!(p, Part::Curve(_) | Part::Own(_))).collect::<Vec<_>>();
@@ -540,7 +529,12 @@ impl Line {
                         self.curves = n == 1;
                     }
                 }
-            });
+            }
+            bar::End::Right => {
+                if Tool::new("effect-line-fit", Icon::Fit, "Fit", "Shows all of the time there is").key(Bound::Own("F")).show(ui) {
+                    self.span.fit();
+                }
+            }
         });
     }
 
