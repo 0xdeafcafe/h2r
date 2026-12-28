@@ -73,7 +73,7 @@ mod seat_modes;
 mod templates;
 mod vehicle_drive;
 mod package_movement;
-pub(crate) use package_movement::finish_units;
+pub(crate) use package_movement::{finish_units, unbound_units};
 mod weapon_modes;
 pub use dual_wield::{DualBiped, DualModes, DualWield, Retargeted};
 pub use prompt_text::PromptGap;

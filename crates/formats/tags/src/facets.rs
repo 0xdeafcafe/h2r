@@ -145,6 +145,10 @@ pub trait DriveMaker: Send + Sync {
         Ok(false)
     }
 
+    /// A mark in an already assembled root. A built root can still have
+    /// its datum in a fixup, so inspect the mark independently of the ID.
+    fn marked(&self, _root: &[u8]) -> bool { false }
+
     /// The two-word link (mark offset and target tag) a package build
     /// installs in an already compiled unit, preserving its other fixups.
     fn binding(&self, _unit: &LooseTag) -> Option<(u32, TagKey)> { None }

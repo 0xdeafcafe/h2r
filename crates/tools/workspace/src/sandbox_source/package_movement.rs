@@ -18,6 +18,13 @@ impl<M: TagSource, D: TagSource> TagSource for Final<M, D> {
     fn keys(&self) -> Vec<TagKey> { self.image.keys() }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
+        // Unit reads through the wrapper are tuning lookups. The chassis
+        // itself comes directly from image below. The import retains the
+        // private datum fixups which a retail schema cannot reconstruct.
+        if (key.group.0 == *b"vehi" || key.group.0 == *b"bipd")
+            && let Some(donor) = self.donors.read(key)? {
+            return Ok(Some(donor));
+        }
         match self.image.read(key)? {
             Some(unit) => Ok(Some(unit)),
             None => self.donors.read(key),
@@ -26,6 +33,22 @@ impl<M: TagSource, D: TagSource> TagSource for Final<M, D> {
 
     fn groups(&self) -> Vec<map::TagGroup> { self.donors.groups() }
     fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> { self.image.raw(raw) }
+}
+
+/// Scan the winning slots rather than trusting every package compiler to
+/// list the full closure in its report. Aliases share the owner's bytes.
+pub(crate) fn unbound_units(set: &TagSet, drives: &Drives) -> Vec<TagKey> {
+    set.slots.iter().filter_map(|slot| {
+        let tag = slot.tag.as_ref()?;
+        if tag.group.0 != *b"vehi" && tag.group.0 != *b"bipd" { return None; }
+        let bytes = match &tag.payload {
+            TagPayload::Built(block) => &block.bytes,
+            TagPayload::Pinned { bytes, .. } => bytes,
+            _ => return None,
+        };
+        drives.makers.iter().any(|m| m.prepare_for_override() && !m.marked(bytes))
+            .then(|| TagKey::new(tag.group, slot.name.clone().unwrap_or_default()))
+    }).collect()
 }
 
 /// The tag set and report belong to the successful package attempt.

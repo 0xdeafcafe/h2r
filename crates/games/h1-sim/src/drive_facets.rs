@@ -270,6 +270,8 @@ impl DriveMaker for Halo1Maker {
             (vehicle.kind != vehicle::Type::Boat && data.phys.is_some_and(|p| p.mass > 0.0 && !p.points.is_empty())))
     }
 
+    fn marked(&self, root: &[u8]) -> bool { entry::marked(root).is_some() }
+
     fn binding(&self, unit: &LooseTag) -> Option<(u32, TagKey)> {
         Some((MARK_AT as u32, entry_key(unit.tree()?)?))
     }

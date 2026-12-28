@@ -136,9 +136,8 @@ pub(crate) fn build_sandbox_items(
     // The base closure is already covered. Plan the final package units
     // only after settle has removed refused items, including the model,
     // physics and graph references the compiler just installed.
-    let units: Vec<_> = report.added.iter().chain(&report.changed)
-        .filter(|k| k.group.0 == *b"vehi" || k.group.0 == *b"bipd").cloned().collect();
     let drives = tags::facets::drives();
+    let units = crate::sandbox_source::unbound_units(&set, &drives);
     if !units.is_empty() && drives.makers.iter().any(|m| m.prepare_for_override()
         && sandboxes.sources().any(|s| s.movement.word() == m.model())) {
         let (image, _) = lay_over(&set, base, snapshot.as_ref())?;

@@ -285,12 +285,15 @@ fn brought_vehicle_without_a_role_is_bound_after_the_compiler_installs_its_tags(
         let map = Map::from_reader(Cursor::new(bytes)).unwrap();
         let mut shared = SharedFiles::default();
         let image = MapSource::new(Schema::builtin(), map, &mut shared).unwrap();
+        let drives = Drives { readers: vec![&Halo1Drive], makers: vec![&Halo1Maker] };
+        let units = crate::sandbox_source::unbound_units(&set, &drives);
+        assert!(units.contains(&compiled));
         let (added, notes) = crate::sandbox_source::finish_units(
-            &mut set, image, store, &resolved,
-            Drives { readers: vec![&Halo1Drive], makers: vec![&Halo1Maker] },
+            &mut set, image, store, &resolved, drives.clone(),
             std::slice::from_ref(&compiled),
         ).unwrap();
         let key = k(&entry::GROUP, &compiled.path);
+        assert!(!crate::sandbox_source::unbound_units(&set, &drives).contains(&compiled));
         assert_eq!(added, [key.clone()]);
         assert_eq!(notes, [format!("{compiled}: made from {donor} via donors.vehicle.type{}", kind.word())]);
         let record = set.find(key.group, &key.path).unwrap();
