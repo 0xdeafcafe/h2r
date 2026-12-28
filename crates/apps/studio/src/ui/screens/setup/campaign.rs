@@ -14,7 +14,7 @@ use crate::app::game_setup::skulls::cards;
 use crate::app::game_setup::{LevelsFrom, Saved, SetupAction};
 use crate::app::shell::Page;
 use crate::app::{App, Doc};
-use crate::ui::kit::{bar, card, field, row::Row, skull_art::Art, tokens::{size, space}};
+use crate::ui::kit::{bar, field, row::Row, skull_art::Art, tokens::{size, space}};
 use crate::app::game_setup::skulls::Listed;
 use crate::app::Action;
 use scenario_edit::BlockKind;
@@ -23,10 +23,10 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number, TextField};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Dock, Edge, Len};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::touch::{Touch, still};
+use crate::ui::kit::touch::Touch;
 use crate::ui::screens::parts::{button, fact, opens, says};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -321,35 +321,6 @@ impl Campaigns {
     }
 }
 
-/// Keep the selected mission's picture beside its settings when they both fit.
-fn mission_details(cx: &mut Cx<'_, '_>, n: usize, mission: &LevelInfo, open: &mut bool, writing: &mut bool) {
-    let ui = cx.ui;
-    let picture = missions::picture(cx, missions::game_of(mission), &mission.map);
-    let Some((texture, pixels)) = picture else { return Campaigns::ends(cx, n, mission, open, writing) };
-    let room = ui.content_region_avail()[0];
-    let wide = size::RIGHT.0.min(room);
-    let tall = card::Shot::height(wide);
-    let preview = |room: Area| {
-        still(ui, "##mission-preview", room.size(), || {
-            card::picture::in_well(ui, room.height(), pixels.map(|n| n as f32), texture);
-        });
-    };
-    if room >= wide + size::LABEL_W + size::COMBO_MIN + space::WORD {
-        layout::across(ui, [room, tall], &[Len::Is(wide), Len::REST], space::WORD, |n_cell, cell| {
-            if n_cell == 0 {
-                preview(cell);
-            } else {
-                Campaigns::ends(cx, n, mission, open, writing);
-            }
-        });
-    } else {
-        layout::column(ui, |column| {
-            column.band(tall, preview);
-            column.put(|_| Campaigns::ends(cx, n, mission, open, writing));
-        });
-    }
-}
-
 /// What the button that opens a mission's level, or starts it once it is
 /// open, says and does.
 fn play_words(app: &App, map: &str) -> (&'static str, String) {
@@ -439,7 +410,7 @@ impl Screen for Campaigns {
         let levels = levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default();
         Area::here(cx.ui, cx.room).scroll(cx.ui, "##campaign-missions", |_| {
             missions.draw(cx, levels, |cx, n, mission| {
-                mission_details(cx, n, mission, &mut open[2], writing);
+                Self::ends(cx, n, mission, &mut open[2], writing);
             });
         });
     }
@@ -477,15 +448,17 @@ impl Screen for Campaigns {
         let (selected, count) = (e.selected.filter(|n| *n < e.missions.len()), e.missions.len());
         let removed = e.removed.last().map(|r| (r.mission.name.clone(), r.at + 1));
         let full = (count >= MAX_LEVELS).then_some(missions::FULL);
-        let add = Tool::new("campaign-add", Icon::Add, "Add a mission", missions::ADDS).key(Bound::Panel("Add a mission"));
-        if add.off(full).show(ui) {
+        let add = Button::new("campaign-add", "Add mission…", missions::ADDS).item_label("##campaign-add")
+            .key(Bound::Panel("Add a mission")).tone(Tone::Primary).off(full);
+        if bar::centred(ui, size::button(), || add.show(ui)) {
             self.add = true;
             cx.show_pane("saved");
         }
         bar::next(ui);
         let none = selected.is_none().then_some(PICK_ONE);
-        let out = Tool::new("mission-remove", Icon::Remove, "Take out", "Takes the mission out of the campaign").key(Bound::Panel("Take the mission out"));
-        if out.off(none).show(ui)
+        let out = Button::new("mission-remove", "Take out", "Takes the mission out of the campaign").item_label("##mission-remove")
+            .key(Bound::Panel("Take the mission out")).off(none);
+        if bar::centred(ui, size::button(), || out.show(ui))
             && let Some(n) = selected
         {
             edit(cx, CampaignEdit::Remove(n));
@@ -493,8 +466,9 @@ impl Screen for Campaigns {
         bar::next(ui);
         let back =
             removed.as_ref().map_or_else(|| "Puts the mission taken out last back".to_owned(), |(name, at)| format!("Puts {name} back as mission {at}, as it was"));
-        let undo = Tool::new("campaign-undo-remove", Icon::Undo, "Put back", &back);
-        if undo.off(removed.is_none().then_some("No mission was taken out")).show(ui) {
+        let undo = Button::new("campaign-undo-remove", "Put back", &back).item_label("##campaign-undo-remove")
+            .off(removed.is_none().then_some("No mission was taken out"));
+        if bar::centred(ui, size::button(), || undo.show(ui)) {
             edit(cx, CampaignEdit::UndoRemove);
         }
         bar::gap(ui);

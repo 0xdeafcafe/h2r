@@ -92,7 +92,7 @@ fn the_page_has_its_list_its_levels_and_its_panes() {
 }
 
 #[test]
-fn one_line_per_game_and_two_complete_rows_of_levels() {
+fn two_lines_per_game_and_two_complete_rows_of_levels() {
     let names = [
         "ascension", "lockout", "zanzibar", "beavercreek", "burial_mounds", "coagulation",
         "colossus", "cyclotron", "foundation", "headlong", "midship", "waterworks",
@@ -101,9 +101,9 @@ fn one_line_per_game_and_two_complete_rows_of_levels() {
         let bounds = |id: &str| h.scene.find(id).unwrap().0;
         let row = bounds(&format!("###games-row-{}", ids[0]));
         let action = bounds(&format!("###games-row-{}-act", ids[0]));
-        assert_eq!(row[3] - row[1], size::row());
+        assert_eq!(row[3] - row[1], 36.0);
         assert_eq!((action[1], action[3]), (row[1], row[3]));
-        assert!(!has(h, "###games-size"), "the list already has Size");
+        assert!(has(h, "###games-size-name"), "Details keeps the source size beside the full table");
         let levels = bounds("win:pane-games-levels");
         let first = bounds("###games-level-0");
         let last = bounds("###games-level-11");

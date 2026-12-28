@@ -24,8 +24,8 @@ use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
-const MOMENT_W: f32 = size::FORM_INLINE_MIN;
-const SPEED_W: f32 = size::VALUE_ROW_NUMBER;
+const MOMENT_W: f32 = size::MENU_MOMENT;
+const SPEED_W: f32 = size::MENU_SPEED;
 const NUMBER_W: f32 = size::FACT_LABEL[0];
 /// How tall a track with a curve is.
 const HIGH: f32 = size::WAVE_TRACK;

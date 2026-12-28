@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::app::ui_flow::check::Finding;
 use crate::app::ui_flow::layout::{Boxed, lay};
 use crate::app::ui_flow::{AREAS, Graph, How, Kind, Link, To};
-use crate::ui::kit::graph::{Dot, End, Node, Now, SCREEN_WIDTH, Wire, rect};
+use crate::ui::kit::graph::{Dot, End, MIDDLE_WIDTH, Node, Now, Wire, rect};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens as t;
 
@@ -56,6 +56,7 @@ pub(super) struct Shown {
     pub name: String,
     pub does: String,
     pub picture: bool,
+    middle: bool,
     pub count: Option<String>,
     /// Something opens it.
     pub taken: bool,
@@ -96,6 +97,7 @@ impl Shown {
             does: &self.does,
             picture: self.picture.then_some(picture),
             screen: true,
+            middle: self.middle,
             takes: vec![takes],
             gives: self.ports.iter().map(|p| {
                 let now = if p.disclosure {
@@ -225,6 +227,7 @@ impl Sheet {
                 name: screen.name.clone(),
                 does: format!("{} of {}, {of}. {}", screen.kind.words(), AREAS[screen.area].1, screen.shut().unwrap_or("Double click opens it")),
                 picture: screen.shut().is_none(),
+                middle: false,
                 count: None,
                 taken: graph.openers(n).next().is_some(),
                 ports,
@@ -263,7 +266,7 @@ impl Sheet {
             let count = if count == 1 { "1 screen".to_owned() } else { format!("{count} screens") };
             let does = format!("{count}. Double click to unfold this area");
             let taken = graph.links.iter().any(|l| graph.screens[l.from].area != area && matches!(l.to, To::Screen(n) if graph.screens[n].area == area));
-            nodes.push(Shown { id, at: [0.0; 2], icon: Icon::Folder, name: AREAS[area].1.to_owned(), does, picture: false, count: Some(count), taken, ports, wrong: None });
+            nodes.push(Shown { id, at: [0.0; 2], icon: Icon::Folder, name: AREAS[area].1.to_owned(), does, picture: false, middle: false, count: Some(count), taken, ports, wrong: None });
         }
         let area_of = |id: u32| match what(id) {
             What::Screen(n) => graph.screens[n].area,
@@ -338,7 +341,7 @@ impl Sheet {
     fn arrange(&mut self, graph: &Graph, columns: [Vec<u32>; 3], near: &BTreeSet<u32>, moved: &BTreeMap<u32, [f32; 2]>) {
         // Keep the focus in the middle even on a deep map. A step along a
         // wire should never shrink every screen to accommodate remote areas.
-        let stride = SCREEN_WIDTH + 96.0;
+        let stride = MIDDLE_WIDTH + t::size::COMBO_MIN;
         let mut places = BTreeMap::new();
         let mut groups = Vec::new();
         let mut bottom = 0.0f32;
@@ -360,6 +363,8 @@ impl Sheet {
             let mut last = None;
             let mut stack = Vec::new();
             for id in column {
+                let node = self.nodes.iter_mut().find(|node| node.id == id).unwrap();
+                node.middle = index == 1;
                 let area = match what(id) {
                     What::Screen(i) => Some(graph.screens[i].area),
                     What::Area(_) => None,
@@ -374,7 +379,7 @@ impl Sheet {
                     groups.last_mut().unwrap().1.push(id);
                 }
                 stack.push((id, y));
-                y += self.node(id).unwrap().height();
+                y += node.height();
                 last = area;
             }
             bottom = bottom.max(y * 0.5);
@@ -386,6 +391,9 @@ impl Sheet {
                     let Some(id) = beside.pop() else { break };
                     local.insert(id);
                     places.insert(id, [x, top]);
+                    if let Some(node) = self.nodes.iter_mut().find(|node| node.id == id) {
+                        node.middle = index == 1;
+                    }
                     bottom = bottom.max(y * 0.5 + 114.0);
                     if let What::Screen(i) = what(id) {
                         groups.push((graph.screens[i].area, vec![id]));
@@ -402,7 +410,7 @@ impl Sheet {
                 What::Screen(i) => (graph.screens[i].area, depths[i]),
                 What::Area(a) => (a, None),
             };
-            Boxed { id: n.id, area, depth, size: [SCREEN_WIDTH, n.height()] }
+            Boxed { id: n.id, area, depth, size: rect(&n.node(None, false)).size }
         }).collect();
         for (id, [x, y]) in lay(&rest) {
             places.insert(id, [x - stride, y + bottom + 112.0]);

@@ -79,7 +79,6 @@ const TABLE_HEAD: f32 = 22.0;
 const SELECTED_EDGE: f32 = 2.0;
 /// A split can require compact rows even when the window is wide.
 const WIDE_TABLE_MIN: f32 = 576.0;
-const WIDE_WINDOW_MIN: f32 = size::LEFT.0 + size::RIGHT.0 + size::EMPTY_WIDTH;
 const SIZE_CELL: f32 = 64.0;
 const WIDE_ACTION: f32 = 84.0;
 const COMPACT_ACTION: f32 = 52.0;
@@ -134,7 +133,7 @@ impl Columns {
     /// labels that exceed the space normally reserved for them.
     pub(crate) fn of(ui: &Ui, rows: &[Thing<'_>], width: f32) -> Self {
         let action = rows.iter().filter_map(|r| r.act).map(|a| ui.calc_text_size(a.0)[0].ceil()).fold(0.0, f32::max);
-        Self::fitted(width, action, ui.io().display_size()[0] < WIDE_WINDOW_MIN)
+        Self::fitted(width, action, ui.io().display_size()[0] < size::GAMES_COMPACT)
     }
 
     fn fitted(width: f32, action: f32, compact_window: bool) -> Self {
@@ -416,7 +415,6 @@ const COMPACT_CARD_MIN: f32 = 128.0;
 // The shelf's flow and its sweep selection use the same inset and gap.
 const CARD_GAP: f32 = space::EDGE;
 const CARD_PAD: f32 = 2.0;
-const LEVEL_SHELF: f32 = 238.0;
 
 /// How the cards of a grid are laid: how many side by side, how wide one is
 /// and how many lines the longest name of them takes.
@@ -430,7 +428,7 @@ pub(crate) struct Grid {
 
 impl Grid {
     pub(crate) fn of<'a>(ui: &Ui, names: impl Iterator<Item = &'a str>, width: f32) -> Self {
-        let mut grid = Self::across(width, ui.io().display_size()[0] < WIDE_WINDOW_MIN);
+        let mut grid = Self::across(width, ui.io().display_size()[0] < size::GAMES_COMPACT);
         let room = (grid.width - 2.0 * CARD_PAD).max(1.0);
         grid.lines = names.map(|n| crate::ui::kit::words::wrap_lines(ui, n, room).len()).max().unwrap_or(1).clamp(1, 2);
         grid
@@ -448,7 +446,7 @@ impl Grid {
     /// Space for two complete rows, including names that wrap. Reserve it
     /// before the list is read so the split stays put when the game changes.
     pub(crate) const fn two_rows() -> f32 {
-        LEVEL_SHELF
+        size::GAMES_LEVELS
     }
 
     /// How tall a card of it is.

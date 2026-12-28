@@ -45,7 +45,7 @@ const LEFT_OUT: &str = "left-out";
 const LEVELS_H: f32 = crate::ui::kit::things::Grid::two_rows();
 /// Under this wide the window has no room for a column at the right: what
 /// is there stands under the list, beside its levels.
-const NARROW: f32 = size::LEFT.0 + size::RIGHT.0 + size::EMPTY_WIDTH;
+const NARROW: f32 = size::GAMES_COMPACT;
 const TAKE_OFF: &str = "Remove from list###games-take-off-ask";
 const START: &str = "Start a level###games-start-ask";
 const DELETE: &str = "Delete converted levels###games-delete-ask";
@@ -190,7 +190,8 @@ pub(in crate::ui) struct Games {
     on: Option<usize>,
     /// The arrows go through its levels, not through the list.
     in_levels: bool,
-    /// When the list has no room for Size, Details carries it.
+    /// The measured columns from this frame’s list, shared by drawing and paging.
+    columns: crate::ui::kit::things::Columns,
     /// Bring the one picked into the list's sight.
     go: bool,
     levels: levels::Levels,
@@ -310,7 +311,7 @@ impl Games {
             }
         } else if part.is_empty() {
             let at = self.shown.iter().position(|n| Some(*n) == self.on);
-            let page = (cx.room[1] / size::row()) as usize;
+            let page = (cx.room[1] / self.columns.row_height()) as usize;
             if let Some(to) = interact::list_step(ui, at, self.shown.len(), page) {
                 self.go = true;
                 return Some(Ask::Pick(self.rows[self.shown[to]].id.clone()));
@@ -659,7 +660,6 @@ impl Screen for Games {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         self.ready(cx);
-        self.keys(cx, "");
         // The API's `imports.view` asks for the log by reading it.
         let log = cx.app.imports.log.is_some();
         if log && !self.log.asked {
@@ -668,6 +668,8 @@ impl Screen for Games {
         self.log.asked = log;
         if let Some(ask) = self.list(cx) {
             self.answer(cx, ask);
+        } else {
+            self.keys(cx, "");
         }
         self.question(cx);
         self.start(cx);

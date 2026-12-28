@@ -355,6 +355,12 @@ pub(crate) mod size {
     pub(crate) const FORGE_PREVIEW: [f32; 2] = [220.0, 128.0];
     pub(crate) const PLAYLIST_SLOT: f32 = 32.0;
     pub(crate) const ROTATION_PICTURE: [f32; 2] = [140.0, 64.0];
+    pub(crate) const PLAYLIST_COMPARE_PICTURE: [f32; 2] = [52.0, 28.0];
+    pub(crate) const PLAYLIST_COMPARE_ROW: f32 = 36.0;
+    pub(crate) const PLAYLIST_COMPARE_NAME: f32 = 104.0;
+    pub(crate) const PLAYLIST_COMPARE_WEIGHT: f32 = 40.0;
+    pub(crate) const PLAYLIST_COMPARE_CHANCE: f32 = 60.0;
+    pub(crate) const SKULL_MISSION_PICTURE: f32 = 144.0;
     pub(crate) const GAMES_SEARCH: f32 = 220.0;
     pub(crate) const GAMES_LEVELS: f32 = 238.0;
     pub(crate) const GAMES_COMPACT: f32 = 900.0;
@@ -377,16 +383,21 @@ pub(crate) mod size {
     pub(crate) const MENU_MOMENT: f32 = 116.0;
     pub(crate) const MENU_SPEED: f32 = 76.0;
     pub(crate) const MENU_VIEWS: f32 = 132.0;
+    pub(crate) const MENU_ICON_TRIAL: [f32; 2] = [68.0, 56.0];
     pub(crate) const MENU_DESTINATION: f32 = 256.0;
     pub(crate) const MENU_STATE: f32 = 232.0;
     pub(crate) const HUD_STATE: f32 = 364.0;
     pub(crate) const VIEWS_PANE: f32 = 196.0;
     pub(crate) const ANIMATION_PANE: f32 = 204.0;
     pub(crate) const MENU_SHELF: f32 = 228.0;
+    pub(crate) const MENU_SHELF_PICTURE: f32 = 120.0;
+    pub(crate) const MENU_SHELF_ROW: f32 = 104.0;
     pub(crate) const VITAL_SAMPLE: [f32; 2] = [196.0, 72.0];
     pub(crate) const VITAL_STATE: f32 = 348.0;
     pub(crate) const WEAPON_STATE: f32 = 496.0;
     pub(crate) const SANDBOX_PROPERTIES: f32 = 264.0;
+    pub(crate) const SANDBOX_COMPARE_PIECES: f32 = 296.0;
+    pub(crate) const SANDBOX_COMPARE_COPY: f32 = 272.0;
     pub(crate) const MATRIX_COLUMNS: [f32; 2] = [172.0, 156.0];
 
     // Assistant, devices and performance.

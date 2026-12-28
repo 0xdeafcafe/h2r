@@ -21,7 +21,7 @@ fn plain(words: &str) -> String {
     words.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-pub(super) fn svg(sheet: &Sheet, fit: impl Fn(&str) -> String) -> String {
+pub(super) fn svg(sheet: &Sheet, fit: impl Fn(&str, f32) -> String) -> String {
     let nodes: Vec<_> = sheet
         .nodes
         .iter()
@@ -53,7 +53,7 @@ pub(super) fn svg(sheet: &Sheet, fit: impl Fn(&str) -> String) -> String {
     for ((n, shown), r) in nodes.iter().zip(&rects) {
         let [x, y] = r.at;
         let _ = writeln!(out, "<rect x=\"{x}\" y=\"{y}\" width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"{}\"/>", r.size[0], r.size[1], hex(t::PANE), hex(if n.wrong.is_some() { t::ERROR } else { t::BUTTON_LINE }));
-        let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" fill=\"{}\" font-weight=\"bold\">{}</text>", x + 8.0, y + 16.0, hex(t::TEXT), plain(&fit(&n.name)));
+        let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" fill=\"{}\" font-weight=\"bold\">{}</text>", x + 8.0, y + 16.0, hex(t::TEXT), plain(&fit(&n.name, r.size[0])));
         if let Some(count) = &n.count {
             let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" fill=\"{}\">{count}</text>", x + 8.0, y + 36.0, hex(t::LABEL));
             continue;
@@ -65,7 +65,7 @@ pub(super) fn svg(sheet: &Sheet, fit: impl Fn(&str) -> String) -> String {
                 let _ = writeln!(out, "<circle cx=\"{px}\" cy=\"{py}\" r=\"4\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>", hex(fill), hex(p.ink));
             }
             let words = if p.press.is_empty() || p.press == "event" { p.words.clone() } else { format!("{}  {}", p.press, p.words) };
-            let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" fill=\"{}\">{}</text>", x + 8.0, py + 4.0, hex(t::LABEL), plain(&fit(&words)));
+            let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" fill=\"{}\">{}</text>", x + 8.0, py + 4.0, hex(t::LABEL), plain(&fit(&words, r.size[0])));
         }
     }
     out.push_str("</svg>\n");

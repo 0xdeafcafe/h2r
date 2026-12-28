@@ -3,111 +3,140 @@
 
 use dear_imgui_rs::{TableColumnWidth, Ui};
 use hopper_edit::model::MAX_WEIGHT;
+use hopper_edit::map_variants::level_name;
 
 use crate::app::Action;
 use crate::app::live_account::PLAYLISTS_MOVED;
 use crate::app::playlist_live::{Cell, Change, PlaylistLiveAction};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card;
+use crate::ui::kit::card::{self, Shown};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
-use crate::ui::kit::row::{self, Table};
+use crate::ui::kit::row::{Table, TableRow};
 use crate::ui::kit::tips::{self, Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::text;
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
+use crate::theme;
 
 use super::entries;
 
-const COMPARISON_PICTURE: [f32; 2] = [size::VALUE_ROW_INLINE, size::PANE_TOOLS];
+const TURN: &str = "Players get the new rotation at their next sign-in.";
 
-fn value(cell: Option<&Cell>, absent: &str) -> (String, Option<f64>) {
+fn share(weight: u32, total: u64) -> f64 {
+    f64::from(weight.clamp(1, MAX_WEIGHT)) / total as f64
+}
+
+fn value(cell: Option<&Cell>, absent: &str) -> String {
     match cell {
-        None => (absent.to_owned(), None),
-        Some(Cell::Words(words)) if words.is_empty() => ("Blank".to_owned(), None),
-        Some(Cell::Words(words)) => (words.clone(), None),
-        Some(Cell::Entry { weight, total }) => {
-            let share = f64::from((*weight).clamp(1, MAX_WEIGHT)) / *total as f64;
-            (format!("{weight}   {}", entries::chance(share)), Some(share))
-        }
+        None => absent.to_owned(),
+        Some(Cell::Words(words)) if words.is_empty() => "Blank".to_owned(),
+        Some(Cell::Words(words)) => words.replace(['\n', '\r'], " "),
+        Some(Cell::Entry { weight, total }) => format!("{weight}   {}", entries::chance(share(*weight, *total))),
     }
 }
 
-/// Show the weight and chance on one line. The scale of both bars is
-/// the same, from no chance to certainty.
-fn cell(ui: &Ui, (words, share): &(String, Option<f64>)) {
-
-    let width = ui.content_region_avail()[0];
-    if let Some(share) = share {
-        let readout = ui.calc_text_size("1000   100.0%")[0].ceil();
-        if width >= readout + size::ROW + space::EDGE {
-            layout::across(ui, [width, size::row()], &[Len::REST, Len::Is(readout)], space::EDGE, |n, cell| {
-                if n == 0 {
-                    cell.stick(Stick::Centre, [cell.width(), space::FIELD]).draw(ui, |bar| {
-                        feedback::progress(ui, bar.width(), Some(*share as f32));
-                    });
-                } else {
-                    row::cell_right(ui, words);
-                }
-            });
-        } else {
-            row::cell_right(ui, words);
-        }
+fn line(ui: &Ui, area: Area, words: &str, right: bool, ink: [f32; 4]) {
+    let area = if right {
+        area.stick(Stick::Right, [ui.calc_text_size(words)[0].ceil(), area.height()])
     } else {
-        words::body(ui, words::fit(ui, &words.replace(['\n', '\r'], " "), width.max(1.0)));
+        area
+    };
+    let [x, y] = area.corners().0;
+    text(ui, &theme::paint(), x, y, area.height(), area.width(), ink, words);
+}
+
+fn columns(width: f32) -> [Len; 4] {
+    let name = size::PLAYLIST_COMPARE_PICTURE[0] + space::EDGE + size::PLAYLIST_COMPARE_NAME;
+    let (weight, chance) = (size::PLAYLIST_COMPARE_WEIGHT, size::PLAYLIST_COMPARE_CHANCE);
+    if width >= name + weight + chance + 4.0 * space::EDGE {
+        return [Len::Is(name), Len::REST, Len::Is(weight), Len::Is(chance)];
     }
+    [
+        Len::REST,
+        Len::Is(0.0),
+        Len::Part { share: 0.2, least: 0.0, most: weight },
+        Len::Part { share: 0.25, least: 0.0, most: chance },
+    ]
+}
+
+fn heading(ui: &Ui, area: Area, words: &str) {
+    let cells = area.columns(&columns(area.width()), space::EDGE);
+    line(ui, cells[0], words, false, t::TEXT);
+    line(ui, cells[2], "Weight", true, t::DIM);
+    line(ui, cells[3], "Chance", true, t::DIM);
+}
+
+fn entry(ui: &Ui, area: Area, name: &str, picture: Option<Shown>, weight: u32, total: u64, draft: bool) {
+    let cells = area.columns(&columns(area.width()), space::EDGE);
+    let picture_width = if cells[0].width() >= size::PLAYLIST_COMPARE_PICTURE[0] + size::ICON + space::EDGE {
+        size::PLAYLIST_COMPARE_PICTURE[0]
+    } else {
+        0.0
+    };
+    let left = cells[0].columns(&[Len::Is(picture_width), Len::REST], if picture_width > 0.0 { space::EDGE } else { 0.0 });
+    if let Some(picture) = picture.filter(|_| picture_width > 0.0) {
+        let (min, max) = left[0].stick(Stick::Centre, size::PLAYLIST_COMPARE_PICTURE).corners();
+        card::cover(ui, picture, min, max, [0.5; 2]);
+    }
+    line(ui, left[1], name, false, t::TEXT);
+    let chance = share(weight, total);
+    cells[1].stick(Stick::Centre, [cells[1].width(), space::EDGE]).draw(ui, |bar| {
+        let ink = if draft { t::ACCENT } else { t::DIM };
+        feedback::progress_labelled(ui, bar.size(), Some(chance as f32), ink, "");
+    });
+    line(ui, cells[2], &weight.to_string(), true, t::TEXT);
+    line(ui, cells[3], &entries::chance(chance), true, t::TEXT);
 }
 
 fn comparison(cx: &mut Cx<'_, '_>, changes: &[Change]) {
     let ui = cx.ui;
-    let Some(table) = Table::data(ui, "##playlist-changes", 4, [0.0, 0.0]) else { return };
-    let wide = ui.content_region_avail()[0] >= size::DIALOG_CREATION;
-    let heads = if wide {
-        ["Playlist and change", "On Live    ·    Weight and chance", "After publishing    ·    Weight and chance"]
-    } else {
-        ["Change", "On Live", "After publishing"]
-    };
-    table.column("", Some(TableColumnWidth::Fixed(COMPARISON_PICTURE[0])));
+    let Some(table) = Table::data(ui, "##playlist-changes", 2, [0.0, 0.0]) else { return };
+    let heads = ["On Live", "After publishing"];
     for name in heads {
-        table.column(name, None);
+        table.column(name, Some(TableColumnWidth::Stretch(1.0)));
     }
-    table.head(&[]);
+    let band = TableRow::Standard.height();
+    table.heading(band);
+    for (n, name) in heads.into_iter().enumerate() {
+        table.cell(n);
+        heading(ui, Area::here(ui, [ui.content_region_avail()[0], size::BODY_LINE]), name);
+    }
     for change in changes {
         let slot = change.playlist;
         let name = format!("{:02}   {}", slot + 1, change.title);
         let id = format!("{name}###playlist-change-{slot}");
         let tip = Tip::new(&name, "Show this playlist in the editor");
-        table.row(size::row());
-        table.cell(1);
-        if table.pick(&id, &tip, slot == cx.app.hopper_selected, size::row()) {
+        table.row(band);
+        table.cell(0);
+        if table.pick(&id, &tip, slot == cx.app.hopper_selected, size::BODY_LINE) {
             cx.app.hopper_selected = slot;
         }
         for (n, diff) in change.rows.iter().enumerate() {
             let before = value(diff.before.as_ref(), "New");
             let after = value(diff.after.as_ref(), "Removed");
-            let note = format!("On Live   {}\nAfter publishing   {}", before.0, after.0);
+            let note = format!("On Live   {before}\nAfter publishing   {after}");
             let tip = Tip::new(&diff.label, "Show this playlist in the editor").note(&note);
-            table.row(COMPARISON_PICTURE[1]);
-            table.cell(0);
-            if let Some(picture) = diff.map.and_then(|map| entries::shot(cx, map)) {
-                Area::here(ui, [ui.content_region_avail()[0], COMPARISON_PICTURE[1]])
-                    .stick(Stick::Centre, COMPARISON_PICTURE)
-                    .draw(ui, |image| {
-                        let (min, max) = image.corners();
-                        card::cover(ui, picture, min, max, [0.5; 2]);
-                    });
+            let picture = diff.map.and_then(|map| entries::shot(cx, map));
+            let name = diff.map.map_or_else(|| diff.label.clone(), level_name);
+            table.row(size::PLAYLIST_COMPARE_ROW);
+            for (side, (cell, words)) in [(diff.before.as_ref(), &before), (diff.after.as_ref(), &after)].into_iter().enumerate() {
+                table.cell(side);
+                let area = Area::here(ui, [ui.content_region_avail()[0], size::PLAYLIST_COMPARE_PICTURE[1]]);
+                if side == 0 && table.pick(&format!("###playlist-pair-{slot}-{n}"), &tip, false, size::PLAYLIST_COMPARE_PICTURE[1]) {
+                    cx.app.hopper_selected = slot;
+                }
+                area.overlay(ui, |room| match cell {
+                    Some(Cell::Entry { weight, total }) => entry(ui, room, &name, picture, *weight, *total, side == 1),
+                    _ => {
+                        let columns = room.columns(&[Len::REST; 2], space::EDGE);
+                        line(ui, columns[0], &name, false, t::TEXT);
+                        line(ui, columns[1], words, true, t::DIM);
+                    }
+                });
             }
-            table.cell(1);
-            let name = words::fit(ui, &diff.label, ui.content_region_avail()[0]);
-            let id = format!("{name}###playlist-pair-{slot}-{n}");
-            if table.pick(&id, &tip, false, COMPARISON_PICTURE[1]) {
-                cx.app.hopper_selected = slot;
-            }
-            table.cell(2);
-            cell(ui, &before);
-            table.cell(3);
-            cell(ui, &after);
         }
     }
 }
@@ -143,15 +172,12 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let width = area.pad(pad).width();
     let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
     let gap = [space::WORD, space::ICON];
-    let [first, second, third] = sizes.map(|size| size[0]);
-    let lines = if first + second + third + 2.0 * gap[0] <= width {
-        1
-    } else if (first + second).min(second + third) + gap[0] <= width {
-        2
-    } else {
-        3
-    };
-    let foot = dock.cut(Edge::Bottom, Len::Is(lines as f32 * size::button() + (lines - 1) as f32 * gap[1] + 2.0 * space::ICON));
+    let commands = sizes.iter().map(|size| size[0]).sum::<f32>() + (sizes.len() - 1) as f32 * gap[0];
+    let commands = commands.min(width);
+    let turn = read && !changes.is_empty();
+    let inline = turn && width >= commands + ui.calc_text_size(TURN)[0].ceil() + gap[0];
+    let foot_height = layout::flow_height(commands, gap, &sizes) + 2.0 * space::ICON;
+    let foot = dock.cut(Edge::Bottom, Len::Is(foot_height));
     dock.rest().scroll(ui, "##playlist-live", |_| {
         match &cx.app.playlist_live.last {
             Some(Err(why)) => {
@@ -177,15 +203,24 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
             if !moved { words::muted(ui, "These playlists match the last comparison with Live."); }
         } else {
             comparison(cx, &changes);
-            words::muted(ui, "Players get the new rotation at their next sign-in.");
+            if turn && !inline {
+                words::muted(ui, TURN);
+            }
         }
     });
     let mut to = None;
     foot.pad(pad).draw(ui, |foot| {
-        layout::flow(ui, foot.width(), gap, &sizes, |n, room| {
-            if buttons[n].width(room.width()).show(ui) {
-                to = Some(n);
-            }
+        let parts = foot.columns(&[Len::REST, Len::Is(commands)], gap[0]);
+        if inline {
+            line(ui, parts[0], TURN, false, t::DIM);
+        }
+        let commands = foot.stick(Stick::Right, [commands, foot.height()]);
+        commands.draw(ui, |commands| {
+            layout::flow(ui, commands.width(), gap, &sizes, |n, room| {
+                if buttons[n].width(room.width()).show(ui) {
+                    to = Some(n);
+                }
+            });
         });
     });
     let to = to.and_then(|n| actions.into_iter().nth(n));

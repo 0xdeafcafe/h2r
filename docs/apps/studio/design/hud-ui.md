@@ -105,8 +105,8 @@ nine languages, **Also drawn on**, and the button pictures as pictures.
 | Pieces | Select a widget in the list or picture. Drag or use arrows to move it. Shift moves ten pixels. Properties edits the selected widget. |
 | State and Behaviour | Hit and Recharge play on all three HUDs. Pause or drag the playhead to inspect a piece's visibility and values. Stop restores the manual inputs. |
 | View | Choose the window size, one, two or four players, language, word treatment and panel. On a wide screen, Edges follows the window sides and Centred keeps the HUD in a central 4:3 frame. |
-| Weapons | Pick a weapon in the left tab. Its panel stays in the large picture. Drag inside the inset to move the picture or pull a corner to size it. |
-| Picture | Turn the model, adjust lines, size and position, or choose authored art where available or a local transparent PNG. Same in all three HUDs links the fitting. Reset restores the import fitting. |
+| Weapons | Pick a weapon in the left tab. In Now, drag inside the inset to move the picture or pull a corner to size it. Before shows the saved HUD and its weapon art. |
+| Picture | The pane heading names the held weapon. Turn the model, adjust lines, size and position, or choose authored art where available or a local transparent PNG. Same in all three HUDs links the fitting. Reset restores the import fitting. |
 | Compare | Hold the same weapon and state in three views. Pick a matching piece and drag it onto another view or use Copy. Look takes artwork, mirroring and sequences or fonts. Whole piece also takes placement, behaviour and references. |
 | Save locally | Keep field changes, named references and picture settings in `studio-huds.json` in the local tag store. The next store build reads them. Only a supplied PNG's alpha mask is stored. Save reports failures in the status bar and Log. |
 
@@ -193,7 +193,7 @@ returns to the level render. Game and Difference keep their own captures.
 | The picture | 640 by 480 at 100 %. It opens fitted; zooms are 25 % to 800 % |
 | A grip | 7 across, 14 to hit |
 | Snap | 6 points on the screen, whatever the zoom |
-| State | 296 high |
+| State | 364 high for a HUD, 232 for a menu |
 
 | Gesture | Does |
 |---|---|
@@ -324,8 +324,9 @@ In a package's HUD a piece under another has that one's pixels.
 
 ## Moments
 
-**Animation** at the foot has a track for each piece over the moment picked
-(`app/menus/moments.rs`). Its bar gives the time in milliseconds. The status bar
+**Animation** has a 204-point default drawer and a track for each piece
+over the moment picked (`app/menus/moments.rs`). Its bar gives the time
+in milliseconds. The status bar
 shows game ticks for opening and closing animations. Space plays the moment
 and **At rest** restores the picture.
 
@@ -429,8 +430,8 @@ the list, over the views of the kit
 ### Views
 
 Every view is drawn with sample words, and the one the open screen is on is marked.
-In Design the horizontal **Views** strip stays open under a menu while Kit
-shows Parts or Icons. Choosing a picture opens its trial in Kit.
+In Design the horizontal **Views** strip has a 196-point default drawer
+and stays open under a menu while Kit shows Parts or Icons. Choosing a picture opens its trial in Kit.
 The options under a view are tried on its picture first: options that don't go together
 say why there. **Use it on this screen** puts the screen on it with those options. Its
 words and its rows stay, and what it placed by hand goes. A screen the view has no room

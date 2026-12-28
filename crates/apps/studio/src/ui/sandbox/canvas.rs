@@ -18,7 +18,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::flat::{Flat, Frame, Hit, Part, Tone, View};
 use crate::ui::kit::keys;
 use crate::ui::kit::layout::{Area, Pad, Stick};
-use crate::ui::kit::tokens::{self as t, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::works::Works;
 use crate::ui::shell::Cx;
 
@@ -69,7 +69,7 @@ fn vital_sample(session: &mut HudSession, key: WidgetKey, state: &HudState) -> O
     let rect = shot.placed.iter().find(|p| p.key == key)?.rect?;
     let canvas = shot.canvas;
     let centre = [(rect.x0 + rect.x1) * 0.5, (rect.y0 + rect.y1) * 0.5];
-    let [width, height] = super::pieces::SAMPLE_SIZE;
+    let [width, height] = size::VITAL_SAMPLE;
     let aspect = width / height;
     let tall = rect.height().max(rect.width() / aspect) * 0.5 + space::edge();
     let wide = tall * aspect;
@@ -734,13 +734,13 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
     }
     let state = super::playback::state(cx.app);
     let shape = Shape::of(cx.app, state.mode);
-    let before = !weapons && (cx.app.sandbox_design.before
+    let before = cx.app.sandbox_design.before
         || (cx.focused
             && !ui.io().want_text_input()
             && ui.is_key_down(Key::B)
             && !ui.io().key_ctrl()
             && !ui.io().key_super()
-            && !ui.io().key_alt()));
+            && !ui.io().key_alt());
     let background = cx.app.sandbox_design.sessions[game]
         .as_ref()
         .and_then(|session| background(cx.app, session));
@@ -835,6 +835,11 @@ fn weapon_picture(
     let at = slot.map(|slot| slot.at);
     let panel = slot.map(WeaponSlot::size);
     cx.app.sandbox_design.weapons.panel = panel;
+    if doc.drawing.as_ref().is_some_and(|shot| shot.before) {
+        let texture = doc.texture(cx, id, background, None);
+        passive(cx.ui, area, texture, shape.size(), NO_HUD, space::edge());
+        return;
+    }
     let icon = panel.and_then(|[w, h]| {
         super::icon(cx.app, w, h)
             .ok()

@@ -44,11 +44,13 @@ impl Running {
         Area::here(ui, [width, size::SCRIPT_PICTURE]).draw(ui, |area| {
             let (top, bottom) = area.corners();
             card::cover(ui, picture, top, bottom, [0.5; 2]);
-            let glass = area.pad(Pad::all(space::EDGE));
-            let name = crate::ui::kit::words::fit(ui, &name, glass.pad(Pad::sides(space::EDGE, 0.0)).width());
-            if !name.is_empty() {
-                let at = glass.stick(Stick::BottomLeft, [glass.width(), size::TOOL]).corners().0;
-                on_glass(ui, "script-live-level", at, None, &[(&name, t::MARK)]);
+            let glass = area.inset(Stick::BottomLeft, [area.width(), size::TOOL], Pad::all(space::EDGE));
+            let room = glass.pad(Pad::sides(space::EDGE, 0.0)).width().floor();
+            let name = crate::ui::kit::words::fit(ui, &name, room);
+            if !name.is_empty() && ui.calc_text_size(&name)[0] <= room {
+                glass.overlay(ui, |area| {
+                    on_glass(ui, "script-live-level", area.corners().0, None, &[(&name, t::MARK)]);
+                });
             }
         });
     }

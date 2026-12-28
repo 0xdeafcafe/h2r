@@ -23,6 +23,11 @@ fn press(h: &mut Headless, app: &mut App, part: &str) {
     step(h, app, Step::Click(part.to_owned(), Mouse::Left));
 }
 
+fn add_skull(h: &mut Headless, app: &mut App, key: &str) {
+    press(h, app, &format!("{SKULLS}###skull-card-{key}"));
+    step(h, app, Step::Key(Key::Space, 1));
+}
+
 /// `test` on page `key`, with a data folder that has nothing in it.
 fn page(key: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -52,18 +57,20 @@ fn order(app: &App) -> Vec<&str> {
 }
 
 #[test]
-fn a_skulls_box_puts_it_in_the_set_and_its_card_only_picks_it() {
+fn a_skull_has_a_box_only_when_it_is_in_the_set() {
     page("skulls", |h, app| {
         assert!(h.scene.find("win:pane-skulls-sets").is_ok(), "the saved ones are in front of the Library");
         press(h, app, &format!("{SKULLS}###skull-card-iron"));
         assert_eq!(app.game_setup.skulls.selected, 11);
         assert!(app.game_setup.skulls.set.on.is_empty(), "one press only picks it");
-        press(h, app, &format!("{SKULLS}##skull-card-iron-has"));
+        let tick = format!("{SKULLS}##skull-card-iron-has");
+        assert!(h.scene.find(&tick).is_err());
+        step(h, app, Step::Key(Key::Space, 1));
         assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
-        press(h, app, &format!("{SKULLS}##skull-card-iron-has"));
+        press(h, app, &tick);
         assert!(app.game_setup.skulls.set.on.is_empty());
         step(h, app, Step::Click(format!("{SKULLS}###skull-card-iron"), Mouse::Double));
-        assert_eq!(app.game_setup.skulls.set.on, ["iron"], "a double press is its box");
+        assert_eq!(app.game_setup.skulls.set.on, ["iron"], "a double press adds it");
     });
 }
 
@@ -101,7 +108,7 @@ fn filtering_skulls_keeps_their_real_indices_and_never_changes_the_set() {
 #[test]
 fn duplicating_a_set_keeps_the_original_and_undo_returns_to_its_file() {
     page("skulls", |h, app| {
-        press(h, app, &format!("{SKULLS}##skull-card-iron-has"));
+        add_skull(h, app, "iron");
         let package = app.save_package(None).unwrap();
         let path = app.skulls_save(&package).unwrap();
         let kind = content::package::Kind::Data;
@@ -154,7 +161,7 @@ fn new_asks_before_it_puts_a_changed_set_away() {
     page("skulls", |h, app| {
         press(h, app, "tools-skulls>##skulls-new");
         assert!(app.game_setup.skulls.pending.is_none(), "there is nothing to lose");
-        press(h, app, &format!("{SKULLS}##skull-card-iron-has"));
+        add_skull(h, app, "iron");
         press(h, app, "tools-skulls>##skulls-new");
         assert!(app.game_setup.skulls.pending.is_some());
         step(h, app, Step::Key(Key::Escape, 1));
@@ -268,7 +275,7 @@ fn the_skull_filter_shows_membership_and_duplicate_is_reversible() {
         assert!(app.game_setup.skulls.step(true));
         assert_eq!(app.game_setup.skulls.set.name, old);
         h.frames(app, 3).unwrap();
-        press(h, app, "screen-skulls>##skull-card-blind-has");
+        add_skull(h, app, "blind");
         press(h, app, "tools-skulls>###skull-filter-1");
         assert!(h.scene.find("screen-skulls>###skull-card-blind").is_ok());
         assert!(h.scene.find("screen-skulls>###skull-card-envy").is_err());
@@ -286,7 +293,7 @@ fn skulls_empty_filter_recovers_and_members_open_without_toggling() {
     page("skulls", |h, app| {
         press(h, app, "tools-skulls>###skull-filter-1");
         press(h, app, "screen-skulls>###skull-reset");
-        press(h, app, "screen-skulls>##skull-card-iron-has");
+        add_skull(h, app, "iron");
         press(h, app, "screen-skulls>###skull-card-envy");
         press(h, app, "pane-skulls-about>###skull-member-iron");
         assert_eq!(app.game_setup.skulls.selected, 11);

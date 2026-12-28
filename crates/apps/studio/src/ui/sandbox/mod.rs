@@ -475,15 +475,15 @@ impl Screen for Sandbox {
         if mode == Mode::Mixer {
             return vec![
                 Pane::new("mixes", "Mixes", Icon::Layers, Place::Left).size(size::LEFT.1[0]),
-                Pane::new("mix-properties", "Properties", Icon::Settings, Place::Right).size(size::DIALOG_PREVIEW),
+                Pane::new("mix-properties", "Properties", Icon::Settings, Place::Right).size(size::SANDBOX_PROPERTIES),
             ];
         }
         let pieces = Pane::new("pieces", "Pieces", Icon::Layers, Place::Left);
         let state = Pane::new("state", "State", Icon::Controller, Place::Below);
         if mode == Mode::Compare {
             return vec![
-                pieces.size(size::RIGHT.0),
-                Pane::new("copy", compare::copy_title(app), Icon::Copy, Place::Right).size(size::DIALOG_PREVIEW),
+                pieces.size(size::SANDBOX_COMPARE_PIECES),
+                Pane::new("copy", "Copy", Icon::Copy, Place::Right).size(size::SANDBOX_COMPARE_COPY),
                 Pane::new("differences", "Differences", Icon::Measure, Place::Foot),
                 state,
             ];
@@ -494,15 +494,24 @@ impl Screen for Sandbox {
         ];
         if mode == Mode::Weapons {
             panes.push(Pane::new("picture", "Picture", Icon::Picture, Place::Right));
-            panes.push(state.size(size::DIALOG_WIDTH));
+            panes.push(state.size(size::WEAPON_STATE));
         } else {
             panes.push(Pane::new("properties", "Properties", Icon::Settings, Place::Right));
             panes.push(
-                Pane::new("behaviour", pieces::sample_title(app), Icon::Play, Place::Foot).size(size::SCREEN_STRIP[0]),
+                Pane::new("behaviour", "Behaviour", Icon::Play, Place::Foot).size(size::SCREEN_STRIP[0]),
             );
-            panes.push(state);
+            panes.push(state.size(size::VITAL_STATE));
         }
         panes
+    }
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        let title = match id {
+            "behaviour" => pieces::sample_title(app),
+            "copy" => compare::copy_title(app),
+            "picture" => return weapons::picture_title(app),
+            _ => return None,
+        };
+        Some(title.to_owned())
     }
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {

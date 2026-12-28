@@ -703,8 +703,6 @@ fn vital_presets(ui: &Ui, input: u8, base: &HudState) -> Option<HudState> {
     next
 }
 
-pub(super) const SAMPLE_SIZE: [f32; 2] = [size::LEVEL_CARD, size::LEVEL_PICTURE];
-
 fn samples(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let Some(input) = selected_vital(cx.app) else {
@@ -724,9 +722,11 @@ fn samples(cx: &mut Cx<'_, '_>) {
     let recharge = cx.app.sandbox_design.playback.name() == Some("recharge");
     let current = frame.input(input).0;
     let gap = space::edge();
+    let [sample_w, sample_h] = size::VITAL_SAMPLE;
+    let card_h = sample_h + space::FIELD + size::row();
     Area::here(ui, cx.room).pad(Pad::all(gap)).scroll(ui, "sandbox-samples", |column| {
         column.put(|width| place::tiles(
-            ui, width, [SAMPLE_SIZE[0], SAMPLE_SIZE[1] + size::row()], gap, examples.len(),
+            ui, width, [sample_w, card_h], gap, examples.len(),
             |i, tile| {
                 let (label, value) = examples[i];
                 let id = format!("sandbox-vital-sample-{i}");
@@ -740,8 +740,9 @@ fn samples(cx: &mut Cx<'_, '_>) {
                     selected: if is_recharge { recharge } else { !recharge && (current - value).abs() < 0.005 },
                     off: None,
                 };
-                let mut tile = Dock::new(ui, tile);
-                let hit = tile.top(SAMPLE_SIZE[1], |picture| card.plain(ui, picture.size()));
+                let mut tile = Dock::new(ui, tile.stick(Stick::Top, [sample_w, card_h]));
+                tile.gap(space::FIELD);
+                let hit = tile.top(sample_h, |picture| card.plain(ui, picture.size()));
                 tile.fill(|caption| {
                     let label = words::fit(ui, label, caption.width());
                     let width = ui.calc_text_size(&label)[0].ceil();

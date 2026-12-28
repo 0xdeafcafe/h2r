@@ -468,7 +468,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
     let columns = [Len::REST; TITLES.len()];
     let width = layout::solve(&columns, cx.room[0], size::PANE_GAP)
         .into_iter().map(|(_, width)| width).fold(f32::INFINITY, f32::min);
-    let height = (size::row() + width * frame[1] / frame[0]).min(cx.room[1]);
+    let height = (size::PROPERTY + width * frame[1] / frame[0]).min(cx.room[1]);
     layout::across(ui, [cx.room[0], height], &columns, size::PANE_GAP, |game, area| {
         preview_column(cx, game, frame, area);
     });
@@ -482,9 +482,10 @@ fn preview_column(cx: &mut Cx<'_, '_>, game: usize, frame: [f32; 2], area: Area)
     let title = TITLES[game];
     let _id = ui.push_id(title);
     let mut dock = Dock::new(ui, area);
-    dock.top(size::row(), |head| {
+    dock.top(size::PROPERTY, |head| {
         let active = cx.app.sandbox_design.game == game;
         let row = Row::new("compare-hud", title)
+            .pitch(size::PROPERTY)
             .selected(active, true)
             .does("Selects this HUD as the copy source")
             .off(hud(cx.app, game).is_none().then_some(HUD_MISSING))

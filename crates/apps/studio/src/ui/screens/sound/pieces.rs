@@ -225,7 +225,7 @@ impl Arrangement {
             };
             Node {
                 id: n as u32, at, icon: Icon::Sound, name: &names[n],
-                does: "Pick this piece. Double click to hear it", picture, screen: false,
+                does: "Pick this piece. Double click to hear it", picture, screen: false, middle: false,
                 takes: if detail { Vec::new() } else { vec![dot(colour)] },
                 gives: vec![Dot { name: &notes[n], ..dot(colour) }], wrong: None, off: false,
             }

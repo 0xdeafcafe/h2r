@@ -222,8 +222,9 @@ impl Plate<'_> {
         let rest = if self.selected { t::SELECTED_CARD } else { t::PANE };
         fill(&dl, on.min, on.max, on.ease(rest, t::FIELD_HOVER, t::FIELD_HOVER));
         let clip = dl.clip(on.min, on.max);
-        let a = on.min.map(|v| v + edge);
-        let b = [a[0] + image_w, on.max[1] - edge];
+        let picture_h = (image_w * 0.75).round();
+        let a = [on.min[0] + edge, mid(on.min[1], tall, picture_h)];
+        let b = [a[0] + image_w, a[1] + picture_h];
         if image_w > 0.0 {
             fill(&dl, a, b, THUMB);
             self.preview(ui, &dl, a, b, pixels);
@@ -246,7 +247,8 @@ impl Plate<'_> {
     }
 
     pub(crate) fn beside_height(image_w: f32) -> f32 {
-        (image_w * 0.75).round() + 2.0 * space::edge()
+        let pad = size::MENU_SHELF_ROW - (size::MENU_SHELF_PICTURE * 0.75).round();
+        ((image_w * 0.75).round() + pad).max(size::ROW)
     }
 
     fn preview(&self, ui: &Ui, dl: &Paint, min: [f32; 2], max: [f32; 2], pixels: [u32; 2]) {

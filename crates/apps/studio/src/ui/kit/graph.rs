@@ -13,6 +13,7 @@ use shader_edit::canvas::{self, Rect};
 use super::card::THUMB;
 use super::field::TextField;
 use super::icon::{self, Icon};
+use super::layout::{Area, Pad, Stick};
 use super::tips::Tip;
 use super::tokens as t;
 use super::touch::{Touch, aside, fill, glass, label, line, still, text, tight, touch};
@@ -48,6 +49,7 @@ const FRAME: f32 = 12.0;
 /// A menu has room for a controller glyph beside a full row, and a 4:3 preview.
 pub(crate) const SCREEN_WIDTH: f32 = 180.0;
 const AREA_WIDTH: f32 = 196.0;
+pub(crate) const MIDDLE_WIDTH: f32 = 186.0;
 const LEGEND_INSET: f32 = 12.0;
 const LEGEND_GAP: f32 = 12.0;
 /// A broken line: so much of it drawn, and so much left out, on the screen.
@@ -98,6 +100,8 @@ pub(crate) struct Node<'a> {
     pub picture: Option<Option<TextureId>>,
     /// Its picture is a whole screen, 4:3.
     pub screen: bool,
+    /// Menu Flow’s middle column has the same width for screens and folded areas.
+    pub middle: bool,
     pub takes: Vec<Dot<'a>>,
     pub gives: Vec<Dot<'a>>,
     /// What is wrong with it and what to do, beside it in red.
@@ -383,15 +387,14 @@ struct Place {
     clip: Option<[f32; 2]>,
 }
 
-/// An inset key below the panning surface. Narrow panes wrap between entries.
-/// Returns the room left for the canvas, with the cursor at its top left.
-pub(crate) fn legend(ui: &Ui, room: [f32; 2], parts: &[(&str, [f32; 4])]) -> [f32; 2] {
-    let corner = ui.cursor_screen_pos();
+/// A key over the canvas, inset from its bottom and left edges.
+pub(crate) fn legend(ui: &Ui, area: Area, parts: &[(&str, [f32; 4])]) -> Option<Area> {
+    let room = area.size();
     let pad = t::space::EDGE;
     let width = room[0] - 2.0 * (LEGEND_INSET + pad);
     let marker = t::size::ICON;
     if parts.is_empty() || width <= marker {
-        return room;
+        return None;
     }
     let (mut x, mut y, mut used) = (0.0, 0.0, 0.0_f32);
     let mut entries = Vec::with_capacity(parts.len());
@@ -406,15 +409,14 @@ pub(crate) fn legend(ui: &Ui, room: [f32; 2], parts: &[(&str, [f32; 4])]) -> [f3
         x += w + LEGEND_GAP;
     }
     let height = y + t::size::BAND;
-    let reserved = height + LEGEND_INSET;
-    if reserved + t::size::ROW > room[1] {
-        return room;
+    if height + 2.0 * LEGEND_INSET > room[1] {
+        return None;
     }
-    let top = corner[1] + room[1] - reserved;
-    let left = corner[0] + LEGEND_INSET;
+    let key = area.inset(Stick::BottomLeft, [used + 2.0 * pad, height], Pad::all(LEGEND_INSET));
+    let (a, b) = key.corners();
+    let [left, top] = a;
     let dl = theme::paint();
-    fill(&dl, [corner[0], top], [corner[0] + room[0], corner[1] + room[1]], t::DOCUMENT);
-    glass(&dl, [left, top], [left + used + 2.0 * pad, top + height]);
+    glass(&dl, a, b);
     for (x, y, w, words, colour) in entries {
         let x = left + pad + x;
         let y = top + y;
@@ -428,7 +430,7 @@ pub(crate) fn legend(ui: &Ui, room: [f32; 2], parts: &[(&str, [f32; 4])]) -> [f3
         }
         text(ui, &dl, x + marker, y, t::size::BAND, w - marker, t::LABEL, words);
     }
-    [room[0], room[1] - reserved]
+    Some(key)
 }
 
 impl Place {
@@ -1529,7 +1531,7 @@ fn row_text(ui: &Ui, n: &Node<'_>, row: usize, left: f32, right: f32, zoom: f32)
 }
 
 fn node_width(n: &Node<'_>) -> f32 {
-    if folded(n) { AREA_WIDTH } else if n.screen { SCREEN_WIDTH } else { canvas::WIDTH }
+    if n.screen && n.middle { MIDDLE_WIDTH } else if folded(n) { AREA_WIDTH } else if n.screen { SCREEN_WIDTH } else { canvas::WIDTH }
 }
 
 /// A usual preview or the 4:3 view of a whole screen.
@@ -1611,7 +1613,7 @@ mod tests {
 
     fn node(id: u32, at: [f32; 2], takes: usize, gives: usize) -> Node<'static> {
         let dot = Dot { name: "Colour", colour: t::TEXT, ..Dot::default() };
-        Node { id, at, icon: Icon::Colour, name: "Node", does: "", picture: None, screen: false, takes: vec![dot; takes], gives: vec![dot; gives], wrong: None, off: false }
+        Node { id, at, icon: Icon::Colour, name: "Node", does: "", picture: None, screen: false, middle: false, takes: vec![dot; takes], gives: vec![dot; gives], wrong: None, off: false }
     }
 
     fn end(node: u32, row: usize, gives: bool) -> End {
@@ -1728,7 +1730,7 @@ mod tests {
     }
 
     #[test]
-    fn the_key_leaves_its_own_rows_and_screen_ports_use_the_room_beside_in() {
+    fn the_key_overlays_the_corner_and_wraps_in_narrow_canvases() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = crate::headless::Headless::new([640.0, 480.0], 1.0).unwrap();
         let mut drawn = false;
@@ -1736,11 +1738,13 @@ mod tests {
             ui.window("Flow").size([600.0, 440.0], dear_imgui_rs::Condition::Always).build(|| {
                 let at = ui.cursor_screen_pos();
                 let parts = [("Game code", t::LABEL), ("Screen file", t::LINK), ("Dashed if assumed", t::DIM)];
-                let wide = legend(ui, [500.0, 380.0], &parts);
-                let narrow = legend(ui, [160.0, 380.0], &parts);
+                let wide = legend(ui, Area::here(ui, [500.0, 380.0]), &parts).unwrap();
+                let narrow = legend(ui, Area::here(ui, [160.0, 380.0]), &parts).unwrap();
                 assert_eq!(ui.cursor_screen_pos(), at);
-                assert_eq!(wide, [500.0, 344.0]);
-                assert!(narrow[1] < wide[1]);
+                assert_eq!(wide.height(), t::size::CHIP);
+                assert_eq!(wide.corners().0[0], at[0] + LEGEND_INSET);
+                assert_eq!(wide.corners().1[1], at[1] + 380.0 - LEGEND_INSET);
+                assert!(narrow.height() > wide.height());
                 let mut screen = node(1, [0.0; 2], 1, 2);
                 screen.screen = true;
                 screen.takes[0].name = "In";
@@ -1808,6 +1812,9 @@ mod tests {
         let material = node(1, [0.0; 2], 1, 1);
         let screen = Node { screen: true, ..material.clone() };
         let area = Node { icon: Icon::Folder, ..screen.clone() };
+        let middle = Node { middle: true, ..screen.clone() };
+        assert_eq!(rect(&middle).size[0], MIDDLE_WIDTH);
+        assert_eq!(rect(&Node { middle: true, ..area.clone() }).size[0], MIDDLE_WIDTH);
         assert_eq!([&material, &screen, &area].map(|n| rect(n).size[0]), [148.0, 180.0, 196.0]);
         assert_eq!(dot_at(&area, end(1, 0, true)), rect(&area).right());
         assert_eq!(dot_at(&screen, end(1, 0, true))[0], rect(&screen).right()[0]);

@@ -22,7 +22,7 @@ use crate::app::patch_store::package_label;
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::{CARD, Card, Shown};
+use crate::ui::kit::card::{CARD, Card, PicturedChoice, Shown};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
@@ -183,7 +183,9 @@ fn saved_row(cx: &Cx<'_, '_>, id: &str, name: &str, count: &str, (package, path)
     let does = if open { "It is open".to_owned() } else { format!("Opens it: {path} in {}", package_label(package)) };
     let icon = picture.map(|p| p.0);
     let card = Card { id, tip: Tip::new(name, &does).note(count).picture(icon), note: count, picture: icon, icon: Icon::Flag, selected: open, off: None };
-    missions::choice(cx.ui, &card, picture, [size::FORM_LABEL_MIN, size::DIAL]).clicked && !open
+    let format = PicturedChoice::CampaignSaved;
+    let room = [cx.ui.content_region_avail()[0], format.height()];
+    card.pictured(cx.ui, room, format, picture).clicked && !open
 }
 
 /// A starting point for an empty page, with its source cards beneath the heading.

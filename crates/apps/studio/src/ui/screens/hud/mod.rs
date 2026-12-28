@@ -59,8 +59,8 @@ use crate::ui::kit::bar;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How tall the state is under the values, and the checks at the foot.
-const HUD_STATE_H: f32 = size::EMPTY_WIDTH;
-const MENU_STATE_H: f32 = size::LEFT.0;
+const HUD_STATE_H: f32 = size::HUD_STATE;
+const MENU_STATE_H: f32 = size::MENU_STATE;
 const PLACEMENT_H: f32 = size::SCREEN_STRIP[0];
 const CHECKS_H: f32 = size::FORM_INLINE_MIN;
 /// How wide the end of the bar with Save map as is.
@@ -516,7 +516,8 @@ impl Hud {
             return super::parts::words_in(ui, words);
         }
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
-        pane.top(size::BAND, |_| findings::head(ui, "hud-checks", None));
+        let columns = findings::Layout::Menus;
+        pane.top(size::BAND, |_| findings::head_for(ui, "hud-checks", None, columns));
         pane.rest().scroll(ui, "##hud-checks", |column| column.put(|_| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for (n, check) in f.checks.iter().enumerate() {
@@ -537,7 +538,7 @@ impl Hud {
                 let words = over::problem(check);
                 let row = Finding::new(&id, level, &words, &place).does(&check.text).selected(on, cx.focused);
                 let row = row.fix(mend.map_or("", over::label), mend.map_or("", over::does));
-                let (hit, touch) = row.show(ui);
+                let (hit, touch) = row.show_in(ui, columns);
                 if reveal.as_ref().is_some_and(|wanted| wanted == check) {
                     ui.set_scroll_here_y(0.5);
                 }
@@ -561,7 +562,7 @@ impl Hud {
                 let piece = check.pieces.first().and_then(|id| f.pieces.iter().find(|p| &p.id == id));
                 let place = piece.map_or_else(|| there.words(), |p| format!("{}, {}", p.name, there.words()));
                 let row = Finding::new(&id, Level::Warning, &words, &place).does(&check.text).fix("Show it there", "Goes to that size or language, with the piece picked");
-                if row.show(ui).0.is_some() {
+                if row.show_in(ui, columns).0.is_some() {
                     cx.actions.push(Action::Menus(MenusAction::GoTo(*there)));
                     if let Some(piece) = check.pieces.first() {
                         cx.actions.push(App::piece_pick(&f.front, Some(piece)));

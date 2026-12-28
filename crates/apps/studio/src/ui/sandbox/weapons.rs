@@ -307,6 +307,7 @@ fn glyph_row(ui: &Ui, index: usize, row: &Row, texture: Option<TextureId>, selec
     let id = format!("sandbox-weapon-{index}");
     let mut item = KitRow::new(&id, &row.label)
         .list()
+        .pitch(size::PROPERTY)
         .picture(texture)
         .icon(Icon::Weapon)
         .selected(selected, focused)
@@ -316,6 +317,10 @@ fn glyph_row(ui: &Ui, index: usize, row: &Row, texture: Option<TextureId>, selec
     }
     let hit = item.show(ui);
     hit.clicked || hit.opened
+}
+
+pub(super) fn picture_title(app: &App) -> Option<String> {
+    Some(app.sandbox_design.weapons.row()?.label.clone())
 }
 
 fn picture_pane(cx: &mut Cx<'_, '_>) {

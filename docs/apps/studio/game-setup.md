@@ -75,8 +75,9 @@ While the model loads or when there is no disc, the kit engraves the
 same mark on the corresponding painted base from `content/ui/art`.
 The skull's name lights up
 when picked. Full brightness and the tick mean it belongs to the set.
-Click to inspect, then double-click, press Space or use the tick to
-change membership. Search matches words across names, effects and missions.
+Click to inspect, then double-click or press Space to change membership.
+The tick on a member takes it out. Search matches words across names,
+effects and missions.
 Filter by membership or multiplayer eligibility. **Show all skulls** clears
 both the search and the filter when nothing matches.
 

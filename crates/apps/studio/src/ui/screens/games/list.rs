@@ -58,7 +58,7 @@ impl Games {
         let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
         let needs = self.rows.iter().filter(|r| r.needs()).count();
         let mut ask = None;
-        let find_width = (cx.room[0] * 0.42).clamp(size::FORM_VALUE_MIN, size::FORM_LABEL_W);
+        let find_width = (cx.room[0] * 0.42).clamp(size::FORM_VALUE_MIN, size::GAMES_SEARCH);
         bar::tools(ui, "games-more", cx.room[0], find_width, |end, _| match end {
             bar::End::Left => {
                 let compact = self.half.is_some();
@@ -143,6 +143,7 @@ impl Games {
             .collect();
         let wide = column.width();
         let columns = Columns::of(ui, &things, wide);
+        self.columns = columns;
         if self.half.is_none() && columns.shows_levels() {
             column.put(|wide| things::heads(ui, &columns, wide));
         }

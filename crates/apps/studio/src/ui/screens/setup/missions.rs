@@ -14,15 +14,16 @@ use crate::app::game_setup::campaign::{CampaignEdit, LevelState, Pickable, missi
 use crate::app::panel_state::Fix;
 #[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
-use crate::ui::kit::card::{self, Card, Shown};
+use crate::ui::kit::card::{Card, PicturedChoice, Shown};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::mission::{Mission, MissionSize};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::shell::Cx;
 #[cfg(not(feature = "native"))]
 use crate::web::start::Ask;
@@ -128,19 +129,6 @@ pub(super) fn picture(cx: &mut Cx<'_, '_>, game: &str, map: &str) -> Option<Show
     Some((texture, [picture.width, picture.height]))
 }
 
-/// A level picture, name and caption in one of the left pane's choices.
-pub(super) fn choice(ui: &Ui, card: &Card<'_>, picture: Option<Shown>, [art_w, art_h]: [f32; 2]) -> crate::ui::kit::touch::Touch {
-    let width = ui.content_region_avail()[0];
-    let wide = art_w.min(width * 0.5);
-    match picture.filter(|_| wide >= size::ICON) {
-        Some(picture) => card.drawn(ui, width, wide, |[x, y], _| {
-            let [half_w, half_h] = [wide * 0.5, art_h * (wide / art_w) * 0.5];
-            card::cover(ui, picture, [x - half_w, y - half_h], [x + half_w, y + half_h], [0.5; 2]);
-        }),
-        None => card.choice(ui, width),
-    }
-}
-
 /// The full settings on hover, including the skulls that did not fit.
 fn plays_on(m: &LevelInfo, difficulty: &str, skulls: &[usize]) -> String {
     let mut parts = vec![game_name(game_of(m)).to_owned(), difficulty.to_owned()];
@@ -187,16 +175,12 @@ impl Missions {
         let mut spans = Vec::with_capacity(missions.len());
         layout::column(ui, |column| {
             for (n, m) in missions.iter().enumerate() {
-                let width = column.width();
-                column.put(|_| {
-                    let top = Area::here(ui, [width, 0.0]).corners().0;
-                    ui.group(|| {
-                        self.row(cx, n, m, &mission_state(levels, m), width);
-                        if selected == Some(n) {
-                            details(cx, n, m);
-                        }
-                    });
-                    spans.push((top, [top[0] + width, ui.item_rect_max()[1]]));
+                let format = if selected == Some(n) { MissionSize::Expanded } else { MissionSize::Pictured };
+                column.band(format.height(), |cell| {
+                    spans.push(cell.corners());
+                    if let Some(form) = self.row(cx, n, m, &mission_state(levels, m), cell, format) {
+                        form.scroll(ui, "##mission-preview", |_| details(cx, n, m));
+                    }
                 });
             }
         });
@@ -227,7 +211,7 @@ impl Missions {
         }
     }
 
-    fn row(&mut self, cx: &mut Cx<'_, '_>, n: usize, m: &LevelInfo, state: &LevelState, w: f32) {
+    fn row(&mut self, cx: &mut Cx<'_, '_>, n: usize, m: &LevelInfo, state: &LevelState, cell: Area, format: MissionSize) -> Option<Area> {
         let ui = cx.ui;
         let id = format!("mission-{}", m.map);
         let difficulty = m.difficulty.as_deref().map_or_else(|| "Player's choice".to_owned(), super::sentence);
@@ -235,16 +219,17 @@ impl Missions {
         let skulls: Vec<_> = m.skulls.iter().filter_map(|s| content::skull_set::KEYS.iter().position(|&key| key == s.as_str())).collect();
         let note = plays_on(m, &difficulty, &skulls);
         let coins: Vec<_> = skulls.iter().take(5).filter_map(|&i| self.art.get(cx, i)).collect();
-        let picture = picture(cx, game_of(m), &m.map).map(|p| p.0);
+        let shown = picture(cx, game_of(m), &m.map);
+        let picture = shown.map(|p| p.0);
         let picked = cx.app.game_setup.campaign.selected == Some(n);
         let word = state_word(state);
         let state_w = word.map_or(0.0, |word| feedback::state_width(ui, word));
-        let state_visible = word.is_some() && state_w + size::FORM_INLINE_MIN + space::WORD <= w;
+        let state_visible = word.is_some() && state_w + size::FORM_INLINE_MIN + space::WORD <= cell.width();
         let does = "Pick to change the mission, or drag to move it in the order";
         let note = if let Some(word) = word.filter(|_| !state_visible) { format!("{note} · {word}") } else { note };
         let tip = Tip::new(&m.name, does).note(&note).picture(picture);
         let card = Card { id: &id, tip, note: game_name(game_of(m)), picture, icon: Icon::Level, selected: picked, off: None };
-        let row = crate::ui::kit::mission::Mission {
+        let row = Mission {
             card,
             number: n + 1,
             last: n + 1 == cx.app.game_setup.campaign.missions.len(),
@@ -253,19 +238,20 @@ impl Missions {
             skulls: &coins,
             count: m.skulls.len(),
         };
-        let mut on = None;
-        let badge = if state_visible { state_w } else { 0.0 };
-        let gap = if state_visible { space::WORD } else { 0.0 };
-        layout::across(ui, [w, size::row()], &[Len::REST, Len::Is(badge)], gap, |column, cell| {
-            if column == 0 {
-                on = Some(row.show(ui, cell.width()));
-            } else if let Some(word) = word {
-                cell.stick(Stick::Centre, [cell.width(), size::field()]).draw(ui, |_| {
-                    feedback::state(ui, &format!("{id}-state"), Some(Level::Warning), &Tip::new(word, &state.why().unwrap_or_default()));
-                });
+        let (on, form) = if state_visible {
+            let cells = cell.columns(&[Len::REST, Len::Is(state_w)], space::WORD);
+            if picked { cell.paint(t::SELECTED_CARD); }
+            let result = cells[0].draw(ui, |room| row.show_pictured(ui, room.size(), format, shown));
+            if let Some(word) = word {
+                cells[1].stick(Stick::Top, [state_w, MissionSize::Pictured.height()])
+                    .stick(Stick::Centre, [state_w, size::field()]).draw(ui, |_| {
+                        feedback::state(ui, &format!("{id}-state"), Some(Level::Warning), &Tip::new(word, &state.why().unwrap_or_default()));
+                    });
             }
-        });
-        let Some(on) = on else { return };
+            result?
+        } else {
+            row.show_pictured(ui, cell.size(), format, shown)
+        };
         if picked && std::mem::take(&mut self.reveal) {
             ui.set_scroll_here_y(0.5);
         }
@@ -290,6 +276,7 @@ impl Missions {
         if let Some(_menu) = menu::context(ui, &id, &on) {
             self.menu(cx, n, m, state);
         }
+        form
     }
 
     fn menu(&mut self, cx: &mut Cx<'_, '_>, n: usize, m: &LevelInfo, state: &LevelState) {
@@ -372,7 +359,8 @@ pub(super) fn add_list(cx: &mut Cx<'_, '_>, area: Area, levels: &[Pickable], typ
                     selected: false,
                     off: there.then_some("This level is already in the campaign"),
                 };
-                let hit = choice(ui, &card, picture, [size::LEVEL_PICTURE, crate::ui::kit::tile::LAYER]).clicked;
+                let format = PicturedChoice::CampaignSource;
+                let hit = card.pictured(ui, [ui.content_region_avail()[0], format.height()], format, picture).clicked;
                 if !there && (hit || enter) {
                     picked = Some(l);
                     enter = false;
