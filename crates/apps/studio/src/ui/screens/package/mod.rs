@@ -1,5 +1,5 @@
 //! A package (docs/apps/studio/design/package.md): what it changes in the
-//! game, thing by thing, with before and after under it and the levels it
+//! game, thing by thing, with before and after above it and the levels it
 //! reaches (`super::changes`), and what it is made of as pictures by kind
 //! ([`items`]). At the left are the other packages, and at the right its
 //! words and marks ([`about`]), which are those of what is picked while
@@ -256,7 +256,8 @@ impl Screen for Package {
             return Vec::new();
         }
         let mut panes = self.changes.own_panes(app);
-        panes.push(Pane::new("about", "About", Icon::Info, Place::Right));
+        let picked = app.changes_page.view != View::Files && app.changes_page.lead().is_some();
+        panes.push(Pane::new("about", if picked { "Selected change" } else { "About" }, Icon::Info, Place::Right));
         if app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true) {
             panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
             #[cfg(feature = "native")]
@@ -307,8 +308,19 @@ impl Screen for Package {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(read) = read(cx.app) else { return };
         let ui = cx.ui;
-        bar::ends(ui, cx.room[0], FIND_W, |end| match end {
-            bar::End::Left => self.verbs(cx, &read),
+        bar::tools(ui, "package-bar", cx.room[0], FIND_W, |end, _| match end {
+            bar::End::Left => {
+                let editable = read["editable"] == true;
+                if editable {
+                    self.changes.own_views(cx);
+                    bar::gap(ui);
+                }
+                self.verbs(cx, &read);
+                if editable {
+                    bar::gap(ui);
+                    self.changes.past_button(cx);
+                }
+            }
             bar::End::Right => {
                 bar::centred(ui, size::SEARCH, || {
                     let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");
@@ -322,8 +334,8 @@ impl Screen for Package {
     fn status(&self, app: &App) -> Status {
         let Some(read) = &app.package_document.read else { return Status::default() };
         let id = read["id"].as_str().unwrap_or_default();
-        let place = if read["editable"] == true { read["dir"].as_str().unwrap_or(id) } else { "Comes with the game" };
-        let mut cells = vec![Cell { id: "place", words: place.to_owned(), does: "Where the package is", acts: false }];
+        let place = if read["editable"] == true { read["name"].as_str().unwrap_or(id) } else { "Comes with the game" };
+        let mut cells = vec![Cell { id: "place", words: place.to_owned(), does: "The package in this document", acts: false }];
         if let Some(goes) = self.check.as_ref().map(share::goes).filter(|words| !words.is_empty()) {
             cells.insert(0, Cell { id: "size", words: goes, does: "What goes when it is shared", acts: true });
         }

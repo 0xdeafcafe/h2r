@@ -2,41 +2,29 @@
 
 Status: Built. What a package changes in the game, before and after, what it
 is made of, its words, and the way it gets to a game, to a file and to Xbox
-Live. The pictures before and after have been drawn on invented ones only.
+Live.
 Code: `crates/apps/studio/src/ui/screens/package/` (`Package`; `beside.rs`, the pane beside a document; `browser.rs`, the browser's Sharing pane), `crates/apps/studio/src/ui/screens/changes/` (`Changes`; `cards.rs`, `compare.rs`, `rows.rs`, `levels.rs`), `crates/apps/studio/src/app/past/holds.rs` (`Holds`, `App::value_out`), `crates/apps/studio/src/app/changes_view.rs` (`ChangesPage`), `crates/apps/studio/src/app/package_doc/document.rs` (`receipt`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
 Tests: `crates/apps/studio/src/ui/screens/package/tests.rs`, `crates/apps/studio/src/headless/package_page_shots.rs` (a picture of every state), `crates/apps/studio/src/app/past/holds.rs`, `crates/apps/studio/src/app/package_share_tests.rs`, `crates/apps/studio/src/api/tests/packages_tests.rs`.
 Switch: none.
 
 ```text
- [Save] [Work on it] [On] | [Send to a game v] [Share] [Export v] | [More v]            [Find in the package]
-+-Packages-----+-------------------------------------------------------+-About--Sharing: 1 to put right-+
-| Yours, in    | [What it changes|Levels|What it is made of] | [As a   | +-----------------------------+ |
-| order      3 |  list] | [Move to][Turn off][Take out]  [Its history] | |      (its picture)          | |
-|  Reach BR 14 | v Levels                                            1 | +-----------------------------+ |
-|  Unsorted  5 | +----------+                                          | v Words                         |
-|  Night   off | | (picture)|                                          |   Name         Reach BR         |
-| With the     | | Coast    |                                          |   Description  ...              |
-| game       2 | | 4 values |                                          | v Who made it                   |
-|  ...         | +----------+                                          | v Changes                    14 |
-|              | v Models                                            2 |   14 changes, all saved         |
-|              | +----------+ +----------+                             |   [Its history]                 |
-|              | | (picture)| | (picture)|                             |                                 |
-|              | | Rifle    | | Crate Off|                             |  while a card is picked, this   |
-|              | +----------+ +----------+                             |  pane is of what is picked      |
-|              +-Before and after--------------------------------------+                                 |
-|              | [Line|Side by side|Blink] | + - [ ]                   |                                 |
-|              | +---------------------------+ 3 values changed        |                                 |
-|              | | Halo 2     |  The package | Barrel 0.42 > 0.68 Undo |                                 |
-|              | |        <   |   >          | Scope  Short > Long Undo|                                 |
-|              | +---------------------------+ ...                     |                                 |
-+--------------+-------------------------------------------------------+---------------------------------+
- Return opens it where it is edited. Shift and Command pick more                 9 things | 3.3 MB
+ Packages             What it changes | Levels | Files       Its history    Find in the package
+                      Line | Side by side | Blink          On the model | Texture      Selected change
+ Yours, in load order +----------------------+----------------------+                   Values
+                      | Halo 2               | Package              |                   Levels
+ With the game        |                      |                      |                   Actions
+                      +----------------------+----------------------+
+                      Subject                      Move to   Take out
+                      Changes
+                      All | Levels | Textures | Scripts       As a list
+                      [Picture] [Picture] [Picture] [Picture]
 ```
 
 ## What it changes
 
 What is different from Halo 2 with the package on. A card for each thing, with
-its picture as the package makes it, under the sort of thing it is: levels,
+its picture as the package makes it. Filter the dock below the comparison by
+kind. The figures count subjects in the current search. Kinds include levels,
 skies, objects, models, textures, menus and HUD, sounds, scripts, words,
 values, other files. Two changes of one tag are one card. The corner of a card
 says how its changes stand when the game doesn't get them all.
@@ -51,18 +39,23 @@ takes away an element of a list goes only with its whole change, and says so.
 
 Before is the game with nothing of this package, whatever was saved on the way.
 A file the package brings, such as a script, has no before.
+The selected change shows where it applies, which levels lack a tag or
+skip a value, and where coverage is unknown. Levels covers the whole package.
 
 | Gesture, key | Does |
 |---|---|
 | Click, the arrows | Shows it before and after. **About** is of what is picked |
 | Shift, Command and click | Picks up to it; picks it as well |
 | Double-click, Return | Opens it where it is edited: the tag on that field, on a level that has it, or the item's own page |
-| M, **Move to** | Puts what is picked in another package, or in a new one, as a save would (`App::move_rows`). What can't move stays, and the Log says why |
+| T | Switch between the model and the texture when both are available |
+| B | Cycle between line, side by side and blink |
+| G, L | Cycle through kinds, switch between pictures and a list |
+| M, **Move to**, drag to a writable package | Puts what is picked in another package, or in a new one, as a save would (`App::move_rows`). What can't move stays, and the Log says why |
 | O, **Turn off** | The package keeps it and the game does without. A file has no switch of its own: the package's is its switch |
 | Delete, **Take out** | Out of the package. Its files stay, and History puts it back |
 | Command+A, Escape | Every one shown; none |
 | Left, Right in Before and after | Moves the line |
-| 1, 2, 3, 4 | What it changes, its history, Levels, What it is made of |
+| 1, 2, 3, 4 | What it changes, its history, Levels, Files |
 
 **As a list** has a row for each value in place of the cards: the game's, the
 package's, the levels it is for and how it stands. A press on a column's head
@@ -85,6 +78,18 @@ own disc, and a model needs an open level that has it. Until then a card has
 the icon of its sort, and **Before and after** says what is missing. A weapon
 has a picture on its card and none before and after: its values show nothing
 that can be seen.
+
+**On the model** uses the open level twice. The left load order excludes
+the selected package. The right includes it. Both render the same model
+with the same camera, rest pose and lighting through the model preview.
+Studio checks the base colour image at a drawn material slot on each side.
+If either side cannot resolve it, **Texture** shows the available flat
+pictures and explains why. A new picture has no original.
+
+A drop shows the destination before any changes move. Return moves the
+selection, M picks another destination and Escape cancels. Each package
+records its part of the move in History. Items that could not move stay
+in the source package and the Log explains why.
 
 ## Levels
 
@@ -160,6 +165,14 @@ can be done with it. Escape has the package again.
 
 A field is written when it is left or on Return. Escape leaves it as it was.
 
+### AI notes
+
+On desktop the right pane has an **AI notes** tab for editable packages.
+Each note folds under its author. Edit or remove a note there, or add one
+under **On this computer**. Leaving a field keeps it, Escape cancels and
+U undoes the last note edit on that package. Undo also restores the author.
+Notes stay local and never go into the package or its listing.
+
 ## Sharing
 
 The pane says everything that keeps the package here at once, each with a
@@ -218,7 +231,7 @@ open while it is not.
 | Export | One `.h2pkg`, as a download. One built from the disc is refused, so it never leaves the page |
 | Picture | A PNG or JPEG. The view and the level's own picture are off |
 | A level's card | Has the icon of its kind: the page does not read the main menu's pictures |
-| What it changes | The cards, the list, the values and a script's lines. Nothing is drawn before and after |
+| What it changes | The cards, the list, the values and a script's lines. The texture comparison uses the open level and its available pictures |
 
 ## States
 

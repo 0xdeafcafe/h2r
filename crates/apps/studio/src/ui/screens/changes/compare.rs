@@ -3,7 +3,8 @@
 
 use super::parts::Pack;
 use crate::app::App;
-use crate::app::past::{Drawing, Sides, Thing};
+use crate::app::past::{Drawing, Kind, Sides, Thing};
+use crate::app::shell::{Doc, Page};
 use crate::ui::kit::bar;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -12,6 +13,8 @@ use crate::ui::map_list::MapListUi;
 use crate::ui::screens::history::icon;
 use crate::ui::screens::history::seen::{Names, Seen, has_picture};
 use crate::ui::shell::Cx;
+
+mod model;
 
 const NAMES: Names<'static> = Names { sides: ["Halo 2", "The package"], missing: ["Halo 2 has none of its own", "The package takes it out"] };
 /// From this width on the values stand beside the picture, and how much of
@@ -24,6 +27,11 @@ pub(super) struct Compare {
     /// The thing the rest is of.
     of: String,
     seen: Seen,
+    model: model::Model,
+    view: model::View,
+    model_active: bool,
+    model_available: bool,
+    model_error: Option<(u64, &'static str)>,
 }
 
 /// The thing in front.
@@ -32,42 +40,106 @@ fn front(app: &App) -> Option<Thing> {
 }
 
 impl Compare {
+    pub(super) fn toggle_texture(&mut self) {
+        if self.model_available {
+            self.view = if self.model_active { model::View::Texture } else { model::View::Model };
+        }
+    }
+
     /// The line between before and after, moved by a key.
     pub(super) fn nudge(&mut self, by: f32) {
-        self.seen.nudge(by);
+        if self.model_active {
+            self.model.nudge(by);
+        } else {
+            self.seen.nudge(by);
+        }
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut MapListUi, pack: &Pack) {
         let ui = cx.ui;
-        let Some(thing) = front(cx.app) else {
+        let Some(mut thing) = front(cx.app) else {
+            self.model.reset(cx.gpu);
+            self.model_active = false;
+            self.model_available = false;
             feedback::empty(ui, "changes-none-picked", Icon::Picture, "Pick a card", "It is shown here as Halo 2 has it, and as the package makes it", None, cx.room);
             return;
         };
         let of = format!("{}/{}", pack.id, thing.id);
         if self.of != of {
+            self.model.reset(cx.gpu);
             *self = Self { of, ..Self::default() };
         }
+        let is_texture = thing.kind == Kind::Texture && cx.page == Page::Doc(Doc::Package);
+        let texture = if is_texture { cx.app.holds_texture(&thing) } else { None };
+        let mut names = NAMES;
+        if let Some((_, texture)) = &texture {
+            if texture.flat != Sides::None {
+                thing.sides = texture.flat.clone();
+            }
+            names = Names {
+                sides: ["Without this package", if texture.source { "Saved texture" } else { &pack.name }],
+                missing: [texture.missing_before, "The package has no picture to show"],
+            };
+        }
+        let off = if let Some((generation, texture)) = &texture {
+            texture.model.as_ref().err().copied().or_else(|| {
+                self.model_error.filter(|(was, _)| was == generation).map(|(_, why)| why)
+            })
+        } else {
+            Some("Reading the texture comparison…")
+        };
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = [(cx.room[0] - 2.0 * space::EDGE).max(1.0), cx.room[1]];
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let (seen, page) = (&mut self.seen, &mut cx.app.past.page);
-        bar::tools(ui, "changes-ways", w, 0.0, |end, _| {
-            if end == bar::End::Left {
-                seen.ways(ui, page, &thing);
-            }
+        let page = &mut cx.app.past.page;
+        let switch = if is_texture { model::View::width(ui) } else { 0.0 };
+        bar::tools(ui, "changes-ways", w, switch, |end, _| match end {
+            bar::End::Left if is_texture && self.view.model(off) => self.model.tools(ui, page),
+            bar::End::Left => self.seen.ways(ui, page, &thing),
+            bar::End::Right if is_texture => self.view.switch(ui, off),
+            bar::End::Right => {}
         });
-        let at = [x + space::EDGE, y + size::TOOLBAR];
-        let room = [w, (h - size::TOOLBAR - space::EDGE).max(1.0)];
-        if !has_picture(&thing) {
+        let mut at = [x + space::EDGE, y + size::TOOLBAR];
+        let mut off = off;
+        let mut drawn = None;
+        if self.view.model(off)
+            && let Some((generation, texture)) = &texture
+            && let Ok(model) = &texture.model
+        {
+            match self.model.prepare(cx.gpu, *generation, |device, queue| model.draw(device, queue)) {
+                Ok(pictures) => drawn = Some((model.name.as_str(), pictures)),
+                Err(why) => {
+                    off = Some(why);
+                    self.model_error = Some((*generation, why));
+                }
+            }
+        }
+        self.model_active = drawn.is_some();
+        self.model_available = is_texture && off.is_none();
+        let note = if is_texture { off.or(drawn.as_ref().map(|(name, _)| *name)) } else { None };
+        if let Some(note) = note {
+            ui.set_cursor_screen_pos(at);
+            feedback::message(ui, feedback::Level::Info, note, w);
+            at[1] += size::row();
+        }
+        let room = [w, (y + h - at[1] - space::EDGE).max(1.0)];
+        if drawn.is_none() && !has_picture(&thing) {
+            if is_texture && thing.values.is_empty() {
+                ui.set_cursor_screen_pos(at);
+                feedback::empty(ui, "changes-texture-empty", Icon::Picture, "No texture picture", "The texture is shown here when its image is available", None, room);
+                return;
+            }
             return self.values(cx, &thing, at, room);
         }
         let aside = w >= WIDE && !thing.values.is_empty();
         let under = if aside { 0.0 } else { self.seen.values_height(&thing, w, room[1]) };
         let picture = if aside { [(w * (1.0 - VALUES)).floor(), room[1]] } else { [w, (room[1] - under).max(60.0)] };
         ui.set_cursor_screen_pos(at);
-        if thing.sides == Sides::None && thing.drawing == Drawing::Coming {
+        if let Some((name, images)) = drawn {
+            self.model.draw(ui, cx.app.past.page.way, name, names.sides, images, picture);
+        } else if thing.sides == Sides::None && thing.drawing == Drawing::Coming {
             feedback::empty(ui, "changes-drawing", icon(thing.kind), "Drawing it before and after\u{2026}", "The first one takes longest", None, picture);
-        } else if let Some(play) = self.seen.compare(cx, pictures, &format!("changes-front/{}", thing.id), &thing, NAMES, picture)
+        } else if let Some(play) = self.seen.compare(cx, pictures, &format!("changes-front/{}", thing.id), &thing, names, picture)
             && let Err(why) = cx.app.holds_play(play)
         {
             cx.app.error(why);

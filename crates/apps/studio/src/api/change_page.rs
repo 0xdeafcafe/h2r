@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::app::changes_disc::MapDiff;
 use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::{By, Line, Saved, View};
-use crate::app::past::{Drawing, Hold, Sides};
+use crate::app::past::{Drawing, Hold, Sides, Way};
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
@@ -24,11 +24,18 @@ fn bad(why: impl Into<String>) -> agent_proto::RpcError {
     err(code::INVALID_PARAMS, why.into())
 }
 
-/// `change.page {package?, view?, list?, find?, by?, pick?, thing?, entry?}`.
+/// `change.page {package?, view?, list?, find?, by?, pick?, thing?, entry?, comparison?}`.
 fn page(app: &mut App, p: &P) -> Reply {
     app.changes_follow();
     // Everything given is read before anything is set.
     let view = p.opt_str("view")?.map(|w| View::parse(w).ok_or_else(|| bad(format!("view {w:?}: changes, history, levels or files")))).transpose()?;
+    let comparison = match p.opt_str("comparison")? {
+        None => None,
+        Some("line") => Some(Way::Line),
+        Some("beside") => Some(Way::Beside),
+        Some("blink") => Some(Way::Blink),
+        Some(_) => return Err(bad("comparison takes line, beside or blink")),
+    };
     let by = p.opt_str("by")?.map(|w| By::parse(w).ok_or_else(|| bad(format!("by {w:?}: anyone, you or agents")))).transpose()?;
     if let Some(id) = p.opt_str("package")? {
         app.changes_show(id).map_err(bad)?;
@@ -85,6 +92,14 @@ fn page(app: &mut App, p: &P) -> Reply {
     if let Some(view) = view {
         app.changes_page.view = view;
     }
+    if let Some(way) = comparison {
+        app.past.page.way = way;
+    }
+    let comparison = match app.past.page.way {
+        Way::Line => "line",
+        Way::Beside => "beside",
+        Way::Blink => "blink",
+    };
     let pkg = app.changes_package();
     let shown = held.found(&app.changes_page.find);
     let rows = |app: &App, s: &Saved| {
@@ -112,6 +127,7 @@ fn page(app: &mut App, p: &P) -> Reply {
         "unsaved": app.unsaved_count(),
         "view": page.view.word(),
         "list": page.list,
+        "comparison": comparison,
         "find": page.find,
         "by": page.by.word(),
         "picked": page.picked().iter().map(RowKey::word).collect::<Vec<_>>(),
@@ -129,7 +145,7 @@ fn page(app: &mut App, p: &P) -> Reply {
     Ok(out)
 }
 
-/// A thing the package changes, as its card and the pane under it have it.
+/// A thing the package changes, as its card and the comparison have it.
 fn thing(hold: &Hold) -> Value {
     let thing = &hold.thing;
     let picture = match (&thing.drawing, &thing.sides) {

@@ -2,14 +2,18 @@
 
 use std::path::Path;
 
+use dear_imgui_rs::TextureId;
+
 use super::moving::Move;
 use super::Changes;
 use crate::app::changes_rows::RowKey;
 use crate::app::pending_edits::PendingEdit;
 use crate::app::{Action, EditChoice};
+use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
+use crate::ui::kit::touch::Touch;
 use crate::ui::shell::Cx;
 
 /// What a press asks for.
@@ -26,6 +30,8 @@ pub(super) enum Ask {
     Turn(Vec<RowKey>, bool),
     TakeOut(Vec<RowKey>),
     Move(Vec<RowKey>),
+    /// Ask where to move the dragged changes, with this destination picked.
+    MoveTo { from: String, keys: Vec<RowKey>, to: String },
     /// Undo an entry of the history, by its id.
     Undo(String),
     /// Turn a package on or off.
@@ -74,6 +80,42 @@ impl Picked {
     pub(super) fn switch(&self) -> (&'static str, &'static str) {
         if self.on { ("Turn off", "Keeps the change, and the game does without it") } else { ("Turn on", "The game gets the change again") }
     }
+}
+
+pub(super) const ROW_DRAG: &str = "changes-rows";
+pub(super) const DRAG_TIP: &str = "Drag to a package to pick it in Move to";
+
+/// Carry the picked changes when the drag starts on one of them.
+/// Otherwise carry the row or the whole card under the pointer.
+/// True while a change drag owns the gesture, including its release.
+pub(super) fn carry_rows(cx: &mut Cx<'_, '_>, on: &Touch, rows: &[RowKey], name: &str, icon: Icon, picture: Option<TextureId>) -> bool {
+    let ui = cx.ui;
+    if !rows.is_empty() {
+        drag::carry(ui, on, || {
+            let picked = rows.iter().any(|key| cx.app.changes_page.is_picked(key));
+            let keys = if picked { Picked::of(cx).keys } else { rows.to_vec() };
+            let from = cx.app.changes_package();
+            let words: Vec<String> = keys.iter().map(RowKey::word).collect();
+            Carried {
+                what: Cargo::Entry { of: ROW_DRAG.into(), key: serde_json::json!([from, words]).to_string() },
+                name: name.to_owned(),
+                icon,
+                picture,
+                count: keys.len(),
+            }
+        });
+    }
+    drag::carries(ROW_DRAG)
+}
+
+/// Read the package and row keys captured when the drag took hold.
+pub(super) fn carried_rows(carried: &Carried) -> Option<(String, Vec<RowKey>)> {
+    let Cargo::Entry { of, key } = &carried.what else { return None };
+    if of != ROW_DRAG {
+        return None;
+    }
+    let (from, words): (String, Vec<String>) = serde_json::from_str(key).ok()?;
+    (!words.is_empty()).then(|| (from, words.iter().map(|word| RowKey::parse(word)).collect()))
 }
 
 /// The right-click menu of what is picked.
@@ -146,6 +188,10 @@ impl Changes {
             }),
             Ask::Move(keys) => {
                 self.moving = Some(Move::rows(app, &pkg, keys));
+                Ok(())
+            }
+            Ask::MoveTo { from, keys, to } => {
+                self.drop_to = Some((from, keys, to));
                 Ok(())
             }
             Ask::Undo(id) => {

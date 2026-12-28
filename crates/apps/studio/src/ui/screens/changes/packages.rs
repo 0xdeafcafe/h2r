@@ -2,14 +2,15 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::StyleVar;
+use dear_imgui_rs::{StyleVar, WindowHoveredFlags};
 
-use super::command::{Ask, EARLIER, EXPORTS, LATER};
+use super::command::{Ask, EARLIER, EXPORTS, LATER, ROW_DRAG, carried_rows};
 use super::parts::{Pack, Ring, band, beside, counted};
 use crate::app::App;
 use crate::app::patch_store::UNSORTED_OFF;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
+use crate::ui::kit::drag;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -103,14 +104,17 @@ impl Packages {
                     words_in(ui, "No package of yours has those words in its name.");
                 }
                 for pack in some {
-                    ask = self.one(cx, packs, pack, pack.id == shown).or(ask.take());
+                    ask = self.one(cx, packs, pack, shown).or(ask.take());
                 }
+            }
+            if drag::carries(ROW_DRAG) {
+                drag::scroll_near_edge(ui);
             }
         });
         ask
     }
 
-    fn one(&mut self, cx: &mut Cx<'_, '_>, packs: &[Pack], pack: &Pack, shown: bool) -> Option<Ask> {
+    fn one(&mut self, cx: &mut Cx<'_, '_>, packs: &[Pack], pack: &Pack, shown: &str) -> Option<Ask> {
         let ui = cx.ui;
         let id = format!("changes-pack-{}", pack.id);
         let of = if pack.working { "Saves go here" } else { "" };
@@ -125,12 +129,28 @@ impl Packages {
             (None, true) => holds.as_str(),
             (None, false) => "It comes with the game",
         };
-        let mut row = Row::new(&id, &pack.name).icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(shown, cx.focused).does(does);
+        let mut row = Row::new(&id, &pack.name).icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(pack.id == shown, cx.focused).does(does);
         let (words, turns) = switch(pack);
         if !pack.fixed {
             row = row.trail_on_hover(Icon::Show, words, turns);
         }
+        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         let hit = row.show(ui);
+        if drag::carries(ROW_DRAG) {
+            if !ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM) {
+                return None;
+            }
+            let mut ask = None;
+            drag::land(ui, hit.at.min, [right, hit.at.max[1]], |carried| {
+                let (from, keys) = carried_rows(carried)?;
+                if let Err(why) = move_destination(pack, &from, shown) {
+                    return Some(Err(why.into()));
+                }
+                ask = Some(Ask::MoveTo { from, keys, to: pack.id.clone() });
+                Some(Ok(format!("Pick {} in Move to", pack.name)))
+            })?;
+            return ask;
+        }
         let mut ask = self.ring.came(&hit.at, &id).then(|| Ask::Show(pack.id.clone()));
         if hit.trail {
             ask = Some(Ask::Switch(pack.id.clone(), !pack.on));
@@ -148,6 +168,17 @@ impl Packages {
         let ids: Vec<&str> = packs.iter().filter(|p| p.local).chain(packs.iter().filter(|p| !p.local)).map(|p| p.id.as_str()).collect();
         beside(&ids, Some(&shown), by).filter(|id| **id != shown).map(|id| Ask::Show((*id).to_owned()))
     }
+}
+
+/// A drop picks another local package, including one that is switched off.
+fn move_destination(pack: &Pack, from: &str, shown: &str) -> Result<(), &'static str> {
+    if from != shown {
+        return Err("The package you started from is no longer shown");
+    }
+    if pack.id == from {
+        return Err("The changes are already in this package");
+    }
+    pack.why_fixed().map_or(Ok(()), Err)
 }
 
 /// The right-click menu of a package.

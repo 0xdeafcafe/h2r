@@ -77,7 +77,7 @@ fn it_opens_on_what_it_changes_and_a_card_shows_before_and_after() {
         press(h, app, &tag, Button::Left);
         let picked: Vec<String> = app.changes_page.picked().iter().map(RowKey::word).collect();
         assert_eq!(picked, ["p-0001", "p-0002"], "a thing is all that changes it");
-        assert!(h.scene.find("pane-package-compare>###history-value-0").is_ok(), "its values stand under it");
+        assert!(h.scene.find("###history-value-0").is_ok(), "its values stand under it");
         assert!(h.scene.find("pane-package-about>##package-name").is_err(), "the pane is of what is picked");
         press(h, app, &script, Button::Left);
         assert_eq!(app.changes_page.picked().len(), 1);
@@ -89,11 +89,30 @@ fn it_opens_on_what_it_changes_and_a_card_shows_before_and_after() {
 }
 
 #[test]
+fn the_kind_filter_applies_to_the_pictures_and_the_table() {
+    changed("package-filter", |h, app| {
+        let script = card(app, "item:rules/slayer_pro.rules");
+        let tag = card(app, "p-0001");
+        press(h, app, &script, Button::Left);
+        press(h, app, "##changes-kind-1", Button::Left);
+        assert!(h.scene.find(&script).is_ok());
+        assert!(h.scene.find(&tag).is_err());
+        key(h, app, Key::L);
+        assert!(app.changes_page.list);
+        assert_eq!(app.changes_page.lead(), Some(&RowKey::parse("item:rules/slayer_pro.rules")));
+        assert!(h.scene.find("changes-table>##changes-row-item:rules/slayer_pro.rules").is_ok());
+        assert!(h.scene.find("changes-table>##changes-row-p-0001-0").is_err());
+        press(h, app, "##changes-kind-0", Button::Left);
+        assert!(h.scene.find("changes-table>##changes-row-p-0001-0").is_ok());
+    });
+}
+
+#[test]
 fn one_value_goes_back_to_the_games_own_and_its_change_with_it() {
     changed("package-value-back", |h, app| {
         let tag = card(app, "p-0001");
         press(h, app, &tag, Button::Left);
-        press(h, app, "pane-package-compare>###history-value-0", Button::Left);
+        press(h, app, "###history-value-0", Button::Left);
         let left = app.patches_read(SCRATCH).unwrap();
         assert_eq!(left.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["p-0002"]);
         assert_eq!(app.changes_page.picked().len(), 1, "what is left of it is still the one in front");
@@ -296,6 +315,9 @@ fn what_an_ai_noted_is_read_put_right_and_taken_away() {
         assert_eq!(app.assistants.notes("mine")[0].by, By::Owner);
         press(h, app, "pane-package-ai-notes>##package-note-1-out", Button::Left);
         assert_eq!(app.assistants.notes("mine").len(), 1);
+        press(h, app, "pane-package-ai-notes>##package-note-undo", Button::Left);
+        assert_eq!(app.assistants.notes("mine").len(), 2);
+        assert!(h.scene.find("pane-package-ai-notes>##package-note-1").is_ok());
         let files = app.data_root().join("packages/mine");
         let kept = walk(&files).into_iter().filter(|file| std::fs::read_to_string(file).is_ok_and(|text| text.contains("never day")));
         assert_eq!(kept.count(), 0, "no package holds a note");

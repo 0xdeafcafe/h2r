@@ -14,7 +14,8 @@ use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::Held;
 use crate::app::past::{Hold, Kind};
 use crate::ui::kit::card::Shot;
-use crate::ui::kit::form;
+use crate::ui::kit::{form, tabs};
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
@@ -25,7 +26,7 @@ use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
 
 /// A card, and the room between two of them.
-const CARD: f32 = 160.0;
+const CARD: f32 = 136.0;
 const GAP: f32 = space::WORD;
 /// Before the key of an uploaded picture.
 const FACES: &str = "changes-face/";
@@ -45,6 +46,9 @@ pub(super) struct Cards {
     /// The things that show, by their place in the package.
     groups: Vec<(Kind, Vec<usize>)>,
     shut: HashSet<Kind>,
+    /// The package document has one continuous shelf, filtered by kind.
+    shelf: bool,
+    kind: Option<Kind>,
     unsaved_shut: bool,
     ring: Ring,
     across: usize,
@@ -102,7 +106,8 @@ fn groups(things: &[std::sync::Arc<Hold>], held: &Held, find: &str) -> Vec<(Kind
 }
 
 impl Cards {
-    pub(super) fn read(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn read(&mut self, cx: &mut Cx<'_, '_>, shelf: bool) {
+        self.shelf = shelf;
         cx.app.holds_follow();
         let front = cx.app.changes_front().map(|n| cx.app.past.holds.things()[n].thing.id.clone());
         let seen = std::mem::take(&mut self.seen);
@@ -113,6 +118,9 @@ impl Cards {
             return;
         }
         self.groups = groups(cx.app.past.holds.things(), &held, &of.2);
+        if self.of.as_ref().is_none_or(|old| old.0 != of.0) || !self.groups.iter().any(|(k, _)| Some(*k) == self.kind) {
+            self.kind = None;
+        }
         self.of = Some(of);
     }
 
@@ -120,9 +128,43 @@ impl Cards {
         self.groups.is_empty()
     }
 
+    pub(super) fn kind(&self) -> Option<Kind> {
+        self.kind
+    }
+
+    fn filter(&mut self, n: usize) {
+        self.kind = n.checked_sub(1).and_then(|i| self.groups.get(i)).map(|(k, _)| *k);
+        self.go();
+    }
+
+    fn active(&self) -> usize {
+        self.groups.iter().position(|(k, _)| self.kind == Some(*k)).map_or(0, |i| i + 1)
+    }
+
+    pub(super) fn next(&mut self) {
+        self.filter((self.active() + 1) % (self.groups.len() + 1));
+    }
+
+    pub(super) fn filters(&mut self, ui: &Ui, width: f32) {
+        let mut labels = vec![format!("All  {}", self.count())];
+        labels.extend(self.groups.iter().map(|(kind, all)| format!("{}  {}", heading(*kind), all.len())));
+        let words: Vec<_> = labels.iter().map(|s| (s.as_str(), "Show only these changes. G cycles through the kinds")).collect();
+        let on = self.active();
+        let hit = if tabs::switch_width(ui, &words) <= width {
+            tabs::switch(ui, "changes-kind", &words, on)
+        } else {
+            let tip = Tip::new("Kind", "Choose which changes appear below. G cycles through the kinds");
+            let options: Vec<_> = labels.iter().map(String::as_str).collect();
+            Combo::new("changes-kind", tip, &labels[on], width.min(200.0)).bar().choose(ui, &options, on)
+        };
+        if let Some(n) = hit {
+            self.filter(n);
+        }
+    }
+
     /// The things of the groups that are open, in their order.
     fn open(&self) -> Vec<usize> {
-        self.groups.iter().filter(|(kind, _)| !self.shut.contains(kind)).flat_map(|(_, all)| all.iter().copied()).collect()
+        self.groups.iter().filter(|(kind, _)| self.kind.is_none_or(|k| k == *kind) && !self.shut.contains(kind)).flat_map(|(_, all)| all.iter().copied()).collect()
     }
 
     pub(super) fn count(&self) -> usize {
@@ -160,6 +202,12 @@ impl Cards {
     /// The card `down` rows from that of `front`, as near under it as there
     /// is one. A group begins a row of its own.
     fn under(&self, front: Option<usize>, down: isize) -> Option<usize> {
+        if self.shelf {
+            let open = self.open();
+            let Some(i) = front.and_then(|n| open.iter().position(|v| *v == n)) else { return open.first().copied() };
+            let stride = if open.len() <= self.across { 1 } else { self.across.max(1) };
+            return open.get(i.saturating_add_signed(down * stride as isize).min(open.len() - 1)).copied();
+        }
         let open = self.groups.iter().filter(|(kind, _)| !self.shut.contains(kind));
         let rows: Vec<&[usize]> = open.flat_map(|(_, all)| all.chunks(self.across.max(1))).collect();
         let at = front.and_then(|n| rows.iter().enumerate().find_map(|(row, cards)| Some((row, cards.iter().position(|c| *c == n)?))));
@@ -194,11 +242,14 @@ impl Cards {
             self.shut.remove(kind);
         }
         let held = cx.app.changes_held();
-        let groups = std::mem::take(&mut self.groups);
+        let groups = if self.shelf { Vec::new() } else { self.groups.clone() };
         let mut ask = None;
         scroll(ui, "##changes-cards", room, || {
             ask = rows::unsaved_band(ui, &unsaved, &mut self.unsaved_shut);
             let sight = Sight::of(ui);
+            if self.shelf {
+                ask = self.grid(cx, pictures, &held, &self.open(), front, sight).or(ask.take());
+            }
             for (kind, all) in &groups {
                 let mut open = !self.shut.contains(kind);
                 if form::band(ui, &format!("changes-kind-{}", heading(*kind)), heading(*kind), &all.len().to_string(), &mut open) {
@@ -209,7 +260,6 @@ impl Cards {
                 }
             }
         });
-        self.groups = groups;
         self.go = false;
         ask
     }
@@ -245,11 +295,14 @@ impl Cards {
         let tag = tag(held, &hold, |key| cx.app.changes_waits(&pkg, key));
         let note = note(held, &hold);
         let own = thing.id.strip_prefix("item:").unwrap_or(&thing.id);
-        let tip = Tip::new(&thing.name, "Shows it before and after. Twice opens it where it is edited").note(own);
+        let tip = Tip::new(&thing.name, "Shows before and after. Double-click to edit. Drag to a package to move it").note(own);
         let icon = hold.item.as_deref().map_or_else(|| icon(thing.kind), |kind| kinds::words_of(kind).1);
         let picked = hold.keys.iter().any(|k| cx.app.changes_page.is_picked(k));
         let id = format!("changes-card-{n}");
         let on = Shot { id: &id, tip, note: &note, picture, icon, off: None }.pick(ui, CARD, picked, &tag);
+        if command::carry_rows(cx, &on, &hold.keys, &thing.name, icon, picture.map(|(texture, _)| texture)) {
+            return None;
+        }
         self.act(cx, &on, &id, n, picked)
     }
 
