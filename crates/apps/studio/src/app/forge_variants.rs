@@ -1162,7 +1162,8 @@ impl App {
     ) {
         if let Some(open) = &self.forge_variants.open {
             if open.asset() == asset {
-                return self.open_doc(Doc::Forge);
+                self.open_doc(Doc::Forge);
+                return self.forge_over_level();
             }
             if open.dirty() {
                 return self.error(format!(
@@ -1175,19 +1176,26 @@ impl App {
             Ok(doc) => {
                 // Every preview step belongs to the old document. Clear it
                 // before installing the new variant and replay its own steps.
-                let active = self.forge_mode_on();
-                if active && let Err(why) = self.forge_mode_set(false) {
+                if self.forge_mode_on() && let Err(why) = self.forge_mode_set(false) {
                     return self.error(why);
                 }
-                let same_level = self.session.map_name() == Some(doc.base.map.as_str());
                 self.forge_variants.armed = None;
                 self.forge_variants.open = Some(Open::new(file, origin, doc));
                 self.open_doc(Doc::Forge);
-                if active && same_level && let Err(why) = self.forge_mode_set(true) {
-                    self.error(why);
-                }
+                self.forge_over_level();
             }
             Err(e) => self.error(e),
+        }
+    }
+
+    /// Show the open variant over its level, when that level is the one
+    /// open: a variant opened from a list has a picture as one made there
+    /// has. When the mode can't come on the document stays, and why is said.
+    fn forge_over_level(&mut self) {
+        let level = self.session.map_name();
+        let its_level = self.forge_variants.open.as_ref().is_some_and(|o| level == Some(o.doc.base.map.as_str()));
+        if its_level && !self.forge_mode_on() && let Err(why) = self.forge_mode_set(true) {
+            self.error(why);
         }
     }
 

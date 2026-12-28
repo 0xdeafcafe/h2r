@@ -127,12 +127,22 @@ pub(super) fn called(app: &App, kind: BlockKind, index: usize) -> (String, Strin
         return (name, if kind == BlockKind::NetgameEquipment { format!("{title} that comes back") } else { title.to_owned() });
     }
     let (ty, _) = outliner::instance_columns(scenario, kind, index);
-    let ty = (ty != "\u{2014}").then_some(ty);
+    // A player start's type is a bare number, and no name for it.
+    let ty = (ty != "\u{2014}" && kind != BlockKind::StartingLocations).then_some(ty);
     match (tag_api::placement_name(scenario, kind, index), ty) {
         (Some(name), Some(ty)) if ty != name => (name.to_owned(), ty),
         (Some(name), _) => (name.to_owned(), format!("#{index}")),
         (None, Some(ty)) => (ty, format!("#{index}")),
-        (None, None) => (label.to_owned(), format!("#{index}")),
+        (None, None) => (one(kind, label).to_owned(), format!("#{index}")),
+    }
+}
+
+/// One of the placements `kind` lists: a player start has no tag to be
+/// called after, and its list's name is of many.
+fn one(kind: BlockKind, label: &'static str) -> &'static str {
+    match kind {
+        BlockKind::StartingLocations => "Player start",
+        _ => label,
     }
 }
 
