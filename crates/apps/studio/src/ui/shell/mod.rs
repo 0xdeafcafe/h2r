@@ -35,6 +35,7 @@ pub(super) mod chrome;
 pub(super) mod chrome;
 pub(super) mod doc_tabs;
 mod docks;
+mod empty;
 mod focus;
 mod halves;
 #[cfg(feature = "native")]
@@ -45,6 +46,11 @@ pub(super) mod tab_menu;
 mod tab_words;
 #[cfg(feature = "native")]
 mod toolbar;
+#[path = "window_panes/changes.rs"]
+mod changes;
+#[cfg(feature = "native")]
+#[path = "window_panes/review.rs"]
+mod review;
 #[cfg(feature = "native")]
 mod window_panes;
 #[cfg(not(feature = "native"))]

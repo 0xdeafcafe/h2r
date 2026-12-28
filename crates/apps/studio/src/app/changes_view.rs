@@ -559,6 +559,14 @@ impl App {
         cfg!(feature = "native") && self.patch_state.waiting.contains_key(&(pkg.to_owned(), id.clone()))
     }
 
+    /// Saved changes that the running game takes on a reload, by package
+    /// and patch or file. The browser has no paired game to reload.
+    pub(crate) fn changes_waiting(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.patch_state.waiting.keys()
+            .filter(|_| cfg!(feature = "native"))
+            .map(|(package, change)| (package.as_str(), change.as_str()))
+    }
+
     /// What opens `key` of the shown package where it is edited: its tag, on
     /// its field when the open level has the tag, or its file.
     pub fn changes_opens(&mut self, key: &RowKey) -> Vec<Action> {

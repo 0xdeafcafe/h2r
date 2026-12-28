@@ -941,28 +941,38 @@ impl Split {
 /// doing. `Frame::drawer` is the one that is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drawer {
-    Console,
     Problems,
     /// Studio tasks and their saved output.
     Jobs,
+    Changes,
+    Review,
+    Console,
+    Chat,
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 3] = [Drawer::Console, Drawer::Problems, Drawer::Jobs];
+    /// The order of the tabs at the foot of the window.
+    pub const ALL: [Drawer; 6] = [Drawer::Problems, Drawer::Jobs, Drawer::Changes, Drawer::Review, Drawer::Console, Drawer::Chat];
 
     pub fn id(self) -> &'static str {
         match self {
-            Drawer::Console => "console",
             Drawer::Problems => "problems",
             Drawer::Jobs => "jobs",
+            Drawer::Changes => "changes",
+            Drawer::Review => "review",
+            Drawer::Console => "console",
+            Drawer::Chat => "chat",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Drawer::Console => "Console",
             Drawer::Problems => "Problems",
             Drawer::Jobs => "Output",
+            Drawer::Changes => "Changes",
+            Drawer::Review => "Review",
+            Drawer::Console => "Console",
+            Drawer::Chat => "Chat",
         }
     }
 

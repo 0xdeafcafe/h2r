@@ -416,7 +416,7 @@ opens, closes, sizes or scopes the Library, docks a pane at the foot or puts it 
 |---|---|
 | `library` | `{open?, width?, scope?}`: `open` opens or closes the pane on the page in front, `width` is a positive number of points (`null` gives its usual one), `scope` is `scenario` (`REFUSED` with no level open), `all`, `changed` (the tags edited here or supplied by a package) or `favourites`. `home` is refused: the Library is a pane |
 | `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`, `sky`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems`, `jobs`, `patches` (Changes) or `review` docks that pane at the foot of the page in front. An empty string puts them away. `imports` is refused: the conversions are on the Games page (`imports.view`) |
+| `drawer` | `problems`, `jobs` (Output), `changes`, `review`, `console` or `chat` docks that pane at the foot of the page in front. An empty string puts them away. Use `imports.view` for conversions on the Games page. |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -493,7 +493,7 @@ available pane ids. Both methods are in `api/layout.rs`.
 | `pane_sizes` | `{left, right, below, foot}`: the size each was given, points; null follows the window |
 | `put_away` | The places put away to the window's edge |
 | `side`, `side_open`, `side_width` | Saved side settings. Use `panes` and `pane_sizes` to arrange the visible docks |
-| `drawer` | The window's own pane docked at the foot: `console`, `problems` or `jobs` (Output); null while none is |
+| `drawer` | The window's own pane docked at the foot. The IDs are `problems`, `jobs` (Output), `changes`, `review`, `console` and `chat`. The value is null with all six put away. |
 | `drawer_height` | The foot's pinned height, points; null for the default share. `pane_sizes.foot` is the same |
 | `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`, `sky`); null with no level open |
 | `world_beside` | The Structure document's **World beside** switch. False removes the World pane |
