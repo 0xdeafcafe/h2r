@@ -12,7 +12,7 @@ use super::metres::METRES;
 use crate::ui::kit::{words, button::Button, menu::{self, MenuRow}};
 use crate::app::Action;
 use crate::app::standing::StandAction;
-use crate::ui::kit::card::{Card, PICTURE_ROW};
+use crate::ui::kit::tokens::size as density;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -106,7 +106,7 @@ fn card(cx: &mut Cx<'_, '_>, pack: &Pack, structure: &Structure, off: Option<&st
     let (is, recipe) = (&structure.summary, &structure.summary.recipe);
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
-    let shown = ui.is_rect_visible([w, PICTURE_ROW]);
+    let shown = ui.is_rect_visible([w, density::row()]);
     let picture = if shown { picture(cx, pack, &recipe.key, read) } else { None };
     let joins = match cx.app.structure_shelf.ends.get(&recipe.key) {
         _ if is.joints == 0 => "No joins".into(),
@@ -120,8 +120,8 @@ fn card(cx: &mut Cx<'_, '_>, pack: &Pack, structure: &Structure, off: Option<&st
         off.unwrap_or("Drag onto the level or place at the camera target in Properties"));
     let id = format!("{KEY}-{}", recipe.key);
     let selected = cx.app.structure_shelf.picked.as_ref() == Some(&recipe.key);
-    let card = Card { id: &id, tip: Tip::new(&recipe.name, &does), note: &note, picture, icon: Icon::Building, selected, off: None };
-    let on = card.row(ui, w);
+    let on = Row::new(&id, &recipe.name).list().icon(Icon::Building).thumbnail(picture)
+        .note(&note).name_first().does(&does).selected(selected, cx.focused).show_width(ui, w).at;
     if off.is_none() { drag::carry(ui, &on, || Carried {
         what: Cargo::Structure(recipe.key.clone()),
         name: recipe.name.clone(),
@@ -136,7 +136,7 @@ fn card(cx: &mut Cx<'_, '_>, pack: &Pack, structure: &Structure, off: Option<&st
             place(cx, &recipe.key);
         }
     }
-    end_at(ui, [x, y + PICTURE_ROW]);
+    end_at(ui, [x, y + density::row()]);
     if inspect {
         cx.app.structure_shelf.picked = Some(recipe.key.clone());
         cx.show_pane(super::PROPERTIES);

@@ -99,6 +99,7 @@ pub(crate) struct Row<'a> {
     words: &'a str,
     icon: Option<Icon>,
     picture: Option<TextureId>,
+    enlarge: bool,
     tick: Option<bool>,
     swatch: Option<[f32; 4]>,
     of: &'a str,
@@ -138,6 +139,12 @@ impl<'a> Row<'a> {
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
         self.picture = picture;
         self
+    }
+
+    /// Keep a thumbnail in the row and show the picture at reading size on hover.
+    pub(crate) fn thumbnail(mut self, picture: Option<TextureId>) -> Self {
+        self.enlarge = true;
+        self.picture(picture)
     }
 
     /// A tick before all else: a press anywhere on the row, or Space, is a
@@ -252,6 +259,7 @@ impl<'a> Row<'a> {
         let trail = if self.trail.is_some() { height.min(w - 1.0) } else { 0.0 };
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
         let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note);
+        let tip = if self.enlarge { tip.picture(self.picture) } else { tip };
         let ink = ui.style_color(StyleColor::Text);
         let natural = selection.is_some() && width == 0.0;
         let on = if let Some(flags) = selection {

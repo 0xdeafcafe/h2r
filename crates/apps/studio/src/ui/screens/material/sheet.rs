@@ -196,7 +196,7 @@ impl Sheet {
     }
 
     pub(super) fn inventory(&mut self, cx: &mut Cx<'_, '_>, preview: &mut super::Preview) {
-        use crate::ui::kit::{card::Card, row::{self, Row}, words as say};
+        use crate::ui::kit::{row::{self, Row}, words as say};
         let ui = cx.ui;
         let graph = self.graph.clone();
         let pictures = preview.small(cx.app, cx.gpu, &graph);
@@ -229,11 +229,11 @@ impl Sheet {
                 let Some(path) = n.kind.picture().filter(|p| !p.is_empty()) else { continue };
                 if !shown.insert(path) { continue; }
                 if shown.len() == 1 { row::group(ui, "Pictures in use"); }
-                let card = Card {
-                    id: &format!("graph-picture-{}", n.id.0), tip: Tip::new(words::leaf(path), path), note: n.title(),
-                    icon: Icon::Picture, picture: pictures.get(&n.id).copied(), selected: self.view.picked.contains(&n.id.0), off: None,
-                };
-                if card.row(ui, ui.content_region_avail()[0]).clicked { self.go(n.id); }
+                let id = format!("graph-picture-{}", n.id.0);
+                let row = Row::new(&id, words::leaf(path)).list().icon(Icon::Picture)
+                    .thumbnail(pictures.get(&n.id).copied()).note(n.title()).name_first()
+                    .does(path).selected(self.view.picked.contains(&n.id.0), cx.focused);
+                if row.show(ui).clicked { self.go(n.id); }
             }
             if let [id] = self.picked().as_slice() && let Some(n) = graph.node(*id) && matches!(n.kind, Kind::Pulse { .. }) {
                 row::group(ui, "Pulse");
