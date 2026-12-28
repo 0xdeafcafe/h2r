@@ -136,7 +136,7 @@ pub fn string_id(ctx: &Context, name: &str) -> Option<StringId> {
 
 /// The permutation drawn for a variant region: the likeliest (the first
 /// of equals), so a region the game leaves to chance still draws one.
-fn likeliest(perms: &[PermutationChoice]) -> Option<&PermutationChoice> {
+pub fn likeliest(perms: &[PermutationChoice]) -> Option<&PermutationChoice> {
     perms.iter().fold(None, |best: Option<&PermutationChoice>, p| match best {
         Some(b) if b.probability >= p.probability => Some(b),
         _ => Some(p),

@@ -4,6 +4,8 @@
 //! the elite's in other colours. A film names both, and a list says both in
 //! words a person has for them.
 
+use short_film::Person;
+
 /// Between a body and its look in the written form.
 const LOOK: char = '#';
 
@@ -15,6 +17,11 @@ pub fn written(model: &str, variant: Option<&str>) -> String {
         Some(variant) => format!("{model}{LOOK}{variant}"),
         None => model.to_owned(),
     }
+}
+
+/// [`written`], of somebody in a film.
+pub fn of(person: &Person) -> String {
+    written(&person.model, person.variant.as_deref())
 }
 
 /// The body and the look of a [`written`] name.
@@ -115,6 +122,7 @@ pub fn looks(body: &str, variants: &[Variant]) -> Vec<Look> {
     // A body with one look is called what it is.
     if let [one] = looks.as_mut_slice()
         && one.group == body
+        && variants[one.of[0]].usual
     {
         body.clone_into(&mut one.name);
     }

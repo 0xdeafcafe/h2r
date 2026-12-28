@@ -61,23 +61,47 @@ impl Thumbs {
     }
 }
 
-fn address(map: &str, object: TagId) -> String {
-    format!("{}/{:08x}", map.to_ascii_lowercase(), object.0)
+/// What a picture is of: an object, in the variant called that or in its
+/// usual one.
+#[derive(Clone, Debug)]
+struct Of {
+    object: TagId,
+    variant: Option<String>,
+}
+
+impl Of {
+    fn address(&self, map: &str) -> String {
+        let variant = self.variant.as_deref().map(|v| format!("#{v}")).unwrap_or_default();
+        format!("{}/{:08x}{variant}", map.to_ascii_lowercase(), self.object.0)
+    }
+
+    /// Its place among a map's pictures. A variant's is the object's with the
+    /// name mixed in (FNV-1a), so the usual look keeps the picture it had.
+    fn key(&self, checksum: u32) -> ThumbKey {
+        let mixed = self.variant.as_ref().map(|v| v.bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)));
+        ThumbKey { checksum, tag: self.object.0 ^ mixed.unwrap_or(0) }
+    }
 }
 
 impl App {
     /// The picture of character `object` of the source's map `map`, asked
     /// of the worker when it is new and the worker has few waiting.
     pub fn pose_thumb(&mut self, map: &str, object: TagId) -> Thumb<'_> {
+        self.pose_thumb_in(map, object, None)
+    }
+
+    /// [`Self::pose_thumb`] of `object` in `variant` of its model.
+    pub(crate) fn pose_thumb_in(&mut self, map: &str, object: TagId, variant: Option<&str>) -> Thumb<'_> {
+        let of = Of { object, variant: variant.map(str::to_owned) };
         let source = self.source().map(|s| s.path().to_path_buf());
         if self.pose.thumbs.source != source || self.pose.thumbs.asked >= HELD {
             std::mem::replace(&mut self.pose.thumbs, Thumbs::of(source)).cache.leave();
         }
         self.pose.thumbs.cache.poll();
-        let at = address(map, object);
+        let at = of.address(map);
         let new = matches!(self.pose.thumbs.cache.get(&at), Thumb::Unasked);
         if new && self.pose.thumbs.cache.pending() < WAITING {
-            let job = self.pose_thumb_job(map, object);
+            let job = self.pose_thumb_job(map, of);
             let thumbs = &mut self.pose.thumbs;
             thumbs.asked += 1;
             match job {
@@ -102,13 +126,13 @@ impl App {
         self.pose_thumb(map, object)
     }
 
-    fn pose_thumb_job(&self, map: &str, object: TagId) -> Result<Job, String> {
+    fn pose_thumb_job(&self, map: &str, of: Of) -> Result<Job, String> {
         let source = self.source().ok_or("open a disc or a maps folder first")?;
         let home = Home::of(source, map)?;
         let files = self.source_map_raw_files(map)?;
         Ok(Box::new(move || {
             let checksum = in_map(home, files, |map| Ok(map.header().checksum))?;
-            Ok(Located { key: ThumbKey { checksum, tag: object.0 }, render: Box::new(move || draw(object)) })
+            Ok(Located { key: of.key(checksum), render: Box::new(move || draw(&of)) })
         }))
     }
 }
@@ -176,19 +200,23 @@ pub(super) fn in_map<T>(home: Home, files: assets::ResourceFiles, f: impl FnOnce
 
 /// Object `object` of the map open on this thread, as it is drawn.
 pub(super) fn model(object: TagId) -> Result<Piece, String> {
+    model_in(object, None)
+}
+
+fn model_in(object: TagId, variant: Option<&str>) -> Result<Piece, String> {
     OPEN.with(|open| {
         let mut open = open.borrow_mut();
         let OpenMap { map, ctx, files, .. } = open.as_mut().ok_or("no map is open")?;
         if ctx.is_none() {
             *ctx = Some(Context::read(map).map_err(|e| format!("the map's tags: {e}"))?);
         }
-        preview::object(map, ctx.as_ref().expect("just read"), files, object, None)
+        preview::object(map, ctx.as_ref().expect("just read"), files, object, variant)
     })
 }
 
-/// Character `object` of the map open on this thread, at rest.
-fn draw(object: TagId) -> Result<Picture, String> {
-    let piece = model(object)?;
+/// Character `of` of the map open on this thread, at rest.
+fn draw(of: &Of) -> Result<Picture, String> {
+    let piece = model_in(of.object, of.variant.as_deref())?;
     let mut picture = OPEN.with(|open| {
         let mut open = open.borrow_mut();
         let OpenMap { map, files, .. } = open.as_mut().ok_or("no map is open")?;
