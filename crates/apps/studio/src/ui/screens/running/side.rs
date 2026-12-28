@@ -188,7 +188,7 @@ impl Reading {
     /// The worker resolves just this key. An older request completing while
     /// the person arrows through the list cannot replace the current one.
     fn picture(&self, cx: &mut Cx<'_, '_>) {
-        use crate::app::thing_pictures::Stands;
+        use crate::app::object_pictures::Stands;
 
         let Some(map) = self.map.as_deref().filter(|s| !s.is_empty()) else { return };
         let Some(key) = model_tag(&self.fields) else { return };

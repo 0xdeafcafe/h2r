@@ -15,7 +15,7 @@ const MAX_BYTES: u64 = 10 * 1024 * 1024;
 pub(super) fn attachment(app: &crate::app::App, path: &Path) -> Result<(), String> {
     use crate::asset_maker::references::{Media, Send, access};
     let pack = app.data_root().join(texture_upscale::DIR);
-    if path.starts_with(&pack) || matches!((pack.canonicalize(), path.canonicalize()), (Ok(dir), Ok(file)) if file.starts_with(dir)) {
+    if path.starts_with(&pack) || matches!((pack.canonicalize(), path.canonicalize()), (Ok(dir), Ok(file)) if file.starts_with(&dir)) {
         return Err("Upscaled textures stay on this computer".into());
     }
     if !is_picture(path) {

@@ -315,7 +315,7 @@ pub(crate) fn off(ui: &Ui, why: &str) -> bool {
     });
     let why = say(why).into_owned();
     let (name, why) = if name.is_empty() { (why, String::new()) } else { (name, why) };
-    let asked = Asked { id, name, does: String::new(), note: String::new(), why, key: String::new(), picture: None, beside: None };
+    let asked = Asked { id, name, does: String::new(), note: String::new(), why, key: String::new(), picture: None, cutout: None, beside: None };
     if !ui.is_mouse_down(MouseButton::Left) {
         TIPS.with(|s| s.borrow_mut().asked = Some(asked));
     }

@@ -131,11 +131,11 @@ impl Provider for TrainingApi {
             m::TRAIN_OPEN => p.str("run").and_then(|id| app.training_open(id).map_err(refused)).map(|()| status(app)),
             m::TRAIN_WATCH => watch(app, &p),
             m::TRAIN_SAVE => save(app, &p),
-            m::TRAIN_UNDO => {
-                let step = app.training.undo_name().ok_or_else(|| refused("Nothing to undo in Training"))?;
-                app.training.undo().map_err(refused)?;
-                Ok(json!({"step": step}))
-            }
+            m::TRAIN_UNDO => app
+                .training
+                .undo_name()
+                .ok_or_else(|| refused("Nothing to undo in Training"))
+                .and_then(|step| app.training.undo().map_err(refused).map(|_| json!({"step": step}))),
             m::TRAIN_MODELS => Ok(models(&mut app.training)),
             m::TRAIN_COMPARE => compare(app, &p),
             m::TRAIN_PLAY => play(app, &p),
