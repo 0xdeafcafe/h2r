@@ -82,6 +82,7 @@ fn cancel_stops_the_running_job_and_drops_the_rest() {
     q.observe(0, &obs(true, "stopped", 0, 0));
     assert_eq!(q.items[0].state, ItemState::Cancelled);
     assert!(!q.active());
+    assert_eq!((q.items[0].percent, q.percent()), (0, 0), "nothing of it was baked");
     assert_eq!(q.state_name(), "cancelled");
     // A job that failed as it was killed reads cancelled too.
     let mut q = Queue::new(&plan(&["a"]), |_| None);

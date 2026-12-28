@@ -620,7 +620,9 @@ fn queue_view(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, vi
     view.hide_queue = !open;
     if !open { return; }
     let standard = q.tier == "standard";
-    let status = if !active {
+    let status = if q.state_name() == "cancelled" {
+        "Queue stopped".to_owned()
+    } else if !active {
         "Queue ended".to_owned()
     } else if standard {
         let seconds = q.items.iter().filter(|item| !item.state.terminal()).map(remaining).sum();
