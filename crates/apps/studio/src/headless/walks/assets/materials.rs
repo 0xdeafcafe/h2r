@@ -79,6 +79,21 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
             number_type(w, &target, "0.35")?;
             exactly(w, id, before, Op::Value { node: paint, input: "amount".into(), value: Value::Number(0.35) })
         });
+        w.step("inspect-paint", |w| {
+            let before = graph(w, id)?;
+            let paint = node(&before, "Paint")?;
+            for section in ["###material-game", "###material-limits"] {
+                property(w, section)?;
+                w.click(section)?;
+                property(w, section)?;
+                w.click(section)?;
+            }
+            property(w, "###material-last-change-name")?;
+            property(w, "##node-name-field")?;
+            edit_box(w, "##node-name-field", "Panel")?;
+            exactly(w, id, before, Op::Name { node: paint, name: "Panel".into() })?;
+            w.shortcut(Key::Z, false)
+        });
         w.step("move-card", |w| {
             let before = graph(w, id)?;
             let paint = node(&before, "Paint")?;
@@ -110,6 +125,31 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
             exactly(w, id, before, Op::Connect { from: End::new(dirt, "colour"), to: End::new(paint, "colour") })?;
             w.shortcut(Key::Z, false)
         });
+        w.step("loose-wire-add", |w| {
+            let before = graph(w, id)?;
+            let dirt = node(&before, "Dirt")?;
+            let a = center(rect(w, &format!("##material-out-{}-0", dirt.0))?);
+            let room = rect(w, "##material")?;
+            let cards = before.nodes.iter().map(|n| rect(w, &format!("###material-node-{}", n.id.0)))
+                .collect::<Result<Vec<_>>>()?;
+            let b = [0.2, 0.4, 0.6, 0.8].into_iter().flat_map(|x| [0.25, 0.5, 0.75].map(|y| part(room, x, y)))
+                .find(|&[x, y]| cards.iter().all(|&[l, t, r, b]| x < l - 16. || x > r + 16. || y < t - 16. || y > b + 16.))
+                .context("no empty space beside the ports")?;
+            drag(w, a, b)?;
+            edit_box(w, "##material-find", "Tint")?;
+            let after = graph(w, id)?;
+            let added = after.node(before.next_id()).context("no node added on dropping a wire")?;
+            let mut expected = Document::open(before.clone()).map_err(|why| anyhow!("{why}"))?;
+            let add = Op::Add { kind: Kind::Tint, at: added.at };
+            let join = Op::Connect { from: End::new(dirt, "colour"), to: End::new(added.id, "colour") };
+            expected.apply_all(&[add, join], None).map_err(|(_, why)| anyhow!("{why}"))?;
+            ensure!(&after == expected.graph(), "the loose wire was not joined to the new tint");
+            w.shortcut(Key::Z, false)?;
+            ensure!(graph(w, id)? == before, "the wire and node should undo together");
+            w.shortcut(Key::Z, true)?;
+            ensure!(graph(w, id)? == after, "redo lost the wire or its new node");
+            w.shortcut(Key::Z, false)
+        });
         w.step("duplicate-group-delete", |w| {
             let before = graph(w, id)?;
             let paint = node(&before, "Paint")?;
@@ -135,6 +175,13 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
             w.click("tools-material>###material-view-0")?;
             w.input(Step::Wait(3))?;
             rect(w, "win:###pane-material-graph")?;
+            for group in 0..6 {
+                let key = format!("###graph-catalogue-group-{group}");
+                property(w, &key)?;
+                w.click(&key)?;
+                property(w, &key)?;
+                w.click(&key)?;
+            }
             w.click("win:###pane-material-graph")?;
             w.h.hold(Key::ModShift, true);
             let search = w.key(Key::A);
@@ -150,6 +197,7 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
                 edit_box(w, "##graph-inventory-find", label)?;
                 let key = format!("###graph-add-{label}");
                 let before = graph(w, id)?;
+                property(w, &key)?;
                 w.click(&key)?;
                 let after = graph(w, id)?;
                 let added = after.node(before.next_id()).context("no new node")?;
