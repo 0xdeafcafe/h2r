@@ -6,6 +6,7 @@
 //! `app::world_cameras`'s, what is drawn and pressed is
 //! `viewport::camera_tool`'s.
 
+use content::map_list::{PREVIEW_H, PREVIEW_W};
 use dear_imgui_rs::MouseButton;
 use scenario_edit::geometry::{Camera as View, Vec3};
 
@@ -24,10 +25,10 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::layout::Area;
 use crate::ui::screens::cinematic::{at_rest, went};
-use crate::ui::shell::{Cx, Pane, Place, Status};
+use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 use crate::viewport::GizmoOp;
 
 const PANE: &str = "cameras";
@@ -192,7 +193,7 @@ impl Camera {
         };
         let name = Tip::new("Name", "What the map calls it: a script finds it by this");
         land::property(ui, "camera-name", name, None, |w| {
-            Shown::new("camera-name", name, &point.name, w).show(ui);
+            Shown { ink: crate::ui::kit::tokens::TEXT, ..Shown::new("camera-name", name, &point.name, w) }.show(ui);
         });
         let mut position = point.position;
         let mut degrees = point.orientation.map(f32::to_degrees);
@@ -215,14 +216,16 @@ impl Camera {
         }
         let through = cx.app.world.through;
         let (words, does) = look_words(through);
-        land::action_row(ui, |_, buttons| {
-            if buttons.show(Button::new("camera-look", words, does)) {
-                cx.app.look_through_camera(!through);
-            }
-            if buttons.show(Button::new("camera-here", HERE_WORDS, HERE_DOES).off(through.then_some(THROUGH))) {
-                here(cx, index);
-            }
-        });
+        let [look, move_here] = super::level_picture::camera_actions(ui, [
+            Button::new("camera-look", words, does),
+            Button::new("camera-here", HERE_WORDS, HERE_DOES).off(through.then_some(THROUGH)),
+        ]);
+        if look {
+            cx.app.look_through_camera(!through);
+        }
+        if move_here {
+            here(cx, index);
+        }
     }
 
     fn lens(&mut self, cx: &mut Cx<'_, '_>) {
@@ -370,7 +373,7 @@ impl Hand for Camera {
         let current = list.iter().position(|camera| Some(camera.index) == cx.app.cinematics.point);
         let name = current.map_or("Camera", |i| names[i]);
         let tip = Tip::new("Camera", "Chooses one of the level's cameras");
-        if let Some(n) = Combo::new("camera-choose", tip, name, 132.0).icon(Icon::Camera).bar()
+        if let Some(n) = Combo::new("camera-choose", tip, name, size::FACT_LABEL[1] + space::WORD).icon(Icon::Camera).bar()
             .off(names.is_empty().then_some("The level has no cameras")).choose(ui, &names, current.unwrap_or(usize::MAX))
             && let Err(why) = cx.app.pick_level_camera(list[n].index, through)
         {
@@ -381,7 +384,7 @@ impl Hand for Camera {
         let mut fov = cx.app.camera_fov();
         let tip = Tip::new("Lens", "Field of view in degrees across a 4:3 view");
         if bar::centred(ui, size::FIELD, || {
-            Number::new("camera-bar-lens", tip, 80.0).ends([crate::camera::MIN_FOV, crate::camera::MAX_FOV])
+            Number::new("camera-bar-lens", tip, size::DIALOG_BUTTON[0]).ends([crate::camera::MIN_FOV, crate::camera::MAX_FOV])
                 .step(0.5, 1).unit("°").show(ui, &mut fov)
         }) {
             cx.actions.push(Action::SetCameraFov(fov));
@@ -446,16 +449,16 @@ impl Hand for Camera {
             }
             return;
         }
-        scroll(ui, "##level-cameras", room, || {
+        Area::here(ui, room).scroll(ui, "##level-cameras", |col| {
             if let Some(why) = self.known.unsure {
-                land::say(ui, Level::Warning, why);
+                col.put(|_| land::say(ui, Level::Warning, why));
             }
-            self.list(cx);
-            self.picked(cx);
+            col.put(|_| self.list(cx));
+            col.put(|_| self.picked(cx));
             if cx.app.level_camera().is_some() {
-                self.lens(cx);
-                self.picture(cx);
-                self.details.details(cx, None);
+                col.put(|_| self.lens(cx));
+                col.put(|_| self.picture(cx));
+                col.put(|_| self.details.details(cx, None));
             }
         });
     }
@@ -468,7 +471,16 @@ impl Hand for Camera {
         } else {
             ""
         };
-        Status { hint: hint.to_owned(), cells: Vec::new() }
+        let mut status = Status { hint: hint.to_owned(), cells: Vec::new() };
+        if app.map_picture.framing() {
+            status.cells.push(Cell {
+                id: "camera-frame-size",
+                words: format!("{PREVIEW_W} × {PREVIEW_H}"),
+                does: "Size of the level picture in pixels",
+                acts: false,
+            });
+        }
+        status
     }
 
     fn taken(&mut self, cx: &mut Cx<'_, '_>) {

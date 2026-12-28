@@ -24,10 +24,10 @@ use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::works::Works;
 use crate::ui::screens::model::free;
-use crate::ui::screens::parts::thumbnail;
+use crate::ui::screens::parts::{inset, thumbnail};
 use crate::ui::shell::Cx;
 use crate::viewport::framing::{Framing, SHAPE};
 
@@ -35,8 +35,7 @@ pub(super) const ID: &str = "picture";
 
 #[cfg(any(feature = "native", feature = "web-screens"))]
 const SHAPES: [(&str, &str); 2] = [("4:3", "The screens as an old television has them"), ("Wide", "The screens in a window of 16 by 9")];
-const DESCRIPTION_ROWS: f32 = 4.0;
-const CROP_PREVIEW_W: f32 = 144.0;
+const DESCRIPTION_ROWS: usize = 4;
 
 /// Whether its pane is in front.
 pub(super) fn holds(app: &App) -> bool {
@@ -46,7 +45,11 @@ pub(super) fn holds(app: &App) -> bool {
 /// What a press does with the frame up, for the status bar.
 pub(super) fn hint(app: &App) -> Option<String> {
     app.map_picture.framing().then(|| {
-        "Drag or use the arrows to move the frame. Hold Shift to move further. Drag a corner or scroll to resize. Enter takes the picture. Esc leaves framing.".to_owned()
+        if app.world_tool() == crate::app::world_tool::WorldTool::Camera {
+            "Drag the frame or a corner. Return sets the level picture. The level saves the camera position and turn only.".to_owned()
+        } else {
+            "Drag or use the arrows to move the frame. Hold Shift to move further. Drag a corner or scroll to resize. Enter takes the picture. Esc leaves framing.".to_owned()
+        }
     })
 }
 
@@ -97,24 +100,50 @@ pub(super) fn framing_controls(cx: &mut Cx<'_, '_>, fixed: Option<&str>, id: &st
     }
     crop_preview(cx.ui, crop_source(cx));
     let ui = cx.ui;
-    land::action_row(ui, |_, buttons| {
-        let off = fixed.or_else(|| cx.app.picture_wait());
-        let cancel = buttons.show(
-            Button::new("picture-cancel", "Cancel", "Puts the frame away and keeps the level's picture").key(Bound::Own("Esc")),
-        );
-        let take = buttons.show(
-            Button::new(id, "Use this view", "What is in the frame becomes the level's picture. Undo puts the old one back")
-                .icon(Icon::Picture).tone(Tone::Primary).key(Bound::Own("Enter")).off(off),
-        );
-        if take {
-            let done = cx.app.picture_from_view();
-            say(cx, done);
+    let off = fixed.or_else(|| cx.app.picture_wait());
+    let [cancel, take] = camera_actions(ui, [
+        Button::new("picture-cancel", "Cancel", "Puts the frame away and keeps the level's picture").key(Bound::Own("Esc")),
+        Button::new(id, "Use this view", "What is in the frame becomes the level's picture. Undo puts the old one back")
+            .icon(Icon::Picture).tone(Tone::Primary).key(Bound::Own("Enter")).off(off),
+    ]);
+    if take {
+        let done = cx.app.picture_from_view();
+        say(cx, done);
+    }
+    if cancel {
+        let done = cx.app.frame_picture(false);
+        say(cx, done);
+    }
+}
+
+/// The camera and crop actions share the same right edge. Each button
+/// gets a line of its own if the pair would be too wide.
+pub(super) fn camera_actions(ui: &Ui, buttons: [Button<'_>; 2]) -> [bool; 2] {
+    let widths = buttons.map(|button| button.natural(ui));
+    let mut hit = [false; 2];
+    let pad = Pad::sides(space::LEVEL_CARD_INSET, space::GROUP);
+    layout::column(ui, |col| col.inset(pad, |body| {
+        if widths.iter().sum::<f32>() + 2.0 * space::WORD <= body.width() {
+            body.band(size::button(), |line| {
+                let cells = [Len::REST, Len::Is(widths[0]), Len::Is(widths[1])];
+                layout::across(ui, line.size(), &cells, space::WORD, |n, cell| {
+                    if n > 0 {
+                        hit[n - 1] = buttons[n - 1].width(cell.width()).show(ui);
+                    }
+                });
+            });
+        } else {
+            body.gap(space::GROUP);
+            for (n, button) in buttons.iter().enumerate() {
+                body.band(size::button(), |line| {
+                    line.stick(Stick::Right, [widths[n], line.height()]).draw(ui, |cell| {
+                        hit[n] = button.width(cell.width()).show(ui);
+                    });
+                });
+            }
         }
-        if cancel {
-            let done = cx.app.frame_picture(false);
-            say(cx, done);
-        }
-    });
+    }));
+    hit
 }
 
 type CropSource = (TextureId, [[f32; 2]; 2]);
@@ -128,21 +157,21 @@ fn crop_source(cx: &Cx<'_, '_>) -> Option<CropSource> {
 }
 
 fn crop_preview(ui: &Ui, source: Option<CropSource>) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0];
-    let width = (room - 2.0 * space::edge()).clamp(1.0, CROP_PREVIEW_W);
-    let height = width / SHAPE;
-    let left = x + (room - width) * 0.5;
-    let top = y + space::icon();
-    let bounds = [[left, top], [left + width, top + height]];
-    if let Some((texture, uv)) = source {
-        picture::part(ui, texture, bounds, uv, crate::theme::IMAGE);
-    } else {
-        let size = format!("{PREVIEW_W} × {PREVIEW_H}");
-        let why = "Waiting for the level view";
-        picture::unavailable_at(ui, bounds, 1.0, &size, why);
-    }
-    end_at(ui, [x, bounds[1][1] + space::word()]);
+    layout::column(ui, |column| {
+        let pad = Pad { top: space::GROUP, ..Pad::all(space::EDGE) };
+        column.inset(pad, |inside| {
+            let width = inside.width().min(2.0 * size::VALUE_ROW_NUMBER);
+            inside.band((width / SHAPE).ceil(), |line| {
+                let (a, b) = line.stick(Stick::Centre, [width, line.height()]).corners();
+                if let Some((texture, uv)) = source {
+                    picture::part(ui, texture, [a, b], uv, crate::theme::IMAGE);
+                } else {
+                    let size = format!("{PREVIEW_W} × {PREVIEW_H}");
+                    picture::unavailable_at(ui, [a, b], 1.0, &size, "Waiting for the level view");
+                }
+            });
+        });
+    });
 }
 
 fn say(cx: &mut Cx<'_, '_>, done: Result<(), String>) {
@@ -181,12 +210,12 @@ impl LevelPicture {
         }
         #[cfg(any(feature = "native", feature = "web-screens"))]
         cx.app.sync_picture_previews();
-        scroll(ui, "##level-picture", room, || {
-            band(ui, "picture-set", "Picture", "", &mut self.picture);
+        Area::here(ui, room).scroll(ui, "##level-picture", |col| {
+            col.put(|_| band(ui, "picture-set", "Picture", "", &mut self.picture));
             if self.picture {
-                Self::set(cx, &facts);
+                col.put(|_| Self::set(cx, &facts));
             }
-            self.details(cx, Some(&facts));
+            col.put(|_| self.details(cx, Some(&facts)));
         });
     }
 
@@ -196,7 +225,11 @@ impl LevelPicture {
 
     pub(super) fn details(&mut self, cx: &mut Cx<'_, '_>, facts: Option<&Facts>) {
         let ui = cx.ui;
-        band(ui, "picture-game", "In the game", "", &mut self.game);
+        #[cfg(any(feature = "native", feature = "web-screens"))]
+        let note = SHAPES[Self::shape(cx.app)].0;
+        #[cfg(not(any(feature = "native", feature = "web-screens")))]
+        let note = "";
+        band(ui, "picture-game", "In the game", note, &mut self.game);
         if self.game {
             #[cfg(any(feature = "native", feature = "web-screens"))]
             if facts.is_none() {
@@ -289,18 +322,20 @@ impl LevelPicture {
         }
     }
 
+    #[cfg(any(feature = "native", feature = "web-screens"))]
+    fn shape(app: &App) -> usize {
+        Shape::ALL.iter().position(|s| *s == app.map_picture.shape).unwrap_or(0)
+    }
+
     /// The game's screens with the level on them.
     #[cfg(any(feature = "native", feature = "web-screens"))]
     fn shown(cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        let shape = cx.app.map_picture.shape;
-        let on = Shape::ALL.iter().position(|s| *s == shape).unwrap_or(0);
-        if let Some(n) = tabs::switch(ui, "picture-shape", &SHAPES, on) {
-            cx.app.map_picture.shape = Shape::ALL[n];
-        }
-        end_at(ui, [x, y + size::TOOL + 2.0 * space::ICON]);
+        inset(ui, Pad::sides(space::EDGE, space::ICON), |_| {
+            if let Some(n) = tabs::switch(ui, "picture-shape", &SHAPES, Self::shape(cx.app)) {
+                cx.app.map_picture.shape = Shape::ALL[n];
+            }
+        });
         let shots = match &cx.app.map_picture.previews {
             Some(Ok(shots)) => shots.clone(),
             Some(Err(why)) => {
@@ -323,13 +358,12 @@ impl LevelPicture {
     fn preview(cx: &mut Cx<'_, '_>, id: &str, name: &str, does: &str, picture: &std::sync::Arc<crate::app::map_pack::Picture>) {
         let ui = cx.ui;
         let texture = cx.studio.map_list.picture(cx.gpu, id, picture);
-        let [x, y] = ui.cursor_screen_pos();
-        let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
-        let h = (w * picture.height as f32 / picture.width.max(1) as f32).round();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let tip = Tip::new(name, does).picture(texture);
-        thumbnail(ui, id, &tip, texture, [picture.width, picture.height], [w, h]);
-        end_at(ui, [x, y + h + space::word()]);
+        let pad = Pad { top: 0.0, ..Pad::all(space::EDGE) };
+        inset(ui, pad, |w| {
+            let h = (w * picture.height as f32 / picture.width.max(1) as f32).round();
+            let tip = Tip::new(name, does).picture(texture);
+            thumbnail(ui, id, &tip, texture, [picture.width, picture.height], [w, h]);
+        });
     }
 
     /// The name and the description.
@@ -339,7 +373,7 @@ impl LevelPicture {
             let naming = name_field(ui, app, facts, "picture-name", "picture-name", false, &mut self.name, &mut typed[0]);
             let tip = Tip::new("Description", "What stands under its picture, in 127 characters or fewer");
             Property { id: "picture-description", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-                changed |= area(ui, "picture-description", tip, &mut typed[1], [w, DESCRIPTION_ROWS * size::ROW]);
+                changed |= area(ui, "picture-description", tip, &mut typed[1], [w, DESCRIPTION_ROWS as f32 * size::ROW]);
             });
             (changed, naming)
         });
@@ -434,13 +468,10 @@ pub(super) fn typing(
 
 /// Two buttons side by side across the pane.
 fn row(ui: &Ui, draw: impl FnOnce(f32, &mut crate::ui::kit::bar::ActionGroup<'_>)) {
-    let [x, y] = ui.cursor_screen_pos();
-    let inset = space::icon();
-    let w = ui.content_region_avail()[0] - 2.0 * space::edge();
-    ui.set_cursor_screen_pos([x + space::edge(), y + inset]);
-    ui.group(|| crate::ui::kit::bar::action_group_spaced(ui, space::word(), |buttons| draw(land::half(w), buttons)));
-    let bottom = ui.item_rect_max()[1].max(y + inset + size::button());
-    end_at(ui, [x, bottom + space::word()]);
+    let pad = Pad { top: space::icon(), ..Pad::all(space::edge()) };
+    inset(ui, pad, |w| {
+        ui.group(|| crate::ui::kit::bar::action_group_spaced(ui, space::word(), |buttons| draw(land::half(w), buttons)));
+    });
 }
 
 /// What the picture is, and where a change of it goes.
