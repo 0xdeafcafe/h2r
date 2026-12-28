@@ -33,7 +33,7 @@ use crate::ui::screens::games;
 use crate::ui::shell::Cx;
 
 /// The width of the field and the actions beside it.
-const FORM_MAX: f32 = size::FORM_W + 2.0 * size::LABEL_W;
+const FORM_MAX: f32 = size::HOME_DISC;
 /// The space for the marker inset, a marker, and a word gap.
 const STEP_INSET: Pad = Pad { left: 2.0 * size::ROW + space::WORD, top: 0.0, right: size::ROW, bottom: 0.0 };
 const STEP_PAD: f32 = size::ROW * 0.5;

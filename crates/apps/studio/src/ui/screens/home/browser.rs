@@ -25,7 +25,7 @@ use crate::web::shell::DiscMap;
 use crate::web::start::Ask;
 
 /// The search over the levels, and the least it is.
-const FIND: [f32; 2] = [9.0 * size::ROW, 4.0 * size::ROW];
+const FIND: [f32; 2] = [size::HOME_SEARCH, 4.0 * size::ROW];
 
 /// The ways to give it a disc or a package: the id, the icon, the words, what it does
 /// and what it asks the page for.

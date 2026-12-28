@@ -85,7 +85,7 @@ pub(super) fn steps_bar(ui: &Ui, col: &mut Column<'_>, done: [bool; 4]) -> Optio
 }
 
 /// The body line and the short space between adjacent lines of a group.
-pub(super) const LINE: f32 = size::ICON;
+pub(super) const LINE: f32 = size::BODY_LINE;
 pub(super) const GAP: f32 = space::ICON / 2.0;
 pub(super) const BORDER: f32 = size::DIALOG_BORDER;
 
@@ -120,23 +120,23 @@ pub(super) fn shot(ui: &Ui, shot: &card::Shot<'_>, area: Area, caption: bool) ->
     on
 }
 
-const LEAD: [f32; 2] = [space::WORD * 31.0, size::ROW * 7.0];
+const LEAD: [f32; 2] = size::HOME_LEAD;
 
 #[cfg(not(feature = "native"))]
-pub(super) fn lead<T>(
+pub(super) fn lead<T: Default>(
     ui: &Ui,
     col: &mut Column<'_>,
     photo: &card::Shot<'_>,
     title: &str,
     about: &str,
-    buttons: impl FnOnce(&mut Column<'_>) -> T,
+    buttons: impl FnMut(&mut Column<'_>) -> T,
 ) -> (Touch, T) {
     lead_with(ui, col, photo, title, about, &[], &[], buttons)
 }
 
 /// Keep the actions at the picture's foot even for a single line of copy.
 /// A narrow pane stacks the picture and the copy. Long warnings grow the row.
-pub(super) fn lead_with<T>(
+pub(super) fn lead_with<T: Default>(
     ui: &Ui,
     col: &mut Column<'_>,
     photo: &card::Shot<'_>,
@@ -144,17 +144,17 @@ pub(super) fn lead_with<T>(
     about: &str,
     changes: &[(Icon, &str)],
     warnings: &[String],
-    buttons: impl FnOnce(&mut Column<'_>) -> T,
+    mut buttons: impl FnMut(&mut Column<'_>) -> T,
 ) -> (Touch, T) {
     let out = col.inset(Pad::all(INSET), |inner| {
         let wide = solve(&[Len::Is(size::LEFT.1[0]), Len::Is(LEAD[0])], inner.width(), LINE)[1].1;
         let beside = wide >= LEAD[0] / 2.0;
         let width = if beside { wide } else { inner.width().min(LEAD[0]) };
         let height = (width * LEAD[1] / LEAD[0]).round();
-        let picture = inner.put(|_| Area::here(ui, [width, height]));
-        let on = picture.draw(ui, |a| shot(ui, photo, a, false)).unwrap_or_default();
-        let pad = if beside { Pad { left: width + LINE, ..Pad::default() } } else { Pad { top: height + INSET, ..Pad::default() } };
-        let hit = inner.inset(pad, |copy| {
+        let picture = |col: &mut Column<'_>| {
+            col.band(height, |a| shot(ui, photo, a.stick(Stick::Left, [width, height]), false)).unwrap_or_default()
+        };
+        let mut words_and_actions = |copy: &mut Column<'_>| {
             let body = words::wrap_lines(ui, about, copy.width());
             let warnings: Vec<_> = warnings.iter().map(|warn| words::wrap_lines(ui, warn, copy.width())).collect();
             let tall = size::ROW
@@ -189,8 +189,21 @@ pub(super) fn lead_with<T>(
             }
             copy.space(if beside { (height - tall - size::BUTTON).max(GAP) } else { GAP });
             buttons(copy)
+        };
+        if !beside {
+            let on = picture(inner);
+            inner.space(INSET);
+            return (on, words_and_actions(inner));
+        }
+        let mut response = (Touch::default(), T::default());
+        inner.beside(&[Len::Is(width), Len::REST], LINE, |n, child| {
+            if n == 0 {
+                response.0 = picture(child);
+            } else {
+                response.1 = words_and_actions(child);
+            }
         });
-        (on, hit)
+        response
     });
     col.space(BORDER);
     col.put(|w| start::rule(ui, w));
@@ -198,8 +211,8 @@ pub(super) fn lead_with<T>(
 }
 
 pub(super) const CARD_H: f32 = LINE * 2.0 + CAPTION * 2.0 + space::ICON;
-const CAPTION: f32 = size::CHECK - BORDER;
-const PHOTO: [f32; 2] = [space::WORD * 7.0, CARD_H - space::EDGE * 2.0];
+const CAPTION: f32 = size::HOME_TOPIC_CAPTION;
+const PHOTO: [f32; 2] = size::HOME_TOPIC_PICTURE;
 
 pub(super) fn across_count(width: f32) -> usize {
     [5, 2].into_iter().find(|&n| (width + space::ICON) / n as f32 >= size::LEVEL_CARD).unwrap_or(1)
