@@ -390,10 +390,11 @@ whose it is when all of it is one's.
 
 **Sky** in the World's strip. Its pane is **Sky and weather**. The options bar runs the day, sets the time and
 says what a drag turns; the sun has its handle in the picture. The pane has
-four tabs:
+five tabs:
 
 | Tab | Has |
 |---|---|
+| **Mood** | The whole look in one pick: hour, light, clouds, fog, weather, wind, water, sound and picture, how strong it is and a second one mixed in ([level-mood.md](level-mood.md#the-tab)) |
 | **Weather** | A weather in one pick or in words, how much of it, the time of day, and a row for each thing it set ([sky-weather.md](sky-weather.md#the-weather-tab)) |
 | **Clouds** | The clouds of the level, whichever kind it has, with the same cards, numbers and marks ([clouds-editor.md](clouds-editor.md#two-homes)) |
 | **Sky** | **Skies**, a press of which applies a whole sky; **Sun**; **Behind it all**, the backdrop and the colours from the top to the horizon; **In the sky**, the authored sky's [layers](design/skybox.md#the-list); **Night**; the day's keyframes, the world it stands on, its light and exposure. The way to the Skybox is here too |

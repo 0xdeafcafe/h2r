@@ -34,9 +34,15 @@ flakes and hardly a wind.
 Halo 2 has rain in its levels and no looping sound that is only rain, so Rain
 names none. Ash has none either.
 
+The changes start from the sky the level has. A level of the disc with none of
+its own document yet starts from the sky it was built with, so its skybox stays
+(`App::sky_to_change`). When that sky cannot be read the weather is refused, with
+the reason, and nothing changes. To change the whole look at once there are
+[moods](level-mood.md).
+
 ## The Weather tab
 
-The first of the four tabs of **Sky and weather**
+The second of the five tabs of **Sky and weather**
 ([water-and-sky.md](water-and-sky.md#the-sky-tool)).
 
 | From the top | Does |
