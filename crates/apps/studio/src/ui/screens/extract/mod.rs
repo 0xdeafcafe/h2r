@@ -13,7 +13,7 @@ mod options;
 #[cfg(test)]
 mod tests;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use dear_imgui_rs::Key;
 
@@ -96,6 +96,12 @@ fn off(app: &App) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+fn folder_name(path: &Path) -> String {
+    std::env::home_dir()
+        .and_then(|home| path.strip_prefix(home).ok())
+        .map_or_else(|| path.display().to_string(), |tail| Path::new("~").join(tail).display().to_string())
 }
 
 fn reveal(app: &mut App, path: PathBuf) {
@@ -196,7 +202,7 @@ impl Screen for Extract {
     fn panes(&self, _app: &App) -> Vec<Pane> {
         vec![
             // Leave room for a tick and a type icon beside each name.
-            Pane::new(TAGS, "Tags", Icon::Crate, Place::Left).size(size::EXTRACT_TAGS),
+            Pane::new(TAGS, "Tags", Icon::Crate, Place::Left).size_when_front(size::EXTRACT_TAGS),
             Pane::new(OPTIONS, "Properties", Icon::Settings, Place::Right),
         ]
     }

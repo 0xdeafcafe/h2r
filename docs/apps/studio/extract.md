@@ -20,11 +20,11 @@ focuses the search. **Written** keeps the last run visible.
 +---------------------+------------------------------------+----------------------+
 | Tags                | 3 files to extract                 | Properties           |
 | [find    ] [kind v] | v blaster               2 files    | v Destination        |
-| v Sounds 1 picked,12|     blaster.r0.p0.wav              |   [folder path]      |
-|  v blaster    Sound |     blaster.sound.json             |   [Choose...] [Show] |
-| v Models 1 picked, 4| > rifle                 1 file     | v Sounds        WAV  |
-|  v rifle     Weapon |                                    |   FLAC  [ ]  JSON [x]|
-|    crate    Scenery |                                    | v Models             |
+| v Sounds 1 of 12    |     blaster.r0.p0.wav              |   [folder path]      |
+|  x blaster    sound |     blaster.sound.json             |   [Choose...] [Show] |
+| v Models 1 of 4     | > rifle                 1 file     | v Sounds        WAV  |
+|  x rifle     weapon |                                    |   FLAC  [ ]  JSON [x]|
+|    crate    scenery |                                    | v Models             |
 +---------------------+------------------------------------+----------------------+
 | Space picks a tag. E writes the files. Choose formats in Properties.           |
 +---------------------------------------------------------------------------------+
@@ -49,10 +49,10 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
 ```
 
 1. **Pick.** The left pane lists every tag of the map that Extract writes,
-   by kind, with how many of each are picked. A press toggles a tag, and
+   by kind and name, with how many of each are picked. A press toggles a tag, and
    Shift picks all from the last one pressed. Drag a box over the listed
    tags to pick them. Shift adds to the picks and Cmd/Ctrl toggles them.
-   Rows show each tag's name and type. Repeated names of one type also show
+   Rows show each tag's name and the tag type in lowercase. Repeated names of one type also show
    the parent folder. Point to a tag for its full path. The pane counts picks
    hidden by the current filters. **Pick all shown** takes everything the search and the kind leave, and a tag's menu everything of
    its kind. The search takes words of the path, so a folder is its words
@@ -63,6 +63,8 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    lists them under each tag, read a few a frame and read again when the
    folder, an option or a tag changes (`screens/extract/files.rs`).
    Properties shows the next destination and options for picked kinds only.
+   A destination under the home folder starts with `~`. A long path keeps
+   its end visible and opens for editing when pressed.
 3. **Run.** **Extract** queues the picks (`App::extract_start`).
    `App::extract_tick` writes one tag a frame, called from the frame loop
    in `ui.rs`. A structure takes seconds, so a thread reads and writes it

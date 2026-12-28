@@ -1,20 +1,23 @@
 //! Properties: the folder the files go in, and the options of the kinds
 //! that are picked.
 
+use std::path::Path;
+
 use dear_imgui_rs::Ui;
 
 use super::list::List;
-use super::{CHOOSE, Does, NO_DIALOGS, REVEAL};
+use super::{CHOOSE, Does, NO_DIALOGS, REVEAL, folder_name};
 use crate::app::extract::{Cube, Kind, StringsFormat, Units, Up, VariantFiles};
 use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::TextField;
+use crate::ui::kit::field::{Boxed, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{touch, words};
 use crate::ui::screens::parts::{opens, says, words_in};
 use crate::ui::shell::Cx;
 
@@ -30,6 +33,8 @@ const LISTS: [(&str, &str, &str, &str); 4] = [
 /// The bands, folded or open.
 pub(super) struct Options {
     folder: bool,
+    /// Ask for focus on the next frame, or keep the full input open while editing.
+    edit_folder: Option<bool>,
     sounds: bool,
     shapes: bool,
     models: bool,
@@ -40,7 +45,7 @@ pub(super) struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { folder: true, sounds: true, shapes: true, models: true, bitmaps: true, strings: true, scenarios: true }
+        Self { folder: true, edit_folder: None, sounds: true, shapes: true, models: true, bitmaps: true, strings: true, scenarios: true }
     }
 }
 
@@ -68,15 +73,42 @@ fn either<T: Copy + PartialEq>(ui: &Ui, id: &str, name: &str, does: &str, of: [(
     });
 }
 
-fn destination(ui: &Ui, output: &mut String, default: &str, dialogs: bool) -> Option<Does> {
+fn folder_field(ui: &Ui, width: f32, output: &mut String, default: &str, full: &str, edit: &mut Option<bool>) {
+    let mut value = folder_name(Path::new(output.as_str()));
+    let tip = Tip::new("Destination", "Clear the field to use the default folder").note(full);
+    let pad = space::FIELD + size::DIALOG_BORDER;
+    let room = width - 2.0 * pad;
+    let hint = words::fit_middle(ui, default, room);
+    let opening = edit.take();
+    if opening.is_none() && ui.calc_text_size(&value)[0] > room {
+        let shown = words::fit_middle(ui, &value, room);
+        let tip = tip.key(Bound::Focused("Return"));
+        let hit = Boxed { tip, width, ..Default::default() }.show(ui, |width| {
+            let hit = touch::touch(ui, "##extract-out", [width, size::field()], &tip);
+            touch::text(ui, &crate::theme::paint(), hit.min[0] + pad, hit.min[1], size::field(),
+                room, crate::ui::kit::tokens::TEXT, &shown);
+            hit
+        });
+        if hit.clicked {
+            *edit = Some(true);
+            crate::perf::keep_drawing("focus the extract destination");
+        }
+        return;
+    }
+    let mut opening = opening.unwrap_or_default();
+    if opening {
+        ui.set_keyboard_focus_here();
+    }
+    if TextField::new("extract-out", tip, &hint, width).show_at_end(ui, &mut value, &mut opening) {
+        *output = value;
+    }
+    *edit = ui.is_item_active().then_some(false);
+}
+
+fn destination(ui: &Ui, output: &mut String, default: &str, full: &str, edit: &mut Option<bool>, dialogs: bool) -> Option<Does> {
     layout::column(ui, |form| form.inset(Pad::all(space::EDGE), |form| {
         form.gap(space::WORD);
-        form.put(|width| {
-            let path = if output.trim().is_empty() { default } else { output.as_str() };
-            let full = path.to_owned();
-            let tip = Tip::new("Destination", "Clear the field to use the default folder").note(&full);
-            TextField::new("extract-out", tip, default, width).show(ui, output);
-        });
+        form.put(|width| folder_field(ui, width, output, default, full, edit));
         form.put(|width| {
             let buttons = [
                 Button::new("extract-pick-folder", "Choose\u{2026}", CHOOSE).icon(Icon::Folder)
@@ -102,15 +134,17 @@ impl Options {
         let counts = list.picked(cx.app);
         let has = |kind: Kind| counts[kind as usize] > 0;
         let dialogs = cx.studio.dialogs;
-        let default = cx.app.extract_default_out().display().to_string();
+        let default = folder_name(&cx.app.extract_default_out());
+        let out = cx.app.extract_out();
+        let full = out.to_string_lossy();
+        let next = if cx.app.extract_result_root().is_some_and(|root| root != out.as_path()) { "Next run" } else { "" };
         let extract = &mut cx.app.extract;
         Area::here(ui, cx.room).scroll(ui, "##extract-options", |column| column.put(|_| {
             if let Some(why) = &extract.note {
                 says(ui, Level::Warning, why);
             }
-            let next = if extract.job.is_some() || !extract.last.is_empty() { "Next run" } else { "" };
             if opens(ui, "extract-folder", "Destination", next, &mut self.folder) {
-                asked = destination(ui, &mut extract.out, &default, dialogs);
+                asked = destination(ui, &mut extract.out, &default, &full, &mut self.edit_folder, dialogs);
             }
             let o = &mut extract.options;
             if has(Kind::Sound) && opens(ui, "extract-sounds", "Sounds", "WAV", &mut self.sounds) {
