@@ -52,7 +52,8 @@ function card(c){const a=el("article",c.state+" "+(marks[c.id]?.mark||""));a.id=
  a.append(el("span","state",NAMES[c.state]+(c.wants?`, ${c.wants} checks held`:"")+(c.also.length?`; also ${c.also.join(", ")}`:"")));
  for(const r of c.steps){if(!r.ok&&r.why)a.append(el("div",r.state=="left"?"see":"why",r.state=="left"?"Left: "+r.why:`${r.call}\n${r.why}${r.log?"\n"+r.log:""}`));
   for(const w of r.see||[])a.append(el("p","see","See: "+w));
-  for(const p of r.pictures||[]){const d=el("div","pair");d.append(pic(p.file,"ick"));if(p.like)d.append(pic(p.like,"the drawing"));a.append(d)}}
+  for(const p of r.pictures||[]){const d=el("div","pair");d.append(pic(p.file,"ick"));if(p.like)d.append(pic(p.like,"the drawing"));a.append(d);
+   for(const [w,l] of [["ick found",p.found],["not ready yet",p.pending]])if(l&&l.length)a.append(el("p","found",w+": "+l.join("; ")))}}
  const d=el("details");d.append(el("summary",0,`${c.steps.length} steps`));for(const r of c.steps){const s=el("div","step",r.call||r.why);s.append(el("br"),el("i",0,`line ${r.step}, ${r.took_ms} ms, ${r.state}: ${r.answer||""}`));d.append(s)}a.append(d);
  a.onclick=()=>go(a,false);return a}
 function pic(src,what){const f=el("figure"),i=el("img");i.loading="lazy";i.src=src;i.alt=what;f.append(i,el("figcaption",0,what));return f}

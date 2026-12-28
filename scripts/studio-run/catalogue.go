@@ -329,7 +329,7 @@ func checkKeys(m Method, got map[string]any) []string {
 		}
 	}
 	for k := range says {
-		if _, there := got[k]; !there && !strings.HasSuffix(k, "?") {
+		if _, there := got[k]; !there && !strings.HasSuffix(k, "?") && !strings.HasSuffix(plain(says[k]), "?") {
 			bad = append(bad, fmt.Sprintf("%s needs %q", m.Name, k))
 		}
 	}

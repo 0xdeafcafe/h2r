@@ -39,7 +39,14 @@ type Result struct {
 type Pic struct {
 	File string `json:"file"` // the light copy, from OUT
 	Like string `json:"like,omitempty"`
+	// What ick itself found in the picture: words cut, one thing over another.
+	Found []string `json:"found,omitempty"`
+	// What was still being read when the picture had to be taken.
+	Pending []string `json:"pending,omitempty"`
 }
+
+// settling is how long a picture may wait until ick says all of it is drawn.
+const settling = 6 * time.Second
 
 // Run is the state of one go through the files.
 type Run struct {
@@ -347,6 +354,16 @@ func (r *Run) words(s string) (string, string) {
 	return out, lack
 }
 
+// opensLevel are the calls whose level comes to the front with the next frame.
+var opensLevel = map[string]bool{"doc.open": true, "map.new": true, "source.open": true}
+
+// frame draws once, small. A person sees a level come up before his next
+// press; without it a page asked for next would go behind the level.
+func (r *Run) frame() {
+	b, _ := json.Marshal(map[string]any{"out": filepath.Join(r.dir, "frame.png"), "size": []int{960, 600}, "items": false})
+	r.ick.conn.call("shell.capture", b, 60*time.Second)
+}
+
 var stillReading = regexp.MustCompile(`still (being read|being looked in|opening|reading)`)
 
 func (r *Run) call(kind, method, params string, limit time.Duration) (any, error) {
@@ -373,6 +390,9 @@ func (r *Run) call(kind, method, params string, limit time.Duration) (any, error
 		v, err := p.conn.call(method, json.RawMessage(params), limit)
 		var said *rpcError
 		if !errors.As(err, &said) || !stillReading.MatchString(said.Message) || time.Now().After(end) {
+			if err == nil && kind == "c" && opensLevel[method] {
+				r.frame()
+			}
 			return v, err
 		}
 	}
@@ -608,11 +628,14 @@ func (r *Run) picture(f *File, ft *Feature, l *Line, kind string) (Pic, error) {
 		return Pic{}, err
 	}
 	os.Remove(file)
+	var found, pending []string
 	if kind != "g" {
-		b, _ := json.Marshal(map[string]any{"out": file, "size": []int{1440, 900}, "scale": 2, "items": false})
-		if _, err := r.ick.conn.call("shell.capture", b, 90*time.Second); err != nil {
+		b, _ := json.Marshal(map[string]any{"out": file, "size": []int{1440, 900}, "scale": 2, "items": false, "settle_timeout_ms": settling.Milliseconds()})
+		v, err := r.ick.conn.call("shell.capture", b, 90*time.Second)
+		if err != nil {
 			return Pic{}, err
 		}
+		found, pending = findings(v)
 	} else {
 		b, _ := json.Marshal(map[string]any{"path": file})
 		if _, err := r.game.conn.call("host.screenshot", b, 30*time.Second); err != nil {
@@ -639,7 +662,35 @@ func (r *Run) picture(f *File, ft *Feature, l *Line, kind string) (Pic, error) {
 	if like != "" {
 		like = r.pics.drawing(r.o.design, like)
 	}
-	return Pic{File: r.pics.add(file), Like: like}, nil
+	return Pic{File: r.pics.add(file), Like: like, Found: found, Pending: pending}, nil
+}
+
+// findings reads what shell.capture says of its own picture.
+func findings(v any) (found, pending []string) {
+	m, _ := v.(map[string]any)
+	list, _ := m["findings"].([]any)
+	for i, x := range list {
+		if i == 12 {
+			found = append(found, fmt.Sprintf("and %d more", len(list)-i))
+			break
+		}
+		f, _ := x.(map[string]any)
+		line := plain(f["kind"]) + ": " + plain(f["item"])
+		if o, ok := f["other"].(string); ok && o != "" {
+			line += " and " + o
+		}
+		found = append(found, short(line, 160))
+	}
+	if m["settled"] == false {
+		list, _ := m["pending"].([]any)
+		for _, x := range list {
+			pending = append(pending, short(plain(x), 160))
+		}
+		if len(pending) == 0 {
+			pending = []string{"the picture was still changing"}
+		}
+	}
+	return found, pending
 }
 
 func findPNG(v any) string {
@@ -714,6 +765,17 @@ func (r *Run) empty() error {
 			continue
 		}
 		b, _ := json.Marshal(map[string]any{"doc": name, "discard": true})
+		if _, err := ask("shell.close", string(b)); err != nil {
+			return err
+		}
+	}
+	// The strip holds pages as well, which are no documents.
+	strip, _ := look(v, ".frame.strip")
+	for _, t := range rowsOf(strip) {
+		if t["key"] == "home" || t["key"] == "world" {
+			continue
+		}
+		b, _ := json.Marshal(map[string]any{"page": t["key"], "discard": true})
 		if _, err := ask("shell.close", string(b)); err != nil {
 			return err
 		}
