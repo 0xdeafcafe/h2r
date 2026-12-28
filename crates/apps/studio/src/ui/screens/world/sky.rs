@@ -48,8 +48,8 @@ use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
 pub(super) use dials::Dials;
 
@@ -218,8 +218,29 @@ impl Sky {
             *open = true;
             ui.set_scroll_here_y(0.0);
         }
-        form::band(ui, id, words, note, open);
-        *open
+        if part != Part::Skies || self.beside {
+            form::band(ui, id, words, note, open);
+            return *open;
+        }
+        let mut more = false;
+        let mut settings = self.open[Part::Settings as usize];
+        let open = &mut self.open[part as usize];
+        form::band_with(ui, id, words, note, open, 2.0 * size::TOOL, || {
+            bar::action_group_spaced(ui, 0.0, |row| {
+                let presets = Tool::new("#sky-more-presets", Icon::Down, "More skies", "Shows the rest of the sky presets");
+                more = row.item(size::TOOL, |ui| presets.switch(self.skies.more_open).show(ui));
+                let button = Tool::new("#sky-settings", Icon::Settings, "More sky settings", "Shows keyframes, layers and sky details below");
+                if row.item(size::TOOL, |ui| button.switch(settings).show(ui)) {
+                    settings = !settings;
+                }
+            });
+        });
+        if more {
+            self.skies.more_open = !*open || !self.skies.more_open;
+            *open = true;
+        }
+        self.open[Part::Settings as usize] = settings;
+        self.open[part as usize]
     }
 
     fn told(&mut self, done: Result<(), String>) {
@@ -308,7 +329,7 @@ impl Sky {
             if self.want.is_some() {
                 self.open[Part::Settings as usize] = true;
             }
-            if self.band(ui, Part::Settings, "sky-settings", "More sky settings", "") {
+            if self.open[Part::Settings as usize] {
                 self.settings(cx, dials.as_ref());
             }
         }
@@ -564,13 +585,11 @@ impl Sky {
             None => env::path().iter().take(24).map(|(_, pose)| pose.pitch).collect(),
         };
         heights.extend(heights.first().copied());
-        let [x, y] = ui.cursor_screen_pos();
-        let width = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
         let tip = Tip::new("Day", "How high the sun is at each hour. Drag to set the hour").key(Bound::Own("Left Right"));
-        let to = DayLine { id: "sky-day-line", tip, width, heights: &heights, hour: now, marks: &keys, off }.show(ui);
-        let foot = ui.cursor_screen_pos()[1];
-        end_at(ui, [x, foot]);
+        let mut to = None;
+        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
+            to = DayLine { id: "sky-day-line", tip, width, heights: &heights, hour: now, marks: &keys, off }.show(ui);
+        });
         if let Some(to) = to {
             let done = env::set_hour(cx.app, to).map(drop);
             self.told(done);
@@ -944,6 +963,7 @@ impl Hand for Sky {
             match app.sky_list.turns {
                 Turns::Sun if held(app).is_some() => SCRIPTED,
                 Turns::Sun => "Drag the sun or drag in the sky to turn it.",
+                Turns::Sky if held(app).is_none() => "Drag the sun along its path, or drag in the picture to turn the sky.",
                 Turns::Sky => "Drag in the picture to turn the sky.",
                 Turns::Picked => "Click a layer to pick it, then drag to turn it.",
             }
