@@ -16,6 +16,9 @@ use engine::sim_native::{add_flags, logic_flags, sub_flags};
 use runtime::{CpuAbi, Dispatch, Guest, GuestFault, TransferAbi};
 use xbe::Xbe;
 
+mod session_state;
+use session_state::SessionState;
+
 pub(crate) const FEATURE: &str = "host:team-picker-methods";
 pub(crate) const NAME: &str = "Team picker and lobby state";
 
@@ -369,9 +372,13 @@ fn is_host(_: u32, cpu: &mut CpuAbi, mem: &mut Guest) -> Step {
     push(cpu, mem, cpu.ecx)?;
     cpu.ecx = mem.u32(cpu.ecx.wrapping_add(0x741c))?;
     zero_low(cpu, |c| &mut c.eax);
-    if hosting(cpu, cpu.ecx) {
+    let word = cpu.ecx;
+    // Retail compares against 5 through 8 and stops at the first match.
+    if SessionState::from_word(word).is_some_and(SessionState::is_host) {
+        cmp(cpu, word, word);
         set_low(&mut cpu.eax, 1);
     } else {
+        cmp(cpu, word, 8);
         put(cpu, mem, 0, cpu.ecx)?;
     }
     cpu.ecx = pop(cpu, mem)?;
