@@ -60,6 +60,8 @@ web = [
     "dep:input",
     # The kit's node graph lays out with the first, and marks are lettered with the second.
     "dep:shader-edit", "dep:ab_glyph",
+    # The face a lip sync was made from is kept with it.
+    "dep:mocap",
     # The game's fonts, and the characters made for one.
     "dep:font",
     # Which sequence of a bitmap a HUD draws.

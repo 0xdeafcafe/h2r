@@ -630,16 +630,17 @@ fn the_crouch_moves_by_its_transition_and_sets_the_block_flags() {
 
 #[test]
 fn a_live_frame_with_the_crouch_held_crouches_and_released_stands_again() {
-    use sim_objects::steps::Motion;
+    use crate::host::{COMBAT, base_state};
     let def = cyborg();
     let mut b = standing();
-    // The host's crouch request is Halo 1's crouch state (3): the crouch
-    // rises by the `bipd`'s transition, with nothing of Halo 2's added.
-    b.frame.animation_state = crate::host::frame(&Motion { crouch_held: true, ..Motion::default() }).animation_state;
+    // The crouch request the tick before left is Halo 1's crouch state (3):
+    // the crouch rises by the `bipd`'s transition, with nothing of Halo 2's
+    // added.
+    b.frame.animation_state = base_state(COMBAT, true, -1, false, false) as u8;
     block(&mut b, &def, &mut [0, 1]).unwrap().unwrap();
     block(&mut b, &def, &mut [0, 1]).unwrap().unwrap();
     assert_eq!(b.frame.crouch, 0.5);
-    b.frame.animation_state = crate::host::frame(&Motion::default()).animation_state;
+    b.frame.animation_state = base_state(COMBAT, false, -1, false, false) as u8;
     block(&mut b, &def, &mut [0, 0]).unwrap().unwrap();
     assert_eq!(b.frame.crouch, 0.25, "released: back toward standing");
 }

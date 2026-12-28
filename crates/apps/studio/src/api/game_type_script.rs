@@ -112,7 +112,7 @@ impl Provider for GameTypeScript {
             return Some((|| {
                 let byte = text_byte(&app.rules.text, &p)?;
                 let answer = at(&mut app.rules, byte);
-                if p.opt_bool("jump")?.unwrap_or(false) {
+                if p.bool("jump")? {
                     app.rules.go_to_definition(byte).map_err(refused)?;
                     if let Some(target) = app.rules.name_jump.take() {
                         app.open_script_target(target).map_err(refused)?;

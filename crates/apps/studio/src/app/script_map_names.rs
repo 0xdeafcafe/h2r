@@ -183,7 +183,11 @@ impl App {
             }
             Target::TextKey { list, key } => {
                 self.open_script_tag("unic", &list, None)?;
-                self.menus_show_string(Some(&key), None, None, None)
+                #[cfg(feature = "native")]
+                self.menus_show_string(Some(&key), None, None, None)?;
+                #[cfg(not(feature = "native"))]
+                let _ = key;
+                Ok(())
             }
         }
     }

@@ -52,9 +52,9 @@ pub fn vehicle(drive: Drive) -> (TagSet, Shading, Asset, Brought) {
         paints: vec![Paint {
             name: "fixture".into(),
             picture: Rgba {
-                width: 2,
-                height: 2,
-                pixels: vec![255; 16],
+                width: 4,
+                height: 4,
+                pixels: vec![255; 64],
             },
         }],
         parts: vec![tetra("body", [0.0, 0.0, 0.5], 0.4)],

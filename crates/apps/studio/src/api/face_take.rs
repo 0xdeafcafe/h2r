@@ -1,4 +1,4 @@
-use agent_proto::code;
+use studio_proto::code;
 use mocap::face::{PoseBinding, Stretch};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
