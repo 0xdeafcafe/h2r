@@ -71,7 +71,9 @@ fn ring_budget(rings: usize, points: usize) -> Result<usize, String> {
 
 fn cuboid(size: [f32; 3], bevel: f32) -> Result<Vec<Face>, String> {
     if size.iter().any(|x| !x.is_finite() || *x <= 0.0) {
-        return Err("Box and plate sizes must be finite and positive".into());
+        return Err(
+            "Box or plate has zero size or an invalid side. Give three positive lengths".into(),
+        );
     }
     let half = widen(size).map(|x| x * 0.5);
     let bevel = f64::from(bevel);
@@ -202,7 +204,7 @@ fn loft(sections: &[Vec<[f32; 3]>]) -> Result<Vec<Face>, String> {
             let step = sub(centre, prior_centre);
             if dot(prior_normal, step) <= 0.0 || dot(normal, step) <= 0.0 {
                 return Err(format!(
-                    "Loft sections {} and {} must face along the loft",
+                    "Loft sections {} and {} point inside out. Wind each ring along the loft",
                     index,
                     index + 1,
                 ));
@@ -431,7 +433,7 @@ fn check_polygon(points: &[Flat], label: &str) -> Result<(), String> {
     let area: f64 = points.windows(2).map(|p| turn(points[0], p[0], p[1])).sum();
     if area <= 0.0 {
         return Err(format!(
-            "{label} must enclose a positive area counterclockwise"
+            "{label} is inside out or has zero size. Use an anticlockwise outline"
         ));
     }
     Ok(())

@@ -191,8 +191,14 @@ fn validate(faces: &[Face]) -> Result<(), String> {
 }
 
 impl Shape {
-    fn solids(&self, depth: usize, budget: &mut usize) -> Result<Vec<Vec<Face>>, String> {
-        if depth > 4 {
+    fn solids(
+        &self,
+        path: &mut Vec<(&'static str, usize)>,
+        budget: &mut usize,
+    ) -> Result<Vec<Vec<Face>>, String> {
+        // The first two levels locate the part and shape. Keep nested
+        // entries on failure so a repair points at the offending tool.
+        if path.len() > 6 {
             return Err("use at most four nested cuts".into());
         }
         if !(0.0..=180.0).contains(&self.smooth) || !finite(self.rotate) || !finite(self.at) {
@@ -212,12 +218,15 @@ impl Shape {
             faces = cut::subtract(&faces, tool)?;
             validate(&faces)
         };
-        for shape in &self.cut {
-            for tool in shape.solids(depth + 1, budget)? {
+        for (i, shape) in self.cut.iter().enumerate() {
+            path.push(("cut", i));
+            for tool in shape.solids(path, budget)? {
                 carve(&tool, budget)?;
             }
+            path.pop();
         }
-        for g in &self.panel_lines {
+        for (i, g) in self.panel_lines.iter().enumerate() {
+            path.push(("panel_lines", i));
             let tool = solid(
                 &Kind::Tube {
                     path: g.path.clone(),
@@ -229,6 +238,7 @@ impl Shape {
             )?;
             validate(&tool)?;
             carve(&tool, budget)?;
+            path.pop();
         }
         if count > LIMIT / faces.len() / (1 + usize::from(self.mirror.is_some())) {
             return Err(TOO_MANY.into());
@@ -267,10 +277,7 @@ pub fn build(text: &str) -> Result<Mesh, String> {
     if text.len() > 512 * 1024 {
         return Err("line 1: the recipe exceeds 512 KiB".into());
     }
-    let doc: Document = serde_yaml_ng::from_str(text).map_err(|e| {
-        let line = e.location().map_or(1, |l| l.line());
-        format!("line {line}: {e}")
-    })?;
+    let doc: Document = serde_yaml_ng::from_str(text).map_err(|e| lines::describe(text, e))?;
     if doc.parts.is_empty() {
         return Err("line 1: give the model at least one part".into());
     }
@@ -286,7 +293,7 @@ pub fn build(text: &str) -> Result<Mesh, String> {
             return Err(fault(None, "the game takes at most 16 parts".into()));
         }
         check_name("part", &part.name).map_err(|e| fault(None, e))?;
-        if !seen.insert(&part.name) {
+        if !seen.insert(part.name.trim_matches('_').to_ascii_lowercase()) {
             return Err(fault(None, "two parts have this name".into()));
         }
         if !finite(part.pivot) {
@@ -304,9 +311,10 @@ pub fn build(text: &str) -> Result<Mesh, String> {
             pivot: part.pivot,
         });
         for (j, shape) in part.shapes.iter().enumerate() {
+            let mut path = vec![("parts", i), ("shapes", j)];
             for faces in shape
-                .solids(0, &mut budget)
-                .map_err(|e| fault(Some(j), e))?
+                .solids(&mut path, &mut budget)
+                .map_err(|e| format!("line {}: {}: {e}", lines::at(text, &path), part.name))?
             {
                 total += faces.len();
                 if total > LIMIT {

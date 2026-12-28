@@ -154,3 +154,71 @@ fn cut_and_panel_line_make_recesses_with_their_own_materials() {
         assert!(m.parts[0].triangles.iter().any(|f| f.material == "edge"));
     }
 }
+
+#[test]
+fn game_sized_batch_of_chamfered_blocks_survives_the_whole_pipeline() {
+    let source = BOX.replace(
+        "type: box",
+        "type: box, bevel: 0.1, rotate: [0,0,15], array: {count: 80, step: [2,0,0]}",
+    );
+    let mesh = build(&source).unwrap();
+    assert_eq!(mesh.triangles(), 80 * 44);
+    let bytes = glb(
+        &mesh,
+        &RgbaImage::from_pixel(32, 32, Rgba([80, 90, 100, 255])),
+    )
+    .unwrap();
+    assert!(bytes.starts_with(b"glTF"));
+}
+
+#[test]
+fn angle_controls_highlights_and_mirrors_preserve_winding() {
+    let block = |angle| {
+        build(&BOX.replace(
+            "type: box",
+            &format!("type: box, smooth: {angle}, at: [0,2,0], mirror: y"),
+        ))
+        .unwrap()
+    };
+    for (mesh, smooth) in [(block(0), false), (block(100), true)] {
+        for tri in &mesh.parts[0].triangles {
+            let [a, b, c] = tri.vertices.map(|v| v.position);
+            let n = mesh_edit::math::normalize(cross(sub(b, a), sub(c, a)));
+            for v in tri.vertices {
+                assert!(dot(n, v.normal) > 0.);
+                assert_eq!(dot(n, v.normal) < 0.95, smooth);
+            }
+        }
+    }
+}
+
+#[test]
+fn real_outline_sections_revolutions_and_bent_tubes_build_from_yaml() {
+    for shape in [
+        "type: loft, sections: [[[0,0,0],[1,0,0],[0,1,0]],[[0,0,1],[0.8,0,1],[0,0.8,1]]]",
+        "type: extrude, outline: [[0,0],[1,0],[1,0.5],[0.4,0.5],[0.4,1],[0,1]], height: 0.1",
+        "type: revolve, profile: [[0,0],[0.5,0.2],[0.4,0.8],[0,1]], segments: 16",
+        "type: tube, path: [[0,0,0],[0,0,1],[1,0,1]], radius: 0.1, segments: 12",
+    ] {
+        let mesh = build(&BOX.replace("type: box, size: [1,1,1]", shape)).unwrap();
+        assert!(mesh.triangles() >= 8);
+    }
+}
+
+#[test]
+fn nested_tool_and_schema_faults_name_the_part_and_exact_start_line() {
+    let bad = "parts:\n- name: case\n  role: body\n  shapes:\n  - type: box\n    size: [1,1,1]\n    material: red\n    cut:\n    # small bore\n    - {type: tube, path: [], radius: 0.1, material: grey}";
+    let fault = build(bad).unwrap_err();
+    assert!(fault.contains("line 10: case:"), "{fault}");
+    let fault = build(&BOX.replace("type: box", "type: triangles")).unwrap_err();
+    assert!(fault.contains("line 5: block:"), "{fault}");
+    let fault = build(&BOX.replace(
+        "type: box, size: [1,1,1]",
+        "type: extrude, outline: [[0,0],[0,1],[1,1],[1,0]], height: 1",
+    ))
+    .unwrap_err();
+    assert!(
+        fault.contains("line 5: block:") && fault.contains("inside out"),
+        "{fault}"
+    );
+}

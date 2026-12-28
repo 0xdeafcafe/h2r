@@ -38,15 +38,44 @@ impl<'de> Visitor<'de> for Locate<'_> {
     }
 }
 pub(super) fn of(text: &str, part: usize, shape: Option<usize>) -> usize {
-    let path = [
-        ("parts", 0),
-        ("", part),
-        ("shapes", 0),
-        ("", shape.unwrap_or(0)),
-    ];
-    Locate(&path[..if shape.is_some() { 4 } else { 2 }])
+    let path = [("parts", part), ("shapes", shape.unwrap_or(0))];
+    at(text, &path[..if shape.is_some() { 2 } else { 1 }])
+}
+
+pub(super) fn at(text: &str, fields: &[(&'static str, usize)]) -> usize {
+    let path: Vec<_> = fields
+        .iter()
+        .flat_map(|&(key, index)| [(key, 0), ("", index)])
+        .collect();
+    Locate(&path)
         .deserialize(serde_yaml_ng::Deserializer::from_str(text))
         .err()
         .and_then(|e| e.location())
         .map_or(1, |l| l.line())
+}
+
+/// A wrong field can prevent the typed document from reading even when
+/// the surrounding part has a perfectly good name.
+pub(super) fn describe(text: &str, error: serde_yaml_ng::Error) -> String {
+    #[derive(Deserialize)]
+    struct Names {
+        parts: Vec<Name>,
+    }
+    #[derive(Deserialize)]
+    struct Name {
+        name: Option<String>,
+    }
+
+    let line = error.location().map_or(1, |l| l.line());
+    let message = error.to_string();
+    if let Some((index, _)) = message
+        .strip_prefix("parts[")
+        .and_then(|s| s.split_once(']'))
+        && let Ok(i) = index.parse::<usize>()
+        && let Ok(names) = serde_yaml_ng::from_str::<Names>(text)
+        && let Some(name) = names.parts.get(i).and_then(|p| p.name.as_deref())
+    {
+        return format!("line {line}: {name}: {message}");
+    }
+    format!("line {line}: {message}")
 }
