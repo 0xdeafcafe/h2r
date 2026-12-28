@@ -852,6 +852,8 @@ pub enum Action {
     SavePose,
     /// Save the cursors, headset pointer settings and button sets together.
     SaveControls,
+    /// Save the HUDs of the three games and their weapon pictures.
+    SaveHudDesign,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
     SaveVr,
     /// Level > Forge: Forge mode on for the open level, with its variant
@@ -2820,6 +2822,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::SaveHudDesign => match crate::ui::sandbox::save(self) {
+                Ok(()) => self.info("Saved the HUDs on this computer"),
+                Err(why) => self.error(format!("Could not save the HUDs: {why}")),
+            },
             Action::SaveVr => {
                 if let Err(why) = self.save_vr() {
                     self.error(format!("VR did not save: {why}"));

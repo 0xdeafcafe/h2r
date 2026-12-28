@@ -5,6 +5,7 @@ mod canvas;
 pub(crate) mod game_picture;
 pub(crate) mod compare;
 mod load;
+mod names;
 mod save;
 pub(crate) use save::save;
 pub(crate) mod mixer;
@@ -15,7 +16,7 @@ pub(crate) mod weapons;
 
 use crate::App;
 use crate::app::shell::{Doc, Page};
-use crate::ui::kit::{feedback, icon::Icon, tokens::size};
+use crate::ui::kit::{feedback::{self, PictureNotice}, icon::Icon, tokens::size};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 use hud_edit::{HudSession, WidgetKey};
 use workspace::{hud_arsenal, weapon_draw};
@@ -65,6 +66,27 @@ pub(crate) struct Desk {
 impl Desk {
     pub(crate) fn imported(&mut self) {
         self.import_stamp += 1;
+    }
+
+    /// What [`save`] would write that is not kept yet: the games whose HUD
+    /// has edits, then the weapon pictures.
+    pub(crate) fn unsaved(&self) -> Vec<&'static str> {
+        let edited = |game: usize| {
+            self.sessions[game].as_ref().is_some_and(HudSession::is_dirty)
+                || self.retained.iter().any(|(request, old)| {
+                    old.session.is_dirty() && request.hud().as_deref() == Some(GAMES[game])
+                })
+        };
+        let huds = ["Halo", "Halo 2", "Halo 3"].into_iter().enumerate();
+        let mut names: Vec<_> = huds.filter(|(game, _)| edited(*game)).map(|(_, name)| name).collect();
+        names.extend(self.weapons.unsaved().then_some("weapon pictures"));
+        names
+    }
+
+    fn mark_saved(&mut self) {
+        self.sessions.iter_mut().flatten().for_each(HudSession::mark_saved);
+        self.retained.iter_mut().for_each(|(_, old)| old.session.mark_saved());
+        self.weapons.mark_saved();
     }
 }
 
@@ -187,13 +209,9 @@ fn mix_picture(cx: &mut Cx<'_, '_>, id: &str, room: [f32; 2]) {
             );
         }
         None => {
-            feedback::progress_labelled(
-                cx.ui,
-                room,
-                None,
-                crate::theme::FAINT,
-                "Building the level picture",
-            );
+            let [x, y] = cx.ui.cursor_screen_pos();
+            feedback::picture_notice(cx.ui, [x, y, room[0], room[1]], "Building the level picture", PictureNotice::Waiting);
+            crate::perf::keep_drawing("mix-picture");
         }
     }
     cx.app.sandbox_design.live = live;
@@ -231,8 +249,10 @@ fn ensure(app: &mut App, game: usize, row: Option<usize>) -> Result<(), String> 
     if let (Some(key), Some(previous)) = (
         d.requests[game].replace(request),
         d.sessions[game].replace(session),
-    ) && (previous.is_dirty() || previous.can_redo())
+    ) && (previous.can_undo() || previous.can_redo())
     {
+        // Saved edits stay too: the next save writes each HUD whole, from
+        // the session that holds its edits.
         d.retained.push((key, load::Opened { session: previous, gaps: previous_gaps }));
     }
     Ok(())
@@ -273,6 +293,7 @@ pub(crate) fn catalogue(app: &mut App) -> Result<(), String> {
             })
             .collect();
         save::restore(app)?;
+        app.sandbox_design.weapons.mark_saved();
     }
     Ok(())
 }

@@ -6,6 +6,7 @@ use dear_imgui_rs::{Key, TableColumnWidth, Ui};
 use hud_edit::layout::{SPECIAL_SHIELD, bitmap, text};
 use hud_edit::place::{Frame, Rect, widget_point};
 use super::canvas::{Shape, put_background};
+use super::names;
 use hud_edit::{Hud, HudSession, HudState, Mode, Widget, WidgetKey, WidgetKind};
 use map::{FourCC, TagId, TagQuery};
 
@@ -165,7 +166,7 @@ pub(super) fn counterpart(piece: &Widget, hud: &Hud) -> Option<WidgetKey> {
     let same_kind = || hud.widgets.iter().filter(|w| w.key.kind == piece.key.kind);
     let name = one(same_kind()
         .filter(|w| {
-            !piece.name.is_empty() && piece_name(w).eq_ignore_ascii_case(piece_name(piece)) && vital(w) == vital(piece)
+            !piece.name.is_empty() && names::plain(w).eq_ignore_ascii_case(names::plain(piece)) && vital(w) == vital(piece)
         })
         .map(|w| w.key));
     name.or_else(|| {
@@ -197,26 +198,11 @@ fn widget_name(piece: &Widget) -> String {
     match vital(piece) {
         Some(Vital::Shield) => "Shield meter".into(),
         Some(Vital::Health) => "Health meter".into(),
-        None => humanise(piece_name(piece)),
+        None if piece.name.is_empty() => "Unnamed piece".into(),
+        None => names::words(names::plain(piece)),
     }
 }
 
-fn piece_name(piece: &Widget) -> &str {
-    let name = piece.name.rsplit(['\\', '/']).next().unwrap_or(&piece.name);
-    ["h1_", "h2_", "h3_"]
-        .into_iter()
-        .find_map(|prefix| name.strip_prefix(prefix))
-        .unwrap_or(name)
-}
-
-fn humanise(name: &str) -> String {
-    let name = name.replace('_', " ");
-    let mut chars = name.chars();
-    chars
-        .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_else(|| "Unnamed piece".into())
-}
 
 /// Copy the selection to its counterpart, resolving the selection in `from`
 /// by role or name if another game currently has the keyboard.
@@ -912,7 +898,7 @@ fn facts(app: &App, game: usize, key: WidgetKey) -> Option<Facts> {
         .inputs()
         .into_iter()
         .filter(|&input| input != 0)
-        .map(|input| humanise(hud_edit::state::input_name(input).unwrap_or("Unidentified input")))
+        .map(|input| names::words(hud_edit::state::input_name(input).unwrap_or("Unidentified input")))
         .collect::<Vec<_>>()
         .join(", ");
     Some(Facts {

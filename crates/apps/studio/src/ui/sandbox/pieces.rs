@@ -12,6 +12,7 @@ use hud_edit::state::{self, Grenade, Source};
 use hud_edit::{Hud, HudSession, HudState, Mode, Value, Widget, WidgetKey, WidgetKind};
 use map::{FourCC, TagId};
 
+use super::names;
 use crate::app::{Action, App};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tool};
@@ -200,29 +201,14 @@ fn piece_id(key: WidgetKey) -> String {
     format!("{kind}-{}", key.index)
 }
 
-fn leaf(name: &str) -> &str {
-    name.rsplit(['/', '\\']).next().unwrap_or(name)
-}
-
-fn piece_name(widget: &Widget) -> String {
-    let mut name = leaf(&widget.name);
-    for prefix in ["h1_", "h2_", "h3_"] {
-        if let Some(rest) = name.strip_prefix(prefix) {
-            name = rest;
-            break;
-        }
-    }
-    let words = name.replace('_', " ");
-    let mut chars = words.chars();
-    chars
-        .next()
-        .map_or_else(|| format!("Piece {}", widget.key.index + 1), |first| first.to_uppercase().chain(chars).collect())
-}
-
-fn group(widget: &Widget) -> usize {
+fn group(hud: &Hud, widget: &Widget) -> usize {
     let name = widget.name.to_ascii_lowercase();
     let has = |any: &[&str]| any.iter().any(|needle| name.contains(needle));
-    if has(&["damage", "warning", "hit_glow"]) && !has(&["shield", "health"]) {
+    if has(&["motion_", "tracker", "radar", "blip", "sweep"]) {
+        3
+    } else if names::is_grenade(hud, widget) {
+        1
+    } else if has(&["damage", "warning", "hit_glow"]) && !has(&["shield", "health"]) {
         4
     } else if has(&["shield", "health", "vital"]) || widget.inputs().iter().any(|&n| matches!(n, 16 | 17)) {
         0
@@ -230,8 +216,6 @@ fn group(widget: &Widget) -> usize {
         || widget.inputs().iter().any(|&n| matches!(n, 20 | 21 | 0x28 | 0x29))
     {
         1
-    } else if has(&["motion_sensor", "motion_tracker", "tracker", "radar", "blip", "sweep"]) {
-        3
     } else if has(&["ammo", "round", "weapon", "reload", "reticle", "crosshair", "scope", "aim"])
         || widget.inputs().iter().any(|&n| matches!(n, 0x2a | 0x31 | 0x36 | 0x38))
     {
@@ -259,8 +243,8 @@ fn piece_rows(
         .widgets
         .iter()
         .filter_map(|widget| {
-            let name = piece_name(widget);
-            let kind = group(widget);
+            let name = names::piece(hud, widget);
+            let kind = group(hud, widget);
             (name.to_lowercase().contains(&search) || GROUPS[kind].to_lowercase().contains(&search))
                 .then_some((widget, name, kind))
         })
@@ -314,7 +298,7 @@ fn piece_rows(
                 Shown::new(
                     &field,
                     Tip::new("Drawn with it", "This HUD is drawn over the selected HUD").note(&other.name),
-                    leaf(&other.name),
+                    &names::weapon(&other.name),
                     ui.content_region_avail()[0],
                 )
                 .show(ui);
@@ -497,7 +481,7 @@ fn reference(ui: &Ui, session: &HudSession, id: &str, label: &str, tag: Option<T
     let name = name.as_deref().unwrap_or("None");
     let tip = Tip::new(label, does).note(name);
     Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-        Shown::new(id, tip, leaf(name), w).show(ui);
+        Shown::new(id, tip, names::leaf(name), w).show(ui);
     });
 }
 
@@ -808,7 +792,7 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
             let session = desk.sessions[game].as_ref()?;
             let owner = session.with.iter().filter_map(|&id| session.entry(id)).flat_map(|hud| &hud.owners)
                 .find(|owner| owner.group.0 == *b"weap")?;
-            Some(leaf(&owner.name).replace('_', " "))
+            Some(names::words(names::leaf(&owner.name)))
         });
     let mut use_game = false;
     Area::here(ui, cx.room).scroll(ui, "##state", |column| column.put(|width| {

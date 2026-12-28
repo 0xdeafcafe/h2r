@@ -85,8 +85,11 @@ pub(crate) struct Source {
 pub(crate) struct Filter {
     /// One language, or all nine.
     pub(crate) language: Option<Language>,
-    /// Lower case; matches a name, an id or any shown text.
+    /// Lower case; matches a name, an id or any shown text, the map's own
+    /// or the package's in its place.
     pub(crate) query: Option<String>,
+    /// The package's words, for the search. [`overlay`] shows them.
+    pub(crate) saved: Vec<Override>,
     pub(crate) limit: usize,
     pub(crate) offset: usize,
 }
@@ -236,7 +239,12 @@ pub(crate) fn rows(
                     || hex.contains(q.as_str())
                     || texts
                         .values()
-                        .any(|t| t.as_str().is_some_and(|t| t.to_lowercase().contains(q)));
+                        .any(|t| t.as_str().is_some_and(|t| t.to_lowercase().contains(q)))
+                    || f.saved.iter().any(|o| {
+                        o.id == id
+                            && texts.contains_key(o.language.code())
+                            && o.text.to_lowercase().contains(q)
+                    });
                 if !hit {
                     continue;
                 }
