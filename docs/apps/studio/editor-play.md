@@ -165,7 +165,7 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2studio-play
 ```
 
 - `h2` is the path in Game > Advanced, else `$H2_BIN`, else the `h2` beside the
-  editor's executable (a checkout's `target/<profile>/h2`), first beside the
+  editor's executable (`h2.exe` beside `h2studio.exe` on Windows), first beside the
   file a symlinked editor points to (`~/.cargo/bin/h2studio` into
   `target/release`) and then beside the link itself, else
   `~/.cargo/bin/h2`, else `h2` on the `PATH`, else the lab host's copy

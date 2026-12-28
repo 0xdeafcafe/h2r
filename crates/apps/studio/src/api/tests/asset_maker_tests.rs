@@ -358,7 +358,10 @@ fn make_code_ask_carries_the_contract_and_the_traits() {
     let text = r["request"].as_str().unwrap();
     assert!(text.contains("--describe") && text.contains("out.png") && text.contains("a shield badge"));
     assert!(text.contains("Measured on the original: 4 by 4 pixels"));
-    assert!(r["script"].as_str().unwrap().ends_with("packages/mine/generators/badge.go"));
+    assert_eq!(
+        Path::new(r["script"].as_str().unwrap()),
+        t.path("data/packages/mine/generators/badge.go")
+    );
     assert_eq!(r["sent"], false);
     assert!(t.path("data/studio/make/request-badge/request.md").is_file());
     assert_eq!(code_of(api.call(&mut app, m::MAKE_CODE_ASK, json!({"name": "Bad Name"}))), code::INVALID_PARAMS);
