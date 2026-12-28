@@ -115,7 +115,7 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
                 {
                     match super::save(cx.app) {
                         Ok(()) => cx.app.info("Saved the HUDs on this computer"),
-                        Err(why) => cx.app.sandbox_design.failure = Some(why),
+                        Err(why) => cx.app.error(format!("Could not save the HUDs: {why}")),
                     }
                 }
                 problem(cx);

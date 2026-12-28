@@ -25,6 +25,7 @@ HUD. Map follows the level. Own lists installed alternatives. A row's tip
 names what follows it. **Try mix** plays the level once. **Use for Play**
 changes the session's setup. **Next load** marks differences from a connected
 Studio launch, and **Reload to use them** applies the draft and starts play.
+The backdrop uses the open level's picture while its HUD source changes.
 
 Save a named mix in the working package and bind it to that package, its
 map variant or a game type. An explicit setup takes priority. Forge checks

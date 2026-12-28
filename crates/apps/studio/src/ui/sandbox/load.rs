@@ -92,10 +92,14 @@ impl Request {
             )?,
             None => level::build_file(&self.store, &resolved, &map, &target)?,
         };
+        let level = match map.game {
+            Some(game) if !map.stem.contains('/') => format!("{}/{}", game.dir(), map.stem),
+            _ => map.stem,
+        };
         Ok(Built {
             bytes: file.bytes,
             player: player.path.clone(),
-            level: map.stem,
+            level,
             weapon,
         })
     }

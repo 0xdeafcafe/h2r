@@ -108,12 +108,12 @@ nine languages, **Also drawn on**, and the button pictures as pictures.
 | Weapons | Pick a weapon in the left tab. Its panel stays in the large picture. Drag inside the inset to move the picture or pull a corner to size it. |
 | Picture | Turn the model, adjust lines, size and position, or choose authored art where available or a local transparent PNG. Same in all three HUDs links the fitting. Reset restores the import fitting. |
 | Compare | Hold the same weapon and state in three views. Pick a matching piece and drag it onto another view or use Copy. Look takes artwork, mirroring and sequences or fonts. Whole piece also takes placement, behaviour and references. |
-| Save locally | Keep field changes, named references and picture settings in `studio-huds.json` in the local tag store. The next store build reads them. Only a supplied PNG's alpha mask is stored. |
+| Save locally | Keep field changes, named references and picture settings in `studio-huds.json` in the local tag store. The next store build reads them. Only a supplied PNG's alpha mask is stored. Save reports failures in the status bar and Log. |
 
 The desktop entry is `Hud::tools_after`. The screen lives in
 `crates/apps/studio/src/ui/sandbox`. It builds player and weapon tags through
 `workspace::level_sandbox::build_hud_file`. The scene behind the widgets is
-the local level picture where available. A plain preview background takes
+the open level's picture across all three HUDs where available. A plain preview background takes
 its place otherwise. The browser has no imported store for this switch.
 
 Copy binds artwork and shaders by group and name. A missing counterpart,
