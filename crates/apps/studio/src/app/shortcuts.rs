@@ -1341,6 +1341,11 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
             if context == Context::Scene {
                 lines.push(("Tab, Enter".into(), "Structures: filter style, inspect a cut, follow matching ends or place at view centre".into()));
             }
+            if context == Context::Skybox {
+                lines.push(("Arrows".into(), "Adjust the focused sun, wind or hour on the arc".into()));
+                lines.push(("Enter".into(), "Visit a ground sample".into()));
+                lines.push(("Shift+F10".into(), "Pin or reset a ground sample".into()));
+            }
             (!lines.is_empty()).then_some((context, lines))
         })
         .collect()
