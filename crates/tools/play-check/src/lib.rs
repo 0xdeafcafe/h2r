@@ -196,8 +196,7 @@ impl CheckResult {
 
     /// A saved route point or stopping place that can be shown on the level.
     pub fn is_campaign_place(&self) -> bool {
-        self.group == Group::Campaign && ["campaign.trigger.", "campaign.stuck.", "campaign.crash."]
-            .iter().any(|prefix| self.id.starts_with(prefix))
+        self.group == Group::Campaign && (self.id.starts_with("campaign.trigger.") || is_campaign_fault(&self.id))
     }
 
     pub fn is_cutscene(&self) -> bool {
@@ -247,6 +246,11 @@ pub struct Change {
     pub status: ChangeStatus,
 }
 
+fn is_campaign_fault(id: &str) -> bool {
+    ["campaign.stuck.", "campaign.crash.", "campaign.script_fault."]
+        .iter().any(|prefix| id.starts_with(prefix))
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LevelReport {
     pub level: Level,
@@ -274,6 +278,7 @@ impl LevelReport {
         let changed = match (check.previous.as_ref(), check.status) {
             (Some(Passed), Failed) => Some(NewlyBroken),
             (Some(Failed), Passed) => Some(NewlyMended),
+            (None, Failed) if is_campaign_fault(&check.id) && previous.contains_key("campaign.end") => Some(NewlyBroken),
             _ => None,
         };
         if let Some(status) = changed {
@@ -297,7 +302,32 @@ impl LevelReport {
         self.changes.extend(change.cloned());
     }
 
+    /// A complete campaign run can repair a stopping place without
+    /// producing a row for it. Preserve its change and retire the old fault.
+    pub fn settle(&mut self, latest: &mut Self, previous: &BTreeMap<String, Status>) {
+        if !self.checks.iter().any(|check| {
+            check.id == "campaign.end" && check.numbers.get("finished") == Some(&1.0)
+        }) {
+            return;
+        }
+        for (id, status) in previous {
+            if *status != Status::Failed || !is_campaign_fault(id) || self.checks.iter().any(|check| check.id == *id) {
+                continue;
+            }
+            let change = Change { id: id.clone(), status: ChangeStatus::NewlyMended };
+            latest.checks.retain(|check| check.id != *id);
+            latest.changes.retain(|old| old.id != *id);
+            latest.changes.push(change.clone());
+            self.changes.push(change);
+        }
+    }
+
     pub fn remember(&self, previous: &mut BTreeMap<String, Status>) {
+        for change in &self.changes {
+            if change.status == ChangeStatus::NewlyMended && is_campaign_fault(&change.id) {
+                previous.remove(&change.id);
+            }
+        }
         for check in &self.checks {
             if check.status != Status::NotRun {
                 previous.insert(check.id.clone(), check.status);

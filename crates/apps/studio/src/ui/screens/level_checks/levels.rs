@@ -422,9 +422,9 @@ fn summary(report: Option<&LevelReport>) -> String {
         .or_else(|| report.changes.first());
     if let Some(change) = change {
         let word = if change.status == ChangeStatus::NewlyBroken { "Broke" } else { "Mended" };
-        if let Some(check) = report.checks.iter().find(|check| check.id == change.id) {
-            return format!("{word}    {}", check.message);
-        }
+        let evidence = report.checks.iter().find(|check| check.id == change.id)
+            .map_or_else(|| change.id.splitn(3, '.').last().unwrap_or(&change.id).replace('_', " "), |check| check.message.clone());
+        return format!("{word}    {evidence}");
     }
     failed.map_or_else(String::new, |c| {
         let word = if c.previous == Some(Status::Failed) { "Still" } else { "Fault" };

@@ -215,6 +215,9 @@ fn execute(cfg: &Config, output: &Output, report: &mut RunReport) -> Result<()> 
             record(setting)?;
         }
         let fault = play_check::check_level(connection, &level, cfg.only, &scope, &mut record)?;
+        report.levels[index].settle(&mut latest, &baseline);
+        write_json(&paths.latest, &latest)?;
+        output.snapshot(report)?;
         if fault.is_some() {
             process = None;
         }

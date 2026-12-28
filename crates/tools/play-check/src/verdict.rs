@@ -86,4 +86,29 @@ mod tests {
         report.checks.push(CheckResult::new(Group::Campaign, "campaign.scene.intro", Status::Failed, ""));
         assert_eq!(report.playable(), Status::Failed);
     }
+
+    #[test]
+    fn a_completed_campaign_retires_a_stopping_place_it_passed() {
+        use crate::ChangeStatus;
+        let mut latest = room(Kind::Campaign);
+        let stuck = "campaign.stuck.bridge";
+        latest.checks.push(CheckResult::new(Group::Campaign, stuck, Status::Failed, ""));
+        let mut baseline = std::collections::BTreeMap::new();
+        latest.remember(&mut baseline);
+        let mut run = room(Kind::Campaign);
+        run.settle(&mut latest, &baseline);
+        assert_eq!(latest.playable(), Status::Failed);
+
+        let end = CheckResult::new(Group::Campaign, "campaign.end", Status::Passed, "").number("finished", 1.0);
+        run.record(end.clone(), &baseline);
+        latest.record_latest(&end, None);
+        run.settle(&mut latest, &baseline);
+        run.remember(&mut baseline);
+
+        assert_eq!(latest.playable(), Status::Passed);
+        assert!(!baseline.contains_key(stuck));
+        assert_eq!(latest.changes[0].status, ChangeStatus::NewlyMended);
+        assert_eq!(latest.changes[0].id, stuck);
+        assert_eq!(latest.changes, run.changes);
+    }
 }
