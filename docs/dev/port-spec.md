@@ -51,6 +51,31 @@ that owns the struct. A package is named after its leaf; where two leaves
 share a name the package is `<domain>-<leaf>` (`objects-vehicle`,
 `physics-vehicle`). Folder paths never carry a prefix.
 
+## The data that exists
+
+Everything known about the original program is on disk, outside the
+repository, under `~/.config/rush/keep/h2recomp-b5afe71a/` (`S` below;
+the port's own folder is `K = S/89b057d8`). It is private and never goes
+into a public repository. Use it. Do not derive it again and do not ask
+the owner for it.
+
+| What | Where |
+|---|---|
+| The graph: every function, call, memory access, global and type in one store, with queries (`why`, `order`, `frontier`, `declare`, `split`, `untyped`, `stats`, `diff`) | `K/graph/` |
+| Function names (18,461) | `S/c2c1a8f8/symbols/retail/functions.tsv` |
+| zword export: names, comments, argument names and where each is passed, globals | `S/c2c1a8f8/symbols/retail/annotations.csv` |
+| Knowledge file: structs, fields, arguments, owners, libraries, labels | `S/c2c1a8f8/symbols/retail/h2-knowledge.json` |
+| Data labels, data symbols, virtual tables | `S/c2c1a8f8/symbols/labels.tsv`, `K/data-symbols.tsv`, `K/vtables.tsv` |
+| Ghidra decompiled C | `S/a70543fe/oxidise-ghidra-local.txt` |
+| C signatures (18,407) | `K/sig-full.tsv` |
+| The functions still original, and the game code among them | `K/left.txt`, `K/game.txt` |
+| The place of every function in the layout, and the library of each library function | `K/place/layout2.tsv`, `K/place/libraries.tsv` |
+| Type tables the converter reads | `K/tables19`, `K/tables20` |
+| The programs that build the tables | `K/gameparams`, `K/gameglobals2`, `K/gamemethods`, `K/gamefields`, `K/gametypes`, `K/platformext`, `K/place` |
+| Library functions declared at the boundary | `K/platformext/out/externals-entry.toml` |
+| The saved read of the game and the plain form of one function | `OXIDISE_LIFT_CACHE=K/whole7/cache`, `oxidise clean IMAGE --plain 0xADDR` |
+| Work notes | `K/WORK.md` |
+
 ## How work is done
 
 | Step | What happens |

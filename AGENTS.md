@@ -153,3 +153,12 @@ path that a doc names, update that doc in the same branch.
 Moving the original game code into Rust follows one page:
 [docs/dev/port-spec.md](docs/dev/port-spec.md). Read it before any port
 work. It supersedes every other port plan, handoff plan and layout proposal.
+
+**All the data exists.** The symbols, the zword export, the Ghidra
+output, the knowledge file, the signatures, the placement, the type
+tables and one graph of every function, call and memory access are on
+disk. The paths are in the spec under
+[The data that exists](docs/dev/port-spec.md#the-data-that-exists). Query
+the graph or read those files before answering any question about names,
+types, callers, placement, blockers or order. Never derive them again and
+never ask the owner for them.
