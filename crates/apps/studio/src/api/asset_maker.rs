@@ -19,6 +19,13 @@ const PICTURE_DRAFT: &str = r#"{"target":"bitmap|material|null","update":"bool",
 
 const METHODS: &[MethodDef] = &[
     def(
+        m::MAKE_STAGE,
+        "Open Make with a local picture to preview. Check its destination without writing a package or requesting generation",
+        r#"{"file":"path","kind?":"texture|icon|decal|sprite","name?":"string","package?":"string"}"#,
+        r#"{"file":"string","size":"[w,h]","alpha":"bool","package":"string","tag":"string|null","why":"string|null"}"#,
+        r#"{"file":"badge.png","kind":"icon"}"#,
+    ),
+    def(
         m::MAKE_KINDS,
         "The capability table: model, shader, effect, material, bitmap and sound (bitmap first), each by its Classic maker (by hand or from a file) and its AI maker (a generator from words). Each cell names its maker, the methods it runs, what it takes in, its prerequisites with whether each is met now, its `state` (ready, needs, or none where ick has no such maker, with why) and, for an AI maker, the image source (`codex` by default). Asks Codex for its sign-in when the last answer is a minute old. Nothing is generated or written",
         r#"{"kind?":"bitmap|sound|model|shader|material|effect"}"#,
@@ -147,6 +154,7 @@ impl Provider for AssetMaker {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         Some(match method {
+            m::MAKE_STAGE => stage(app, &p),
             m::MAKE_KINDS => kinds(app, &p),
             m::MAKE_PICTURE_OPEN => picture_open(app, &p),
             m::MAKE_PICTURE_DRAFT => picture_draft(app, &p),
@@ -398,6 +406,29 @@ fn brief_for(
 
 fn image_param(p: &P) -> Result<usize, agent_proto::RpcError> {
     Ok(p.opt_usize("image")?.unwrap_or(0))
+}
+
+fn stage(app: &mut App, p: &P) -> Reply {
+    use crate::app::new_asset::KINDS;
+    let kind = p.opt_str("kind")?.map(|id| {
+        KINDS.iter().position(|k| k.id == id).ok_or_else(|| bad("Choose texture, icon, decal or sprite"))
+    }).transpose()?;
+    let package = p.opt_str("package")?;
+    let name = p.opt_str("name")?;
+    app.stage_picture(std::path::Path::new(p.str("file")?)).map_err(refused)?;
+    let form = &mut app.new_asset.form;
+    if let Some(n) = kind { form.kind = n; }
+    if let Some(id) = package { form.package = id.to_owned(); }
+    if let Some(name) = name { form.name = name.to_owned(); }
+    app.open_page("make").map_err(refused)?;
+    app.maker.ui.route = crate::asset_maker::Route::File;
+    app.maker.ui.said = None;
+    let file = app.new_asset.staged.as_ref().ok_or_else(|| bad("Choose a picture first"))?;
+    let tag = app.staged_target();
+    Ok(json!({
+        "file": file.file, "size": [file.width, file.height], "alpha": file.alpha,
+        "package": app.staged_package(), "tag": tag.as_ref().ok(), "why": tag.as_ref().err(),
+    }))
 }
 
 fn kinds(app: &mut App, p: &P) -> Reply {

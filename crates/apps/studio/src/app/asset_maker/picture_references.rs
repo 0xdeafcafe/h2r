@@ -87,6 +87,7 @@ impl App {
         };
         self.open_page("make")?;
         self.make_show(View::Like);
+        self.maker.ui.route = crate::asset_maker::Route::References;
         self.maker.ui.said = None;
         self.maker.ui.picture = Some(Draft {
             target,

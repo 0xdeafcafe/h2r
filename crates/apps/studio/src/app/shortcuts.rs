@@ -911,7 +911,11 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("/"), X::History, "Find in History"),
     panel(key("O"), X::History, "Open what the entry changed"),
     // The Make page (`ui::screens::maker`).
-    panel(key("1"), X::Maker, "Pictures"),
+    panel(key("1"), X::Maker, "Make a picture like another"),
+    panel(key("3"), X::Maker, "Preview a picture from a file"),
+    panel(key("Up"), X::Maker, "Previous kind"),
+    panel(key("Down"), X::Maker, "Next kind"),
+    panel(key("Enter"), X::Maker, "Choose this kind"),
     panel(key("2"), X::Maker, "A picture or a sound from code"),
     over(panel(cmd("Enter"), X::Maker, "Make them, or run the script")),
     panel(cmd("V"), X::Maker, "Paste a reference picture"),

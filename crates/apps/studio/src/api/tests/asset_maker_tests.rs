@@ -576,3 +576,18 @@ fn a_kind_made_from_a_file_goes_in_the_package_under_its_tag() {
     // A kind that is not made from a file is refused.
     assert!(app.make_import(MakeKind::Shader, &png, "mine", "x").is_err());
 }
+
+#[test]
+fn make_stage_shows_the_file_and_checks_its_destination_without_writing() {
+    let t = Temp::new("make-stage");
+    let (mut api, mut app, _) = open(&t);
+    let path = t.path("sample.png");
+    std::fs::write(&path, bitmap_edit::encode_png(4, 4, &[1, 2, 3, 125].repeat(16)).unwrap()).unwrap();
+    let before = std::fs::read(t.path("data/packages/mine/package.toml")).unwrap();
+    let r = call(&mut api, &mut app, m::MAKE_STAGE, json!({"file":path,"package":"mine","kind":"icon","name":"badge"}));
+    assert_eq!(r["size"], json!([4,4]));
+    assert_eq!(r["tag"], r"ui\icons\badge");
+    assert_eq!(r["alpha"], true);
+    assert_eq!(app.maker.ui.route, crate::asset_maker::Route::File);
+    assert_eq!(std::fs::read(t.path("data/packages/mine/package.toml")).unwrap(), before);
+}

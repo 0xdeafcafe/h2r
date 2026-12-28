@@ -105,6 +105,12 @@ impl App {
     /// tag path, verdict or word of the last one carries over to it.
     pub fn make_show(&mut self, view: View) {
         let ui = &mut self.maker.ui;
+        use crate::asset_maker::Route;
+        let route = match view { View::Like => Route::Like, View::Code => Route::Code };
+        if ui.route != route {
+            ui.route = route;
+            ui.said = None;
+        }
         if ui.view != view {
             ui.view = view;
             ui.tag.clear();

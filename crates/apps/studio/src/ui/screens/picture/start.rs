@@ -24,7 +24,7 @@ use crate::app::new_asset::{AssetKind, KINDS, Made, TargetCheck, keep_tag, name_
 use crate::app::new_asset::keep_words;
 use crate::app::pixels::{MakeFrom, tag_text};
 use crate::app::shell::{LinkPage, Page};
-use crate::app::{App, picture_files, tag_api};
+use crate::app::{App, tag_api};
 use crate::ui::interact;
 use crate::ui::kit::card::{CHOICE, Card};
 use crate::ui::kit::feedback::{self, Level};
@@ -66,6 +66,8 @@ enum Way {
 pub(in crate::ui) struct NewPicture {
     /// The size, once it is not the usual one of what it is for.
     size: Option<[u32; 2]>,
+    import: super::import::Import,
+    importing: bool,
     /// The name nobody typed: what it is called follows where it is from.
     given: String,
     pick: Pick,
@@ -85,7 +87,7 @@ fn kind(app: &App) -> &'static AssetKind {
 }
 
 /// What a bitmap of the game is for, by where it is.
-fn kind_of(path: &str) -> usize {
+pub(in crate::ui::screens) fn kind_of(path: &str) -> usize {
     let path = path.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| path.contains(w));
     let id = if has(&["ui\\", "hud", "font"]) {
@@ -108,6 +110,37 @@ fn package(app: &App) -> String {
 
 fn exists(app: &App, tag: &str) -> bool {
     tag_api::find_tag(app.shown_tags(), &tag_text(tag)).is_some()
+}
+
+/// Shared by the blank canvas and the file preview. Only a blank follows
+/// the suggested dimensions when the use changes.
+pub(super) fn fields(ui: &dear_imgui_rs::Ui, app: &mut App) -> bool {
+    let mut changed = false;
+    let tip = Tip::new("Name", "What it is called. It can be changed later");
+    Property { id: "new-picture-name-row", tip, ..Property::default() }.show(ui, |w, _| {
+        TextField::new("new-picture-name", tip, "A name", w).show(ui, &mut app.new_asset.form.name);
+    });
+    let now = app.new_asset.form.kind.min(KINDS.len() - 1);
+    let tip = Tip::new("Used as", KINDS[now].about);
+    Property { id: "new-picture-use-row", tip, value: KINDS[now].label, ..Property::default() }.show(ui, |w, _| {
+        let names = KINDS.iter().map(|k| k.label).collect::<Vec<_>>();
+        if let Some(n) = Combo::new("new-picture-use", tip, names[now], w).choose(ui, &names, now) {
+            app.new_asset.form.kind = n;
+            changed = true;
+        }
+    });
+    let locals = app.local_packages();
+    let to = package(app);
+    let tip = Tip::new("Kept in", "The package it goes into");
+    let shown = locals.iter().find(|(id, _)| *id == to).map_or(to.as_str(), |(_, name)| name.as_str());
+    Property { id: "new-picture-package-row", tip, value: shown, ..Property::default() }.show(ui, |w, _| {
+        let names: Vec<&str> = locals.iter().map(|(_, name)| name.as_str()).collect();
+        let at = locals.iter().position(|(id, _)| *id == to).unwrap_or(usize::MAX);
+        if let Some(n) = Combo::new("new-picture-package", tip, shown, w).choose(ui, &names, at) {
+            app.new_asset.form.package.clone_from(&locals[n].0);
+        }
+    });
+    changed
 }
 
 impl NewPicture {
@@ -163,7 +196,7 @@ impl NewPicture {
         }
         #[cfg(feature = "native")]
         cx.app.imagegen.poll();
-        if cx.app.new_asset.form.name.is_empty() && !cx.ui.is_any_item_active() {
+        if !self.importing && cx.app.new_asset.form.name.is_empty() && !cx.ui.is_any_item_active() {
             self.call_it(cx.app, "new picture");
         }
     }
@@ -196,9 +229,12 @@ impl NewPicture {
 
     /// Brings in the file at `path`.
     fn begin_with(&mut self, app: &mut App, path: &Path) -> Result<(), String> {
-        let (name, clip) = picture_files::open(path)?;
-        self.call_it(app, &name);
-        self.begin(app, [clip.width, clip.height], &clip.rgba)
+        if app.new_asset.form.name == self.given {
+            app.new_asset.form.name.clear();
+        }
+        app.stage_picture(path)?;
+        self.importing = true;
+        Ok(())
     }
 
     /// An empty one of the size of bitmap `tag`, for the same use. Its
@@ -277,30 +313,9 @@ impl NewPicture {
     fn rows(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, app) = (cx.ui, &mut *cx.app);
         let wrong = self.path(app).err();
-        let tip = Tip::new("Name", "What it is called. It can be changed later");
-        Property { id: "new-picture-name-row", tip, ..Property::default() }.show(ui, |w, _| {
-            TextField::new("new-picture-name", tip, "A name", w).show(ui, &mut app.new_asset.form.name);
-        });
-        let now = app.new_asset.form.kind.min(KINDS.len() - 1);
-        let tip = Tip::new("Used as", KINDS[now].about);
-        Property { id: "new-picture-use-row", tip, value: KINDS[now].label, ..Property::default() }.show(ui, |w, _| {
-            let names = KINDS.iter().map(|k| k.label).collect::<Vec<_>>();
-            if let Some(n) = Combo::new("new-picture-use", tip, names[now], w).choose(ui, &names, now) {
-                app.new_asset.form.kind = n;
-                self.size = None;
-            }
-        });
-        let locals = app.local_packages();
-        let to = package(app);
-        let tip = Tip::new("Kept in", "The package it goes into");
-        let shown = locals.iter().find(|(id, _)| *id == to).map_or(to.as_str(), |(_, name)| name.as_str());
-        Property { id: "new-picture-package-row", tip, value: shown, ..Property::default() }.show(ui, |w, _| {
-            let names: Vec<&str> = locals.iter().map(|(_, name)| name.as_str()).collect();
-            let at = locals.iter().position(|(id, _)| *id == to).unwrap_or(usize::MAX);
-            if let Some(n) = Combo::new("new-picture-package", tip, shown, w).choose(ui, &names, at) {
-                app.new_asset.form.package.clone_from(&locals[n].0);
-            }
-        });
+        if fields(ui, app) {
+            self.size = None;
+        }
         if let Some(why) = wrong {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + space::EDGE, y]);
@@ -348,7 +363,7 @@ impl NewPicture {
             let job = cx.app.imagegen.job(*id);
             if let Some(made) = job.and_then(|j| j.outcome()) {
                 self.came.entry(*id).or_insert_with(|| {
-                    let (_, clip) = picture_files::open(&made.fitted).ok()?;
+                    let (_, clip) = crate::app::picture_files::open(&made.fitted).ok()?;
                     Some(Arc::new(Picture { width: clip.width, height: clip.height, rgba: clip.rgba }))
                 });
             } else if job.is_some_and(|j| j.error().is_none()) {
@@ -397,16 +412,35 @@ impl Screen for NewPicture {
     }
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        if self.importing && cx.app.new_asset.staged.is_some() {
+            if self.import.rows(cx) {
+                self.importing = false;
+                self.done(cx.app);
+            }
+            return;
+        }
         self.ready(cx);
         self.rows(cx);
     }
 
     fn bars(&self, _app: &App) -> Bars {
-        Bars { tools: true, strip: true }
+        Bars { tools: true, strip: !self.importing }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        if self.importing {
+            let back = crate::ui::kit::button::Button::new("staged-back", "Back", "Leave this preview without keeping it");
+            if back.show(ui) {
+                self.importing = false;
+                cx.app.new_asset.staged = None;
+                self.why = None;
+            } else {
+                bar::gap(ui);
+                self.import.tools(cx);
+            }
+            return;
+        }
         let views = &VIEWS[..super::View::ALL.len()];
         let mut to = None;
         let right = tabs::switch_width(ui, views);
@@ -432,6 +466,17 @@ impl Screen for NewPicture {
         let picked = bring::came(cx.app, For::New);
         if let Some(path) = std::mem::take(&mut cx.app.pixels.dropped).into_iter().next().or(picked) {
             self.why = self.begin_with(cx.app, &path).err();
+            return;
+        }
+        self.importing &= cx.app.new_asset.staged.is_some();
+        if self.importing {
+            if let Some(why) = &self.why {
+                crate::ui::screens::parts::says(ui, Level::Error, why);
+            }
+            if self.import.draw(cx) {
+                self.importing = false;
+                self.done(cx.app);
+            }
             return;
         }
         let [x, y] = ui.cursor_screen_pos();
@@ -463,6 +508,9 @@ impl Screen for NewPicture {
     }
 
     fn status(&self, _app: &App) -> Status {
+        if self.importing {
+            return Status { hint: "K keeps this picture and opens it for painting.".into(), cells: Vec::new() };
+        }
         let hint = "Return paints an empty one. Its size can be changed later.".to_owned();
         Status { hint, cells: vec![Cell { id: "made", words: "Nothing made yet".to_owned(), does: "The picture is in no package until you begin", acts: false }] }
     }

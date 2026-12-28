@@ -2,7 +2,7 @@
 
 Status: Built (the capability table; pictures and WAV sounds; a windowed run is not verified). Code: `crates/apps/studio/src/asset_maker/`, `src/app/asset_maker.rs`, `src/api/asset_maker.rs`, `src/ui/screens/maker/`. Tests: in-source, `src/ui/screens/maker/tests.rs` and `src/api/tests/asset_maker_tests.rs`. Switch: `H2_MAKE_GO`.
 
-Make creates in-game pictures and material maps from references, or runs a script that makes a picture or sound. A picture from words alone, with no existing asset to match, is [New picture](new-asset.md). Both run for Halo 1, Halo 2 and Halo 3 assets of the open map.
+Make starts pictures, sounds, voice lines, models, levels, tags and game types. It also generates pictures and material maps from references, or runs a script that makes a picture or sound.
 
 ```mermaid
 flowchart LR
@@ -146,6 +146,22 @@ until it finishes. With all slots running, a new request returns `busy`.
 
 ## The Make page
 
+Search the left pane by kind or input. A selection shows how to begin.
+Sound takes tracks, PCM WAV or code. A voice line needs a voice and text.
+A model needs its model.yaml and PNG atlas. A level starts with a starter
+or a mesh, a tag with a type, path and package, and a game type with a
+blank script or a starter. Recent returns to an open document.
+
+For a picture, **From a file** shows the file before it writes anything.
+Choose or drop a picture. Zoom, fit and switch between Colour and Alpha.
+Properties checks the name, use and destination. **Keep and open** checks
+again, writes the previewed pixels and opens Picture. A marked file from
+the disc is refused. **In this package** follows the destination. Open a
+picture there or use its size and type for a blank. **Open package**
+leaves the draft in Make. **Blank** goes to [New picture](new-asset.md),
+where a game picture can supply dimensions without supplying its pixels.
+Browser Studio has the same file preview in New picture.
+
 **New picture from references...** opens Make without a pick. On a
 picture or material, **Make a new one based on this...** sets the
 source and **Update this one...** also sets the destination. The same
@@ -180,7 +196,7 @@ and when and to which account disc pictures were sent. The picture's
 details and the package's sharing check say when the package contains
 art made from a Halo picture. The note does not stop sharing.
 
-A screen of its own (`page:make`, `ui::screens::maker`) for the two makers that need one. **Like another** and **From code** are the switch at the left of its bar; what each is set to is in **Properties** at the right.
+**Words and references** keeps the draft on Make. **Like another** and **From code** show their own controls in Properties.
 
 | Part | Like another | From code |
 |---|---|---|
@@ -194,10 +210,11 @@ Keep refuses a set made like another image (`App::make_like_keep_for`), and a sc
 
 | Key | Does |
 |---|---|
-| 1, 2 | Like another, From code |
+| Up, Down, Return | Pick a kind in the search results |
+| 1, 2, 3 | Like another, From code, From a file |
 | Cmd+Enter | Makes the three, or runs the script |
 | Left, Right | Picks one of the three |
-| K | Keeps it |
+| K | Keeps the selected result or saves and opens the file preview |
 | O | Opens the comparison, or what the script made |
 | R | Compares again, or has the assistant write the script |
 

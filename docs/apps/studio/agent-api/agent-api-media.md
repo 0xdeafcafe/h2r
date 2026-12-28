@@ -298,6 +298,7 @@ approved image cards, `traits` for the measured traits alone).
 
 | Method | Does |
 |---|---|
+| `make.stage {file,kind?,name?,package?}` | Open Make on a file preview. Returns the filename, pixel size, transparency, destination package and either a proposed tag or the reason it cannot be kept. The use is texture, icon, decal or sprite. A marked file is refused. No generation or write. |
 | `make.kinds {kind?}` | The capability table: each kind (bitmap, sound, model, shader, material, effect) by its Classic and AI maker, with methods, prerequisites met or missing, `state` (`ready`, `needs`, `none`) and the image source. Makes nothing ([asset-makers.md](../asset-makers.md#what-each-kind-is-made-with-makekinds)). |
 | `make.like {bitmap, image?, n?, notes?, game?, cards?}` | Measures the image, cuts the brief, starts `n` candidates with no reference. Answers `{set, source, cite, traits, prompt, jobs}`. |
 | `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. `sheet_state` is `pending`, `ready`, `failed` (with `sheet_error`) or `none`. |

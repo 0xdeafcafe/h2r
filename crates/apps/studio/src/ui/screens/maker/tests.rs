@@ -64,6 +64,8 @@ fn page(name: &str, open: bool, test: impl FnOnce(&mut Headless, &mut App, &Temp
 fn the_page_key_opens_it_and_the_keys_change_the_maker() {
     page("maker-keys", false, |h, app, _| {
         assert!(has_keys(app) && app.maker.ui.open);
+        assert_eq!(app.maker.ui.route, Route::File);
+        key(h, app, Key::Key1);
         assert!(has(h, "win:pane-maker-about") && has(h, MAKE));
         assert!(!has(h, "##maker-own"), "there is no level to pick from");
         press(h, app, MAKE);
@@ -73,7 +75,7 @@ fn the_page_key_opens_it_and_the_keys_change_the_maker() {
         assert!(has(h, "pane-maker-about>##maker-script") && !has(h, MAKE));
         key(h, app, Key::Key1);
         assert_eq!(app.maker.ui.view, View::Like);
-        press(h, app, "tools-maker>##maker-view-1");
+        press(h, app, "tools-maker>##maker-view-4");
         assert_eq!(app.maker.ui.view, View::Code);
     });
 }
@@ -82,6 +84,7 @@ fn the_page_key_opens_it_and_the_keys_change_the_maker() {
 fn three_are_made_like_one_and_the_picked_one_is_kept_with_the_keys() {
     page("maker-like", true, |h, app, _| {
         app.maker.ui.like = Some((FLOOR.into(), 0));
+        key(h, app, Key::Key1);
         frames(h, app, 3);
         assert!(has(h, "##maker-own"));
         press(h, app, KEEP);
@@ -143,5 +146,30 @@ fn the_librarys_new_lists_every_kind_there_is_to_make() {
         app.dispatch(from_code);
         assert!(has_keys(app));
         assert_eq!(app.maker.ui.view, View::Code);
+    });
+}
+
+#[test]
+fn dropping_a_file_waits_for_keep_and_opens_the_saved_picture() {
+    page("maker-stage", false, |h, app, t| {
+        let path = t.path("Relay Paint.png");
+        std::fs::write(&path, bitmap_edit::encode_png(4, 4, &[55, 100, 240, 160].repeat(16)).unwrap()).unwrap();
+        app.take_file(path);
+        frames(h, app, 4);
+        assert!(has(h, "##make-staged-channel-1"));
+        assert!(has(h, "pane-maker-about>##staged-keep"));
+        assert_eq!(app.staged_target().unwrap(), r"textures\relay_paint");
+        assert!(!t.path("data/packages/scratch").exists());
+        key(h, app, Key::Key2);
+        key(h, app, Key::Key3);
+        assert!(app.new_asset.staged.is_some());
+        key(h, app, Key::K);
+        assert!(app.new_asset.staged.is_none());
+        let doc = app.visible_doc().unwrap();
+        let own = app.own_picture(doc).unwrap();
+        assert_eq!(own.tag, r"bitm:textures\relay_paint");
+        assert!(t.path("data/packages/scratch").join(own.source).is_file());
+        assert_eq!(app.doc_title(doc), "relay_paint");
+        assert!(!has(h, "pane-maker-about>##staged-keep"));
     });
 }

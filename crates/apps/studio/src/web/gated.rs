@@ -171,7 +171,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "Make pictures, materials and sounds",
         why: "the image sources and script runner need the desktop app",
-        instead: "the Picture and the Sound pages take a file",
+        instead: "use New picture to preview a file and keep it in a package, or the Sound page to bring in audio. Desktop Make also starts voices, levels, tags, game types and models",
     },
     Gated {
         name: "A character of another level posed, and a sky or a level behind him",
