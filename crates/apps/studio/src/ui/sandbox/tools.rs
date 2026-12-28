@@ -140,9 +140,8 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
     );
 }
 
-fn view_menu(cx: &mut Cx<'_, '_>) {
-    let ui = cx.ui;
-    let current = cx.app.menus.size;
+fn window_controls(ui: &dear_imgui_rs::Ui, app: &mut crate::App, actions: &mut Vec<Action>) {
+    let current = app.menus.size;
     menu::group(ui, "Size");
     Combo::new(
         "sandbox-size",
@@ -158,12 +157,12 @@ fn view_menu(cx: &mut Cx<'_, '_>) {
                 .does(help)
                 .show(ui)
             {
-                cx.actions.push(Action::Menus(MenusAction::Size(size)));
+                actions.push(Action::Menus(MenusAction::Size(size)));
             }
         }
     });
     if current == Size::Own {
-        let mut width = cx.app.menus.own as f32;
+        let mut width = app.menus.own as f32;
         if Number::new(
             "sandbox-own",
             Tip::new("Width", "Width at 480 lines").key(KEY),
@@ -174,11 +173,10 @@ fn view_menu(cx: &mut Cx<'_, '_>) {
         .unit("px")
         .show(ui, &mut width)
         {
-            cx.actions
-                .push(Action::Menus(MenusAction::Own(width.round() as u32)));
+            actions.push(Action::Menus(MenusAction::Own(width.round() as u32)));
         }
     }
-    if cx.app.menus.window().size[0] > 640 {
+    if app.menus.window().size[0] > 640 {
         menu::group(ui, "HUD position");
         if let Some(n) = tabs::switch(
             ui,
@@ -187,11 +185,16 @@ fn view_menu(cx: &mut Cx<'_, '_>) {
                 ("Edges", "Keep pieces at the sides of the window"),
                 ("Centred", "Keep pieces inside the central 4:3 frame"),
             ],
-            usize::from(cx.app.shapes.centred),
+            usize::from(app.shapes.centred),
         ) {
-            cx.app.shapes.centred = n == 1;
+            app.shapes.centred = n == 1;
         }
     }
+}
+
+fn view_menu(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    window_controls(ui, cx.app, cx.actions);
     menu::group(ui, "Players");
     for (count, label) in [(1, "One player"), (2, "Two players"), (4, "Four players")] {
         if MenuRow::new(label, label)
@@ -271,4 +274,46 @@ fn view_menu(cx: &mut Cx<'_, '_>) {
             }
         }
     }
+}
+
+#[test]
+fn the_position_switch_appears_for_a_wide_window_and_keeps_its_choice() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use dear_imgui_rs::Condition;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([560.0, 440.0], 1.0).unwrap();
+    let mut app = crate::App::new();
+    let draw = |h: &mut Headless, app: &mut crate::App| {
+        let mut actions = Vec::new();
+        h.draw(|ui| {
+            ui.window("HUD View")
+                .position([10.0, 10.0], Condition::Always)
+                .size([400.0, 360.0], Condition::Always)
+                .build(|| window_controls(ui, app, &mut actions));
+        })
+        .unwrap();
+        for action in actions {
+            app.dispatch(action);
+        }
+    };
+    let press = |h: &mut Headless, app: &mut crate::App, id: &str| {
+        let ([x0, y0, x1, y1], _) = h.scene.find(id).unwrap();
+        for down in [false, true, false] {
+            h.mouse([(x0 + x1) / 2.0, (y0 + y1) / 2.0], down);
+            draw(h, app);
+        }
+        draw(h, app);
+    };
+    app.run_menus(MenusAction::Size(Size::Tv));
+    app.shapes.centred = false;
+    draw(&mut h, &mut app);
+    assert!(h.scene.find("##hud-sandbox-position-1").is_err());
+    press(&mut h, &mut app, "##sandbox-size");
+    press(&mut h, &mut app, "###menu-21:9");
+    assert_eq!(app.menus.window().size, [1120, 480]);
+    press(&mut h, &mut app, "##hud-sandbox-position-1");
+    assert!(app.shapes.centred);
+    assert!(h.scene.find("##hud-sandbox-position-0").is_ok());
+    press(&mut h, &mut app, "##hud-sandbox-position-0");
+    assert!(!app.shapes.centred);
 }
