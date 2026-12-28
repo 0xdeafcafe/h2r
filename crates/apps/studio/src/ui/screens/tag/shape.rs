@@ -440,14 +440,20 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ShapeUi, id: TagId, room: [f32;
     cx.app.model_view.state_for(id);
     let setup = match cx.app.model_setup(id) {
         Ok(setup) => setup,
-        Err(why) => return feedback::empty(ui, "tag-shape-none", Icon::Warning, "There is no picture of it", &why, None, room),
+        Err(why) => {
+            feedback::empty(ui, "tag-shape-none", Icon::Warning, "There is no picture of it", &why, None, room);
+            return;
+        }
     };
     let (min, _) = Area::here(ui, room).corners();
     let studio = &mut *cx.studio;
     let look = model_view::look(ui, cx.app, (id, &setup), cx.gpu, &mut studio.map_list, &mut studio.tags.model, room);
     let look = match look {
         Ok(look) => look,
-        Err(why) => return feedback::empty(ui, "tag-shape-none", Icon::Warning, "There is no picture of it", &why, None, room),
+        Err(why) => {
+            feedback::empty(ui, "tag-shape-none", Icon::Warning, "There is no picture of it", &why, None, room);
+            return;
+        }
     };
     let Some(group) = cx.app.shown_tags().tag(id).map(|t| t.group) else { return };
     let panel = &studio.tags.panel;

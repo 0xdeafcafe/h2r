@@ -46,6 +46,7 @@ use crate::plants::Plants;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
 use crate::scene::{self, Lit, Part, Sky};
 use crate::state::{Image, Pose, Shared, Wanted};
+use crate::water::Water;
 use crate::weather::{InTheAir, Weather};
 use crate::wire::{Eye, State};
 

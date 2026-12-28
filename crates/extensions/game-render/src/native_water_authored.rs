@@ -70,7 +70,9 @@ fn unchosen() -> Unchosen {
     if EVOLVE.load(Ordering::Relaxed) { Unchosen::Usual } else { Unchosen::AsMade }
 }
 
-/// What a loaded world's own water was laid for.
+/// What a loaded world's own water was laid for. The default is
+/// [`Laid::fixed`].
+#[derive(Default)]
 pub(crate) struct Laid {
     /// None where no lighting changes it.
     unchosen: Option<Unchosen>,
@@ -81,7 +83,7 @@ pub(crate) struct Laid {
 impl Laid {
     /// Water that is the same under every lighting.
     pub(crate) fn fixed() -> Self {
-        Self { unchosen: None, asked: AtomicBool::new(false) }
+        Self::default()
     }
 
     /// Asks for the world again, once, when the Lighting row is not what its
