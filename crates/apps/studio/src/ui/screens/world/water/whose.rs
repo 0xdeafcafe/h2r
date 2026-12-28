@@ -64,7 +64,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, whole: &mut bool) {
     }
     let listed = cx.app.water.listed;
     let does = if listed { "Changes all of the level's water together, and what is made next" } else { NOT_LISTED };
-    if land::tick(ui, "water-of-all", "", "All water in this level", does, whole) && *whole {
+    if land::tick(ui, "water-of-all", "Changes", "All water in this level", does, whole) && *whole {
         to = to.or(on);
     }
     let Some(of) = to else { return };

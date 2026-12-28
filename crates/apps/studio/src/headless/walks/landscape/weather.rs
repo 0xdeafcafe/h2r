@@ -172,7 +172,7 @@ fn lay_the_water_of_any_halo() -> Result<()> {
             Ok(())
         });
         w.step("all-of-it", |w| {
-            action(w, WATER, "###water-of-all")?;
+            action(w, WATER, "All water in this level###water-of-all")?;
             action(w, WATER, "##water-whose-halo2")?;
             ensure!(w.app.water_all_of() == Some(Halo::Halo2) && w.app.water_next_of() == Halo::Halo2, "not all water is Halo 2's");
             w.shortcut(Key::Z, false)?;

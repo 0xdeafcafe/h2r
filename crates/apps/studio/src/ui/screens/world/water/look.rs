@@ -103,7 +103,7 @@ impl Looks {
 
     fn cards<'a>(&mut self, cx: &mut Cx<'_, '_>, on: &Target, has: &str, looks: &[&'a Look]) -> Option<&'a str> {
         let does = format!("Gives {} this look", on.words());
-        let of = on.of(cx.app);
+        let of = on.whose(cx.app);
         let mut tiles = Vec::new();
         let mut pictures = Vec::new();
         for look in looks {
@@ -137,7 +137,7 @@ fn numbers(cx: &mut Cx<'_, '_>, on: &Target, was: &Look, advanced: bool) {
     let usual = Look::presets().into_iter().find(|l| l.name == was.name).unwrap_or_else(|| was.clone());
     let all_of_it = format!("All water that looks like {} changes with it", words(&was.name));
     let mut changed = false;
-    let of: Halo = on.of(cx.app);
+    let of: Halo = on.whose(cx.app);
     // What this Halo's water has no use for is off, and says why.
     let off = |id: &str| match id {
         "water-clear" => of.no_depth(),

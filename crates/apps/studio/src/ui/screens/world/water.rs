@@ -127,7 +127,7 @@ impl Target {
     }
 
     /// Whose water it is.
-    fn of(&self, app: &App) -> Halo {
+    fn whose(&self, app: &App) -> Halo {
         match self {
             Target::Body(b) => b.of,
             Target::Everywhere(level) => level.of,
