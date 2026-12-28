@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::app::ui_flow::check::Finding;
 use crate::app::ui_flow::layout::{Boxed, lay};
-use crate::app::ui_flow::{AREAS, Graph, How, Kind, Link, To};
-use crate::ui::kit::graph::{Dot, End, MIDDLE_WIDTH, Node, Now, Wire, rect};
+use crate::app::ui_flow::{AREAS, Graph, How, Kind, Link, To, START, UNOPENED, area};
+use crate::ui::kit::graph::{Dot, End, MenuSlot, Node, Now, Wire, rect};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens as t;
 
@@ -56,7 +56,8 @@ pub(super) struct Shown {
     pub name: String,
     pub does: String,
     pub picture: bool,
-    middle: bool,
+    slot: MenuSlot,
+    buttons: Option<String>,
     pub count: Option<String>,
     /// Something opens it.
     pub taken: bool,
@@ -88,7 +89,13 @@ impl Shown {
 
     /// The node of it, drawn with `picture`.
     pub fn node<'a>(&'a self, picture: Option<dear_imgui_rs::TextureId>, off: bool) -> Node<'a> {
-        let takes = Dot { name: self.count.as_deref().unwrap_or("In"), does: "What opens it", colour: t::LABEL, joined: self.taken, now: Now::Nothing };
+        let takes = Dot {
+            name: self.count.as_deref().unwrap_or("In"),
+            does: "What opens it",
+            colour: t::LABEL,
+            joined: self.taken,
+            now: Now::Menu { slot: self.slot, buttons: self.buttons.as_deref() },
+        };
         Node {
             id: self.id,
             at: self.at,
@@ -97,7 +104,7 @@ impl Shown {
             does: &self.does,
             picture: self.picture.then_some(picture),
             screen: true,
-            middle: self.middle,
+            middle: self.slot == MenuSlot::Source,
             takes: vec![takes],
             gives: self.ports.iter().map(|p| {
                 let now = if p.disclosure {
@@ -227,7 +234,8 @@ impl Sheet {
                 name: screen.name.clone(),
                 does: format!("{} of {}, {of}. {}", screen.kind.words(), AREAS[screen.area].1, screen.shut().unwrap_or("Double click opens it")),
                 picture: screen.shut().is_none(),
-                middle: false,
+                slot: MenuSlot::Free,
+                buttons: None,
                 count: None,
                 taken: graph.openers(n).next().is_some(),
                 ports,
@@ -266,7 +274,7 @@ impl Sheet {
             let count = if count == 1 { "1 screen".to_owned() } else { format!("{count} screens") };
             let does = format!("{count}. Double click to unfold this area");
             let taken = graph.links.iter().any(|l| graph.screens[l.from].area != area && matches!(l.to, To::Screen(n) if graph.screens[n].area == area));
-            nodes.push(Shown { id, at: [0.0; 2], icon: Icon::Folder, name: AREAS[area].1.to_owned(), does, picture: false, middle: false, count: Some(count), taken, ports, wrong: None });
+            nodes.push(Shown { id, at: [0.0; 2], icon: Icon::Folder, name: AREAS[area].1.to_owned(), does, picture: false, slot: MenuSlot::Free, buttons: None, count: Some(count), taken, ports, wrong: None });
         }
         let area_of = |id: u32| match what(id) {
             What::Screen(n) => graph.screens[n].area,
@@ -299,17 +307,16 @@ impl Sheet {
     }
 
     /// Keep a screen, the screens that open it and the screens it opens
-    /// together. A folded area stands in for all its screens. Its only
-    /// outgoing line here is the one into the selection.
+    /// together. A folded area stands in for all its screens. Keep its
+    /// line into the selection, and the way from Start to the opener.
     pub fn compact(&mut self, graph: &Graph, focus: Option<usize>, expanded: &BTreeSet<usize>, moved: &BTreeMap<u32, [f32; 2]>) {
         let Some(id) = focus.map(node_of).filter(|id| self.node(*id).is_some()) else { return };
         let mut before = Vec::new();
         let mut after = Vec::new();
+        let start = graph.at(START).map(|i| AREA + graph.screens[i].area as u32);
         for n in &mut self.nodes {
-            match what(n.id) {
-                What::Area(_) => n.ports.retain(|p| p.to == Some(id)),
-                What::Screen(i) if !expanded.contains(&i) => n.summarise(graph, id),
-                _ => {}
+            if let What::Screen(i) = what(n.id) && !expanded.contains(&i) {
+                n.summarise(graph, id);
             }
             if n.id == id {
                 for to in n.ports.iter().filter_map(|p| p.to) {
@@ -323,12 +330,18 @@ impl Sheet {
         }
         before.retain(|n| !after.contains(n));
         let near: BTreeSet<_> = before.iter().chain(&after).copied().chain([id]).collect();
+        let first = after.iter().find(|&&to| to < AREA).copied();
         for n in &mut self.nodes {
-            let What::Screen(i) = what(n.id) else { continue };
-            if !near.contains(&n.id) && !expanded.contains(&i) && !n.ports.is_empty() {
+            let What::Screen(i) = what(n.id) else {
+                n.ports.retain(|p| p.to == Some(id)
+                    || Some(n.id) == start && p.to.is_some_and(|to| before.contains(&to)));
+                continue;
+            };
+            if n.id != id && !before.contains(&n.id) && first != Some(n.id) && !expanded.contains(&i) && !n.ports.is_empty() {
                 n.picture = false;
                 let count = graph.buttons(i).filter(|(_, l)| !matches!(l.to, To::Stays | To::Back)).count() + usize::from(graph.goes_back(i));
-                n.ports = vec![Port::more(format!("Show buttons ({count})"), format!("Show every button and route from {}", n.name))];
+                n.buttons = Some(count.to_string());
+                n.ports = vec![Port::more("Show buttons".to_owned(), format!("Show every button and route from {}", n.name))];
             }
         }
         let entered: BTreeSet<_> = self.nodes.iter().flat_map(|n| n.ports.iter().filter_map(|p| p.to)).collect();
@@ -339,67 +352,104 @@ impl Sheet {
     }
 
     fn arrange(&mut self, graph: &Graph, columns: [Vec<u32>; 3], near: &BTreeSet<u32>, moved: &BTreeMap<u32, [f32; 2]>) {
-        // Keep the focus in the middle even on a deep map. A step along a
-        // wire should never shrink every screen to accommodate remote areas.
-        let stride = MIDDLE_WIDTH + t::size::COMBO_MIN;
+        use MenuSlot as Slot;
+        let [before, source, after] = columns;
+        let focus = source[0];
         let mut places = BTreeMap::new();
-        let mut groups = Vec::new();
-        let mut bottom = 0.0f32;
-        // A button beside the one that opened this screen can often show
-        // its compact destination in the space above or below the opener.
+        let mut groups: Vec<(usize, Vec<u32>)> = Vec::new();
+        let mut local = near.clone();
+        let mut bottom = 0.0_f32;
+
+        // Put the opener, selected screen and first destination in one row.
+        // Share the frame when the two screens belong to the same area.
+        let mut principal = vec![(focus, Slot::Source)];
+        if let Some(&id) = before.first() {
+            principal.push((id, Slot::Opener));
+        }
+        let target = after.iter().find(|&&id| id < AREA).copied();
+        if let Some(id) = target {
+            principal.push((id, Slot::Destination));
+        }
+        for (id, slot) in principal {
+            let node = self.nodes.iter_mut().find(|n| n.id == id).unwrap();
+            node.slot = slot;
+            let at = slot.at(0.0);
+            places.insert(id, at);
+            bottom = bottom.max(at[1] + node.height());
+            if let What::Screen(i) = what(id) {
+                let area = graph.screens[i].area;
+                if slot == Slot::Destination && groups.first().is_some_and(|(a, _)| *a == area) {
+                    groups[0].1.push(id);
+                } else {
+                    groups.push((area, vec![id]));
+                }
+            }
+        }
+
+        // Other exits from the opener use the spare spaces around that row.
+        // Promote a start area only if it really reaches this opener.
         let mut beside = Vec::new();
-        for &opener in &columns[0] {
-            for to in self.node(opener).unwrap().ports.iter().filter_map(|p| p.to) {
-                if !near.contains(&to) && !beside.contains(&to) && self.node(to).is_some_and(|n| n.height() <= 50.0) {
+        for &opener in &before {
+            for p in &self.node(opener).unwrap().ports {
+                if let Some(to) = p.to && !local.contains(&to) && !beside.contains(&to)
+                    && self.node(to).is_some_and(|n| n.height() <= Slot::CARD)
+                {
                     beside.push(to);
                 }
             }
         }
-        beside.sort_by_key(|id| *id < AREA);
-        let mut local = near.clone();
-        for (index, column) in columns.into_iter().enumerate() {
-            let x = (index as f32 - 1.0) * stride;
-            let mut y = 0.0;
-            let mut last = None;
-            let mut stack = Vec::new();
-            for id in column {
-                let node = self.nodes.iter_mut().find(|node| node.id == id).unwrap();
-                node.middle = index == 1;
-                let area = match what(id) {
-                    What::Screen(i) => Some(graph.screens[i].area),
-                    What::Area(_) => None,
-                };
-                if !stack.is_empty() {
-                    y += if area != last { 56.0 } else { 24.0 };
-                }
-                if let Some(area) = area {
-                    if last != Some(area) {
-                        groups.push((area, Vec::new()));
-                    }
-                    groups.last_mut().unwrap().1.push(id);
-                }
-                stack.push((id, y));
-                y += node.height();
-                last = area;
+        let mut spare = Vec::new();
+        if let Some(start) = graph.at(START).map(|i| AREA + graph.screens[i].area as u32)
+            && !local.contains(&start) && self.node(start).is_some_and(|n| !n.ports.is_empty())
+        {
+            spare.push((start, Slot::Start));
+            beside.retain(|&id| id != start);
+        }
+        let mut upper = [Slot::AboveSource, Slot::AboveDestination, Slot::BesideSource].into_iter();
+        let mut side = Some(Slot::Beside);
+        let mut lower = Some(Slot::BelowOpener);
+        for id in beside {
+            let back = before.iter().any(|&opener| self.node(opener).unwrap().ports.iter()
+                .any(|p| p.to == Some(id) && p.press == "B"));
+            let slot = if back { lower.take() } else if id < AREA { side.take() } else { upper.next() };
+            if let Some(slot) = slot {
+                spare.push((id, slot));
             }
-            bottom = bottom.max(y * 0.5);
-            for (id, top) in stack {
-                places.insert(id, [x, top - y * 0.5]);
-            }
-            if index < 2 && y > 0.0 && y * 0.5 + 112.0 <= 304.0 {
-                for top in [-y * 0.5 - 112.0, y * 0.5 + 64.0] {
-                    let Some(id) = beside.pop() else { break };
-                    local.insert(id);
-                    places.insert(id, [x, top]);
-                    if let Some(node) = self.nodes.iter_mut().find(|node| node.id == id) {
-                        node.middle = index == 1;
-                    }
-                    bottom = bottom.max(y * 0.5 + 114.0);
-                    if let What::Screen(i) = what(id) {
-                        groups.push((graph.screens[i].area, vec![id]));
-                    }
-                }
-            }
+        }
+        let unopened = AREA + area(UNOPENED) as u32;
+        if !local.contains(&unopened) && self.node(unopened).is_some() && !spare.iter().any(|(id, _)| *id == unopened) {
+            spare.push((unopened, Slot::BelowSource));
+        }
+        let row = bottom;
+        for (id, slot) in spare {
+            local.insert(id);
+            let node = self.nodes.iter_mut().find(|n| n.id == id).unwrap();
+            node.slot = slot;
+            let at = slot.at(row);
+            places.insert(id, at);
+            bottom = bottom.max(at[1] + node.height());
+        }
+
+        // A folded area sits below the full destination. More destinations
+        // keep their own buttons behind a disclosure and wrap to the next row.
+        let mut remaining = after.into_iter().filter(|id| Some(*id) != target).collect::<Vec<_>>();
+        remaining.sort_by_key(|id| *id < AREA);
+        let mut lower = Slot::BelowDestination.at(row)[1];
+        for id in remaining {
+            let node = self.nodes.iter_mut().find(|n| n.id == id).unwrap();
+            node.slot = Slot::BelowDestination;
+            let mut at = node.slot.at(row);
+            at[1] = lower;
+            places.insert(id, at);
+            bottom = bottom.max(at[1] + node.height());
+            lower += node.height() + Slot::GAP;
+        }
+        for &id in before.iter().skip(1) {
+            let node = self.nodes.iter_mut().find(|n| n.id == id).unwrap();
+            node.slot = Slot::BelowOpener;
+            let at = node.slot.at(bottom);
+            places.insert(id, at);
+            bottom = at[1] + node.height();
         }
         // Keep the rest of the map available below, in its normal area and
         // depth order. Separate frames stop a distant screen from stretching
@@ -413,7 +463,7 @@ impl Sheet {
             Boxed { id: n.id, area, depth, size: rect(&n.node(None, false)).size }
         }).collect();
         for (id, [x, y]) in lay(&rest) {
-            places.insert(id, [x - stride, y + bottom + 112.0]);
+            places.insert(id, [x, y + bottom + Slot::REST]);
         }
         for (area, mut nodes) in self.groups.drain(..) {
             nodes.retain(|id| !local.contains(id));
@@ -423,7 +473,7 @@ impl Sheet {
         }
         self.groups = groups;
         for n in &mut self.nodes {
-            n.at = moved.get(&n.id).copied().unwrap_or_else(|| places[&n.id].map(|v| (v / 8.0).round() * 8.0));
+            n.at = moved.get(&n.id).copied().unwrap_or(places[&n.id]);
         }
     }
 
@@ -499,6 +549,14 @@ mod tests {
         let opener = sheet.node(node_of(main)).unwrap();
         let target = sheet.node(node_of(profiles)).unwrap();
         assert!(source.picture && opener.picture && target.picture);
+        assert_eq!(opener.at, [36.0, 128.0]);
+        assert_eq!(source.at, [368.0, 232.0]);
+        assert_eq!(target.at, [660.0, 232.0]);
+        assert_eq!([opener, source, target].map(|n| rect(&n.node(None, false)).size[0]), [196.0, 186.0, 180.0]);
+        assert!(sheet.groups.iter().any(|(a, ids)| *a == area("settings") && ids.as_slice() == [source.id, target.id]));
+        let start = sheet.node(AREA + area("boot") as u32).unwrap();
+        assert_eq!(start.at, [28.0, 16.0]);
+        assert!(start.ports.iter().any(|p| p.to == Some(opener.id)));
         assert!(opener.at[0] < source.at[0] && source.at[0] < target.at[0]);
         let live: Vec<_> = opener.ports.iter().filter(|p| p.words.starts_with("Xbox Live")).collect();
         assert_eq!(live.len(), 1);
@@ -512,6 +570,13 @@ mod tests {
         let count = graph.screens.iter().filter(|s| s.area == area("variants")).count();
         assert_eq!(variants.count, Some(format!("{count} screens")));
         assert!(variants.height() < 60.0);
+        assert_eq!(variants.at, [660.0, 532.0]);
+        for (i, node) in sheet.nodes.iter().enumerate() {
+            let bounds = rect(&node.node(None, false));
+            for other in &sheet.nodes[..i] {
+                assert!(!bounds.meets(rect(&other.node(None, false))), "{} overlaps {}", node.name, other.name);
+            }
+        }
         let expanded = show(BTreeSet::from([main, players]));
         assert!(expanded.node(node_of(players)).unwrap().picture);
         assert_eq!(expanded.node(node_of(main)).unwrap().ports.iter().filter(|p| p.words.starts_with("Xbox Live")).count(), 3);

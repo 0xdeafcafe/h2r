@@ -61,8 +61,8 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 /// How tall the state is under the values, and the checks at the foot.
 const HUD_STATE_H: f32 = size::HUD_STATE;
 const MENU_STATE_H: f32 = size::MENU_STATE;
-const PLACEMENT_H: f32 = size::SCREEN_STRIP[0];
-const CHECKS_H: f32 = size::FORM_INLINE_MIN;
+const PLACEMENT_H: f32 = size::HUD_PLACEMENT;
+const CHECKS_H: f32 = size::MENU_CHECKS;
 /// How wide the end of the bar with Save map as is.
 const SAVE_W: f32 = bar::GAP + size::TOOL;
 /// What Copy and Delete do.
@@ -768,12 +768,10 @@ impl Screen for Hud {
     }
 
     fn note(&self, _app: &App, id: &str) -> Option<String> {
-        let n = match id {
-            "checks" => self.last()?.checks.iter().filter(|c| c.warning).count(),
-            "pieces" => self.last()?.pieces.len(),
-            _ => return self.beside.note(id),
-        };
-        (n > 0).then(|| n.to_string())
+        match id {
+            "checks" | "pieces" => None,
+            _ => self.beside.note(id),
+        }
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

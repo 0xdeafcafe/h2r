@@ -609,6 +609,9 @@ impl App {
             Page::Doc(doc) => doc,
             page => return Some(self.page_title(page)),
         };
+        if self.of_menus(Page::Doc(doc)) && let Some(title) = self.design_title() {
+            return Some(if self.doc_dirty(doc) { format!("* {title}") } else { title });
+        }
         self.tab_names().into_iter().find(|(d, _)| *d == doc).map(|(_, name)| name)
     }
 

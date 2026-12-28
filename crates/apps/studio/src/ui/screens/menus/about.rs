@@ -392,7 +392,7 @@ impl About {
 
 /// A sample can have its own list, even on the same screen. Resolve
 /// focus against that sample's rows and preserve named variants.
-fn state_labels(ui: &UiScreens, screen: &str, states: &[Option<String>]) -> Vec<String> {
+pub(in crate::ui::screens) fn state_labels(ui: &UiScreens, screen: &str, states: &[Option<String>]) -> Vec<String> {
     with_docs(ui.edit.ours.kept(), || {
         let specs = screens::states(screen).unwrap_or_default();
         states.iter().map(|state| {

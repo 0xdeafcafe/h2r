@@ -110,10 +110,15 @@ pub(super) fn by_how_much(check: &Check) -> String {
 }
 
 /// A text check names its box and reports the missing strip separately.
+/// Without a measured overflow there is no strip to hatch.
+fn clipped(check: &Check) -> Option<(Side, f32)> {
+    check.past.filter(|(_, px)| check.kind == "cut_off" && px.is_finite() && *px > 0.0)
+}
+
 /// Other checks already name the area to mark, such as an intersection.
 fn marked_area(check: &Check) -> Option<[f32; 4]> {
     let at @ [l, t, r, b] = check.at?;
-    let Some((side, px)) = check.past.filter(|(_, px)| check.kind == "cut_off" && *px > 0.0) else { return Some(at) };
+    let Some((side, px)) = clipped(check) else { return Some(at) };
     Some(match side {
         Side::Left => [l - px, t, l, b],
         Side::Top => [l, t - px, r, t],
@@ -132,7 +137,7 @@ pub(super) fn marks(checks: &[Check], moved: impl Fn(&Check) -> Option<[f32; 2]>
 pub(super) fn wrongs<'a>(marks: &'a [Marked], checks: &'a [Check]) -> Vec<Wrong<'a>> {
     marks.iter().map(|m| {
         let check = &checks[m.check];
-        Wrong { id: &m.id, at: m.at, words: &m.words, does: &check.text, hatch: check.kind == "cut_off" }
+        Wrong { id: &m.id, at: m.at, words: &m.words, does: &check.text, hatch: clipped(check).is_some() }
     }).collect()
 }
 
@@ -268,12 +273,21 @@ mod tests {
         let cut = |side| Check {
             warning: true, kind: "cut_off".into(), at: Some(at), past: Some((side, 32.0)), ..Check::default()
         };
-        let checks = [cut(Side::Right), Check { kind: "text_overlap".into(), ..cut(Side::Right) }];
+        let checks = [
+            cut(Side::Right),
+            Check { kind: "text_overlap".into(), ..cut(Side::Right) },
+            Check { past: None, ..cut(Side::Right) },
+            Check { past: Some((Side::Right, 0.0)), ..cut(Side::Right) },
+        ];
         let shown = marks(&checks, |_| Some([107.0, 10.0]));
         let faults = wrongs(&shown, &checks);
         assert_eq!(faults[0].at, [431.0, 330.0, 463.0, 354.0]);
-        assert!(faults[0].hatch && !faults[1].hatch);
-        assert_eq!(faults[1].at, by(at, [107.0, 10.0]));
+        assert_eq!(faults.len(), checks.len());
+        assert!(faults[0].hatch);
+        for fault in &faults[1..] {
+            assert!(!fault.hatch);
+            assert_eq!(fault.at, by(at, [107.0, 10.0]));
+        }
         assert_eq!(problem(&checks[0]), "32 px cut off on the right");
         assert_eq!(marked_area(&cut(Side::Left)), Some([44.0, 320.0, 76.0, 344.0]));
         assert_eq!(marked_area(&cut(Side::Bottom)), Some([76.0, 344.0, 324.0, 376.0]));

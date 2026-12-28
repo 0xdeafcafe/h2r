@@ -20,7 +20,6 @@ use crate::app::screen_kit::ui_kit::icons::{self, Art, Icon as Entry, Tint};
 use crate::app::screen_kit::ui_kit::views::{self, OptionValue, Options, Values, ViewDef};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App};
-use crate::theme;
 use crate::ui::kit::button::{Button, Tone, check};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
@@ -31,13 +30,13 @@ use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::tile::Plate;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{across, line, scroll};
-use crate::ui::kit::words::Words;
+use crate::ui::kit::touch::{across, scroll};
+use crate::ui::kit::words::{self, Words};
 use crate::ui::kit::{bar, menu, row, tabs};
 use crate::ui::picture_actions;
 use crate::ui::screens::glyphs::Icons;
 use crate::ui::screens::model::parts::Draft;
-use crate::ui::screens::parts::{button, fact, opens, words_in};
+use crate::ui::screens::parts::{button, fact, inset, opens, words_in};
 use crate::ui::shell::Cx;
 
 const TABS: [(&str, &str); 3] = [
@@ -54,6 +53,7 @@ pub(super) const WIDE: f32 = size::LIST_SIDE_MIN;
 /// The height an icon is shown at on what it stands on.
 const STAND_W: f32 = size::MENU_ICON_TRIAL[0];
 const STAND: f32 = size::MENU_ICON_TRIAL[1];
+const ICONS_SHOWN: usize = 6;
 const VIEW_PICTURE: f32 = size::MENU_VIEWS;
 
 pub(super) struct Kit {
@@ -88,6 +88,8 @@ pub(super) struct Kit {
     strip_frame: Option<usize>,
     strip_pick: Option<&'static str>,
     folded: HashSet<String>,
+    expanded: HashSet<String>,
+    icon_list_height: Option<f32>,
     details: bool,
     shut_icon: BTreeSet<&'static str>,
 }
@@ -115,7 +117,9 @@ impl Default for Kit {
             icons_frame: None,
             strip_frame: None,
             strip_pick: None,
-            folded: HashSet::new(),
+            folded: icons::groups().iter().skip(1).map(|g| g.name.clone()).collect(),
+            expanded: HashSet::new(),
+            icon_list_height: None,
             details: false,
             shut_icon: BTreeSet::new(),
         }
@@ -171,6 +175,32 @@ fn options(ui: &Ui, draft: &mut Draft, id: &str, view: &ViewDef, set: &Options, 
 fn on_view(app: &mut App, screen: &str) -> Option<(&'static ViewDef, Options)> {
     let doc = app.ui_screens.edit.ours.doc(screen).ok()?;
     Some((views::named(doc.view.as_deref()?)?, doc.options.clone()))
+}
+
+/// A settings dialog can get its layout directly from the settings block.
+/// Show its design in the gallery without treating it as an editable view.
+fn layout_view(app: &mut App, screen: &str) -> Option<(&'static ViewDef, Options)> {
+    let doc = app.ui_screens.edit.ours.doc(screen).ok()?;
+    let name = doc.view.as_deref().or_else(|| doc.settings.as_ref().and(doc.layout.as_deref()))?;
+    Some((views::named(name)?, doc.options.clone()))
+}
+
+fn gallery_label(view: &ViewDef) -> (&str, &str) {
+    match view.name {
+        "list" => ("List", "Rows and picture"),
+        "detail" => ("Detail", "Facts and actions"),
+        "settings" => ("Settings", "Rows and values"),
+        "picker" => ("Picker", "One value"),
+        "form" => ("Form", "Fields and action"),
+        "scoreboard" => ("Scoreboard", "Names and scores"),
+        "message" => ("Message", "Question and answers"),
+        "notice" => ("Notice", "One message"),
+        "progress" => ("Progress", "Time remaining"),
+        "code" => ("Code entry", "One digit at a time"),
+        "cards" => ("Cards", "Pictures or names"),
+        "floating" => ("Floating menu", "Actions over a picture"),
+        _ => (view.words, view.meaning),
+    }
 }
 
 /// The view of the screen of ours that is open, among its values: which it
@@ -246,6 +276,30 @@ pub(in crate::ui::screens) fn land(cx: &mut Cx<'_, '_>, front: &Front, over: Opt
 }
 
 impl Kit {
+    pub(super) fn icon_status(&self, app: &App, status: &mut super::Status) {
+        let dragging = drag::carries(ICONS);
+        if !dragging && (self.tab != Tab::Icons || !app.frame.panes.layout("menus-design")
+            .front.get(&super::Place::Left).is_some_and(|id| id == super::KIT)) {
+            return;
+        }
+        let trial = app.menus.icon_preview.as_ref().filter(|_| dragging);
+        let Some(icon) = trial.map(|p| p.icon.as_str()).or(self.icon.as_deref()).and_then(icons::named) else { return };
+        let [w, h] = icon.size;
+        status.cells.splice(..0, [
+            super::Cell { id: "menus-icon", words: icon.words.clone(), does: "The icon picked in Kit", acts: false },
+            super::Cell { id: "menus-icon-size", words: format!("{w} × {h} px"), does: "The whole image, including clear pixels", acts: false },
+        ]);
+        if let Some(p) = trial {
+            status.hint = match &p.target {
+                Ok(to) if to.to == IconTo::Header => "Drop to replace the header picture. Escape cancels the drag.".into(),
+                Ok(to) => format!("{}. Escape cancels the drag.", to.does()),
+                Err(why) => why.clone(),
+            };
+        } else if app.menus.header_trial.is_some() && self.try_header && app.ui_screens.edit.last_error.is_none() {
+            status.hint = "Use it to replace the header picture. Escape cancels the preview.".into();
+        }
+    }
+
     /// Goes to a view, a part or an icon by its name.
     pub(super) fn go(&mut self, tab: Tab, name: Option<&str>) {
         self.tab = tab;
@@ -255,7 +309,7 @@ impl Kit {
                 self.icon = Some(name.to_owned());
                 self.try_header = true;
                 if let Some(icon) = icons::named(name) {
-                    self.folded.remove(&icon.group);
+                    self.folded = icons::groups().iter().filter(|g| g.name != icon.group).map(|g| g.name.clone()).collect();
                     self.fits = false;
                 }
             }
@@ -279,18 +333,28 @@ impl Kit {
         let mut pane = Dock::new(ui, Area::here(ui, room));
         let mut turned = None;
         let icons = self.tab == Tab::Icons;
-        let right = if icons { size::TOOL } else { 0.0 };
+        let head = icons && cx.app.menus_settings(front);
+        if self.reveal && head && self.icon.as_deref().and_then(icons::named).is_some_and(in_header) {
+            self.fits = true;
+        }
+        let filter = if head {
+            Tip::new("Fits the header", "Shows only those a dialog's header has room and a picture for")
+        } else {
+            Tip::new("Fits", "Shows only those that go on the screen, or on the piece that is picked")
+        };
+        let narrow = room[0] <= size::LEFT.1[0];
+        let settings = icons && (narrow || ui.is_mouse_hovering_rect(pane.rest().corners().0, pane.rest().corners().1)
+            || ui.is_popup_open("##menus-kit-icon-settings-settings"));
+        let right = if settings { size::TOOL } else { 0.0 };
         pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), right, |end| match end {
             bar::End::Left => turned = tabs::switch(ui, "menus-kit", &TABS, self.tab as usize),
-            bar::End::Right if icons => {
+            bar::End::Right if settings => {
                 Settings::popup(ui, "menus-kit-icon-settings", || {
-                    let (name, does) = if cx.app.menus_settings(front) {
-                        ("Fits the header", "Shows only those a dialog's header has room and a picture for")
-                    } else {
-                        ("Fits", "Shows only those that go on the screen, or on the piece that is picked")
-                    };
-                    let id = "menus-kit-fits";
-                    Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() }.tick(ui, &mut self.fits);
+                    Property { id: "menus-kit-fits", tip: filter, fixed: true, ..Property::default() }.tick(ui, &mut self.fits);
+                    if let Some(target) = self.icon.as_deref().and_then(icons::named).and_then(|icon| icon_target(cx.app, icon)) {
+                        let picked = picture_actions::tool(ui, "menus-kit-icon-maker", size::TOOL, &target, cx.actions);
+                        picture_actions::remember(cx.app, target, picked);
+                    }
                 });
             }
             _ => {}
@@ -298,22 +362,29 @@ impl Kit {
         if let Some(n) = turned {
             self.tab = Tab::ALL[n];
         }
-        pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
-            if end == bar::End::Left {
-                let wide = (bar.width() - space::FIELD).max(1.0);
-                bar::centred(ui, size::SEARCH, || {
-                    let (id, find, does) = match self.tab {
-                        Tab::Views => ("menus-kit-view", "Find a view", "By its name and what it is for"),
-                        Tab::Parts => ("menus-kit-part", "Find a part", "By its name and what it is for"),
-                        Tab::Icons => ("menus-kit-icon", "Find an icon", "By its name, what it shows and what it is used for"),
-                    };
-                    field::search(ui, id, Tip::new(find, does), find, &mut self.typed[self.tab as usize], wide);
+        pane.top(size::SEARCH, |bar| {
+            let (id, find, does) = match self.tab {
+                Tab::Views => ("menus-kit-view", "Find a view", "By its name and what it is for"),
+                Tab::Parts => ("menus-kit-part", "Find a part", "By its name and what it is for"),
+                Tab::Icons => ("menus-kit-icon", "Find an icon", "By its name, what it shows and what it is used for"),
+            };
+            field::search(ui, id, Tip::new(find, does), find, &mut self.typed[self.tab as usize], bar.width());
+        });
+        if self.tab == Tab::Icons && !narrow {
+            pane.top(size::TABLE_ROW, |bar| {
+                bar.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| {
+                    bar::centred(ui, size::button(), || check(ui, "menus-kit-fits", &filter, &mut self.fits, false, None));
                 });
-            }
-        }));
+            });
+        }
         let top = pane.rest();
         let bottom = match self.tab {
-            Tab::Icons => Len::Is((STAND + 5.0 * size::ROW + 3.0 * space::EDGE).min(top.height() * 0.5)),
+            Tab::Icons => {
+                // Keep the trial close to a short list and visible under a long one.
+                let cap = (top.height() - size::LIST_SIDE_MIN).max(top.height() * 0.5);
+                let list = self.icon_list_height.unwrap_or(cap).min(cap);
+                Len::Is(top.height() - list)
+            }
             _ => Len::Part { share: 0.52, least: 0.0, most: size::FORM_W },
         };
         let [list, detail] = top.rows(&[Len::REST, bottom], 0.0).try_into().expect("two kit rows");
@@ -336,7 +407,7 @@ impl Kit {
 
     fn follow(&mut self, app: &mut App, front: Option<&Front>) -> Option<&'static str> {
         let applied = match front {
-            Some(Front::Ours(screen)) => on_view(app, screen),
+            Some(Front::Ours(screen)) => layout_view(app, screen),
             _ => None,
         };
         if self.of.as_ref() != front {
@@ -362,16 +433,27 @@ impl Kit {
         let mut wanted = None;
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         across(ui, "##menus-view-strip", room, || {
-            layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |strip| {
-                let width = ((room[1] - 2.0 * size::ROW - space::WORD) / 0.75).floor().clamp(size::VALUE_ROW_INLINE, VIEW_PICTURE);
-                let height = Plate::height(width) + size::ROW;
-                let cells = vec![Len::Is(width); views::all().len()];
-                let total = width.mul_add(cells.len() as f32, space::WORD * cells.len().saturating_sub(1) as f32);
-                strip.put(|_| layout::across(ui, [total, height], &cells, space::WORD, |i, cell| {
-                    let view = &views::all()[i];
+            let all = views::all();
+            // The sixth card opens the rest of the views and their options.
+            let common = 5;
+            let short = self.tab != Tab::Views && all.len() > common + 1
+                && all[..common].iter().any(|v| v.name == self.view);
+            let count = if short { common + 1 } else { all.len() };
+            let pad = Pad { top: space::EDGE, ..Pad::sides(space::EDGE, space::GROUP) };
+            layout::column(ui, |column| column.inset(pad, |strip| {
+                let labels = size::ROW + size::CAPTION_LINE;
+                let width = ((room[1] - pad.top - pad.bottom - labels) / 0.75).floor().clamp(size::VALUE_ROW_INLINE, VIEW_PICTURE);
+                let height = Plate::height(width) + size::CAPTION_LINE;
+                let cells = vec![Len::Is(width); count];
+                let gaps = count.saturating_sub(1).max(1) as f32;
+                let gap = ((strip.width() - width * count as f32) / gaps).max(space::WORD);
+                let total = width.mul_add(count as f32, gap * gaps);
+                strip.put(|_| layout::across(ui, [total, height], &cells, gap, |i, cell| {
+                    let view = &all[i];
+                    let more = short && i == common;
                     let width = cell.width();
                     let picked = self.view == view.name;
-                    let visible = ui.is_rect_visible([width, Plate::height(width) + size::ROW]);
+                    let visible = ui.is_rect_visible(cell.size());
                     let options = if picked { self.options.clone() } else { Options::new() };
                     let key = if options.is_empty() { view.name } else { "tried" };
                     let (picture, nothing) = if visible {
@@ -383,10 +465,28 @@ impl Kit {
                         (None, "")
                     };
                     let id = format!("menus-strip-{}", view.name);
-                    let tip = Tip::new(view.words, "Try this view and its options in Kit").note(view.meaning);
+                    let (title, description) = gallery_label(view);
+                    let tip = if more {
+                        Tip::new("More views", "Browse the other views and try their options in Kit")
+                    } else {
+                        Tip::new(title, "Try this view and its options in Kit").note(view.meaning)
+                    };
                     let hit = Plate { id: &id, tip, picture, nothing, mark: None, selected: picked }.show(ui, width);
-                    let caption = if on == Some(view.name) { "On this screen" } else { view.meaning };
-                    Words::Caption.show(ui, &cx.studio.fonts(), &crate::ui::kit::words::fit(ui, caption, width));
+                    let applied = on == Some(view.name);
+                    let others;
+                    let caption = if more {
+                        others = format!("{} more", all.len() - common);
+                        &others
+                    } else if applied {
+                        "On this screen"
+                    } else {
+                        description
+                    };
+                    let line = Area::here(ui, [width, size::CAPTION_LINE]).pad(Pad::sides(space::ICON, 0.0));
+                    line.draw(ui, |line| {
+                        let _caption = words::push_caption(ui);
+                        words::coloured(ui, if applied { t::LINK } else { t::DIM }, words::fit(ui, caption, line.width()));
+                    });
                     if picked && self.strip_pick != Some(view.name) {
                         self.strip_pick = Some(view.name);
                         if !visible {
@@ -552,9 +652,6 @@ impl Kit {
         let piece = front.and_then(|front| cx.app.piece_picked(front));
         let head = cx.app.menus_settings(front);
         let mut all = icons::find(&self.typed[2]);
-        if self.reveal && head && self.icon.as_deref().and_then(icons::named).is_some_and(in_header) {
-            self.fits = true;
-        }
         if self.fits && head {
             all.retain(|icon| in_header(icon));
         } else if self.fits {
@@ -566,8 +663,16 @@ impl Kit {
             let fitting = self.fitting.as_ref().map(|(_, names)| names);
             all.retain(|icon| fitting.is_some_and(|names| names.contains(icon.name.as_str())));
         }
+        let searching = !self.typed[2].trim().is_empty();
+        if !searching && head {
+            let common = ["crown", "flag", "skull", "lightning", "bomb", "banner"];
+            all.sort_by_key(|icon| common.iter().position(|name| *name == icon.name).unwrap_or(common.len()));
+        }
         if self.icon.as_ref().is_none_or(|on| !all.iter().any(|icon| icon.name == *on)) {
             self.icon = all.first().map(|icon| icon.name.clone());
+            if let Some(icon) = all.first() {
+                self.folded.remove(&icon.group);
+            }
         }
         let mut wanted: Vec<&Entry> = Vec::new();
         let height = room[1] + if all.is_empty() { foot } else { 0.0 };
@@ -585,23 +690,49 @@ impl Kit {
                 }
                 return;
             }
-            if !self.typed[2].trim().is_empty() {
-                // The best match first, whatever it is of.
-                return self.tiles(cx, glyphs, front, piece.as_deref(), &all, &mut wanted);
-            }
-            for group in icons::groups() {
-                let of: Vec<&Entry> = all.iter().copied().filter(|icon| icon.group == group.name).collect();
-                if !of.is_empty() {
+            let area = layout::measured(ui, room[0], || {
+                if searching {
+                    // The best match first, whatever it is of.
+                    return self.tiles(cx, glyphs, front, piece.as_deref(), &all, &mut wanted);
+                }
+                let mut groups: Vec<_> = icons::groups().iter().collect();
+                if head {
+                    groups.sort_by_key(|g| match g.name.as_str() {
+                        "game-types" => 0,
+                        "settings" => 1,
+                        _ => 2,
+                    });
+                }
+                for group in groups {
+                    let of: Vec<&Entry> = all.iter().copied().filter(|icon| icon.group == group.name).collect();
+                    if of.is_empty() {
+                        continue;
+                    }
                     let mut open = !self.folded.contains(&group.name);
                     let id = format!("menus-icons-{}", group.name);
-                    if opens(ui, &id, &group.words, &of.len().to_string(), &mut open) {
-                        self.folded.remove(&group.name);
-                        self.tiles(cx, glyphs, front, piece.as_deref(), &of, &mut wanted);
-                    } else {
+                    if !opens(ui, &id, &group.words, &of.len().to_string(), &mut open) {
                         self.folded.insert(group.name.clone());
+                        continue;
+                    }
+                    self.folded.remove(&group.name);
+                    if self.reveal && of.iter().skip(ICONS_SHOWN).any(|icon| self.icon.as_ref() == Some(&icon.name)) {
+                        self.expanded.insert(group.name.clone());
+                    }
+                    let expanded = self.expanded.contains(&group.name);
+                    let count = if expanded { of.len() } else { of.len().min(ICONS_SHOWN) };
+                    self.tiles(cx, glyphs, front, piece.as_deref(), &of[..count], &mut wanted);
+                    if of.len() > ICONS_SHOWN {
+                        let label = if expanded { "Show fewer".to_owned() } else { format!("Show all {}", of.len()) };
+                        let id = format!("{id}-all");
+                        if button(ui, Button::new(&id, &label, "Expand or shorten this group of icons").tone(Tone::Link)) {
+                            if !self.expanded.remove(&group.name) {
+                                self.expanded.insert(group.name.clone());
+                            }
+                        }
                     }
                 }
-            }
+            });
+            self.icon_list_height = Some(area.height());
         });
         if let Some(icon) = self.icon.as_deref().and_then(icons::named) {
             if drag::carries(ICONS) || ui.is_key_pressed(Key::Escape) || ui.is_key_pressed(Key::Enter) {
@@ -623,7 +754,7 @@ impl Kit {
     fn tiles<'a>(&mut self, cx: &mut Cx<'_, '_>, glyphs: &Icons, front: Option<&Front>, piece: Option<&str>, all: &[&'a Entry], wanted: &mut Vec<&'a Entry>) {
         let ui = cx.ui;
         for icon in all {
-            let in_view = ui.is_rect_visible([ui.content_region_avail()[0], size::ROW]);
+            let in_view = ui.is_rect_visible([ui.content_region_avail()[0], size::ART_ROW]);
             let (shown, coming) = if in_view { self.picture(cx, glyphs, icon) } else { (None, false) };
             if coming {
                 wanted.push(icon);
@@ -638,7 +769,7 @@ impl Kit {
             };
             let does = format!("{} · {note}", icon.use_for);
             let image = shown.map(|(texture, size)| (texture, size.map(|n| n as f32)));
-            let row = row::Row::new(&id, &icon.words).list().icon(Icon::Picture).cutout(image)
+            let row = row::Row::new(&id, &icon.words).list().icon(Icon::Picture).artwork(image, size::ART_PREVIEW)
                 .selected(picked, cx.focused).note(&dimensions).does(&does).show(ui);
             let hit = row.at;
             if hit.clicked || hit.pressed || hit.focused {
@@ -672,7 +803,7 @@ impl Kit {
             if hit.key(ui, Key::Enter) || row.opened {
                 use_it(cx, front, piece, icon);
             }
-            drag::carry(ui, &hit, || Carried {
+            drag::carry_icon(ui, &hit, icon.size.map(f32::from), || Carried {
                 what: Cargo::Entry { of: ICONS.to_owned(), key: icon.name.clone() },
                 name: icon.words.clone(),
                 icon: Icon::Picture,
@@ -692,16 +823,25 @@ impl Kit {
         if super::super::parts::facts::band(ui, &mut self.shut_icon, "menus-kit-icon-trial", &icon.words, "") {
             stands(cx, shown);
         }
-        let target = icon_target(cx.app, icon);
-        if let Some(target) = target {
-            super::super::model::parts::tools(ui, || {
-                let picked = picture_actions::tool(ui, "menus-kit-icon-maker", size::TOOL, &target, cx.actions);
-                picture_actions::remember(cx.app, target, picked);
-            });
-        }
         let off = cx.app.menus_icon_to(front, piece, None, icon);
         let does = off.as_ref().map_or("Puts it on what is picked", |to| to.does());
-        if button(ui, Button::new("menus-kit-use-icon", "Use it", does).tone(Tone::Primary).off(off.as_ref().err().map(String::as_str))) {
+        let use_icon = Button::new("menus-kit-use-icon", "Use it", does).tone(Tone::Primary).off(off.as_ref().err().map(String::as_str));
+        let pressed = inset(ui, Pad::sides(space::EDGE, space::GROUP), |_| {
+            bar::action_group_spaced(ui, space::WORD, |row| {
+                let pressed = row.show(use_icon);
+                if let Ok(to) = &off {
+                    let note = match to {
+                        IconTo::Header => "In the header",
+                        IconTo::Piece(_) => "On the picture",
+                        IconTo::Text(_) => "In the words",
+                        IconTo::Page(_) => "On the page",
+                    };
+                    row.item(ui.calc_text_size(note)[0], |ui| bar::said(ui, note));
+                }
+                pressed
+            })
+        });
+        if pressed {
             self.try_header = false;
             cx.app.menus.header_trial = None;
             use_it(cx, front, piece, icon);
@@ -745,25 +885,25 @@ fn stands(cx: &mut Cx<'_, '_>, shown: Option<(TextureId, [u32; 2])>) {
     let mut on = |key: &str, picture: Option<&Arc<Picture>>| picture.and_then(|p| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}on-{key}"), p));
     let faces = [("Dark", None), ("Panel", on("panel", grounds.as_ref().map(|g| &g.panel))), ("Picked row", on("row", grounds.as_ref().map(|g| &g.row)))];
     layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| {
-        column.band(STAND + size::ROW, |row| {
-            layout::across(ui, row.size(), &[Len::REST; 3], space::ICON, |n, cell| {
+        column.band(STAND + space::GROUP + size::CAPTION_LINE, |row| {
+            layout::across(ui, row.size(), &[Len::REST; 3], space::WORD, |n, cell| {
                 let (words, under) = faces[n];
                 let width = cell.width().min(STAND_W);
                 let mut tile = Dock::new(ui, cell.stick(Stick::TopLeft, [width, cell.height()]));
+                tile.gap(space::GROUP);
                 let picture = tile.cut(Edge::Top, Len::Is(STAND)).paint(t::BLACK);
                 let (from, to) = picture.corners();
                 if let Some(under) = under {
                     mark::part(ui, under, from, to, [0.0; 2], [1.0; 2]);
                 }
                 if let Some((image, pixels)) = shown {
-                    picture.pad(Pad::all(space::ICON)).draw(ui, |inner| {
+                    picture.stick(Stick::Centre, [size::ART_SOURCE; 2]).draw(ui, |inner| {
                         mark::fitted(ui, image, pixels.map(|n| n as f32), inner.size());
                     });
                 }
-                if !picture.is_empty() {
-                    line(&theme::paint(), from, to, t::FIELD_LINE);
-                }
-                tile.fill(|_| Words::Caption.show(ui, &cx.studio.fonts(), &crate::ui::kit::words::fit(ui, words, width)));
+                let label = words::fit_caption(ui, words, width);
+                tile.rest().stick(Stick::Centre, [words::caption_width(ui, &label), size::CAPTION_LINE])
+                    .draw(ui, |_| words::caption_label(ui, &label));
             });
         });
     }));

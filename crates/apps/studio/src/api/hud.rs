@@ -90,9 +90,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::HUD_SELECT,
-        "Pick a widget on the HUD and menu screen, or nothing without `widget`",
-        r#"{"hud?":"string","widget?":"string"}"#,
-        r#"{"widget":"string|null"}"#,
+        "Pick a widget on the HUD and menu screen, or clear the selection without `widget`. Optional `with` replaces the read-only companion HUDs drawn alongside it, in order",
+        r#"{"hud?":"string","widget?":"string","with?":"[HUD tag name]"}"#,
+        r#"{"widget":"string|null","with":"[HUD tag name]"}"#,
         r#"{"widget":"bitmap:0"}"#,
     ),
     def(
@@ -209,8 +209,35 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::HUD_SELECT => {
             let key = p.opt_str("widget")?.map(|name| widget(app, name)).transpose()?;
+            if let Some(value) = p.get("with") {
+                let names = value.as_array().ok_or_else(|| err(code::INVALID_PARAMS, "with: an array of HUD tag names"))?;
+                let session = app.hud.session.as_ref().ok_or_else(nothing_open)?;
+                let mut ids = Vec::new();
+                for name in names {
+                    let name = name.as_str().ok_or_else(|| err(code::INVALID_PARAMS, "with: expected a HUD tag name"))?;
+                    let h = session.huds.iter().find(|h| h.name == name)
+                        .ok_or_else(|| err(code::INVALID_PARAMS, format!("with: no HUD called {name}")))?;
+                    if Some(h.id) == session.current || ids.contains(&h.id) {
+                        return Err(err(code::INVALID_PARAMS, format!("with: {name} is already included")));
+                    }
+                    ids.push(h.id);
+                }
+                let previous = session.with.clone();
+                if previous != ids {
+                    for id in &ids {
+                        run(app, Action::HudWith(*id, true), false)?;
+                    }
+                    for id in previous {
+                        if !ids.contains(&id) {
+                            run(app, Action::HudWith(id, false), false)?;
+                        }
+                    }
+                }
+            }
             run(app, Action::HudSelect(key), false)?;
-            Ok(json!({ "widget": key.map(widget_name) }))
+            let session = app.hud.session.as_ref().ok_or_else(nothing_open)?;
+            let with: Vec<_> = session.with.iter().filter_map(|&id| session.entry(id).map(|h| &h.name)).collect();
+            Ok(json!({ "widget": key.map(widget_name), "with": with }))
         }
         m::HUD_ANCHOR => {
             let key = widget(app, p.str("widget")?)?;

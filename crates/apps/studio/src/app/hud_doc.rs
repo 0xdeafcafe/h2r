@@ -128,6 +128,14 @@ impl App {
     pub(crate) fn hud_show_tag(&mut self, name: &str) -> bool {
         let Some(tag) = tag_api::find_tag(self.shown_tags(), &format!("nhdt:{name}")) else { return false };
         let place = self.hud_place();
+        // The document link can arrive after the API or pane has already
+        // picked a piece. Refresh the tag without resetting its selection.
+        if self.hud.follows.as_ref().is_some_and(|f| f.tag == tag && f.place == place && f.name == name)
+            && self.hud.why.is_none() && self.hud.session.as_ref().is_some_and(|s| s.current == Some(tag))
+        {
+            self.hud_follow();
+            return true;
+        }
         let opened = self.hud_open_place(&place, name);
         // It is asked for again until its bytes are here.
         let reading = opened.as_ref().is_err_and(|why| is_reading(why));
@@ -174,6 +182,7 @@ impl App {
                 return self.hud_result(r);
             }
             Action::HudSelect(key) => {
+                self.hud.pick_on_open = false;
                 self.hud.selected = key;
                 return;
             }

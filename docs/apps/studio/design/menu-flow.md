@@ -48,9 +48,10 @@ whatever opened it.
 
 ## The map
 
-The legend sits 12 points from the lower left of the canvas. The middle
-column uses 186-point cards. Other screens use 180 points and folded
-areas use 196. A screen's name comes
+The legend sits 12 points from the lower left of the canvas. The Checks tip
+includes the number of unknown routes. The opener, selected screen and first
+destination have 196, 186 and 180 points of width respectively. Other
+destinations offer **Show buttons** with a count. Folded areas use 196 points. A screen's name comes
 from the same table in the tree, the map and Properties. The main menu lists
 Campaign once, in its original row, with the destination from the active
 package. The original route stays in the source graph for inspection.

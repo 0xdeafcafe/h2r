@@ -124,7 +124,11 @@ pub fn name_of(front: &Front) -> String {
             Some((head, rest)) if matches!(head, "forge" | "design" | "layout" | "kit") => plain(rest),
             _ => plain(name),
         },
-        Front::Hud(name) => plain(name.rsplit(['\\', '/']).next().unwrap_or(name)),
+        Front::Hud(name) => match name.rsplit(['\\', '/']).next().unwrap_or(name) {
+            "masterchief" | "master_chief" => "Master Chief".into(),
+            "dervish" => "Arbiter".into(),
+            leaf => plain(leaf),
+        },
         Front::Package(name) => plain(name),
         Front::Parts => String::new(),
     }

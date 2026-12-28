@@ -2,6 +2,8 @@
 //! The green box is in the same picture space as the placed widgets.
 
 use super::*;
+use crate::theme;
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::flat::View;
 use crate::ui::screens::parts::facts::band;
 
@@ -19,7 +21,7 @@ pub(super) fn paint_trial(cx: &mut Cx<'_, '_>, view: &View, corner: [f32; 2], to
     if !text && let Some(id) = picture {
         mark::part(ui, id, a, b, [0.0; 2], [1.0; 2]);
     }
-    line(&theme::paint(), a.map(|p| p - 1.0), b.map(|p| p + 1.0), t::OK);
+    theme::paint().add_rect(a.map(|p| p - 1.0), b.map(|p| p + 1.0), theme::ink(t::OK)).thickness(2.0).build();
 }
 
 fn px([w, h]: [u16; 2]) -> String {
@@ -29,7 +31,7 @@ fn px([w, h]: [u16; 2]) -> String {
 /// The same facts are available in Kit when Design has no Properties pane.
 pub(super) fn facts(ui: &Ui, icon: &Entry) {
     fact(ui, "menus-kit-icon-name", "Name", "The name of the icon", &icon.words);
-    fact(ui, "menus-kit-icon-meaning", "Means", "What it represents", &icon.means);
+    fact(ui, "menus-kit-icon-meaning", "Means", "What it represents", icon.means.trim_end_matches('.'));
     fact(ui, "menus-kit-icon-size", "Size", "The whole image, including clear pixels", &px(icon.size));
     fact(ui, "menus-kit-icon-ink", "Ink", "The area with visible pixels", &px(icon.ink));
     if !icon.sizes.is_empty() {
@@ -42,7 +44,8 @@ pub(super) fn facts(ui: &Ui, icon: &Entry) {
         Tint::Colour => "Full colour",
     };
     fact(ui, "menus-kit-icon-tint", "Colour", "How far it can be coloured", tint);
-    fact(ui, "menus-kit-icon-where", "Found in", "The maps that have the picture", icon.place.words());
+    let place = if icon.place == icons::Place::Menu { "Main menu" } else { icon.place.words() };
+    fact(ui, "menus-kit-icon-where", "Found in", icon.place.words(), place);
 }
 
 pub(super) fn source(ui: &Ui, icon: &Entry) {
@@ -56,6 +59,51 @@ pub(super) fn source(ui: &Ui, icon: &Entry) {
             fact(ui, "menus-kit-icon-source", "Font mark", "A character drawn with the surrounding words", &format!("U+{:04X}", *c as u32));
         }
     }
+}
+
+/// The picture's source, with the real bitmap beside its name and image number.
+fn picture_source(cx: &mut Cx<'_, '_>, icon: &Entry) {
+    let ui = cx.ui;
+    let Art::Picture { tag, image } = &icon.art else { return source(ui, icon) };
+    let name = tag.rsplit(['\\', '/']).next().unwrap_or(tag);
+    let picture = cx.studio.map_list.held(&format!("{KEY}icon-{}", icon.name))
+        .map(|texture| (texture, icon.size.map(f32::from)));
+    let mut open = false;
+    layout::column(ui, |column| column.band(size::ART_ROW, |row| {
+        let mut dock = Dock::new(ui, row);
+        dock.right(Len::Is(size::TOOL + space::EDGE), |cell| {
+            cell.stick(Stick::Left, [size::TOOL; 2]).draw(ui, |_| {
+                open = Tool::new("menus-kit-icon-image-name", Icon::Open, "Open picture", tag).show(ui);
+            });
+        });
+        dock.fill(|cell| {
+            let hit = row::Row::new("menus-kit-icon-source-name", name).icon(Icon::Picture)
+                .subtitle(&format!("Image {image}")).artwork(picture, size::ART_SOURCE)
+                .does(tag).show_width(ui, cell.width());
+            open |= hit.clicked || hit.opened;
+        });
+    }));
+    if open {
+        let bitmap = format!("bitm:{tag}");
+        if let Some(id) = crate::app::tag_api::find_tag(cx.app.shown_tags(), &bitmap) {
+            crate::ui::tags::go_to_tag(cx.app, id, cx.actions);
+        } else {
+            let map = (icon.place != icons::Place::Match).then(|| "mainmenu".to_owned());
+            cx.actions.push(Action::OpenAsset { asset: format!("tag:{bitmap}"), map });
+        }
+    }
+}
+
+fn places(ui: &Ui, icon: &Entry) {
+    let (page, words) = match &icon.art {
+        Art::Picture { tag, .. } => {
+            let available = crate::app::screen_kit::ui_kit::parts::BLOCKS.iter().any(|b| b.tag.eq_ignore_ascii_case(tag));
+            (if available { "Picture" } else { "Unavailable" }, "Button glyphs only")
+        }
+        Art::Glyph(_) => ("Font mark", "At the end"),
+    };
+    fact(ui, "menus-kit-icon-page", "On a page", "How a page can draw it", page);
+    fact(ui, "menus-kit-icon-words", "In words", "Only a font character can go inside text", words);
 }
 
 impl Kit {
@@ -109,22 +157,30 @@ impl Kit {
                             IconTo::Text(_) => "End of the words",
                         };
                         let screen = front.map(name_of).unwrap_or_default();
-                        fact(ui, "menus-kit-icon-destination", &screen, to.does(), place);
+                        let id = "menus-kit-icon-destination";
+                        let tip = Tip::new(&screen, to.does());
+                        Property { id, tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
+                            let mut value = field::Shown::new(id, tip, place, width);
+                            value.ink = t::OK;
+                            value.show(ui);
+                        });
                         if let Some(name) = old {
                             fact(ui, "menus-kit-icon-outgoing", "Replaces", "The picture that will be removed", &name);
-                        }
-                        if dragging {
-                            words_in(ui, "Escape cancels the drop.");
                         }
                     }
                     Err(why) => feedback::message(ui, Level::Warning, &why, ui.content_region_avail()[0]),
                 }
+                places(ui, icon);
             }
             if band(ui, &mut self.shut_icon, "menus-kit-details", "Use it for", "") {
-                words_in(ui, &icon.use_for);
-                if !icon.avoid.is_empty() {
-                    feedback::message(ui, Level::Warning, &icon.avoid, ui.content_region_avail()[0]);
-                }
+                inset(ui, Pad::sides(space::EDGE, 0.0), |width| {
+                    if !icon.use_for.is_empty() {
+                        feedback::explain(ui, Level::Done, &icon.use_for, width);
+                    }
+                    if !icon.avoid.is_empty() {
+                        feedback::explain(ui, Level::Warning, &icon.avoid, width);
+                    }
+                });
                 if icon.unsure {
                     words_in(ui, "The meaning is uncertain.");
                 }
@@ -134,13 +190,13 @@ impl Kit {
             {
                 fact(ui, "menus-kit-icon-screen", "Screen", "The screen shown", &name_of(front));
                 if let Front::Ours(name) = front
-                    && let Some((view, _)) = on_view(cx.app, name)
+                    && let Some((view, _)) = layout_view(cx.app, name)
                 {
-                    fact(ui, "menus-kit-icon-layout", "View", view.meaning, view.words);
+                    fact(ui, "menus-kit-icon-layout", "View", view.meaning, gallery_label(view).0);
                 }
             }
             if band(ui, &mut self.shut_icon, "menus-kit-icon-picture", "Picture", "") {
-                source(ui, icon);
+                picture_source(cx, icon);
             }
         });
         true

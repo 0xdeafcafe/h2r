@@ -8,6 +8,7 @@
 //! a pane beside the list ([`kit`]). The strings are the table at the foot ([`words`], and [`super::strings`] for every one there is).
 
 mod about;
+pub(in crate::ui::screens) use about::state_labels;
 pub(in crate::ui::screens) mod kit;
 pub(in crate::ui::screens) mod pictures;
 mod hud_parts;
@@ -524,7 +525,11 @@ impl Screen for Menus {
             return self.strings.status(app);
         }
         let designs = app.menus_view() == View::Design;
-        let Status { hint, mut cells } = if designs { self.hud.status(app) } else { Status::default() };
+        let mut status = if designs { self.hud.status(app) } else { Status::default() };
+        if designs {
+            self.kit.icon_status(app, &mut status);
+        }
+        let Status { hint, mut cells } = status;
         let changed = app.ui_screens.edit.dirty_screens().len();
         if changed > 0 {
             let words = if changed == 1 { "1 file changed".to_owned() } else { format!("{changed} files changed") };

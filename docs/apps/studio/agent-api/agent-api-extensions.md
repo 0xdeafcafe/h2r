@@ -393,7 +393,11 @@ the window and the API stay one path.
   state's screen mode; `hud.anchor` holds a widget to another corner and
   leaves it where it is, `hud.revert` puts it back as its map has it and
   `hud.select` picks it on the
-  page [Menus and HUD](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
+  page [Menus and HUD](../design/hud-ui.md). An optional `with` array of
+  HUD tag names sets the read-only companions in drawing order through
+  `Action::HudWith`. Omit it to keep the companions or pass `[]` to clear
+  them. The reply lists the companions beside the selected widget.
+  `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
   the checks' findings, `hud.render` with `before` without the edits, and with `shapes` in every shape of

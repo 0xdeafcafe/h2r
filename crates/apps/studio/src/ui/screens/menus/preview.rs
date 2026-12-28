@@ -19,7 +19,7 @@ use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, tabs};
 use crate::ui::screens::hud::splits;
 use crate::ui::shell::Cx;
@@ -59,9 +59,12 @@ fn icon_of(icon: Icon, wrong: bool) -> Icon {
 pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
     let (ui, room) = (cx.ui, cx.room);
     let playing = cx.app.menus.walk.on;
-    let play = (playing || front.is_some_and(Front::is_menu)).then(|| super::walk::button(front, playing));
-    let right = play.map_or(0.0, |button| button.natural(ui) + bar::GAP) + 2.0 * size::TOOL + bar::NEXT;
-    bar::pane_bar(ui, "menus-preview", room[0], right, |end, available| match end {
+    let play = (playing || front.is_some_and(Front::is_menu)).then(|| {
+        let button = super::walk::button(front, playing);
+        if playing { button } else { button.icon(Icon::Controller) }
+    });
+    let right = play.map_or(0.0, |button| button.natural(ui) + bar::DOCUMENT_GAP) + 2.0 * size::TOOL + bar::DOCUMENT_NEXT;
+    bar::pane_bar(ui, "menus-preview", room[0], right, |end, available| bar::document_tools(|| match end {
         bar::End::Left => settings(cx, front, available),
         bar::End::Right => {
             if let Some(play) = play {
@@ -82,7 +85,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
                 cx.actions.push(Action::Menus(MenusAction::AllSizes(!every)));
             }
         }
-    });
+    }));
 }
 
 /// Each control lives either on the bar or in the settings popup. Keep both
@@ -169,32 +172,35 @@ fn settings(cx: &mut Cx<'_, '_>, front: Option<&Front>, available: f32) {
     let fields: Vec<_> = fields.into_iter().flatten().map(|field| (field, field.width(ui))).collect();
     let mut used = 0.0;
     let mut count = 0;
-    for &(_, width) in &fields {
-        let more = if count + 1 < fields.len() { space::FIELD + size::TOOL } else { 0.0 };
-        if used + width + more > available {
+    for &(field, width) in &fields {
+        let more = if count + 1 < fields.len() { bar::next_width() + size::TOOL } else { 0.0 };
+        let gap = if count == 0 { 0.0 } else if matches!(field, Field::Language) { bar::gap_width() } else { bar::next_width() };
+        if used + gap + width + more > available {
             break;
         }
-        used += width + space::FIELD;
+        used += gap + width;
         count += 1;
     }
     let (shown, rest) = fields.split_at(count);
-    bar::action_group_spaced(ui, space::FIELD, |row| {
-        for &(field, width) in shown {
-            row.item(width, |ui| {
-                let height = if matches!(field, Field::Position | Field::Words) { size::TOOL } else { size::field() };
-                bar::centred(ui, height, || field.draw(cx, front, width, true));
-            });
+    for (n, &(field, width)) in shown.iter().enumerate() {
+        if n > 0 {
+            if matches!(field, Field::Language) { bar::gap(ui); } else { bar::next(ui); }
         }
-        if !rest.is_empty() {
-            row.item(size::TOOL, |ui| Settings::popup(ui, "menus-settings", || {
-                let labels: Vec<_> = rest.iter().map(|(field, _)| field.name()).collect();
-                let rows = Settings::new(ui, &labels);
-                for &(field, _) in rest {
-                    rows.show(ui, field.name(), |width| field.draw(cx, front, width, false));
-                }
-            }));
+        let height = if matches!(field, Field::Position | Field::Words) { size::TOOL } else { size::field() };
+        bar::centred(ui, height, || field.draw(cx, front, width, true));
+    }
+    if !rest.is_empty() {
+        if !shown.is_empty() {
+            bar::next(ui);
         }
-    });
+        Settings::popup(ui, "menus-settings", || {
+            let labels: Vec<_> = rest.iter().map(|(field, _)| field.name()).collect();
+            let rows = Settings::new(ui, &labels);
+            for &(field, _) in rest {
+                rows.show(ui, field.name(), |width| field.draw(cx, front, width, false));
+            }
+        });
+    }
 }
 
 fn sizes(cx: &mut Cx<'_, '_>, width: f32) {
@@ -204,7 +210,7 @@ fn sizes(cx: &mut Cx<'_, '_>, width: f32) {
     let does = if wrong { "Another window size has a fault" } else { "How large the window is that everything is drawn in" };
     let tip = Tip::new("Size", does);
     let mut to = None;
-    Combo::new("menus-size", tip, on.words().0, width).icon(icon_of(Icon::Device, wrong)).list(ui, || {
+    Combo::new("menus-size", tip, on.words().0, width).icon(icon_of(Icon::Picture, wrong)).list(ui, || {
         for size in Size::ALL {
             let (words, does) = size.words();
             let (id, faults) = (format!("menus-size-{}", size.key()), faults(cx, Where::Size(size)));

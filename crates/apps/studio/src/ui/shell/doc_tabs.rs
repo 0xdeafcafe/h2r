@@ -23,7 +23,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::tags::{class, preview};
 
-/// The one tab of the menus and the HUDs (`app::menus`).
+/// The shared workspace tab beside any level HUD tabs (`app::menus`).
 const MENUS: &str = "Menus and HUD";
 
 /// One page of the strip.
@@ -69,12 +69,13 @@ fn entries(app: &App) -> Vec<Entry> {
                 }
             };
             let doc = document(page);
-            if app.of_menus(page) {
-                // The menus, the HUDs and their words are one page, whichever
+            if app.menus_tab(page) {
+                // The menus and their words are one page, whichever
                 // of them it is on.
                 let dirty = app.menus_pages().into_iter().filter_map(document).any(|d| app.doc_dirty(d));
                 return Entry { page, id, words: MENUS.to_owned(), icon: Icon::Picture, dirty, preview: false, tip: format!("Every menu and HUD, and their words. It is on {words}") };
             }
+            let words = app.hud_tab(page).unwrap_or(words);
             let dirty = doc.is_some_and(|d| app.doc_dirty(d)) || (page == Page::Link(LinkPage::Controls) && app.controls.dirty());
             Entry { page, id, words, icon, dirty, preview: app.frame.loose_page == Some(page) || doc.is_some_and(|d| is_preview(app, d)), tip }
         })
@@ -439,7 +440,7 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
             }
         }
         (TabHit::Close, page) => {
-            let all = if app.of_menus(page) { app.menus_pages() } else { vec![page] };
+            let all = if app.menus_tab(page) { app.menus_pages() } else { vec![page] };
             for page in all {
                 match close_from_strip(page) {
                     // Its editor asks about unsaved edits first.

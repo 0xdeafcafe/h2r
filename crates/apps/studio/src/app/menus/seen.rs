@@ -115,7 +115,7 @@ impl App {
             Seen {
                 id: 0,
                 picture: Arc::new(picture),
-                frames: vec![("Every television shows this much".to_owned(), safe)],
+                frames: vec![("Safe area".to_owned(), safe)],
                 cells: vec![[0.0, 0.0, SIZE[0], SIZE[1]]],
             }
         } else {

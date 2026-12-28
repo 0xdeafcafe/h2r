@@ -132,7 +132,9 @@ The page key (`shell.open {page: "hud"}`) and the menu's row go to the open
 level's HUD: the one last shown, else the player's
 (`masterchief`), else the first a player or a biped names. It is that tag's own
 tab, so its Undo, its save and its history are the tag's
-(`App::hud_level`, `App::open_page`).
+(`App::hud_level`, `App::open_page`). The HUD tab sits beside **Menus and HUD**.
+The first drawing selects the first visible piece of the edited HUD. Clearing
+that selection keeps Properties empty until another pick.
 
 **HUD**, in the list at the left, has every one there is. Without a level or a
 map opened in this pane, asking to design a disc HUD selects it in Screens.
@@ -157,7 +159,8 @@ changes.
 **Placement** opens at the foot of HUD Design and compares the selected piece at 4:3, 16:9 Edges, 21:9 Edges and
 21:9 Centred over the level backdrop. Choose a picture to try its size and position. The three stored
 offsets belong to player splits. No comparison changes them. A hidden piece
-has an outline. The **Placement rules** band below the comparisons gives the evidence for each rule: read in the game's code, seen in the game, or only assumed
+has an outline. Right-click a comparison or press Shift+F10 for **Placement rules**.
+Each rule says whether it was read in the game’s code, seen in the game or assumed
 (`hud_edit::place::RULES`).
 
 ## The picture
@@ -168,7 +171,8 @@ shown. A menu has one.
 
 A level HUD in **Now**, **Before** or **All sizes** uses a still of the open
 level. On the desktop, with no level open, Studio renders the level the disc's
-HUD gallery uses. Studio crops the still to fit each view and draws the HUD
+HUD gallery uses. The first level frame can appear while the sky finishes.
+The level render works without a paired game. Studio crops the still to fit each view and draws the HUD
 over it. A plain background carries the HUD while the render is unavailable
 and the picture says why. **Chequer background** or H switches between the
 level and the chequer.
@@ -180,7 +184,7 @@ returns to the level render. Game and Difference keep their own captures.
 
 | Over it | Is |
 |---|---|
-| The dashed frame | With **Safe area** on, the HUD anchors or menu safe area. Its label sits below the picture |
+| The dashed frame | With **Safe area** on, the HUD anchors or menu safe area. Its label sits above a single picture |
 | Thin boxes | Every piece, with **Outlines** on. A warning's are yellow, one the state does not draw is faint, and so are those of a HUD drawn with it |
 | Bright boxes | The pieces of the check under the mouse |
 | Red | [A fault](#faults-in-red), with by how much |
@@ -190,7 +194,7 @@ returns to the level render. Game and Difference keep their own captures.
 
 | Size | Points |
 |---|---|
-| The picture | 640 by 480 at 100 %. It opens fitted; zooms are 25 % to 800 % |
+| The picture | 640 by 480 at 100 %. Menus fit up to 100 %. Manual zoom spans 25 % to 800 % |
 | A grip | 7 across, 14 to hit |
 | Snap | 6 points on the screen, whatever the zoom |
 | State | 364 high for a HUD, 232 for a menu |
@@ -315,7 +319,7 @@ them looked at again.
 
 | | |
 |---|---|
-| **Kinds**, **Layers** over Pieces | Lists the pieces by what they are, or the front one first, each with how many it lies over |
+| **Kinds**, **Layers** over Pieces | Kinds groups menu artwork, text and values. Expand repeated row art to pick one copy. Layers lists the front piece first with how many pieces it covers |
 | **Layers apart**, L | Draws the layers apart from each other, the lowest at the left foot. A piece is on the first layer above everything it lies over, by what it really draws |
 
 A piece is picked there and moved in the picture. What the one picked covers, and
@@ -432,6 +436,8 @@ the list, over the views of the kit
 Every view is drawn with sample words, and the one the open screen is on is marked.
 In Design the horizontal **Views** strip has a 196-point default drawer
 and stays open under a menu while Kit shows Parts or Icons. Choosing a picture opens its trial in Kit.
+An icon trial appears over the menu in the same clipped canvas. The drag chip
+and drop target appear while carrying the icon.
 The options under a view are tried on its picture first: options that don't go together
 say why there. **Use it on this screen** puts the screen on it with those options. Its
 words and its rows stay, and what it placed by hand goes. A screen the view has no room
