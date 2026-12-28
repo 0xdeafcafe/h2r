@@ -5,6 +5,31 @@ fn span(anchor: usize, head: usize) -> Selection {
 }
 
 #[test]
+fn owner_steps_a_shared_edit_without_losing_local_history() {
+    let mut buffer = Buffer::new("hall");
+    buffer.jump(4);
+    assert!(buffer.insert(" left"));
+    assert!(buffer.edit_many(vec![(0..4, "court".into())]));
+    buffer.own_last_edit(42);
+    assert!(buffer.insert("!"));
+    assert!(buffer.undo());
+    assert_eq!(buffer.text(), "court left");
+    assert!(!buffer.can_undo());
+    assert!(!buffer.step_owned_edit(41, true));
+
+    assert!(buffer.step_owned_edit(42, true));
+    assert_eq!(buffer.text(), "hall left");
+    assert!(!buffer.redo());
+    assert!(buffer.undo());
+    assert_eq!(buffer.text(), "hall");
+    assert!(buffer.redo());
+    assert!(buffer.step_owned_edit(42, false));
+    assert_eq!(buffer.text(), "court left");
+    assert!(buffer.redo());
+    assert_eq!(buffer.text(), "court left!");
+}
+
+#[test]
 fn edits_use_utf8_bytes_and_reject_invalid_or_overlapping_batches() {
     let mut buffer = Buffer::new("one café 🌊\nβ two");
     let original = buffer.text().to_owned();

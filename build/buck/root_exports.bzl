@@ -897,6 +897,7 @@ def root_exports():
             "docs/formats/hs/haloscript.md",
             "docs/formats/hs/hs-builtins.md",
             "docs/formats/hs/hs_vm.md",
+            "docs/formats/hs/script-swap.md",
             "docs/formats/key-curves/key-curves.md",
             "docs/formats/map/cache-targets.md",
             "docs/formats/map/map-builder.md",

@@ -231,7 +231,8 @@ impl Editor {
     ) -> bool {
         let m = keys.modifiers;
         let enter = keys.key(Key::Enter) || keys.key(Key::KeypadEnter);
-        let count = if fixes.is_empty() { self.completions.len() } else { fixes.len() };
+        let visible = if fixes.is_empty() { self.visible_completions() } else { Vec::new() };
+        let count = if fixes.is_empty() { visible.len() } else { fixes.len() };
         if keys.key(Key::Escape) {
             if self.search.open {
                 self.search.open = false;
@@ -263,7 +264,8 @@ impl Editor {
                 return false;
             }
             if enter || keys.key(Key::Tab) {
-                self.accept(self.choice, fixes, response);
+                let which = if fixes.is_empty() { visible[self.choice] } else { self.choice };
+                self.accept(which, fixes, response);
                 return true;
             }
         }
@@ -362,8 +364,11 @@ impl Editor {
         }
     }
 
-    fn complete(&mut self, language: &dyn Language, typed: Option<char>, manual: bool) {
+    pub(super) fn complete(&mut self, language: &dyn Language, typed: Option<char>, manual: bool) {
         let open = !self.completions.is_empty();
+        if !open {
+            self.completion_filter = None;
+        }
         self.completion_manual = manual || (open && self.completion_manual);
         self.completions = language.completion_menu(self.buffer.text(), self.buffer.primary().head, typed, self.completion_manual, open);
         self.choice = 0;

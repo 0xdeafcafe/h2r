@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use super::context::{BuiltinInfo, Context};
+use super::map_names::{self, name_key};
 use super::syntax::{self, Lines, List, Node, Tree};
 use super::{Diagnostic, severity};
 
@@ -79,6 +80,7 @@ pub(crate) struct Occ {
     pub end: usize,
     pub role: Role,
     pub param: Option<String>,
+    pub name_key: Option<String>,
 }
 
 pub(crate) struct Model<'a> {
@@ -220,7 +222,7 @@ impl<'a> Model<'a> {
 
     fn occ(&mut self, n: &Node, role: Role) {
         let (start, end) = n.span();
-        self.occs.push(Occ { start, end, role, param: None });
+        self.occs.push(Occ { start, end, role, param: None, name_key: None });
     }
 
     fn known_type(&self, t: &str) -> bool {
@@ -356,8 +358,10 @@ impl<'a> Model<'a> {
             else {
                 continue;
             };
-            for n in l.items.iter().skip(d.body_from) {
-                self.expression(n, None, false);
+            for (at, n) in l.items.iter().enumerate().skip(d.body_from) {
+                let expected = (at + 1 == l.items.len() && !d.type_name.is_empty())
+                    .then_some(d.type_name.as_str());
+                self.expression(n, expected, false);
             }
         }
         self.tree.items = items;
@@ -366,13 +370,12 @@ impl<'a> Model<'a> {
     /// One expression; `param` is the type its call asks for there.
     /// `clause`: a `cond` clause, whose first item is a test, not a name.
     fn expression(&mut self, n: &Node, param: Option<&str>, clause: bool) {
+        self.typed_expression(n, param, param.map(name_key), clause);
+    }
+
+    fn typed_expression(&mut self, n: &Node, param: Option<&str>, key: Option<&str>, clause: bool) {
         match n {
-            Node::Str { .. } => {
-                if let Some(p) = param {
-                    self.check_name(n, p);
-                }
-            }
-            Node::Atom { .. } => self.value(n, param),
+            Node::Str { .. } | Node::Atom { .. } => self.value(n, param, key),
             Node::List(l) => {
                 if clause {
                     for it in &l.items {
@@ -385,27 +388,39 @@ impl<'a> Model<'a> {
         }
     }
 
-    fn value(&mut self, n: &Node, param: Option<&str>) {
-        let text = n.atom(self.src).unwrap_or("");
-        let role = if is_number(text) {
+    fn value(&mut self, n: &Node, param: Option<&str>, key: Option<&str>) {
+        let Some(text) = spelled(self.src, n) else { return };
+        let atom = matches!(n, Node::Atom { .. });
+        if !atom && param.is_none() {
+            return;
+        }
+        let live = key.and_then(|key| map_names::find(self.ctx, key, text)).or_else(|| {
+            (key == Some("ai_line")).then(|| map_names::find(self.ctx, "string_id", text)).flatten()
+        });
+        let role = if atom && is_number(text) && live.is_none() {
             Role::Number
-        } else if matches!(text, "true" | "false" | "none") {
+        } else if atom && matches!(text, "true" | "false" | "none") {
             Role::Constant
-        } else if let Some(g) = self.global(text) {
+        } else if let Some(g) = atom.then(|| self.global(text)).flatten() {
             Role::GlobalRef(g)
-        } else if let Some(g) = self.external(text) {
+        } else if let Some(g) = atom.then(|| self.external(text)).flatten() {
             Role::ExtGlobal(g)
+        } else if live.is_some() {
+            Role::Name(param.unwrap_or_default().to_owned())
+        } else if let Some(s) = atom.then(|| self.script(text)).flatten()
+            && param.is_none_or(|p| p == "script")
+        {
+            Role::ScriptRef(s)
         } else if let Some(name_ty) = self.scenario_type(text, param) {
             Role::Name(name_ty)
-        } else if let Some(s) = self.script(text) {
-            Role::ScriptRef(s)
         } else {
             Role::Symbol
         };
-        if matches!(role, Role::Symbol)
-            && let Some(p) = param
+        let literal = matches!(role, Role::Name(_) | Role::Symbol | Role::Number);
+        if literal && live.is_none()
+            && let (Some(p), Some(key)) = (param, key)
         {
-            self.check_name(n, p);
+            self.check_name(n, p, key, text);
         }
         let (start, end) = n.span();
         self.occs.push(Occ {
@@ -413,7 +428,14 @@ impl<'a> Model<'a> {
             end,
             role,
             param: param.map(str::to_owned),
+            name_key: key.filter(|_| literal).map(str::to_owned),
         });
+    }
+
+    pub(crate) fn occ_name(&self, occ: &Occ) -> &'a str {
+        self.src[occ.start..occ.end].strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .unwrap_or(&self.src[occ.start..occ.end])
     }
 
     /// The type of scenario name `text` is, preferring the parameter's.
@@ -428,7 +450,14 @@ impl<'a> Model<'a> {
 
     /// A value at an object or trigger volume parameter must be one of
     /// the scenario's names, when the context lists them.
-    fn check_name(&mut self, n: &Node, param: &str) {
+    fn check_name(&mut self, n: &Node, param: &str, key: &str, text: &str) {
+        let (s, e) = n.span();
+        if self.ctx.name_index.as_ref().is_some_and(|index| index.has_kind(key)) {
+            self.problem(s, e, severity::ERROR, "name.unknown", format!(
+                "No {} in {} is named {text}", param.replace('_', " "), self.map_name()
+            ));
+            return;
+        }
         let is_object = self.ctx.is_object_type(param);
         if !is_object && param != "trigger_volume" {
             return;
@@ -436,13 +465,9 @@ impl<'a> Model<'a> {
         let Some(names) = self.ctx.names_for(param) else {
             return;
         };
-        let Some(text) = spelled(self.src, n) else {
-            return;
-        };
-        if text == "none" || names.iter().any(|x| x == text) || self.global(text).is_some() || self.external(text).is_some() {
+        if text == "none" || names.iter().any(|x| x.eq_ignore_ascii_case(text)) || self.global(text).is_some() || self.external(text).is_some() {
             return;
         }
-        let (s, e) = n.span();
         let what = if is_object { "object" } else { "trigger volume" };
         self.problem(s, e, severity::WARNING, "name.unknown", format!("no {what} in {} is named {text}", self.map_name()));
     }
@@ -492,7 +517,8 @@ impl<'a> Model<'a> {
             }
             let params = b.parameters.clone();
             for (i, a) in args.iter().enumerate() {
-                self.expression(a, params.get(i).map(String::as_str), false);
+                let key = map_names::argument_key(self, l, &params, i);
+                self.typed_expression(a, params.get(i).map(String::as_str), key.as_deref(), false);
             }
         } else if let Some(s) = self.script(name) {
             self.occ(head, Role::CallScript(s));

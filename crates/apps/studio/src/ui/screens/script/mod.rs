@@ -395,6 +395,9 @@ impl Screen for Scripts {
         if said.check {
             send(app, cx.actions, Send::Check);
         }
+        if let Some(target) = said.target {
+            cx.actions.push(Action::Script(ScriptAction::OpenName(target)));
+        }
         if let (Some(to), Some(item)) = (said.goes, app.scripts.selected) {
             cx.actions.push(Action::Script(match to {
                 Goes::Link(link) => ScriptAction::Follow { item, link },

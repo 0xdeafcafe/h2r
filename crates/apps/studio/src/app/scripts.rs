@@ -144,6 +144,7 @@ pub struct ScriptsTool {
     pub doc_path: Option<PathBuf>,
     /// The builtins' names from every map of the disc and the Map Pack.
     pub names: names::Names,
+    pub(super) level_names: super::script_map_names::Cache,
     /// The working copy an outside editor has (`app::external`).
     #[cfg(feature = "native")]
     pub external: Option<super::external::WorkingCopy>,
@@ -174,6 +175,8 @@ pub enum ScriptAction {
     SelectRange { item: Item, first: usize, last: usize },
     /// Follow link `link` of a definition's source.
     Follow { item: Item, link: usize },
+    /// Open a definition supplied by the live level's name index.
+    OpenName(script_names::Target),
     /// Name builtins from this listing too, or (`None`) without one.
     SetDoc(Option<PathBuf>),
     /// Read the names of the builtins off the disc's maps, after that failed.
@@ -696,6 +699,11 @@ impl super::App {
     pub(crate) fn run_script(&mut self, action: ScriptAction) {
         self.sync_scripts();
         match action {
+            ScriptAction::OpenName(target) => {
+                if let Err(why) = self.open_script_target(target) {
+                    self.error(why);
+                }
+            }
             ScriptAction::SetDoc(path) => {
                 self.scripts.doc_path = path.clone();
                 let Some(Ok(l)) = &mut self.scripts.state else {

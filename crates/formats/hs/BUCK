@@ -49,6 +49,7 @@ workspace_library(
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
         "//crates/formats/xbe:xbe",
+        "//crates/tools/script-names:script-names",
     ],
 )
 
@@ -72,6 +73,7 @@ workspace_test(
         "//crates/formats/map:map",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
+        "//crates/tools/script-names:script-names",
     ],
 )
 
@@ -95,6 +97,7 @@ workspace_test(
         "//crates/formats/map:map",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
+        "//crates/tools/script-names:script-names",
         ":hs",
     ],
 )
@@ -119,6 +122,7 @@ workspace_test(
         "//crates/formats/map:map",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
+        "//crates/tools/script-names:script-names",
         ":hs",
     ],
 )
@@ -143,6 +147,7 @@ workspace_test(
         "//crates/formats/map:map",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
+        "//crates/tools/script-names:script-names",
         ":hs",
     ],
 )
@@ -167,6 +172,7 @@ workspace_test(
         "//crates/formats/map:map",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
+        "//crates/tools/script-names:script-names",
         ":hs",
     ],
 )

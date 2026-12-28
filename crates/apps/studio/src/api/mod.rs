@@ -1232,9 +1232,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::NAMES_SET,
-        "Name a placement (block and index), a trigger volume, a squad, a squad group or a device group for scripts, or rename it, as one undo step; name null takes an object's, a volume's or a device group's name off. Scripts already compiled follow a renamed thing. A name another thing of its kind has is refused",
-        r#"{"kind":"object|volume|squad|squad_group|device_group","block?":"string (object)","index":"integer","name":"string|null"}"#,
-        r#"{"name":"{kind,index,name,of,script_value}|null"}"#,
+        "Name or rename a level thing in one undo step. For a squad or trigger volume, preview counts script references without changing the level. update_scripts changes those references in the same step as the rename. Use null to take an object's, a volume's or a device group's name off",
+        r#"{"kind":"object|volume|squad|squad_group|device_group","block?":"string (object)","index":"integer","name":"string|null","preview?":"boolean","update_scripts?":"boolean"}"#,
+        r#"{"name":"{kind,index,name,of,script_value}|null","references?":"{compiled,drafts,game_type}","preview?":"boolean"}"#,
         r#"{"kind":"object","block":"weapons","index":0,"name":"front_door"}"#,
     ),
     def(

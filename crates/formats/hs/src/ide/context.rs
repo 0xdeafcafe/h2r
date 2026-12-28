@@ -97,6 +97,9 @@ pub struct Context {
     /// trigger volume, and the other names the map's scripts spell.
     #[serde(default)]
     pub names: BTreeMap<String, Vec<String>>,
+    /// The live, typed names, with their definitions and source metadata.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_index: Option<script_names::Index>,
 }
 
 impl Context {

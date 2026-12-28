@@ -36,8 +36,12 @@ fn meets(a: Range, b: Range) -> bool {
 
 /// The fixes of every diagnostic whose range meets `range`.
 pub(crate) fn actions(m: &Model, range: Range) -> Vec<CodeAction> {
+    actions_from(info::diagnostics(m), range)
+}
+
+pub(super) fn actions_from(diagnostics: Vec<super::Diagnostic>, range: Range) -> Vec<CodeAction> {
     let mut out = Vec::new();
-    for mut d in info::diagnostics(m) {
+    for mut d in diagnostics {
         if d.fixes.is_empty() || !meets(d.range, range) {
             continue;
         }
@@ -774,7 +778,7 @@ fn expr_end(m: &Model, e: &Expr) -> usize {
     }
 }
 
-fn walk_items<'a>(script: &'a Script, f: &mut dyn FnMut(&'a Expr)) {
+pub(super) fn walk_items<'a>(script: &'a Script, f: &mut dyn FnMut(&'a Expr)) {
     for item in &script.items {
         match item {
             Item::Option(o) => {

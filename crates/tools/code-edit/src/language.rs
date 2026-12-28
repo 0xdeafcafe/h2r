@@ -35,6 +35,10 @@ pub struct Completion {
     pub label: String,
     pub detail: String,
     pub documentation: String,
+    /// Semantic name kind for the completion list's icons and filters.
+    pub kind: Option<String>,
+    /// A heading when this match belongs below the expected kind.
+    pub secondary: Option<String>,
     pub edit: (Range<usize>, String),
     /// Cursor offset after applying the edit.
     pub cursor: usize,

@@ -287,6 +287,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut StringIds, actions: &mut Vec
     }
     match app.string_ids_asked.take() {
         Some(Ask::Show { name, field }) => *st = StringIds { list: Some(List::new(name, Some(field))), change: None },
+        Some(Ask::Inspect(name)) => {
+            let mut list = List::new(name.clone(), None);
+            list.find = name;
+            *st = StringIds { list: Some(list), change: None };
+        }
         #[cfg(not(feature = "native"))]
         Some(Ask::Browse) => *st = StringIds { list: Some(List::new(String::new(), None)), change: None },
         Some(Ask::Rename(name)) => *st = StringIds { list: None, change: Some(Change::new(vec![name.clone()], name)) },

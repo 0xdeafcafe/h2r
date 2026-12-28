@@ -3003,6 +3003,18 @@ impl TagDoc {
         self.loaded.as_ref().map_or(&[], |l| &l.new_strings)
     }
 
+    /// String IDs with their current names, including additions.
+    pub(crate) fn string_names(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.loaded.iter().flat_map(|l| {
+            let source = l.string_ids.iter().map(|(name, &id)| (name.as_str(), id));
+            let added = l.new_strings.iter().enumerate().map(|(index, name)| {
+                let id = (l.strings.len() + index) as u32 | (name.len() as u32) << 24;
+                (name.as_str(), id)
+            });
+            source.chain(added)
+        })
+    }
+
     /// The same, with the index of the first: what a map that is read with
     /// the edits laid over it needs ([`map::Map::add_strings`]).
     pub(crate) fn strings_from(&self) -> (usize, Vec<String>) {

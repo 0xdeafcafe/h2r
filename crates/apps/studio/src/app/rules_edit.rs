@@ -83,10 +83,13 @@ pub(crate) fn record_code_edit(editor: &mut crate::ui::kit::code::Editor, text: 
 
 /// A language service's completed source as a replacement in the old source.
 pub(crate) fn code_completion(text: &str, range: std::ops::Range<usize>, choice: Choice) -> code_edit::Completion {
+    let range = choice.replacement.unwrap_or(range);
     let end = choice.edit.text.len() - (text.len() - range.end);
     code_edit::Completion {
         label: choice.label,
         detail: choice.detail,
+        kind: choice.map_name.map(|name| name.kind),
+        secondary: choice.secondary,
         documentation: choice.doc,
         edit: (range.clone(), choice.edit.text[range.start..end].to_owned()),
         cursor: choice.edit.cursor,
@@ -183,6 +186,11 @@ pub enum MenuKind {
 pub struct Choice {
     pub label: String,
     pub detail: String,
+    pub map_name: Option<script_names::Name>,
+    /// The heading for a match whose kind does not fit the active slot.
+    pub secondary: Option<String>,
+    /// The byte range replaced by the completion, including any suffix.
+    pub replacement: Option<std::ops::Range<usize>>,
     /// The item's documentation, markdown.
     pub doc: String,
     pub edit: Edit,
@@ -389,10 +397,10 @@ pub struct RulesEditor {
     /// The text waiting to go to the file, and since when it has been
     /// that.
     pending: Option<(String, Instant)>,
-    /// The tag paths a string completes with: the open map's, else the
-    /// stock list (`ui::screens::game_type` sets it), and what they were built
-    /// from.
-    pub tags: Option<(u64, Arc<ide::TagCatalog>)>,
+    /// The shared snapshot of names from the open level.
+    pub(crate) level_names: Option<script_names::Index>,
+    pub(crate) level_names_revision: u64,
+    pub(crate) name_jump: Option<script_names::Target>,
     /// The pane of the script's screen to bring in front when it is next
     /// drawn: "problems", "check".
     pub ask_pane: Option<&'static str>,
@@ -444,7 +452,9 @@ impl Default for RulesEditor {
             launched: None,
             sync_to_file: true,
             pending: None,
-            tags: None,
+            level_names: None,
+            level_names_revision: 0,
+            name_jump: None,
             ask_pane: None,
             reveal: false,
             jumps: Vec::new(),
@@ -658,47 +668,6 @@ pub enum Resolve {
 }
 
 impl crate::app::App {
-    /// Include the open level's tags in source completions, for the editor
-    /// and for callers that inspect the source without drawing it first.
-    pub(crate) fn sync_rules_code_tags(&mut self) {
-        let open = self.session.is_open();
-        let key = if open { self.tags.shape_rev().wrapping_add(1) } else { 0 };
-        if self.rules.tags.as_ref().is_some_and(|(previous, _)| *previous == key) {
-            return;
-        }
-        let entries = if open { self.tags.tags() } else { &[] };
-        let mut catalog = ide::TagCatalog::stock();
-        const OBJECTS: &[&str] = &["weap", "vehi", "eqip", "scen", "bloc", "mach", "ctrl", "bipd", "crea", "proj", "ssce", "garb"];
-        for entry in entries {
-            let group = tags::defs::fourcc_text(entry.group);
-            let path = entry.name.replace('\\', "/");
-            match group.as_str() {
-                "weap" => catalog.weapons.push(path.clone()),
-                "snd!" => {
-                    catalog.sounds.push(path);
-                    continue;
-                }
-                "lsnd" => {
-                    catalog.music.push(path);
-                    continue;
-                }
-                _ => {}
-            }
-            if OBJECTS.contains(&group.as_str()) {
-                catalog.objects.push((path, group));
-            }
-        }
-        catalog.weapons.sort();
-        catalog.weapons.dedup();
-        catalog.objects.sort();
-        catalog.objects.dedup_by(|a, b| a.0 == b.0);
-        catalog.sounds.sort();
-        catalog.sounds.dedup();
-        catalog.music.sort();
-        catalog.music.dedup();
-        self.rules.tags = Some((key, Arc::new(catalog)));
-    }
-
     /// New, Open and a starter pick: the editor's one dirty check. With
     /// unsaved edits (or a disk conflict) the replacement waits on
     /// [`Self::rules_resolve`] and this answers `false`; otherwise it opens
@@ -948,7 +917,10 @@ impl RulesEditor {
         if self.analysed.as_deref() != Some(self.text.as_str()) {
             self.analysis = Analysis {
                 tokens: ide::semantic_tokens(&self.text),
-                diagnostics: ide::diagnostics(&self.text),
+                diagnostics: self.level_names.as_ref().map_or_else(
+                    || ide::diagnostics(&self.text),
+                    |names| ide::diagnostics_with_names(&self.text, names),
+                ),
                 check: Some(workbench::check(&self.text)),
                 outline: outline::items(&self.text),
                 hints: ide::inlay_hints(&self.text, WHOLE),
@@ -973,7 +945,29 @@ impl RulesEditor {
     /// The quick fixes at a byte.
     pub fn fixes_at(&self, byte: usize) -> Vec<ide::CodeAction> {
         let at = position_at(&self.text, byte);
-        ide::actions(&self.text, Range { start: at, end: at })
+        let range = Range { start: at, end: at };
+        match &self.level_names {
+            Some(names) => ide::actions_with_names(&self.text, range, names),
+            None => ide::actions(&self.text, range),
+        }
+    }
+
+    pub(crate) fn set_level_names(&mut self, names: Option<script_names::Index>) {
+        let same = match (&self.level_names, &names) {
+            (Some(old), Some(new)) => old.same_snapshot(new),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.level_names = names;
+            self.level_names_revision = self.level_names_revision.wrapping_add(1);
+            self.analysed = None;
+            self.hover = None;
+        }
+    }
+
+    pub(crate) fn level_name_at(&self, byte: usize) -> Option<script_names::Name> {
+        ide::map_name_at(&self.text, position_at(&self.text, byte), self.level_names.as_ref()?)
     }
 
     /// Completions at the cursor.
@@ -981,9 +975,13 @@ impl RulesEditor {
         self.completions_at(self.cursor)
     }
 
-    /// Completions at a byte, a string's tag paths from [`Self::tags`].
+    /// Completions at a byte, using the live level's typed names.
     fn completions_at(&self, cursor: usize) -> Vec<ide::CompletionItem> {
-        code_completions_at(&self.text, cursor, self.tags.as_ref().map(|(_, tags)| tags.as_ref()))
+        let pos = position_at(&self.text, cursor);
+        match &self.level_names {
+            Some(names) => ide::complete_with_names(&self.text, pos, names),
+            None => ide::complete(&self.text, pos),
+        }
     }
 
     /// The signature of the call around the cursor, as one line.
@@ -998,6 +996,9 @@ impl RulesEditor {
 
     /// Hover text at a byte offset.
     pub fn hover_at(&self, byte: usize) -> Option<String> {
+        if let Some(name) = self.level_name_at(byte) {
+            return Some(format!("`{}` · {}", name.name, name.detail));
+        }
         ide::hover(&self.text, position_at(&self.text, byte)).map(|h| h.markdown)
     }
 
@@ -1029,8 +1030,7 @@ impl RulesEditor {
     /// Opens the quick fixes at the cursor (`rules::ide::actions`), or says
     /// there are none.
     pub fn open_fixes(&mut self) -> Result<(), String> {
-        let at = self.cursor_position();
-        let actions = ide::actions(&self.text, Range { start: at, end: at });
+        let actions = self.fixes_at(self.cursor);
         let choices = fix_choices(&self.text, self.cursor, &actions);
         if choices.is_empty() {
             self.menu = None;
@@ -1066,8 +1066,7 @@ impl RulesEditor {
         let manual = menu.manual;
         let selected = menu.selected;
         let cursor = self.cursor.min(self.text.len());
-        let tags = self.tags.as_ref().map(|(_, tags)| tags.as_ref());
-        let choices = code_menu(&self.text, cursor, tags, manual);
+        let choices = code_menu(&self.text, cursor, self.level_names.as_ref(), manual);
         if choices.is_empty() {
             self.menu = None;
             return;
@@ -1174,9 +1173,12 @@ impl RulesEditor {
     /// Moves the cursor to the declaration of the name at `byte`, or says
     /// there is none.
     pub fn go_to_definition(&mut self, byte: usize) -> Result<(), String> {
-        let at = definition_at(&self.text, byte).ok_or("No declaration found for that.")?;
-        self.jump(at);
-        Ok(())
+        if let Some(at) = definition_at(&self.text, byte) {
+            self.jump(at);
+            return Ok(());
+        }
+        self.name_jump = self.level_name_at(byte).and_then(|name| name.target);
+        self.name_jump.as_ref().map(|_| ()).ok_or_else(|| "No declaration found for that.".into())
     }
 
     /// Puts the cursor at byte `at` and brings its line into view; **Back**
@@ -2072,7 +2074,19 @@ fn expand_into(s: &str, indent: &str, out: &mut String, stops: &mut Vec<(u32, us
 /// item's text (a snippet expanded, its lines indented as the cursor's).
 pub fn completion_edit(text: &str, cursor: usize, item: &ide::CompletionItem) -> Edit {
     let cursor = cursor.min(text.len());
-    let from = completion_start(text, cursor);
+    let range = completion_range(text, cursor, item);
+    edit_completion(text, cursor, item, range)
+}
+
+fn completion_range(text: &str, cursor: usize, item: &ide::CompletionItem) -> std::ops::Range<usize> {
+    item.text_edit.as_ref().map_or_else(
+        || completion_start(text, cursor)..cursor,
+        |edit| byte_at(text, edit.range.start)..byte_at(text, edit.range.end),
+    )
+}
+
+fn edit_completion(text: &str, cursor: usize, item: &ide::CompletionItem, range: std::ops::Range<usize>) -> Edit {
+    let std::ops::Range { start: from, end: to } = range;
     let line_start = text[..cursor].rfind('\n').map_or(0, |i| i + 1);
     let indent: String = text[line_start..]
         .chars()
@@ -2082,15 +2096,15 @@ pub fn completion_edit(text: &str, cursor: usize, item: &ide::CompletionItem) ->
         expand_snippet(&item.insert_text, &indent)
     } else {
         Expansion {
-            cursor: item.insert_text.len(),
-            text: item.insert_text.clone(),
+            cursor: item.text_edit.as_ref().map_or(&item.insert_text, |e| &e.new_text).len(),
+            text: item.text_edit.as_ref().map_or(&item.insert_text, |e| &e.new_text).clone(),
             select: None,
         }
     };
     let mut out = String::with_capacity(text.len() + exp.text.len());
     out.push_str(&text[..from]);
     out.push_str(&exp.text);
-    out.push_str(&text[cursor..]);
+    out.push_str(&text[to..]);
     Edit {
         text: out,
         cursor: from + exp.cursor,
@@ -2107,7 +2121,7 @@ pub fn rank<'a>(items: &'a [ide::CompletionItem], word: &str) -> Vec<&'a ide::Co
     let mut scored: Vec<(u8, &ide::CompletionItem)> = items
         .iter()
         .filter_map(|it| {
-            if word.is_empty() {
+            if it.map_name.is_some() || word.is_empty() {
                 return Some((0, it));
             }
             let label = it.label.to_lowercase();
@@ -2121,43 +2135,51 @@ pub fn rank<'a>(items: &'a [ide::CompletionItem], word: &str) -> Vec<&'a ide::Co
             }
         })
         .collect();
-    scored.sort_by(|a, b| (a.0, &a.1.sort_text).cmp(&(b.0, &b.1.sort_text)));
+    scored.sort_by(|a, b| {
+        (a.1.secondary.is_some(), a.0, &a.1.sort_text)
+            .cmp(&(b.1.secondary.is_some(), b.0, &b.1.sort_text))
+    });
     scored.into_iter().map(|(_, it)| it).collect()
 }
 
 /// The completions at `cursor` as rows of the list: ranked by the word
-/// before the cursor ([`rank`]), at most [`COMPLETIONS`], each with its
-/// edit.
+/// before the cursor ([`rank`]), at most [`COMPLETIONS`] in each group.
 pub fn completion_choices(text: &str, cursor: usize, items: &[ide::CompletionItem]) -> Vec<Choice> {
     let cursor = cursor.min(text.len());
     let word = &text[completion_start(text, cursor)..cursor];
+    let mut remaining = [COMPLETIONS; 2];
     rank(items, word)
         .into_iter()
-        .take(COMPLETIONS)
-        .map(|it| Choice {
-            label: it.label.clone(),
-            detail: it.detail.clone(),
-            doc: it.documentation.value.clone(),
-            edit: completion_edit(text, cursor, it),
+        .filter_map(|it| {
+            let budget = &mut remaining[usize::from(it.secondary.is_some())];
+            *budget = budget.checked_sub(1)?;
+            let range = completion_range(text, cursor, it);
+            Some(Choice {
+                label: it.label.clone(),
+                detail: it.detail.clone(),
+                map_name: it.map_name.clone(),
+                secondary: it.secondary.clone(),
+                replacement: Some(range.clone()),
+                doc: it.documentation.value.clone(),
+                edit: edit_completion(text, cursor, it, range),
+            })
         })
         .collect()
 }
 
-fn code_completions_at(text: &str, byte: usize, tags: Option<&ide::TagCatalog>) -> Vec<ide::CompletionItem> {
-    let pos = position_at(text, byte);
-    match tags {
-        Some(catalog) => ide::complete_with(text, pos, catalog),
-        None => ide::complete(text, pos),
-    }
-}
-
-pub(crate) fn code_menu(text: &str, byte: usize, tags: Option<&ide::TagCatalog>, manual: bool) -> Vec<Choice> {
+pub(crate) fn code_menu(text: &str, byte: usize, names: Option<&script_names::Index>, manual: bool) -> Vec<Choice> {
+    let byte = byte.min(text.len());
     let from = completion_start(text, byte);
     let word = &text[from..byte];
     if !manual && word.is_empty() && !text[..from].ends_with('.') && string_start(text, byte).is_none() {
         return Vec::new();
     }
-    let choices = completion_choices(text, byte, &code_completions_at(text, byte, tags));
+    let pos = position_at(text, byte);
+    let items = match names {
+        Some(names) => ide::level_completion_menu(text, pos, names),
+        None => ide::complete(text, pos),
+    };
+    let choices = completion_choices(text, byte, &items);
     if !manual && choices.len() == 1 && choices[0].label == word {
         Vec::new()
     } else {
@@ -2182,6 +2204,9 @@ pub fn fix_choices(text: &str, cursor: usize, actions: &[ide::CodeAction]) -> Ve
         .map(|a| Choice {
             label: a.title.clone(),
             detail: a.diagnostic.message.clone(),
+            map_name: None,
+            secondary: None,
+            replacement: None,
             doc: String::new(),
             edit: apply_text_edits(text, cursor, &a.edits),
         })

@@ -246,6 +246,7 @@ pub(crate) mod script_live;
 pub(crate) mod script_sample;
 pub mod script_swap;
 pub mod scripts;
+pub(crate) mod script_map_names;
 pub mod shared_refs;
 pub mod effect_edit;
 pub mod fx;

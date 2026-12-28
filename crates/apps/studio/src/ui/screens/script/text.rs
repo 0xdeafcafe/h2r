@@ -12,7 +12,7 @@ use super::{Wrong, found};
 use crate::app::scripts::nav::code::{self, Analysis, Language};
 use crate::app::scripts::nav::{self, Draft, Goes, Key as DraftKey};
 use crate::app::scripts::{Entry, Loaded, Target};
-use crate::app::{App, external, rules_edit};
+use crate::app::{App, rules_edit};
 use crate::theme::Fonts;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::code::{Fault, View};
@@ -32,6 +32,7 @@ const INSERT_ROWS: usize = 16;
 pub(super) struct Code {
     /// The map, compiles, undo steps and scenario revision `language` is of.
     stamp: (String, u64, (usize, usize), u64),
+    names: Option<script_names::Index>,
     language: Option<Language>,
     generation: u64,
     /// The definition, the other definitions' headers, the text and its
@@ -53,9 +54,11 @@ impl Code {
     fn read(&mut self, app: &App, l: &Loaded, key: &DraftKey, text: &str) -> (&Language, &Read) {
         let depth = app.scripts.edit.as_ref().map_or((0, 0), |d| d.depth());
         let stamp = (l.map.clone(), app.scripts.compiles, depth, app.session.world_rev());
-        if self.stamp != stamp || self.language.is_none() {
+        let names = app.level_name_index();
+        if self.stamp != stamp || self.names.as_ref().is_none_or(|old| !old.same_snapshot(&names)) {
             self.stamp = stamp;
-            self.language = Some(Language::new(external::context(l, app.session.scenario())));
+            self.names = Some(names);
+            self.language = Some(Language::new(app.script_context(l)));
             self.generation = self.generation.wrapping_add(1);
             self.read = None;
         }
@@ -85,13 +88,27 @@ impl HaloScript<'_> {
         self.language.source(&self.read.ahead, text)
     }
 
+    fn level_target(&self, text: &str, byte: usize) -> Option<script_names::Target> {
+        self.source(text).level_name_at(byte).and_then(|name| name.target)
+    }
+
     fn completions_from(text: &str, byte: usize, choices: Vec<code::Choice>) -> Vec<Completion> {
         let from = code::word_start(text, byte);
-        choices.into_iter().map(|choice| rules_edit::code_completion(
-            text,
-            from..byte,
-            rules_edit::Choice { label: choice.label, detail: choice.detail, doc: choice.doc, edit: choice.edit },
-        )).collect()
+        choices.into_iter()
+            .map(|choice| rules_edit::code_completion(text, from..byte, editor_choice(choice)))
+            .collect()
+    }
+}
+
+fn editor_choice(choice: code::Choice) -> rules_edit::Choice {
+    rules_edit::Choice {
+        label: choice.label,
+        detail: choice.detail,
+        doc: choice.doc,
+        edit: choice.edit,
+        map_name: choice.map_name,
+        secondary: choice.secondary,
+        replacement: choice.replacement,
     }
 }
 
@@ -123,8 +140,11 @@ impl CodeLanguage for HaloScript<'_> {
 
     fn hover(&self, text: &str, byte: usize) -> Option<String> {
         let hover = self.source(text).hover(byte);
-        let link = nav::goes(self.loaded, self.entry, text, byte)
-            .and_then(|to| describe(self.app, self.loaded, self.entry, to).ok())
+        let link = self.level_target(text, byte).map(|_| "opens the level definition".to_owned())
+            .or_else(|| {
+                nav::goes(self.loaded, self.entry, text, byte)
+                    .and_then(|to| describe(self.app, self.loaded, self.entry, to).ok())
+            })
             .map(|link| format!("{} {link}", host_shell::words::keys("Cmd+click")));
         match (hover, link) {
             (Some(hover), Some(link)) => Some(format!("{hover}\n\n{link}")),
@@ -137,7 +157,9 @@ impl CodeLanguage for HaloScript<'_> {
     }
 
     fn is_link(&self, text: &str, byte: usize) -> bool {
-        nav::goes(self.loaded, self.entry, text, byte).is_some() || self.definition(text, byte).is_some()
+        self.level_target(text, byte).is_some()
+            || nav::goes(self.loaded, self.entry, text, byte).is_some()
+            || self.definition(text, byte).is_some()
     }
 
     fn definition(&self, text: &str, byte: usize) -> Option<usize> {
@@ -172,8 +194,17 @@ struct Insert {
 pub(super) struct Text {
     code: Code,
     insert: Insert,
+    fixes: Option<Fixes>,
     /// The call being typed, for the status bar.
     pub signature: Option<String>,
+}
+
+struct Fixes {
+    key: DraftKey,
+    revision: u64,
+    generation: u64,
+    cursor: usize,
+    choices: Vec<rules_edit::Choice>,
 }
 
 /// What was asked in the text.
@@ -183,6 +214,8 @@ pub(super) struct Said {
     pub check: bool,
     /// The name clicked with Cmd held.
     pub goes: Option<Goes>,
+    /// The live level name to open.
+    pub target: Option<script_names::Target>,
     /// What is wrong with it as it is now.
     pub wrong: Vec<Wrong>,
     /// Why an editor command could not run.
@@ -239,12 +272,19 @@ impl Text {
         }).collect();
         let edit = d.caret.edit.take();
         let reveal = std::mem::take(&mut d.caret.reveal);
+        if edit.is_some() || self.fixes.as_ref().is_some_and(|fixes| {
+            fixes.key != *key || fixes.revision != d.revision || fixes.generation != read.generation
+                || fixes.cursor != d.caret.at
+        }) {
+            self.fixes = None;
+        }
         let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
         let result = d.code_editor.show(ui, fonts, &id, &mut d.text, &language, View {
             cursor: (reveal && edit.is_none()).then_some(d.caret.at),
             edit,
             reveal,
             faults: &faults,
+            fixes: self.fixes.as_ref().map_or(&[], |fixes| fixes.choices.as_slice()),
             diagnostic_stamp: read.generation,
             ..Default::default()
         });
@@ -252,11 +292,33 @@ impl Text {
         if result.changed {
             d.revision += 1;
         }
+        if result.changed || result.close_fixes || !result.focused
+            || self.fixes.as_ref().is_some_and(|fixes| fixes.cursor != result.cursor)
+        {
+            self.fixes = None;
+        }
+        let mut no_fixes = false;
+        if result.fixes {
+            let choices: Vec<_> = language.source(&d.text).fixes(result.cursor)
+                .into_iter().map(editor_choice).collect();
+            no_fixes = choices.is_empty();
+            self.fixes = (!no_fixes).then(|| Fixes {
+                key: key.clone(),
+                revision: d.revision,
+                generation: read.generation,
+                cursor: result.cursor,
+                choices,
+            });
+        }
         let mut goes = None;
+        let mut target = None;
         let mut missing_definition = false;
         if let Some(byte) = result.definition {
-            goes = nav::goes(l, e, &d.text, byte);
-            if goes.is_none() {
+            target = language.level_target(&d.text, byte);
+            if target.is_none() {
+                goes = nav::goes(l, e, &d.text, byte);
+            }
+            if target.is_none() && goes.is_none() {
                 if let Some(at) = language.definition(&d.text, byte) {
                     d.select(at, at);
                 } else {
@@ -278,6 +340,8 @@ impl Text {
             }
         } else if missing_definition {
             Some("There is no definition here to go to".into())
+        } else if no_fixes {
+            Some("There are no quick fixes here".into())
         } else {
             None
         };
@@ -286,7 +350,7 @@ impl Text {
             wrong = found(app, l, e, d, &read.analysis);
         }
         self.signature = result.signature;
-        Said { check: result.check, goes, wrong, notice }
+        Said { check: result.check, goes, target, wrong, notice }
     }
 
     /// The list of what can go in at the cursor, under the button just

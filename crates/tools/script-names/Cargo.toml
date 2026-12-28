@@ -1,0 +1,16 @@
+[package]
+name = "script-names"
+description = "Typed names and their definitions for the Studio script editors"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+memchr = "2"
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

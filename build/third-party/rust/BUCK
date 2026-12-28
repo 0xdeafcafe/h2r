@@ -16710,6 +16710,12 @@ cargo.rust_library(
     visibility = [],
 )
 
+alias(
+    name = "memchr",
+    actual = ":memchr-2",
+    visibility = ["PUBLIC"],
+)
+
 http_archive(
     name = "memchr-2.8.3.crate",
     sha256 = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
