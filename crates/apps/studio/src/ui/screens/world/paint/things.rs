@@ -317,7 +317,7 @@ fn rocks(ui: &Ui, app: &mut App) {
     };
     land::say(ui, Level::Info, &words);
     land::action_row(ui, |room, row| {
-        let half = ((room - space::word()) * 0.5).floor();
+        let half = land::half(room);
         let build = Button::new("paint-rocks-build", "Build them in", "Saves the level, builds the rocks into its ground and opens it again as you see it");
         if row.show(build.width(half).beside_field())
             && let Err(why) = app.rocks_build()
