@@ -404,7 +404,7 @@ fn tile(ui: &Ui, app: &App, draft: u64, take: &Take, loud: Option<&[u8]>, card: 
         layout::across(ui, actions.size(), &widths, space::ICON, |i, cell| {
             let action = match i {
                 0 => Button::new(&format!("voice-take-{n}-keep"), "Keep", "Puts it in the package as a sound, with its words and its lip movement")
-                    .icon(Icon::Done).key(Bound::Panel("Keep the take, or open the line")).off(off)
+                    .icon(Icon::Done).key(Bound::Panel("Keep the take, open the line, or tick it")).off(off)
                     .width(cell.width()).show(ui).then_some(Pressed::Keep),
                 1 => Button::new(&format!("voice-take-{n}-again"), "Again", "Says the same words another way. This one stays in the list")
                     .icon(Icon::Refresh).key(Bound::Panel("Say the take again")).off(wait)

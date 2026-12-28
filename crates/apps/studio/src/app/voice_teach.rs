@@ -25,7 +25,7 @@ use crate::voice::{Engine, Pcm, VoiceError, audio, f5, readable, write_atomic};
 /// How long what was read of the disk holds.
 const HOLDS: Duration = Duration::from_secs(1);
 /// The silence between a real line and what is heard after it.
-const GAP_MS: usize = 350;
+pub(crate) const GAP_MS: usize = 350;
 /// Steps of Undo that are kept.
 const STEPS_BACK: usize = 100;
 /// The lines it learns from, as the program reads them.
@@ -158,7 +158,9 @@ pub struct Board {
     pub left: Option<String>,
     /// Why the last one of them failed.
     pub failed: Option<String>,
-    /// Why it cannot be taught now.
+    /// Why nothing here can teach it.
+    pub cannot: Option<String>,
+    /// Why it cannot be taught now, that or another reason.
     pub off: Option<String>,
     /// The real line that each is heard beside, which they copy.
     pub real: Option<Taught>,
@@ -431,7 +433,7 @@ impl App {
         let needs_ms = (facts.standing.needs_minutes * 60_000.0) as u64;
         let listened = desk.listened;
         let cannot = facts.standing.train.as_ref().err().cloned();
-        let off = cannot.or_else(|| (running.is_some() && learning.is_none() && fetching.is_none()).then(|| "Something else is running. It can start when that is done, or is stopped".to_owned())).or_else(|| {
+        let off = cannot.clone().or_else(|| (running.is_some() && learning.is_none() && fetching.is_none()).then(|| "Something else is running. It can start when that is done, or is stopped".to_owned())).or_else(|| {
             (stage == Stage::Choosing || stage == Stage::Done).then(|| {
                 if desk.raw.is_empty() {
                     Some("It has no lines yet. Set up finds them".to_owned())
@@ -463,6 +465,7 @@ impl App {
             left: job.as_ref().and_then(left_of),
             job,
             failed,
+            cannot,
             off,
             real,
         })

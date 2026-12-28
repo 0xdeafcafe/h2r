@@ -13528,6 +13528,7 @@ dependencies = [
  "ureq",
  "variants",
  "vfs",
+ "voice-teach",
  "vr-grip",
  "vt100",
  "wasm-bindgen",

@@ -1,6 +1,7 @@
 //! A voice (docs/apps/studio/design/voice.md): the voices at the left
 //! ([`voices`]), and of the one in front its lines, with a new one over
-//! them ([`say`], [`lines`]), or the steps that make it ready ([`setup`]).
+//! them ([`say`], [`lines`]), the steps that make it ready
+//! ([`setup`]), or what it learns from and how it came out ([`teach`]).
 //! What is set about the line or the voice is at the right ([`side`]).
 //!
 //! It draws what `app::voice_lines`, `app::voice_takes` and
@@ -11,6 +12,7 @@ mod lines;
 mod say;
 mod setup;
 mod side;
+mod teach;
 mod voices;
 
 use dear_imgui_rs::{Key, PopupQueryFlags, Ui};
@@ -40,10 +42,12 @@ use crate::voice::{Engine, VoiceError};
 const VOICES: &str = "voices";
 const PROPERTIES: &str = "properties";
 
-const SHOWS: [(&str, &str); 2] = [
+const SHOWS: [(&str, &str); 3] = [
     ("Lines", "What the voice says, and new lines for it (1)"),
     ("Set up", "How the voice stands, and what it needs to say new lines (2)"),
+    ("Teach", "The lines it learns from, and how it came out (3)"),
 ];
+const PANES: [Shows; 3] = [Shows::Lines, Shows::Setup, Shows::Teach];
 const FILTER: &str = "##voice-filter-list";
 const FIND_W: f32 = size::LEFT.1[0];
 const STOP_W: f32 = size::VALUE_ROW_NUMBER;
@@ -99,6 +103,11 @@ fn secs(ms: u64) -> String {
 /// A waveform of `loud`, a bar for each, between `a` and `b`. What was
 /// heard of it, `along` from 0 to 1, is lit.
 fn wave(dl: &Paint, a: [f32; 2], b: [f32; 2], loud: &[u8], along: Option<f32>) {
+    wave_in(dl, a, b, loud, along, t::DIM);
+}
+
+/// [`wave`] in the colour `ink`.
+fn wave_in(dl: &Paint, a: [f32; 2], b: [f32; 2], loud: &[u8], along: Option<f32>, ink: [f32; 4]) {
     let (w, h) = (b[0] - a[0], b[1] - a[1]);
     if loud.is_empty() || w < 4.0 {
         return;
@@ -109,7 +118,7 @@ fn wave(dl: &Paint, a: [f32; 2], b: [f32; 2], loud: &[u8], along: Option<f32>) {
         let x = a[0] + step * i as f32;
         let tall = (f32::from(*v) / 255.0 * h * 0.5).max(0.5);
         let lit = along.is_some_and(|at| (i as f32 + 0.5) / (loud.len() as f32) <= at);
-        fill(dl, [x, mid - tall], [x + (step - 1.0).max(1.0), mid + tall], if lit { t::ACCENT_HOVER } else { t::DIM });
+        fill(dl, [x, mid - tall], [x + (step - 1.0).max(1.0), mid + tall], if lit { t::ACCENT_HOVER } else { ink });
     }
 }
 
@@ -120,6 +129,11 @@ enum Sound {
     Line(Pick),
     /// A real line, and then this take.
     Beside(u64, usize),
+    /// A line it learns from.
+    Learns(String),
+    /// One of the three lines as it was said after a step, and whether the
+    /// real line goes before it.
+    Point(u64, usize, bool),
 }
 
 /// What the page plays now.
@@ -155,6 +169,8 @@ impl Ears {
             Sound::Take(draft, n) => app.new_line_play(*draft, *n),
             Sound::Line(pick) => app.voice_play(voice, pick),
             Sound::Beside(draft, n) => app.voice_compare(*draft, *n, None).map(drop),
+            Sound::Learns(id) => app.voice_taught_play(voice, id),
+            Sound::Point(step, n, real) => app.voice_sample_play(voice, *step, *n, *real),
         };
         self.now = said(app, done).map(|()| what);
     }
@@ -166,6 +182,7 @@ pub(super) struct Voice {
     say: say::Say,
     lines: lines::Lines,
     setup: setup::Steps,
+    teach: teach::Teach,
     side: side::Side,
     ears: Ears,
     /// The voice drawn last.
@@ -234,7 +251,7 @@ impl Voice {
         if io.want_text_input() || ui.is_any_item_active() || io.key_shift() {
             return;
         }
-        for (key, to) in [(Key::Key1, Shows::Lines), (Key::Key2, Shows::Setup)] {
+        for (key, to) in [(Key::Key1, Shows::Lines), (Key::Key2, Shows::Setup), (Key::Key3, Shows::Teach)] {
             if pressed(ui, key) {
                 cx.app.voices.pane = to;
             }
@@ -245,6 +262,9 @@ impl Voice {
         if pressed(ui, Key::N) {
             another(cx.app, voice);
             self.say.type_in();
+        }
+        if cx.app.voices.pane == Shows::Teach && !kit_keys::steering() {
+            self.teach.keys(ui, cx.app, voice, &mut self.ears);
         }
         if !lines {
             return;
@@ -298,6 +318,12 @@ impl Voice {
     /// What the status line says of `voice`.
     fn words(&mut self, app: &mut App, voice: &str) -> Status {
         let cell = |id: &'static str, words: String, does: &'static str, acts: bool| Cell { id, words, does, acts };
+        if app.voices.pane == Shows::Teach
+            && let Some(b) = app.voice_board(voice)
+        {
+            let (hint, cells) = teach::status(&b);
+            return Status { hint: hint.to_owned(), cells: cells.into_iter().map(|(id, words, does)| cell(id, words, does, false)).collect() };
+        }
         let mut cells = Vec::new();
         let left = app.takes_left();
         if left > 0 {
@@ -326,6 +352,7 @@ impl Voice {
             Shows::Lines if draft(app, voice).is_some_and(|d| d.front().is_some()) => "Space plays a take, Return keeps it.",
             Shows::Lines => "Type a line, then Command Return says it.",
             Shows::Setup => "The steps go from the top. Stop, over them, ends the one that runs.",
+            Shows::Teach => "",
         };
         Status { hint: hint.to_owned(), cells }
     }
@@ -341,6 +368,7 @@ impl Voice {
             self.shown = voice.to_owned();
             self.side.reset();
             self.lines = lines::Lines::default();
+            self.teach = teach::Teach::default();
         }
     }
 
@@ -358,14 +386,18 @@ impl Voice {
 
     fn left(&mut self, cx: &mut Cx<'_, '_>, voice: &str) {
         let ui = cx.ui;
-        let on = usize::from(cx.app.voices.pane == Shows::Setup);
-        if let Some(n) = tabs::switch(ui, "voice-shows", &SHOWS, on) {
-            cx.app.voices.pane = if n == 1 { Shows::Setup } else { Shows::Lines };
+        let on = PANES.iter().position(|p| *p == cx.app.voices.pane).unwrap_or(0);
+        if let Some(pane) = tabs::switch(ui, "voice-shows", &SHOWS, on).and_then(|n| PANES.get(n)) {
+            cx.app.voices.pane = *pane;
         }
         if on == 1 {
             return;
         }
         bar::gap(ui);
+        if on == 2 {
+            self.play(cx, voice);
+            return;
+        }
         let new = Button::new("voice-new", "New line", "Starts another line. The one that is open waits in the list").icon(Icon::Add).key(Bound::Panel("Start another line"));
         if bar::centred(ui, size::BUTTON, || new.show(ui)) {
             another(cx.app, voice);
@@ -394,8 +426,9 @@ impl Voice {
         let ui = cx.ui;
         let row = self.lines.front(cx.app).map(Sound::Line);
         let take = draft(cx.app, voice).and_then(|d| d.front().filter(|t| t.said.is_some()).map(|t| Sound::Take(d.id, t.n)));
-        let what = row.or(take);
-        let off = what.is_none().then_some("Pick a line, or make a take first");
+        let teach = cx.app.voices.pane == Shows::Teach;
+        let what = if teach { self.teach.front(cx.app, voice) } else { row.or(take) };
+        let off = what.is_none().then_some(if teach { "Pick a line first" } else { "Pick a line, or make a take first" });
         if Tool::new("voice-play", Icon::Play, "Play", "Plays the take or the line that is picked").key(Bound::Panel("Play what is picked, or stop")).off(off).show(ui)
             && let Some(what) = what
             && !self.ears.on(&what)
@@ -429,6 +462,21 @@ impl Voice {
             cx.app.voices.view.find = find;
         }
         bar::next(ui);
+        if cx.app.voices.pane == Shows::Teach {
+            let now = self.teach.listed;
+            if Tool::new("voice-filter", Icon::Filter, "Which lines", "Only the ones it learns from, or those that are left out").switch(now != Default::default()).show(ui) {
+                menu::open_below(ui, FILTER, false);
+            }
+            if let Some(_list) = menu::popup(ui, FILTER) {
+                for (n, (listed, words)) in teach::Listed::ALL.into_iter().enumerate() {
+                    if MenuRow::new(&format!("voice-listed-{n}"), words).radio(listed == now).show(ui) {
+                        self.teach.listed = listed;
+                        ui.close_current_popup();
+                    }
+                }
+            }
+            return;
+        }
         let shown = cx.app.voices.view.shown;
         let narrowed = shown != Default::default();
         if Tool::new("voice-filter", Icon::Filter, "Which lines", "Only the real ones, the made ones, or those with no words").switch(narrowed).show(ui) {
@@ -495,8 +543,10 @@ impl Screen for Voice {
         match cx.app.voices.pane {
             Shows::Lines => self.page(cx, &voice),
             Shows::Setup => self.setup.draw(cx, &voice),
+            Shows::Teach => self.teach.draw(cx, &voice, &mut self.ears),
         }
         self.lines.removal(cx, &voice);
+        self.side.removal(cx, &voice);
         self.status = self.words(cx.app, &voice);
         crate::ui::kit::touch::settle_cursor(ui);
     }

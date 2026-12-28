@@ -193,6 +193,11 @@ pub fn time_left(took: Duration, done: u64, left: u64) -> Option<String> {
     })
 }
 
+/// How far a job is, where it counts.
+pub fn share_of_job(job: &JobView) -> Option<f32> {
+    (job.progress.total > 0).then(|| share_of(&job.progress))
+}
+
 pub(super) fn left_of(job: &JobView) -> Option<String> {
     let (at, first) = job.feed.first?;
     let p = &job.progress;

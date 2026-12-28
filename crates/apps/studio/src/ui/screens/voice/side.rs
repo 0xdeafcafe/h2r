@@ -13,24 +13,29 @@ use crate::app::new_line::Draft;
 use crate::app::voice_cast::{CastChange, LANGUAGES, pronouns};
 use crate::app::voice_lines::Pick;
 use crate::app::voice_setup::long;
+use crate::app::voice_teach::{Change, Stage};
 use crate::app::voice_takes::{Lips, SPOKEN, engine_of};
 use crate::app::voices::Pane as Shows;
 use crate::app::{Action, Doc};
 use crate::theme;
-use crate::ui::kit::layout::{self, Pad};
-use crate::ui::kit::button::{Button, check};
-use crate::ui::kit::field::{Combo, Shown, TextField};
+use crate::ui::kit::layout::{self, Len, Pad};
+use crate::ui::kit::menu;
+use crate::ui::kit::button::{Button, Tool, check};
+use crate::ui::kit::field::{Combo, Number, Shown, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::words::paragraph;
 use crate::ui::kit::touch::{scroll};
 use crate::ui::screens::model::parts::{Names, Picking, property, words_in};
 use crate::ui::screens::parts::{opens, thumbnail};
 use crate::ui::shell::Cx;
 use crate::voice::dataset::{leaf, norm};
+use crate::voice::f5;
 use crate::voice::Engine;
 
 const FACE_H: f32 = size::LIST_SIDE_MIN;
+const REMOVE: &str = "##voice-kept-remove";
 /// How many of a voice's lines are asked whose face says them.
 const ASKED: usize = 8;
 /// Frames what is set about a voice holds before its file is read again.
@@ -92,6 +97,11 @@ pub(super) struct Side {
     picking: Picking,
     face: Option<Face>,
     set: Option<(String, usize, Set)>,
+    /// How long it learns, while the number is in hand: which of the two.
+    asked: Option<(usize, f32)>,
+    /// The kept voice that is asked about before it is removed, and whether
+    /// the question is still to be put.
+    removing: Option<(String, bool)>,
 }
 
 /// `text` when it says something.
@@ -102,6 +112,12 @@ fn some(text: &str) -> Option<String> {
 /// The words between commas.
 fn listed(text: &str) -> Vec<String> {
     text.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+}
+
+/// `26 December`, of seconds since 1970.
+fn day(at: u64) -> String {
+    let heading = crate::app::dates::day_heading(at * 1000, crate::app::dates::now_ms());
+    heading.split_once(' ').map_or(heading.clone(), |(_, rest)| rest.to_owned())
 }
 
 /// `16 MB`.
@@ -119,6 +135,7 @@ impl Side {
     pub(super) fn reset(&mut self) {
         self.typed = Typed::default();
         self.set = None;
+        (self.asked, self.removing) = (None, None);
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, lines: &mut Lines, ears: &mut Ears) {
@@ -132,6 +149,10 @@ impl Side {
             self.portrait(cx, &voice, ears);
             if cx.app.voices.pane == Shows::Setup {
                 self.voice(cx, &voice);
+                return;
+            }
+            if cx.app.voices.pane == Shows::Teach {
+                self.taught(cx, &voice);
                 return;
             }
             match lines.front(cx.app) {
@@ -324,6 +345,120 @@ impl Side {
         }
         if self.open(ui, 3, host_shell::words::fixed("Kept on this Mac")) {
             stays(cx, voice, their);
+        }
+    }
+
+    /// What it says each time, how long it learns, and what was kept.
+    fn taught(&mut self, cx: &mut Cx<'_, '_>, voice: &str) {
+        let ui = cx.ui;
+        let Some(b) = cx.app.voice_board(voice) else {
+            words_in(ui, "Fish Audio has its own voice for the announcer: there is nothing to teach");
+            return;
+        };
+        let learning = matches!(b.stage, Stage::Learning).then_some("It says the same lines until it is done, or starts again");
+        let mut change = None;
+        if self.open(ui, 0, "Says each time") {
+            layout::column(ui, |column| {
+                column.inset(Pad::sides(space::EDGE, space::ICON), |inner| {
+                    inner.gap(space::ICON);
+                    for (n, says) in b.choices.say.iter().enumerate() {
+                        let name = format!("Line {} of 3", n + 1);
+                        let tip = Tip::new(&name, "Said before it begins and at every stop. A plain one, a question and a shout tell the most");
+                        inner.put(|w| {
+                            if let Some(v) = self.typed.text(ui, &format!("voice-says-{n}"), tip, "A line for it to say", says, w, learning) {
+                                change = Some(Change::Say(n, v));
+                            }
+                        });
+                    }
+                });
+            });
+            words_in(ui, "The same three at every stop, so you can hear what changed.");
+        }
+        if self.open(ui, 1, "How long") {
+            let rows = [
+                ("voice-teach-steps", "Steps", "How many times it goes over a line. More is nearer to the voice, until it only repeats what it heard", [50.0, 5_000.0], b.choices.steps(b.ready.lines), ""),
+                ("voice-teach-every", "Hear it every", "How often it stops to say the three lines", [50.0, 1_000.0], b.choices.every(b.ready.lines), "steps"),
+            ];
+            for (n, (id, name, does, ends, now, unit)) in rows.into_iter().enumerate() {
+                let tip = Tip::new(name, does);
+                property(ui, &format!("{id}-row"), tip, "", learning, |w| {
+                    let mut v = self.asked.filter(|(of, _)| *of == n).map_or(now as f32, |(_, v)| v);
+                    if Number::new(id, tip, w).ends(ends).step(10.0, 0).unit(unit).off(learning).show(ui, &mut v) {
+                        self.asked = Some((n, v));
+                    }
+                });
+            }
+            // One step of Undo, however far it was dragged.
+            if !ui.is_any_item_active()
+                && let Some((n, v)) = self.asked.take()
+            {
+                let v = Some(v.round() as u64);
+                change = Some(if n == 0 { Change::Steps(v) } else { Change::Every(v) });
+            }
+        }
+        if let Some(change) = change {
+            let done = cx.app.voice_teach_set(voice, change);
+            tell(cx.app, done);
+        }
+        if self.open(ui, 2, host_shell::words::fixed("Kept on this Mac")) {
+            if b.kept.is_empty() {
+                words_in(ui, "Nothing yet");
+            }
+            for k in b.kept.iter() {
+                let used = b.in_use.as_deref() == Some(k.id.as_str());
+                let name = format!("Step {}", k.step);
+                let words = format!("{}{}, {}", if used { "In use, " } else { "" }, day(k.began), megabytes(k.bytes));
+                let from = format!("From {} lines, {}", k.lines, long(k.ms));
+                let tip = Tip::new(&name, if used { "This one says the new lines" } else { "Says the new lines with this one" }).note(&from);
+                property(ui, &format!("voice-kept-{}-row", k.id), tip, "", None, |w| {
+                    layout::across(ui, [w, size::FIELD], &[Len::REST, Len::Is(size::TOOL)], space::ICON, |n, part| {
+                        if n == 0 {
+                            if Shown::opens(&format!("voice-kept-{}", k.id), tip, &words, part.width()).show(ui).clicked && !used {
+                                let done = cx.app.voice_teach_use(voice, &k.id);
+                                tell(cx.app, done);
+                            }
+                        } else if Tool::new(&format!("voice-kept-remove-{}", k.id), Icon::Delete, "Remove", "Takes it off this computer").show(ui) {
+                            self.removing = Some((k.id.clone(), true));
+                        }
+                    });
+                });
+            }
+        }
+        if self.open(ui, 3, "Learns with") {
+            let model = format!("F5, {}", megabytes(f5::base_bytes()));
+            let rows = [("Model", "The voice that every other starts from", model.as_str()), ("Terms", f5::TERMS, "Not for commercial use")];
+            for (n, (name, does, value)) in rows.into_iter().enumerate() {
+                let tip = Tip::new(name, does);
+                property(ui, &format!("voice-with-{n}-row"), tip, "", None, |w| {
+                    Shown::new(&format!("voice-with-{n}"), tip, value, w).show(ui);
+                });
+            }
+        }
+    }
+
+    /// The question before a kept voice is removed, while it is asked.
+    pub(super) fn removal(&mut self, cx: &mut Cx<'_, '_>, voice: &str) {
+        let ui = cx.ui;
+        let Some((id, ask)) = &mut self.removing else { return };
+        if std::mem::take(ask) {
+            menu::open_here(ui, REMOVE);
+        }
+        let Some(_popup) = menu::here(ui, REMOVE) else {
+            self.removing = None;
+            return;
+        };
+        let answer = layout::column_wide(ui, size::EMPTY_WIDTH, |column| {
+            column.gap(space::WORD);
+            column.put(|w| paragraph(ui, host_shell::words::fixed("Remove this voice from this Mac? The lines it said stay. Learning it again takes as long as it did."), t::TEXT, w));
+            column.put(|_| menu::popup_actions(ui, "voice-kept-gone", "Remove", true, None))
+        });
+        let Some(yes) = answer else { return };
+        ui.close_current_popup();
+        let id = std::mem::take(id);
+        self.removing = None;
+        if yes {
+            let done = cx.app.voice_teach_remove(voice, &id);
+            tell(cx.app, done);
         }
     }
 

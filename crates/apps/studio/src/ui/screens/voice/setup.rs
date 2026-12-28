@@ -70,7 +70,11 @@ fn press(app: &mut App, voice: &str, act: Act) {
         Act::ReadLevel => app.voice_read(voice, false).map(drop),
         Act::ReadAll => app.voice_read(voice, true).map(drop),
         Act::Listen => app.voice_listen(voice).map(drop),
-        Act::Teach => app.voice_clone_train(voice, None, None).map(drop),
+        // What it learns from and how it came out have a page of their own.
+        Act::Teach => {
+            app.voices.pane = Shows::Teach;
+            return;
+        }
         Act::Write => {
             another(app, voice);
             return;
