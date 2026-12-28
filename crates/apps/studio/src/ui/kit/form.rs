@@ -193,6 +193,7 @@ impl Property<'_> {
         field::plain();
         ui.group(|| field((room - label_w - trail).max(1.0), &name));
         let foot = (ui.item_rect_max()[1] + top - y).max(y + height);
+        let _ = crate::paint_probe::pose::anchor(self.id, self.tip.name, [y, foot], None);
         audit_form_row(ui, self.tip.name, [x, y, x + room, foot], label_w - space::tab());
         let plain = field::plain() && self.change == Change::None;
         if !self.fixed && !plain {
@@ -258,6 +259,7 @@ impl Property<'_> {
         let room = avail - label_w;
         ui.group(|| field(w, &name));
         let foot = (ui.item_rect_max()[1] + inset).max(y + size::form_row());
+        let _ = crate::paint_probe::pose::anchor(self.id, self.tip.name, [y, foot], None);
         audit_form_row(ui, self.tip.name, [x, y, x + avail, foot], label_w - space::icon());
         let note_room = room - w - space::WORD;
         if note_room > 0.0 {
@@ -396,6 +398,10 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     }
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
+    let before = *open;
+    if let Some(want) = crate::paint_probe::pose::anchor(id, words, [y, y + size::BAND], Some(before)) {
+        *open = want;
+    }
     let actions = tools_w.max(rows.unwrap_or_default().action_width());
     let grid = super::row::RowGrid::new(ui, x, w, 0, actions);
     let tip = Tip::new(words, "Folds and opens the category").note(note).key(Bound::Focused("Space"));
@@ -418,7 +424,7 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     }
     text(ui, &dl, fit.x, on.min[1], size::BAND, fit.width, t::DIM, fit.value);
     on.ring(ui, &dl, false);
-    let flipped = folded(ui, &on, open);
+    let flipped = folded(ui, &on, open) || before != *open;
     if tools_w > 0.0 {
         ui.set_cursor_screen_pos([grid.action, mid(y, size::BAND, size::TOOL)]);
         tools();
@@ -805,6 +811,10 @@ fn section_with(
     let [x, y] = ui.cursor_screen_pos();
     let Head { id, words, note, tools_w, .. } = *head;
     let empty = entry == Some("");
+    let state = (!empty).then_some(*open);
+    if let Some(want) = crate::paint_probe::pose::anchor(id, words, [y, y + size::BLOCK], state) {
+        *open = want;
+    }
     let deep = depth();
     let w = if entry.is_some() { ui.content_region_avail()[0].max(1.0) } else { section_width(ui) };
     let outer = || FORMS.with(|f| f.borrow().sections.iter().rev().find(|s| s.depth < deep).map(|s| s.ink));

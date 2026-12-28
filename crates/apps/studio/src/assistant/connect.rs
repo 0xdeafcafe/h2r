@@ -188,6 +188,19 @@ pub struct Machine {
 }
 
 impl Machine {
+    /// The headless assistant's sign-in answers, with no executable, network
+    /// or password store behind them.
+    pub(crate) fn signed_in_stand_in() -> Self {
+        Self {
+            find: Arc::new(|name| Some(PathBuf::from("/apps").join(name))),
+            run: Arc::new(|inv| {
+                let codex = inv.program.ends_with("codex") || inv.args.iter().any(|a| a == "codex");
+                Ok((true, if codex { "Logged in using ChatGPT" } else { r#"{"loggedIn":true}"# }.to_owned()))
+            }),
+            ..Self::empty()
+        }
+    }
+
     /// This one. A test of the rest of Studio finds nothing on it, so that
     /// none starts a real conversation.
     pub fn this() -> Self {
@@ -288,6 +301,14 @@ impl Default for Links {
 impl Links {
     pub fn with(machine: Machine) -> Self {
         Self { machine, ..Self::default() }
+    }
+
+    pub(crate) fn signed_in_stand_in() -> Self {
+        Self {
+            machine: Machine::signed_in_stand_in(),
+            seen: Choice::ALL.into_iter().map(|choice| (choice, (Standing::Ready("Signed in"), Instant::now()))).collect(),
+            coming: HashMap::new(),
+        }
     }
 
     /// How `choice` stands, asked for again when that is old.

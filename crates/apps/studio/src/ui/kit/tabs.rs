@@ -108,6 +108,9 @@ impl DocTab<'_> {
         let tip = Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"));
         tab_focus(ui, TAB, index);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [hit_width, size::TAB], &tip));
+        if ui.is_item_visible() {
+            crate::paint_probe::pose::tab(self.id, self.words, self.on, self.dirty);
+        }
         super::focus::row(ui);
         let at = x + self.name_at();
         let (name, room) = (self.shown(), (width - self.after_name(tools) - self.name_at()).max(0.0));
