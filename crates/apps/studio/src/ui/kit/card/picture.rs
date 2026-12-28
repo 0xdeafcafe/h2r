@@ -2,8 +2,28 @@
 
 use dear_imgui_rs::{DrawListMut, TextureId, Ui};
 
-use crate::theme;
+use super::{Shown, cover_uv, illustration};
+use crate::theme::{self, Paint};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tile::media_image;
+
+/// A photo fills its frame at full strength. Control styling applies to
+/// the caption and frame, while the pixels remain readable.
+pub(super) fn cover_on(dl: &Paint, (texture, size): Shown, a: [f32; 2], b: [f32; 2], focus: [f32; 2]) {
+    let (from, to) = cover_uv(size, [b[0] - a[0], b[1] - a[1]], focus);
+    dl.image(texture, a, b, from, to, theme::IMAGE);
+}
+
+/// A card-sized picture, using kit art when a preview is unavailable.
+pub(crate) fn preview(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], shown: Option<Shown>, icon: Icon) {
+    match shown {
+        Some(shown) => {
+            dl.add_rect(a, b, theme::look_colour(super::THUMB)).filled(true).build();
+            cover_on(dl, shown, a, b, [0.5; 2]);
+        }
+        None => illustration::draw(ui, dl, a, b, icon),
+    }
+}
 
 /// The square backing of a picture, with an optional one-point edge.
 pub(crate) fn frame(ui: &Ui, bounds: [[f32; 2]; 2], backing: [f32; 4], edge: Option<[f32; 4]>) {

@@ -15,6 +15,7 @@ use crate::ui::kit::touch::{cut_to, end_at, fill, label, mid, text, tight, touch
 /// and the game view keep all their pixels.
 pub(crate) fn media_image(ui: &Ui, texture: dear_imgui_rs::TextureId, size: [f32; 2]) {
     let _image = ui.push_style_var(StyleVar::ImageRounding(theme::CONTAINER_R));
+    let _alpha = ui.push_style_var(StyleVar::Alpha(1.0));
     ui.image(texture, size);
 }
 
@@ -100,9 +101,7 @@ pub(crate) fn thumb_row_with(
         let (a, end) = ([left, top], [left + THUMB_PICTURE, top + THUMB_PICTURE]);
         fill(&dl, a, end, t::WELL);
         match thumb {
-            RowThumb::Image(tex) => crate::ui::kit::card::picture::part(
-                ui, tex, [a, end], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::IMAGE),
-            ),
+            RowThumb::Image(tex) => dl.image(tex, a, end, [0.0; 2], [1.0; 2], theme::IMAGE),
             RowThumb::Glyph(glyph, colour) => {
                 let _icon = crate::ui::kit::icon::font_size(ui, size::ICON);
                 let centre = mid(left, THUMB_PICTURE, ui.calc_text_size(glyph)[0]);

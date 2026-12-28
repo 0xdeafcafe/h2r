@@ -10,7 +10,8 @@
 use dear_imgui_rs::Ui;
 
 use super::button::{Button, Tone, Tool};
-use super::card::{Shown, cover};
+use super::card::{Shown, picture as card_picture};
+pub(crate) use super::card::topic::Topic;
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
@@ -23,11 +24,9 @@ pub(crate) const SECTION: f32 = 28.0;
 pub(crate) const INSET: f32 = 12.0;
 /// A row of [`Link`]s, and one of [`Was`].
 pub(crate) const LINK: f32 = 24.0;
-pub(crate) const WAS: f32 = 40.0;
+pub(crate) const WAS: f32 = size::ROW;
 /// A line of words that go over several.
 const LINE: f32 = 16.0;
-/// The same in the small face.
-const SMALL_LINE: f32 = 14.0;
 /// Over and under a row of words.
 const ROW_PAD: f32 = 6.0;
 
@@ -133,14 +132,10 @@ impl<'a> Link<'a> {
     }
 }
 
-/// A picture, or while there is none the icon of its kind, in a frame.
+/// A photo or illustration, inside a frame.
 pub(super) fn picture(ui: &Ui, dl: &Paint, a: [f32; 2], size: [f32; 2], shown: Option<Shown>, icon: Icon) {
     let b = [a[0] + size[0], a[1] + size[1]];
-    fill(dl, a, b, t::WELL);
-    match shown {
-        Some(shown) => cover(ui, shown, a, b, [0.5; 2]),
-        None => icon::draw(ui, icon, [mid(a[0], size[0], size::ICON), mid(a[1], size[1], size::ICON)]),
-    }
+    card_picture::preview(ui, dl, a, b, shown, icon);
     line(dl, a, b, t::LINE);
 }
 
@@ -176,7 +171,7 @@ struct WasColumns {
 }
 
 /// A row's picture, its last two columns and the gap between any two.
-const WAS_PICTURE: [f32; 2] = [48.0, 28.0];
+const WAS_PICTURE: [f32; 2] = [32.0, 18.0];
 const WAS_PACKAGE: f32 = 104.0;
 const WAS_WHEN: f32 = 88.0;
 /// The least a row is wide to say what was done, and to name the package.
@@ -211,15 +206,11 @@ impl Was<'_> {
         picture(ui, &dl, [x + INSET, mid(y, WAS, WAS_PICTURE[1])], WAS_PICTURE, self.picture, self.icon);
         let c = was_columns(width);
         let star = if self.unsaved { "*" } else { "" };
-        text(ui, &dl, x + c.name.0, y + 4.0, LINE + 2.0, c.name.1, ink, &format!("{}{star}", self.tip.name));
+        text(ui, &dl, x + c.name.0, y, WAS, c.name.1, ink, &format!("{}{star}", self.tip.name));
         text(ui, &dl, x + c.said.0, y, WAS, c.said.1, label_ink, self.said);
         text(ui, &dl, x + c.package.0, y, WAS, c.package.1, dim, self.package);
         let when_w = ui.calc_text_size(self.when)[0].min(c.when.1);
         text(ui, &dl, x + c.when.0 + c.when.1 - when_w, y, WAS, when_w + 1.0, dim, self.when);
-        {
-            let _small = crate::ui::kit::words::push_caption(ui);
-            text(ui, &dl, x + c.name.0, y + 21.0, SMALL_LINE, c.name.1, dim, self.kind);
-        }
         on.ring(ui, &dl, lit);
         on
     }
@@ -474,72 +465,9 @@ pub(crate) fn step_open(ui: &Ui, n: usize, stage: Stage, title: &str, about: &st
     end_at(ui, [x, foot]);
 }
 
-/// Something that can be made: a card with a picture of it.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Topic<'a> {
-    pub id: &'a str,
-    /// Its name, and what somebody has when they are done.
-    pub tip: Tip<'a>,
-    pub about: &'a str,
-    pub picture: Option<Shown>,
-    pub icon: Icon,
-    pub selected: bool,
-}
-
-/// Between two cards, round them, and a card's picture.
-const TOPIC_GAP: f32 = 4.0;
-const TOPIC_PAD: f32 = 8.0;
-const TOPIC_PICTURE: [f32; 2] = [60.0, 40.0];
-/// The least a card is wide: its picture, and room for the longest word of
-/// a name.
-const TOPIC_LEAST: f32 = 164.0;
-
-/// How many cards stand side by side in `width`: five, three or two, so ten
-/// of them never leave one alone on a row for want of a little room.
-pub(crate) fn topics_across(width: f32) -> usize {
-    let fits = |n: usize| (width - 2.0 * TOPIC_PAD - (n - 1) as f32 * TOPIC_GAP) / n as f32 >= TOPIC_LEAST;
-    [5, 3, 2].into_iter().find(|n| fits(*n)).unwrap_or(1)
-}
-
-/// The cards, in rows across `width`. Every one is as tall as the one with
-/// the most to say, and no word is cut. The one pressed.
+/// The compact cards of what can be made.
 pub(crate) fn topics(ui: &Ui, cards: &[Topic<'_>], width: f32) -> Option<usize> {
-    let [x, y] = ui.cursor_screen_pos();
-    let across = topics_across(width);
-    let w = ((width - 2.0 * TOPIC_PAD - (across - 1) as f32 * TOPIC_GAP) / across as f32).floor();
-    let left = space::ICON + TOPIC_PICTURE[0] + space::WORD;
-    let room = w - left - space::ICON;
-    let words = |card: &Topic<'_>| {
-        let name = flow_h(ui, room, LINE, card.tip.name);
-        let _small = crate::ui::kit::words::push_caption(ui);
-        (name, flow_h(ui, room, SMALL_LINE, card.about))
-    };
-    let sizes: Vec<(f32, f32)> = cards.iter().map(words).collect();
-    let tall = sizes.iter().map(|(name, about)| name + about + 2.0 * space::ICON).fold(TOPIC_PICTURE[1] + 2.0 * space::ICON + 2.0, f32::max);
-    let mut hit = None;
-    for (n, (card, (name_h, about_h))) in cards.iter().zip(&sizes).enumerate() {
-        let at = [x + TOPIC_PAD + (n % across) as f32 * (w + TOPIC_GAP), y + TOPIC_PAD + (n / across) as f32 * (tall + TOPIC_GAP)];
-        ui.set_cursor_screen_pos(at);
-        let on = tight(ui, || touch(ui, &label(card.tip.name, card.id), [w, tall], &card.tip));
-        let dl = theme::paint();
-        let face = if card.selected { t::SELECTED_CARD } else { on.ease(t::WINDOW, t::POPUP_HOVER, t::BUTTON_PRESS) };
-        fill(&dl, on.min, on.max, face);
-        line(&dl, on.min, on.max, if card.selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
-        picture(ui, &dl, [at[0] + space::ICON, mid(at[1], tall, TOPIC_PICTURE[1])], TOPIC_PICTURE, card.picture, card.icon);
-        let top = mid(at[1], tall, name_h + about_h);
-        flow(ui, &dl, [at[0] + left, top], room, LINE, t::TEXT, card.tip.name);
-        {
-            let _small = crate::ui::kit::words::push_caption(ui);
-            flow(ui, &dl, [at[0] + left, top + name_h], room, SMALL_LINE, t::DIM, card.about);
-        }
-        on.ring(ui, &dl, false);
-        if on.clicked {
-            hit = Some(n);
-        }
-    }
-    let rows = cards.len().div_ceil(across) as f32;
-    end_at(ui, [x, y + 2.0 * TOPIC_PAD + rows * tall + (rows - 1.0).max(0.0) * TOPIC_GAP]);
-    hit
+    super::card::topic::show(ui, cards, width, false)
 }
 
 /// Something new, `width` wide: its name with a link at its right, and a
@@ -657,11 +585,6 @@ mod tests {
             }
             assert!((end - (width - INSET)).abs() < 0.01, "{width}: {c:?}");
         }
-    }
-
-    #[test]
-    fn cards_go_from_five_across_to_three_and_two() {
-        assert_eq!([884.0, 700.0, 500.0, 350.0, 200.0].map(topics_across), [5, 3, 2, 2, 1]);
     }
 
     /// The first step that is not done is the one to do, whatever was done
