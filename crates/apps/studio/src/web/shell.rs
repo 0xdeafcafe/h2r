@@ -1072,7 +1072,7 @@ impl WebStudio {
         let typing = io.want_text_input();
         // With Shift it finds a name of the script in front.
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
-            self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
+            if shift { self.requests.push(Request::PickFolder); } else { self.editor.open_dialog(); }
         }
         if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() && !self.editor.save_font() && !self.editor.save_pose() && !self.editor.save_strings() {
             self.save_map();
@@ -1104,8 +1104,8 @@ impl WebStudio {
 
     fn file_menu(&mut self, ui: &Ui) {
         let no_map = self.file().is_none().then_some("Open a map first");
-        if MenuRow::new("Open disc image...", "Open disc image...").icon(Icon::Disc).key(Bound::Own("Ctrl+O")).show(ui) {
-            self.requests.push(Request::PickDisc);
+        if MenuRow::new("studio-open", "Open...").icon(Icon::Open).key(Bound::Own("Ctrl+O")).show(ui) {
+            self.editor.open_dialog();
         }
         if MenuRow::new("Open game folder...", "Open game folder...").icon(Icon::FolderOpen).key(Bound::Own("Ctrl+Shift+O")).show(ui) {
             self.requests.push(Request::PickFolder);

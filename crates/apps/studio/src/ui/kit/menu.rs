@@ -753,7 +753,7 @@ pub(crate) fn popup_actions(ui: &Ui, id: &str, does: &str, danger: bool, off: Op
     let go = Button::new(&ok, does, does).tone(tone).key(Bound::Own("Return")).off(off);
     let leave = Button::new(&cancel, "Cancel", "Closes it and changes nothing").key(Bound::Own("Escape"));
     let (yes, no) = super::bar::action_group(ui, |row| (row.show(go), row.show(leave)));
-    let keys = theme::posed().is_none() && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
+    let keys = super::touch::posed().is_none() && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
     if no || (keys && ui.is_key_pressed(Key::Escape)) {
         Some(false)
     } else {

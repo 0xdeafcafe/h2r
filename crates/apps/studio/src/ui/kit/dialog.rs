@@ -168,7 +168,7 @@ impl<'a> Dialog<'a> {
             *want = false;
             return;
         };
-        let _density = theme::density(ui, theme::Density::Comfortable);
+        let _density = super::tokens::density::density(ui, super::tokens::density::Density::Comfortable);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         let under = covered(ui);
         let close = head(ui, self.title, self.close_id, &bounds);
@@ -198,7 +198,7 @@ fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
     let dl = theme::paint();
     dl.add_rect_down([x, y], [x + w, y + h], theme::ink(t::DIALOG_HEAD), theme::ink(t::WINDOW));
     {
-        let _font = theme::push_bold(ui);
+        let _font = words::push_bold(ui);
         text(ui, &dl, x + inset, y, h, (w - inset - side - space::edge()).max(0.0), t::TEXT, title);
     }
     let top = mid(y, h, side);
@@ -252,7 +252,7 @@ impl Body<'_> {
         popup_anchor::next_window_bounds([w, 0.0], [w, self.bounds.body_max]);
         let flags = ChildFlags::NAV_FLATTENED | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
         let look = theme::Around::default().pair(sys::ImGuiStyleVar_WindowPadding, [pad, 0.0]);
-        theme::scroll_region(ui, id, [w, 0.0], WindowFlags::HORIZONTAL_SCROLLBAR, flags, "the middle of a dialog", || {
+        super::pane::window::scroll(ui, id, [w, 0.0], WindowFlags::HORIZONTAL_SCROLLBAR, flags, "the middle of a dialog", || {
             drop(look);
             let old = FIRST.replace(Some(self.appearing && !self.under));
             let _space = ui.push_style_var(StyleVar::ItemSpacing([space::edge(); 2]));
@@ -293,7 +293,7 @@ impl Body<'_> {
         icon::draw_at(ui, Icon::Warning, [x, y], icon, 1.0);
         ui.set_cursor_screen_pos([x + left, y]);
         {
-            let _font = theme::push_bold(ui);
+            let _font = words::push_bold(ui);
             words::paragraph(ui, question, t::TEXT, w);
         }
         if !detail.is_empty() {
@@ -554,7 +554,7 @@ impl Body<'_> {
     }
 
     fn blocked(&self) -> bool {
-        self.under || covered(self.ui) || self.appearing || theme::posed().is_some()
+        self.under || covered(self.ui) || self.appearing || super::touch::posed().is_some()
     }
 
     /// A nested page can take Escape to leave just that page.

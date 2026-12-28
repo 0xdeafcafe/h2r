@@ -66,7 +66,7 @@ impl Studio {
             return off;
         }
         match item {
-            OpenSource | OpenFolder | ExportMap | ExportXbox | ExportHud | ImportPng | ExportPng | ExportPlaylist
+            ExportMap | ExportXbox | ExportHud | ImportPng | ExportPng | ExportPlaylist
             | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder | ImportWav | ImportModel => None,
@@ -154,8 +154,8 @@ impl Studio {
                 app.dialogs.new_map = Some(Default::default());
             }
             NewAsset => app.new_asset.form.open = true,
-            OpenSource => self.open_source_dialog(actions),
-            OpenFolder => self.open_folder_dialog(actions),
+            OpenSource => self.level_picker.ask(0),
+            OpenFolder => self.level_picker.ask(4),
             ExportMap => self.save_map_dialog(app, actions),
             ExportXbox => app.ask_xbox_export(),
             ShareMap => app.run_share_map(),

@@ -158,12 +158,12 @@ pub(super) fn lead(ui: &Ui, said: &str, width: f32) {
     let h = size::dialog_line_h();
     let pieces = pieces(said);
     let widths = pieces.iter().map(|p| {
-        let _bold = (p.face == Face::Bold).then(|| theme::push_bold(ui));
+        let _bold = (p.face == Face::Bold).then(|| super::words::push_bold(ui));
         (ui.calc_text_size(&p.words)[0], p.apart)
     }).collect::<Vec<_>>();
     let positions = places(&widths, width, ui.calc_text_size(" ")[0]);
     for (piece, &(at, row)) in pieces.iter().zip(&positions) {
-        let _bold = (piece.face == Face::Bold).then(|| theme::push_bold(ui));
+        let _bold = (piece.face == Face::Bold).then(|| super::words::push_bold(ui));
         let ink = if piece.face == Face::Bold { t::TEXT } else { t::DIALOG_LABEL };
         text(ui, &theme::paint(), x + at, y + row as f32 * h, h, width - at, ink, &piece.words);
     }

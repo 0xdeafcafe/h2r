@@ -183,6 +183,7 @@ impl Editor {
         (self.saved_geometry(file), true)
     }
 
+    pub fn open_dialog(&mut self) {}
     pub fn new_map(&mut self) {}
 
     pub fn new_map_from_mesh_off(&self) -> Option<&'static str> {

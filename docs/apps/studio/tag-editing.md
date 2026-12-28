@@ -175,6 +175,13 @@ form with the Changes pane in front.
 | Read only | Only when the tag cannot be edited here (`tags::access_band`): a line with the reason and, when the reason is the layout (`tag_doc::TOO_SHORT`), up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no line |
 | Status bar | the window's own ([frame.md](frame.md#the-status-bar)): what the row the keys are on is, the problems' count, and what the game does with an edit (a press opens Live) |
 
+**New from this** and **Bring into** show the source tag, the new path
+or donor level and the destination package. **Count** shows what comes
+with the tag. Hover over the count for the full report. Problems appear
+under the field or beside the count. Changing the field clears the
+preview. **Write** takes the place of **Count** only when the preview
+passes.
+
 #### Tabs
 
 A tag's page has one kind tab, then **Tag data**, **Bytes**, **Live** and

@@ -573,6 +573,21 @@ fn shell_dialogs_open_and_close_each_dialog() {
         assert!(ids.contains(&id), "{id} in {ids:?}");
     }
     assert!(!ids.contains(&"lightmaps"), "Lightmaps is the World's Bake section, not a dialog");
+    assert!(ids.contains(&"bring"));
+    let copy = json!({"id":"bring","fields":{"tag":"weap:rifle","copy":true}});
+    assert_eq!(call(&mut api, &mut app, m::SHELL_DIALOG, copy)["open"], true);
+    let bad = api.call(&mut app, m::SHELL_DIALOG, json!({"id":"bring","fields":{"tag":"weap:rifle","write":true}}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    let draft = app.patch_state.bring.as_ref().unwrap();
+    assert_eq!(draft.text, "rifle_copy");
+    assert!(draft.copy && draft.preview.is_none());
+    let take = json!({"id":"bring","fields":{"tag":"weap:rifle","text":"lockout","count":true}});
+    call(&mut api, &mut app, m::SHELL_DIALOG, take);
+    let draft = app.patch_state.bring.as_ref().unwrap();
+    assert_eq!(draft.text, "lockout");
+    assert!(!draft.copy && draft.preview.is_some());
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"bring","open":false}));
+    assert!(app.patch_state.bring.is_none());
     for id in ["new-map", "new-asset", "imports", "new-tag"] {
         let opened = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": id}));
         assert_eq!(opened["open"], true, "{id}");

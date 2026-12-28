@@ -713,57 +713,25 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its source and name (`here-h1-beavercreek`, `here-ce-3fa2-mymap`), as two games share names.
 
-**Open** on the toolbar and **Level > Scenarios** open the level picker
-(`chain_row::maps_popup`, under the button) (`ui/chain_row.rs`), built from
-`App::level_catalog` (`app/level_catalog.rs`). The VR page's scene
-control opens the same picker (`chain_row::scene_popup`, `Use::Scene`): the
-Halo 2 tab only, no import cards or shared maps, the chosen level marked, and
-**Content stage** where **Close level** is.
+**File > Open**, the toolbar and **Level > Scenarios** share a search
+and preview dialog (`ui/chain_row.rs`, `chain_row::maps_popup`). Up and
+Down change the preview. Return or a double click opens the selection.
 
-```text
-+-----------------------------------------------------------------------+
-| [Search levels]   Halo 1   Halo 2   Halo 3   Content   Close level    |
-|                                                                       |
-| XBOX                                                                  |
-| +-----------+                                                         |
-| | + Import  |   a source detected and not yet imported                |
-| +-----------+                                                         |
-| XBOX · CAMPAIGN                                                       |
-| +-----------+ +-----------+ +-----------+ +-----------+               |
-| | picture   | | picture   | | picture   | | glyph     |               |
-| | Armory    | | Cairo     | | Outskirts | | Metropolis|               |
-| | 01a.map · | | 01b.map · | | 03a.map · | | 03b.map · |               |
-| +-----------+ +-----------+ +-----------+ +-----------+               |
-| XBOX · MULTIPLAYER      MAP PACK · MULTIPLAYER      PC                |
-+-----------------------------------------------------------------------+
-```
-
-| Part | What it does |
+| List | What opens |
 |---|---|
-| Tabs | **Halo 1**, **Halo 2**, **Halo 3** and **Content**, in that order. A tab is drawn only when it has a card: a game's tab when one of its sources is detected or opened, **Content** when a package exists. One tab alone draws no bar. The open level's game is the tab the picker starts on |
-| Groups | in a game's tab, each source's edition (**Xbox**, **Xbox 360**, **Map pack**, **Xbox DLC**, **Xbox 360 DLC**, **PC**, **Custom Edition**, in `level_sources::EDITIONS` order) then **Campaign**, **Multiplayer** and **Shared / UI** under it, as `Edition · Kind`. A source the user opened by hand that the disc folder does not hold lists as **Opened · Kind**. **Content** lists the packages under `<data>/maps` (yours, edits of disc maps and converted Halo 1 maps) |
-| One row per level | a level is one card per game and file stem, however many sources hold it: the disc and its installed copy, the Map Pack and the disc, Halo PC and Custom Edition, a source opened by hand and the scanned one. The card opens the best source (installed, then the disc folder, then the opened map; a level Studio cannot read comes last), takes a picture from the others when its own has none, and its tooltip ends `also on: <editions>` (`Tab::merge_duplicates`, `level_catalog::judge`). Cmd+K lists the same one row per level (`app::commands::levels`, detail `also on: ...`), and Recent resolves a level opened from a folded source to the kept card. A package never folds into a disc map |
-| Search | filters every tab by title, file name and a package's map and directory; a tab with no match is not drawn; Enter opens the first card shown |
-| Cards | 168 pt wide, four to a line: the map's picture from its card (a package's `[package] image`) or its kind's tinted glyph, its name, then its file and kind. The open level or package has the accent border. A description is the card's tooltip |
-| Source card | a source detected in the disc folder that is **not imported** (or out of date) is one card, **Import** (**Update**), whose click starts the install job (`Action::InstallContent`, as the Games page's). A source Studio opens (a Halo 2 disc, a Halo 1 Xbox disc, a Custom Edition folder, the Map Pack, DLC maps) lists its levels as well. A source Studio cannot read lists its levels dimmed once installed (the card's tooltip says why), and one nothing imports (Halo 2 PC maps) is one dimmed card saying so. A **Halo 3** level opens from the imported store (`app::store_levels`: the Halo 2 map the game builds for it, read-only in the sense that Save writes a new package); one the store lacks reads `import to open` and its click imports the disc, then opens it; while that runs it is dimmed and reads `importing` ([Halo 3 in Studio](../../games/h3/import.md#in-studio)) |
-| Close level | closes the level and stands in Content |
+| Levels | A game selector filters the catalogue. Levels retain their edition and kind. Each file stem has one row per game, preferring installed sources, then the disc folder, then manually opened sources. A missing import offers **Import** or **Import and open**. Locked entries give the reason. |
+| Tags | Tags of the displayed level, by name, path or group. The tag opens through its asset editor. |
+| Packages | Local package documents, scenario packages and level packages. **Open package** selects this list. |
+| Recent | The last levels whose source is still available, newest first. Hold the toolbar button to start here. |
+| Browse | Choose or drop a disc image, map or folder. Check the path before opening it. Stop cancels a read and a failed read leaves the path editable. |
 
-The sources are the disc folder's (`app::content_sources`, Home's folder),
-named by each game's finder through the registry
-([Level sources](../../dev/multi-game.md#level-sources)); a level has the
-name it has everywhere
-([A level's name](design/games.md#a-levels-name-and-picture)) and its
-tooltip says its map file; its picture is from its game's finder
-(`Finder::picture`), else the open source's card, else the kind's glyph. Campaigns sort in play order, the rest by title.
+The searchable list and resizable preview use the level's own picture
+and description when available. The VR scene picker keeps its host
+levels, excludes shared files and offers **Content stage**. **Close
+level** returns to Content.
 
-A click on the open level goes back to its scenario; another card opens its
-level (`Action::OpenContent`, `Action::SelectMap`, `Action::SelectHalo1Map`)
-or its package (`Action::OpenPackageEntry`) and selects its scenario in the
-tag tree.
-
-A card's ID is its source and map (`here-ce-3fa2-mymap`; an opened
-source's `here-h2-02_pier`), as two sources share names. The picker is as tall
-as its cards need, up to 80 % of the window, then scrolls.
+In a browser, **Open** uses the disc or folder, local packages and the
+remembered source. The browser chooses external files.
 
 ## Opening a level
 

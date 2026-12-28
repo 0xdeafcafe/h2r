@@ -536,7 +536,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("new-tag", M::File, "New", Some(Icon::New), "New tag...", "A tag of any class, with its usual values", R::Act(new_tag)),
     def("blockout-materials", M::File, "New", Some(Icon::Material), "Block-out materials", "One for each role a face has in the block-out", R::Act(blockout_materials)).when(scenario),
     def("concept-look", M::File, "New", Some(Icon::Material), "Material look from a concept", "The look is made from the painting picked on its board", R::Act(concept_look)).when(scenario),
-    def("open-source", M::File, "Open", Some(Icon::Disc), "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
+    def("open-source", M::File, "Open", Some(Icon::Open), "Open...", "Open a level, tag, package or recent level, or browse for a file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", Some(Icon::FolderOpen), "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", Some(Icon::Package), "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
     def("games", M::File, "Sources", Some(Icon::Disc), "Games", "Your discs and folders of maps, and what opens from them", R::Row(Row::Games)),

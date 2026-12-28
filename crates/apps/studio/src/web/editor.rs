@@ -316,7 +316,11 @@ impl Editor {
         (self.app.geometry_for_export(file), self.app.opened_package().is_none())
     }
 
-    /// The New scenario dialog.
+    /// Open the searchable list before choosing a file.
+    pub fn open_dialog(&mut self) {
+        self.studio.open_picker.open = true;
+    }
+
     pub fn new_map(&mut self) {
         self.app.dialogs.new_map.get_or_insert_default();
     }

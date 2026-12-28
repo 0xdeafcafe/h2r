@@ -494,7 +494,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
     shell(key("F1"), X::Global, C::Row("guide"), "The guide"),
     shell(cmd(","), X::Global, C::Row("settings"), "Settings"),
-    shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
+    shell(cmd("O"), X::Global, C::OpenSource, "Open a level, tag, package or recent level"),
     shell(cmd("N"), X::Global, C::Row("new-map"), "New scenario"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
     shell(shift_cmd("S"), X::Global, C::Row("save-all"), "Save every document with unsaved work"),

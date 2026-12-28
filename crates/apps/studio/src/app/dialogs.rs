@@ -33,6 +33,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: paint one, bring one in or have one made, and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Games", about: "The Games page: every disc and folder of maps, its conversion, what failed and what was left out", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
+    DialogInfo { id: "bring", label: "Bring into", about: "Preview a tag from another level or copy it to a new path", window: false },
     // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
     DialogInfo { id: "make", label: "Make", about: "The Make page: pictures like one of the game's, and pictures and sounds from code", window: false },
     DialogInfo { id: "git", label: "Git", about: "The Git page: a project's folder in Git, its commits, branches and restores", window: false },
@@ -52,6 +53,8 @@ pub const DIALOGS: &[DialogInfo] = &[
 pub struct Dialogs {
     /// The command pane's first text.
     pub command_query: Option<String>,
+    pub open_path: Option<std::path::PathBuf>,
+    pub open_query: Option<String>,
     pub new_map: Option<NewMapForm>,
     /// The build running was asked for by the dialog (or File > New scenario):
     /// the new map opens in block-out ([`App::land_new_map`]).
@@ -116,6 +119,7 @@ impl App {
             "new-map" => self.dialogs.new_map.is_some(),
             "imports" => self.imports_visible(),
             "new-tag" => self.edits.new_tag.is_some(),
+            "bring" => self.patch_state.bring.is_some(),
             _ if tool_page(id).is_some() => tool_page(id).is_some_and(|page| self.link_page_open(page)),
             _ => self.dialogs.wanted(id).unwrap_or_else(|| self.dialogs.shown.contains(&id)),
         }
@@ -137,7 +141,7 @@ impl App {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();
             DialogError::Unknown(format!("no dialog {id:?}: the dialogs are {}", ids.join(", ")))
         })?;
-        if !fields.is_null() && !matches!(info.id, "new-map" | "command-bar") {
+        if !fields.is_null() && !matches!(info.id, "new-map" | "command-bar" | "bring" | "scenarios" | "open-package") {
             return Err(DialogError::Invalid(format!("the {} dialog takes no fields", info.label)));
         }
         if info.window && !window {
@@ -146,6 +150,15 @@ impl App {
         match (info.id, open) {
             ("play-setup", true) if self.session.map_name().is_none() => {
                 return Err(DialogError::Refused("Open a map first".into()));
+            }
+            ("scenarios" | "open-package", true) => {
+                let query = if fields.is_null() { "" } else {
+                    fields.get("query").and_then(Value::as_str)
+                        .filter(|s| !s.contains('\0') && fields.as_object().is_some_and(|o| o.len() == 1))
+                        .ok_or_else(|| DialogError::Invalid("Open takes a text query".into()))?
+                };
+                self.dialogs.open_query = Some(query.to_owned());
+                self.dialogs.queue(info.id,true);
             }
             ("command-bar", _) => {
                 let mut query = String::new();
@@ -168,6 +181,26 @@ impl App {
                 self.dialogs.new_map = Some(form);
             }
             ("new-map", false) => self.dialogs.new_map = None,
+            ("bring", false) => self.patch_state.bring = None,
+            ("bring", true) => {
+                let values = fields.as_object().ok_or_else(|| DialogError::Invalid("bring needs fields.tag".into()))?;
+                for (key, value) in values {
+                    let valid = match key.as_str() {
+                        "tag" | "text" => value.as_str().is_some_and(|s| !s.chars().any(char::is_control)),
+                        "copy" | "count" => value.is_boolean(),
+                        _ => false,
+                    };
+                    if !valid {
+                        return Err(DialogError::Invalid("bring takes tag and text as strings, copy and count as booleans".into()));
+                    }
+                }
+                let tag = fields["tag"].as_str().ok_or_else(|| DialogError::Invalid("bring needs fields.tag".into()))?;
+                ::workspace::edits::parse_key(tag).map_err(DialogError::Invalid)?;
+                self.patch_state.ask_bring(tag, fields["copy"] == true, fields["text"].as_str());
+                if fields["count"] == true {
+                    self.bring_count();
+                }
+            }
             ("imports", _) => self.imports_show(open, None),
             (id, open) if tool_page(id).is_some() => match tool_page(id) {
                 Some(page) if open => self.open_tool_page(page),

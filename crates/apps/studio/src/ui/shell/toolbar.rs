@@ -12,10 +12,9 @@ use dear_imgui_rs::{Key, Ui};
 use super::row;
 use crate::app::commands::catalogue;
 use crate::app::commands::menu_bar::WindowItem;
-use crate::app::level_catalog::OpenWith;
 use crate::app::step_names::LISTED;
 use crate::app::world::GameAt;
-use crate::app::{Action, App, crumbs, frame as chain, tags_side};
+use crate::app::{Action, App, crumbs, frame as chain};
 use crate::play::Play;
 use crate::play::mode::Mode;
 use crate::play::possession::{self, Op};
@@ -30,7 +29,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::native_menu::bound;
 use crate::ui::play::{PAUSE, WalkPick};
-use crate::ui::{Studio, chain_row, package_bar, package_dialogs, play_on, rebuild};
+use crate::ui::{Studio, package_bar, package_dialogs, play_on, rebuild};
 use crate::update::Restart;
 use crate::viewport::Gpu;
 
@@ -49,8 +48,6 @@ const PLACE_NARROW: f32 = 90.0;
 const TYPES: f32 = 240.0;
 const TYPES_SHOWN: usize = 12;
 
-/// How many levels are held behind Open.
-const RECENT: usize = 10;
 
 /// What the toolbar keeps between frames.
 #[derive(Default)]
@@ -85,7 +82,7 @@ enum Act {
 }
 
 impl Studio {
-    pub(super) fn toolbar(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+    pub(super) fn toolbar(&mut self, ui: &Ui, app: &mut App, _gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         row(ui, "##studio-bar", r, || {
             let [x, y] = r.pos;
             let [w, h] = r.size;
@@ -93,7 +90,7 @@ impl Studio {
             bar::grip(ui);
             self.history(ui, app, actions);
             bar::gap(ui);
-            self.files(ui, app, gpu, y + h, actions);
+            self.files(ui, app, actions);
             bar::gap(ui);
             self.step(ui, app, true, actions);
             bar::next(ui);
@@ -158,7 +155,7 @@ impl Studio {
 
     /// New (its kinds behind it), Open with the levels under it, Save and
     /// Save all. `under` is the toolbar's lower edge.
-    fn files(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, under: f32, actions: &mut Vec<Action>) {
+    fn files(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let d = catalogue::get("new-map");
         let hit = Tool::new("bar-new", Icon::New, d.label, d.explain).key(bound(d)).more().answer(ui);
         if hit == Some(ToolHit::Run) {
@@ -166,21 +163,12 @@ impl Studio {
         }
         button::fly_out(ui, "bar-new-kinds", hit == Some(ToolHit::More), || self.new_rows(ui, app, actions));
         bar::next(ui);
-        let at = [ui.cursor_screen_pos()[0], under];
-        let d = catalogue::get("maps");
-        let hit = Tool::new("bar-maps", Icon::Open, "Open a level", d.explain).key(bound(d)).more().answer(ui);
-        button::fly_out(ui, "bar-recent", hit == Some(ToolHit::More), || {
-            if let Some(with) = recent_rows(ui, app) {
-                app.leave_home();
-                app.frame.chain.restore(None);
-                actions.push(with.action());
-            }
-        });
-        // The menu's Scenarios row and `shell.dialog` ask for it here too.
-        if app.dialogs.take_want_if("scenarios", true) || hit == Some(ToolHit::Run) {
-            ui.open_popup(chain_row::MAPS_POPUP);
+        let d = catalogue::get("open-source");
+        match Tool::new("bar-maps", Icon::Open, "Open", d.explain).key(bound(d)).more().answer(ui) {
+            Some(ToolHit::Run) => self.level_picker.ask(0),
+            Some(ToolHit::More) => self.level_picker.ask(3),
+            None => {}
         }
-        chain_row::maps_popup(ui, app, &mut self.level_picker, &mut self.map_list, gpu, at);
         bar::next(ui);
         self.command(ui, app, "save", Icon::Save, actions);
         bar::next(ui);
@@ -518,27 +506,6 @@ fn step_rows(ui: &Ui, app: &App, undo: bool) -> Option<usize> {
         field::note(ui, "Older steps come once these are taken");
     }
     count
-}
-
-/// The levels opened last, the newest first.
-fn recent_rows(ui: &Ui, app: &mut App) -> Option<OpenWith> {
-    let recent = app.recent_levels();
-    let catalog = app.level_catalog("");
-    let levels = tags_side::resolve(&recent, &catalog);
-    let mut open = None;
-    for level in levels.iter().take(RECENT) {
-        let tip = level.entry.tooltip();
-        let does = if level.entry.current { "This level is open" } else { tip.as_deref().unwrap_or("Opens this level") };
-        let title = shown(&level.entry.title);
-        let row = MenuRow::new(&level.entry.id, &title).does(does).radio(level.entry.current);
-        if row.show(ui) && !level.entry.current {
-            open = Some(level.with.clone());
-        }
-    }
-    if levels.is_empty() {
-        field::note(ui, "No level was opened yet");
-    }
-    open
 }
 
 /// A name as a row's words, which mark a letter with `&`.

@@ -51,6 +51,32 @@ fn ready(t: &GraphTemp, campaign_only: bool) -> (App, Api) {
 }
 
 #[test]
+fn count_in_the_dialog_offers_write_and_cancel_leaves_the_package_alone() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = GraphTemp::new("bring-count-dialog");
+    let (mut app, mut api) = ready(&t, true);
+    app.set_loaded_map("lockout");
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"bring","fields":{"tag":ONLY,"text":"05a"}}));
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    for _ in 0..4 {
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+    }
+    h.step(&mut app, &Step::Click("Count###bring-ok".into(), Button::Left)).unwrap();
+    for _ in 0..3 {
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+    }
+    let counted = app.patch_state.bring.as_ref().unwrap().preview.as_ref().unwrap();
+    assert!(counted.as_ref().unwrap().ok());
+    assert!(h.scene.find("Write###bring-ok").is_ok());
+    h.step(&mut app, &Step::Click("###bring-cancel".into(), Button::Left)).unwrap();
+    assert!(app.patch_state.bring.is_none());
+    assert_eq!(call(&mut api, &mut app, m::PATCHES_LIST, json!({}))["patches"], json!([]));
+}
+
+#[test]
 fn a_campaign_only_tag_is_counted_then_taken_into_a_multiplayer_map_and_the_package_checks() {
     let t = GraphTemp::new("bring-take");
     let (mut app, mut api) = ready(&t, true);
