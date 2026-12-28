@@ -218,7 +218,7 @@ impl Body<'_> {
                 self.space(size::dialog_column());
             }
             result = draw();
-            let bottom = ui.cursor_screen_pos()[1].max(ui.item_rect_max()[1] + space::edge());
+            let bottom = ui.cursor_screen_pos()[1];
             end_at(ui, [x, bottom + (pad - space::edge()).max(0.0)]);
             FIRST.set(old);
         });
@@ -380,6 +380,10 @@ impl Body<'_> {
         changed
     }
 
+    pub(crate) fn list_height(&self, rows: usize) -> f32 {
+        list_height(rows, false)
+    }
+
     pub(crate) fn preview_height(&self) -> f32 {
         (self.bounds.body_max - size::dialog_inset() * 2.0).clamp(size::dialog_row(), size::dialog_cap() * 2.0)
     }
@@ -388,7 +392,7 @@ impl Body<'_> {
         let ui = self.ui;
         let w = self.width();
         let gap = size::dialog_column();
-        let right = size::dialog_preview().min((w - gap) * 0.42);
+        let right = size::dialog_preview().min((w - gap) * 0.42).max(1.0);
         let left = (w - gap - right).max(1.0);
         let [x, y] = ui.cursor_screen_pos();
         let h = height.max(size::dialog_row());

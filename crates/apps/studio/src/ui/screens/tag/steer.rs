@@ -27,13 +27,13 @@ use crate::app::tag_doc::TagEntry;
 use crate::fields::model_view::Shots;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu::{self, Foot};
+use crate::ui::kit::dialog::{Body, Dialog, Foot};
 use crate::ui::kit::pad::{Has, want};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::steer::{self, Grip, Lens, Moved, Pad, Rig, Stand};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, still, text};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, still};
 use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::shell::Cx;
 use crate::theme;
@@ -163,7 +163,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, on: &TagEntry) {
             cx.app.error(why);
             want = false;
         }
-        crate::ui::kit::dialog::dialog(ui, &title, &mut want, [760.0, 520.0], [840.0, 620.0], || body(cx, &mut st.shots, open));
+        Dialog::new(&title).preview().show(ui, &mut want, |d| body(d, cx, &mut st.shots, open));
         if !want {
             st.open = None;
         }
@@ -196,35 +196,31 @@ impl Steering {
 }
 
 /// The dialog's inside. Whether it is done with.
-fn body(cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -> bool {
-    let under = space::word() + size::dialog_button_height();
+fn body(d: &Body<'_>, cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -> bool {
     let ui = cx.ui;
-    let at = ui.cursor_screen_pos();
-    let [w, tall] = ui.content_region_avail();
-    let room = [w, (tall - under).max(size::row())];
     let posed = shots.posed(cx.app, open.place.of);
     let (has, pad) = controller(ui);
-    let took = match &posed {
-        Ok(posed) => scene(cx, shots, posed, open, &pad, at, room),
-        #[cfg(not(feature = "native"))]
-        Err(why) if crate::app::art_reads::is_reading(why) => {
-            feedback::empty(ui, "tag-steer-reading", Icon::Mesh, "Reading the model", why, None, room)
-        }
-        Err(why) => feedback::empty(ui, "tag-steer-none", Icon::Warning, "There is no picture of it", why, None, room),
-    };
-    end_at(ui, [at[0], at[1] + room[1] + space::word()]);
-
+    let took = d.body(|| {
+        let at = ui.cursor_screen_pos();
+        let room = [d.width(), d.preview_height()];
+        let took = match &posed {
+            Ok(posed) => scene(cx, shots, posed, open, &pad, at, room),
+            #[cfg(not(feature = "native"))]
+            Err(why) if crate::app::art_reads::is_reading(why) => {
+                feedback::empty(ui, "tag-steer-reading", Icon::Mesh, "Reading the model", why, None, room)
+            }
+            Err(why) => feedback::empty(ui, "tag-steer-none", Icon::Warning, "There is no picture of it", why, None, room),
+        };
+        end_at(ui, [at[0], at[1] + room[1]]);
+        took
+    });
+    d.note(hint(has, open));
     let off = open.place.off.as_deref().or(posed.is_err().then_some("There is no picture to place it in"));
     let [x, y, z] = open.was.at;
     let words = format!("Back to {x:.2}, {y:.2}, {z:.2}");
     let back = Button::new("tag-steer-back", &words, "Puts it where it was when this opened, turned as it was")
-        .off((open.held == open.was).then_some("It has not been moved"))
-        .dialog(ui);
-    let from = ui.cursor_screen_pos();
-    let buttons = back.natural(ui) + 2.0 * size::DIALOG_BUTTON[0] + 3.0 * space::edge();
-    hint(ui, has, open, (w - buttons).max(0.0));
-    ui.set_cursor_screen_pos(from);
-    let foot = menu::dialog_foot_after(ui, "tag-steer", "Keep", false, off, Some(&back));
+        .off((open.held == open.was).then_some("It has not been moved"));
+    let foot = d.actions("tag-steer", "Keep", false, off, Some(back));
     let foot = match foot {
         // Return on a part of the picture is that part's.
         Some(Foot::Does) if took => None,
@@ -255,15 +251,13 @@ fn controller(ui: &Ui) -> (Has, Pad) {
 }
 
 /// What steers it, at the left of the foot.
-fn hint(ui: &Ui, has: Has, open: &Open, room: f32) {
-    let words = match (has, open.through) {
+fn hint(has: Has, open: &Open) -> &'static str {
+    match (has, open.through) {
         (Has::Studio, _) => "Sticks move and turn it, triggers lift it, A keeps, B cancels",
         (Has::Game, _) => "The game has the controller. Drag it here instead",
         (Has::Nobody, true) => "Drag to turn it. W A S D fly it, Q and E down and up",
         (Has::Nobody, false) => "Drag a ring to turn it, or drag the middle to move it",
-    };
-    let [x, y] = ui.cursor_screen_pos();
-    text(ui, &theme::paint(), x, y, size::dialog_button_height(), room, t::DIM, words);
+    }
 }
 
 /// The box round the model and where the place is.
