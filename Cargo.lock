@@ -542,6 +542,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "asset-compile"
+version = "0.1.0"
+dependencies = [
+ "asset-flow",
+ "content-kit",
+ "map",
+ "serde",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
+ "xiso",
+]
+
+[[package]]
 name = "asset-flow"
 version = "0.1.0"
 dependencies = [

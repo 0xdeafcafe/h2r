@@ -1,0 +1,27 @@
+[package]
+name = "asset-compile"
+description = "Compiles a Studio vehicle document and model into Halo 2 tags"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/asset-compile/vehicle.md"]
+status = "in progress"
+
+[dependencies]
+asset-flow = { path = "../asset-flow" }
+content-kit = { path = "../content-kit" }
+map.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+content-kit = { path = "../content-kit", features = ["fixture"] }
+tag-defs-data.workspace = true
+tags.workspace = true
+xiso.workspace = true
+
+[lints]
+workspace = true
