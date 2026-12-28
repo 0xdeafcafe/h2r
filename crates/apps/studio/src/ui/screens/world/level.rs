@@ -234,6 +234,7 @@ pub(in crate::ui) struct Level {
     anchor: Option<Entry>,
     cursor: Option<Entry>,
     sweep: Option<Drag<Vec<Entry>>>,
+    box_select: bool,
     seen_camera: Option<usize>,
     seen_volume: Option<usize>,
     seen_tool: WorldTool,
@@ -256,7 +257,7 @@ impl Default for Level {
         open.insert("level-cameras".into());
         open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
         Self { classified: None, here: BTreeSet::new(), open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
-            sweep: None, seen_camera: None, seen_volume: None, seen_tool: WorldTool::Select, naming: None, named_world: 0, seen_structure: None, to: None, short: true, folds: true }
+            sweep: None, box_select: false, seen_camera: None, seen_volume: None, seen_tool: WorldTool::Select, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
     }
 }
 
@@ -318,7 +319,7 @@ impl Tree<'_> {
         let point = ui.io().mouse_pos();
         let gutter = size::FIELD;
         if !self.swept && !drag::carrying() && hit.at.pressed
-            && (selection::Mode::at_press(ui) != selection::Mode::Replace || point[0] < self.origin[0] + gutter)
+            && (self.level.box_select || selection::Mode::at_press(ui) != selection::Mode::Replace || point[0] < self.origin[0] + gutter)
         {
             let from = [point[0] - self.origin[0], point[1] - self.origin[1]];
             self.level.sweep = Some(Drag::new(ui, from, app.session.selection()));
@@ -520,7 +521,7 @@ impl Tree<'_> {
             self.level.anchor = Some(entry);
             actions.push(Action::Select(Some(entry)));
         }
-        if self.level.sweep.is_none() {
+        if self.level.sweep.is_none() && !self.level.box_select {
             drag::carry(ui, &hit.at, || Carried { what: Cargo::Thing(id.clone()), name, icon, picture: None, count: 1 });
         }
         // Another of its kind dropped here takes its place in the list.
@@ -762,7 +763,7 @@ impl Tree<'_> {
         let does = "The pictures its ground, rocks, trees and buildings wear, to recolour together. Other levels keep theirs";
         let selected = app.level_colours_open() && crate::ui::kit::colour::many::textures_open();
         let row = Row::new("level-textures", "Textures").icon(Icon::Picture).note(&note).does(does)
-            .tree(1, None).selected(selected, self.focused).off(available.err());
+            .tree(2, None).selected(selected, self.focused).off(available.err());
         if row.show(self.ui).clicked && !selected {
             self.did.push(Did::Textures);
         }
@@ -1187,6 +1188,7 @@ impl Level {
             let groups: &[&str] = match tool {
                 WorldTool::Event | WorldTool::Squad => &["squads", "level-events"],
                 WorldTool::Creature => &["level-flocks"],
+                WorldTool::Fog => &["level-sky"],
                 WorldTool::Volume => &["volumes"],
                 _ => &[],
             };
@@ -1213,6 +1215,9 @@ impl Level {
         let structure = app.session.selected_stood().map(|s| s.id);
         if structure != self.seen_structure {
             self.seen_structure = structure;
+            if structure.is_some() {
+                self.open.insert("level-structure".into());
+            }
             self.to = structure.map(|id| format!("structure-{id}")).or(self.to.take());
         }
         let camera = app.cinematics.point.filter(|_| app.world_tool() == WorldTool::Camera);
@@ -1258,18 +1263,27 @@ impl Level {
             super::view::show_rows(cx);
         }
         bar::next(ui);
-        if Tool::new("level-folds", Icon::Group, "One row for the same things", "Puts many of one thing under one row").switch(self.folds).show(ui) {
-            self.folds = !self.folds;
+        if Tool::new("level-folds", Icon::Group, "Select box", "Drag over placement rows to select them").on(self.box_select).show(ui) {
+            self.box_select = !self.box_select;
         }
         bar::gap(ui);
-        if Tool::new("level-short", Icon::Filter, "Only what the level has", "Leaves out the kinds with nothing in them").switch(self.short).show(ui) {
-            self.short = !self.short;
+        let filter = Tool::new("level-short", Icon::Filter, "Filter", "Chooses which groups to show and how to group similar things").more();
+        if let Some(hit) = filter.answer(ui) {
+            menu::open_below(ui, "##level-filter", hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left));
+        }
+        if let Some(_menu) = menu::popup(ui, "##level-filter") {
+            if MenuRow::new("level-nonempty", "Only what the level has").does("Leaves out the kinds with nothing in them").check(self.short).show(ui) {
+                self.short = !self.short;
+            }
+            if MenuRow::new("level-group", "One row for the same things").does("Puts many of one thing under one row").check(self.folds).show(ui) {
+                self.folds = !self.folds;
+            }
         }
     }
 
     fn add(cx: &mut Cx<'_, '_>, did: &mut Vec<Did>) {
         let ui = cx.ui;
-        let add = Tool::new("level-add", Icon::Add, "Add", "Puts something new in the level").more();
+        let add = Tool::new("level-add", Icon::Add, "Add", "Puts something new in the level");
         if let Some(hit) = add.answer(ui) {
             let held = hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left);
             menu::open_below(ui, "##level-add-list", held);
@@ -1285,31 +1299,34 @@ impl Level {
     }
 
     /// The level itself, and what it has one of.
-    fn heads(ui: &Ui, app: &App, focused: bool, did: &mut Vec<Did>) {
+    fn heads(&mut self, ui: &Ui, app: &App, focused: bool, did: &mut Vec<Did>) {
         let sky = app.world_tool() == WorldTool::Sky;
-        if Row::new("level-sky", "Sky and air")
+        let hit = Row::new("level-sky", "Sky and air")
             .icon(Icon::Sky)
-            .tree(1, None)
+            .tree(1, Some(self.open.contains("level-sky")))
             .selected(sky, focused)
             .does("The time of day, the sky, the clouds and the air: takes the Sky tool")
-            .show(ui)
-            .clicked
-        {
+            .show(ui);
+        if let Some(open) = hit.fold {
+            self.fold("level-sky", open);
+        } else if hit.clicked {
             did.push(Did::Take(WorldTool::Sky));
         }
-        let (fog, far) = (app.world_tool() == WorldTool::Fog, super::fog::sight_words(app));
-        if Row::new("level-fog", "Fog and mist")
-            .icon(Icon::Fog)
-            .note(&far)
-            .tree(1, None)
-            .selected(fog, focused)
-            .does("How far one sees, and mist on the ground: takes the Fog tool")
-            .show(ui)
-            .clicked
-        {
-            did.push(Did::Take(WorldTool::Fog));
+        if self.open.contains("level-sky") {
+            let (fog, far) = (app.world_tool() == WorldTool::Fog, super::fog::sight_words(app));
+            if Row::new("level-fog", "Fog and mist")
+                .icon(Icon::Fog)
+                .note(&far)
+                .tree(2, None)
+                .selected(fog, focused)
+                .does("How far one sees, and mist on the ground: takes the Fog tool")
+                .show(ui)
+                .clicked
+            {
+                did.push(Did::Take(WorldTool::Fog));
+            }
+            super::fog::under_the_level(ui, app, fog, |id| did.push(Did::Mist(id)));
         }
-        super::fog::under_the_level(ui, app, fog, |id| did.push(Did::Mist(id)));
         // The tool of the structure is not in the browser.
         let shown = app.layers.visible(LayerId::Structure);
         let faces = if app.areas.rendered.cached().is_some_and(|l| l.len() > 1) {
@@ -1325,13 +1342,17 @@ impl Level {
             true => "A press on the ground or a wall picks that part of it. Press again to stop",
             false => "The ground, walls and roofs the level is made of. Press to pick parts of it in the picture",
         };
-        let row = Row::new("level-structure", "Structure").icon(Icon::Mesh).note(&faces).tree(1, None).dim(!shown).selected(on, focused).does(does);
+        let row = Row::new("level-structure", "Structure").icon(Icon::Mesh).note(&faces).tree(1, Some(self.open.contains("level-structure"))).dim(!shown).selected(on, focused).does(does);
         let row = if shown {
             row.eye(true, "Hide", "Leaves it out of the picture")
         } else {
             row.eye(false, "Show again", "Puts it back in the picture")
         };
         let hit = row.show(ui);
+        if let Some(open) = hit.fold {
+            self.fold("level-structure", open);
+            return;
+        }
         if hit.trail {
             did.push(Did::Show(vec![LayerId::Structure], !shown));
             return;
@@ -1350,6 +1371,10 @@ impl Level {
             self.naming = None;
             self.sweep = None;
             self.named_world = world;
+            self.box_select = false;
+            if !cx.app.session.stood().is_empty() {
+                self.open.insert("level-structure".into());
+            }
         }
         #[cfg(feature = "native")]
         let ground = cx.app.ground_state();
@@ -1361,11 +1386,11 @@ impl Level {
             .map(event_volume_labels).unwrap_or_default();
         if find.is_empty() {
             let open = self.open.contains("level-root");
-            let name = super::land::level(cx.app);
+            let name = cx.app.session.map_name().unwrap_or("This level");
             let hit = {
                 words::gap_after_item(ui, space::GROUP);
                 let _bold = words::push_bold(ui);
-                Row::new("level-root", &name).icon(Icon::Level).tree(0, Some(open)).does("The level that is open").show(ui)
+                Row::new("level-root", name).icon(Icon::Level).tree(0, Some(open)).does("The level that is open").show(ui)
             };
             if let Some(next) = hit.fold.or_else(|| hit.clicked.then_some(!open)) {
                 self.fold("level-root", next);
@@ -1387,7 +1412,7 @@ impl Level {
             self.classified = Some(key);
         }
         if find.is_empty() {
-            Self::heads(ui, cx.app, cx.focused, did);
+            self.heads(ui, cx.app, cx.focused, did);
         }
         let origin = ui.cursor_screen_pos();
         let view = selection::window(ui);
@@ -1429,9 +1454,11 @@ impl Level {
         if tool == WorldTool::Event && let Some(now) = &events {
             tree.events(app, now);
         }
-        #[cfg(feature = "native")]
-        tree.structures(app, cx.actions);
-        tree.textures(app);
+        if tree.finding() || tree.level.open.contains("level-structure") {
+            #[cfg(feature = "native")]
+            tree.structures(app, cx.actions);
+            tree.textures(app);
+        }
         if app.world_tool() == WorldTool::Camera {
             tree.cameras(app, &cameras);
         }
@@ -1485,6 +1512,9 @@ impl Level {
             self.sweep = Some(Drag::new(ui, from, app.session.selection()));
         }
         if let Some((sweep, follow)) = sweep {
+            if matches!(follow, Follow::Box { done: true, .. } | Follow::Cancelled) {
+                self.box_select = false;
+            }
             let all = match follow {
                 Follow::Waiting | Follow::Click => None,
                 Follow::Cancelled => Some(sweep.before),
@@ -1719,7 +1749,7 @@ impl SharedPane for Level {
         let tip = Tip::new("Search", "Finds things by their name, their tag or their number").key(Bound::Shell(Command::Find));
         touch::tight(ui, || {
             interact::find_here(ui, interact::Panel::Outliner);
-            field::search(ui, "find-in-level", tip, "Search this level", &mut cx.app.filter, w);
+            field::search(ui, "find-in-level", tip, "Search this level (⌘;)", &mut cx.app.filter, w);
         });
         // What stands in the way of a tree: a level being read, one that
         // could not be.
@@ -1775,8 +1805,9 @@ mod tests {
     }
 
     #[test]
-    fn level_starts_with_nonempty_groups_and_keeps_items_and_unread_counts() {
-        let short = Level::default().short;
+    fn level_filter_hides_empty_groups_and_keeps_items_and_unread_counts() {
+        assert!(!Level::default().short);
+        let short = true;
         let mut group = Group {
             key: "weapons", icon: Icon::Weapon, words: "Weapons", does: "",
             count: 0, found: 0, held: 0, shown: None, unread: false,

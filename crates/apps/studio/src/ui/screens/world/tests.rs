@@ -86,6 +86,12 @@ fn a_level_opens_with_its_tools_its_options_and_its_panes() {
             "strip-world>##place",
             "strip-world>##light",
             "tools-world>##world-snap",
+            "tools-world>##world-drop",
+            "tools-world>##world-box",
+            "tools-world>##world-duplicate",
+            "tools-world>##world-mirror",
+            "pane-world-level>##level-show",
+            "pane-world-level>##level-add",
             "tools-world>###world-view",
             "tools-world>###world-lighting",
             "pane-world-level>##find-in-level",
@@ -94,6 +100,7 @@ fn a_level_opens_with_its_tools_its_options_and_its_panes() {
         ] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
+        assert!(h.scene.find("tools-world>###world-plays-as").is_err());
         assert!(h.scene.find("win:side-rail").is_err(), "the old rail is gone from the World");
     });
 }

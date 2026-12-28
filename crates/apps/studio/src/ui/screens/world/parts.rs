@@ -68,8 +68,8 @@ pub(super) fn axes(cx: &mut Cx<'_, '_>) {
     }
 }
 
-/// Drop to the ground and Duplicate, for what is selected.
-pub(super) fn drop_and_copy(cx: &mut Cx<'_, '_>) {
+/// Commands beside the axes when arranging placements.
+pub(super) fn placement_tools(cx: &mut Cx<'_, '_>, boxing: &mut bool) {
     let ui = cx.ui;
     let none = cx.app.session.selected().is_none();
     let off = none.then_some("Select something first");
@@ -78,10 +78,25 @@ pub(super) fn drop_and_copy(cx: &mut Cx<'_, '_>) {
         cx.actions.push(crate::ui::snap_to_ground_action(cx.app));
     }
     bar::next(ui);
+    if Tool::new("world-box", Icon::Group, "Select box", "Drag over the picture to select placements. Shift adds, Cmd toggles").on(*boxing).show(ui) {
+        *boxing = !*boxing;
+    }
+    bar::next(ui);
     let off = off.or_else(|| cx.app.session.duplicate_selection_refusal());
     let does = "Puts a copy of what is selected beside it";
     if Tool::new("world-duplicate", Icon::Duplicate, "Duplicate", does).key(Bound::Shell(Command::Duplicate)).off(off).show(ui) {
         cx.actions.push(Action::Duplicate);
+    }
+    bar::next(ui);
+    let session = &cx.app.session;
+    let single = session.selection().len() == 1;
+    let target = session.selected().zip(session.selected_transform()).filter(|(_, at)| single && at.rotation.is_some());
+    let off = target.is_none().then_some("Select one placement with a direction");
+    if Tool::new("world-mirror", Icon::Mirror, "Mirror", "Reflects its direction in the world X axis, keeping its position").off(off).show(ui)
+        && let Some(((block, index), at)) = target
+    {
+        let [yaw, pitch, roll] = at.ypr();
+        cx.actions.push(Action::MovePlacement { block, index, position: at.position, ypr: Some([-yaw, pitch, -roll]) });
     }
 }
 

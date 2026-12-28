@@ -28,19 +28,13 @@ pub(in crate::ui::screens) const NAV_W: f32 = VIEW_W + bar::NEXT + SHOW_W;
 pub(in crate::ui::screens) const SHOW_W: f32 = 68.0;
 #[cfg(feature = "native")]
 const MODE_W: f32 = SHOW_W;
-/// The switch between this game and the original.
-#[cfg(feature = "native")]
-const AS_W: f32 = 104.0;
 
 /// How wide [`light`] is.
 #[cfg(feature = "native")]
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL + bar::NEXT + MODE_W;
 #[cfg(not(feature = "native"))]
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL;
-/// How much more room the preview switch takes when it has its own field.
-#[cfg(feature = "native")]
-pub(super) const PREVIEW_W: f32 = bar::NEXT + AS_W;
-/// The right end of the bar with Preview as under View.
+/// The right end of the bar with Preview as under Show.
 pub(super) const WIDTH: f32 = NAV_W + bar::GAP + LIGHT_W;
 
 /// The ways to look at the level: the word, `App::look_from`'s axis and the
@@ -94,7 +88,7 @@ pub(super) fn play_options(cx: &mut Cx<'_, '_>) -> bool {
         .icon(Icon::Controller).off(off).show(ui)
 }
 
-pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_preview: bool, round: bool) {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, round: bool) {
     let ui = cx.ui;
     crate::ui::areas::bsp_menu(ui, cx.app, cx.actions);
     // The browser has no legacy toolbar dispatcher. Resolve the same
@@ -137,26 +131,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_prev
             return;
         }
         view_rows(cx, true);
-        #[cfg(feature = "native")]
-        if !separate_preview && !round {
-            menu::rule(ui);
-            menu::sub(ui, "view-preview-as", "Preview as", "Plays the level as this game has it, or the file the original Xbox gets", None, || {
-                crate::ui::play_as::rows(ui, cx.app);
-            });
-        }
     });
     bar::next(ui);
     show_control(cx, Bound::Shell(Command::Tool("view")), requested == Some(WorldViewMenu::Show));
     if round {
         return;
-    }
-    #[cfg(feature = "native")]
-    if separate_preview {
-        bar::next(ui);
-        let tip = Tip::new("Preview as", "Plays the level as this game has it, or the file the original Xbox gets")
-            .note("Our build of the original's code, not the console itself");
-        let shown = cx.app.plays_as().label();
-        Combo::new("world-plays-as", tip, shown, AS_W).bar().list(ui, || crate::ui::play_as::rows(ui, cx.app));
     }
     bar::gap(ui);
     light(cx);
@@ -364,6 +343,15 @@ fn flip(layers: &mut Layers, ids: &[LayerId]) {
 
 pub(super) fn show_rows(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
+    #[cfg(feature = "native")]
+    if !in_play(cx.app) {
+        let does = "Plays the level as this game has it, or the file the original Xbox gets. Our build of the original's code, not the console itself";
+        menu::sub(ui, "world-plays-as", "Preview as", does, None, || {
+            let _preview = ui.push_id("view-preview-as");
+            crate::ui::play_as::rows(ui, cx.app);
+        });
+        menu::rule(ui);
+    }
     let mut layers = cx.app.layers.clone();
     if MenuRow::new("show-names", "Names").does("Writes its name beside everything marked").check(layers.all_labels).show(ui) {
         layers.all_labels = !layers.all_labels;

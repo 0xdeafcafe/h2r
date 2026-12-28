@@ -8,7 +8,7 @@ Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crate
 Switch: none.
 
 ```text
- options of the tool in hand   [Perspective] [Show] [This game] | [light] [Retail]
+ options of the tool in hand   [Perspective] [Show] | [light] [Retail]
  +--+------------------------------------------------------+   +--------------+
  |Q | the running game's picture                           |   | Properties,  |
  |G |                                                      |   | or the tool  |
@@ -116,8 +116,7 @@ clears a brush mix. Paint pieces opens Paint.
 areas, lights, sounds, collision, rooms, walkable ground, the grid. A name's
 arrow shows only that one.
 
-**Preview as** picks this game or the file the original Xbox gets. In a
-narrow bar it is under **View** ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
+**Show > Preview as** picks this game or the file the original Xbox gets ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
 
 **Light** is one button: on, the game's lighting; off, plain. Beside it is
 **Retail** or **Evolve**. There is nothing else to choose.
@@ -154,12 +153,14 @@ The view keeps the way it looks.
 
 | Part | Does |
 |---|---|
+| Select box | Drag over the placement rows to select them together |
+| Sky and air | The arrow opens Fog and mist and the places where it stands |
 | Level name | Folds the tree. A search still finds rows inside it |
 | Show | Chooses the same marks as **Show** above the picture |
 | Events | Lists events in the open script. Pick one to open its inspector and the events list |
 | A placement's row | Its name and kind on one line. The name shortens first. Hover for both in full |
 | Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count, including variations of the same model. Expand it to pick one by its script name |
-| A group's row | Its count lines up with the counts at every depth. **Only what the level has** starts on and hides empty groups. Counts from items and water still to be read stay visible. A group with no rows has no triangle |
+| A group's row | Its count lines up with the counts at every depth. **Filter > Only what the level has** hides empty groups. Counts from items and water still to be read stay visible. A group with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover or keyboard focus | Hides it here. The crossed eye stays visible until it is shown again. The game still has it |
 | Drag a row | Into a group; onto the World, a copy there |
@@ -168,11 +169,15 @@ The view keeps the way it looks.
 | Vehicles, Weapons, Equipment | Its count, with what **Multiplayer items** put down beside it: **3 + 8 from items**, or **8 from items** with none placed by hand. It counts each item once, whatever game types it is for. The tooltip says where they come from. The rows of Multiplayer items are grouped by what they hold |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 | A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
-| Textures | Its count once they are read. Opens the level's pictures, to [recolour together](colour.md#change-many) |
+| Structure > Textures | Its count once they are read. Opens the level's pictures, to [recolour together](colour.md#change-many) |
 
 ## The tools' panes
 
 ### Select
+
+**Select box** above the picture selects placements by their centres. Drag
+once, holding Shift to add or Cmd to toggle. **Mirror** reflects the selected
+placement’s direction across the world X axis, leaving its position alone.
 
 Name and kind, then what it is, where it is, when it comes back, which game
 types have it, and its state in the running game with **Put it back**. Many

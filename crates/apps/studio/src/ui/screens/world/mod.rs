@@ -619,10 +619,15 @@ impl Screen for World {
             ];
         }
         let mut panes = self.hand(app).panes(app);
-        panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
+        let (title, icon) = if app.world_tool() == WorldTool::Volume && app.session.selected_volume().is_some() {
+            ("Volume", Icon::Volume)
+        } else {
+            ("Properties", Icon::Settings)
+        };
+        panes.push(Pane::new(PROPERTIES, title, icon, Place::Right).size(size::RIGHT.0));
         if self.game.is_some() {
             panes.push(Pane::new("game", "Game", Icon::Play, Place::Right).size(size::RIGHT.0));
-            panes.push(Pane::new("play-changes", "Changes during play", Icon::Undo, Place::Foot));
+            panes.push(Pane::new("play-changes", "Changes during play", Icon::Undo, Place::Foot).size(160.0));
         }
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
         panes.extend(colours::panes(app));
@@ -678,9 +683,7 @@ impl Screen for World {
         #[cfg(feature = "native")]
         let colours = if round { 0.0 } else { colours::width(ui, cx.app) };
         #[cfg(feature = "native")]
-        let separate_preview = !round && w >= right_width + view::PREVIEW_W + colours + size::TOOL + space::WORD + 2.0 * space::ICON;
-        #[cfg(feature = "native")]
-        let right = right_width + colours + if separate_preview { view::PREVIEW_W } else { 0.0 };
+        let right = right_width + colours;
         #[cfg(not(feature = "native"))]
         let right = right_width;
         bar::tools(ui, "world-more", w, right, |end, room| match end {
@@ -700,9 +703,6 @@ impl Screen for World {
                 if !round {
                     colours::tools(ui, cx.app);
                 }
-                #[cfg(feature = "native")]
-                view::draw(cx, separate_preview, round);
-                #[cfg(not(feature = "native"))]
                 view::draw(cx, round);
             }
         });
