@@ -625,6 +625,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [film-view.md](apps/film-view/film-view.md) covers drawing that scene as one picture: posed people, props, lights, and a stage or a level.
 - [face-capture.md](tools/mocap/face-capture.md) covers how a face and a voice are read from a camera or a video, and the tracks made of them.
 - [film-desk.md](tools/film-desk/film-desk.md): how a press on the short film pages becomes one step of the film's history, with drags, cuts that catch on words and the pace of a walk
+- [field-shapes.md](apps/studio/field-shapes.md): a tag's angles, distances and offsets as shapes over its model, and the balls that change them
 - [short-film.md](apps/studio/short-film.md): the short film pages, from three picks to a video, and what they keep
 
 - [zword.md](apps/cli/zword.md) covers retail function discovery, annotations, decompilation and profiling with `h2 zword`.

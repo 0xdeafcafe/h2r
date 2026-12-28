@@ -102,6 +102,9 @@ turn all bits on or off, copy the whole value or paste it.
 
 ## Steer in 3D
 
+A number that is a shape, such as how far a seat looks round, is dragged in the
+Preview's Shape view ([field-shapes.md](../field-shapes.md)).
+
 A field that places a camera, a marker, a bone or a joint has **Steer in 3D**
 at its right and on its right click. It opens the model with the thing on it
 (`ui/screens/tag/steer.rs`, `app/steer.rs`). A thing placed in the level is
