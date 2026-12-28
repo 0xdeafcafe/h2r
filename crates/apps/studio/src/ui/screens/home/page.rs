@@ -20,9 +20,11 @@ use crate::ui::shell::{Cell, Cx, Screen, Status};
 
 const PUT_BACK: &str = "home-put-back";
 
-/// Whether the keyboard is the page's.
+/// Whether the keyboard is the page's. With nothing open the empty document
+/// area stands in Home's place and has no keys of its own, so Cmd+O and
+/// Cmd+N stay the shell's there.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
-    app.home_front() && interact::focused() != Some(interact::Panel::Library)
+    app.home_front() && !crate::ui::shell::is_empty(app) && interact::focused() != Some(interact::Panel::Library)
 }
 
 #[derive(Default)]

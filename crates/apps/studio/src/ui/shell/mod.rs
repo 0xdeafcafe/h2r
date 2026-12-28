@@ -76,6 +76,12 @@ pub(super) use docks::Go;
 use focus::Part;
 
 
+/// Whether nothing is open, and the document area lists the ways in where
+/// Home would be.
+pub(super) fn is_empty(app: &App) -> bool {
+    empty::shows(app, app.front_page())
+}
+
 /// What a screen draws with. `ui`'s cursor is at the top left of the room
 /// it was given.
 pub(crate) struct Cx<'a, 'g> {
