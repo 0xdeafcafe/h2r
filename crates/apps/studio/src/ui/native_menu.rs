@@ -255,6 +255,9 @@ fn handed(entry: Entry, by: By, front: Option<(Context, Typing)>) -> Handed {
         Bind::Shell(k) => shortcuts::shell_row(k),
         Bind::Panel(label) => shortcuts::panel_row(label),
     };
+    if interact::recording() && let Some(row) = row {
+        return if again { Handed::Nobody } else { Handed::Page(row.chord) };
+    }
     match row.filter(|row| shortcuts::claims(front, typing, row)) {
         None => Handed::Item,
         Some(_) if again => Handed::Nobody,

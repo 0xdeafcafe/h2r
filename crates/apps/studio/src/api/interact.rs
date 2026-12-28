@@ -47,6 +47,13 @@ impl Provider for Interact {
         };
         vec![
             def(
+                m::SHORTCUT_SHOW,
+                "Open Keyboard shortcuts on a command by place and default key. Optionally show a clash. Neither binding changes.",
+                r#"{"context":"string","default":"string","try?":"string (key to check)"}"#,
+                r#"{"command":"string","clashes":"[string]"}"#,
+                r#"{"context":"scene","default":"G","try":"F5"}"#,
+            ),
+            def(
                 m::CLIPBOARD_GET,
                 "What the clipboard holds: its kind, a one-line summary, the text the system clipboard has for it, and the clip itself",
                 "{}",
@@ -124,6 +131,7 @@ impl Provider for Interact {
                 }
             }),
             m::DROP_APPLY => drop_apply(app, &p),
+            m::SHORTCUT_SHOW => shortcut_show(app, &p),
             m::SHORTCUT_LIST => shortcut_list(&p),
             _ => return None,
         })
@@ -423,4 +431,28 @@ fn shortcut_list(p: &P) -> Reply {
         "shortcuts": list,
         "clashes": shortcuts::clashes(&rows).iter().map(|c| words::say(c)).collect::<Vec<_>>(),
     }))
+}
+
+fn shortcut_show(app: &mut App, p: &P) -> Reply {
+    use shortcuts::bindings;
+    let place = p.str("context")?;
+    let original = p.str("default")?;
+    let (n, row) = shortcuts::TABLE.iter().enumerate()
+        .find(|(_, r)| r.context.id() == place && r.chord.label() == original)
+        .ok_or_else(|| bad("No command has that default key in this place"))?;
+    let candidate = p.opt_str("try")?.map(|key| {
+        if !bindings::editable(n) { return Err(bad("This control reads its own keys")) }
+        bindings::parse(key).filter(|k| !matches!(k.key, "Escape" | "Tab"))
+            .ok_or_else(|| bad("Choose a key that can be assigned"))
+    }).transpose()?;
+    let mut clashes = Vec::new();
+    if let Some(chord) = candidate {
+        let rows = shortcuts::defaults();
+        for other in bindings::conflicts(&bindings::current(), n, chord) {
+            clashes.push(words::say(&rows[other].label).into_owned());
+        }
+    }
+    app.open_tool_page(crate::app::shell::LinkPage::Shortcuts);
+    app.interact.show_shortcut = Some((n, candidate.filter(|_| !clashes.is_empty())));
+    Ok(json!({"command": words::say(row.label), "clashes": clashes}))
 }

@@ -1279,6 +1279,7 @@ pub mod method {
     pub const DROP_CHECK: &str = "drop.check";
     pub const DROP_APPLY: &str = "drop.apply";
     pub const SHORTCUT_LIST: &str = "shortcut.list";
+    pub const SHORTCUT_SHOW: &str = "shortcut.show";
     pub const GEOMETRY_LIST: &str = "geometry.list";
     pub const GEOMETRY_OPEN: &str = "geometry.open";
     pub const GEOMETRY_CLOSE: &str = "geometry.close";

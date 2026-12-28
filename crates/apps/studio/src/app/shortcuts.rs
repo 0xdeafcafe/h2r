@@ -13,6 +13,8 @@
 //! an outer one. It must say so ([`Shortcut::over`]): the check in this
 //! file's tests fails on a chord bound twice in one context, and on one
 //! that hides an outer row without saying so.
+pub(crate) mod bindings;
+
 use super::mesh_tool;
 use super::world_tool::WorldTool as T;
 use super::world_tool::WorldTool;
@@ -44,6 +46,10 @@ pub enum Context {
     Guide,
     /// Games: the discs and folders of maps, and the levels of one.
     Games,
+    /// The active skull set.
+    Skulls,
+    Settings,
+    Shortcuts,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
     /// The Skybox screen: the sky's pieces, its paint and its day.
@@ -92,11 +98,14 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 33] = [
+    pub const ALL: [Context; 36] = [
         Context::Global,
         Context::Home,
         Context::Guide,
         Context::Games,
+        Context::Skulls,
+        Context::Settings,
+        Context::Shortcuts,
         Context::Scene,
         Context::Viewport,
         Context::Fog,
@@ -140,6 +149,9 @@ impl Context {
             | Context::Home
             | Context::Guide
             | Context::Games
+            | Context::Skulls
+            | Context::Settings
+            | Context::Shortcuts
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
@@ -199,6 +211,9 @@ impl Context {
             Context::Home => "home",
             Context::Guide => "guide",
             Context::Games => "games",
+            Context::Skulls => "skulls",
+            Context::Settings => "settings",
+            Context::Shortcuts => "shortcuts",
             Context::Cinematic => "cinematic",
             Context::Skybox => "skybox",
             Context::Sound => "sound",
@@ -238,6 +253,9 @@ impl Context {
             Context::Home => "Home",
             Context::Guide => "Guide",
             Context::Games => "Games",
+            Context::Skulls => "Skulls",
+            Context::Settings => "Settings",
+            Context::Shortcuts => "Keyboard shortcuts",
             Context::Cinematic => "Cinematic",
             Context::Skybox => "Skybox",
             Context::Sound => "Sound",
@@ -305,6 +323,7 @@ impl Chord {
 const fn key(key: &'static str) -> Chord {
     Chord { key, cmd: false, ctrl: false, shift: false, alt: false }
 }
+const COMMAND_MODIFIER: &str = "Cmd";
 const fn cmd(key: &'static str) -> Chord {
     Chord { key, cmd: true, ctrl: false, shift: false, alt: false }
 }
@@ -481,8 +500,8 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
     shell(key("F1"), X::Global, C::Row("guide"), "The guide"),
     shell(cmd(","), X::Global, C::Row("settings"), "Settings"),
-    shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
-    shell(cmd("N"), X::Global, C::Row("new-map"), "New scenario"),
+    shell(cmd("O"), X::Global, C::OpenSource, "Choose what to open"),
+    shell(cmd("N"), X::Global, C::Row("new-map"), "Choose what to create"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
     shell(shift_cmd("S"), X::Global, C::Row("save-all"), "Save every document with unsaved work"),
     shell(shift_cmd("J"), X::Global, C::Row("assistant"), "The assistant, with the keyboard in its box"),
@@ -510,7 +529,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift_alt("F6"), X::Global, C::PreviousPart, "The pane before"),
     shell(key("F11"), X::Global, C::FoldPanes, "Fold every pane away, or bring them back"),
     panel(shift("I"), X::Global, crate::ui::kit::colour::dropper::KEYS),
-    shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a scenario, or close the open one"),
+    shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a level"),
     shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
     shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
     shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
@@ -813,6 +832,30 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("4"), X::Home, "Open the fourth"),
     panel(key("5"), X::Home, "Open the fifth"),
     // The guide (`ui::screens::guide`).
+    panel(shift("F10"), X::Settings, "Open the menu for the selected skill or server"),
+    panel(key("Up"), X::Settings, "Previous section"),
+    panel(key("Down"), X::Settings, "Next section"),
+    panel(key("Left"), X::Settings, "Fold a section or move the picture divider left"),
+    panel(key("Right"), X::Settings, "Expand a section or move the picture divider right"),
+    panel(key("Enter"), X::Settings, "Open the section"),
+    over(panel(key("Space"), X::Settings, "Toggle the selected option")),
+    panel(key("Tab"), X::Shortcuts, "Reach Copy list, Reset all and the actions beside a key. Return uses the focused action"),
+    panel(key("Enter"), X::Shortcuts, "Change the selected key, or take it from another command"),
+    panel(key("Escape"), X::Shortcuts, "Cancel recording, or close the page"),
+    panel(shift("F10"), X::Shortcuts, "Change, reset or copy shortcuts"),
+    over(panel(cmd("Z"), X::Shortcuts, "Undo a shortcut change")),
+    over(panel(shift_cmd("Z"), X::Shortcuts, "Redo a shortcut change")),
+    over(panel(cmd("Y"), X::Shortcuts, "Redo a shortcut change")),
+    panel(key("N"), X::Skulls, "New skull set"),
+    panel(cmd("D"), X::Skulls, "Duplicate the set"),
+    panel(key("/"), X::Skulls, "Find a skull"),
+    panel(key("Left"), X::Skulls, "Pick the skull to the left"),
+    panel(key("Right"), X::Skulls, "Pick the skull to the right"),
+    panel(key("Up"), X::Skulls, "Pick the skull above"),
+    panel(key("Down"), X::Skulls, "Pick the skull below"),
+    over(panel(key("Space"), X::Skulls, "Add or remove the picked skull")),
+    panel(key("C"), X::Guide, "Copy the page"),
+    panel(key("F"), X::Guide, "Fit the page"),
     panel(key("Left"), X::Guide, "The card before"),
     panel(key("Right"), X::Guide, "The card after"),
     panel(key("Up"), X::Guide, "The card over it"),
@@ -937,6 +980,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(alt("Down"), X::Playlists, "Move the map down"),
     panel(key("Delete"), X::Playlists, "Take the map out"),
     // The assistant (`ui::screens::assistant`).
+    panel(key("Tab"), X::Assistant, "Reach attachments, scope, changes, pictures, connections and settings. Return opens the focused control"),
     typed(panel(key("Enter"), X::Assistant, "Send what is written")),
     typed(panel(shift("Enter"), X::Assistant, "A new line in the box")),
     typed(panel(cmd("."), X::Assistant, "Stop the answer")),
@@ -1022,6 +1066,15 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Delete"), X::Lips, "Take away the keys picked"),
     panel(key("Escape"), X::Lips, "Let go of the keys, the shape, then the word"),
     // A picture (`ui::screens::picture`).
+    panel(key("Tab"), X::Picture, "Upscale: focus a divider, queue item or pack control"),
+    panel(key("Left"), X::Picture, "Upscale: move the sample or divider left"),
+    panel(key("Right"), X::Picture, "Upscale: move the sample or divider right"),
+    panel(key("Up"), X::Picture, "Upscale: move the sample up"),
+    panel(key("Down"), X::Picture, "Upscale: move the sample down"),
+    panel(key("="), X::Picture, "Upscale: zoom in"),
+    panel(key("-"), X::Picture, "Upscale: zoom out"),
+    panel(key("0"), X::Picture, "Upscale: fit the picture"),
+    panel(shift("F10"), X::Picture, "Upscale: open the queue row menu"),
     panel(key("V"), X::Picture, "Move the layer, or what is selected"),
     panel(key("M"), X::Picture, "Select a box"),
     panel(key("L"), X::Picture, "Select what you draw round"),
@@ -1043,7 +1096,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("C"), X::Picture, "Copy what is selected of the layer"),
     panel(cmd("X"), X::Picture, "Cut what is selected of the layer"),
     panel(cmd("V"), X::Picture, "Put what was copied on as a layer"),
-    panel(key("Enter"), X::Picture, "Put down what was put on"),
+    panel(key("Enter"), X::Picture, "Put down what was put on, or open the selected Upscale job"),
     panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
     panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
     // The Fonts page (`ui::screens::fonts`): the sheet, a character and the
@@ -1135,7 +1188,15 @@ fn mesh_chord(c: mesh_tool::Chord) -> Chord {
 /// keys while a mesh is open (docs/tools/mesh-edit/modeling.md, "Keys"), so its
 /// rows hide the level's on purpose.
 pub fn all() -> Vec<Row> {
-    let table = TABLE.iter().map(|s| Row {
+    bindings::rows()
+}
+
+pub(crate) fn defaults() -> Vec<Row> {
+    rows(TABLE.iter().copied())
+}
+
+fn rows(table: impl Iterator<Item = Shortcut>) -> Vec<Row> {
+    let table = table.map(|s| Row {
         chord: s.chord,
         context: s.context,
         run: s.run,
@@ -1161,8 +1222,8 @@ pub fn text(command: Command) -> String {
 }
 
 /// The row [`text`] writes the chord of.
-pub fn shell_row(command: Command) -> Option<&'static Shortcut> {
-    TABLE.iter().find(|s| s.run == Run::Shell(command))
+pub fn shell_row(command: Command) -> Option<Shortcut> {
+    bindings::find(|s| s.run == Run::Shell(command))
 }
 
 /// The chord of the row a panel runs itself, found by its label (`Play`,
@@ -1174,8 +1235,8 @@ pub fn panel_text(label: &str) -> String {
 }
 
 /// The row [`panel_text`] writes the chord of.
-pub fn panel_row(label: &str) -> Option<&'static Shortcut> {
-    TABLE.iter().find(|s| s.run == Run::Panel && s.label == label)
+pub fn panel_row(label: &str) -> Option<Shortcut> {
+    bindings::find(|s| s.run == Run::Panel && s.label == label)
 }
 
 /// What `command` does with `leaf` focused, as the nearest row that runs
@@ -1211,25 +1272,25 @@ pub fn flies(chord: Chord) -> bool {
 /// the nearest one is a panel's own.
 pub fn resolve(leaf: Context, chord: Chord) -> Option<Command> {
     match nearest(leaf, chord)? {
-        Nearest::Row(Shortcut { run: Run::Shell(command), .. }) => Some(*command),
+        Nearest::Row(Shortcut { run: Run::Shell(command), .. }) => Some(command),
         Nearest::Row(_) | Nearest::Mesh => None,
     }
 }
 
 /// A flag list may start a search on an unbound letter.
 pub(crate) fn tag_letter_bound(letter: char, shift: bool) -> bool {
-    TABLE.iter().any(|row| {
+    bindings::find(|row| {
         Context::TagData.within(row.context)
             && !row.chord.cmd && !row.chord.ctrl && !row.chord.alt
             && row.chord.shift == shift
             && row.chord.key.len() == 1
             && row.chord.key.starts_with(letter.to_ascii_uppercase())
-    })
+    }).is_some()
 }
 
 /// What answers a chord.
 enum Nearest {
-    Row(&'static Shortcut),
+    Row(Shortcut),
     /// Edit mode's keymap.
     Mesh,
 }
@@ -1245,7 +1306,7 @@ fn nearest(leaf: Context, chord: Chord) -> Option<Nearest> {
         if context == Context::MeshEdit && mesh_tool::KEYMAP.iter().any(|(c, _)| mesh_chord(*c) == chord) {
             return Some(Nearest::Mesh);
         }
-        TABLE.iter().find(|s| s.context == context && s.chord == chord).map(Nearest::Row)
+        bindings::find(|s| s.context == context && s.chord == chord).map(Nearest::Row)
     })
 }
 
@@ -1516,7 +1577,7 @@ mod tests {
     fn a_page_claims_the_menu_keys_it_has_its_own_rows_for() {
         let new = shell_row(C::Row("new-map")).unwrap();
         let open = shell_row(C::OpenSource).unwrap();
-        let on = |leaf, item| claims(leaf, Typing::No, item);
+        let on = |leaf, item| claims(leaf, Typing::No, &item);
         assert!(on(X::Home, new) && on(X::Home, open));
         assert!(on(X::Games, open) && !on(X::Games, new));
         for leaf in [X::Global, X::Viewport, X::Browser, X::Guide] {
@@ -1533,11 +1594,11 @@ mod tests {
     fn the_pages_own_text_keeps_the_rows_that_say_so() {
         for item in [shell_row(C::Save).unwrap(), shell_row(C::Row("maps")).unwrap()] {
             for (typing, want) in [(Typing::No, true), (Typing::Document, true), (Typing::Field, false)] {
-                assert_eq!(claims(X::Script, typing, item), want, "{} {typing:?}", item.label);
+                assert_eq!(claims(X::Script, typing, &item), want, "{} {typing:?}", item.label);
             }
         }
         // Home has no text of its own: its rows stand down.
-        assert!(!claims(X::Home, Typing::Document, shell_row(C::Row("new-map")).unwrap()));
+        assert!(!claims(X::Home, Typing::Document, &shell_row(C::Row("new-map")).unwrap()));
         // What editing text needs stays the text's.
         let edits = [cmd("C"), cmd("X"), cmd("V"), cmd("A"), cmd("Z"), shift_cmd("Z")];
         for row in TABLE.iter().filter(|r| r.typed) {

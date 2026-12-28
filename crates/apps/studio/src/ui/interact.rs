@@ -31,7 +31,7 @@ pub(crate) use clip::{clipboard_key, copy_cursor_row, copy_row, copy_model, edit
 pub(crate) use clip::{editor_clip, model_edit};
 #[cfg(feature = "native")]
 pub(crate) use keys::press;
-pub(crate) use keys::{key_of, pressed};
+pub(crate) use keys::{arm, begin_keys, held, key_of, pressed, recorded, recording};
 
 /// A grid also holds its own typed cells for a subsequent Paste.
 pub(crate) fn copy_table(rows: impl IntoIterator<Item = Vec<String>>) {
@@ -164,6 +164,8 @@ struct State {
     field: Option<FieldPick>,
     /// The context the keys went to this frame.
     context: Option<Context>,
+    /// The tool in hand before Keyboard shortcuts took focus.
+    previous_tool: Option<Context>,
     /// The page's own text was typed in this frame ([`document_text`]).
     document: bool,
     /// The same, of the frame before (whole).
@@ -333,7 +335,16 @@ pub(crate) fn enter_page(page: crate::app::shell::Page, level: u64) {
 
 /// The context the keys go to this frame, for the menus.
 pub(crate) fn set_context(context: Context) {
-    with(|s| s.context = Some(context));
+    with(|s| {
+        if context == Context::Shortcuts && s.context != Some(context) {
+            s.previous_tool = s.context;
+        }
+        s.context = Some(context);
+    });
+}
+
+pub(crate) fn previous_tool() -> Context {
+    with(|s| s.previous_tool.unwrap_or(Context::Global))
 }
 
 /// Offer the keys that work in `context` to the card shown while Option is
