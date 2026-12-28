@@ -141,7 +141,8 @@ impl Container {
     }
 
     /// Lets the container read, write and run what is made in `dir` from
-    /// here on.
+    /// here on. The disposable folder takes the same integrity level as the
+    /// container so its files can be written.
     fn let_into(&self, dir: &Path) -> io::Result<()> {
         let mut text = null_mut();
         // SAFETY: a valid SID and a place for the string.
@@ -160,6 +161,7 @@ impl Container {
             .arg(dir)
             .arg("/grant")
             .arg(format!("*{sid}:(OI)(CI)M"))
+            .args(["/setintegritylevel", "(OI)(CI)L"])
             .arg("/Q")
             .creation_flags(CREATE_NO_WINDOW)
             .output()?;
@@ -203,7 +205,12 @@ impl Running {
 /// is in both.
 fn start(container: &Container, program: &Path, mut line: Vec<u16>, home: &Path, printed: &[File; 2]) -> io::Result<Running> {
     let job = job()?;
-    let handles: [HANDLE; 2] = [printed[0].as_raw_handle().cast(), printed[1].as_raw_handle().cast()];
+    let input = File::open(r"\\.\NUL")?;
+    let handles: [HANDLE; 3] = [
+        input.as_raw_handle().cast(),
+        printed[0].as_raw_handle().cast(),
+        printed[1].as_raw_handle().cast(),
+    ];
     for handle in handles {
         // SAFETY: the file is open for as long as this function runs.
         check(unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) })?;
@@ -218,10 +225,16 @@ fn start(container: &Container, program: &Path, mut line: Vec<u16>, home: &Path,
     let mut startup = STARTUPINFOEXW { lpAttributeList: attributes.list(), ..Default::default() };
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdOutput = handles[0];
-    startup.StartupInfo.hStdError = handles[1];
+    startup.StartupInfo.hStdInput = handles[0];
+    startup.StartupInfo.hStdOutput = handles[1];
+    startup.StartupInfo.hStdError = handles[2];
     let program = wide(program);
-    let environment = environment(home);
+    // CreateProcessW uses LOCALAPPDATA to locate the AppContainer profile
+    // before redirecting it for the child.
+    let local_app_data = std::env::var_os("LOCALAPPDATA")
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "LOCALAPPDATA is needed to start the AppContainer"))?;
+    let environment = environment(home, Path::new(&local_app_data));
     let home = wide(home);
     let mut made = PROCESS_INFORMATION::default();
     // SAFETY: every string ends in a nul, the environment in two, the
@@ -341,12 +354,19 @@ fn system_root() -> PathBuf {
     std::env::var_os("SystemRoot").map_or_else(|| r"C:\Windows".into(), PathBuf::from)
 }
 
-/// Nothing of Studio's own environment, which may hold keys: `NAME=value`,
-/// each with a nul, then one more.
-fn environment(home: &Path) -> Vec<u16> {
+/// The variables Windows and the generator need, sorted by name. Each
+/// `NAME=value` ends in a nul, followed by one more at the end of the block.
+fn environment(home: &Path, local_app_data: &Path) -> Vec<u16> {
     let root = system_root();
     let mut block = Vec::new();
-    for (name, value) in [("HOME", home), ("SystemRoot", root.as_path()), ("TEMP", home), ("TMP", home), ("USERPROFILE", home)] {
+    for (name, value) in [
+        ("HOME", home),
+        ("LOCALAPPDATA", local_app_data),
+        ("SystemRoot", root.as_path()),
+        ("TEMP", home),
+        ("TMP", home),
+        ("USERPROFILE", home),
+    ] {
         block.extend(format!("{name}=").encode_utf16());
         block.extend(wide(value));
     }
@@ -379,8 +399,8 @@ mod tests {
 
     #[test]
     fn the_environment_is_its_own() {
-        let block = String::from_utf16(&environment(Path::new(r"C:\run"))).unwrap();
-        assert!(block.starts_with("HOME=C:\\run\0SystemRoot="));
+        let block = String::from_utf16(&environment(Path::new(r"C:\run"), Path::new(r"C:\profile\AppData\Local"))).unwrap();
+        assert!(block.starts_with("HOME=C:\\run\0LOCALAPPDATA=C:\\profile\\AppData\\Local\0SystemRoot="));
         assert!(block.ends_with("USERPROFILE=C:\\run\0\0"));
         assert!(!block.contains("PATH="));
     }
