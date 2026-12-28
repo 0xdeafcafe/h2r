@@ -84,6 +84,7 @@ impl Import {
             let [w, h] = [file.width, file.height].map(|n| words::thousands(n as usize));
             fact(ui, "staged-file", "File", "The source file opened for this preview", &file.file);
             fact(ui, "staged-size", "Size", "Width and height in pixels", &format!("{w} by {h}"));
+            fact(ui, "staged-format", "Format", "What kind of picture file it is", file.format);
             let alpha = if file.alpha { "Has transparency" } else { "Opaque" };
             fact(ui, "staged-alpha", "Background", "Whether any pixels are transparent", alpha);
         }
@@ -93,7 +94,7 @@ impl Import {
             let local = packages.iter().find(|(id, _)| *id == package);
             let name = local.map_or_else(|| crate::app::patch_store::package_label(&package), |(_, name)| name.as_str());
             let w = ui.content_region_avail()[0];
-            feedback::message(ui, Level::Done, "Picture opened", w);
+            feedback::message(ui, Level::Done, &format!("{} opened", file.format), w);
             match &target {
                 Err(why) => says(ui, Level::Warning, why),
                 Ok(_) => {

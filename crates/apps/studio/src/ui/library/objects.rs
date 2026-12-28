@@ -295,6 +295,9 @@ fn kind_icon(kind: Kind) -> Icon {
         Kind::Characters => Icon::Players,
         Kind::Equipment => Icon::Crate,
         Kind::Scenery => Icon::Scenery,
+        Kind::Lights => Icon::Light,
+        Kind::Sounds => Icon::Sound,
+        Kind::Devices => class::icon(map::FourCC(*b"mach")),
         Kind::Levels => Icon::Level,
         Kind::Menus => Icon::Label,
     }
