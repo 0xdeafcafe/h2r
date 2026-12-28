@@ -91,8 +91,9 @@ fn faced(film: &Film, person: &Person, face: Face) -> Film {
     person.place = short_film::Place::default();
     person.actions = vec![short_film::Action { span: film.range, what: ActionKind::Face { face } }];
     let camera = fly::before_face(&person, [0.0; 3]);
-    one.shots = vec![short_film::Shot { id: 1, name: String::new(), at: film.range.from, camera: ShotCamera::Manual { camera, push: None }, comes_in: short_film::Arrival::Cut }];
-    person.id = 2;
+    one.shots = vec![short_film::Shot { id: one.next_id(), name: String::new(), at: film.range.from, camera: ShotCamera::Manual { camera, push: None }, comes_in: short_film::Arrival::Cut }];
+    // The lights are numbered already, and no two things have one number.
+    person.id = one.next_id();
     one.people.push(person);
     one
 }
@@ -322,7 +323,7 @@ mod tests {
         let person = crate::app::film::tests::person();
         let one = faced(&film, &person, Face::Angry);
         assert_eq!((one.people.len(), one.shots.len()), (1, 1));
-        assert!(one.check().is_ok());
+        assert_eq!(one.check(), Ok(()));
         assert_eq!(short_film::evaluate(&one, 0.0, [64, 64]).people[0].face, Face::Angry);
     }
 }
