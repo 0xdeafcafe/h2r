@@ -451,7 +451,11 @@ impl Running {
 impl App {
     pub(crate) const TAG_FORM: bool = false;
     pub(crate) const REPLACE_LEVEL: bool = false;
-    pub(crate) const BRINGS_BASES: bool = false;
+
+    /// The browser has no pack of structures to bring the bases from.
+    pub(crate) fn bases_refusal(&mut self, _: &starter_map::Template, _: starter_map::Kind) -> Option<String> {
+        Some("Only ick on a computer can bring them".into())
+    }
 
     pub(crate) fn starter_picture(&self, base: &str) -> Option<std::sync::Arc<super::map_pack::Picture>> {
         self.campaign_level_picture("halo2", base)

@@ -85,24 +85,9 @@ impl Default for NewMapForm {
             kind: Kind::Multiplayer,
             template: starter_map::FIRST,
             replace: false,
-            bring: false,
+            bring: true,
             there: Default::default(),
             built: false,
-        }
-    }
-}
-
-impl App {
-    /// Why a new level from `template` cannot have its source's bases and
-    /// weapons, if it cannot.
-    pub(crate) fn bring_refusal(&mut self, template: &Template, kind: Kind) -> Option<String> {
-        if !App::BRINGS_BASES {
-            return Some("Only ick on a computer can bring them".into());
-        }
-        let level = self.name_of_map(template.common(kind).base);
-        match self.structure_shelf() {
-            Ok(pack) => starter_map::bring::off(template, kind, &level, pack.as_deref().map(|p| &p.index)),
-            Err(why) => Some(why),
         }
     }
 }

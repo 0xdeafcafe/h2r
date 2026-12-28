@@ -206,7 +206,7 @@ impl App {
             return Err(why);
         }
         if from.brings()
-            && let Some(why) = self.bring_refusal(&template, kind)
+            && let Some(why) = self.bases_refusal(&template, kind)
         {
             return Err(why);
         }
@@ -643,7 +643,16 @@ impl Running {
 impl App {
     pub(crate) const TAG_FORM: bool = true;
     pub(crate) const REPLACE_LEVEL: bool = true;
-    pub(crate) const BRINGS_BASES: bool = true;
+
+    /// Why a new level from `template` cannot have its source's bases and
+    /// weapons, if it cannot.
+    pub(crate) fn bases_refusal(&mut self, template: &Template, kind: Kind) -> Option<String> {
+        let level = self.name_of_map(template.common(kind).base);
+        match self.structure_shelf() {
+            Ok(pack) => starter_map::bring::off(template, kind, &level, pack.as_deref().map(|p| &p.index)),
+            Err(why) => Some(why),
+        }
+    }
 
     pub(crate) fn starter_picture(&self, base: &str) -> Option<std::sync::Arc<super::map_pack::Picture>> {
         self.halo2_card(base)?.picture.clone()

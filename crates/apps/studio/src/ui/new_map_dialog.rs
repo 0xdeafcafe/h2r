@@ -223,7 +223,7 @@ fn level_fields(ui: &Ui, d: &Body<'_>, app: &mut App, form: &mut NewMapForm, pic
 fn bring(ui: &Ui, d: &Body<'_>, app: &mut App, form: &mut NewMapForm) {
     let of = STARTERS.with(|cell| {
         let (_, chosen) = cell.get()?.iter().find(|(name, _)| *name == form.template)?;
-        Some((app.bring_refusal(chosen, form.kind), app.name_of_map(chosen.common(form.kind).base)))
+        Some((app.bases_refusal(chosen, form.kind), app.name_of_map(chosen.common(form.kind).base)))
     });
     let Some((off, level)) = of else { return };
     let does = format!("Puts {level}'s bases, starts, goals, weapons and vehicles in the new level, each in its own place");
@@ -404,7 +404,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
                     kind: form.kind,
                     template: form.template,
                     replace: replaces,
-                    bring: form.bring && Template::named(form.template).is_ok_and(|t| app.bring_refusal(&t, form.kind).is_none()),
+                    bring: form.bring && Template::named(form.template).is_ok_and(|t| app.bases_refusal(&t, form.kind).is_none()),
                     modes: if form.kind == Kind::Multiplayer { form.modes.clone() } else { None },
                 });
                 form.built = true;
