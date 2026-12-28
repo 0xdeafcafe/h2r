@@ -28,7 +28,7 @@ middle of the document and its docks follow one selection.
 |---|---|---|---|---|
 | Wave (`snd!`) | Pitch ranges and takes | One wave per channel on the same clock | Takes with levels, length and mouth ticks | Take, playback, carrying distance, encoding, replacement and preview |
 | Lines (`udlg`) | Search the recorded lines by name or sound | The chosen line's Wave | Takes of that line | Character, linked sound, take and playback |
-| Music (`lsnd`) | Tracks, pieces and occasional sounds | Start, loop and end in order, with alternate routes below | Takes and, on desktop, the Timeline rehearsal | Piece, track and rehearsal settings |
+| Music (`lsnd`) | Tracks, pieces and occasional sounds | Graph of the main and alternate paths, or Waves along those paths | Takes and, on desktop, the Timeline rehearsal | Piece, track and rehearsal settings |
 | Tracks | Library | Editable clips and volume lines | Imported clips and recorded takes | Selection, destination and final sound |
 
 `disc.rs` reads the dialogue's assigned vocalisations and follows their

@@ -117,6 +117,8 @@ struct View {
     wave: SoundUi,
     selected: Option<TagId>,
     music: crate::ui::kit::timeline::Span,
+    arrangement: super::pieces::Arrangement,
+    wave_lanes: bool,
 }
 
 #[derive(Default)]
@@ -503,6 +505,13 @@ impl Disc {
         let Some(link) = tag::front(cx.app).map(|(l, _)| l.clone()) else { return };
         bar::ends(cx.ui, cx.room[0], size::TOOL, |end| match end {
             bar::End::Left => {
+                if self.music.is_some() {
+                    let views = [("Graph", "Shows the paths through the loop"), ("Waves", "Shows the waveforms along each path")];
+                    if let Some(n) = crate::ui::kit::tabs::switch(cx.ui, "sound-loop-view", &views, usize::from(self.view.wave_lanes)) {
+                        self.view.wave_lanes = n == 1;
+                    }
+                    bar::gap(cx.ui);
+                }
                 #[cfg(feature = "native")]
                 if let (Some(id), Some(_)) = (self.root, &self.music) {
                     super::pieces::tools(cx, id, &mut self.view.piece);
@@ -531,7 +540,12 @@ impl Disc {
                 self.picked_wave = self.read.as_ref().and_then(|r| super::pieces::measure(r, take)).map(|w| (take, w));
             }
             let shown = self.picked_wave.as_ref().map(|(_, w)| w);
-            if super::pieces::document(cx, music, &mut self.view.piece, &mut self.view.music, &self.waves, shown) {
+            let play = if self.view.wave_lanes {
+                super::pieces::document(cx, music, &mut self.view.piece, &mut self.view.music, &self.waves, shown)
+            } else {
+                self.view.arrangement.draw(cx, music, &mut self.view.piece, &self.waves, shown)
+            };
+            if play {
                 self.audition = Some(self.view.piece);
             }
             if self.view.piece != pick || self.audition.is_some() {
