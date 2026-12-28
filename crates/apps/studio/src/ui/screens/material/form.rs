@@ -118,7 +118,7 @@ struct Line<'a> {
 
 impl Line<'_> {
     /// `lanes` of `v` in `w` points, side by side where there is room.
-    /// Whether one was changed.
+    /// Returns whether a number changed and whether More was pressed.
     fn draw(&self, ui: &Ui, lanes: &[Lane], v: &mut [f32; 4], w: f32, more: Option<Tool<'_>>) -> (bool, bool) {
         let (mut moved, mut opened) = (false, false);
         let mut draw = |lane: &Lane, width: f32| {
@@ -132,7 +132,8 @@ impl Line<'_> {
             if lanes.len() == 1 { field(width) } else { named_field(ui, lane.name, width, field) }
         };
         let numbers = lanes.len();
-        let mut cells = vec![Len::at_least(size::COMBO_MIN); numbers];
+        let field = if numbers == 1 { Len::REST } else { Len::at_least(size::COMBO_MIN) };
+        let mut cells = vec![field; numbers];
         let tool = Len::Is(size::field());
         if more.is_some() {
             cells.push(tool);
@@ -143,7 +144,7 @@ impl Line<'_> {
                 if let Some(lane) = lanes.get(n) {
                     draw(lane, cell.width());
                 } else if let Some(more) = &more {
-                    opened = more.show(ui);
+                    opened = more.side(cell.width()).show(ui);
                 }
             });
         } else {
@@ -156,7 +157,7 @@ impl Line<'_> {
                                 if part == 0 {
                                     draw(lane, cell.width());
                                 } else {
-                                    opened = more.show(ui);
+                                    opened = more.side(cell.width()).show(ui);
                                 }
                             });
                         } else {
@@ -431,7 +432,7 @@ impl Form {
             let names = rest.iter().map(|l| l.name.to_lowercase()).collect::<Vec<_>>().join(", ");
             let id = format!("{at}-more");
             let does = format!("Shows {names}");
-            let tool = asks.then(|| Tool::new(&id, Icon::More, "More", &does).side(size::field()));
+            let tool = asks.then(|| Tool::new(&id, Icon::More, "More", &does));
             layout::column_wide(ui, w, |column| {
                 column.gap(space::FIELD);
                 (moved, more) = column.put(|w| line.draw(ui, &main, v, w, tool));
