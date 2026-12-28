@@ -19,13 +19,14 @@ use super::kit::dialog::{Body, Dialog, Foot};
 use super::kit::feedback::{self, Level};
 use super::kit::field::{Combo, TextField};
 use super::kit::icon::Icon;
+use super::kit::layout::{self, Area, Pad};
 use super::kit::menu;
 use super::kit::row::{self, Column, Row};
 use super::kit::selection::{self, Bounds, Drag, Follow};
 use super::kit::tips::Tip;
 use super::kit::tokens::{self as t, size, space};
-use super::kit::touch::{end_at, fill, still, text};
-use super::kit::words::paragraph;
+use super::kit::touch::{still, text};
+use super::kit::words::{paragraph, push_bold};
 use super::library::grouped;
 use super::tags::{class, go_to};
 use crate::app::frame::plural;
@@ -45,8 +46,8 @@ const WHICH: [&str; 4] = ["All", "The game's", "Yours", "Not used"];
 /// The columns of the list.
 const COLUMNS: [Column<'static>; 3] = [
     Column { title: "String", width: 0.0, right: false },
-    Column { title: "From", width: 88.0, right: false },
-    Column { title: "Used", width: 64.0, right: true },
+    Column { title: "From", width: size::DIALOG_MIN_BUTTON, right: false },
+    Column { title: "Used", width: size::VALUE_ROW_INLINE, right: true },
 ];
 
 /// What the window says of names, while one of its dialogs is open.
@@ -321,37 +322,7 @@ fn body(d: &Body<'_>, ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, chan
     list.refresh(app.shown_tags(), uses);
     let mut gone = None;
     let (boxed, use_it) = d.body(|| {
-        d.search("string-ids-find", "Find a string", &mut list.find);
-        let tip = Tip::new("Which strings", "Lists only the game's, those made here or those nothing uses");
-        d.form("Show", |width| {
-            if let Some(n) = Combo::new("string-ids-which", tip, WHICH[list.which], width).choose(ui, &WHICH, list.which) {
-                list.which = n;
-            }
-        });
-        let many = list.picked.len();
-        let none = list.on.is_empty().then_some("Pick a string first");
-        let new = Button::new("string-ids-new", "New\u{2026}", "Makes a string that nothing uses yet").icon(Icon::New);
-        let rename = Button::new("string-ids-rename-it", "Rename\u{2026}", "Gives it another name in every field that uses it").off(none.or((many > 1).then_some("Pick one string to rename")));
-        let pick_more = host_shell::words::say("Drag a box or pick two strings with Cmd or Shift");
-        let merge = Button::new("string-ids-merge", "Merge\u{2026}", "Makes every field that uses one of the picked strings use the same one")
-            .off((many < 2).then_some(pick_more.as_ref()));
-        let gap = space::word();
-        let boxed = crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
-            if row.show(new) {
-                list.new = list.find.trim().to_owned();
-                menu::open_below(ui, "##string-ids-new-name", false);
-            }
-            // Return and the arrows are the box's while it is open.
-            let boxed = ui.is_popup_open("##string-ids-new-name");
-            crate::ui::kit::popup_anchor::keep_last_item(|| new_name(ui, app, list));
-            if row.show(rename) {
-                *change = Some(Change::new(vec![list.on.clone()], list.on.clone()));
-            }
-            if row.show(merge) {
-                *change = to_join(list);
-            }
-            boxed
-        });
+        let boxed = list_tools(d, ui, app, list, change);
 
         let mut use_it = false;
         // A short search result still needs room for its usage summary and rows.
@@ -360,10 +331,12 @@ fn body(d: &Body<'_>, ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, chan
         let both = std::cell::RefCell::new(&mut *list);
         d.preview_named("##string-ids-side", height, |left| {
             let mut list = both.borrow_mut();
-            let [x, y] = ui.cursor_screen_pos();
-            head(ui, &mut list, left);
-            ui.set_cursor_screen_pos([x, y + size::BAND]);
-            d.well("##string-ids-list", rows_h, || use_it = rows(ui, uses, &mut list, boxed, change));
+            layout::column_wide(ui, left, |column| {
+                column.band(size::BAND, |area| head(ui, &mut list, area));
+                column.put(|_| d.well("##string-ids-list", rows_h, || {
+                    use_it = rows(ui, uses, &mut list, boxed, change);
+                }));
+            });
         }, |_| {
             gone = side(ui, app.shown_tags(), uses, &mut both.borrow_mut());
         });
@@ -399,10 +372,45 @@ fn body(d: &Body<'_>, ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, chan
     done.is_some() || change.is_some()
 }
 
-/// The list's head, over its rows and `width` wide.
-fn head(ui: &Ui, list: &mut List, width: f32) {
+/// The search, filter and commands above the two panes.
+fn list_tools(d: &Body<'_>, ui: &Ui, app: &mut App, list: &mut List, change: &mut Option<Change>) -> bool {
+    d.search("string-ids-find", "Find a string", &mut list.find);
+    let tip = Tip::new("Which strings", "Lists only the game's, those made here or those nothing uses");
+    d.form("Show", |width| {
+        if let Some(n) = Combo::new("string-ids-which", tip, WHICH[list.which], width).choose(ui, &WHICH, list.which) {
+            list.which = n;
+        }
+    });
+    let many = list.picked.len();
+    let none = list.on.is_empty().then_some("Pick a string first");
+    let new = Button::new("string-ids-new", "New\u{2026}", "Makes a string that nothing uses yet").icon(Icon::New);
+    let rename = Button::new("string-ids-rename-it", "Rename\u{2026}", "Gives it another name in every field that uses it").off(none.or((many > 1).then_some("Pick one string to rename")));
+    let pick_more = host_shell::words::say("Drag a box or pick two strings with Cmd or Shift");
+    let merge = Button::new("string-ids-merge", "Merge\u{2026}", "Makes every field that uses one of the picked strings use the same one")
+        .off((many < 2).then_some(pick_more.as_ref()));
+    let gap = space::word();
+    crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
+        if row.show(new) {
+            list.new = list.find.trim().to_owned();
+            menu::open_below(ui, "##string-ids-new-name", false);
+        }
+        // Return and the arrows are the box's while it is open.
+        let boxed = ui.is_popup_open("##string-ids-new-name");
+        crate::ui::kit::popup_anchor::keep_last_item(|| new_name(ui, app, list));
+        if row.show(rename) {
+            *change = Some(Change::new(vec![list.on.clone()], list.on.clone()));
+        }
+        if row.show(merge) {
+            *change = to_join(list);
+        }
+        boxed
+    })
+}
+
+/// The list's head, over its rows.
+fn head(ui: &Ui, list: &mut List, area: Area) {
     let mut hit = None;
-    still(ui, "##string-ids-head", [width, size::BAND], || hit = row::table_head(ui, "string-ids-by", &COLUMNS, list.sorted));
+    still(ui, "##string-ids-head", area.size(), || hit = row::table_head(ui, "string-ids-by", &COLUMNS, list.sorted));
     if let Some(n) = hit {
         // Down, up, then the best match first again.
         list.sorted = match list.sorted {
@@ -416,9 +424,10 @@ fn head(ui: &Ui, list: &mut List, width: f32) {
 /// The list's rows, `boxed` while the keys are another box's. Whether a
 /// name was double clicked.
 fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool, change: &mut Option<Change>) -> bool {
+    let area = Area::here(ui, ui.content_region_avail());
     if list.names.is_empty() {
         list.sweep = None;
-        let room = ui.content_region_avail();
+        let room = area.size();
         if list.which == 3 && uses.index.is_none() {
             feedback::empty(ui, "string-ids-counting", Icon::Search, COUNTING, "Those that nothing uses are listed once it is done", None, room);
             return false;
@@ -427,7 +436,7 @@ fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool, change: &mut Option<
         return false;
     }
     let view = selection::window(ui);
-    let (swept, paint) = list.sweep(ui, view, ui.cursor_screen_pos(), boxed);
+    let (swept, paint) = list.sweep(ui, view, area.corners().0, boxed);
     let at = list.names.iter().position(|n| n.text == list.on);
     let step = i32::from(ui.is_key_pressed(Key::DownArrow)) - i32::from(ui.is_key_pressed(Key::UpArrow));
     if step != 0 && !boxed && !swept {
@@ -472,21 +481,25 @@ fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool, change: &mut Option<
 /// that was pressed.
 fn side(ui: &Ui, doc: &TagDoc, uses: &Kept, list: &mut List) -> Option<(TagId, String)> {
     let name = list.on.as_str();
-    let [x, y] = ui.cursor_screen_pos();
-    let [w, h] = ui.content_region_avail();
-    fill(&theme::paint(), [x - space::WORD, y], [x - space::WORD + 1.0, y + h], t::LINE);
+    let room = Area::here(ui, ui.content_region_avail());
     let value = doc.string_id(name).filter(|_| !name.is_empty());
     let Some(value) = value else {
-        feedback::empty(ui, "string-ids-no-name", Icon::Label, "Pick a string", "What uses it is listed here", None, [w, h]);
+        feedback::empty(ui, "string-ids-no-name", Icon::Label, "Pick a string", "What uses it is listed here", None, room.size());
         return None;
     };
-    {
-        let _bold = theme::push_bold(ui);
-        text(ui, &theme::paint(), x + space::EDGE, y, size::BAND, w - 2.0 * space::EDGE, t::TEXT, name);
-    }
-    ui.set_cursor_screen_pos([x + space::EDGE, y + size::BAND]);
+    let summary = |column: &mut layout::Column<'_>, note: &str, ink| {
+        column.inset(Pad::sides(space::EDGE, 0.0), |column| {
+            column.band(size::BAND, |head| {
+                let _bold = push_bold(ui);
+                let ([x, y], _) = head.corners();
+                text(ui, &theme::paint(), x, y, head.height(), head.width(), t::TEXT, name);
+            });
+            column.put(|width| paragraph(ui, note, ink, width));
+        });
+        column.space(space::WORD);
+    };
     let Some(index) = &uses.index else {
-        paragraph(ui, COUNTING, t::DIM, w - 2.0 * space::EDGE);
+        layout::column_wide(ui, room.width(), |column| summary(column, COUNTING, t::DIM));
         return None;
     };
     let uses = index.uses(value);
@@ -495,12 +508,10 @@ fn side(ui: &Ui, doc: &TagDoc, uses: &Kept, list: &mut List) -> Option<(TagId, S
         list.joins = Some((now, joins(doc, uses)));
     }
     let joined = list.joins.as_ref().map_or("", |(_, words)| words);
-    paragraph(ui, joined, t::LABEL, w - 2.0 * space::EDGE);
-    let at = ui.cursor_screen_pos()[1];
-    end_at(ui, [x, at + space::WORD]);
+    layout::column_wide(ui, room.width(), |column| summary(column, joined, t::LABEL));
     if uses.len() > 1 {
         let words = format!("Renaming it changes all {} together, so they still find each other", uses.len());
-        feedback::message(ui, Level::Info, &words, w);
+        feedback::message(ui, Level::Info, &words, room.width());
     }
     let mut gone = None;
     row::group(ui, &format!("Used by {}", plural(uses.len(), "field", "fields")));
@@ -523,11 +534,10 @@ fn side(ui: &Ui, doc: &TagDoc, uses: &Kept, list: &mut List) -> Option<(TagId, S
 /// The box **New** opens: a name, and what is wrong with it.
 fn new_name(ui: &Ui, app: &mut App, list: &mut List) {
     let Some(_box) = menu::popup(ui, "##string-ids-new-name") else { return };
-    const W: f32 = 280.0;
     if ui.is_window_appearing() {
         ui.set_keyboard_focus_here();
     }
-    TextField::new("string-ids-new-text", Tip::new("New string", "The name it has"), "New string", W).show(ui, &mut list.new);
+    TextField::new("string-ids-new-text", Tip::new("New string", "The name it has"), "New string", size::dialog_preview()).show(ui, &mut list.new);
     let name = list.new.trim().to_owned();
     let why = if name.is_empty() { Some("Type its name first".to_owned()) } else { app.shown_tags().check_new_string(&name).err() };
     let make = Button::new("string-ids-make", "Make it", "Adds it to the level's strings, with nothing using it yet").off(why.as_deref());
