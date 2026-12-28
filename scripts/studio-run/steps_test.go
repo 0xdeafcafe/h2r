@@ -124,8 +124,13 @@ func TestGamesAndAccountsAreHeldBack(t *testing.T) {
 	ask := &Step{Kind: "c", Method: "assistant.send"}
 	play := &Step{Kind: "c", Method: "playtest.run"}
 	o := &Options{}
-	if o.held(ask) == "" || o.held(play) == "" || o.held(&Step{Kind: "c", Method: "doc.open"}) != "" {
+	if o.held(ask) == "" || o.held(play) == "" {
 		t.Fatal("a plain run starts no game and asks nobody")
+	}
+	for _, here := range []string{"doc.open", "plan.generate"} {
+		if why := o.held(&Step{Kind: "c", Method: here}); why != "" {
+			t.Fatalf("%s is done here, and was held: %s", here, why)
+		}
 	}
 	o = &Options{ickGame: true, outside: true}
 	if o.held(ask) != "" || o.held(play) != "" {
