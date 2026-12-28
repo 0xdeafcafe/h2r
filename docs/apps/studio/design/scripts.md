@@ -139,7 +139,7 @@ Code: `crates/apps/studio/src/ui/screens/script/rename.rs`.
 ## Help
 
 **Help** follows the cursor.
-Code: `crates/apps/studio/src/ui/screens/script/help.rs`, `crates/apps/studio/src/ui/screens/script/thing.rs`.
+Code: `crates/apps/studio/src/ui/screens/script/help.rs`, `crates/apps/studio/src/ui/screens/parts/level_things.rs`.
 
 | Part | Has |
 |---|---|
@@ -155,7 +155,7 @@ Code: `crates/apps/studio/src/ui/screens/script/help.rs`, `crates/apps/studio/sr
 sounds, near what this script names, only those it uses, or all. A press shows
 its picture. A drag carries it into a step, and Return puts it in the step in
 hand or at the cursor.
-Code: `crates/apps/studio/src/ui/screens/script/level.rs`.
+Code: `crates/apps/studio/src/ui/screens/parts/level_list.rs`.
 
 ## The bar
 

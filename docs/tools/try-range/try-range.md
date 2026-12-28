@@ -24,4 +24,4 @@ a vehicle, a weapon or a thing with health. Studio on the desktop
 
 ## Related
 
-- `crates/tools/blockout-build`, which makes the shapes, and `crates/games/starter-map`, which writes the map.
+- `crates/tools/blockout-build`, which makes the shapes, and `crates/tools/starter-map`, which writes the map.
