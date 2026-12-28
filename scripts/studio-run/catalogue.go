@@ -20,7 +20,7 @@ type Method struct {
 
 var (
 	constText = regexp.MustCompile(`const ([A-Z][A-Z0-9_]*): &(?:'static )?str =\s*`)
-	defCall   = regexp.MustCompile(`\b(def|planned|method|later)\(`)
+	defCall   = regexp.MustCompile(`\b(\w*def|planned|method|later)\(`)
 	defStruct = regexp.MustCompile(`MethodDef \{\s*name: `)
 	field     = regexp.MustCompile(`(?s)^(\w+):\s*(.*)$`)
 	lastPart  = regexp.MustCompile(`.*::`)
@@ -245,6 +245,7 @@ func dry(o *Options, files []*File) []error {
 			fail(1, "the book has no area %q", f.Area)
 		}
 		before := map[int]bool{}
+		optional := map[int]bool{}
 		check := func(steps []*Step) {
 			for _, s := range steps {
 				if s.Kind == "c" || s.Kind == "g" {
@@ -290,12 +291,16 @@ func dry(o *Options, files []*File) []error {
 				}
 			}
 			for _, n := range ft.Needs {
+				if optional[n] && !ft.Optional {
+					fail(ft.Line, "needs %d, which is optional", n)
+				}
 				if !before[n] {
 					fail(ft.Line, "needs %d, which does not stand before it", n)
 				}
 			}
 			check(ft.Steps)
 			before[ft.Num] = true
+			optional[ft.Num] = ft.Optional
 		}
 	}
 	return bad

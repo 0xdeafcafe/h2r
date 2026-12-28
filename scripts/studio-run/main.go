@@ -27,6 +27,8 @@ type Options struct {
 	dry, answers                         bool
 	repo, book, design                   string
 	crashAt                              int
+	goOn                                 bool
+	all, ickGame                         bool
 }
 
 func main() {
@@ -48,6 +50,9 @@ func main() {
 	flag.StringVar(&o.book, "book", "", "rows.jsonl of the test book (default: ../../book beside --steps)")
 	flag.StringVar(&o.design, "design", "", "the drawings, NAME.png (default: ../../design beside --steps)")
 	flag.IntVar(&o.crashAt, "crash-at", 0, "a trial of the runner: kill its own ick before the Nth call")
+	flag.BoolVar(&o.goOn, "go-on", false, "while writing steps: a failed step ends nothing and resets nothing")
+	flag.BoolVar(&o.all, "all", false, "do the optional features too")
+	flag.BoolVar(&o.ickGame, "ick-game", false, "let ick start a game of its own where a step asks it to")
 	flag.Parse()
 	if err := o.settle(); err != nil {
 		fmt.Fprintln(os.Stderr, "studio-run:", err)
@@ -132,10 +137,14 @@ func (o *Options) settle() error {
 }
 
 func count(files []*File, bad int) {
-	var features, steps, proved, eyes, only, left int
+	var features, optional, steps, proved, eyes, pics, only, left int
 	for _, f := range files {
 		all := append([]*Step{}, f.Setup...)
 		for _, ft := range f.Features {
+			if ft.Optional {
+				optional++
+				continue
+			}
 			features++
 			all = append(all, ft.Steps...)
 		}
@@ -152,6 +161,9 @@ func count(files []*File, bad int) {
 			for _, l := range s.After {
 				w = w || (l.Kind == "want" && l.Op != "ok")
 				e = e || l.Kind == "see"
+				if l.Kind == "pic" {
+					pics++
+				}
 			}
 			if w {
 				proved++
@@ -164,8 +176,8 @@ func count(files []*File, bad int) {
 			}
 		}
 	}
-	fmt.Printf("%d files, %d features, %d calls: %d proved by a want, %d for the eyes, %d only have to answer; %d left; %d faults\n",
-		len(files), features, steps, proved, eyes, only, left, bad)
+	fmt.Printf("%d files, %d features and %d optional; without those %d calls, %d pictures: %d proved by a want, %d for the eyes, %d only have to answer; %d left; %d faults\n",
+		len(files), features, optional, steps, pics, proved, eyes, only, left, bad)
 }
 
 func seconds(d time.Duration) string { return fmt.Sprintf("%.1f s", d.Seconds()) }

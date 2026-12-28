@@ -58,7 +58,8 @@ type Run struct {
 	paged     time.Time
 	calls     int
 	crashes   int
-	age       int // grows whenever what was open is lost
+	age       int           // grows whenever what was open is lost
+	resets    time.Duration // spent on resets after failures
 	stopping  atomic.Bool
 	missing   map[string]bool
 	has       map[string]bool // ick's own list of methods
@@ -216,22 +217,27 @@ func (r *Run) file(f *File) error {
 	}
 	was := map[int]*done{}
 	for _, ft := range f.Features {
+		if ft.Optional && !r.o.all {
+			continue
+		}
 		if r.stopping.Load() {
 			return nil
 		}
 		d := &done{ft: ft}
-		if !fine {
+		if !fine && !r.o.goOn {
 			r.skip(f, ft, "what the area needs first failed")
-		} else if n := r.ready(f, ft, was); n != 0 {
+		} else if n := r.ready(f, ft, was); n != 0 && !r.o.goOn {
 			r.skip(f, ft, fmt.Sprintf("it stands on feature %d, which failed", n))
 		} else {
 			if d.ok, err = r.steps(f, ft, ft.Steps); err != nil {
 				return err
 			}
-			if !d.ok {
+			if !d.ok && !r.o.goOn {
+				t := time.Now()
 				if err := r.clean(f); err != nil {
 					return err
 				}
+				r.resets += time.Since(t)
 			}
 			d.age = r.age
 		}
@@ -282,7 +288,7 @@ func (r *Run) quiet(steps []*Step) bool {
 			continue
 		}
 		params, lack := r.fill(s.Params)
-		if lack != "" {
+		if lack != "" || (startsGame[s.Method] && !r.o.ickGame) {
 			good = false
 			continue
 		}
@@ -407,7 +413,7 @@ func (r *Run) steps(f *File, ft *Feature, steps []*Step) (bool, error) {
 			r.write(res)
 			continue
 		}
-		if !good {
+		if !good && !r.o.goOn {
 			continue
 		}
 		var err error
@@ -444,6 +450,11 @@ func (r *Run) steps(f *File, ft *Feature, steps []*Step) (bool, error) {
 	return good, nil
 }
 
+// Calls that start the game, or matches of it, as a process of ick's own.
+var startsGame = map[string]bool{
+	"game.start": true, "game.play": true, "playtest.run": true, "train.start": true, "train.watch": true, "play_check.start": true, "check.sweep": true,
+}
+
 // one makes one call and judges the bare answer.
 func (r *Run) one(res *Result, s *Step) bool {
 	bad := func(state, why string) bool {
@@ -457,6 +468,9 @@ func (r *Run) one(res *Result, s *Step) bool {
 	res.Call = s.Method + " " + params
 	if s.Kind == "c" && r.has != nil && !r.has[s.Method] {
 		return bad("notrun", "this ick has no "+s.Method)
+	}
+	if s.Kind == "c" && startsGame[s.Method] && !r.o.ickGame {
+		return bad("notrun", "it would start a game from ick, and --ick-game was not given")
 	}
 	t := time.Now()
 	v, err := r.call(s.Kind, s.Method, params, s.Limit)
@@ -715,6 +729,9 @@ const mostCrashes = 25
 
 // again starts a program that ended or hangs once more, with the same data.
 func (r *Run) again(f *File, kind string) error {
+	if r.stopping.Load() {
+		return errors.New("stopped")
+	}
 	r.crashes++
 	if r.crashes > mostCrashes {
 		return fmt.Errorf("%d crashes: this build cannot be tested", r.crashes)
@@ -742,7 +759,7 @@ func (r *Run) close() error {
 	if r.whole != nil {
 		r.whole.Close()
 	}
-	fmt.Printf("%d calls in %s, ick started %d times and connected to %d times, %d crashes\n%s\n",
-		r.calls, seconds(time.Since(r.began)), r.ick.starts, r.ick.dials, r.crashes, filepath.Join(r.o.out, "result.html"))
+	fmt.Printf("%d calls in %s, ick started %d times and connected to %d times, %d crashes, %s of it resets\n%s\n",
+		r.calls, seconds(time.Since(r.began)), r.ick.starts, r.ick.dials, r.crashes, seconds(r.resets), filepath.Join(r.o.out, "result.html"))
 	return os.RemoveAll(r.dir)
 }

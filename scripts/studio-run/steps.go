@@ -23,12 +23,13 @@ type File struct {
 
 // A Feature is a line `feature N words` and the steps under it.
 type Feature struct {
-	Num   int
-	Words string
-	Also  []int // other features the same steps prove
-	Needs []int // features whose work this one stands on
-	Steps []*Step
-	Line  int
+	Num      int
+	Words    string
+	Also     []int // other features the same steps prove
+	Needs    []int // features whose work this one stands on
+	Steps    []*Step
+	Optional bool // done only with --all
+	Line     int
 }
 
 // A Step is one thing to do and the lines about it that follow.
@@ -163,6 +164,12 @@ func parseFile(path string) (*File, []error) {
 					ft.Needs = append(ft.Needs, k)
 				}
 			}
+		case "optional":
+			if len(f.Features) == 0 {
+				fail("optional stands under a feature")
+				continue
+			}
+			f.Features[len(f.Features)-1].Optional = true
 		case "c", "g":
 			method, params, _ := strings.Cut(rest, " ")
 			params = strings.TrimSpace(params)

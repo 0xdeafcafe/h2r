@@ -39,6 +39,8 @@ func (p *Program) start(limit time.Duration) error {
 	defer log.Close()
 	fmt.Fprintf(log, "\n== start %d: %s\n", p.starts+1, strings.Join(cmd.Args, " "))
 	cmd.Stdout, cmd.Stderr = log, log
+	// A Ctrl-C is for the runner alone, which then ends what it started.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if p.stdin, err = cmd.StdinPipe(); err != nil {
 		return err
 	}
