@@ -79,3 +79,134 @@ fn an_empty_take_and_a_track_that_is_gone_are_refused() {
     assert!(end(&take, 99).is_err());
     assert!(project.sources.is_empty());
 }
+
+#[test]
+fn a_comp_picks_multiple_takes_without_muting_their_unselected_parts() {
+    let (mut project, mut pool, track) = setup();
+    let mut add = |name| {
+        let mut take = Take::start(1, 8_000).unwrap();
+        take.append(&[0.5; 100]);
+        take.finish(&mut project, &mut pool, (track, 0), name, name)
+            .unwrap()
+            .clip
+    };
+    let a = add("a");
+    let b = add("b");
+    let parts = [
+        CompPart {
+            clip: a,
+            from: 20,
+            to: 40,
+        },
+        CompPart {
+            clip: b,
+            from: 50,
+            to: 70,
+        },
+    ];
+    let picks = comp(&mut project, &parts).unwrap();
+    assert_eq!(project.clip(picks[0]).unwrap().source, "a");
+    assert_eq!(project.clip(picks[1]).unwrap().source, "b");
+    let sounding: Vec<_> = project
+        .track(track)
+        .unwrap()
+        .clips
+        .iter()
+        .filter(|c| !c.mute)
+        .map(|c| (c.source.as_str(), c.at, c.end()))
+        .collect();
+    assert_eq!(
+        sounding,
+        [
+            ("b", 0, 20),
+            ("a", 20, 40),
+            ("b", 40, 50),
+            ("b", 50, 70),
+            ("b", 70, 100)
+        ]
+    );
+    assert_eq!(project.sources.len(), 2);
+    project.check().unwrap();
+    let before = project.to_yaml();
+    let overlapping = [
+        CompPart {
+            clip: picks[0],
+            from: 20,
+            to: 30,
+        },
+        CompPart {
+            clip: picks[0],
+            from: 29,
+            to: 35,
+        },
+    ];
+    assert!(comp(&mut project, &overlapping).is_err());
+    assert_eq!(project.to_yaml(), before);
+}
+
+#[test]
+fn cleaning_measures_hum_and_clicks_and_proposes_editable_settings() {
+    let rate = 8_000;
+    for hz in [50, 60] {
+        let mut pcm: Vec<_> = (0..rate * 3)
+            .map(|i| {
+                let time = f64::from(i) / f64::from(rate);
+                let hum = (std::f64::consts::TAU * f64::from(hz) * time).sin() * 0.02;
+                let voice = if i < rate {
+                    0.0
+                } else {
+                    (std::f64::consts::TAU * 400.0 * time).sin() * 0.20
+                };
+                (hum + voice) as f32
+            })
+            .collect();
+        pcm[200] = 0.95;
+        let audio = crate::Audio::new(1, rate, pcm).unwrap();
+        let cleanup = analyse(&audio, "take", 0, u64::from(rate) * 3).unwrap();
+        assert_eq!(cleanup.hum_hz, Some(hz));
+        assert!(cleanup.quiet.from < u64::from(rate));
+        assert!(cleanup.floor_db.unwrap() < -33.0);
+        let names: Vec<_> = cleanup
+            .effects
+            .active()
+            .map(crate::fx::Effect::name)
+            .collect();
+        assert_eq!(
+            names,
+            ["click_removal", "hum_removal", "normalise_loudness"]
+        );
+    }
+}
+
+#[test]
+fn cleaning_uses_the_broadband_floor_only_when_the_recording_has_a_quiet_part() {
+    let rate = 8_000;
+    let mut rand = 17u32;
+    let pcm: Vec<_> = (0..rate * 3)
+        .map(|i| {
+            rand = rand.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let floor = ((rand >> 16) as f32 / 32_768.0 - 1.0) * 0.008;
+            if i < rate {
+                floor
+            } else {
+                (std::f32::consts::TAU * i as f32 * 0.05).sin() * 0.20 + floor
+            }
+        })
+        .collect();
+    let audio = crate::Audio::new(1, rate, pcm).unwrap();
+    let cleanup = analyse(&audio, "mic", 0, u64::from(rate) * 3).unwrap();
+    assert_eq!(cleanup.hum_hz, None);
+    assert!(
+        cleanup
+            .effects
+            .active()
+            .any(|e| e.name() == "noise_removal")
+    );
+    let no_voice = analyse(&audio, "mic", 0, u64::from(rate)).unwrap();
+    assert!(
+        !no_voice
+            .effects
+            .active()
+            .any(|e| e.name() == "noise_removal")
+    );
+}
