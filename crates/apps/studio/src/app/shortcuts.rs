@@ -1060,6 +1060,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("1"), X::Fonts, "The sheet of characters"),
     panel(key("2"), X::Fonts, "The character picked, large"),
     panel(key("3"), X::Fonts, "Your line on the game's screen"),
+    panel(key("S"), X::Fonts, "Show or hide the sheet"),
     panel(key("Left"), X::Fonts, "The character on the left, or the mark a pixel left"),
     panel(key("Right"), X::Fonts, "The character on the right, or the mark a pixel right"),
     panel(key("Up"), X::Fonts, "The character or the font above, or the mark a pixel up"),

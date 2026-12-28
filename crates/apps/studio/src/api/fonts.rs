@@ -30,7 +30,7 @@ const LIST: MethodDef = def(
 const READ: MethodDef = def(
     m::FONT_READ,
     "A font: its header (ascent, descent, leading, record count), kerning pairs and the glyph rows of `units` (all drawn units by default, the first 512 listed) with record index, size, advance and bearings. With `out`, a PNG: `text` laid out as the game draws it (font::render), else the first unit's bitmap",
-    r#"{"font?":"string","disc?":"string","path?":"string","discard?":"boolean","units?":"string (all, A-Z, U+0020-U+007E, commas)","text?":"string","out?":"string (PNG path)"}"#,
+    r#"{"font?":"string","disc?":"string","path?":"string","discard?":"boolean","units?":"string (all, A-Z, U+0020-U+007E, commas)","text?":"string","out?":"string (PNG path)","show?":"glyph (opens the first listed character in Fonts with text as Your line)","scale?":"integer (1 to 3)"}"#,
     r#"{"name":"string","origin":"{kind,path}","ascent":"integer","descent":"integer","leading":"integer","records":"integer","kerning":"[[first,second,amount]]","glyphs":"[{unit,char,index,width,height,advance,x_offset,y_offset}]","more":"integer","edited":"boolean","rev":"integer","png?":"{path,width,height}"}"#,
     r#"{"font":"conduit-13","units":"A-C"}"#,
 );
@@ -187,6 +187,15 @@ fn write_png(out: &str, width: u32, height: u32, rgba: &[u8]) -> Result<Value, R
 const LISTED: usize = 512;
 
 fn read(app: &mut App, p: &P) -> Reply {
+    let show = match p.opt_str("show")? {
+        None => false,
+        Some("glyph") => true,
+        _ => return Err(invalid("show must be glyph")),
+    };
+    let scale = p.opt_usize("scale")?.unwrap_or(3);
+    if !(1..=3).contains(&scale) {
+        return Err(invalid("scale must be 1, 2 or 3"));
+    }
     select(app, p)?;
     let o = app.font_edit.open.as_ref().ok_or_else(|| refused("no font is open"))?;
     let f = o.font();
@@ -224,6 +233,12 @@ fn read(app: &mut App, p: &P) -> Reply {
             }
         };
         out["png"] = png;
+    }
+    if show {
+        let unit = rows.first().ok_or_else(|| invalid("choose a character this font draws"))?.unit;
+        let text = p.opt_str("text")?.map(str::to_owned);
+        app.open_page("fonts").map_err(refused)?;
+        app.font_edit.show_glyph = Some((unit, text, scale));
     }
     Ok(out)
 }

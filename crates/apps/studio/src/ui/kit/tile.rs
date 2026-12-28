@@ -216,15 +216,11 @@ impl Plate<'_> {
     }
 }
 
-/// The least and the most of a [`Strip`]'s picture that shows.
-const STRIP: [f32; 2] = [14.0, 48.0];
-
-/// A row of a list with a picture under its name, a point for each of its
-/// pixels and cut off at the row's end: a font, by a line drawn in it.
+/// A one-line row with a short specimen to the right of its name.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Strip<'a> {
     pub id: &'a str,
-    /// Its name stands over the picture.
+    /// Its name stands beside the picture.
     pub tip: Tip<'a>,
     /// At the right of its name.
     pub note: &'a str,
@@ -237,16 +233,12 @@ pub(crate) struct Strip<'a> {
 }
 
 impl Strip<'_> {
-    /// How tall one with a picture `tall` pixels high is.
-    pub(crate) fn height(tall: Option<u32>) -> f32 {
-        size::row() + tall.map_or(STRIP[0], |tall| (tall as f32).clamp(STRIP[0], STRIP[1])) + space::word()
-    }
-
     /// Draw it across the pane.
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let w = ui.content_region_avail()[0];
-        let tall = Self::height(self.picture.map(|p| p.1[1]));
-        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [w, tall], &self.tip));
+        let tall = size::row();
+        let tip = self.tip.note(if self.picture.is_none() { self.nothing } else { self.note });
+        let on = tight(ui, || touch(ui, &label(tip.name, self.id), [w, tall], &tip));
         let [selected, focused] = self.selected;
         let lit = selected && focused;
         let dl = theme::paint();
@@ -254,17 +246,20 @@ impl Strip<'_> {
         let (x, end) = (on.min[0] + space::edge(), on.max[0] - space::edge());
         let note_w = ui.calc_text_size(self.note)[0].ceil();
         let name_w = text(ui, &dl, x, on.min[1], size::row(), end - x, if lit { t::ON_SELECTED } else { t::TEXT }, self.tip.name);
-        if x + name_w + space::word() + note_w <= end {
-            text(ui, &dl, end - note_w, on.min[1], size::row(), note_w + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.note);
+        let start = x + name_w + space::word();
+        let mut stop = end;
+        if start + 54.0 + note_w <= end {
+            text(ui, &dl, end - note_w, on.min[1], tall, note_w + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.note);
+            stop -= note_w + space::word();
         }
-        let top = on.min[1] + size::row();
-        match self.picture {
-            Some((picture, [wide, high])) if wide > 0 && high > 0 => {
-                let shown = [(end - x).clamp(1.0, wide as f32), (high as f32).min(STRIP[1])];
-                let part = [shown[0] / wide as f32, shown[1] / high as f32];
-                super::easel::square(ui, true, || icon::part(ui, picture, [x, top], [x + shown[0], top + shown[1]], [0.0; 2], part));
-            }
-            _ => _ = text(ui, &dl, x, top, STRIP[0], end - x, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.nothing),
+        if let Some((picture, [wide, high])) = self.picture
+            && wide > 0 && high > 0 && stop > start
+        {
+            let h = (high as f32).min(tall - 2.0);
+            let full = wide as f32 * h / high as f32;
+            let w = full.min(stop - start);
+            let top = mid(on.min[1], tall, h);
+            super::easel::square(ui, true, || icon::part(ui, picture, [start, top], [start + w, top + h], [0.0; 2], [w / full, 1.0]));
         }
         on.ring(ui, &dl, lit);
         on

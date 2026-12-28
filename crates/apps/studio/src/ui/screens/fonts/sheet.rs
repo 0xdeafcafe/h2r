@@ -35,6 +35,7 @@ const GAP: f32 = 1.0;
 
 pub(super) struct Sheet {
     pub(super) zoom: usize,
+    pub(super) has_keys: bool,
     /// Bring the one picked into sight.
     go: bool,
     /// The pictures are of the font as it was.
@@ -48,7 +49,7 @@ pub(super) struct Sheet {
 
 impl Default for Sheet {
     fn default() -> Self {
-        Self { zoom: 1, go: true, stale: true, parts: HashMap::new(), cell: [1; 2], pinch: 0.0 }
+        Self { zoom: 1, has_keys: false, go: true, stale: true, parts: HashMap::new(), cell: [1; 2], pinch: 0.0 }
     }
 }
 
@@ -123,7 +124,7 @@ impl Sheet {
         self.go = true;
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, found: &[u16]) -> Option<Ask> {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, found: &[u16], inset: bool) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);
         if std::mem::take(&mut self.stale) {
             // Before anything of this frame is drawn with them.
@@ -132,11 +133,12 @@ impl Sheet {
             self.cell = cx.app.font_edit.open.as_ref().map_or([1; 2], OpenFont::cell);
         }
         let mut ask = None;
-        scroll(ui, "##fonts-sheet", room, || ask = self.cells(cx, found, room));
+        let id = if inset { "##fonts-inset" } else { "##fonts-sheet" };
+        scroll(ui, id, room, || ask = self.cells(cx, found, room, inset));
         ask
     }
 
-    fn cells(&mut self, cx: &mut Cx<'_, '_>, found: &[u16], room: [f32; 2]) -> Option<Ask> {
+    fn cells(&mut self, cx: &mut Cx<'_, '_>, found: &[u16], room: [f32; 2], inset: bool) -> Option<Ask> {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let wide = ui.content_region_avail()[0];
@@ -148,7 +150,9 @@ impl Sheet {
         let under = laid.under([mouse[0] - x, mouse[1] - y]);
         let name = under.map_or_else(|| "Characters".to_owned(), |n| named(found[n]));
         let does = under.map_or("The arrows go from one to the next", |_| "A press shows its numbers. A double press paints it");
-        let on = touch(ui, &label("", "fonts-cells"), [wide, tall.max(1.0)], &Tip::new(&name, does).key(Bound::Focused("Return")));
+        let id = if inset { "fonts-inset-cells" } else { "fonts-cells" };
+        let on = touch(ui, &label("", id), [wide, tall.max(1.0)], &Tip::new(&name, does).key(Bound::Focused("Return")));
+        self.has_keys = on.focused;
 
         let right = on.right_click(ui);
         let menu_key = on.menu_key(ui);
@@ -158,7 +162,7 @@ impl Sheet {
             ask = Some(Ask::Paint);
         }
         // The arrows, whether the ring is on it or only the keyboard.
-        let free = bare(ui, cx.focused);
+        let free = bare(ui, cx.focused && (!inset || on.focused));
         let key = |k: Key| on.key(ui, k) || free && ui.is_key_pressed(k);
         let page = ((room[1] / laid.pitch[1]) as isize - 1).max(1);
         for (k, by, rows) in [
