@@ -11,7 +11,7 @@ use geometry_edit::{CollisionState, SnipKind, Target, TargetKind, move_matrix};
 use map::TagId;
 
 use super::looks::{Look, Looks};
-use super::{FALLOFFS, Now, collision, count, whole};
+use super::{FALLOFFS, Now, count, whole};
 use crate::app::bsp_build::{BuildOp, BuildTools, Way};
 use crate::app::bsp_edit::{BspAction, NOTHING_TO_SAVE};
 use crate::app::bsp_surgery::SurgeryAction;
@@ -26,18 +26,18 @@ use crate::app::{Action, App};
 use crate::ui::kit::words::{self, thousands};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
-use crate::ui::kit::card::{self, Card};
+use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
 #[cfg(feature = "native")]
 use crate::ui::kit::field::{self, Number};
 use crate::ui::kit::field::{Change, Combo, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{self, Column, Row};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::modeling::{self, tools};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::scroll;
 use crate::ui::screens::world::land::{self, Draft};
 use crate::ui::screens::world::parts;
 use crate::ui::shell::Cx;
@@ -47,6 +47,7 @@ use crate::viewport::Gpu;
 const PICTURE: u32 = 128;
 /// The materials that have a card.
 const CARDS: usize = 4;
+const SWATCH: [f32; 2] = [64.0, 48.0];
 const UNITS: &str = "units";
 
 /// The parts of the pane, by their place in [`Form::open`].
@@ -104,6 +105,12 @@ pub(super) struct Form {
     seek: bool,
     join: Caps,
     piece_mode: bool,
+    move_open: bool,
+    follows_open: bool,
+    join_open: bool,
+    save_open: bool,
+    limits_open: bool,
+    sorted: Option<(usize, bool)>,
 }
 
 impl Default for Form {
@@ -119,6 +126,12 @@ impl Default for Form {
             seek: false,
             join: Caps::default(),
             piece_mode: false,
+            move_open: true,
+            follows_open: true,
+            join_open: true,
+            save_open: true,
+            limits_open: true,
+            sorted: None,
         }
     }
 }
@@ -203,7 +216,12 @@ fn plane(ui: &Ui, t: &mut BuildTools, does: &str) {
 fn numbers(ui: &Ui, op: BuildOp, t: &mut BuildTools) {
     let usual = BuildTools::default();
     let alone = |t: &mut BuildTools| {
-        check(ui, "geometry-alone", Tip::new("Each on its own", "Works on every face by itself, and not on all of them as one"), "Every face", false, &mut t.alone);
+        let tip = Tip::new("Each on its own", "Works on every face by itself, and not on all of them as one");
+        if land::property(ui, "geometry-alone", tip, t.alone.then_some("off"), |_| {
+            button::tick(ui, "geometry-alone", &tip, &mut t.alone, None);
+        }) {
+            t.alone = false;
+        }
     };
     match op {
         BuildOp::Pull => {
@@ -479,21 +497,25 @@ impl Form {
         let pieces = cx.app.bsp.build.piece;
         let some = s.selected > 0;
         if pieces && !self.piece_mode {
-            self.open[MORE] = true;
             self.open[PIECE] = true;
+            self.move_open = true;
         }
         self.piece_mode = pieces;
+        if pieces {
+            self.pieces(cx, now, some);
+            cut_checks(cx, now, s, self, false);
+        }
 
         let op = cx.app.bsp.build.op;
-        if (!matches!(op, BuildOp::Bridge | BuildOp::Fill | BuildOp::Delete) || s.trying.is_some())
+        if (!pieces || s.trying.is_some() || waits(op)) && (!matches!(op, BuildOp::Bridge | BuildOp::Fill | BuildOp::Delete) || s.trying.is_some())
             && self.band(ui, OP, "geometry-op", op.name(), "")
         {
             operation(cx, now, op);
         }
-        if self.band(ui, SURFACE, "geometry-surface", "Surface", "") {
+        if !pieces && self.band(ui, SURFACE, "geometry-surface", "Surface", "") {
             self.surface(cx, now, now.has_faces);
         }
-        if self.band(ui, ROOM, "geometry-room", "Room", "") {
+        if !pieces && self.band(ui, ROOM, "geometry-room", "Room", "") {
             let room = match now.rooms.as_slice() {
                 [] if some => "None".to_owned(),
                 [] => "No selection".to_owned(),
@@ -506,10 +528,20 @@ impl Form {
         if std::mem::take(&mut self.seek) {
             ui.set_scroll_here_y(0.0);
         }
-        if self.band(ui, CHECKS, "geometry-limits", "Limits", "") {
+        let mut more = self.open[MORE];
+        form::band_with(ui, "geometry-limits", "Limits", "", &mut self.open[CHECKS], size::TOOL, || {
+            if Tool::new("#geometry-options", Icon::More, "More tools", "Selection, transforms, ground, pieces, rooms and paint")
+                .switch(more).show(ui)
+            {
+                more = !more;
+            }
+        });
+        self.open[MORE] = more;
+        if self.open[CHECKS] {
             checks(cx, now, s);
+            if !pieces { cut_checks(cx, now, s, self, false); }
         }
-        if self.band(ui, MORE, "geometry-options", "More tools", "") {
+        if self.open[MORE] {
             if self.band(ui, SELECT, "geometry-select", "Selection", "") {
                 selection(cx, some, None);
             }
@@ -519,11 +551,26 @@ impl Form {
             if self.band(ui, SHAPE, "geometry-shape", "Shape the ground", "") {
                 shape(cx, some);
             }
-            if self.band(ui, PIECE, "geometry-piece", "Pieces", "") {
-                piece(cx, now, some, &mut self.join);
-            }
+            if !pieces { self.pieces(cx, now, some); }
             rooms(cx, s);
             paint(cx);
+        }
+    }
+
+    fn pieces(&mut self, cx: &mut Cx<'_, '_>, now: &Now, some: bool) {
+        let ui = cx.ui;
+        if self.band(ui, PIECE, "geometry-piece", "Pieces", "") {
+            connected(cx, now, some);
+        }
+        form::band(ui, "geometry-move-cut", "Move from cut", "", &mut self.move_open);
+        if self.move_open {
+            piece(cx, now, some, &mut self.join);
+        }
+    }
+
+    pub(super) fn table(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
+        if let Some(status) = &now.status {
+            scroll(cx.ui, "##cut-checks", cx.room, || cut_checks(cx, now, status, self, true));
         }
     }
 
@@ -583,7 +630,7 @@ impl Form {
             return None;
         }
         // Two pixels to a point, for a sharp picture on every display.
-        let size = [width, card::SMALL_PICTURE[1]].map(|v| (v * 2.0) as u32);
+        let size = [width, SWATCH[1]].map(|v| (v * 2.0) as u32);
         match m.shader.map_or(Look::None, |shader| self.looks.show(cx.app, cx.gpu, shader, size)) {
             Look::Drawn(picture) => Some(picture),
             Look::Reading => None,
@@ -604,31 +651,29 @@ impl Form {
         }
         let off = (!some).then_some("Select faces first");
         let mut picked = None;
-        let [x, y] = ui.cursor_screen_pos();
-        let gap = space::ICON;
         let indices = now.material.into_iter().chain(now.materials.iter().map(|&(index, _)| index).filter(|index| Some(*index) != now.material));
         let cards: Vec<_> = indices.filter_map(|index| materials.iter().find(|m| m.index == index)).take(CARDS).collect();
-        let w = ((ui.content_region_avail()[0] - (CARDS + 1) as f32 * gap) / CARDS as f32).max(1.0);
-        let h = card::SMALL_PICTURE[1];
-        let mut read = false;
-        for (n, m) in cards.iter().enumerate() {
-            let picture = self.swatch(cx, m, w, &mut read);
-            let id = format!("geometry-material-{}", m.index);
-            ui.set_cursor_screen_pos([x + gap + n as f32 * (w + gap), y + gap]);
-            let name = short(&m.name);
-            let (icon, does) = if m.water {
-                (Icon::Water, "Puts water on the selected faces. Its reflections need the level around it")
-            } else {
-                (Icon::Material, "Puts this material on the selected faces")
-            };
-            let tip = Tip::new(name, does).note(&m.name);
-            let one = Card { id: &id, tip, note: "", picture, icon, selected: now.material == Some(m.index), off };
-            if one.plain(ui, [w, h]).clicked {
-                picked = Some(m.index);
-            }
-        }
         if !cards.is_empty() {
-            end_at(ui, [x, y + h + 2.0 * gap]);
+            crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
+                let w = ((width - (CARDS - 1) as f32 * space::WORD) / CARDS as f32).clamp(1.0, SWATCH[0]);
+                let mut read = false;
+                bar::action_group_spaced(ui, space::WORD, |row| {
+                    for m in cards {
+                        let picture = self.swatch(cx, m, w, &mut read);
+                        let id = format!("geometry-material-{}", m.index);
+                        let (icon, does) = if m.water {
+                            (Icon::Water, "Puts water on the selected faces. Its reflections need the level around it")
+                        } else {
+                            (Icon::Material, "Puts this material on the selected faces")
+                        };
+                        let tip = Tip::new(short(&m.name), does).note(&m.name);
+                        let one = Card { id: &id, tip, note: "", picture, icon, selected: now.material == Some(m.index), off };
+                        if row.item(w, |ui| one.plain(ui, [w, SWATCH[1]])).clicked {
+                            picked = Some(m.index);
+                        }
+                    }
+                });
+            });
         }
 
         let names: Vec<&str> = materials.iter().map(|m| short(&m.name)).collect();
@@ -649,7 +694,7 @@ impl Form {
 
         let tip = Tip::new("Texture size", "Draws the texture this many times larger. It reads 1 again once that is done");
         let larger = self.texture_size.show(ui, &1.0, |v| {
-            land::number(ui, "geometry-texture-size", tip, 1.0, v, |n| n.step(0.01, 2).unit("times").off(off))
+            land::number(ui, "geometry-texture-size", tip, 1.0, v, |n| n.step(0.01, 2).unit("×").off(off))
         });
         let tip = Tip::new("Texture turn", "Turns the texture by this much. It reads 0 again once that is done");
         let turned = self.texture_turn.show(ui, &0.0, |v| {
@@ -941,15 +986,45 @@ fn stale(cx: &mut Cx<'_, '_>, tag: TagId) {
 
 /// A piece of the level cut out of it: to stand somewhere else, or on its
 /// own with a name to place it by.
-fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
+fn connected(cx: &mut Cx<'_, '_>, now: &Now, some: bool) {
     let ui = cx.ui;
     let act = |a: SurgeryAction| Action::Bsp(BspAction::Surgery(a));
     let within = &mut cx.app.surgery.connected;
     let tip = Tip::new("Stops at", "How sharp a corner has to be for a piece to end there");
     land::optional(ui, "geometry-crease", tip, "No corner", 60.0, &mut within.angle, |n| n.ends([0.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
     let tip = Tip::new("Material", "A piece ends where the material changes");
-    check(ui, "geometry-crease-material", tip, "Stops at another", false, &mut within.material);
+    check(ui, "geometry-crease-material", tip, "Stop at a change", false, &mut within.material);
 
+    let faces = now.status.as_ref().is_some_and(|s| s.mode == Some(geometry_edit::mesh_edit::SelectMode::Face));
+    land::acts(ui, |room| {
+        let off = (!some || !faces).then_some("Select a face of the piece first");
+        if Button::new("geometry-rest", "Take the rest of the piece", "Selects everything joined to the selected faces").width(room).off(off).show(ui) {
+            cx.actions.push(act(SurgeryAction::SelectConnected));
+        }
+    });
+}
+
+pub(super) fn make_placed(cx: &mut Cx<'_, '_>, now: &Now) {
+    let does = "Cuts it out as a placed piece, which can stand in many places, and closes the hole";
+    let off = if cx.app.surgery.instance.is_some() {
+        Some("It is one already")
+    } else if !now.status.as_ref().is_some_and(|s| s.selected > 0 && s.mode == Some(geometry_edit::mesh_edit::SelectMode::Face)) {
+        Some("Select the faces of a piece first")
+    } else if now.rooms.len() > 1 {
+        Some("The piece runs over two rooms: select the part of it in one")
+    } else {
+        None
+    };
+    if Button::new("geometry-piece-own", "Make a placed piece", does).off(off).show(cx.ui) {
+        let matrix = move_matrix([0.0; 3], 0.0);
+        let snip = SurgeryAction::Snip { to: SnipKind::Instance, matrix, role: None, landmark: false };
+        cx.actions.push(Action::Bsp(BspAction::Surgery(snip)));
+    }
+}
+
+fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
+    let ui = cx.ui;
+    let act = |a: SurgeryAction| Action::Bsp(BspAction::Surgery(a));
     let picked = cx.app.surgery.instance;
     // A cut works on faces of one room.
     let faces = now.status.as_ref().is_some_and(|s| s.mode == Some(geometry_edit::mesh_edit::SelectMode::Face));
@@ -960,12 +1035,6 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     } else {
         None
     };
-    land::acts(ui, |room| {
-        let off = (!some || !faces).then_some("Select a face of the piece first");
-        if Button::new("geometry-rest", "Take the rest of the piece", "Selects everything joined to the selected faces").width(room).off(off).show(ui) {
-            cx.actions.push(act(SurgeryAction::SelectConnected));
-        }
-    });
     let tip = Tip::new("Moved by", "How far from where it is the piece goes");
     land::property(ui, "geometry-piece-by", tip, None, |width| {
         let by = &mut cx.app.surgery.translate;
@@ -973,6 +1042,12 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     });
     let tip = Tip::new("Turned by", "How far the piece turns where it stands");
     land::number(ui, "geometry-piece-turn", tip, 0.0, &mut cx.app.surgery.rotate, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
+    if picked.is_none() {
+        let tip = Tip::new("Pivot", "The centre of the rim corners, or all corners if there is no rim");
+        if let Some(pivot) = now.pivot {
+            super::super::properties::shown(ui, "geometry-pivot", tip, pivot);
+        }
+    }
     let matrix = move_matrix(cx.app.surgery.translate, cx.app.surgery.rotate);
     let off = off.filter(|_| picked.is_none());
     land::action_row(ui, |room, buttons| {
@@ -990,14 +1065,9 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
             }
         }
     });
-    land::acts(ui, |room| {
-        let does = "Cuts it out as a placed piece, which can stand in many places, and closes the hole";
-        let off = off.or(picked.is_some().then_some("It is one already"));
-        if Button::new("geometry-piece-own", "Make it a placed piece", does).width(room).off(off).show(ui) {
-            let still = move_matrix([0.0; 3], 0.0);
-            cx.actions.push(act(SurgeryAction::Snip { to: SnipKind::Instance, matrix: still, role: None, landmark: false }));
-        }
-    });
+    if !cx.app.bsp.build.piece {
+        land::acts(ui, |_| make_placed(cx, now));
+    }
     let placed = cx.app.modeling.session.placed_pieces();
     if placed > 0 {
         long(ui, Level::Info, "Saving makes placed pieces part of the room they were cut from. Undo takes them out again");
@@ -1104,38 +1174,91 @@ impl Caps {
 
 /// A check always frames what it refers to. The original and the landing
 /// can be far apart, and the room is what will actually be written.
-fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
+fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus, form: &mut Form, table: bool) {
     let ui = cx.ui;
     let session = &cx.app.modeling.session;
     let Some(cut) = cx.app.surgery.last(session).filter(|cut| cut.room.tag == s.tag) else { return };
     let room = cut.room;
-    let info = match now.cut_cost {
-        Some(fill) => format!("Room {}   {} of {} corners", room.index, thousands(fill.used), thousands(fill.most)),
-        None => format!("Room {}   Check the placement before saving", room.index),
-    };
-    long(ui, Level::Info, &info);
-    let mut go = None;
-    let opening = if cut.copy { "Original kept" } else if !cut.opening { "No opening" } else { "Old opening closed" };
+    let name = format!("Room {}", room.index);
+    let faces = count(cut.faces.len(), "face", "faces");
+    let opening = if cut.copy { "Original kept" } else if !cut.opening { "No opening" } else { "Closed" };
     let settled = cut.placed.is_some() && session.placed_pieces() == 0;
-    let cap = if settled { "Set into the room" } else if cut.foot.is_empty() { "Closed piece" } else if cut.reason.is_some() { "Foot capped" } else { "Foot joined" };
-    let light = format!("{} faces need new light", s.lightmap_stale);
-    let save = format!("Room faces in {}", cx.app.write_target_name());
-    for (id, name, at, tip) in [
-        ("geometry-opening", opening, cut.origin, "Frame the original cut"),
-        ("geometry-check-collision", collision(s.collision), cut.at, "Frame the moved surface"),
-        ("geometry-check-cap", cap, cut.at, "Frame the foot, shown in amber"),
-        ("geometry-check-light", light.as_str(), cut.at, "Frame the changed piece. The count covers the structure"),
-        ("geometry-check-room", save.as_str(), cut.at, "Frame the room that takes the piece on save"),
-    ] {
-        if Row::new(id, name).icon(Icon::Crate).list().does(tip).show(ui).clicked {
-            go = Some((at, id == "geometry-check-room"));
+    let cap = if settled { "Set into the room" } else if cut.foot.is_empty() { "Closed piece" } else if cut.reason.is_some() { "Capped" } else { "Joined" };
+    let reason = cut.reason.filter(|_| !settled);
+    let light = count(s.lightmap_stale, "face", "faces");
+    let save = cx.app.write_target_name();
+    let mut go = None;
+    let collision_level = match s.collision {
+        CollisionState::Stale => Level::Warning,
+        CollisionState::Pending => Level::Info,
+        _ => Level::Done,
+    };
+    let collision = match s.collision {
+        CollisionState::File => "Original",
+        CollisionState::InStep { .. } => "Rebuilt",
+        CollisionState::Pending => "Pending",
+        CollisionState::Stale => "Behind",
+    };
+    let join_level = if reason.is_some() { Level::Warning } else { Level::Done };
+    let light_level = if cx.app.session.is_custom() && s.lightmap_stale > 0 { Level::Warning } else { Level::Info };
+    let light_state = if s.lightmap_stale == 0 { "No changed faces" } else if cx.app.session.is_custom() { "Needs baking" } else { "Retail" };
+    if table {
+        let mut columns = [
+            Column { title: "Check", width: 176.0, right: false },
+            Column { title: "Result", width: 198.0, right: false },
+            Column { title: "Where", width: 244.0, right: false },
+            Column { title: "Action", width: 0.0, right: false },
+        ];
+        if ui.content_region_avail()[0] < size::EMPTY_WIDTH * 2.0 {
+            for column in &mut columns { column.width = 0.0; }
+        }
+        if let Some(by) = row::table_head(ui, "geometry-cut-head", &columns, form.sorted) {
+            row::sort_by(&mut form.sorted, by);
+        }
+        let mut rows = [
+            ("cut", Level::Done, ["Cut", opening, &name, "Show cut"], cut.origin),
+            ("collision", collision_level, ["Collision", collision, &name, "Show collision"], cut.at),
+            ("join", join_level, ["Join", cap, reason.unwrap_or(&name), "Show rim"], cut.at),
+            ("light", light_level, ["Light", light_state, &light, "Show piece"], cut.at),
+            ("save", Level::Info, ["Save", "Room faces", &save, "Show room"], cut.at),
+        ];
+        if let Some((column, ascending)) = form.sorted {
+            rows.sort_by(|a, b| {
+                let order = a.2[column].cmp(b.2[column]);
+                if ascending { order } else { order.reverse() }
+            });
+        }
+        for (id, level, cells, point) in rows {
+            let id_row = format!("geometry-result-{id}");
+            if row::table_row_with(ui, &id_row, Some(level.icon()), &columns, &cells, false, cx.focused, None).clicked {
+                go = Some((point, id == "save"));
+            }
+        }
+    } else {
+        form::band(ui, "geometry-follows", "What follows", "", &mut form.follows_open);
+        if form.follows_open {
+            for (id, level, title, note, at, tip) in [
+                ("geometry-cut-faces", Level::Info, faces.as_str(), "", cut.at, "Frame the moved faces"),
+                ("geometry-check-collision", collision_level, "Collision", collision, cut.at, "Frame the moved surface"),
+                ("geometry-opening", Level::Done, "Old opening", opening, cut.origin, "Frame the original cut"),
+                ("geometry-check-cap", join_level, "Foot", cap, cut.at, "Frame the foot, shown in amber"),
+                ("geometry-check-light", light_level, "Light", light_state, cut.at, "Frame the changed piece. The count covers the structure"),
+            ] {
+                if Row::new(id, title).icon(level.icon()).list().note(note).does(tip).show(ui).clicked {
+                    go = Some((at, false));
+                }
+            }
         }
     }
-    if let Some(reason) = cut.reason.filter(|_| !settled) {
-        long(ui, Level::Warning, reason);
+    let join = !table && (!cut.caps.is_empty() || reason.is_some());
+    if join {
+        form::band(ui, "geometry-join", "Join to the ground", "", &mut form.join_open);
+        if let Some(reason) = reason.filter(|_| form.join_open) {
+            long(ui, Level::Warning, reason);
+        }
     }
     let mut no_fit = false;
-    if let Some(&cap) = cut.caps.first()
+    if join && form.join_open && let Some(&cap) = cut.caps.first()
         && let Some(mesh) = session.mesh(room).filter(|m| m.is_face(cap))
     {
         land::acts(ui, |width| {
@@ -1145,6 +1268,26 @@ fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
                 no_fit = go.is_none();
             }
         });
+    }
+    if !table {
+        form::band(ui, "geometry-saved", "Saved in", &name, &mut form.save_open);
+        if form.save_open && Row::new("geometry-check-room", "Room faces").icon(Icon::Save)
+            .list().note(&save).does("Frame the room that takes the piece on save").show(ui).clicked
+        {
+            go = Some((cut.at, true));
+        }
+        form::band(ui, "geometry-room-limits", "Room limits", "", &mut form.limits_open);
+        if form.limits_open {
+            if let Some(fill) = now.cut_cost {
+                let value = format!("{} of {}", thousands(fill.used), thousands(fill.most));
+                let tip = Tip::new("Corners", "Includes the placements that Save sets into this room");
+                form::Property { id: "geometry-room-corners", tip, fixed: true, ..Default::default() }.show(ui, |w, _| {
+                    feedback::progress_labelled(ui, [w, size::field()], Some(fill.share()), fill_level(fill.used, fill.most).colour(), &value);
+                });
+            } else {
+                long(ui, Level::Info, "Check the placement before saving");
+            }
+        }
     }
     if no_fit { cx.app.info("No single flat face in this room fits the foot"); }
     if let Some((at, whole)) = go {
@@ -1187,7 +1330,6 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
             long(ui, Level::Error, &format!("{what} {}: {why}", target.index));
         }
     }
-    cut_checks(cx, now, s);
     // Only a level of the user's own is baked again: a disc map keeps the
     // light it shipped with.
     #[cfg(feature = "native")]
