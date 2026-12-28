@@ -222,7 +222,7 @@ pub fn stand(cast: &Cast<'_>, clip: &mut dyn FnMut(&Person, &str) -> Option<Arc<
     };
     for (prop, thing) in &cast.props {
         let hand = hand_of(&places, prop);
-        places.props.push((prop, middle(thing), prop_frame(prop, thing, hand.as_ref())));
+        places.props.push((*prop, middle(thing), prop_frame(prop, thing, hand.as_ref())));
     }
     // What everyone turns to is where it was before anyone turned, so that
     // the order of the people does not matter.

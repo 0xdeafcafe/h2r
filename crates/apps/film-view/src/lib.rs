@@ -178,15 +178,23 @@ impl FilmView {
         for person in &moment.people {
             match self.wardrobe(&person.map).map(|w| w.thing(&person.object, person.variant.as_deref())) {
                 Ok(Got::Ready(thing)) => cast.people.push((person, thing)),
-                Ok(Got::Asked) => drop(reading.insert(person.object.clone())),
-                Ok(Got::Not(why)) | Err(why) => drop(missing.insert(why)),
+                Ok(Got::Asked) => {
+                    reading.insert(person.object.clone());
+                }
+                Ok(Got::Not(why)) | Err(why) => {
+                    missing.insert(why);
+                }
             }
         }
         for prop in &moment.props {
             match self.wardrobe(&prop.map).map(|w| w.thing(&prop.object, prop.variant.as_deref())) {
                 Ok(Got::Ready(thing)) => cast.props.push((prop, thing)),
-                Ok(Got::Asked) => drop(reading.insert(prop.object.clone())),
-                Ok(Got::Not(why)) | Err(why) => drop(missing.insert(why)),
+                Ok(Got::Asked) => {
+                    reading.insert(prop.object.clone());
+                }
+                Ok(Got::Not(why)) | Err(why) => {
+                    missing.insert(why);
+                }
             }
         }
         let set = pose::stand(&cast, &mut |person, name| match self.wardrobe(&person.map).map(|w| w.clip(&person.object, name)) {
