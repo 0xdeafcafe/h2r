@@ -17,9 +17,9 @@ use crate::app::rig::matching::{Opened, because};
 
 pub(super) const MATCH: MethodDef = def(
     m::POSE_MATCH,
-    "Match a clip made on another skeleton to the character, as the Rig screen's Match does, and make a clip of his of it. `file` opens a .glb or .gltf there and `clip` picks one of its clips by name or index; without `file` it goes on with the one open. Every bone the clip moves is a row: found by name, by its place in the body, or by `pairs`, which say it (`to` null leaves the bone out, no `to` takes back what was said). What is said is kept by the bones' names for the next file that has them (studio/rig-matches.json), and is on no undo stack; `again` forgets it for this clip's bones. `fits` the character's height or the clip's own size, `feet` keep a standing foot from sliding, `hands` keep the hands' reach, `walks` false keeps him on the spot. `frame` is the one the picture shows. `name` is what the clip is called and may say its mode, class and weapon type before the action (posing:wave). `make` writes it into `package` (else the edit target, else Unsorted) as a new animation of his graph; the same name again writes the same clip again. REFUSED with no character or no clip open, for a clip that moves no bone, and for a name an animation of the graph has",
-    r#"{"file?":"string (local .gltf or .glb path)","clip?":"string|integer (name or index)","pairs?":"[{from:string|integer,to?:string|integer|null}]","again?":"boolean","fits?":"height|own","feet?":"boolean","hands?":"boolean","walks?":"boolean","frame?":"number","name?":"string","make?":"boolean","package?":"string (defaults to the edit target)"}"#,
-    r#"{"file":"string","clips":"[string]","clip":"integer","frames":"integer","frame":"number","fits":"height|own","feet":"boolean","hands":"boolean","walks":"boolean","name":"string","matched":"integer","rows":"[{index:integer,from:string,to:string|null,why:name|place|choice|null (nothing found),because:string,follow:string|null (what it might follow)}]","notes":"[string]","refused":"string|null (why no clip can be made of it)","made":"{doc,package,tag,map,source,item,action,frames,bones}|null"}"#,
+    "Match a clip made on another skeleton to the character, as the Rig screen's Match does, and make a clip of his of it. `file` opens a .glb or .gltf there and `clip` picks one of its clips by name or index; without `file` it goes on with the one open. Every bone the clip moves is a row: found by name, by its place in the body, or by `pairs`, which say it (`to` null leaves the bone out, no `to` takes back what was said). `select` picks a moving source bone by name or index and shows its Properties. What is said is kept by the bones' names for the next file that has them (studio/rig-matches.json), and is on no undo stack; `again` forgets it for this clip's bones. `fits` the character's height or the clip's own size, `feet` keep a standing foot from sliding, `hands` keep the hands' reach, `walks` false keeps him on the spot. `frame` is the one the picture shows. `name` is what the clip is called and may say its mode, class and weapon type before the action (posing:wave). `make` writes it into `package` (else the edit target, else Unsorted) as a new animation of his graph; the same name again writes the same clip again. REFUSED with no character or no clip open, for a clip that moves no bone, and for a name an animation of the graph has",
+    r#"{"file?":"string (local .gltf or .glb path)","clip?":"string|integer (name or index)","pairs?":"[{from:string|integer,to?:string|integer|null}]","select?":"string|integer (moving source bone's name or index)","again?":"boolean","fits?":"height|own","feet?":"boolean","hands?":"boolean","walks?":"boolean","frame?":"number","name?":"string","make?":"boolean","package?":"string (defaults to the edit target)"}"#,
+    r#"{"file":"string","clips":"[string]","clip":"integer","frames":"integer","frame":"number","fits":"height|own","feet":"boolean","hands":"boolean","walks":"boolean","name":"string","matched":"integer","selected":"string|null (source bone name)","rows":"[{index:integer,from:string,to:string|null,why:name|place|choice|null (nothing found),because:string,follow:string|null (what it might follow)}]","notes":"[string]","refused":"string|null (why no clip can be made of it)","made":"{doc,package,tag,map,source,item,action,frames,bones}|null"}"#,
     r#"{"file":"$OUT/wave.gltf","name":"wave across"}"#,
 );
 
@@ -83,6 +83,13 @@ pub(super) fn matching(app: &mut App, p: &P) -> Reply {
     }
     let open = opened(app)?;
     let pairs = pairs(app, &open, p)?;
+    let selected = p.get("select").map(|which| {
+        let bone = one_of("select", &open.labels, which)?;
+        if !open.asked.contains(&bone) {
+            return Err(bad(format!("select: the clip does not move {}", open.labels[bone])));
+        }
+        Ok(bone)
+    }).transpose()?;
     let mut fit = app.pose.matching.fit();
     match p.opt_str("fits")? {
         None => {}
@@ -100,6 +107,9 @@ pub(super) fn matching(app: &mut App, p: &P) -> Reply {
     }
     for (from, to) in pairs {
         app.match_choose(from, to).map_err(refused)?;
+    }
+    if let Some(bone) = selected {
+        app.match_pick(bone);
     }
     if let Some(frame) = frame {
         app.pose.matching.play.scrub(frame, open.frames());
@@ -153,6 +163,7 @@ fn json_of(app: &mut App, open: &Opened, made: Option<&SavedClip>) -> Reply {
         "walks": fit.walks,
         "name": m.name,
         "matched": worked.found(),
+        "selected": m.picked.map(|bone| &open.labels[bone]),
         "rows": rows,
         "notes": worked.made.as_ref().map(|c| c.notes.clone()).unwrap_or_default(),
         "refused": worked.made.as_ref().err(),

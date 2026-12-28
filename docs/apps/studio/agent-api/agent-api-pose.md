@@ -37,7 +37,7 @@ case) or index.
 | `pose.clips` | `{query?}` | `{clips: [{name, frames, graph, inherited}]}` |
 | `pose.clip.apply` | `{name}` | `{bones}` |
 | `pose.animation.save` | `{name, action?, mode?, class?, weapon_type?, frames?, package?}` | `{doc, package, tag, map, source, item, action, frames, bones, mouth_left_out}` |
-| `pose.match` | `{file?, clip?, pairs?: [{from, to?}], again?, fits?, feet?, hands?, walks?, frame?, name?, make?, package?}` | `{file, clips, clip, frames, frame, fits, feet, hands, walks, name, matched, rows: [{index, from, to, why, because, follow}], notes, refused, made}` |
+| `pose.match` | `{file?, clip?, pairs?: [{from, to?}], select?, again?, fits?, feet?, hands?, walks?, frame?, name?, make?, package?}` | `{file, clips, clip, frames, frame, fits, feet, hands, walks, name, matched, selected, rows: [{index, from, to, why, because, follow}], notes, refused, made}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
 | `pose.brow` | `{weight?, side?, part?}` | `{brows: [{node, name, side, part, weight}]}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
@@ -129,6 +129,10 @@ case) or index.
   the same name updates the same item, on the terms of
   `pose.animation.save`. No character, no clip open, and a clip that moves
   no bone are `REFUSED`; a bone or a clip there is not is `INVALID_PARAMS`.
+  `select` picks a moving source bone by name or index for Properties.
+  `tour.rig_match` opens a stand-in clip with invented animation keys under
+  the private data directory of an isolated Studio serve process. It
+  requires an open character and returns `{file}`.
 - `pose.mouth`: `weight` is 0 (closed) to 1 (open); outside that is
   `INVALID_PARAMS`. `pose.lipsync` takes the weight from `sound`'s
   lip-sync curve at `at_ms` (`sound.face`'s weight); a tag that is no

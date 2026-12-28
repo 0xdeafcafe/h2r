@@ -318,6 +318,7 @@ impl Model {
             state.show_damage |= self.desk.hurt_next == Some(entry.id);
             self.desk = Desk { tags: true, with: self.desk.with.take(), ..Desk::default() };
         }
+        let selection = state.selection_request.take();
         // What was under the pointer in the last frame is on it in this one.
         self.lay.begin();
         // The picture of the Wrap bench has the room of what it is made of.
@@ -334,6 +335,11 @@ impl Model {
             // The two models of a weapon have parts of their own.
             if std::mem::replace(&mut self.hands, f.setup.target.hands) != f.setup.target.hands {
                 (self.desk.part, self.desk.point) = (None, None);
+            }
+            if let Some(selection) = selection {
+                self.desk.pick(selection.part);
+                self.desk.state = selection.damage_step.unwrap_or_default();
+                self.desk.go = true;
             }
             self.damage.look_over(f);
             match bench {
