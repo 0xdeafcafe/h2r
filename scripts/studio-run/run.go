@@ -70,6 +70,7 @@ type Run struct {
 	age       int           // grows whenever what was open is lost
 	unready   string        // why what the area needs first could not be done again
 	resets    time.Duration // spent on resets after failures
+	keeps     bool          // the setup after a `restart` makes no level again
 	stopping  atomic.Bool
 	missing   map[string]bool
 	has       map[string]bool // ick's own list of methods
@@ -319,6 +320,9 @@ func (r *Run) quietly(steps []*Step, why *string) bool {
 		if s.Kind != "c" && s.Kind != "g" {
 			continue
 		}
+		if r.keeps && makes(s.Method) {
+			continue
+		}
 		params, lack := r.fill(s.Params)
 		if lack != "" {
 			bad(s, "$"+lack+" has no value")
@@ -354,6 +358,10 @@ func (r *Run) quietly(steps []*Step, why *string) bool {
 func stillThere(method string, err error) bool {
 	return method == "package.new" && strings.HasSuffix(err.Error(), " exists")
 }
+
+// makes is a call that makes the level of an area. After `restart` it is not
+// done again: what was saved in the first one is what the steps then look for.
+func makes(method string) bool { return method == "map.new" }
 
 // onceMore is a call's params when it is done again: the level the first one
 // made is there, and the new one takes its place.
@@ -518,7 +526,9 @@ func (r *Run) steps(f *File, ft *Feature, steps []*Step) (bool, error) {
 			r.ick.stop()
 			if err = r.ick.start(180 * time.Second); err == nil {
 				r.age++
+				r.keeps = true
 				r.setup(f)
+				r.keeps = false
 			}
 		case "c", "g":
 			good = r.one(res, s)

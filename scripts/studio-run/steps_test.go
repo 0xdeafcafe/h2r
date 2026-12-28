@@ -241,3 +241,14 @@ func TestAnotherMapInThePlaceOfTheDiscIsSeen(t *testing.T) {
 		}
 	}
 }
+
+func TestARestartKeepsTheLevelThatWasMade(t *testing.T) {
+	if !makes("map.new") || makes("doc.open") || makes("package.target") {
+		t.Fatal("after a restart only the level is not made again")
+	}
+	level := &Step{Kind: "c", Method: "map.new", Params: `{"name":"run-ground"}`}
+	r := &Run{keeps: true}
+	if why := ""; !r.quietly([]*Step{level}, &why) {
+		t.Fatal(why)
+	}
+}

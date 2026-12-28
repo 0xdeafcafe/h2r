@@ -74,7 +74,7 @@ One thing a line, `#` starts a remark. Files run in the order of their names.
 | `see WORDS` | what a person looks for in it, never a pass by itself |
 | `left "WHY"` | a step no program can do |
 | `reset`, `reset all` | nothing open and nothing unsaved, and the disc read from again; `all` turns the packages of earlier areas off |
-| `restart` | stop the program and start it with the same data |
+| `restart` | stop the program and start it with the same data. The lines before the first `feature` are done again but for `map.new`, so what was saved in the level is there |
 
 Paths are `.a.b`, `[0]`, `[-1]`, `[key=value]`, `[key~words]`, `.#` (how many)
 and `.` (the whole answer). `$O`, `$DATA`, `$DISC`, `$H2_DISC`, `$AREA` and
