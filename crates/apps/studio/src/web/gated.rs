@@ -59,9 +59,9 @@ pub const GATED: &[Gated] = &[
         instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",
     },
     Gated {
-        name: "A sketch under a block-out's plan, and a block-out walked in the game as it is drawn",
-        why: "the plan's picture is not picked through the page yet, and Studio's page starts no game",
-        instead: "Tools > Block-out has the plan, drawn over the level itself, and Build puts the shapes in the level",
+        name: "A block-out walked in the game as it is drawn",
+        why: "the shapes go into a game that h2studio is paired with, and the page has none",
+        instead: "Build in Tools > Block-out puts the shapes in the level",
     },
     Gated {
         name: "Other clouds for a level the game gives some",

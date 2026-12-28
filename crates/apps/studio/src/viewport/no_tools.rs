@@ -20,6 +20,8 @@ use super::{
 /// What the tools keep between frames.
 #[derive(Default)]
 pub(crate) struct ToolView {
+    /// The picture under the block-out's plan.
+    underlay: blockout::UnderlayTexture,
     /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
     pub(crate) whole: bsp_whole::WholeInput,
     /// The sculpt brush over the part opened by itself.
@@ -155,7 +157,8 @@ impl ViewportView {
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // Block-out mode: the grid, the gauges and the Draft preview.
-        blockout::overlay(ui, &stage.desk(), camera, origin, size, None, by_game);
+        let underlay = self.tools.underlay.sync(gpu, &stage.desk());
+        blockout::overlay(ui, &stage.desk(), camera, origin, size, underlay, by_game);
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         pool_tool::overlay(ui, stage, camera, origin, size);

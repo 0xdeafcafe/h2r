@@ -136,7 +136,7 @@ What each waits for:
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | Path: a piece's own length | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it |
-| World: the sketch under a block-out's plan, its cards of the visual bible, and Play here | a picture picked through the page, the bible's files and a running game. Block-out itself and its plan are [the native mode](../studio/blockout.md#in-the-browser) |
+| World: a block-out's cards of the visual bible, and Play here | the bible's files and a running game. Block-out itself and its plan are [the native mode](../studio/blockout.md#in-the-browser) |
 | Geometry: painting a texture, "In the game", new light | the Picture editor's documents, a running game, and a bake ([Limits](web-editor.md#limits)) |
 | Event: **Try this event** | a running game |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |

@@ -168,12 +168,12 @@ verdicts are the gauge findings of `blockout.check`.
 
 ### In the browser
 
-**Level > Block-out** is the same mode on a [map made there](../studio-web/web-editor.md#a-map-made-here): its shapes, snaps, groups, materials, size guides, Undo and Plan. A plan has no sketch under it there: its marks are drawn over the level. It has no Reference and no **Play here**.
+**Level > Block-out** is the same mode on a [map made there](../studio-web/web-editor.md#a-map-made-here): its shapes, snaps, groups, materials, size guides, Undo and Plan. It has no Reference and no **Play here**.
 
 | Part | In the page |
 |---|---|
 | `blockout.yaml` | in the map's package among the page's files, written at each step (`app::blockout::document_of`, `ToolStore::write_blockout`) |
-| the plan | `plan_gen` runs in the page, on the marks drawn there. **Take them** writes `plan.yaml` and its receipt beside `blockout.yaml` (`App::plan_accept`) |
+| the plan | `plan_gen` runs in the page, on the marks drawn there. **Bring in a sketch** picks its picture through the page, which keeps it to itself. **Take them** writes `plan.yaml` and its receipt beside `blockout.yaml` (`App::plan_accept`) |
 | the gauges | the player's and the vehicles' own tags, read off the open map (`default_gauges` in `crates/apps/studio/src/app/browser/blockout_live.rs`). Gravity is measured in a running game, so nothing says how high he jumps until it is known |
 | the level | **Build** in the pane builds it again with the shapes, in place of **Play here** (`App::blockout_build`). It needs the disc and the level saved. Until then the pane says that the level has the shapes as it was last built |
 

@@ -20,7 +20,6 @@ use scenario_edit::render::Vertex;
 
 mod plan;
 
-#[cfg(feature = "native")]
 pub(crate) use plan::UnderlayTexture;
 
 use super::{Pointer, Press};

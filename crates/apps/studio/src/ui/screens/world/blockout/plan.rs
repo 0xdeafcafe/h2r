@@ -20,6 +20,10 @@ use crate::ui::shell::Cx;
 /// What a press in the picture draws, in the order of the list.
 const DRAWS: [(&str, Option<Section>); 4] = [("Nothing", None), ("Regions", Some(Section::Regions)), ("Paths", Some(Section::Paths)), ("Points", Some(Section::Points))];
 
+/// Whose the picture is that the page's picker was opened for.
+#[cfg(not(feature = "native"))]
+const SKETCH: &str = "blockout-sketch";
+
 #[derive(Default)]
 pub(super) struct Plan {
     /// Why the last thing asked for was refused.
@@ -134,7 +138,7 @@ impl Plan {
         #[cfg(feature = "native")]
         let none = (!cx.studio.dialogs).then_some("Files cannot be picked here");
         #[cfg(not(feature = "native"))]
-        let none = Some("Not in the browser yet. The marks are drawn over the level itself");
+        let none = None;
         let (mut bring, mut size) = (false, false);
         land::action_row(ui, |w, buttons| {
             let half = land::half(w);
@@ -143,7 +147,15 @@ impl Plan {
             size = buttons.show(Button::new("plan-scale", "Set its size", "Press two points of it that are a known length apart").width(half).off(off));
         });
         #[cfg(not(feature = "native"))]
-        let _ = bring;
+        {
+            if bring {
+                cx.app.ask_picture(SKETCH);
+            }
+            if let Some(file) = cx.app.picked_picture(SKETCH) {
+                let done = cx.app.plan_import_sketch(&file);
+                self.told(done);
+            }
+        }
         #[cfg(feature = "native")]
         if bring && let Some(file) = FileDialog::new().set_title("Choose a sketch").add_filter("PNG or JPEG", &["png", "jpg", "jpeg"]).pick_file() {
             let done = cx.app.plan_import_sketch(&file);
