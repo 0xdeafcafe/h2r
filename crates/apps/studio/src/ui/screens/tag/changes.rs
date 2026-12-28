@@ -370,7 +370,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
         layout::column_wide(ui, body.width(), |column| {
             if shown.is_empty() {
                 let clear = made.records.is_empty();
+                // A line's mouth is no field of its tag.
+                let mouth = clear && !view.all && cx.app.mouths_unsaved(Some(id));
                 let words = match (clear, view.all) {
+                    (true, false) if mouth => "Its mouth is changed. Save keeps it.",
                     (true, false) => "No changes in this tag",
                     (true, true) => "No changes in this level",
                     (false, _) => "No matches. Choose Every change in Show.",
@@ -381,7 +384,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
                     column.band(size::row(), |_| {
                         let _bold = crate::ui::kit::words::push_bold(ui);
                         let hit = Row::new("tag-changes-none", &name).icon(icon)
-                            .list().note("0").does("Go to the tag").show(ui);
+                            .list().note(if mouth { "1" } else { "0" }).does("Go to the tag").show(ui);
                         if hit.clicked || hit.opened {
                             go_to_tag(cx.app, id, cx.actions);
                         }

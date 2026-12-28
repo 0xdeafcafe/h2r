@@ -647,6 +647,8 @@ impl App {
         let came = self.sound_mouth_stored(id, range, permutation).map_err(refused)?.is_some();
         let copied = came && self.sound_mouths_shared(id).map_err(refused)?;
         let s = Arc::new(Showing { id, path, take: (range, permutation), takes, given: !came, copied, keys, curve, sheet, length, why, wave });
+        // Undo can take a key that is picked.
+        self.lips.face_keys.retain(|(track, tick)| s.sheet.face_keys(*track).iter().any(|key| key.tick == *tick));
         self.lips.showing = Some(s.clone());
         Ok(Front::Here(s))
     }

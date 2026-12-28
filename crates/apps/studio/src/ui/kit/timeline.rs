@@ -639,7 +639,11 @@ impl Timeline<'_> {
             let at = n as f32 * step;
             let mark = across.x(at).round();
             fill(&dl, [mark, foot - 8.0], [mark + 1.0, foot], RULER_TICK);
-            text(ui, &dl, mark + 4.0, y, span.ruler_height() - 4.0, APART * 2.0, t::DIM, &said(self.clock, at, step));
+            let words = said(self.clock, at, step);
+            // The last one is whole or not there.
+            if mark + 4.0 + ui.calc_text_size(&words)[0] <= on.max[0] {
+                text(ui, &dl, mark + 4.0, y, span.ruler_height() - 4.0, APART * 2.0, t::DIM, &words);
+            }
             for k in 1..parts {
                 let small = across.x(at + step * k as f32 / parts as f32).round();
                 fill(&dl, [small, foot - 4.0], [small + 1.0, foot], RULER_TICK);
