@@ -473,7 +473,7 @@ The BSP's materials are read when it opens: element 0x20 bytes at
 `sbsp +0xa4`, the shader's id at `+0xc`, and each shader's base map
 (`native_render::load::base_map`). Retexturing is `MeshOp::SetMaterial`
 with an index of that list, one undo step of the map. A shader the list
-lacks is added to the structure's materials block (`App::add_slot`, a block add on `materials` of the structure's tag) in the same call, by `bsp.whole.op` `set_material` with `shader`, and by a drop on the
+lacks is added to the structure's materials block (`App::add_slot`) in the same call, by `bsp.whole.op` `set_material` with `shader`, and by a drop on the
 surface. The geometry and the tag document keep separate histories: one
 undo of the geometry takes the faces back and leaves the added slot, which
 no face uses.
@@ -507,10 +507,17 @@ steps, the collision rebuild and the save are the retexture's own.
 | The whole BSP is not open | none yet: the drop opens the default structure's whole BSP, then plans again | `open the whole BSP, then change the material of the faces under the pointer to <new>` |
 
 A shader the BSP's list lacks adds ` (the shader is added to the BSP's materials)` to the line:
-its slot is one more element of the materials block. A structure's block does
-not grow past the room its map gave it, so on a blank level, whose one material
-fills it, no other shader goes on: the check says the refusal the apply would meet (`App::slot_refusal`, the block
-Add's `TagDoc::block_refusal`). A
+its slot is one more element of the materials block. A list that fills the room
+its map gave it has no more there, so the shader is kept with the geometry
+(`GeometrySession::add_material`) and goes on the list when the geometry is
+saved (`geometry_edit::material_list`). The longer list stays inside the
+structure, where the game and every reader look for it: it takes the old place
+of one of the level collision's blocks, which is written again in the ordinary
+metadata, as a block of collision that grew is. Only what a face wears is
+added, and every material keeps its number. A running game shows it once it
+reads the level again. A save with no such place is refused, saying how many
+materials the level lists. The check says the refusal the apply would meet
+(`App::slot_refusal`). A
 refusal is a sentence with its reason: no level is open, the pointer meets
 no surface, the tag is not a shader, the faces already use the shader, the
 shader's slot cannot be added, or

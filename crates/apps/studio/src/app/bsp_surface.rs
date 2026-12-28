@@ -10,6 +10,7 @@
 //! same for `bsp.whole.op`'s `set_material`).
 
 use geometry_edit::Target as GeoTarget;
+use geometry_edit::material_list::ELEMENT;
 use geometry_edit::mesh_edit::coplanar::coplanar_faces;
 use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp, SelectHow, SelectMode};
 use geometry_edit::whole::Steps;
@@ -18,7 +19,7 @@ use scenario_edit::geometry::Ray;
 
 use super::bsp_whole::{NOT_OPEN, WholeAction, WholeMaterial, material_at};
 use super::interact::{asset_tag, list_at};
-use super::tag_doc::{BlockOp, TagWrite};
+use super::tag_doc::{BSP_GROWTH_REFUSAL, BlockOp, TagWrite};
 use super::tag_tree::leaf;
 use super::App;
 
@@ -173,10 +174,7 @@ impl App {
             Some(_) => self.whole_apply(steps, None)?,
             None => {
                 let material = self.new_material(next, plan.shader)?;
-                self.tag_step(format!("add {} to the BSP's materials", plan.label), |app| {
-                    app.add_slot(plan.shader, plan.group)?;
-                    app.whole_apply(steps, None)
-                })?;
+                self.slot_step(&plan.label, plan.shader, plan.group, |app| app.whole_apply(steps, None))?;
                 if let Some(w) = &mut self.bsp.whole {
                     w.materials.push(material);
                 }
@@ -192,14 +190,26 @@ impl App {
         let next = self.bsp.whole.as_ref().ok_or(NOT_OPEN)?.materials.len() as u16;
         let (id, group, name) = self.shader_named(shader)?;
         let material = self.new_material(next, id)?;
-        self.tag_step(format!("add {} to the BSP's materials", leaf(&name)), |app| {
-            app.add_slot(id, group)?;
-            app.whole_op(vec![MeshOp::SetMaterial { material: next }], merge)
-        })?;
+        self.slot_step(leaf(&name), id, group, |app| app.whole_op(vec![MeshOp::SetMaterial { material: next }], merge))?;
         if let Some(w) = &mut self.bsp.whole {
             w.materials.push(material);
         }
         Ok(())
+    }
+
+    /// [`Self::add_slot`] and the `edit` that uses it, as one step: neither
+    /// is done when the other is refused.
+    fn slot_step(&mut self, label: &str, shader: TagId, group: u32, edit: impl FnOnce(&mut Self) -> Result<(), String>) -> Result<(), String> {
+        let bsp = self.bsp.whole.as_ref().ok_or(NOT_OPEN)?.tag;
+        let had = self.modeling.session.added_materials(bsp).len();
+        let done = self.tag_step(format!("add {label} to the BSP's materials"), |app| {
+            app.add_slot(shader, group)?;
+            edit(app)
+        });
+        if done.is_err() {
+            self.modeling.session.keep_materials(bsp, had);
+        }
+        done
     }
 
     /// Whether the whole BSP's material list holds a shader named `shader`
@@ -241,15 +251,30 @@ impl App {
             Ok(at) => at,
             Err(e) => return Some(format!("this BSP's materials cannot be extended here: {e}")),
         };
-        self.tags.block_refusal(bsp, pair, &child, &BlockOp::Add).map(str::to_owned)
+        // A structure's own list grows with the geometry ([`Self::add_slot`]).
+        self.tags.block_refusal(bsp, pair, &child, &BlockOp::Add).filter(|&why| why != BSP_GROWTH_REFUSAL).map(str::to_owned)
     }
 
     /// One element added to the structure's materials block, naming
-    /// `shader`.
+    /// `shader`. A full block has no room in the map: the element goes with
+    /// the geometry, whose save makes the list longer
+    /// (`geometry_edit::material_list`).
     fn add_slot(&mut self, shader: TagId, group: u32) -> Result<(), String> {
         let bsp = self.bsp.whole.as_ref().ok_or(NOT_OPEN)?.tag;
         let (pair, child) = list_at(&self.tags, bsp, "materials")
             .map_err(|e| format!("this BSP's materials cannot be extended here: {e}"))?;
+        let (n, _) = self.tags.pair(bsp, pair).ok_or("the materials block does not read")?;
+        if n >= self.tags.capacity(bsp, pair) {
+            if let Some(why) = self.slot_refusal(bsp) {
+                return Err(why);
+            }
+            let mut element: [u8; ELEMENT] = child.blank().try_into().map_err(|_| "a material is not of the size the map has")?;
+            let at = SHADER_AT as usize;
+            element[at..at + 4].copy_from_slice(&group.to_le_bytes());
+            element[at + 4..at + 8].copy_from_slice(&shader.0.to_le_bytes());
+            self.modeling.session.add_material(bsp, element);
+            return Ok(());
+        }
         self.tags.block_op(bsp, pair, &child, &BlockOp::Add)?;
         let (n, start) = self
             .tags

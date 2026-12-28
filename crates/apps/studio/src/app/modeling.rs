@@ -7,6 +7,8 @@ use super::App;
 use super::side_reads::{Kind, Then, Want};
 use std::sync::Arc;
 
+#[cfg(feature = "native")]
+use geometry_edit::material_list::{self, Taken};
 use geometry_edit::mesh_edit::{Brush, Falloff, Mesh, MeshOp, Stroke};
 use geometry_edit::{GeometrySession, Target, TargetInfo, TargetKind, WriteClass};
 use scenario_edit::geometry::RawFiles;
@@ -532,9 +534,36 @@ impl App {
         if !self.session.is_open() {
             return;
         }
-        let c = self.geometry_changes();
+        #[cfg_attr(not(feature = "native"), allow(unused_mut))]
+        let mut c = self.geometry_changes();
+        #[cfg(feature = "native")]
+        if c.refusal.is_none() {
+            c.refusal = self.relist_refusal();
+        }
         let r = self.session.set_geometry_changes(c);
         self.ok_or_log(r);
+    }
+
+    /// Why the map's own file cannot take the geometry: the longer list of
+    /// materials is written from the map, over changes made to the old one
+    /// in the structure's tag. A package keeps those as lines of their own.
+    #[cfg(feature = "native")]
+    fn relist_refusal(&self) -> Option<String> {
+        if !matches!(self.save_target(), super::SaveTarget::File(_) | super::SaveTarget::Package(_)) {
+            return None;
+        }
+        let patches = self.tags.bsp_patches();
+        let changed = |tag: map::TagId| {
+            let (pair, child) = super::interact::list_at(&self.tags, tag, "materials").ok()?;
+            let was = self.tags.read_source(tag, pair, 8)?;
+            let (count, at) = (tags::bytes::u32_at(was, 0), tags::bytes::u32_at(was, 4));
+            let end = at + count * child.size;
+            Some(patches.iter().any(|p| p.address < end && at < p.address + p.bytes.len() as u32))
+        };
+        let worn = self.modeling.session.worn_materials();
+        worn.iter().any(|&(tag, _)| changed(tag) == Some(true)).then(|| {
+            "a face wears a shader the level did not list, and the list was changed in the structure's tag as well: save one, then make the other change".to_owned()
+        })
     }
 
     /// Why a save would be refused for the geometry edits now, if it would.
@@ -642,7 +671,47 @@ impl App {
                 align: g.align,
             }));
         }
+        #[cfg(feature = "native")]
+        if c.refusal.is_none()
+            && let Err(why) = self.list_materials(&mut c)
+        {
+            c.refusal = Some(why);
+        }
         c
+    }
+
+    /// Adds to `c` the longer list of each structure whose faces wear a
+    /// material it does not list yet (`geometry_edit::material_list`).
+    #[cfg(feature = "native")]
+    fn list_materials(&self, c: &mut GeometryChanges) -> Result<(), String> {
+        let worn = self.modeling.session.worn_materials();
+        if worn.is_empty() {
+            return Ok(());
+        }
+        let span = |at: u32, len: usize| at..at.saturating_add(len as u32);
+        let mut map = self.session.source().ok_or("no map is open")?.open().map_err(|e| e.to_string())?;
+        let ours = c.bsp_patches.iter().map(|p| (Some(p.space), span(p.address, p.bytes.len())));
+        let tags = self.tags.bsp_patches().into_iter().map(|p| (Some(p.space), span(p.address, p.bytes.len())));
+        let plain = c.patches.iter().map(|(at, bytes)| (None, span(*at, bytes.len())));
+        let mut taken = Taken {
+            patched: ours.chain(tags).chain(plain).collect(),
+            moved: c.grown.iter().map(|g| (g.pair_space, g.pair)).collect(),
+        };
+        for (tag, added) in worn {
+            let w = material_list::lengthen(&mut map, tag, added, &taken).map_err(|e| e.to_string())?;
+            for p in w.patches {
+                taken.patched.push((p.space, span(p.address, p.bytes.len())));
+                match p.space {
+                    None => c.patches.push((p.address, p.bytes)),
+                    Some(space) => c.bsp_patches.push(BspPatch { space, address: p.address, bytes: p.bytes }),
+                }
+            }
+            for g in w.grown {
+                taken.moved.push((g.pair_space, g.pair));
+                c.grown.push(GeometryGrown { pair_space: g.pair_space, pair: g.pair, count: g.count, bytes: g.bytes, align: g.align });
+            }
+        }
+        Ok(())
     }
 
     /// The unsaved shapes of the open map's render models, as a save would

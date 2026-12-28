@@ -37,6 +37,7 @@
 //!   an instance or moved and copied within it, refused whole unless the
 //!   structure stays sealed.
 //! - [`held`]: how much of the disc's own geometry a saved patch gives.
+//! - [`material_list`]: more shaders on a structure's list of materials.
 //! - [`live`]: the collision a geometry edit swaps into a running game
 //!   ([`GeometrySession::live_collision`]), and the save without it
 //!   ([`GeometrySession::changes_live`]).
@@ -49,6 +50,7 @@ mod import;
 pub mod level_collision;
 pub mod level_rebuild;
 pub mod live;
+pub mod material_list;
 mod session;
 pub mod shots;
 mod skin;
