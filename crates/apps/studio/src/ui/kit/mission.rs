@@ -159,6 +159,7 @@ impl Mission<'_> {
         let words = width - settings.map_or(0.0, |settings| settings.width() + space::word());
         let top = mid(y, header, super::card::NAME_LINE + super::card::CAPTION_LINE);
         let (ink, note) = if lit { (t::ON_SELECTED, t::ON_SELECTED_NOTE) } else { (t::TEXT, t::DIM) };
+        super::touch::cut_to(self.card.tip.name, &super::words::fit(ui, self.card.tip.name, words));
         text(ui, &dl, at, top, super::card::NAME_LINE, words, ink, self.card.tip.name);
         {
             let _caption = super::words::push_caption(ui);

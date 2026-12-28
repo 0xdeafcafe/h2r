@@ -38,6 +38,8 @@ impl Seen {
     /// Show one row per value, returning the original index of a restore press.
     pub(in crate::ui::screens) fn history_values(&mut self, ui: &Ui, thing: &Thing, room: [f32; 2], sides: [&str; 2]) -> Option<usize> {
         let action = ui.calc_text_size(RESTORE)[0].ceil();
+        // What it was has the room its longest words need, for all rows alike.
+        let was = thing.values.iter().map(|v| ui.calc_text_size(nothing(&v.was))[0].ceil()).fold(size::NUMBER_WELL, f32::max);
         self.value_columns(ui, thing, room, VALUES, [row_height(), space::HISTORY_VALUES_GAP], |n, area| {
             let value = &thing.values[n];
             let id = format!("history-value-{n}");
@@ -50,7 +52,7 @@ impl Seen {
             area.pad(Pad::sides(space::edge(), 0.0)).draw(ui, |area| {
                 let lengths = [
                     Len::Part { share: 0.30, least: 0.0, most: size::HISTORY_VALUE_NAME },
-                    Len::Part { share: 0.19, least: 0.0, most: size::NUMBER_WELL },
+                    Len::Part { share: 0.19, least: 0.0, most: was },
                     Len::Is(size::CAPTION_LINE),
                     Len::REST,
                     Len::Part { share: 0.3, least: 0.0, most: action },
