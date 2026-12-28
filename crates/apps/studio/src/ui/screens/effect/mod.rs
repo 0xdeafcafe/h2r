@@ -43,7 +43,9 @@ use crate::ui::screens::world::{land, view};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// The Timeline's height to start.
-const LINE_H: f32 = 328.0;
+const LINE_H: f32 = 264.0;
+const EMPTY_LINE_H: f32 = 184.0;
+const LIVE_LINE_H: f32 = 280.0;
 const SPEED_W: f32 = 72.0;
 const FROM_W: f32 = 168.0;
 const SHOW_W: f32 = 76.0;
@@ -193,6 +195,7 @@ pub(in crate::ui) struct EffectScreen {
     trial: game::Trial,
     line: Line,
     side: Side,
+    backdrop_open: bool,
     alone: AloneSide,
     pick: Pick,
     /// Its changes, its links and its history, as every tag has them.
@@ -289,16 +292,17 @@ impl EffectScreen {
         // Under the words, which are in the middle of the rest.
         let words_h = 24.0 + space::WORD + 2.0 * size::ROW;
         let top = y + ((h - foot - words_h) * 0.5).max(0.0).round() + words_h + space::WORD;
-        let left = (x + (w - add_w - space::WORD - from_w) * 0.5).max(x).round();
+        let left = (x + ((w - add_w - space::WORD - from_w) * 0.5).max(0.0)).round();
         ui.set_cursor_screen_pos([left, top]);
-        if add.show(ui) {
-            cx.actions.push(line::edit(tag, Edit::Add { kind: Kind::Particles, reference: None, marker: None, at: When::Time(0.0) }, None));
-            self.line.wants_tag = true;
-        }
-        ui.set_cursor_screen_pos([left + add_w + space::WORD, top]);
-        if from.show(ui) {
-            self.pick.open(ui, START);
-        }
+        bar::action_group_spaced(ui, space::WORD, |row| {
+            if row.show(add) {
+                cx.actions.push(line::edit(tag, Edit::Add { kind: Kind::Particles, reference: None, marker: None, at: When::Time(0.0) }, None));
+                self.line.wants_tag = true;
+            }
+            if row.show(from) {
+                self.pick.open(ui, START);
+            }
+        });
         let doc = cx.app.shown_tags();
         if let Some(path) = self.pick.show(ui, doc, START, &[EFFE], "") {
             let from = doc.tags().iter().find(|t| t.group == EFFE && t.name == path).map(|t| t.id);
@@ -404,7 +408,12 @@ impl Screen for EffectScreen {
         let mut panes = vec![Pane::new("properties", "Properties", Icon::Settings, Place::Right)];
         // A flare has no time of its own.
         if group != fx::LENS {
-            panes.push(Pane::new("timeline", "Timeline", Icon::Film, Place::Foot).size(LINE_H));
+            let height = match &self.shown {
+                Some(Shown::Effect(open)) if open.tag == tag && self.trial.game => LIVE_LINE_H,
+                Some(Shown::Effect(open)) if open.tag == tag && open.line.items.is_empty() => EMPTY_LINE_H,
+                _ => LINE_H,
+            };
+            panes.push(Pane::new("timeline", "Timeline", Icon::Film, Place::Foot).size(height));
         }
         // The picture is the document's, so the pane of one is not here.
         for mut pane in tag::side::panes(group, false).into_iter().filter(|p| p.id != "preview") {
@@ -431,7 +440,6 @@ impl Screen for EffectScreen {
         if pane == "properties" && self.shown.is_some() {
             let tip = Tip::new(tag::reach::WORDS, "What an edit of it changes: one thing, all that uses it on this map, or every map");
             land::property(cx.ui, "effect-reach", tip, None, |w| tag::reach::draw(cx.ui, cx.app, &mut cx.studio.tags, tag, w, Bound::None, cx.actions));
-            self.backdrop(cx);
         }
         match (pane, &self.shown) {
             ("properties", Some(Shown::Effect(open))) => self.side.draw(cx, open, &mut self.line, &self.film),
@@ -452,6 +460,12 @@ impl Screen for EffectScreen {
                 if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
                     self.beside.draw(pane, cx, &entry);
                 }
+            }
+        }
+        if pane == "properties" && matches!(self.shown, Some(Shown::Effect(_) | Shown::Alone(_))) {
+            crate::ui::kit::form::band(cx.ui, "effect-preview-settings", "Preview", "", &mut self.backdrop_open);
+            if self.backdrop_open {
+                self.backdrop(cx);
             }
         }
     }
