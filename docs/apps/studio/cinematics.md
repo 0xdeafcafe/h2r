@@ -881,7 +881,7 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 
 On a package cinematic (`cinematic` names it for the point, flag and title
 methods, `name` for `cine.*`; else the shown one): `cinematic.list` lists
-it under `authored` as well as with the cutscenes, `cine.read` adds its
+it under `authored`, with the package that holds it, as well as with the cutscenes, `cine.read` adds its
 document as `authored`, `cinematic.point.set` and `cinematic.undo` edit
 and step its document, and `cine.set`'s `shot`, `add_shot`, `travel` and
 `style` land `document` (`move` is refused). `cinematic` in an answer is
