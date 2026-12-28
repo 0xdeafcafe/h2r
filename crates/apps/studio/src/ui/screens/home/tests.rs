@@ -404,8 +404,7 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
                 for (id, offset) in [("###home-new-level", 32.0), ("###get-started-open", 288.0), ("###home-guide", 448.0)] {
                     assert_eq!(rect(id), [left, top + offset, left + 239.0, top + offset + 24.0]);
                 }
-                assert_eq!(rect("###home-games")[1], foot - 54.0);
-                assert_eq!(rect("###start-shown")[1], foot - 30.0);
+                assert_eq!(rect("###home-games")[1], foot - 30.0);
                 assert_eq!(card, [253.0, 337.0, 424.0, 399.0]);
                 let cards: Vec<_> = crate::app::guide::TOPICS.iter().map(|t| rect(&format!("###home-topic-{}", t.id))).collect();
                 for row in cards.chunks_exact(5) {
@@ -465,23 +464,6 @@ fn seven_rows_then_the_count_of_the_rest() {
     h.step(&mut app, &click("Fewer###home-more")).unwrap();
     h.capture(&mut app, 2).unwrap();
     assert_eq!(rows(&h).len(), 7);
-}
-
-#[test]
-fn the_tick_says_whether_the_page_shows_when_ick_opens() {
-    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1024.0, 700.0], 1.0) else { return };
-    let t = Temp::new("home-shown");
-    let mut app = bare(&t, "data");
-    h.capture(&mut app, 4).unwrap();
-    // The column is longer than this window: the tick is at its foot.
-    h.step(&mut app, &Step::Move("###home-new-level".into())).unwrap();
-    h.step(&mut app, &Step::Wheel(-30.0)).unwrap();
-    h.capture(&mut app, 2).unwrap();
-    for hidden in [true, false] {
-        h.step(&mut app, &click("###start-shown")).unwrap();
-        assert_eq!(app.frame.start_hidden, hidden);
-    }
 }
 
 /// The empty document area names Cmd+O and Cmd+N, and Home is not drawn to

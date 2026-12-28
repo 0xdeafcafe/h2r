@@ -305,18 +305,6 @@ impl App {
         self.show_home();
     }
 
-    /// After [`Self::load_session_snapshot`], with Home turned off
-    /// ([`super::frame::Frame::start_hidden`]): carry on with the last
-    /// session at once. Home shows all the same after a run that
-    /// did not end, and when the session does not check out. Whether it was
-    /// opened.
-    pub fn open_last_session(&mut self) -> bool {
-        self.frame.start_hidden
-            && self.frame.safe_start.is_none()
-            && self.continue_check().is_some_and(|plan| plan.ok() && plan.opens())
-            && self.continue_session().is_ok()
-    }
-
     /// What the held session had open: each link's place in its chain, its
     /// address and its lens.
     pub fn held_links(&self) -> Vec<(usize, Address, String)> {
@@ -1062,33 +1050,6 @@ mod tests {
         let plan = app.continue_session().unwrap();
         assert!(!plan.opens());
         assert_eq!(app.tool, ToolKind::UiScreens);
-        assert!(app.continue_check().is_none());
-    }
-
-    /// The session a start with Home turned off opens by itself.
-    #[test]
-    fn with_the_start_page_off_the_last_session_opens_by_itself() {
-        let data = tempfile::tempdir().unwrap();
-        let maps = tempfile::tempdir().unwrap();
-        let mut app = ordinary_start(data.path());
-        app.frame.start_hidden = true;
-        assert!(!app.open_last_session(), "nothing is held");
-
-        let gone = data.path().join("gone.iso");
-        write_session(data.path(), &json!({"source": gone, "map": "lockout"}));
-        let mut app = ordinary_start(data.path());
-        app.frame.start_hidden = true;
-        assert!(!app.open_last_session() && app.home_front(), "it does not check out");
-        assert!(app.continue_check().is_some(), "and stays held for the page to say why");
-
-        write_session(data.path(), &json!({"source": maps.path(), "repository": true}));
-        let mut app = ordinary_start(data.path());
-        assert!(!app.open_last_session(), "the page is on");
-        app.frame.start_hidden = true;
-        app.frame.safe_start = Some(SafeStart::default());
-        assert!(!app.open_last_session(), "the last run did not end");
-        app.frame.safe_start = None;
-        assert!(app.open_last_session());
         assert!(app.continue_check().is_none());
     }
 

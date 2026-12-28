@@ -348,7 +348,7 @@ fn home_keeps_the_open_level_out_of_recents_and_start_in_view() {
         assert_eq!(cards.len(), 1, "{cards:?}");
         assert!(cards[0].label.ends_with("|ascension"));
         let page = h.scene.find("win:screen-home").unwrap().0;
-        for id in ["###get-started-open", "###home-new-sound", "###start-devices", "###workspace-resume", "###start-shown"] {
+        for id in ["###get-started-open", "###home-new-sound", "###start-devices", "###workspace-resume", "###home-games"] {
             let at = h.scene.find(id).unwrap().0;
             assert!(at[1] >= page[1] && at[3] <= page[3], "{id} {at:?} outside {page:?}");
         }

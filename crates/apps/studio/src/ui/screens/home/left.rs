@@ -12,7 +12,7 @@ use crate::theme;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::guide;
-use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::layout::{self, Area, Column, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::start::{self, INSET, Link};
@@ -26,8 +26,8 @@ use crate::ui::shell::Cx;
 /// What a file dialog offers to bring in.
 const FILES: [&str; 7] = ["glb", "gltf", "obj", "yaml", "yml", "png", "wav"];
 const NO_DISC: &str = "Add your Halo 2 disc first";
-/// Round the foot, and between its two lines.
-const FOOT: f32 = BORDER + 2.0 * INSET + 2.0 * LINE + space::WORD;
+/// The foot's one line and the room round it.
+const FOOT: f32 = BORDER + 2.0 * INSET + LINE;
 
 #[derive(Clone, Copy)]
 enum Goes {
@@ -138,7 +138,7 @@ fn foot(cx: &mut Cx<'_, '_>, read: &Levels, area: Area) {
     let mut dock = Dock::new(ui, area);
     dock.cut(Edge::Top, Len::Is(BORDER)).paint(t::LINE);
 
-    // Both controls are centred on the drawing's text lines.
+    // The control is centred on the drawing's text line.
     let inset = INSET - (size::BUTTON - LINE) / 2.0;
     let mut body = Dock::new(ui, dock.rest().pad(Pad::sides(INSET, inset)));
     body.top(size::BUTTON, |area| {
@@ -154,13 +154,6 @@ fn foot(cx: &mut Cx<'_, '_>, read: &Levels, area: Area) {
 
         if link.draw(ui, |_| games.show(ui)).unwrap_or(false) {
             cx.app.dispatch(Action::Go(crate::app::shell::Dest::Key("games".into())));
-        }
-    });
-    body.bottom(size::BUTTON, |_| {
-        let mut shown = !cx.app.frame.start_hidden;
-        let tip = Tip::new("Show Home when ick opens", "Choose Home on an ordinary start. A restart returns to the workspace.");
-        if button::check(ui, "start-shown", &tip, &mut shown, false, None) {
-            cx.app.frame.start_hidden = !shown;
         }
     });
 }

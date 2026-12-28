@@ -505,7 +505,7 @@ impl Was {
                 }
                 Err(why) => self.refused = Some(why),
             },
-            Act::Back => cx.app.leave_home(),
+            Act::Back => cx.app.back_from_home(),
             Act::Open => {
                 if let Some(item) = lead.and_then(|l| l.item.as_ref()) {
                     cx.actions.push(Action::OpenWork { id: item.id(), landed: false });
@@ -669,7 +669,7 @@ impl Was {
 
 /// Whether there is something open behind the page.
 fn open_now(app: &App) -> bool {
-    app.front_doc().is_some() || app.loaded_map().is_some()
+    app.front_doc().is_some() || app.loaded_map().is_some() || app.was_in_front()
 }
 
 fn file_name(path: &Path) -> String {
