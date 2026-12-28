@@ -27,6 +27,8 @@ mod wheel;
 
 pub(crate) use field::ColourField;
 pub(crate) use gradient::{Along, Gradient};
+#[allow(unused_imports)]
+pub(crate) use picker::Capture as CapturePicker;
 pub(crate) use upright::{Stop, Upright};
 pub(crate) use stops::{Clip, ClipStop};
 pub(crate) use value::{Colour, Kept};

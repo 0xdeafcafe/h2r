@@ -1,6 +1,9 @@
 //! External-state fixtures for isolated Studio tours. These fixtures never
 //! connect to a game, device or account. The same renderer draws their state.
 
+pub(super) mod example;
+mod example_assets;
+
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
 use agent_proto::Phase;

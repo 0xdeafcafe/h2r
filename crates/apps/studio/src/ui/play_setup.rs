@@ -178,6 +178,14 @@ fn body(ui: &Ui, app: &mut App, map: String) {
         let mut c = c.borrow_mut();
         let choices = c.get_or_insert_with(read_choices);
         let keep = form(ui, app, &mut draft, choices);
+        if draft.multiplayer
+            && draft.picking.is_none()
+            && let Some((field, query)) = crate::paint_probe::pose::weapon()
+            && choices[field].len() > SEARCH_OVER
+        {
+            draft.picking = Some(field);
+            draft.query = query;
+        }
         if keep && let Some(field) = draft.picking {
             pick(ui, &mut draft, field, &choices[field]);
         }
@@ -300,7 +308,9 @@ fn loadout_buttons(ui: &Ui, app: &mut App, draft: &mut Draft, unchanged: Option<
 /// Map Default. The cursor moves through choices only, skipping headings.
 fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) {
     let mut open = true;
-    Dialog::new(WEAPONS).preview().show(ui, &mut open, |list| {
+    let title = format!("Choose a {} weapon", FIELDS[field].0);
+    Dialog::new(WEAPONS).title(&title).preview().show(ui, &mut open, |list| {
+        crate::paint_probe::pose::weapon_drawn();
         let mut picked = None;
         list.body(|| layout::column(ui, |column| {
             column.gap(space::edge());
@@ -313,6 +323,12 @@ fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) 
             let current = value(&draft.staged, field).as_deref();
             let start = found.iter().position(|c| Some(c.0.as_str()) == current).map_or(0, |i| i + usize::from(default));
             let at = Cell::new(list.cursor(count, start));
+            let default_choice = default.then_some(("play-setup-default", MODE_DEFAULT));
+            if let Some(index) = crate::paint_probe::pose::pick(true,
+                default_choice.into_iter().chain(found.iter().map(|c| (c.0.as_str(), c.1.as_str()))))
+            {
+                at.set(index);
+            }
             let is_weapon = |id: &str| !matches!(id, "none" | "random" | "map_default");
             let groups = usize::from(default || found.iter().any(|c| !is_weapon(&c.0))) +
                 usize::from(found.iter().any(|c| is_weapon(&c.0)));

@@ -203,6 +203,10 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
             reset |= ask.is_some();
             if reset { d.select(initial); }
             let mut at = d.cursor(rows.len(), initial);
+            if let Some(pick) = crate::paint_probe::pose::pick(false, rows.iter().map(|r| (r.id.as_str(), r.title.as_str()))) {
+                reset |= at != pick;
+                at = pick;
+            }
             let (one, many) = [("level","levels"), ("tag","tags"), ("package","packages"), ("recent level","recent levels")][state.page];
             d.note(frame::plural(rows.len(), one, many));
             let mut accept = false;

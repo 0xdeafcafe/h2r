@@ -102,11 +102,20 @@ impl<'a> Gradient<'a> {
         let mut changed = picker::follow_stops(ui, &of, laid, k, past.clone());
         let list = format!("##{}-picker", self.id);
         let live = self.off.is_none() && crate::ui::kit::touch::posed().is_none();
-        if live && (on.clicked || next) {
+        let posed = crate::paint_probe::pose::colour(self.id, self.tip.name)
+            .filter(|_| !picker::is_on(of.id));
+        if live && (on.clicked || next || posed.is_some()) {
             // The stop under the pointer is the one in hand.
             let x = if on.clicked && !on.focused { ui.io().mouse_pos()[0] } else { on.min[0] };
             let near = self.along.at(f64::from((x - on.min[0]) / (on.max[0] - on.min[0]).max(1.0)));
-            picker::open_stops(ui, &list, &of, &on, Strip::new(laid, k, past, stops::nearest(k, near)));
+            let stop = match posed {
+                Some((pinned, stop, at)) => {
+                    picker::place_capture(pinned, at);
+                    stop.unwrap_or_else(|| stops::nearest(k, near))
+                }
+                None => stops::nearest(k, near),
+            };
+            picker::open_stops(ui, &list, &of, &on, Strip::new(laid, k, past, stop));
         }
         changed |= picker::popup_stops(ui, &list, &of, &on, k);
         if !live {

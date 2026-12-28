@@ -1087,6 +1087,7 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 | `level_sky.undo {redo?}` | the last change of the sky, the water or the light |
 | `level_water.state {}` | `water`, the ground's `level`, the `bodies` as they lie with their size, depth and notes, `needs_ground` (lakes and rivers with no sheet to lie on), `looks`, `shows` |
 | `level_water.do {ops}` | 1 to 64 changes as one undo step. The height of the level is the ground's: `terrain.do` |
+| `level_water.select {id?}` | Pick a named body in the Water inspector or omit `id` to clear the selection. Returns `selected`. |
 
 No level open is `NO_DOCUMENT`. A change that does not read, or that the document cannot take, is `INVALID_PARAMS`. A level with no sky, and a document whose file does not read, are `REFUSED`.
 
@@ -1105,7 +1106,7 @@ The air of the open level and the mist over it ([design/fog.md](../design/fog.md
 | `fog.brush {dabs, size?, name?, thin?, near?}` | paints on the mist `name`, or new mist with none; `thin` paints it away, or with no `name` a place that keeps mist out. 2048 dabs at most |
 
 | `fog.order {name, row}` | puts a mist at `row` of the list, counted from 0 at the top. It changes the list alone: mists that meet add up |
-| `fog.view {view}` | how much of the fog Studio's picture has: `all`, `game` (without what the game leaves out) or `off` (clear air, no mist). The picture goes by it while the Fog tool is in hand (`world.tool {tool: "fog"}`), and `fog.state` answers `view` as it is set and `view_shown` as it is now. `game` is `REFUSED` where the game shows all of it, with the words of `game_view_refused` |
+| `fog.view {view?, way?}` | sets how much fog the picture has (`all`, `game` or `off`) or takes a Fog toolbar action (`air`, `box`, `round`, `draw` or `hollow`). `fog.state` answers `view`, `view_shown` and `way`. `game` is `REFUSED` where the game shows all of it, with the words of `game_view_refused` |
 
 Undo is `doc.undo`, and `level_sky.undo` for the air of a map made here by itself. Save (`doc.save`) puts it in the package. A map made here keeps its mist as it is changed, as it does its sky.
 
