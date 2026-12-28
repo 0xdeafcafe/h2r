@@ -9,7 +9,7 @@ use crate::app::frame::plural;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::Command;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::{Button, Tone, open_web};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::start::{self, INSET};
@@ -21,7 +21,7 @@ use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
 use crate::web::start::Ask;
 
 /// Where ick for the computer is, and how it is built.
-const GET: &str = "github.com/0xdeafcafe/h2r";
+const GET: &str = "https://github.com/0xdeafcafe/h2r";
 const HERE_W: f32 = 300.0;
 const DISC: (&str, &str) = ("Open a disc\u{2026}", "Picks a disc image of Halo 2: an .iso or .xiso");
 const FOLDER: (&str, &str) = ("Open a folder\u{2026}", "Picks a folder with the game's maps in it");
@@ -54,7 +54,7 @@ impl Games {
             dot: Dot::Good,
             state: &holds,
             size: "",
-            act: None,
+            act: Some(("Open", "Go to the levels of this disc")),
             off: None,
         });
         let other = Thing {
@@ -66,17 +66,22 @@ impl Games {
             dot: Dot::Waits,
             state: "Needs ick on your computer to convert it",
             size: "",
-            act: None,
+            act: Some(("Get ick", "Opens ick and its build instructions")),
             off: None,
         };
         let rows: Vec<Thing<'_>> = disc.into_iter().chain([other]).collect();
         let columns = Columns::of(ui, &rows, pen.w);
         if rows.len() == 2 {
             pen.put(ui, |w| things::group(ui, "Halo 2", "Opens as it is, straight from the disc", w));
-            pen.put(ui, |w| rows[0].show(ui, &columns, w, false, false));
+            let hit = pen.put(ui, |w| rows[0].show(ui, &columns, w, false, false));
+            if hit.act || hit.on.return_pressed(ui) {
+                ui.set_scroll_here_y(0.0);
+            }
         }
         pen.put(ui, |w| things::group(ui, "Halo and Halo 3", "", w));
-        pen.put(ui, |w| rows[rows.len() - 1].show(ui, &columns, w, false, false));
+        if pen.put(ui, |w| rows[rows.len() - 1].show(ui, &columns, w, false, false)).act {
+            open_web(ui, GET);
+        }
     }
 }
 
@@ -119,7 +124,8 @@ impl Screen for Games {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        scroll(ui, "##games-here", cx.room, || {
+        let [wide, high] = cx.room;
+        scroll(ui, "##games-here", [wide, (high - size::PANE_TOOLS).max(1.0)], || {
             let mut pen = Pen::here(ui);
             let left = pen.x;
             pen.put(ui, |w| start::section_note(ui, "Your disc stays here", "", w));
@@ -136,9 +142,14 @@ impl Screen for Games {
             for (here, words) in HERE {
                 inner.put(ui, |w| start::fact(ui, if here { Icon::Done } else { Icon::Remove }, words, w));
             }
-            inner.gap(space::WORD);
-            inner.tell(ui, t::DIM, &format!("ick for the computer, and how to build it, is at {GET}."));
             end_at(ui, [left, inner.y + INSET]);
+        });
+        bar::pane_tools(ui, wide, 0.0, |end| {
+            if end == bar::End::Left && bar::centred(ui, size::BUTTON, || {
+                Button::new("games-get-app", "Get ick for this computer", "Opens ick and its build instructions").show(ui)
+            }) {
+                open_web(ui, GET);
+            }
         });
     }
 
