@@ -83,6 +83,7 @@ roles:
   vehicle.hornet: none
   vehicle.elephant: none
   vehicle.camera.security: none
+  tuning.pelican: none
   weapon.turret.machinegun: none
   weapon.turret.plasma: none
 # Keep the scenario's own cast. Selecting the player biped does not port
