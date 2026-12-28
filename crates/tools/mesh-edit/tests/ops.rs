@@ -55,6 +55,35 @@ fn extrude_one_face_of_a_cube() {
     }
 }
 
+/// A picture that lies at one size on the face lies at that size on every
+/// side: between any two corners, as far on the picture as in the world.
+#[test]
+fn the_picture_goes_up_a_side_by_its_height() {
+    let far = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt();
+    let slanted = MeshOp::ExtrudeFaces { offset: [0.3, 0.0, 0.4] };
+    let alone = MeshOp::Inset { thickness: 0.0, depth: 0.5, individual: true };
+    for op in [MeshOp::ExtrudeFaces { offset: UP }, MeshOp::ExtrudeFaces { offset: [0.0, 0.0, -0.5] }, slanted, alone] {
+        // One cell of a unit: the coordinates are x and y.
+        let mut m = fixtures::grid(1, 1, 1.0);
+        select(&mut m, SelectMode::Face, &[0]);
+        let r = ok(&mut m, op.clone());
+        assert_eq!(r.new_faces.len(), 4);
+        for &f in &r.new_faces {
+            let (at, corners) = (m.face_positions(f), m.face_corners(f));
+            for i in 0..4 {
+                for j in 0..i {
+                    let (world, picture) = (far(&at[i], &at[j]), far(&corners[i].uv, &corners[j].uv));
+                    assert!(close(world, picture), "{op:?}: {world} on the side, {picture} on the picture");
+                }
+            }
+            // The edge it stands on keeps the coordinates it had.
+            for (p, c) in at.iter().zip(corners).filter(|(p, _)| p[2] == 0.0) {
+                assert!(close(c.uv[0], p[0]) && close(c.uv[1], p[1]), "{op:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn extrude_a_grid_region_keeps_its_interior_vert() {
     let mut m = fixtures::grid(2, 2, 1.0);
