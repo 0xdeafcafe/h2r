@@ -281,7 +281,7 @@ impl History {
     }
 
     /// The step `by` put `step` back.
-    pub(crate) fn note_put_back(&mut self, step: u64, by: u64) {
+    pub fn note_put_back(&mut self, step: u64, by: u64) {
         self.pairs.push((step, by));
     }
 

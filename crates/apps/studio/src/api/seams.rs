@@ -164,6 +164,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::jobs::JobApi));
     // What is made of the disc in the background (Getting ready).
     api.register(Box::new(super::ready_work::ReadyApi));
+    // What was changed during play: listed, kept and put back.
+    api.register(Box::new(super::play_changes::PlayChangesApi));
     // Home's content: the disc folder's sources and their installs.
     api.register(Box::new(super::content::ContentApi));
     // The Games page's list, and its conversions: what was made, gaps and logs.

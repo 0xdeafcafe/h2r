@@ -402,6 +402,12 @@ impl App {
             .is_some_and(|(_, after)| same_tables(&current.tables, after))
     }
 
+    /// Whether step `serial` of the placements renamed in scripts too.
+    pub(in crate::app) fn is_script_rename(&self, serial: u64) -> bool {
+        let history = &self.scripts.level_names.renames;
+        history.world == self.session.world_rev() && history.steps.contains_key(&serial)
+    }
+
     /// Whether such a rename is what Undo of the level takes next.
     pub(in crate::app) fn level_rename_is_next(&self) -> bool {
         self.level_rename_holds_script_undo()

@@ -12,7 +12,7 @@ use dear_imgui_rs::{
     TableColumnWidth, TableFlags, TableOptions, TableRowFlags, TableToken, TextureId, Ui,
 };
 
-use super::button::Tool;
+use super::button::{Button, Tool};
 use super::field::Change;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
@@ -1045,9 +1045,17 @@ pub(crate) fn inked_row(
     ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, columns: &[Column<'_>], cells: &[(&str, Option<[f32; 4]>)],
     selected: bool, focused: bool,
 ) -> Touch {
+    inked_beside(ui, id, icon, tip, columns, cells, selected, focused, 0.0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inked_beside(
+    ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, columns: &[Column<'_>], cells: &[(&str, Option<[f32; 4]>)],
+    selected: bool, focused: bool, beside: f32,
+) -> Touch {
     let grid = Rows::here(ui).unwrap_or_default().table_grid(ui);
     let height = TableRow::Dense.height();
-    let hit = TableRow::Dense.drawn(ui, id, tip, columns, selected, focused, |n, [x, y], w, ink| {
+    let hit = TableRow::Dense.drawn_beside(ui, id, tip, columns, selected, focused, beside, |n, [x, y], w, ink| {
         let (words, own) = cells.get(n).copied().unwrap_or_default();
         let own = own.filter(|_| ink == t::TEXT).unwrap_or(ink);
         if n > 0 {
@@ -1063,6 +1071,45 @@ pub(crate) fn inked_row(
     let words: Vec<&str> = cells.iter().map(|(words, _)| *words).collect();
     crate::ui::interact::copy_row(ui, &words);
     hit
+}
+
+/// A button at the end of an [`acting_row`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Act<'a> {
+    pub words: &'a str,
+    pub does: &'a str,
+    /// Why it can't be pressed now.
+    pub off: Option<&'a str>,
+}
+
+/// The last column of a table whose rows have buttons called `words`.
+pub(crate) fn acts_column(ui: &Ui, words: &[&str]) -> Column<'static> {
+    let wide: f32 = words.iter().map(|words| Button::new("", words, "").in_row().natural(ui) + 2.0 * space::edge()).sum();
+    Column { title: "", width: wide.ceil(), right: false }
+}
+
+/// An [`inked_row`] with a button for each of `acts` in its last column,
+/// which is [`acts_column`]'s. Which of them was pressed.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn acting_row(
+    ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, columns: &[Column<'_>], cells: &[(&str, Option<[f32; 4]>)], acts: &[Act<'_>], focused: bool,
+) -> (Touch, Option<usize>) {
+    let beside = columns.last().map_or(0.0, |column| column.width);
+    let hit = inked_beside(ui, id, icon, tip, columns, cells, false, focused, beside);
+    let after = ui.cursor_screen_pos();
+    let mut x = hit.max[0] - beside + space::edge();
+    let mut pressed = None;
+    for (n, act) in acts.iter().enumerate() {
+        ui.set_cursor_screen_pos([x, hit.min[1]]);
+        let id = format!("{id}-act-{n}");
+        let button = Button::new(&id, act.words, act.does).in_row().off(act.off);
+        if tight(ui, || button.show(ui)) {
+            pressed = Some(n);
+        }
+        x += button.natural(ui) + 2.0 * space::edge();
+    }
+    end_at(ui, after);
+    (hit, pressed)
 }
 
 /// One cell of a [`metered_row`].
@@ -1230,6 +1277,16 @@ impl TableRow {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn drawn(
         self, ui: &Ui, id: &str, tip: &Tip<'_>, columns: &[Column<'_>], selected: bool, focused: bool,
+        draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
+    ) -> Touch {
+        self.drawn_beside(ui, id, tip, columns, selected, focused, 0.0, draw)
+    }
+
+    /// [`Self::drawn`] whose last `beside` is not pressed with the row: it
+    /// has buttons of its own.
+    #[allow(clippy::too_many_arguments)]
+    fn drawn_beside(
+        self, ui: &Ui, id: &str, tip: &Tip<'_>, columns: &[Column<'_>], selected: bool, focused: bool, beside: f32,
         mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
     ) -> Touch {
         let height = self.height();
@@ -1243,7 +1300,8 @@ impl TableRow {
         };
         super::audit::row(ui, id, grid, y, height);
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
-        let on = row_target(ui, &label(tip.name, id), w, height, &tip.key(Bound::Focused("Return")).row(), disabled);
+        let mut on = row_target(ui, &label(tip.name, id), (w - beside).max(1.0), height, &tip.key(Bound::Focused("Return")).row(), disabled);
+        on.max[0] += beside;
         super::focus::row(ui);
         let dl = theme::paint();
         let lit = !disabled && row_lit(&on, selected, focused);

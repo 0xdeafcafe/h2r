@@ -91,6 +91,11 @@ impl PendingEdit {
     pub fn is_level(&self) -> bool {
         matches!(self, Self::Tags | Self::Doc(Doc::Map))
     }
+
+    /// The browser has no list of the sky's changes.
+    pub fn is_sky(&self) -> bool {
+        false
+    }
 }
 
 impl App {

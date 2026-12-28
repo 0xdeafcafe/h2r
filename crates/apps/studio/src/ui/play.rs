@@ -411,6 +411,7 @@ pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
 impl PlayUi {
     pub fn update(&mut self, app: &mut App) {
         self.play.update(app);
+        app.follow_play();
         app.poll_simulation();
         app.apart_tick(std::time::Instant::now());
     }

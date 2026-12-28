@@ -10690,6 +10690,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "play-changes"
+version = "0.1.0"
+
+[[package]]
 name = "play-check"
 version = "0.1.0"
 dependencies = [
@@ -13850,6 +13854,7 @@ dependencies = [
  "pathfind",
  "perf-recording",
  "plan-gen",
+ "play-changes",
  "play-check",
  "png 0.18.1",
  "pollster",

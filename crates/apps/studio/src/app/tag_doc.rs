@@ -62,6 +62,7 @@ use super::live::{Change, Class};
 mod brought;
 mod copies;
 mod own_lists;
+mod put_back;
 pub mod strings;
 pub(crate) use brought::{Brought, BroughtMap};
 
@@ -626,6 +627,9 @@ pub struct TagDoc {
     pub selected: Option<TagId>,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// The steps that were put back, each with the step that did it
+    /// ([`Self::put_back`]).
+    pairs: Vec<(u64, u64)>,
     sealed: bool,
     /// Bumped on every change of the bytes.
     rev: u64,
@@ -707,6 +711,7 @@ impl TagDoc {
             selected: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            pairs: Vec::new(),
             sealed: true,
             rev: 0,
             for_rev: None,
@@ -974,6 +979,7 @@ impl TagDoc {
         self.selected = None;
         self.undo.clear();
         self.redo.clear();
+        self.pairs.clear();
         self.origins.clear();
         self.sealed = true;
         self.error = None;

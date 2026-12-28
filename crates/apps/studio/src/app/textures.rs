@@ -719,6 +719,19 @@ impl Textures {
         out
     }
 
+    /// Whether step `serial` of the meshes or the tags repainted a bitmap,
+    /// so that the two go back together.
+    pub(super) fn carries(&self, serial: u64) -> bool {
+        self.carried.contains_key(&serial)
+    }
+
+    /// The steps painted on a bitmap alone, the newest first: its number, the
+    /// bitmap and what it did.
+    pub(super) fn painted_alone(&self) -> impl Iterator<Item = (u64, TagId, &'static str)> {
+        let tag_of = move |serial: u64| self.history.iter().find(|s| s.serial == serial).map(|s| s.tag());
+        self.steps(true, None).filter(|(serial, _)| !self.carries(*serial)).filter_map(move |(serial, does)| Some((serial, tag_of(serial)?, does)))
+    }
+
     /// The number of each step Undo (`undo`), or Redo, takes, the next one
     /// first, and what it did: of bitmap `tag`, or of any.
     pub fn steps(&self, undo: bool, tag: Option<TagId>) -> impl Iterator<Item = (u64, &'static str)> {

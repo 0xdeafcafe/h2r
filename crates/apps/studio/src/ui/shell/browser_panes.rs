@@ -163,9 +163,18 @@ fn missing(ui: &Ui, width: f32) {
 }
 
 /// The browser edits no level.
-pub(super) fn level_steps(_app: &App) -> impl Iterator<Item = (u64, String)> {
+pub(super) fn level_steps(_app: &mut App) -> impl Iterator<Item = (u64, String)> + use<> {
     std::iter::empty()
 }
+
+/// No round is played in the browser.
+pub(super) fn during_play(_: &mut App) -> changes::DuringPlay {
+    changes::DuringPlay::default()
+}
+
+pub(super) fn keep_played(_: &mut App, _: Option<u64>) {}
+
+pub(super) fn put_back_played(_: &mut App, _: Option<u64>) {}
 
 /// No game runs in the browser, so nothing is said of one.
 pub(super) fn facts(_: &mut Studio, _: &mut App) -> Option<changes::Facts> {

@@ -38,6 +38,7 @@ pub(crate) struct Chrome {
     find: bool,
     pub(super) toolbar: toolbar::State,
     pub(super) review: super::review::Review,
+    pub(super) changes: super::changes::Folds,
     /// The status line of the screen in front, and the cell of it pressed.
     pub(super) said: Status,
     pub(super) pressed: Option<&'static str>,

@@ -43,8 +43,8 @@ pub(super) fn of_the_sky(group: [u8; 4]) -> bool {
 }
 
 /// Which stack a step of the map is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stack {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Stack {
     /// The scenario session's: placements, volumes, encounters.
     Placements,
     /// Edits before the path is placed.
@@ -398,7 +398,7 @@ impl App {
         }
     }
 
-    fn map_step_of(&mut self, stack: Stack, serial: u64, undo: bool) -> bool {
+    pub(super) fn map_step_of(&mut self, stack: Stack, serial: u64, undo: bool) -> bool {
         match stack {
             Stack::Placements => {
                 if let Some(why) = self.session.step_refusal(undo) {

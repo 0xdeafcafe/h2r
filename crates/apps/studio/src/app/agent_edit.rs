@@ -247,7 +247,7 @@ pub(crate) fn inspection(method: &str) -> bool {
         m::STATUS | m::METHODS | m::LOG | m::SHELL_TABS | m::SHELL_STATE | m::SHELL_FRONT
         | m::PROJECT_READ | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK
         | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARED
-        | m::CHANGE_LIST | m::CHANGE_READ
+        | m::CHANGE_LIST | m::CHANGE_READ | m::CHANGE_DURING_PLAY
         | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_DATA
         | m::TAG_STEER_READ | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
         | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_TREE | m::TAG_REFS | m::TAG_KINDS | m::TAG_UNITS
