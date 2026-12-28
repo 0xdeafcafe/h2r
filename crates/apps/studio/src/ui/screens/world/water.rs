@@ -322,8 +322,13 @@ fn ways(cx: &mut Cx<'_, '_>) {
     let now = cx.app.water.pools.way;
     let need = cx.app.pools_need_ground();
     let on = Way::ALL.iter().position(|&way| way == now).unwrap_or(0);
-    if let Some(n) = tabs::segmented_all(cx.ui, &WAY_NAMES, &WAY_TIPS, &[None, need, need], "water-way", on)
-        && n != on
+    let picked = if need.is_some() {
+        tabs::segmented_all(cx.ui, &WAY_NAMES, &WAY_TIPS, &[None, need, need], "water-way", on)
+    } else {
+        let options = std::array::from_fn::<_, 3, _>(|i| (WAY_NAMES[i], WAY_TIPS[i]));
+        tabs::named(cx.ui, "water-way", &["water-sheet", "water-fill", "water-stream"], &options, on)
+    };
+    if let Some(n) = picked && n != on
     {
         cx.app.water.pools.let_go();
         cx.app.water.pools.way = Way::ALL[n];

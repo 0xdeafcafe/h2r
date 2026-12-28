@@ -532,7 +532,7 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
     world("world-water", |h, app| {
         press(h, app, "strip-world>##water");
         assert!(h.scene.find("win:pane-world-water").is_ok());
-        for part in ["tools-world>Sheet###water-way-0", "tools-world>##water-delete", "pane-world-water>###water-look-sea"] {
+        for part in ["tools-world>Sheet###water-", "tools-world>##water-delete", "pane-world-water>###water-look-sea"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         app.desk_mut().water_add(None, [0.0, 0.0, 4.0, 2.0], 1.5, None, None).unwrap();
