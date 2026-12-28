@@ -342,7 +342,7 @@ impl PaletteUi {
                 self.pane.wrong = why.to_owned();
             } else {
                 self.pane.wrong.clear();
-                self.go(ui, app, api, n, how);
+                self.go(ui, app, api, n, how, go.is_none() || plain_return(ui));
             }
         }
         if self.pane.wrong != wrong {
@@ -411,7 +411,7 @@ impl PaletteUi {
         }
     }
 
-    fn go(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, how: Go) {
+    fn go(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, how: Go, by_key: bool) {
         if self.ask == Some(n) {
             let typed = self.pane.typed.trim().to_owned();
             ask::send(app, &typed);
@@ -426,7 +426,7 @@ impl PaletteUi {
                     let field = text(row, "kind") == "field";
                     self.run(app, api, n, json!({}));
                     if field && self.pane.wrong.is_empty() {
-                        self.field = Some(plain_return(ui));
+                        self.field = Some(by_key);
                     }
                     // Picking a tag opens it. A level's own tag is the level.
                     if self.pane.wrong.is_empty()

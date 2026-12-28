@@ -314,6 +314,7 @@ impl CommandPane {
         let top = y + HEAD_H + if notice { RESULT_H } else { 0.0 };
         let body = (bottom - top - FOOT_H).max(1.0);
         let mut reveal = self.on == On::First;
+        let mut page_scroll = 0.0;
         let mut at = match self.on { On::Result(n) if n < found.len() => n, _ => 0 };
         if typing && !found.is_empty() {
             claim(&[Key::UpArrow, Key::DownArrow, Key::PageUp, Key::PageDown, Key::Home, Key::End]);
@@ -327,7 +328,9 @@ impl CommandPane {
                 at = found.len() - 1;
                 reveal = true;
             } else if step != 0 || page != 0 {
-                at = moved(at, found.len(), step, page, ((body / RESULT_H) as usize).max(1));
+                let rows = ((body / RESULT_H) as usize).max(1);
+                at = moved(at, found.len(), step, page, rows);
+                if step == 0 { page_scroll = page as f32 * rows as f32 * RESULT_H; }
                 reveal = true;
             }
         }
@@ -361,8 +364,10 @@ impl CommandPane {
             let top = ui.scroll_y();
             if reveal {
                 let row = at as f32 * RESULT_H;
-                if row < top || row + RESULT_H > top + body {
-                    ui.set_scroll_y(if row < top { row } else { row + RESULT_H - body });
+                let min = (row + RESULT_H - body).clamp(0.0, row);
+                let next = (top + page_scroll).clamp(min, row);
+                if next != top {
+                    ui.set_scroll_y(next);
                     crate::perf::keep_drawing("command pane scroll");
                 }
             }
