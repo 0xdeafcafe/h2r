@@ -174,6 +174,7 @@ the game never sees that press: the browser keeps it.
 - Firefight: how long the kits take, the worker's memory while it holds two campaign levels' tags, and a match.
 - The memory a built map takes while the data root is in memory (a game ick plays, or another tab holding the pack).
 - The builds of a session: how long the AI ground takes with its campaign levels read first, and the reload onto the page's file.
+- The guard of the idle menu's movie: the music kept until the movie is ready.
 
 ## What the desktop's game has and the browser's has not
 
@@ -185,7 +186,6 @@ the game never sees that press: the browser keeps it.
 | Voice chat | `voice_glue` is installed by `boot` over a native microphone |
 | System Link, QoS probes | a page has no UDP; Live's tunnel and WebRTC stand in |
 | Telemetry | its socket needs a header a browser cannot send |
-| The attract movie when the menu idles | `install_from_disc` plays the disc's movies and makes no `Attract` |
 | The loading screen moving on inside one long step | the page draws between steps ([web-runtime.md](web-runtime.md#the-frame)); the desktop's thread draws during one |
 | Superbounce ghosts, bots' checked spots and walking data, kept | written with `std::fs`, which keeps nothing in a page |
 | A headset, pad speakers and lights, Steam pads | native devices |

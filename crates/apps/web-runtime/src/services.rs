@@ -25,7 +25,8 @@
 //!   `.bik` files decoded in Rust a frame at a time, read through the
 //!   page's disc reader (the VFS's `vfs::FileSource::Stream`), their sound
 //!   in the DirectSound mixer and their picture on the native renderer's
-//!   overlay; skip mode when the disc has none.
+//!   overlay; skip mode when the disc has none. In playback the plan has
+//!   the idle timer's guard (`game::attract`), as boot's has.
 //! - **D3D and the renderer**: boot's install (`game::render_glue`): the
 //!   guest's Direct3D entries, the frame wait and the 60 Hz vblank, and
 //!   with feature `draw` and the page's device the renderer and every
@@ -272,7 +273,7 @@ mod enabled {
         let presents = !cfg!(feature = "draw") || render.has_renderer();
         let audio = install_dsound(&runtime, &kernel, xbe)?;
         let (xapi, pads, keyboard) = install_xapi(&runtime, &kernel)?;
-        install_movies(&runtime, &kernel, Arc::clone(&audio.mixer));
+        let attract = install_movies(&runtime, &kernel, Arc::clone(&audio.mixer));
         // The canvas the UI fits to, with the renderer's layout sink
         // (`game::plan::register_view`, boot's render aspect).
         #[cfg(feature = "draw")]
@@ -287,7 +288,7 @@ mod enabled {
         };
         let bots = bots.map(|(request, _)| request);
         let agent = AGENT_WANTED.with(std::cell::Cell::get);
-        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level, played_size, bots)?;
+        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level, played_size, bots, attract)?;
         let nav = bots.and_then(|_| {
             let first = options.play.as_ref().map(|play| play.stem.clone());
             game::bots_nav_auto::start(std::path::Path::new(""), kernel.vfs()?, first)
@@ -747,13 +748,19 @@ mod enabled {
     /// one makes (a read of address 0 at `0x00035c51`), never runs. A disc
     /// without the movies gets skip mode: the movie-start wrapper
     /// (`0x00156090`) starts nothing and the Bink API answers as with no
-    /// movie.
-    fn install_movies(rt: &Runtime, k: &kernel::Kernel, mixer: Arc<Mutex<audio::Mixer>>) {
+    /// movie. In playback it returns the guard of the menu's idle movie for
+    /// the feature plan.
+    fn install_movies(
+        rt: &Runtime,
+        k: &kernel::Kernel,
+        mixer: Arc<Mutex<audio::Mixer>>,
+    ) -> Option<game::attract::Attract> {
         let files = k
             .vfs()
             .map(|vfs| game::movies_glue::disc_files(&mut lock(&vfs)))
             .unwrap_or_default();
-        game::movies_glue::install_from_disc(rt, &files, Some(mixer));
+        let (mode, _, attract) = game::movies_glue::install_from_disc(rt, &files, Some(mixer));
+        (mode == bink_hle::Mode::Playback).then_some(attract)
     }
 
     /// The game's Live client, as `h2 play --live` makes it
@@ -827,6 +834,7 @@ mod enabled {
         level: Option<game::level_boot::Request>,
         played_size: u64,
         bots: Option<game::editor_bots::Request>,
+        attract: Option<game::attract::Attract>,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let rt = web.runtime();
         let k = web.kernel();
@@ -881,6 +889,12 @@ mod enabled {
             },
         )
         .map_err(|e| format!("feature plan: {e:#}"))?;
+        // The idle menu's movie is ready before the music fades for it.
+        if let Some(attract) = &attract {
+            attract
+                .install(&mut features, game.late.agent.as_ref().map(|glue| &glue.agent))
+                .map_err(|e| format!("feature plan: {e}"))?;
+        }
         #[cfg(feature = "draw")]
         if let Some(view) = view {
             game::plan::register_view(&mut features, Some(&settings), view).map_err(|e| format!("feature plan: {e:#}"))?;
@@ -1626,7 +1640,8 @@ mod enabled {
         #[test]
         fn a_disc_without_movies_skips_them_at_the_wrapper_and_the_bink_api() {
             let rt = Runtime::new(Guest::new(), Dispatch::default());
-            game::movies_glue::install_from_disc(&rt, &[], None);
+            let (mode, _, _) = game::movies_glue::install_from_disc(&rt, &[], None);
+            assert_eq!(mode, bink_hle::Mode::Skip);
             rt.read_dispatch(|d| {
                 assert_eq!(d.override_name(bink_hle::addr::MOVIE_START), Some("bink_hle::movie_start_skip"));
                 assert_eq!(d.override_name(bink_hle::addr::BINK_OPEN), Some("bink_hle::BinkOpen (no movie)"));
@@ -1650,9 +1665,16 @@ mod enabled {
                 Arc::new(crate::storage::SharedDisc::new(crate::disc::BytesDisc(image)));
             let file = vfs::FileSource::Stream(vfs::StreamFile { reader, offset: 100, len: 60 });
             let rt = Runtime::new(Guest::new(), Dispatch::default());
-            let (mode, hle) = game::movies_glue::install_from_disc(&rt, &[("intro_60".into(), file)], None);
+            let files = [("intro_60".to_owned(), file.clone()), ("attract_60".to_owned(), file)];
+            let (mode, hle, attract) = game::movies_glue::install_from_disc(&rt, &files, None);
             assert_eq!(mode, bink_hle::Mode::Playback);
             assert!(hle.has_source());
+            assert!(matches!(attract.asset(), game::movies_glue::AssetStatus::Ready));
+            // The idle timer's guard goes into the page's plan.
+            let mut features = page_registry();
+            attract.install(&mut features, None).unwrap();
+            let plan = features.build(&hooks::Base).map_err(|c| format!("{c:?}")).unwrap();
+            assert!(plan.is_on("attract"));
             rt.read_dispatch(|d| {
                 assert_eq!(d.override_name(bink_hle::addr::BINK_OPEN), Some("bink_hle::BinkOpen"));
             });
