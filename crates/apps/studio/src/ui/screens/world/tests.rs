@@ -58,13 +58,13 @@ fn the_game_pane_lasts_one_round_and_changes_eyes_without_changing_the_tool() {
     use crate::play::{camera::Mode, warm::PlayState};
     world("world-round-drawer", |h, app| {
         let tool = app.world_tool();
-        let player = "pane-world-game>###view-play-player";
+        let player = "tools-world>###play-camera-0";
         assert!(h.scene.find(player).is_err());
         app.pairing.play_state = PlayState::Playing;
         frames(h, app, 5);
         press(h, app, player);
         assert_eq!(app.pairing.view.mode(), Mode::Player);
-        press(h, app, "pane-world-game>###view-play-editor");
+        press(h, app, "tools-world>###play-camera-1");
         assert_eq!(app.pairing.view.mode(), Mode::Editor);
         assert_eq!(app.world_tool(), tool);
         app.pairing.play_state = PlayState::Warm;

@@ -20,10 +20,9 @@ use super::game_view::{self, GameViewUi};
 use super::play::{PAUSE, STOP};
 use crate::app::App;
 use crate::app::game_window::{Placement, Surface};
-use crate::play::camera::Mode;
 use crate::play::pair::Request;
 use crate::play::picture::State;
-use crate::ui::kit::{self, bar, button::Tool, icon::Icon, menu::{self, MenuRow}, tips::Bound};
+use crate::ui::kit::{self, bar, button::Tool, icon::Icon, tips::Bound};
 use crate::viewport::Gpu;
 
 /// The Game window's UI state: its own texture of the picture.
@@ -116,7 +115,6 @@ fn toolbar(ui: &Ui, app: &mut App, studio: &mut Studio) {
     let width = ui.content_region_avail()[0];
     let height = kit::tokens::size::toolbar();
     let view = studio.play.play.displayed_link(app);
-    let captured = app.pairing.input.captured();
     bar::top(ui, bar::Top::Tools, width);
     bar::tools(ui, "game-window-more", width, 0.0, |end, _| {
         if end != bar::End::Left {
@@ -128,29 +126,9 @@ fn toolbar(ui: &Ui, app: &mut App, studio: &mut Studio) {
             }
         }
         if view.own.is_some() {
-            if super::toolbar::in_play(app) {
-                bar::gap(ui);
-                let name = app.pairing.view.mode().label();
-                let off = captured.then_some("Press Escape to give ick the keys");
-                let open = Tool::new("game-window-view", Icon::Camera, name, "Chooses the camera in this picture").off(off).show(ui);
-                kit::button::fly_out(ui, "game-window-view", open, || {
-                    for choice in Mode::PLAY {
-                        if MenuRow::new(choice.name(), choice.label()).does(choice.does()).radio(choice == app.pairing.view.mode()).show(ui) {
-                            game_view::choose_play_camera(app, choice);
-                        }
-                    }
-                });
-            }
-            bar::next(ui);
-            let name = if captured { "Release controls" } else { "Take controls" };
-            let tip = if captured { "Gives the keyboard, mouse and controller back to ick" } else { "Plays the game in this window" };
-            if Tool::new("game-window-capture", Icon::Controller, name, tip).switch(captured).show(ui) {
-                if captured {
-                    app.pairing.input.request_release();
-                } else {
-                    app.pairing.input.request_capture();
-                }
-            }
+            bar::gap(ui);
+            let cameras = super::toolbar::in_play(app);
+            super::play::play_picture_controls(ui, app, cameras);
         }
         if view.paired {
             bar::gap(ui);

@@ -645,7 +645,9 @@ impl Screen for World {
         let n = self.at(cx.app.world_tool());
         let right_width = view::WIDTH + if cx.app.scenario_bsps().len() > 1 { crate::ui::areas::BSP_WIDTH + bar::NEXT } else { 0.0 };
         let rests = playing(cx.app);
-        let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
+        #[cfg(feature = "native")]
+        let controls = !cx.app.game_window.popped()
+            && (view::in_play(cx.app) || cx.app.pairing.play_state == crate::play::warm::PlayState::Playing);
         #[cfg(feature = "native")]
         let colours = colours::width(ui, cx.app);
         #[cfg(feature = "native")]
@@ -656,11 +658,23 @@ impl Screen for World {
         let right = right_width;
         bar::tools(ui, "world-more", w, right, |end, room| match end {
             bar::End::Left => {
+                #[cfg(feature = "native")]
+                if controls {
+                    if crate::ui::play::play_picture_controls(ui, cx.app, true) {
+                        ui.set_window_focus(Some("###screen-world"));
+                    }
+                    if rests.is_some() {
+                        return;
+                    }
+                    bar::gap(ui);
+                }
+                let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
                 let whole = std::mem::replace(&mut cx.room[0], room);
                 self.hands[n].options(cx);
                 cx.room[0] = whole;
             }
             bar::End::Right => {
+                let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
                 #[cfg(feature = "native")]
                 colours::tools(ui, cx.app);
                 #[cfg(feature = "native")]

@@ -254,23 +254,48 @@ fn play_key(held: Held, f6: bool, f5: bool) -> Option<PlayKey> {
     None
 }
 
-/// Installed by the World while its game is running. The pictures and
-/// edits belong to the same level whichever tool is in hand.
+/// Camera and input belong to the picture, wherever it is docked.
+pub(in crate::ui) fn play_picture_controls(ui: &Ui, app: &mut App, cameras: bool) -> bool {
+    use crate::play::camera::Mode;
+    use crate::ui::kit::{bar, tabs};
+    let captured = app.pairing.input.captured();
+    if cameras {
+        let current = app.pairing.view.mode();
+        let on = Mode::PLAY.iter().position(|&mode| mode == current).unwrap_or(1);
+        let labels = Mode::PLAY.map(Mode::label);
+        let tips = Mode::PLAY.map(Mode::does);
+        let off = captured.then_some(super::game_view::CAPTURED_REASON);
+        if let Some(choice) = tabs::segmented_all(ui, &labels, &tips, &[off; 2], "play-camera", on) {
+            super::game_view::choose_play_camera(app, Mode::PLAY[choice]);
+        }
+        bar::next(ui);
+    }
+    let (label, does) = if captured {
+        ("Release controls", "Gives the keyboard, mouse and controller back to ick")
+    } else {
+        ("Take controls", "Plays the game through the Spartan's camera")
+    };
+    if Button::new("play-picture-capture", label, does).show(ui) {
+        if captured {
+            app.pairing.input.request_release();
+        } else {
+            if cameras {
+                super::game_view::choose_play_camera(app, Mode::Player);
+            }
+            app.pairing.input.request_capture();
+            return true;
+        }
+    }
+    false
+}
+
+/// The round's settings belong beside the picture.
 pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
     use crate::ui::kit::{button, tips::Tip};
-    use crate::play::camera::Mode;
     let ui = cx.ui;
     crate::ui::kit::touch::scroll(ui, "##round-game", cx.room, || {
         let captured = cx.app.pairing.input.captured();
-        let now = cx.app.pairing.view.mode();
-        let off = captured.then_some("Press Escape to give Studio the keys");
         words::body(ui, if captured { "Game has the keys" } else { "Studio has the keys" });
-        for mode in Mode::PLAY {
-            let id = format!("view-play-{}", mode.name());
-            if button::radio(ui, &id, &Tip::new(mode.label(), mode.does()), mode == now, false, off) {
-                super::game_view::choose_play_camera(cx.app, mode);
-            }
-        }
         if let Some(game) = crate::pads::shared(cx.app) {
             for (id, name, on) in [
                 ("view-pad-camera", "Controller flies the camera", !game),

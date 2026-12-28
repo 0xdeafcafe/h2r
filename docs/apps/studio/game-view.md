@@ -971,8 +971,11 @@ zero-tick frame before mounting the simulation.
 World opens **Game** beside the picture when a round starts
 (`ui/screens/world/mod.rs`, `ui/play.rs`). Click the Spartan picture to
 play. Escape gives back a borrowed unit first, then releases the keys.
-Choose Free cam to edit. The player and controller rows belong to Game.
-The Game pane closes when the round ends. The browser has no running host.
+The picture toolbar switches between **Spartan** and **Free cam** and takes
+or releases the controls. The player and controller rows belong to Game.
+The Game pane closes when the round ends. Pending edits shows the game
+journal, its save destination and the choices for conflicts. The browser has
+no running host.
 
 **When you stop** describes the current game. With **Keep level open**,
 a game that supports unmounting can keep a figure of the player and
