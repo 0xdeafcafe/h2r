@@ -1,5 +1,7 @@
 use std::f32::consts::TAU;
 
+use objc2::encode::{Encode, Encoding};
+
 use objc2_core_foundation::CFString;
 use objc2_core_media::{
     CMAudioFormatDescriptionGetStreamBasicDescription, CMFormatDescription,
@@ -228,12 +230,11 @@ fn check(path: &Path, settings: Settings, seconds: u32) -> Result<()> {
     let interval = 1.0 / f64::from(settings.fps);
     let frame_count = seconds * settings.fps;
     let mut count = 0;
-    let mut video_end = 0.0;
     let (width, height) = settings.encoded_size();
     let mut audio_end = 0.0;
     let mut first_tone = None;
     let mut last_tone = None;
-    autoreleasepool(|_| -> Result<()> {
+    let video_end = autoreleasepool(|_| -> Result<f64> {
         // SAFETY: AVAssetReader supplies samples with the requested packed
         // layouts, checked below before accessing decoded memory.
         unsafe {
@@ -241,10 +242,9 @@ fn check(path: &Path, settings: Settings, seconds: u32) -> Result<()> {
                 &[kCVPixelBufferPixelFormatTypeKey.as_ref()],
                 &[&*NSNumber::new_u32(kCVPixelFormatType_32BGRA)],
             );
-            read_track(path, AVMediaTypeVideo, Some(&bgra), |sample| {
+            let video_end = read_track(path, AVMediaTypeVideo, Some(&bgra), |sample| {
                 let time = sample.presentation_time_stamp().seconds();
                 assert!((time - f64::from(count) * interval).abs() < 0.001);
-                video_end = time + sample.duration().seconds();
                 let pixel = sample.image_buffer().context("Missing decoded picture")?;
                 let decoded = (
                     CVPixelBufferGetWidth(&pixel) as u32,
@@ -316,8 +316,8 @@ fn check(path: &Path, settings: Settings, seconds: u32) -> Result<()> {
                 }
                 Ok(true)
             })?;
+            Ok(video_end)
         }
-        Ok(())
     })?;
     assert_eq!(count, frame_count);
     assert!(
@@ -357,17 +357,29 @@ fn colour(format: &CMFormatDescription) -> Result<()> {
     Ok(())
 }
 
+// The C ABI of the CMTimeRange returned by AVAssetTrack::timeRange.
+#[repr(C)]
+struct TrackRange {
+    start: CMTime,
+    duration: CMTime,
+}
+
+// SAFETY: CMTimeRange is exactly two consecutive CMTime values.
+unsafe impl Encode for TrackRange {
+    const ENCODING: Encoding = Encoding::Struct("?", &[CMTime::ENCODING, CMTime::ENCODING]);
+}
+
 fn read_track(
     path: &Path,
     media: &NSString,
     output: Option<&Dict>,
     mut visit: impl FnMut(&CMSampleBuffer) -> Result<bool>,
-) -> Result<()> {
+) -> Result<f64> {
     autoreleasepool(|_| {
         let url = file_url(path)?;
         // SAFETY: the asset and readers are owned by this test thread. The
         // copy selector returns a +1 CMSampleBuffer or null at end of track.
-        unsafe {
+        let end = unsafe {
             let asset: Retained<AnyObject> = msg_send![
                 class(c"AVURLAsset"), URLAssetWithURL: &*url, options: null::<AnyObject>()
             ];
@@ -376,6 +388,8 @@ fn read_track(
             let track = tracks
                 .firstObject()
                 .context("The saved MP4 is missing a track")?;
+            // Use the container timing because decoded frames can omit their duration.
+            let range: TrackRange = msg_send![&*track, timeRange];
             let reader: Allocated<AnyObject> = msg_send![class(c"AVAssetReader"), alloc];
             let reader: std::result::Result<Retained<AnyObject>, Retained<NSError>> =
                 msg_send![reader, initWithAsset: &*asset, error: _];
@@ -421,8 +435,9 @@ fn read_track(
                 }
             }
             assert!(saw_sample, "The saved track is empty");
-        }
-        Ok(())
+            range.start.seconds() + range.duration.seconds()
+        };
+        Ok(end)
     })
 }
 
@@ -450,5 +465,6 @@ fn tiny_input_has_its_even_playback_aperture() -> Result<()> {
             assert_eq!(display.size.height, 8.0);
             Ok(false)
         })
+        .map(|_| ())
     }
 }
