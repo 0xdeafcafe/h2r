@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::{Step, Walk, walk};
 use crate::app::changes_view::View;
+use crate::app::device_hub::stand_in;
 use crate::app::frame::{Drawer, LibraryScope};
 use crate::app::graph::Address;
 use crate::app::notices::Kind;
@@ -59,6 +60,12 @@ fn command(w: &mut Walk<'_>, words: &str) -> Result<()> {
 fn page(w: &Walk<'_>, link: LinkPage) -> Result<()> {
     ensure!(w.app.front_page() == Page::Link(link), "expected {link:?}, have {:?}", w.app.front_page());
     Ok(())
+}
+
+/// Take the pointer off the page: the row under it is lit from end to end.
+fn away(w: &mut Walk<'_>) -> Result<()> {
+    w.h.aim("win:##studio-bar")?;
+    w.input(Step::Wait(3))
 }
 
 fn focus_page(w: &mut Walk<'_>) -> Result<()> {
@@ -138,7 +145,8 @@ fn home_opens_a_retail_level() -> Result<()> {
             page(w, LinkPage::Home)?;
             w.app.pairing.level_view.enabled = false;
             ensure!(w.app.work_list().first().is_some_and(|item| item.map == LEVEL), "Home lost the last level");
-            w.key(Key::Key1)?;
+            // The last level leads the page, over the numbered rows.
+            w.key(Key::Enter)?;
             loaded(w)
         });
         Ok(())
@@ -433,6 +441,8 @@ fn export_checks_and_writes_both_targets() -> Result<()> {
 fn devices_enters_and_leaves_setup() -> Result<()> {
     walk("workspace-devices", |run| {
         let mut w = run.open()?;
+        // Setup is offered beside the machines there are.
+        stand_in::give(&mut w.app, stand_in::board());
         w.step("open-setup-by-mouse", |w| {
             menu(w, 7, &["device-builds"])?;
             page(w, LinkPage::Devices)?;
@@ -468,14 +478,14 @@ fn settings_keeps_one_notification_switch() -> Result<()> {
             w.click("##settings-section-notices")?;
             w.input(Step::Wait(3))?;
             ensure!(w.app.notices.is_on(Kind::Bake) && w.app.notices.is_on(Kind::Build), "wrong defaults");
-            Ok(())
+            away(w)
         });
         let before = w.last.clone();
         let rect = w.h.scene.find("##settings-notice-bake-on").map(|(r, _)| r).ok();
         w.step("switch-off-light-notifications", |w| {
             w.click("##settings-notice-bake-on")?;
             ensure!(!w.app.notices.is_on(Kind::Bake) && w.app.notices.is_on(Kind::Build), "the wrong switch changed");
-            Ok(())
+            away(w)
         });
         w.step("switch-picture", |w| {
             let mut edit = rect.context("no Light notification switch")?;
@@ -487,6 +497,8 @@ fn settings_keeps_one_notification_switch() -> Result<()> {
             w.compare(&before, field, edit, true)
         });
         w.step("flip-the-focused-switch-by-key", |w| {
+            // The first Tab after the pointer puts the ring on what it pressed.
+            w.key(Key::Tab)?;
             for on in [true, false] {
                 w.key(Key::Space)?;
                 ensure!(w.app.notices.is_on(Kind::Bake) == on, "Space did not flip the focused switch");
