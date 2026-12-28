@@ -134,9 +134,10 @@ The frame loop draws that one frame into a picture it can read back
 ## Change many
 
 **Level > Change colours together** (⌥⌘R) opens the level's, and **Change
-these together...** in a set's menu opens a tag's. In the World it is two
-panes, with the level as it was beside the level as it is to be; on any other
-page it is one window.
+these together...** in a set's menu opens a tag's. In the World, the Colours
+drawer opens at 240 points and Change many sits to the right of the level.
+**Both** compares the level as it was with the level as it is to be. A tag has
+one window.
 
 ```text
  +-- the level ---- Shows [Before|Now|Both] --+  +-- Change many ---------+

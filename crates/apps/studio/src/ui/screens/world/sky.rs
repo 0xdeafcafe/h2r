@@ -349,9 +349,11 @@ impl Sky {
 
     pub(in crate::ui::screens) fn draw_skybox_air(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
         let count = dials.sky.layers.iter().filter(|layer| matches!(layer.kind, Kind::Clouds(_))).count();
-        let note = if count > 0 { format!("{count} layers") } else { String::new() };
-        if self.band(cx.ui, Part::Clouds, "sky-clouds", "Clouds", &note) {
-            self.clouds(cx, Some(dials));
+        if count > 0 {
+            let note = if count == 1 { "1 layer".to_owned() } else { format!("{count} layers") };
+            if self.band(cx.ui, Part::Clouds, "sky-clouds", "Clouds", &note) {
+                self.clouds(cx, Some(dials));
+            }
         }
         self.fog(cx, Some(dials));
     }
