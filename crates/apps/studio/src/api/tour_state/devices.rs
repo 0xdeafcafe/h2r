@@ -192,6 +192,18 @@ pub(super) fn buttons(app: &mut App, armed: bool) -> Result<(), agent_proto::Rpc
             ));
         }
         app.controls_cancel();
+        let pixels: Vec<_> = (0i32..24 * 24).flat_map(|i| {
+            let (x, y) = (2 * (i % 24) - 23, 2 * (i / 24) - 23);
+            if x * x + y * y > 22 * 22 {
+                [0, 0, 0, 0]
+            } else if (x.abs() - y.abs()).abs() < 4 && x.abs().max(y.abs()) <= 12 {
+                [139, 218, 255, 255]
+            } else {
+                [25, 39, 63, 255]
+            }
+        }).collect();
+        let png = bitmap_edit::encode_png(24, 24, &pixels).map_err(super::failed)?;
+        app.controls_import(&png).map_err(super::failed)?;
         app.controls.tour_listen = true;
         app.controls.listening = true;
     } else if app.controls.tour_listen {
@@ -203,6 +215,23 @@ pub(super) fn buttons(app: &mut App, armed: bool) -> Result<(), agent_proto::Rpc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn button_fixture_arms_an_editable_set_without_controller_input() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(root.path().join("data"));
+        app.controls_open(crate::app::controls::View::Buttons).unwrap();
+        app.controls_new("Xbox (stand-in)").unwrap();
+        app.controls.unit = 2;
+        buttons(&mut app, true).unwrap();
+        assert!(app.controls.listening && app.controls.tour_listen);
+        assert!(app.controls.button_set().pictures[2].is_some());
+        app.controls_poll();
+        assert!(app.controls.listening);
+        buttons(&mut app, false).unwrap();
+        assert!(!app.controls.listening);
+    }
 
     #[test]
     fn setup_supplies_a_display_only_computer_draft_and_log() {

@@ -128,7 +128,13 @@ impl Controls {
         }
         let names = if pad { d.button_names() } else { d.cursor_names() };
         let stock = if pad { BUTTONS.len() } else { CURSORS.len() };
-        let order: Vec<_> = if pad { (0..names.len()).collect() } else { (stock..names.len()).rev().chain(0..stock).collect() };
+        let order: Vec<_> = if pad && d.tour_listen && index >= stock {
+            std::iter::once(index).chain((1..names.len()).filter(|&i| i != index)).collect()
+        } else if pad {
+            (0..names.len()).collect()
+        } else {
+            (stock..names.len()).rev().chain(0..stock).collect()
+        };
         let mut action = None;
         for i in order {
             if self.list.entry.as_ref().is_some_and(|e| e.index == i) {
