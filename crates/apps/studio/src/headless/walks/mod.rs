@@ -13,6 +13,7 @@ use crate::script::{Button, Step};
 
 mod geometry;
 mod gameplay;
+mod landscape;
 mod picture;
 mod placement;
 mod world;
@@ -198,6 +199,11 @@ impl Walk<'_> {
 
     /// Keep a full local package, including its manifest and base file.
     fn hand_over(&self, id: &str, request: serde_json::Value) -> Result<()> {
+        let from = package_doc::local_dir(&self.app.data_root(), id).map_err(|e| anyhow!("{e}"))?;
+        self.hand_over_from(&from, &Path::new("packages").join(id), request)
+    }
+
+    fn hand_over_from(&self, from: &Path, relative: &Path, request: serde_json::Value) -> Result<()> {
         fn copy(from: &Path, to: &Path) -> Result<()> {
             fs::create_dir_all(to)?;
             for item in fs::read_dir(from)? {
@@ -214,8 +220,7 @@ impl Walk<'_> {
             Ok(())
         }
         let game = self.run.dir.join("game");
-        let from = package_doc::local_dir(&self.app.data_root(), id).map_err(|e| anyhow!("{e}"))?;
-        copy(&from, &game.join("packages").join(id))?;
+        copy(from, &game.join(relative))?;
         fs::write(game.join("check.json"), serde_json::to_vec_pretty(&request)?)?;
         Ok(())
     }

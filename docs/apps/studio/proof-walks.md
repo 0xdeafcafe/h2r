@@ -118,3 +118,18 @@ wall, picking its material and tracing collision. Reset the camera afterwards.
 
 [Geometry](bsp-editing.md), [BSP surgery](bsp-surgery.md),
 [UI checks](ui-quality-gate.md), [game agent](../../extensions/agent/agent-api-checks.md).
+
+## Landscape
+
+`headless/walks/landscape.rs` opens the disc and makes a Ground starter in
+a temporary data folder. Its ten tests use the landscape tools' controls.
+They check the ground recipe, placed things, water, sky, fog and lightmaps
+after reopening the level package. The ground, water, rocks and sky walks
+build the edited level through Studio before copying it into their game
+folder. The lighting walk copies the Area 1 bundle as well. Fog, cloud
+cover, time of day and baked lighting can affect the whole field of view,
+so their picture checks use the whole view.
+
+The light bake needs the matching `h2` executable. To select the landscape
+walks with the disc options above, use
+`-E 'test(headless::walks::landscape::)'`.

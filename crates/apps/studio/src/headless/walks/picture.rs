@@ -48,6 +48,15 @@ impl Walk<'_> {
     /// Compare a reference frame with the last one over a common field of view.
     /// The rest of the window can legitimately change (Undo, status, etc).
     pub(super) fn compare(&self, before: &Option<Picture>, field: Rect, edit: Rect, changed: bool) -> Result<()> {
+        self.compare_region(before, field, edit, changed, true)
+    }
+
+    /// The edit affects the whole picture, such as a change of time of day.
+    pub(super) fn compare_global(&self, before: &Option<Picture>, field: Rect, changed: bool) -> Result<()> {
+        self.compare_region(before, field, field, changed, false)
+    }
+
+    fn compare_region(&self, before: &Option<Picture>, field: Rect, edit: Rect, changed: bool, local: bool) -> Result<()> {
         let a = before.as_ref().context("missing reference picture")?;
         let b = self.last.as_ref().context("missing result picture")?;
         let [l, t, r, d] = field.map(|v| v.round() as usize);
@@ -57,7 +66,7 @@ impl Walk<'_> {
         let [x0, y0, x1, y1] = edit;
         for y in t..d {
             for x in l..r {
-                let inside = (x0..x1).contains(&(x as f32)) && (y0..y1).contains(&(y as f32));
+                let inside = !local || (x0..x1).contains(&(x as f32)) && (y0..y1).contains(&(y as f32));
                 let k = usize::from(inside);
                 total[k] += 1;
                 let i = (y * SIZE[0] as usize + x) * 4;
@@ -66,12 +75,12 @@ impl Walk<'_> {
                 }
             }
         }
-        // Require two genuine samples, a local change, and a quiet surround.
+        // Local comparisons need two genuine samples and a quiet surround.
         let [outside, inside] = diff;
-        let enough = total.iter().all(|n| *n >= 100);
-        let local = if changed { inside >= 32 && inside * 100 >= total[1] } else { inside * 100 <= total[1] };
+        let enough = total[1] >= 100 && (!local || total[0] >= 100);
+        let matched = if changed { inside >= 32 && inside * 100 >= total[1] } else { inside * 100 <= total[1] };
         ensure!(
-            enough && local && outside * 100 <= total[0],
+            enough && matched && outside * 100 <= total[0],
             "expected change={changed} in {edit:?}: {inside}/{} inside, {outside}/{} outside",
             total[1],
             total[0]

@@ -208,7 +208,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         desk.place_tools.scatter.brush.eye = Some(pointer.ray.origin);
         let erase = desk.place_tools.scatter.brush.erase;
         let io = ui.io();
-        if inside && !down && !erase && !desk.place_tools.scatter.brush.painting()
+        if inside && ui.is_window_focused() && !down && !erase && !desk.place_tools.scatter.brush.painting()
             && !io.want_text_input() && !io.key_ctrl() && !io.key_super()
             && let Some(at) = at
             && desk.terrain.things == Some(true)
