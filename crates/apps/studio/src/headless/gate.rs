@@ -679,7 +679,7 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
         app.open_page("generate-lightmaps").unwrap();
         h.frames(&mut app, 6).unwrap();
         assert!(h.studio.has_screen(&app));
-        for id in ["###lq-generate", "###lq-cancel"] {
+        for id in ["###lq-generate", "##lq-title-Close"] {
             h.scene.find(&format!("screen-generate-lightmaps>{id}")).unwrap();
         }
         for id in ["###lq-mode-0", "###lq-mode-1"] {

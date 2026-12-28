@@ -2,7 +2,7 @@
 use super::{kit, light_dialog};
 use crate::app::App;
 use crate::app::shell::{LinkPage, Page};
-use crate::ui::shell::{Cx, Screen};
+use crate::ui::shell::{Cx, Screen, Status};
 
 pub(super) struct Tools(pub(super) LinkPage);
 
@@ -18,13 +18,23 @@ impl Screen for Tools {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let _t = crate::perf::span("ui.tool_page");
         let ui = cx.ui;
-        kit::pane::window::inset(ui, self.id(), cx.room, || {
-            if self.0 == LinkPage::Kit {
+        if self.0 == LinkPage::Kit {
+            kit::pane::window::inset(ui, self.id(), cx.room, || {
                 kit::page::draw(ui, &cx.studio.fonts);
-            } else {
+            });
+        } else {
+            kit::touch::still(ui, self.id(), cx.room, || {
                 light_dialog::page(ui, cx.app, cx.studio, cx.gpu);
-            }
-        });
+            });
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        if self.0 == LinkPage::GenerateLightmaps {
+            light_dialog::status(app)
+        } else {
+            Status::default()
+        }
     }
 }
 

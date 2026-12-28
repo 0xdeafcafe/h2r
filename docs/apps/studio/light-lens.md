@@ -400,12 +400,12 @@ that bakes several maps one after another. It opens from the Light tool's
 
 | Control | Does |
 |---|---|
-| Quality | Draft, Standard or Final, as for **Bake** |
+| Quality | Draft, Standard or Final, as for **Bake**. Cards use the level picture and show a time when the queue has a Standard estimate or the last completed whole-level bake gives a measured time for its tier. |
 | Memory | Low, Balanced or High (`--memory`) |
 | Skip levels already up to date | On by default (`--resume`). Keeps areas baked at this quality or higher. Turning it off bakes areas of the same quality again and keeps higher quality bundles. |
-| Levels | Current, Pick levels or All custom. Choose one area, every area in the open custom level or several eligible levels. Area numbers start at 1, as in the room list. Search narrows the list that Select all or a selection box acts on. |
+| Levels | Current, Pick levels… or All custom. **Pick levels…** opens the searchable list. Search narrows the list that Select all or a selection box acts on. For a Current bake, **Properties** can limit it to one area. |
 | Summary line | `12 levels, 31 areas, about 4 min`. Each area counts for 6 s. Only the open level has a known count. Other levels count as two areas each (`ASSUMED_BSPS`). |
-| **Generate**, **Cancel** | start the queue, or close the page |
+| **Generate**, **Cancel** | Start the queue with **Generate**. **Cancel** in the pane menu closes the page. |
 
 ```text
 Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps per map, in order
@@ -413,20 +413,23 @@ Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps
                             └─> the next map starts when that job ended (a failed map does not stop the rest)
 ```
 
-Drag the divider beside **Bake lightmaps** to resize the inspector. **Quality**
-shows detail, memory and the option to skip finished levels above **Levels**.
-During a bake these settings stay visible above **Queue**. Choose a level
-in the toolbar or press its queue row to inspect it. The picture counts baked and waiting rooms with assigned sheets and reports
-finished sheets for the area. Several rooms can share a sheet.
-The **Rooms** list shows the sheet for each room. Click a
-room or use the arrow keys on the picture. **Frame room** centres it.
-Each room is a structure cluster. Its sheet follows the baker's sorted
-bitmap and palette pairs, including instances. Rooms on one sheet finish
-together. The selected outline is blue, finished outlines are green and
-waiting rooms are hatched. These are projected convex outlines. **Room names**
-labels visible rooms, giving the selected room first choice of space.
-The catalogue picture fills the view while there is no camera. Use the
-room list or the arrow keys until the camera is ready.
+Drag the divider beside **Bake lightmaps** to resize the inspector. The
+**Lightmaps** tab shows **Quality** and **Memory**, then the **Queue**, the
+running bake's progress and **Levels**. Choose a level in the document toolbar
+or press its queue row to inspect it. The toolbar counts tracked rooms by
+bake state. The running bake band shows the area's progress and names the
+selected room when its sheet is part of that area's unfinished bake.
+
+Click a room in the picture or select it with the arrow keys. **Frame room**
+centres it. **Properties** lists rooms with their sheet numbers, and Return
+frames the room from its list row. Each room is a structure cluster. Its sheet
+follows the baker's sorted bitmap and palette pairs, including instances.
+Rooms on one sheet finish together. The selected room and the last unfinished
+sheet of the running area have bright blue projected outlines. Other outlines
+are dim and waiting rooms are hatched. **Room names** labels visible rooms.
+The selected room has first choice of space, and overlapping names are hidden.
+The catalogue picture fills the view while the camera is starting. Use
+**Properties** or the arrow keys to select a room during that time.
 
 **Light only** and **Output** use a small ambient mip from each group
 of finished sheets. **Show in Lightmaps** on a partial picture selects the
@@ -434,7 +437,8 @@ first room using that sheet in the open level. A saved bundle can supply
 the picture when there
 is no partial one. **In game** opens the connected level in the World.
 
-The queue lists each level and its state. Overall progress weights each
+The queue lists each level with its catalogue picture, state and available time.
+Overall progress weights each
 level by its area count. A running area contributes its own progress or
 the fraction of finished sheets. **Stop queue** stops the current job
 and clears waiting levels. Closing the page leaves the queue running.
