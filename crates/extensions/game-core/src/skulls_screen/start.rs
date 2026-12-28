@@ -268,7 +268,7 @@ impl Start {
                 fields.extend([label.to_owned(), text_fit::line(&value, 122)]);
             }
         }
-        // The rally caption sits below the artwork, after all six possible
+        // The rally caption sits below the artwork, after all seven possible
         // sandbox overrides, even when the mix fits a single line.
         fields.resize(FIELDS.len() - 1, String::new());
         fields.push(text_fit::line(
@@ -279,7 +279,7 @@ impl Start {
     }
 }
 
-const FIELDS: [&str; 17] = [
+const FIELDS: [&str; 19] = [
     "text.game",
     "text.level",
     "text.difficulty",
@@ -296,6 +296,8 @@ const FIELDS: [&str; 17] = [
     "text.choice_4",
     "text.axis_5",
     "text.choice_5",
+    "text.axis_6",
+    "text.choice_6",
     "text.rally",
 ];
 
@@ -476,8 +478,8 @@ mod tests {
         choose(&h1_options::CAMPAIGN_SANDBOX, "Halo 3");
         let uniform = start.focused_panel(0).unwrap();
         assert_eq!(uniform[4..6], ["Sandbox", "Halo 3"]);
-        assert!(uniform[6..16].iter().all(String::is_empty));
-        assert_eq!(uniform[16], "Mission Start");
+        assert!(uniform[6..18].iter().all(String::is_empty));
+        assert_eq!(uniform[18], "Mission Start");
         choose(&h1_options::CAMPAIGN_GAMEPLAY, "Halo 1");
         choose(&h1_options::CAMPAIGN_BIPEDS, "Halo 2");
         choose(&h1_options::AI_CHARACTERS, "Native");
@@ -495,7 +497,7 @@ mod tests {
         );
         let cells = start.focused_panel(0).unwrap();
         assert_eq!(
-            cells[..16],
+            cells[..18],
             [
                 "Halo: Combat Evolved",
                 "The Silent Cartographer",
@@ -503,6 +505,8 @@ mod tests {
                 "Heroic",
                 "Gameplay",
                 "Halo 1",
+                "Physics",
+                "Halo 3",
                 "HUD",
                 "Halo 3",
                 "Weapons",
@@ -523,7 +527,7 @@ mod tests {
         choose(&h1_options::CAMPAIGN_SANDBOX, "Halo 2");
         let revised = start.focused_panel(0).unwrap();
         assert_eq!(revised[4..6], ["Sandbox", "Halo 2"]);
-        assert!(revised[6..16].iter().all(String::is_empty));
+        assert!(revised[6..18].iter().all(String::is_empty));
         (flip.set)(0);
         assert_eq!(
             start.presented().description_text().unwrap(),
@@ -583,7 +587,7 @@ mod tests {
         setup.open_for("Chief".into(), &[], Some(Mission::sample()));
         let cells = Start(setup).focused_panel(0).unwrap();
         assert_eq!(cells[3], "Heroic");
-        assert!(cells[4..16].iter().all(String::is_empty));
+        assert!(cells[4..18].iter().all(String::is_empty));
     }
 
     #[test]
@@ -598,8 +602,8 @@ mod tests {
         h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_SANDBOX, 1);
         h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_GAMEPLAY, 0);
         let spec = Start(setup).presented();
-        assert_eq!(spec.texts[15].text, "Halo 1");
-        assert_eq!(spec.texts[16].id, "text.rally");
+        assert_eq!(spec.texts[17].text, "Halo 1");
+        assert_eq!(spec.texts[18].id, "text.rally");
         let skulls = spec.description_text().unwrap();
         assert!(skulls.encode_utf16().count() < 256, "{skulls}");
         assert!(skulls.starts_with("21 skulls enabled: "));

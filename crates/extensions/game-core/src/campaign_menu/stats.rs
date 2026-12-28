@@ -111,6 +111,7 @@ pub fn caption(info: &Info) -> String {
 }
 
 pub fn saved(run: &SavedRun) -> Vec<String> {
+    let choices = crate::campaign_info::saved_selections(run);
     let mut lines = vec![];
     if let Some(d) = run
         .difficulty
@@ -118,10 +119,11 @@ pub fn saved(run: &SavedRun) -> Vec<String> {
     {
         lines.push(("Difficulty", d.to_string()));
     }
-    if let Some(skulls) = &run.skulls {
+    // A full mix takes the table; the caption names the skulls.
+    if let Some(skulls) = run.skulls.as_ref().filter(|_| lines.len() + choices.len() < RESUME_LINES) {
         lines.push(("Skulls on", skulls.len().to_string()));
     }
-    lines.extend(crate::campaign_info::saved_selections(run));
+    lines.extend(choices);
     columns(lines, RESUME_LINES, super::home::view().width("panel.1"))
 }
 

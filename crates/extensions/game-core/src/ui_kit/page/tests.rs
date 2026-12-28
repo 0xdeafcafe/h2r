@@ -452,7 +452,7 @@ fn campaign_sandbox_opens_pickers_and_back_returns_to_skulls() {
     assert_eq!(stack.summary(&state), "skulls.h1 | focus 0 Sandbox");
     assert_eq!(stack.step(&mut state, A), E::Open(CAMPAIGN_SCREEN));
     assert_eq!(StackPage::top(&state), Some(CAMPAIGN_SCREEN));
-    assert_eq!(stack.spec(&state).rows.len(), 8);
+    assert_eq!(stack.spec(&state).rows.len(), 9);
     assert_eq!(stack.step(&mut state, B), E::Close);
     assert_eq!(stack.summary(&state), "skulls.h1 | focus 0 Sandbox");
     assert_eq!(stack.step(&mut state, Down), E::Focus(1));
@@ -462,7 +462,7 @@ fn campaign_sandbox_opens_pickers_and_back_returns_to_skulls() {
 
     let page = list_page(CAMPAIGN_SCREEN);
     let mut focus = Focus(0);
-    for row in 1..=7 {
+    for row in 1..=8 {
         assert_eq!(page.step(&mut focus, Down), E::Focus(row));
         assert_eq!(
             run(&page, &mut focus, [Left, Right, Start, A]),

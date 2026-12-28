@@ -228,6 +228,7 @@ mod tests {
             sandbox: hud.into(),
             health: if hud == "halo1" { "halo1" } else { "halo2" }.into(),
             hud: hud.into(),
+            rules: String::new(),
             movement: String::new(),
             game: "halo1".into(),
             formats: Default::default(),

@@ -107,12 +107,12 @@ pub struct Mix {
     pub weapons: String,
     /// `vehicle.*` roles.
     pub vehicles: String,
-    /// The player units, falling damage and
-    /// the water sounds.
+    /// The player units and the water sounds.
     pub bipeds: String,
     /// The health model (`health`): Halo 1's (no body regeneration, health
     /// packs, a health meter on every player biped's HUD) or shields with
-    /// recharging health.
+    /// recharging health; damage and melee too. How things move is
+    /// [`Self::physics`].
     pub gameplay: String,
     /// Base sandbox for the campaign.
     pub campaign: String,
@@ -121,14 +121,19 @@ pub struct Mix {
     pub campaign_overrides: CampaignOverrides,
     /// Multiplayer AI cast. Older mixes follow the player bipeds.
     pub multiplayer_characters: Option<String>,
+    /// How everything moves, in the campaign and in multiplayer: players, AI,
+    /// vehicles, thrown grenades, loose objects, jumps and falls. One choice
+    /// for the match, whichever sandbox each thing comes from. A mix id that
+    /// does not name it has its gameplay's.
+    pub physics: String,
 }
 
 impl Mix {
     /// The axes' names, in id order.
-    pub const AXES: [&'static str; 13] = [
+    pub const AXES: [&'static str; 14] = [
         "hud", "weapons", "vehicles", "bipeds", "gameplay", "campaign", "characters",
         "campaign_hud", "campaign_weapons", "campaign_vehicles", "campaign_bipeds", "campaign_gameplay",
-        "multiplayer_characters",
+        "multiplayer_characters", "physics",
     ];
 
     /// Every axis from `id`.
@@ -143,6 +148,7 @@ impl Mix {
             characters: id.to_owned(),
             campaign_overrides: CampaignOverrides::default(),
             multiplayer_characters: None,
+            physics: id.to_owned(),
         }
     }
 
@@ -163,6 +169,7 @@ impl Mix {
             ("campaign_bipeds", c.bipeds.as_deref().unwrap_or(&self.campaign)),
             ("campaign_gameplay", c.gameplay.as_deref().unwrap_or(&self.gameplay)),
             ("multiplayer_characters", self.multiplayer_characters.as_deref().unwrap_or(&self.bipeds)),
+            ("physics", &self.physics),
         ]
     }
 
@@ -182,7 +189,7 @@ impl Mix {
             .axes()
             .into_iter()
             .filter(|(k, v)| match *k {
-                "campaign_gameplay" => *v != self.gameplay,
+                "campaign_gameplay" | "physics" => *v != self.gameplay,
                 "multiplayer_characters" => *v != self.bipeds,
                 "characters" | "campaign_hud" | "campaign_weapons" | "campaign_vehicles" | "campaign_bipeds" => *v != self.campaign,
                 _ => true,
@@ -233,6 +240,7 @@ impl Mix {
             campaign_bipeds,
             campaign_gameplay,
             multiplayer_characters,
+            physics,
         ] = got
         else {
             let missing: Vec<&str> = Self::AXES
@@ -249,6 +257,7 @@ impl Mix {
             vehicles,
             multiplayer_characters: multiplayer_characters.filter(|id| *id != bipeds),
             bipeds,
+            physics: physics.unwrap_or_else(|| gameplay.clone()),
             gameplay,
             campaign_overrides: CampaignOverrides {
                 hud: campaign_hud,
@@ -296,7 +305,7 @@ impl Mix {
         ];
         let axes = [
             &mut self.hud, &mut self.weapons, &mut self.vehicles, &mut self.bipeds,
-            &mut self.gameplay, &mut self.campaign, &mut self.characters,
+            &mut self.gameplay, &mut self.campaign, &mut self.characters, &mut self.physics,
         ];
         for axis in axes.into_iter().chain(overrides.into_iter().flatten()) {
             if axis.as_str() == NATIVE {
@@ -1103,6 +1112,7 @@ mod mix_tests {
             characters: "halo2".into(),
             campaign_overrides: CampaignOverrides::default(),
             multiplayer_characters: None,
+            physics: "halo1".into(),
         };
         let id = m.id();
         assert_eq!(
@@ -1160,7 +1170,29 @@ mod mix_tests {
     }
 
     #[test]
+    fn a_match_has_one_physics_in_both_modes() {
+        let id = "mix:hud=halo2,weapons=halo1,vehicles=halo3,bipeds=halo1,gameplay=halo2,campaign=halo3,physics=halo1";
+        let mix = Mix::parse(id).unwrap();
+        assert_eq!((mix.physics.as_str(), mix.id().as_str()), ("halo1", id));
+        assert_eq!(mix.for_campaign().physics, "halo1");
+        assert_eq!(mix.for_multiplayer().physics, "halo1");
+        assert_eq!(Mix::parse(&mix.for_campaign().id()).unwrap().for_campaign(), mix.for_campaign());
+        // No key makes a second one.
+        for key in ["campaign_physics", "vehicle_physics", "drive"] {
+            assert!(Mix::parse(&format!("{id},{key}=halo2")).is_err(), "{key}");
+        }
+        // Not chosen: the level's own game, whatever the rest is.
+        let mut own = mix.clone();
+        own.physics = NATIVE.into();
+        for level in ["halo1", "halo2", "halo3"] {
+            assert_eq!(own.clone().resolve_native(level).physics, level);
+        }
+        assert_eq!(Mix::uniform(NATIVE).resolve_native("halo3").id(), "halo3");
+    }
+
+    #[test]
     fn a_bad_mix_is_named() {
+
         for bad in [
             "",
             "mix:hud=halo1",
@@ -1210,6 +1242,7 @@ mod mix_campaign_tests {
         let mut m = Mix::uniform("halo2");
         m.weapons = "halo1".into();
         m.gameplay = "halo1".into();
+        m.physics = "halo1".into();
         m.campaign = "halo3".into();
         m.characters = m.campaign.clone();
         let c = m.for_campaign();
@@ -1218,6 +1251,8 @@ mod mix_campaign_tests {
             "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo1,campaign=halo3"
         );
         m.gameplay = "halo3".into();
+        assert!(m.for_campaign().id().ends_with(",campaign=halo3,physics=halo1"), "the physics is its own choice");
+        m.physics = "halo3".into();
         assert_eq!(m.for_campaign().id(), "halo3");
         let mp = m.for_multiplayer();
         m.characters = "halo1".into();
