@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::api::sound::tests::{half_voiced_map, line_map, mouth_map, shared_mouth_map};
+use crate::api::sound::tests::{SPOKEN_LATE, half_voiced_map, line_map, mouth_map, shared_mouth_map, spoken_map, two_spoken_map};
 use crate::app::shell_tests::Temp;
 use crate::app::{Action, Doc, tag_tests};
 
@@ -51,6 +51,52 @@ fn a_line_opens_on_the_take_that_has_a_mouth_with_the_curve_it_came_with() {
     assert_eq!((s.sheet.by, s.sheet.words.len()), (By::Sound, 0), "nothing in the level says its words");
     assert_eq!(s.why, None);
     assert!(s.length > 1.7 && s.wave.is_ok());
+}
+
+#[test]
+fn a_mouth_is_matched_to_its_sound_in_one_step_and_then_there_is_nothing_to_do() {
+    let t = Temp::new("lips-match");
+    let mut app = bench_of(&t, spoken_map());
+    let came = shown(&mut app);
+    assert_eq!(app.lips_behind(&came), Ok(SPOKEN_LATE as i32));
+    assert_eq!(act(&mut app, json!({"do": "match_sound"})).unwrap(), "Moved the mouth 0.37 s earlier");
+    let s = shown(&mut app);
+    assert_eq!(s.ticks(), came.ticks(), "as long as it was");
+    assert_eq!(s.curve[..TICKS - SPOKEN_LATE], came.curve[SPOKEN_LATE..]);
+    assert_eq!((app.lips_behind(&s), s.sheet.by), (Ok(0), By::Hand));
+    assert_eq!(act(&mut app, json!({"do": "match_sound"})), Err(matching::MATCHES.to_owned()));
+    undo(&mut app);
+    assert_eq!(shown(&mut app).curve, came.curve);
+}
+
+#[test]
+fn the_picked_lines_are_matched_as_one_step() {
+    let t = Temp::new("lips-match-many");
+    let mut app = bench_of(&t, two_spoken_map());
+    let lines: BTreeSet<TagId> = app.shown_tags().tags().iter().filter(|t| t.group.0 == *b"snd!").map(|t| t.id).collect();
+    assert_eq!(lines.len(), 2);
+    let curves = |app: &mut App| lines.iter().map(|id| app.sound_mouth(*id, 0, 0).unwrap().unwrap()).collect::<Vec<_>>();
+    let came = curves(&mut app);
+    app.lips_match(&lines);
+    while app.lips_match_step() {}
+    assert_eq!(app.lips.said, Some(Ok("Moved 2 mouths, 0.37 s earlier".to_owned())));
+    let now = curves(&mut app);
+    for (now, came) in now.iter().zip(&came) {
+        assert_eq!(now[..TICKS - SPOKEN_LATE], came[SPOKEN_LATE..]);
+    }
+    undo(&mut app);
+    assert_eq!(curves(&mut app), came, "both went back");
+    let id = app.lips_sound().unwrap();
+    app.dispatch(Action::RedoDoc(Doc::Tag(id)));
+    assert_eq!(curves(&mut app), now, "and both came again");
+    // One that was changed since keeps what it has.
+    let other = *lines.iter().find(|line| **line != id).unwrap();
+    app.sound_mouth_write(other, 0, 0, &[9; TICKS]).unwrap();
+    undo(&mut app);
+    assert_eq!(app.sound_mouth(other, 0, 0).unwrap().unwrap()[..], [9; TICKS]);
+    app.lips_match(&lines);
+    while app.lips_match_step() {}
+    assert!(app.lips.said.as_ref().is_some_and(|s| s.as_ref().is_ok_and(|s| s.contains("was left as it is"))), "{:?}", app.lips.said);
 }
 
 /// Why the line in front has no mouth.

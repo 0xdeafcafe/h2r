@@ -86,6 +86,26 @@ fn laid(lines: &[Line], by_speaker: bool, folded: &BTreeSet<String>, expanded: &
     out
 }
 
+/// The lines shown from the one in front to line `n`, for a press with Shift.
+fn between(rows: &[At], lines: &[Line], front: Option<TagId>, n: usize) -> BTreeSet<TagId> {
+    let at = |id: TagId| rows.iter().position(|r| matches!(r, At::Line(n) if lines[*n].id == id));
+    let Some(to) = at(lines[n].id) else { return BTreeSet::new() };
+    let from = front.and_then(at).unwrap_or(to);
+    let shown = rows[from.min(to)..=from.max(to)].iter();
+    shown.filter_map(|r| if let At::Line(n) = r { Some(lines[*n].id) } else { None }).collect()
+}
+
+/// The picked lines after a press on `id` with Command. The one in front is
+/// always one of them.
+fn toggled(picked: &BTreeSet<TagId>, front: Option<TagId>, id: TagId) -> BTreeSet<TagId> {
+    let mut out = picked.clone();
+    out.extend(front);
+    if front != Some(id) && !out.remove(&id) {
+        out.insert(id);
+    }
+    out
+}
+
 /// Open the sound `id` in its tab, on this page.
 pub(super) fn show(app: &mut App, id: TagId) {
     app.lips_stop(true);
@@ -205,6 +225,8 @@ impl Lines {
         self.was = front;
         let mut folds = None;
         let mut goes = None;
+        let mut picks = None;
+        let picked = cx.app.lips.picked.clone();
         let mut more = None;
         let searched = !self.typed.trim().is_empty();
         let folded = self.folded.clone();
@@ -225,7 +247,7 @@ impl Lines {
             }
             crate::ui::kit::row::tree::clipped(ui, 0..rows.len(), None, |i| match &rows[i] {
                 At::Group { name, .. } => (0, Some(searched || !folded.contains(name)), false),
-                At::Line(n) => (1, None, front == Some(lines[*n].id)),
+                At::Line(n) => (1, None, front == Some(lines[*n].id) || picked.contains(&lines[*n].id)),
                 At::More { .. } => (1, None, false),
             }, |i| {
                 match &rows[i] {
@@ -241,9 +263,17 @@ impl Lines {
                     At::Line(n) => {
                         let line = &lines[*n];
                         let (id, note) = (format!("line-{:08x}", line.id.0), format!("{:.1} s", line.ms as f32 / 1000.0));
-                        let does = format!("{}. A press shows its mouth", line.who);
-                        if Row::new(&id, &line.name).icon(Icon::Mic).note(&note).tree(1, None).selected(front == Some(line.id), cx.focused).does(&does).show(ui).clicked {
-                            goes = Some(*n);
+                        let does = format!("{}. A press shows its mouth. With Command or Shift it picks more lines, for Match the sound", line.who);
+                        let on = front == Some(line.id) || picked.contains(&line.id);
+                        if Row::new(&id, &line.name).icon(Icon::Mic).note(&note).tree(1, None).selected(on, cx.focused).does(&does).show(ui).clicked {
+                            let io = ui.io();
+                            if io.key_shift() {
+                                picks = Some(between(&rows, &lines, front, *n));
+                            } else if io.key_super() || io.key_ctrl() {
+                                picks = Some(toggled(&picked, front, line.id));
+                            } else {
+                                goes = Some(*n);
+                            }
                         }
                     }
                     At::More { name, lines, open } => {
@@ -265,7 +295,11 @@ impl Lines {
         if let Some(name) = more && !self.expanded.remove(&name) {
             self.expanded.insert(name);
         }
+        if let Some(picks) = picks {
+            cx.app.lips.picked = picks;
+        }
         if let Some(n) = goes {
+            cx.app.lips.picked.clear();
             show(cx.app, lines[n].id);
         }
     }
@@ -316,6 +350,20 @@ mod tests {
         let all = |by| laid(&lines, by, &none, &none, false, |_| true);
         assert_eq!(all(false), [of("c05", 1), At::Line(1), of("x05", 2), At::Line(0), At::Line(2)]);
         assert_eq!(all(true), [of("Johnson", 2), At::Line(1), At::Line(2), of("Miranda", 1), At::Line(0)]);
+    }
+
+    #[test]
+    fn lines_are_picked_with_command_and_with_shift() {
+        let lines = [line(1, "x05", "a", "Miranda"), line(2, "x05", "b", "Miranda"), line(3, "x06", "c", "Miranda"), line(4, "x06", "d", "Miranda")];
+        let none = BTreeSet::new();
+        let rows = laid(&lines, false, &none, &none, false, |_| true);
+        let ids = |all: &[u32]| all.iter().map(|n| TagId(*n)).collect::<BTreeSet<_>>();
+        assert_eq!(between(&rows, &lines, Some(TagId(3)), 0), ids(&[1, 2, 3]), "over the head of a scene");
+        assert_eq!(between(&rows, &lines, None, 3), ids(&[4]));
+        let two = toggled(&none, Some(TagId(1)), TagId(4));
+        assert_eq!(two, ids(&[1, 4]));
+        assert_eq!(toggled(&two, Some(TagId(1)), TagId(4)), ids(&[1]));
+        assert_eq!(toggled(&two, Some(TagId(1)), TagId(1)), two, "the one in front stays");
     }
 
     #[test]

@@ -18,6 +18,7 @@ by dropping it from the list and reordered by moving it.
 - `tempo`: a beat finder (onset autocorrelation, ours) and snapping to its beats.
 - `loops`: a loop's tail crossfaded over its head (equal power), and repeats for a preview.
 - `lipsync`: mouth curves as keys and back, the shapes they draw, and `auto`, a curve drawn from audio (silence, vowel, fricative, closure; energy alone as the fallback). Ours, not retail's method.
+- `lag`: how far a mouth curve runs behind its sound, from the loudness of the one and the openness of the other, and the curve moved by that much.
 - `mouth`: `hear`, a line's audio as mouth shapes over time. Ours too.
 - `words`: `fit`, where each word of a line is said and the shapes its spelling needs, and `mouth`, the shapes over time.
 - `mouths`: [`Mouths`], the curves given to a sound that came without a mouth (`<name>.mouth.yaml`).

@@ -5,7 +5,7 @@ use studio_proto::{code, method as m};
 
 use crate::App;
 use crate::api::Api;
-use crate::api::sound::tests::{line_map, mouth_map};
+use crate::api::sound::tests::{line_map, mouth_map, two_spoken_map};
 use crate::app::shell_tests::Temp;
 use crate::app::tag_tests;
 
@@ -90,6 +90,23 @@ fn a_call_that_cannot_be_done_says_why() {
     assert_eq!(code_of(&mut api, &mut app, m::LIPS_DO, json!({"do": "finish", "gain": 9.0})), refused);
     let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({}));
     assert_eq!((v["edited"].clone(), v["by"].clone()), (json!(false), json!("sound")));
+}
+
+#[test]
+fn mouths_are_matched_to_their_sounds_by_a_call() {
+    let t = Temp::new("lips-api-match");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, two_spoken_map(), tag_tests::registry());
+    app.audition.headless = true;
+    let mut api = Api::new();
+    let one = json!({"tag": SND, "do": "match_sound"});
+    let did = call(&mut api, &mut app, m::LIPS_DO, one.clone());
+    assert_eq!((did["did"].clone(), did["by"].clone()), (json!("Moved the mouth 0.37 s earlier"), json!("hand")));
+    assert_eq!(code_of(&mut api, &mut app, m::LIPS_DO, one), code::REFUSED, "it already matches");
+    let both = json!([SND, r"snd!:objects\test\second"]);
+    let did = call(&mut api, &mut app, m::LIPS_DO, json!({"do": "match_sound", "lines": both}));
+    assert_eq!((did["did"].clone(), did["lines"].clone()), (json!("Moved 1 mouth, 0.37 s earlier. 1 line already matched"), json!(2)));
+    let wrong = json!({"do": "revert", "lines": both});
+    assert_eq!(code_of(&mut api, &mut app, m::LIPS_DO, wrong), code::INVALID_PARAMS);
 }
 
 #[test]

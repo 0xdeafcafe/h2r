@@ -502,9 +502,42 @@ impl App {
         stack.iter().rev().filter(move |s| s.slot.0 == key && s.slot.1 == id).map(|s| s.serial)
     }
 
+    /// Whether step `serial` is made and not undone.
+    pub(super) fn sound_mouth_made(&self, serial: u64) -> bool {
+        self.audition.mouth.undo.iter().any(|s| s.serial == serial)
+    }
+
     /// Undo (or redo) a step of sound `id`'s curve: the newest not undone,
-    /// or the oldest undone. Whether one moved.
+    /// or the oldest undone. Those of other sounds that were made together
+    /// with it ([`super::together`]) go along. Whether one moved.
     pub(super) fn sound_mouth_step_in(&mut self, id: TagId, undo: bool) -> bool {
+        let step = if undo { self.sound_mouth_step(id) } else { self.sound_mouth_redo_step(id) };
+        let done = self.mouth_step_alone(id, undo);
+        if let Some(group) = step.filter(|_| done).and_then(|step| self.together.of(step)).cloned() {
+            self.mouths_go_along(id, &group.steps, undo);
+        }
+        done
+    }
+
+    /// The steps `steps` of sounds beside `id`, each while it is the next of
+    /// its own sound: one that was changed since keeps what it has.
+    fn mouths_go_along(&mut self, id: TagId, steps: &[u64], undo: bool) {
+        let mouth = &self.audition.mouth;
+        let from = if undo { &mouth.undo } else { &mouth.redo };
+        let beside: BTreeSet<TagId> = from.iter().filter(|s| s.slot.1 != id && steps.contains(&s.serial)).map(|s| s.slot.1).collect();
+        for id in beside {
+            loop {
+                let tag = self.tags.step_serial(id).unwrap_or(0);
+                let made = self.sound_mouth_step(id).unwrap_or(0);
+                let (next, floor) = if undo { (self.sound_mouth_step(id), tag) } else { (self.sound_mouth_redo_step(id), tag.max(made)) };
+                if !next.is_some_and(|next| steps.contains(&next) && next > floor) || !self.mouth_step_alone(id, undo) {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn mouth_step_alone(&mut self, id: TagId, undo: bool) -> bool {
         let (key, ..) = self.sound_key(id);
         let Some(shown) = self
             .audition

@@ -236,6 +236,10 @@ impl Lips {
         let Some(entry) = self.tag.clone() else { return Front::Missing };
         self.beside.sync(cx, &entry);
         let app = &mut *cx.app;
+        // The picked lines go to their sounds one a frame.
+        if app.lips_match_step() {
+            crate::perf::keep_drawing("mouths matched");
+        }
         // A worker reads it: nothing here waits for a map.
         match app.lips_read(entry.id) {
             SoundRead::Reading { map, .. } => return Front::Reading { map },
@@ -431,14 +435,14 @@ impl Lips {
     }
 }
 
-/// Let go of what is picked: the keys, then the shape, then the word.
+/// Let go of what is picked: the keys, the shape, the word, then the lines.
 fn let_go(app: &mut App) {
     let bench = &mut app.lips;
     if !bench.keys.is_empty() || !bench.face_keys.is_empty() {
         bench.keys.clear();
         bench.face_keys.clear();
-    } else if bench.piece.take().is_none() {
-        bench.word = None;
+    } else if bench.piece.take().is_none() && bench.word.take().is_none() {
+        bench.picked.clear();
     }
 }
 

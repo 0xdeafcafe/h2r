@@ -194,6 +194,45 @@ pub(crate) fn mouth_map() -> Vec<u8> {
     b
 }
 
+/// How far the mouth of [`spoken_map`] runs behind its sound, in ticks.
+pub(crate) const SPOKEN_LATE: usize = 11;
+
+/// [`mouth_map`] with words in its audio, loud and quiet with uneven gaps,
+/// and a curve that opens for them [`SPOKEN_LATE`] ticks after they are said.
+pub(crate) fn spoken_map() -> Vec<u8> {
+    let mut b = mouth_map();
+    let mut loud = [0.0f32; CURVE];
+    for (from, long, most) in [(2usize, 4usize, 0.9f32), (8, 3, 0.4), (13, 6, 0.7), (22, 3, 1.0), (28, 7, 0.5), (37, 3, 0.8)] {
+        for n in 0..long {
+            loud[from + n] = most * ((n as f32 + 0.5) / long as f32 * std::f32::consts::PI).sin();
+        }
+    }
+    for k in 0..BLOCKS {
+        // A block is 64 samples of 22.05 kHz, a tick a thirtieth.
+        let tick = (k * 64 * 30 / 22_050).min(CURVE - 1);
+        let at = DATA_AT + k * 36;
+        b[at..at + 2].copy_from_slice(&((loud[tick] * 20_000.0) as i16).to_le_bytes());
+    }
+    // Past the resource's header and its first mark.
+    let curve = RESOURCE_AT + 28;
+    for tick in 0..CURVE {
+        b[curve + tick] = tick.checked_sub(SPOKEN_LATE).map_or(0, |t| (loud[t] * 255.0) as u8);
+    }
+    b
+}
+
+/// [`spoken_map`] with a second sound that is the first by another name.
+pub(crate) fn two_spoken_map() -> Vec<u8> {
+    let mut b = spoken_map();
+    let mut names = fixture::NAMES.to_vec();
+    names.extend(b"objects\\test\\second\0");
+    fixture::tag_names(&mut b, &names);
+    let sound = (0x1100, 0x14);
+    let [globals, level, ..] = fixture::PAYLOADS;
+    fixture::tag_index(&mut b, &[*b"matg", *b"scnr", *b"snd!", *b"ugh!", *b"snd!"], &[globals, level, sound, (0x1200, 0x200), sound]);
+    b
+}
+
 /// [`mouth_map`] as a line somebody says, its second take with the audio of
 /// the first and still without a mouth.
 pub(crate) fn half_voiced_map() -> Vec<u8> {

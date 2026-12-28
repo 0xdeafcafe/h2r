@@ -13,6 +13,7 @@ use super::super::model::parts::{property, words_in};
 use super::tracks::{NO_TARGET, named};
 use super::{act, said_here};
 use crate::app::App;
+use crate::app::lips::matching::{MATCHES, moved};
 use crate::app::lips::{self, Act, By, FaceTrack, MOST, SOFTEST, Showing, Take, language};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, Shown, Slider, area};
@@ -211,6 +212,39 @@ impl Side {
         }
     }
 
+    /// **Match the sound**: this line's mouth, or every picked line's.
+    fn timing(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
+        let mut lines = app.lips.picked.clone();
+        lines.insert(s.id);
+        let many = lines.len() > 1;
+        let (label, does, off) = if many {
+            let label = format!("Match {} lines to their sound", lines.len());
+            let off = app.lips_matching().then(|| "The picked lines are being matched".to_owned());
+            (label, "Moves the mouth of each picked line to its own sound, by as far as that one is off. The words stay".to_owned(), off)
+        } else {
+            let known = s.why.clone().or_else(|| (s.sheet.by == By::Missing).then(|| "The line has no mouth yet".to_owned()));
+            let behind = known.map_or_else(|| app.lips_behind(s), Err);
+            let (does, off) = match behind {
+                Ok(0) => (String::new(), Some(MATCHES.to_owned())),
+                Ok(by) => (format!("Moves the mouth {}", moved(by)), None),
+                Err(why) => (String::new(), Some(why)),
+            };
+            let does = if does.is_empty() { "Moves the mouth to where its sound is".to_owned() } else { does };
+            ("Match the sound".to_owned(), does, off)
+        };
+        let off = off.as_deref();
+        property(ui, "lips-match-row", Tip::new("Timing", &does), "", off, |w| {
+            let button = Button::new("lips-match", &label, &does).item_label("##lips-match").icon(Icon::Wave).beside_field().off(off);
+            if button.width(button.natural(ui).min(w)).show(ui) {
+                if many {
+                    app.lips_match(&lines);
+                } else {
+                    act(app, &Act::MatchSound {});
+                }
+            }
+        });
+    }
+
     /// The whole curve.
     fn whole(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
         let off = s.why.as_deref();
@@ -239,6 +273,7 @@ impl Side {
         if !*open {
             return;
         }
+        self.timing(ui, app, s);
         let run = Some(app.lips.run());
         for (id, field, name, does, value, most, unit, usual, first) in [
             ("lips-gain-row", "lips-gain-field", "Mouth", "How much further it opens than was drawn, all through", s.sheet.gain, MOST, "\u{d7}", 1.0, true),

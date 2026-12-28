@@ -3,7 +3,7 @@
 //! do.
 
 use super::*;
-use crate::api::sound::tests::{line_map, mouth_map};
+use crate::api::sound::tests::{line_map, mouth_map, spoken_map};
 use crate::app::lips::{By, Front as Of};
 use crate::app::tag_tests;
 use crate::headless::{Headless, ONE_CONTEXT};
@@ -142,6 +142,22 @@ fn the_mouth_is_drawn_from_the_sound_and_put_back() {
         let came = shown(app).curve.clone();
         press(h, app, "tools-lips>##lips-from-sound");
         assert_eq!(shown(app).sheet.by, By::Loudness);
+        press(h, app, "tools-lips>##lips-undo");
+        assert_eq!(shown(app).curve, came);
+    });
+}
+
+#[test]
+fn the_mouth_is_matched_to_the_sound_by_a_press_and_put_back() {
+    page_of("lips-match-press", spoken_map(), |h, app| {
+        let came = shown(app).curve.clone();
+        press(h, app, "pane-lips-properties>##lips-match");
+        let now = shown(app);
+        assert_ne!(now.curve, came);
+        assert_eq!(app.lips_behind(&now), Ok(0));
+        // Off now: they match.
+        press(h, app, "pane-lips-properties>##lips-match");
+        assert_eq!(shown(app).curve, now.curve);
         press(h, app, "tools-lips>##lips-undo");
         assert_eq!(shown(app).curve, came);
     });

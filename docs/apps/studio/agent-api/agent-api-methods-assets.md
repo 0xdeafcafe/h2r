@@ -242,7 +242,7 @@ Notes on some:
   `at`, `length` and `repeat` are seconds. Its other parameters set what is
   looked at and picked: `play`, `loop`, `repeat`, `word`, `piece`, `keys`,
   `seen`, `show`. `lips.do {do, ...}` does what a press does, one step of Undo:
-  `from_words`, `from_sound {file? | line?}`, `fit`, `revert`,
+  `from_words`, `from_sound {file? | line?}`, `fit`, `revert`, `match_sound {lines?}`,
   `words {text}`, `word {word, from?, to?}`, `shape {word, piece, shape?,
   much?, from?, to?}`, `open {open, at?}`, `keys {keys}`,
   `between {shape:linear|smooth}`, `face_key {track:brows|blinks, at?, value}`, `face_keys {track, keys}`, `paste_keys {mouth?, brows?, blinks?}`, `unkey`,

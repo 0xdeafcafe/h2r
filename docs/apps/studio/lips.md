@@ -1,7 +1,7 @@
 # The Lips screen: a line and the mouth that says it
 
 Status: Built. What it draws and does not do is in [Limits](#limits). The drawing it follows is [design/animation.md](design/animation.md#lips).
-Code: `crates/apps/studio/src/ui/screens/lips/` (the screen), `crates/apps/studio/src/app/lips.rs` (what it shows and does), `crates/apps/studio/src/app/sound_mouth.rs` (the curve and its steps), `crates/apps/studio/src/app/lipsync.rs` and `crates/apps/studio/src/app/lipsync_face.rs` (the curve from a sound, the face), `crates/apps/studio/src/api/lips.rs` (`lips.view`, `lips.do`, `lips.lines`), `crates/tools/sound-edit/src/words.rs` (the words). Tests: `app/lips_tests.rs`, `api/lips_tests.rs`, `ui/screens/lips/tests.rs` and in its parts, `crates/tools/sound-edit/src/words_tests.rs`.
+Code: `crates/apps/studio/src/ui/screens/lips/` (the screen), `crates/apps/studio/src/app/lips.rs` (what it shows and does), `crates/apps/studio/src/app/sound_mouth.rs` (the curve and its steps), `crates/apps/studio/src/app/lipsync.rs` and `crates/apps/studio/src/app/lipsync_face.rs` (the curve from a sound, the face), `crates/apps/studio/src/api/lips.rs` (`lips.view`, `lips.do`, `lips.lines`), `crates/tools/sound-edit/src/words.rs` (the words), `crates/tools/sound-edit/src/lag.rs` and `crates/apps/studio/src/app/lips/matching.rs` (**Match the sound**). Tests: `app/lips_tests.rs`, `api/lips_tests.rs`, `ui/screens/lips/tests.rs` and in its parts, `crates/tools/sound-edit/src/words_tests.rs`.
 Switch: none.
 
 A `snd!` that is speech opens with **Wave**, **Lips** and [**My face**](face-page.md) at its top. Lips
@@ -124,6 +124,22 @@ bakes the opening between them to the same 30 ticks per second.
   For a line that came without one it is **The mouth as it was saved**.
 - A curve another call draws (`sound.mouth`, `lipsync.set`) keeps the words.
 
+### Match the sound
+
+The curves on the disc run about 0.37 s behind their sound. One drawn
+**From the sound** does not. **Match the sound**, under **Whole line**, moves a
+mouth to its sound when it is pressed, never by itself.
+
+| Part | What it does |
+|---|---|
+| How far | worked out for each line: its loudness is laid over how open the mouth is, up to half a second either way, and the place where they rise and fall together best is taken (`sound_edit::lag::behind`). The tooltip says it |
+| Off | when the two are within a tick, when the line has no mouth, or when they do not go together. It says which |
+| Moved | the curve, and its keys when a hand gave it some. The words, brows and blinks stay: they were put where the sound is |
+| Many lines | a press with Command or Shift in **Lines** picks more. The button moves every mouth of each of them, each by its own distance |
+| Undo | one step, however many lines. A line changed since keeps what it has |
+
+By a call it is `lips.do {"do": "match_sound"}`, with `lines` for many.
+
 ## The words
 
 A line nobody changed has the words the level shows for it in English,
@@ -185,7 +201,7 @@ The Shortcuts page and the cheat sheet have them all, under Lips
 | I, O | the part that repeats starts, ends here |
 | Delete | takes the picked keys away |
 | F | shows all of it |
-| Escape | lets go of the keys, the shape, then the word |
+| Escape | lets go of the keys, the shape, the word, then the picked lines |
 | Cmd+C, Cmd+V | copy the picked keys and paste from the playhead, preserving their track and spacing |
 
 **Only picked tracks** keeps the tracks of selected rows, clips and keys.
