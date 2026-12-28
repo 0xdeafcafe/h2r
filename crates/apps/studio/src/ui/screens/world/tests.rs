@@ -26,6 +26,21 @@ fn press(h: &mut Headless, app: &mut App, part: &str) {
     frames(h, app, 3);
 }
 
+/// Press a World tool directly or from the bar's overflow.
+pub(super) fn press_tool(h: &mut Headless, app: &mut App, id: &str) {
+    let toolbar = format!("tools-world>{id}");
+    if h.scene.find(&toolbar).is_ok() {
+        press(h, app, &toolbar);
+    } else {
+        press(h, app, "tools-world>##world-more");
+        let overflow = format!("##Popup>{id}");
+        press(h, app, &overflow);
+        if h.scene.find(&overflow).is_ok() {
+            h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        }
+    }
+}
+
 /// `app`'s window with `tool` in hand, for the tools' own tests. Hold
 /// `ONE_CONTEXT`.
 pub(super) fn window(app: &mut App, tool: WorldTool) -> Headless {
@@ -900,9 +915,9 @@ fn a_map_with_edits_is_asked_to_be_saved_over_the_picture() {
     });
 }
 
-/// Types `words` into the number `id` of Properties.
-fn type_in(h: &mut Headless, app: &mut App, id: &str, words: &str) {
-    h.step(app, &Step::Click(format!("{PROPERTIES}>{id}"), Button::Double)).unwrap();
+/// Types a replacement from the number's single-click editing face.
+pub(super) fn type_in(h: &mut Headless, app: &mut App, id: &str, words: &str) {
+    press(h, app, &format!("{PROPERTIES}>{id}-press"));
     h.step(app, &Step::Type(words.into())).unwrap();
     h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
     frames(h, app, 3);
@@ -933,7 +948,9 @@ fn placement_search_finds_a_field_without_its_neighbours() {
     world("world-placed-search", |h, app| {
         app.dispatch(Action::Select(Some((BlockKind::NetgameFlags, 0))));
         frames(h, app, 3);
-        type_in(h, app, "##placed-search", "position");
+        press(h, app, &format!("{PROPERTIES}>##placed-search"));
+        h.step(app, &Step::Type("position".into())).unwrap();
+        frames(h, app, 3);
         assert!(h.scene.find(&format!("{PROPERTIES}>###placed-position")).is_ok());
         assert!(h.scene.find(&format!("{PROPERTIES}>###placed-facing")).is_err());
     });
@@ -1041,7 +1058,9 @@ fn a_volume_is_worked_on_in_the_same_pane() {
         let now = size(app);
         assert!((now[2] - 3.0).abs() < 1e-3 && (now[0] - was[0]).abs() < 1e-3, "{now:?}");
         press(h, app, &format!("{PROPERTIES}>###volume-edit-faces"));
-        type_in(h, app, "##volume-distance", "0.5");
+        press(h, app, &format!("{PROPERTIES}>##volume-distance-press"));
+        h.step(app, &Step::Type("0.5".into())).unwrap();
+        h.step(app, &Step::Key(Key::Tab, 1)).unwrap();
         press(h, app, &format!("{PROPERTIES}>###volume-move-face"));
         let after = size(app);
         assert!((after.iter().sum::<f32>() - now.iter().sum::<f32>() - 0.5).abs() < 1e-3);
@@ -1312,11 +1331,11 @@ fn a_light_is_picked_from_the_list_copied_and_taken_away() {
         press(h, app, &format!("{LIGHT}>###light-all"));
         press(h, app, &format!("{LIGHT}>###lights-placed:0"));
         assert_eq!(app.session.selected(), Some((BlockKind::LightFixtures, 0)), "it is selected in the level too");
-        press(h, app, "tools-world>##light-copy");
+        press_tool(h, app, "##light-copy");
         assert_eq!(app.lighting_tool.selected.as_deref(), Some("placed:1"));
         press(h, app, &format!("{LIGHT}>###light-used"));
         assert!(h.scene.find(&format!("{LIGHT}>###light-user-placed:0")).is_ok(), "both are said to use the tag");
-        press(h, app, "tools-world>##light-delete");
+        press_tool(h, app, "##light-delete");
         assert_eq!((app.lighting_tool.rows.iter().filter(|r| r.placement.is_some()).count(), app.lighting_tool.selected.as_deref()), (1, None));
         // A kind of light folds away.
         press(h, app, &format!("{LIGHT}>###lights-placed"));

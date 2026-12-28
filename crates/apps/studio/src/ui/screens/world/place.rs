@@ -515,7 +515,7 @@ impl Hand for Volume {
         let hint = if count > 0 { "Choose a trigger in Level." } else { "" };
         let (hint, act, action) = match off.as_deref() {
             None => (hint, Some(("Add trigger", "Put a trigger box where the camera looks")), Some(Action::AddVolume { frame: None, kill: false })),
-            Some(scenario_edit::GROWTH_REFUSAL) => ("The level needs room for a trigger.",
+            Some(scenario_edit::GROWTH_OFF) => ("The level needs room for a trigger.",
                 Some(("Allow growth", "Let the level's full lists grow")), Some(Action::SetAllowGrowth(true))),
             Some(why) => (why, None, None),
         };
@@ -564,10 +564,10 @@ impl Hand for Volume {
 #[cfg(all(test, feature = "native"))]
 mod volume_tests {
     use super::*;
-    use crate::app::shell_tests::{Temp, level_app};
+    use crate::app::{shell_tests::Temp, tag_tests};
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button, Step};
-    use crate::ui::screens::world::tests::window;
+    use crate::ui::screens::world::tests::{press_tool, type_in, window};
 
     fn press(h: &mut Headless, app: &mut App, part: &str) {
         h.step(app, &Step::Click(part.to_owned(), Button::Left)).unwrap();
@@ -578,18 +578,23 @@ mod volume_tests {
     fn volume_empty_action_adds_a_trigger_and_toolbar_modes_keep_it_selected() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let temp = Temp::new("world-volume-modes");
-        let mut app = level_app(&temp.0);
-        app.dispatch(Action::SetAllowGrowth(true));
+        let (mut app, ..) = tag_tests::opened_with_registry(&temp.0, tag_tests::map_at_end(), tag_tests::registry());
         app.dispatch(Action::SelectVolume(None));
         let mut h = window(&mut app, WorldTool::Volume);
         let before = app.session.volumes().unwrap().triggers.len();
 
-        press(&mut h, &mut app, "pane-world-volume-empty>###volume-empty");
+        let empty = "pane-world-volume-empty>###volume-empty";
+        assert_eq!(app.session.volume_add_refusal(VolumeKind::Trigger).as_deref(), Some(scenario_edit::GROWTH_OFF));
+        press(&mut h, &mut app, empty);
+        assert!(app.session.allow_growth());
+        assert_eq!(app.session.volumes().unwrap().triggers.len(), before, "allowing growth adds nothing");
+        assert_eq!(app.session.volume_add_refusal(VolumeKind::Trigger), None);
+        press(&mut h, &mut app, empty);
         assert_eq!(app.session.volumes().unwrap().triggers.len(), before + 1);
         let selected = app.session.selected_volume();
         assert!(selected.is_some());
 
-        press(&mut h, &mut app, "tools-world>Faces###volume-faces");
+        press_tool(&mut h, &mut app, "###volume-faces");
         assert!(h.studio.viewport.volume_faces);
         assert!(!h.studio.viewport.drawing_volume);
         assert!(h.scene.find("pane-world-properties>###volume-face").is_ok());
@@ -597,19 +602,16 @@ mod volume_tests {
 
         let frame = app.session.selected_volume_frame().unwrap();
         let axis = h.studio.viewport.volume_face / 2;
-        h.step(&mut app, &Step::Click("pane-world-properties>##volume-distance".to_owned(), Button::Double)).unwrap();
-        h.step(&mut app, &Step::Type("0.5".to_owned())).unwrap();
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
-        h.frames(&mut app, 3).unwrap();
+        type_in(&mut h, &mut app, "##volume-distance", "0.5");
         let enlarged = app.session.selected_volume_frame().unwrap();
         assert!((enlarged.size[axis] - frame.size[axis] - 0.5).abs() < 1e-3);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected_volume_frame(), Some(frame));
 
-        press(&mut h, &mut app, "tools-world>###volume-isolate");
+        press_tool(&mut h, &mut app, "###volume-isolate");
         assert!(h.studio.viewport.volume_isolate);
-        press(&mut h, &mut app, "tools-world>Box###volume-box");
+        press_tool(&mut h, &mut app, "###volume-box");
         assert!(!h.studio.viewport.volume_faces);
         assert_eq!(app.session.selected_volume(), selected);
         assert!(!h.studio.viewport.drawing_volume);

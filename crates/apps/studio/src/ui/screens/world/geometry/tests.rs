@@ -277,7 +277,7 @@ fn the_limits_use_the_open_bsp_and_refresh_when_its_scope_changes() {
     assert_eq!(now.status.as_ref().unwrap().tag, tag);
     assert_eq!(limits.map(|(_, name, _, _)| name), ["Faces", "Rooms", "Openings"]);
     assert_eq!(limits[1].3.used, 1);
-    assert_eq!(limits[2].3.used, 0);
+    assert_eq!(limits[2].3.used, 1, "the fixture's single portal");
 
     // Reopening a BSP with placed pieces changes scope even if the mesh
     // revision is identical. Selection and material data must be read again.
