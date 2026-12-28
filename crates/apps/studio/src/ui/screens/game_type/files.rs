@@ -64,7 +64,7 @@ pub(super) fn open(ui: &Ui, app: &mut App, _dialogs: bool) {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let on = app.rules.path.as_deref() == Some(&*path);
         let id = format!("rules-open-{name}");
-        let row = MenuRow::new(&id, &name).check(on);
+        let row = MenuRow::new(&id, &name).mark(on);
         if row.does("A script saved in this browser").show(ui)
             && !on
             && let Err(why) = app.rules_replace(Replacement::Path(path))
