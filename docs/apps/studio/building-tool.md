@@ -110,7 +110,8 @@ Where nothing meets, the list is empty and the building stays as it is.
 ### On the picture
 
 A building in hand is drawn as lines where it would stand, and goes with the
-pointer until a press puts it down. The lines are yellow while a check fails.
+pointer until a press puts it down. Before the pointer has been on the picture
+it stands on the ground in front of the camera. The lines are yellow while a check fails.
 The orange line is its foot on the ground. One that the level has just as it is
 shows its foot and its arrows alone.
 

@@ -385,6 +385,8 @@ impl App {
             return Err(Refused(why.into()));
         }
         self.building.style = Some(style.key.clone());
+        // What was said of the work before is not of this one.
+        self.building.problem = None;
         let sources = self.halo2_sources();
         let rooms = &mut self.building.rooms;
         rooms.problem = None;
