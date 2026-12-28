@@ -44,6 +44,9 @@ pub(in crate::ui) mod home;
 mod colour;
 mod lit_by;
 mod library;
+/// The browser has no Limits pane.
+#[cfg(feature = "native")]
+mod limit_uses;
 #[cfg(feature = "native")]
 mod live_picture;
 pub(in crate::ui) mod lips;
@@ -217,6 +220,8 @@ pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
         Box::new(library::Library::default()),
         Box::new(package::Beside::default()),
         Box::new(colour::Colour),
+        #[cfg(feature = "native")]
+        Box::new(limit_uses::LimitUses::default()),
         #[cfg(feature = "native")]
         Box::new(assistant::Assistant::default()),
         #[cfg(feature = "native")]

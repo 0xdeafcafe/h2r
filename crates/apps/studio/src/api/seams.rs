@@ -300,6 +300,10 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::string_ids::StringIds));
     // tag.level.*: values for the open level alone (app/level_values.rs).
     api.register(Box::new(super::level_values::LevelValues));
+    // globals.*: the globals by what each value does; limits.*: how near the
+    // level is to what a game holds (app/globals.rs, app/limits.rs).
+    api.register(Box::new(super::globals::Globals));
+    api.register(Box::new(super::globals::Limits));
     // tag.own.*: a tag of its own for one use (app/own_tags.rs).
     api.register(Box::new(super::own_tags::OwnTags));
     // model.damage.read: what damage does to a model (app/model_damage.rs).

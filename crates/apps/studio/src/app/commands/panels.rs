@@ -177,6 +177,7 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("problems", "Problems", Location::Drawer(Drawer::Problems)),
     Panel::new("jobs", "Output", Location::Drawer(Drawer::Jobs)),
     Panel::new("changes", "Changes", Location::Drawer(Drawer::Changes)),
+    Panel::new("limits", "Limits", Location::Drawer(Drawer::Limits)),
     Panel::new("review-drawer", "Review pane", Location::Drawer(Drawer::Review)),
     Panel::new("console", "Console", Location::Drawer(Drawer::Console)),
     Panel::new("chat", "Chat", Location::Drawer(Drawer::Chat)),

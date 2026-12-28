@@ -193,6 +193,7 @@ pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
         b"lsnd" => kind("music", "Music"),
         b"udlg" => kind("lines", "Lines"),
         b"bitm" => kind("bitmap", "Picture"),
+        b"matg" => kind("globals", "Values"),
         b"hlmt" | b"mode" => rich("model", "Model", "model"),
         b"shad" => rich("shader", "Shader", "shader"),
         b"jmad" => kind("animation", "Animation"),
@@ -960,6 +961,8 @@ pub enum Drawer {
     /// Studio tasks and their saved output.
     Jobs,
     Changes,
+    /// How near the level is to what a game holds.
+    Limits,
     Review,
     Console,
     Chat,
@@ -967,13 +970,15 @@ pub enum Drawer {
 
 impl Drawer {
     /// The order of the tabs at the foot of the window.
-    pub const ALL: [Drawer; 6] = [Drawer::Problems, Drawer::Jobs, Drawer::Changes, Drawer::Review, Drawer::Console, Drawer::Chat];
+    pub const ALL: [Drawer; 7] =
+        [Drawer::Problems, Drawer::Jobs, Drawer::Changes, Drawer::Limits, Drawer::Review, Drawer::Console, Drawer::Chat];
 
     pub fn id(self) -> &'static str {
         match self {
             Drawer::Problems => "problems",
             Drawer::Jobs => "jobs",
             Drawer::Changes => "changes",
+            Drawer::Limits => "limits",
             Drawer::Review => "review",
             Drawer::Console => "console",
             Drawer::Chat => "chat",
@@ -985,6 +990,7 @@ impl Drawer {
             Drawer::Problems => "Problems",
             Drawer::Jobs => "Output",
             Drawer::Changes => "Changes",
+            Drawer::Limits => "Limits",
             Drawer::Review => "Review",
             Drawer::Console => "Console",
             Drawer::Chat => "Chat",

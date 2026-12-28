@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use std::io::Cursor;
 
 use content::package::Item;
+use game_values::limits::{self as list, Limit};
 use map::build::TagSet;
 use map::limits::OBJECT_TYPE_NAMES;
 use map::target::is_retail_group;
@@ -120,20 +121,14 @@ impl Gauge {
         self.used > self.most
     }
 
-    /// `61.2 of 80.0 MB`, `12 of 128`.
+    /// `61.2 of 80.0 MB`, `12 of 1,024`.
     pub fn told(&self) -> String {
-        match self.unit {
-            Unit::Bytes => format!("{} of {} MB", megabytes(self.used), megabytes(self.most)),
-            Unit::Count => format!("{} of {}", self.used, self.most),
-        }
+        let unit = match self.unit {
+            Unit::Bytes => list::Unit::Bytes,
+            Unit::Count => list::Unit::Count,
+        };
+        format!("{} {}", unit.number(self.used), unit.most(self.most))
     }
-}
-
-/// So many bytes in megabytes, to one place, rounded up: what is over a
-/// bound never reads as at it.
-fn megabytes(bytes: u64) -> String {
-    let tenths = (bytes * 10).div_ceil(1 << 20);
-    format!("{}.{}", tenths / 10, tenths % 10)
 }
 
 /// What the original Xbox gets of a project.
@@ -243,8 +238,8 @@ pub fn make_step(source: &[u8], project: &Project<'_>, at: &mut dyn FnMut(usize)
     drop(map);
     // The set has bytes of its own.
     drop(edited);
-    let (file_limit, memory_limit) =
-        (TARGET.file_size_limit(set.cache_type).map_err(text)?, TARGET.metadata_limit(set.cache_type).map_err(text)?);
+    let [file, memory] = <[Limit; 2]>::try_from(list::file(set.cache_type))
+        .map_err(|_| "This kind of map is no level, so nothing says how large it may be".to_owned())?;
     let report = cache_export::export(&mut set, TARGET).map_err(text)?;
     of_report(&report, &mut check);
     // The counts come before the layout, which is refused for some of them.
@@ -257,16 +252,16 @@ pub fn make_step(source: &[u8], project: &Project<'_>, at: &mut dyn FnMut(usize)
     let (bytes, layout) = set.build().map_err(text)?;
     drop(set);
     check.gauges.push(Gauge {
-        what: "File".into(),
+        what: file.name.into(),
         used: layout.file_size.into(),
-        most: file_limit,
+        most: file.xbox,
         unit: Unit::Bytes,
         place: Place::Map,
     });
     check.gauges.push(Gauge {
-        what: "Tag memory".into(),
+        what: memory.name.into(),
         used: layout.memory_size.into(),
-        most: memory_limit.into(),
+        most: memory.xbox,
         unit: Unit::Bytes,
         place: Place::Map,
     });
@@ -280,7 +275,7 @@ pub fn make_step(source: &[u8], project: &Project<'_>, at: &mut dyn FnMut(usize)
         });
     }
     for g in check.gauges.clone().iter().filter(|g| g.over()) {
-        check.row(Fate::Stops, format!("{}: {}", g.what, g.told()), change(g), g.place.clone());
+        check.row(Fate::Stops, format!("{}: {}", g.what, g.told()), change(g).unwrap_or("it is more than the original holds"), g.place.clone());
     }
     check.rows.sort_by(|a, b| a.fate.cmp(&b.fate));
     let bytes = check.fits().then_some(bytes);
@@ -295,34 +290,26 @@ fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// What to do about a gauge that is over.
-fn change(g: &Gauge) -> &'static str {
-    match (g.unit, &*g.what) {
-        (Unit::Count, _) => {
-            "take some of them out: the original keeps no state for more, and writes over what is beside it"
-        }
-        (_, "File") => "use smaller pictures, or fewer sounds and models of its own",
-        _ => "use fewer kinds of thing in the map, or a level with less geometry",
-    }
+/// What to do about a gauge that is over, as the one list of limits says.
+fn change(g: &Gauge) -> Option<&'static str> {
+    let limit = match (&g.place, g.unit) {
+        (Place::Placements(of), _) => limit_of(*of)?,
+        // Which kind of level it is changes the numbers, not the words.
+        _ => list::file(map::CacheType::Multiplayer).into_iter().find(|l| l.name == g.what)?,
+    };
+    Some(limit.change)
 }
 
-/// The placements of an object type, in words.
+/// The limit on the placements of an object type, or on what comes back.
+fn limit_of(object_type: Option<usize>) -> Option<Limit> {
+    object_type.map_or_else(|| Some(list::come_back()), list::placed)
+}
+
+/// The placements of an object type, in words: a type no level places by
+/// its name in the file.
 fn placed(object_type: Option<usize>) -> &'static str {
-    match object_type.and_then(|t| OBJECT_TYPE_NAMES.get(t).copied()) {
-        None => "Weapons and items on respawn points",
-        Some("biped") => "Characters placed",
-        Some("vehicle") => "Vehicles placed",
-        Some("weapon") => "Weapons placed",
-        Some("equipment") => "Equipment placed",
-        Some("scenery") => "Scenery placed",
-        Some("machine") => "Machines placed",
-        Some("control") => "Controls placed",
-        Some("light fixture") => "Lights placed",
-        Some("sound scenery") => "Sounds placed",
-        Some("crate") => "Crates placed",
-        Some("creature") => "Creatures placed",
-        Some(other) => other,
-    }
+    let in_file = || object_type.and_then(|t| OBJECT_TYPE_NAMES.get(t).copied()).unwrap_or("Placed");
+    limit_of(object_type).map_or_else(in_file, |l| l.name)
 }
 
 /// The items the map does not have in itself.

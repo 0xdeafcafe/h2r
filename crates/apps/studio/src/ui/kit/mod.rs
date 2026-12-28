@@ -76,6 +76,7 @@ pub(crate) mod pane;
 pub(crate) mod piece;
 pub(crate) mod plot;
 pub(crate) mod section_view;
+pub(crate) mod small_graph;
 
 #[cfg(feature = "native")]
 pub(crate) mod pointed;

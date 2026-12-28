@@ -648,7 +648,7 @@ impl Shell {
         let drawer_has_keys = self.has == Part::Pane(Place::Foot)
             || self.has == Part::Out && drawer.is_some_and(|p| self.out == Some(p.pane().id));
         if let Some(hint) = window_panes::status_hint(cx, drawer, drawer_has_keys) {
-            said.hint = hint.to_owned();
+            said.hint = hint;
         } else if self.library_has_keys(&items, &seen) && cx.studio.library.objects_shown {
             said.hint = "Drag a weapon into the level to place it. Return opens it.".to_owned();
         }

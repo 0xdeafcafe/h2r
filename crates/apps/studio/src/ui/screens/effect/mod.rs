@@ -9,7 +9,7 @@ mod film;
 mod game;
 mod line;
 mod lines;
-mod plain;
+pub(in crate::ui::screens) mod plain;
 mod side;
 mod value;
 

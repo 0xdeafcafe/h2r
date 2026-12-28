@@ -658,6 +658,12 @@ pub(crate) fn said(ui: &Ui, words: &str) {
     ui.dummy([w, size::TOOL]);
 }
 
+/// How a whole pane stands, said among its bar's tools: an icon and words.
+pub(crate) fn stands(ui: &Ui, level: super::feedback::Level, words: &str) {
+    let w = ui.calc_text_size(words)[0].ceil() + size::ICON + space::WORD + 1.0;
+    centred(ui, size::MESSAGE_ROW, || super::feedback::message(ui, level, words, w));
+}
+
 /// Horizontal space to reserve for a document bar's next control and divider.
 /// Window bars retain their narrower pitch.
 pub(crate) const DOCUMENT_NEXT: f32 = space::ICON;

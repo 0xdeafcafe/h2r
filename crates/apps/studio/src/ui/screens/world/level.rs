@@ -173,6 +173,12 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::Decals, Icon::Decal, "Decals", "Marks on the ground and the walls"),
 ];
 
+/// The icon and the name the tree gives what stands in `block`.
+#[cfg(feature = "native")]
+pub(in crate::ui) fn kind_named(block: BlockKind) -> (Icon, &'static str) {
+    KINDS.iter().find(|k| k.0 == block).map_or((Icon::Crate, "Placements"), |k| (k.1, k.2))
+}
+
 pub(super) fn teleporter_kind(scenario: &Scenario, (kind, i): Entry) -> Option<i64> {
     if kind != BlockKind::NetgameFlags {
         return None;

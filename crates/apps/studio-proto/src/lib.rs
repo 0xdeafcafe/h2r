@@ -521,6 +521,15 @@ pub mod method {
     pub const TAG_LEVEL_CHOOSE: &str = "tag.level.choose";
     pub const TAG_LEVEL_CLEAR: &str = "tag.level.clear";
     pub const TAG_LEVEL_MOVE: &str = "tag.level.move";
+    // The globals by what each value does, and how near the level is to what
+    // a game holds (api/globals.rs; docs/apps/studio/globals-editor.md).
+    pub const GLOBALS_AREAS: &str = "globals.areas";
+    pub const GLOBALS_READ: &str = "globals.read";
+    pub const GLOBALS_SET: &str = "globals.set";
+    pub const GLOBALS_BACK: &str = "globals.back";
+    pub const LIMITS_LIST: &str = "limits.list";
+    pub const LIMITS_PICK: &str = "limits.pick";
+    pub const LIMITS_MEASURE: &str = "limits.measure";
     // A tag of its own for one use on the open level, and back to the shared
     // one (api/own_tags.rs; docs/apps/studio/click-to-edit.md, "Only here,
     // everywhere on this map, in every map").

@@ -2,9 +2,10 @@
 //! (its scenario path, size and checksum), the card its name, description and
 //! picture come from, and the game types its markers support. Every value is
 //! read from the map or its package; none is made up.
+use game_values::limits::{self as list, Limit, What};
 use scenario_edit::geometry::Gameplay;
 use scenario_edit::marker_view::{self, Placed, game_markers};
-use scenario_edit::{Scenario, Session};
+use scenario_edit::{BlockKind, Scenario, Session};
 
 use super::App;
 #[cfg(feature = "native")]
@@ -22,10 +23,6 @@ const GAME_TYPES: [(&str, &str, &str); 7] = [
     ("Juggernaut", "spawn", "player starts"),
     ("Territories", "territory", "territories"),
 ];
-
-/// The most rooms one part of a level can have
-/// (`scene_extract::visibility::graph::MAX_CLUSTERS`).
-const ROOMS: usize = 512;
 
 /// The header of a map file, and the game types of its edited scenario.
 #[derive(Clone, Debug, PartialEq)]
@@ -182,17 +179,27 @@ impl App {
     }
 
     /// How near the open level is to its limits, from the `facts` held of it.
+    /// The numbers are the one list's (`game_values::limits`).
     pub(crate) fn level_limits(&mut self, facts: &MapFacts) -> LevelLimits {
-        use map::limits::Limits;
+        let of = |what: What| list::structure().into_iter().find(|l| l.what == what).map_or(0, |l| l.here as usize);
         let structure = self.inspected_structure();
-        let rooms = structure.and_then(|(_, tag)| self.bsp_groups().iter().find(|g| g.tag == tag).map(|g| [g.clusters.len(), ROOMS]));
-        let items = self.session.scenario().map_or(0, |s| s.block(scenario_edit::BlockKind::NetgameEquipment).len());
+        let rooms = structure.and_then(|(_, tag)| self.bsp_groups().iter().find(|g| g.tag == tag).map(|g| [g.clusters.len(), of(What::Rooms)]));
+        let items = self.session.scenario().map_or(0, |s| s.block(BlockKind::NetgameEquipment).len());
+        let back = list::come_back();
         LevelLimits {
-            faces: structure.and_then(|(index, _)| facts.solid_faces(index)).map(|n| [n, geometry_edit::collision_build::Limits::STRUCTURE.surfaces]),
+            faces: structure.and_then(|(index, _)| facts.solid_faces(index)).map(|n| [n, of(What::Faces)]),
             rooms,
-            items: [items, Limits::ENGINE.netgame_equipment, Limits::RETAIL.netgame_equipment],
+            items: [items, back.here as usize, back.xbox as usize],
         }
     }
+}
+
+/// The limit on the placements of `kind`, of the one list.
+pub fn limit_of(kind: BlockKind) -> Option<Limit> {
+    if kind == BlockKind::NetgameEquipment {
+        return Some(list::come_back());
+    }
+    list::placed(usize::try_from(scenario_edit::layout::block(kind).object_type?).ok()?)
 }
 
 /// What the Outliner's level card counts of the open level. The BSPs and

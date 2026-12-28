@@ -4,6 +4,8 @@
 //! the Console. `Frame::drawer` says which is open. The dock
 //! (`super::docks`) draws the title and the tabs, and gives each its room.
 
+mod limits;
+
 use super::{Cx, Pane, Place, changes, review};
 use crate::app::App;
 use crate::app::commands::catalogue;
@@ -34,6 +36,7 @@ impl Drawer {
             Drawer::Problems => Icon::Warning,
             Drawer::Jobs => Icon::Clock,
             Drawer::Changes => Icon::List,
+            Drawer::Limits => Icon::Measure,
             Drawer::Review => Icon::Done,
             Drawer::Console => Icon::Script,
             Drawer::Chat => Icon::Chat,
@@ -42,14 +45,15 @@ impl Drawer {
     }
 }
 
-pub(super) fn status_hint(cx: &Cx<'_, '_>, pane: Option<WindowPane>, focused: bool) -> Option<&'static str> {
+pub(super) fn status_hint(cx: &mut Cx<'_, '_>, pane: Option<WindowPane>, focused: bool) -> Option<String> {
     if cx.app.frame.assistant.keys {
-        return Some("Return sends. Shift+Return starts a new line.");
+        return Some("Return sends. Shift+Return starts a new line.".to_owned());
     }
     match (pane, focused) {
-        (Some(Drawer::Problems), true) => cx.studio.problems.status_hint(cx.app),
-        (Some(Drawer::Jobs), _) => cx.studio.console.output_status_hint(cx.app),
-        (Some(Drawer::Console), true) => cx.studio.console.game_status_hint(),
+        (Some(Drawer::Problems), true) => cx.studio.problems.status_hint(cx.app).map(str::to_owned),
+        (Some(Drawer::Jobs), _) => cx.studio.console.output_status_hint(cx.app).map(str::to_owned),
+        (Some(Drawer::Console), true) => cx.studio.console.game_status_hint().map(str::to_owned),
+        (Some(Drawer::Limits), true) => limits::status_hint(cx),
         _ => None,
     }
 }
@@ -71,7 +75,7 @@ impl Studio {
             Drawer::Problems => app.problems.badge(app.problems_here()).0,
             Drawer::Changes => changes::count(self, app),
             Drawer::Review => review::pending(app),
-            Drawer::Jobs | Drawer::Console | Drawer::Chat => 0,
+            Drawer::Jobs | Drawer::Limits | Drawer::Console | Drawer::Chat => 0,
         };
         (count > 0).then(|| count.to_string())
     }
@@ -89,6 +93,7 @@ pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, pane: WindowPane) {
         }
         Drawer::Jobs => cx.studio.console.output(ui, cx.app, room, focused, cx.gpu, &mut cx.studio.map_list),
         Drawer::Changes => changes::draw(cx),
+        Drawer::Limits => limits::draw(cx),
         Drawer::Review => {
             let mut review = std::mem::take(&mut cx.studio.chrome.review);
             review.draw(cx);

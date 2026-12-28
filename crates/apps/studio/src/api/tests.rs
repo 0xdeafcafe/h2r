@@ -2983,6 +2983,14 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::LEVEL_PICTURE_SET
                         | m::LEVEL_PICTURE_WORDS
                         | m::LEVEL_PICTURE_RENDER
+                        // The invented map has no globals and nothing of the
+                        // kind to pick, and no game runs to be read
+                        // (the walks in headless/walks/assets/globals.rs set them).
+                        | m::GLOBALS_READ
+                        | m::GLOBALS_SET
+                        | m::GLOBALS_BACK
+                        | m::LIMITS_PICK
+                        | m::LIMITS_MEASURE
                         // No candidate to keep without an owner; a script run needs
                         // the macOS sandbox (api/tests/asset_maker_tests.rs runs them).
                         | m::MAKE_LIKE_KEEP

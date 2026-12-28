@@ -44,6 +44,18 @@ pub(super) fn beside_bytes(curve: bool) -> Vec<Pane> {
     all.into_iter().map(|p| Pane { place: Place::Right, size: size::RIGHT.0, ..p }).collect()
 }
 
+/// The panes of the globals by what each value does: their areas at the left,
+/// and what an area comes to over the changes where it has anything.
+#[cfg(feature = "native")]
+pub(super) fn beside_values(comes_to: bool) -> Vec<Pane> {
+    let mut all = vec![Pane::new("globals", "Globals", Icon::Settings, Place::Left)];
+    if comes_to {
+        all.push(Pane::new("comes-to", "What it comes to", Icon::Graph, Place::Right));
+    }
+    all.extend(panes(FourCC([0; 4]), false));
+    all
+}
+
 /// What the panes keep between frames.
 #[derive(Default)]
 pub(in crate::ui) struct Panes {
@@ -132,6 +144,15 @@ mod tests {
         let all = beside_bytes(true);
         assert_eq!(all.iter().map(|p| p.id).collect::<Vec<_>>(), ["bytes", "curve", "changes", "used-by", "uses", "history"]);
         assert!(all.iter().all(|p| p.place == Place::Right));
+    }
+
+    #[test]
+    #[cfg(feature = "native")]
+    fn the_globals_have_their_areas_at_the_left() {
+        let ids = |comes_to| beside_values(comes_to).iter().map(|p| p.id).collect::<Vec<_>>();
+        assert_eq!(ids(true), ["globals", "comes-to", "changes", "used-by", "uses", "history"]);
+        assert_eq!(ids(false), ["globals", "changes", "used-by", "uses", "history"]);
+        assert_eq!(beside_values(true)[0].place, Place::Left);
     }
 
     #[test]

@@ -551,7 +551,7 @@ instead, reading downwards.
 |---|---|---|
 | The screen's | what its [`panes`](screens.md#the-trait) lists | to any place |
 | The window's side | Level while a level is open, Library, Package ([screens.md](screens.md#panes-several-screens-have)), in that order. On a package's own page Package lists them all | to any place. They are on every page, and are put away but never closed. The left put away on one page is away on all |
-| The window's own | Problems, Output, Changes, Review, Console and Chat ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
+| The window's own | Problems, Output, Changes, Limits, Review, Console and Chat ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
 
 Panes of one place share it as tabs at its foot. A tab has a badge with the count of what waits in it. The panes there is no room for are listed by the … at the end. A place with no open pane
 takes no room, and the document takes it.

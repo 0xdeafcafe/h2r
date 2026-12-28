@@ -125,6 +125,32 @@ impl Property<'_> {
         }
     }
 
+    /// The end of a row of a page of numbers: what a changed one was,
+    /// `words` whole (`disc 2.25`), at the right of `room` points. A press
+    /// on it puts it back.
+    pub(crate) fn was_at_end(&self, ui: &Ui, room: f32, words: &str, hit: &mut RowHit) {
+        if self.change == Change::None || words.is_empty() {
+            return;
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        let does = match self.change {
+            Change::Level => "Takes this level's own value away",
+            _ => "Puts it back",
+        };
+        let shown = crate::ui::kit::words::fit(ui, words, room);
+        let w = ui.calc_text_size(&shown)[0].ceil();
+        let left = x + (room - w).max(0.0);
+        ui.set_cursor_screen_pos([left, y]);
+        let off = crate::ui::kit::touch::disabled::off(ui, self.off);
+        let on = touch(ui, &label(words, &format!("{}-was", self.id)), [w, size::field()], &Tip::new(words, does));
+        let dl = theme::paint();
+        let ink = if self.change == Change::Level { t::GOLD } else { t::INFO };
+        text(ui, &dl, left, y, size::field(), w + 1.0, on.ease(ink, t::LINK, t::ACCENT_PRESS), &shown);
+        on.ring(ui, &dl, false);
+        drop(off);
+        hit.reset |= on.clicked;
+    }
+
     /// The name's part: pressed to select the row, dragged on a vector.
     fn name(&self, ui: &Ui, x: f32, w: f32, h: f32, right: bool, hit: &mut RowHit) -> Touch {
         let on = tight(ui, || touch(ui, &label(self.tip.name, &format!("{}-name", self.id)), [w, h], &self.tip));

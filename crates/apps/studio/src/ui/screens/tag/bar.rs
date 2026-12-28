@@ -40,6 +40,11 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
         ("Form", "Every field of the tag, by its name. \u{21e7}\u{2318}B", View::Form.id()),
         ("Bytes", "The same field in the bytes the game reads. \u{21e7}\u{2318}B", View::Bytes.id()),
     ];
+    // The globals' form is every field there is, beside the ones in words.
+    #[cfg(feature = "native")]
+    if matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"matg") {
+        out[0].0 = "All fields";
+    }
     let kind = frame::kind_tab_of(&link.address);
     // Few of the kinds' editors are in the browser (`form` says so).
     #[cfg(not(feature = "native"))]
@@ -90,8 +95,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
     dock.gap(space::icon());
     let more = dock.cut(Edge::Right, Len::Is(size::TOOL));
     let switch = dock.cut(Edge::Right, Len::Is(if narrow { size::VALUE_ROW_NUMBER } else { tabs::switch_width(ui, &words) }));
-    let search = (id.is_some() && matches!(view, View::Form | View::Bytes)).then(|| {
-        let options = dock.cut(Edge::Right, Len::Is(size::TOOL));
+    // The values have no choice of what a search looks in.
+    let values = super::by_value(cx.app);
+    let search = (id.is_some() && (values || matches!(view, View::Form | View::Bytes))).then(|| {
+        let options = dock.cut(Edge::Right, Len::Is(if values { 0.0 } else { size::TOOL }));
         let width = if narrow { size::VALUE_ROW_INLINE } else { size::TAG_SEARCH };
         (dock.cut(Edge::Right, Len::Is(width)), options)
     });
@@ -110,6 +117,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
         let scope_label = (head.width() >= label + size::DIALOG_CAP).then(|| path_bar.cut(Edge::Right, Len::Is(label)));
         let trail = path_bar.rest();
         trail.stick(Stick::Left, [trail.width(), size::BUTTON]).draw(ui, |area| {
+            #[cfg(feature = "native")]
+            if view == View::Values {
+                return super::values::crumbs(cx, area);
+            }
             path::draw(ui, cx.app, &mut cx.studio.tags, id, area.width(), cx.actions);
         });
         let (app, st) = (&mut *cx.app, &mut cx.studio.tags);
@@ -121,6 +132,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
             if view == View::Bytes {
                 well.draw(ui, |area| bytes.find_box(ui, app.shown_tags(), id, area.width()));
                 options.draw(ui, |_| bytes.find_menu(ui, app));
+            } else if values {
+                #[cfg(feature = "native")]
+                well.draw(ui, |area| find_value(ui, &mut app.globals.find, area.width()));
             } else {
                 well.draw(ui, |area| find(ui, st, area.width()));
                 options.draw(ui, |_| view_menu(ui, app, st, id));
@@ -215,6 +229,16 @@ fn find(ui: &Ui, st: &mut TagsUi, width: f32) {
         st.found.shown_again = true;
     }
     st.found.typing = typing;
+}
+
+/// **Find a value** of the globals, focused when its key is pressed.
+#[cfg(feature = "native")]
+fn find_value(ui: &Ui, words: &mut String, width: f32) {
+    if interact::find_asked(interact::Panel::TagData) {
+        ui.set_keyboard_focus_here();
+    }
+    let tip = Tip::new("Find a value", "Shows the values with these words, whichever area they are in").key(keys::bound("find"));
+    search(ui, "globals-find", tip, "Find a value", words, width);
 }
 
 /// What the form shows and what it is set beside, and the ways about it.

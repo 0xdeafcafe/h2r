@@ -186,6 +186,8 @@ asset-compile = { path = "../../tools/asset-compile", optional = true }
 serde_yaml_ng = { workspace = true, optional = true }
 # The Modeling tool's targets, undo and in-place writes (docs/tools/mesh-edit/modeling.md).
 geometry-edit = { path = "../../tools/geometry-edit" }
+# The areas of the globals, what a jump and a fall come to, and the one list of what a level can hold.
+game-values.workspace = true
 # The Textures tool's canvas, brush, fill and PNG in and out (docs/tools/mesh-edit/modeling.md).
 bitmap-edit = { path = "../../tools/bitmap-edit", optional = true }
 # The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).

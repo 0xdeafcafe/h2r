@@ -522,6 +522,7 @@ impl Studio {
         app.poll_new_map();
         app.poll_sharing();
         app.poll_xbox();
+        app.poll_limits();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
@@ -601,6 +602,7 @@ impl Studio {
         app.poll_new_map();
         app.poll_sharing();
         app.poll_xbox();
+        app.poll_limits();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();

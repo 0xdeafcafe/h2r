@@ -5,7 +5,8 @@
 //! A problem has a **source**: `game` (what the running game says is wrong
 //! with the open level, `app::game_says`), `check` (`check.run`'s models and sounds, the
 //! open script, the netgame flags the game leaves out, `app::flag_rules`,
-//! collision too deep for the game to walk, `app::level_tree`, player starts
+//! collision too deep for the game to walk, `app::level_tree`, more of
+//! something than an original Xbox keeps, `app::limits`, player starts
 //! in walls, baked light out of date and ways down with no way up,
 //! `problems::level`, and tags changed with no package holding it,
 //! `problems::unpackaged`),
@@ -567,6 +568,9 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         let rows = app.deep_level_rows();
         out.ran.push(json!({"source": "check", "check": "level.collision", "findings": rows.len()}));
         out.rows.extend(rows);
+        let rows = app.limit_rows();
+        out.ran.push(json!({"source": "check", "check": "level.limits", "findings": rows.len()}));
+        out.rows.extend(rows);
     }
     if wanted("check") && app.tags.is_open() {
         let rows = app.unpackaged_rows();
@@ -829,6 +833,9 @@ impl App {
         }
         if p.area == super::bsp_problems::AREA {
             return self.open_bsp_problem(&p);
+        }
+        if p.area == super::limits::AREA {
+            return self.show_limits(Some(&p.target));
         }
         if p.area == super::flag_rules::AREA {
             return self.open_left_out_flag(&p.target);

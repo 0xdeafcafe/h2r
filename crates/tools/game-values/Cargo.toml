@@ -1,0 +1,31 @@
+[package]
+name = "game-values"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The game's own values in plain words: the areas of the globals and where each value is kept, what a jump, a fall and a shield come to, and the one list of what a level can hold on the original Xbox and in this game"
+
+[package.metadata.h2]
+doc = ["apps/studio/globals-editor.md"]
+status = "in progress"
+
+[dependencies]
+# The bounds of a level's collision, as its compiler holds them.
+collision-build = { path = "../collision-build" }
+# The bounds of a structure's rooms and openings: the ids and limits alone.
+level-geo = { path = "../../engine/level-geo", default-features = false }
+# What a map file, its tag memory and its placements may hold.
+map.workspace = true
+# A running game's answer is read by name.
+serde_json.workspace = true
+
+[dev-dependencies]
+# The original's pools, held against the engine's own numbers.
+sim-effects.workspace = true
+sim-objects.workspace = true
+# Every path of a row, held against the layouts.
+tag-defs-data.workspace = true
+tags.workspace = true
+
+[lints]
+workspace = true
