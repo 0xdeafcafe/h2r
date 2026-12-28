@@ -3,7 +3,7 @@ Shape the land, and paint it with grass, rock, trees and animals. Each drag is o
 
 opens: *Level > Land > Ground* (`T`); *Level > Land > Paint* (`B`)
 keys: scene
-next: level = place things on it; geometry = walls and floors; sky = the light it stands in
+next: water = lakes and streams; level = place things on it; geometry = walls and floors; sky = the light it stands in
 
 ## What is where
 - *The tools*: At the top of the Ground pane. The one in hand says at the bottom what a drag does

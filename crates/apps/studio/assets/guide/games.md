@@ -24,6 +24,9 @@ next: level = change one of the levels; playing = play one; packages = where you
 8. *Tell ick where a disc has gone*: Press *Find* in its row. What was converted from it still opens until you do.
 9. *Make room*: Press `D` and tick the converted levels you don't need. *Undo* has them back until ick needs the room. Or press *Keep them elsewhere...* in *Details* and pick a folder on a bigger disk.
 
+## The first time
+ick reads your disc once, level by level. *Getting ready* shows how far it is. A level that is read can be opened while the rest goes on, and *Do this first* puts one before the others. *Pause* stops it. *Tools > Settings* says when ick may do such work.
+
 ## What is kept
 - *What was converted*: Stays when you take the game off the list or move the disc.
 - *Your own levels*: Stay as they are when you press *Update* or *Do all again*.
@@ -37,5 +40,4 @@ next: level = change one of the levels; playing = play one; packages = where you
 
 ## What ick can't do yet
 - Stop a conversion part way, or run two at once. The second waits its turn.
-
 - Open the levels of Halo 2 for Windows. They can be converted for the game to play, and that is all.

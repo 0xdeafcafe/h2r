@@ -46,15 +46,17 @@ exercise opens on the computer. The browser and desktop use the same picture sou
 The document bar follows the same history as Back and Forward. It shows
 the path to this page. **Copy page** (C) puts its text on the clipboard,
 including the generated list on **Every key**. **Fit page** (F) hides and
-restores the Guide panes. The Sound article centres on a picture of the
+restores the Guide panes.
+
+The Sound article centres on a picture of the
 editor with its two example waveforms. Its numbered parts correspond
 to the descriptions in **What is where**. The shortcuts under each article
 and on **Every key** come from the current shortcut table. The guide also
 lists the keys used by controls that already have focus.
 
 The words of an editor's page are a text file in
-`crates/apps/studio/assets/guide/`. They are the only guide there is: the docs
-have [a list of the pages](../guide/editor-guide.md) and nothing of their own.
+`crates/apps/studio/assets/guide/`. They are the only guide there is: the pages on
+GitHub are written from them ([On GitHub](#on-github)).
 The first line is its title and the next what is done there. Then come its head
 and its sections:
 
@@ -76,6 +78,28 @@ for one when you change it.
 A page of something to make has its words in `TOPICS`, and **Every key** comes
 from the shortcut table. The page of an editor that something is made in has
 **Try it** too.
+
+## On GitHub
+
+`cargo xtask studio-docs` (`crates/tools/xtask/src/studio_docs.rs`) writes [ick's home page](../README.md)
+and [its guide](../README.md#the-guide). It reads the sources and builds nothing. `--check` writes nothing and
+fails when a page is out of date, and runs in CI beside the crate table.
+
+| On GitHub | Written from |
+|---|---|
+| A page of the guide | Its file in `assets/guide/`: menu items and buttons in bold, keys in code, **Read next** as links |
+| Getting started | `STEPS` of `ui/guide.rs` and `TOPICS` of `app/guide.rs` |
+| Every key | `app/shortcuts.rs` |
+| The home page | `crates/tools/xtask/src/studio_docs/home.md`, with the table from `assets/guide/features.toml` |
+
+`features.toml` has a line for each thing a person can do in ick: what it is,
+where it is, its keys, what of it the browser has and the methods an agent uses. The command refuses a menu item, key, page
+or method that ick does not have.
+
+It also refuses a page of the window, a menu item or a place with keys that no
+line names, so a new one needs its line in the same change. What the browser
+has is not checked: read `crates/apps/studio/src/web/gated.rs` and
+`crates/apps/studio/src/ui/screens/mod.rs`.
 
 ## Practice
 

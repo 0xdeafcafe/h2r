@@ -3,14 +3,15 @@ Change one thing of the game: its parts, its looks, what damage does to it, its 
 
 opens: a model, vehicle, weapon or character in the *Library*; `Cmd+K` and type its name
 keys:
-next: rig = its bones and clips; material = what it is made of; picture = paint it
+next: asset = make one of your own, step by step; rig = its bones and clips; material = what it is made of; picture = paint it
 
 ## What is where
 - *The picture*: The thing itself, with the picked part outlined
 - *Looks*: Which version of each part is worn, and what is fitted
 - *Damage*: How much each part holds, and what happens as it wears down
 - *Shape*: The points, edges and faces of its parts
-- *Bumps*: What other things and shots hit
+- *Wrap*: How its picture lies on it
+- *Bumps*: What other things and shots hit, and how much it weighs
 - *Model*: At the left: parts, points, materials and bones
 - *Properties*: What is picked
 
@@ -19,7 +20,9 @@ next: rig = its bones and clips; material = what it is made of; picture = paint 
 2. *Change a part*: Press a cell and pick a version. Pick *None* to leave it off.
 3. *Set damage*: Press `2` and pick a part.
 4. *Hide a part*: Pick it and press `H`.
-5. *Bring one in*: Make a thing of your own, press *Bring in a model* and choose a `.glb`, `.gltf` or `.obj` file.
+5. *Lay the picture on it*: *Wrap* shows the model beside its flat picture. Pick a piece on either and move, turn or straighten it.
+6. *Make it heavier*: In *Bumps*, change its weight and where it balances. *Make from the shape* makes what shots and people hit again.
+7. *Bring one in*: Make a thing of your own, press *Bring in a model* and choose a `.glb`, `.gltf` or `.obj` file.
 
 ## What Cmd+S keeps
 The looks, damage, shape and bumps you changed, in your package.
@@ -29,7 +32,4 @@ The looks, damage, shape and bumps you changed, in your package.
 - There is only room for so many looks. The buttons turn off and say why.
 
 ## What ick can't do yet
-- Build a model from a single box.
 - Make a model from words.
-- Add or take away the shapes that are bumped into.
-- Change how much a body weighs or how it tips.

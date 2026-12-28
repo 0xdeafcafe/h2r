@@ -417,7 +417,15 @@ impl Docs {
             .filter(|m| !SCHEME.is_match(&m[1]))
             .map(|m| posix_normpath(&posix_join("docs", m[1].split('#').next().unwrap_or(""))))
             .collect();
-        all_docs.iter().filter(|p| p.as_str() != index && !linked.contains(*p)).map(|p| format!("{p}: not linked from {index}")).collect()
+        let mut bad = Vec::new();
+        for path in all_docs {
+            // `studio-docs` links each page it writes from Studio's home page.
+            if path == index || linked.contains(path) || self.text(path).contains(crate::studio_docs::MARK) {
+                continue;
+            }
+            bad.push(format!("{path}: not linked from {index}"));
+        }
+        bad
     }
 
     fn check_tree(&self, all_docs: &[String]) -> Vec<String> {
@@ -614,6 +622,10 @@ impl Docs {
             if is_record(path) || !path.starts_with("docs/") {
                 continue;
             }
+            // Studio's guide has a page called History: the place in the window.
+            if self.text(path).contains(crate::studio_docs::MARK) {
+                continue;
+            }
             for (number, line) in self.prose_lines(path) {
                 if let Some(m) = HEADING.captures(&line)
                     && HISTORY_HEADING.is_match(&m[2])
@@ -656,6 +668,10 @@ impl Docs {
         let mut bad = Vec::new();
         for path in files {
             if !path.starts_with("docs/") || path.starts_with("docs/meta/") {
+                continue;
+            }
+            // One table of every feature, written from a file, has no topics.
+            if self.text(path).contains(crate::studio_docs::MARK) {
                 continue;
             }
             let count = self.text(path).lines().count();

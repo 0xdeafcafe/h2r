@@ -3,7 +3,7 @@ Choose what ick tells you of while you look at something else. A long job goes o
 
 opens: *Tools > Settings*
 keys: global
-next: assistant = skills and tools for the assistant; playing = see a change in the game; wrong = when a job fails
+next: spark = when he speaks; assistant = skills and tools for the assistant; playing = see a change in the game; wrong = when a job fails
 
 ## Choose what you are told of
 1. *Open the settings*: *Tools > Settings*, or `Cmd+,`.

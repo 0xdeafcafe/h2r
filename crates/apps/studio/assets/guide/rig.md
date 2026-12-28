@@ -3,7 +3,7 @@ Pose a character, change their bones, and make or change the clips that move the
 
 opens: *Animate > Pose*; a set of animations in the *Library*
 keys: clip
-next: voice = make their mouth move; cinematic = use the clip in a scene; model = their looks
+next: mocap = act it out instead; voice = make their mouth move; cinematic = use the clip in a scene; model = their looks
 
 ## What is where
 - *Pose*: Put them in a pose, to keep or to save as a clip
@@ -15,10 +15,11 @@ next: voice = make their mouth move; cinematic = use the clip in a scene; model 
 ## Things people do first
 1. *Turn a bone*: Click it, point beside them and press `R`, then move the pointer and click. `G` moves it, `S` sizes it in a clip.
 2. *Turn it exactly*: Press `R`, then `X`, `Y` or `Z`, type the degrees and press `Enter`. `Escape` takes it back.
-3. *Keep the pose*: Press *Save as a clip*.
-4. *Key a clip*: With a clip open, pose them at a frame and press `K`. `Space` plays it.
-5. *Step through it*: `,` goes a frame back and `.` a frame on.
-6. *Borrow a clip*: In *Match*, open a `.glb` or `.gltf` file, then press *Make the clip*.
+3. *Close a hand, look, blink*: *Hands* and *Face* have the fingers, the eyes, the brows and the mouth. *Mirror it* gives the other side the same.
+4. *Keep the pose*: Press *Save as a clip*.
+5. *Key a clip*: With a clip open, pose them at a frame and press `K`. `Space` plays it.
+6. *Step through it*: `,` goes a frame back and `.` a frame on.
+7. *Borrow a clip*: In *Match*, open a `.glb` or `.gltf` file, then press *Make the clip*.
 
 ## What Cmd+S keeps
 The clips and bone changes, in your package. A pose is not in the game until you save it as a clip.
@@ -29,6 +30,5 @@ The clips and bone changes, in your package. A pose is not in the game until you
 - Models that share a body or clips change together.
 
 ## What ick can't do yet
-- Pose fingers or blinking eyes.
 - Show a weapon in their hand while posing.
 - Pick several bones at once in *Pose*.
