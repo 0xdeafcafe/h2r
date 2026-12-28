@@ -10,6 +10,8 @@
 //! by the simplify: replayed on the high section's import (and the node
 //! maps), it gives the filled mesh. All the levels are one undo step.
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// The ratios `auto` uses when none are given: each level half the one
@@ -71,6 +73,18 @@ pub(crate) fn node_between(from: &[u8], to: &[u8], n: u8) -> Option<u8> {
     to.iter().position(|&g| g == model_node).and_then(|i| u8::try_from(i).ok())
 }
 
+/// The bones `to` with the ones of `from` that `used` names and it lacks at
+/// the end, so what its own places name stays.
+fn widened(from: &[u8], to: &[u8], used: &BTreeSet<u8>) -> Vec<u8> {
+    let mut out = to.to_vec();
+    for bone in used.iter().filter_map(|&n| from.get(usize::from(n)).copied()) {
+        if !out.contains(&bone) {
+            out.push(bone);
+        }
+    }
+    out
+}
+
 fn simplify_ops(ratio: f32) -> [MeshOp; 3] {
     [
         MeshOp::Mode { mode: mesh_edit::SelectMode::Face },
@@ -112,7 +126,8 @@ impl GeometrySession {
     /// simplified to its [`lod_ratio`] of `ratios`. One undo step; `t`
     /// stops being used for its lower levels itself. Refused whole,
     /// naming the section, when a ratio is out of range, a section is not
-    /// open, or a skin's node has no place in a lower section's node map.
+    /// open, or a lower section would follow more bones than the game draws
+    /// one with. A bone a lower section lacks is added to its own.
     pub fn auto_lower_lods(&mut self, t: Target, ratios: &[f32]) -> Result<Vec<AutoLod>, Error> {
         if ratios.is_empty() || ratios.iter().any(|&r| !(r > 0.0 && r <= 1.0)) {
             return Err(Error::Refused {
@@ -143,16 +158,18 @@ impl GeometrySession {
             let none: &[u8] = &[];
             let from = model.node_maps.get(section).map_or(none, Vec::as_slice);
             let to = model.node_maps.get(x.index as usize).map_or(none, Vec::as_slice);
-            // Weights edited here name bones the lower section may lack:
-            // its save writes it a map with them.
-            let (from, to) = if weighted {
-                let (from, mut to) = (self.section_bones(t)?.to_vec(), self.section_bones(x)?.to_vec());
-                let used = simple.vert_ids().filter_map(|v| simple.skin(v)).flat_map(|s| s.nodes);
-                for bone in used.filter_map(|n| from.get(usize::from(n)).copied()) {
-                    if !to.contains(&bone) {
-                        to.push(bone);
-                    }
-                }
+            // The higher section may follow bones the lower one lacks, its
+            // own or ones its weights were given here: the lower one's save
+            // writes it a map with them.
+            let used: BTreeSet<u8> = simple
+                .vert_ids()
+                .filter_map(|v| simple.skin(v))
+                .flat_map(|s| s.shares().map(|x| x.0).collect::<Vec<_>>())
+                .collect();
+            let grown = weighted || used.iter().any(|&n| node_between(from, to, n).is_none());
+            let (from, to) = if grown {
+                let from = self.section_bones(t)?.to_vec();
+                let to = widened(&from, &self.section_bones(x)?, &used);
                 (from, to)
             } else {
                 (from.to_vec(), to.to_vec())
@@ -160,16 +177,16 @@ impl GeometrySession {
             let lod = current
                 .with_geometry_of(&simple, |n| node_between(&from, &to, n))
                 .map_err(|e| refused(e.to_string()))?;
-            if weighted {
+            if grown {
                 self.check_bones_of(x, &lod, &to)?;
             }
-            made.push((x, ratio, lod, to));
+            made.push((x, ratio, lod, grown.then_some(to)));
         }
         let before = self.state.clone();
         self.record(before, None, "make the lower LODs");
         let mut out = Vec::with_capacity(made.len());
         for (x, ratio, lod, to) in made {
-            if weighted {
+            if let Some(to) = to {
                 self.put_bones(x, to);
             }
             let mut log = self.ops(t).to_vec();
@@ -220,5 +237,15 @@ mod tests {
         assert_eq!(node_between(&[], &[2, 3], 3), Some(1));
         assert_eq!(node_between(&[4, 9], &[4], 1), None, "model node 9 is not in the lower section");
         assert_eq!(node_between(&[4], &[4], 2), None, "past the high section's map");
+    }
+
+    #[test]
+    fn a_lower_section_takes_the_bones_it_lacks() {
+        // A hull on its frame and an axle; the plainer copy knew the frame.
+        let (from, to) = ([4, 9, 12], [2, 4]);
+        let wide = widened(&from, &to, &BTreeSet::from([0, 1]));
+        assert_eq!(wide, [2, 4, 9], "its own keep their places, and a bone nothing follows stays out");
+        assert_eq!(node_between(&from, &wide, 1), Some(2));
+        assert_eq!(widened(&from, &wide, &BTreeSet::from([0, 1])), wide);
     }
 }

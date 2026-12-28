@@ -451,8 +451,9 @@ the list's end the last is halved per level (`lod_ratio`).
 - A filled section keeps its own source to export against
   (`Mesh::with_geometry_of`), so it saves as a grown write over its
   block.
-- Skins pass through both sections' node maps. A node the lower section
-  lacks is refused by name.
+- Skins pass through both sections' node maps. A bone the lower section
+  lacks is added to its own, and its save writes it a node map with it. It is
+  refused past the most bones the game draws a section with.
 - Its op log is the high section's log, then `mode`, `select_all` and
   `simplify`.
 - All the levels are one undo step, and the section stops being **Use
