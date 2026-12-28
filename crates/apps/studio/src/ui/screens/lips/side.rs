@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use dear_imgui_rs::{StyleVar, Ui};
 use map::TagId;
+use sound_edit::lipsync::Between;
 use sound_edit::words::Shape;
 use tags::localization::Language;
 
@@ -107,9 +108,15 @@ impl Side {
                 let _said = app.lips_act_in(&Act::Shape { word, piece, shape: None, much, from: None, to: None }, run);
             }
         });
-        let tip = Tip::new("Between keys", "Hand-drawn keys join in straight lines. The game reads the opening 30 times a second.");
-        property(ui, "lips-between-row", tip, "", None, |w| {
-            Shown::new("lips-between", tip, "Straight lines", w).show(ui);
+        let tip = Tip::new("Between keys", "Shapes the mouth's opening between its keys. The game reads the opening 30 times a second.");
+        let off = s.why.as_deref().or((s.keys.len() < 2).then_some("The mouth needs two keys first"));
+        let shapes = [Between::Linear, Between::Smooth];
+        let names = shapes.map(Between::label);
+        let on = usize::from(s.sheet.between == Between::Smooth);
+        property(ui, "lips-between-row", tip, "", off, |w| {
+            if let Some(to) = Combo::new("lips-between", tip, names[on], w).off(off).choose(ui, &names, on) {
+                act(app, &Act::Between { shape: shapes[to] });
+            }
         });
         if here.is_some() && s.sheet.by != By::Words {
             words_in(ui, "The shapes are not the mouth's yet: From the words draws it from them.");

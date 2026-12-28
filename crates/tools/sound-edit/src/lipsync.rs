@@ -31,6 +31,28 @@ pub struct Key {
     pub value: f32,
 }
 
+/// How authored keys join when they are baked to the game's mouth ticks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Between {
+    #[default]
+    Linear,
+    Smooth,
+}
+
+impl Between {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Linear => "Straight lines",
+            Self::Smooth => "Smooth",
+        }
+    }
+
+    pub fn is_linear(&self) -> bool {
+        *self == Self::Linear
+    }
+}
+
 /// The glyph a mouth value draws as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -129,6 +151,11 @@ fn byte(v: f64) -> u8 {
 /// Refused: no keys, a tick at or past `ticks`, ticks not strictly rising,
 /// a value outside 0..=1 or not a number.
 pub fn curve_from_keys(keys: &[Key], ticks: usize) -> Result<Vec<u8>, String> {
+    draw_keys(keys, ticks, Between::Linear)
+}
+
+/// Bake straight or smooth joins while keeping the same endpoint values.
+pub fn draw_keys(keys: &[Key], ticks: usize, between: Between) -> Result<Vec<u8>, String> {
     let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
         return Err("a curve needs at least one key".into());
     };
@@ -162,6 +189,10 @@ pub fn curve_from_keys(keys: &[Key], ticks: usize) -> Result<Vec<u8>, String> {
             }
             let (a, b) = (keys[j], keys[j + 1]);
             let f = (t - a.tick) as f64 / (b.tick - a.tick) as f64;
+            let f = match between {
+                Between::Linear => f,
+                Between::Smooth => f * f * (3.0 - 2.0 * f),
+            };
             let (va, vb) = (f64::from(a.value), f64::from(b.value));
             out.push(byte(va + (vb - va) * f));
         }

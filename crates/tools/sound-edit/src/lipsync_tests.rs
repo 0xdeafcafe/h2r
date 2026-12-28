@@ -104,6 +104,15 @@ fn curves_hold_the_end_keys_and_interpolate_between() {
 }
 
 #[test]
+fn smooth_joins_ease_in_and_out_between_the_same_key_values() {
+    let keys = [Key { tick: 2, value: 0.0 }, Key { tick: 6, value: 1.0 }];
+    assert_eq!(
+        draw_keys(&keys, 9, Between::Smooth).unwrap(),
+        vec![0, 0, 0, 40, 128, 215, 255, 255, 255]
+    );
+}
+
+#[test]
 fn bad_keys_are_refused() {
     let k = |tick, value| Key { tick, value };
     assert!(curve_from_keys(&[], 10).is_err());

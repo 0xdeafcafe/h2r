@@ -93,6 +93,8 @@ pub struct Sheet {
     /// The keys it was drawn with, when they are a hand's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     keys: Vec<Key>,
+    #[serde(default, skip_serializing_if = "lipsync::Between::is_linear")]
+    pub between: lipsync::Between,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     brows: Vec<Key>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -101,7 +103,7 @@ pub struct Sheet {
 
 impl Sheet {
     fn of(curve: &[u8], by: By) -> Self {
-        Self { text: String::new(), words: Vec::new(), by, gain: 1.0, softer: 0.0, base: curve.to_vec(), keys: Vec::new(), brows: Vec::new(), blinks: Vec::new() }
+        Self { text: String::new(), words: Vec::new(), by, gain: 1.0, softer: 0.0, base: curve.to_vec(), keys: Vec::new(), between: lipsync::Between::Linear, brows: Vec::new(), blinks: Vec::new() }
     }
 
     fn curve(&self) -> Result<Vec<u8>, String> {
@@ -115,6 +117,7 @@ impl Sheet {
             (self.gain, self.softer) = (1.0, if drawn(by) { SOFTER } else { 0.0 });
         }
         (self.base, self.by, self.keys) = (base, by, Vec::new());
+        self.between = lipsync::Between::Linear;
     }
 
     /// The keys of its curve, which is `curve`.
@@ -401,6 +404,8 @@ pub enum Act {
     Open { at: Option<usize>, open: f32 },
     /// All the keys of the curve.
     Keys { keys: Vec<Key> },
+    /// The shape of the mouth curve between its keys.
+    Between { shape: lipsync::Between },
     /// Key one of the preview's facial tracks, at a tick or the playhead.
     FaceKey { track: FaceTrack, at: Option<usize>, value: f32 },
     /// Replace a facial track's keys. An empty list clears the track.
@@ -942,6 +947,20 @@ impl App {
                 hand(sheet, keys.clone(), ticks)?;
                 frame::plural(keys.len(), "key", "keys")
             }
+            Act::Between { shape } => {
+                if sheet.between != *shape {
+                    if s.keys.len() < 2 {
+                        return Err("The mouth needs two keys first".to_owned());
+                    }
+                    sheet.between = *shape;
+                    if sheet.keys.is_empty() {
+                        hand(sheet, s.keys.clone(), ticks)?;
+                    } else {
+                        sheet.base = lipsync::draw_keys(&sheet.keys, ticks, *shape)?;
+                    }
+                }
+                shape.label().to_owned()
+            }
             Act::FaceKey { track, at, value } => {
                 let tick = at.unwrap_or_else(|| tick_at(self.lips.head).min(ticks.saturating_sub(1)));
                 if tick >= ticks {
@@ -1085,7 +1104,9 @@ impl App {
 
 /// The keys a hand gave.
 fn hand(sheet: &mut Sheet, keys: Vec<Key>, ticks: usize) -> Result<(), String> {
-    sheet.draw(lipsync::curve_from_keys(&keys, ticks)?, By::Hand);
+    let between = sheet.between;
+    sheet.draw(lipsync::draw_keys(&keys, ticks, between)?, By::Hand);
+    sheet.between = between;
     sheet.keys = keys;
     Ok(())
 }

@@ -55,7 +55,7 @@ words and their shapes are Studio's own (`Sheet`).
 |---|---|---|
 | The curve of a line that came with one or without | `sources/mouths/<sound>.mouth.yaml` of the package that is saved to, and a `raw` patch of the sound, on Save (`App::mouths_keep`). The file has only the takes that were drawn. Drawn back to what the sound came with, a take goes out of it on the next Save | with the level that is built. The sound's audio is not touched |
 | The curve of a line whose mouth is in a shared cache | the same file and patch, with a copy of every mouth the sound has (`whole: true`). Drawn back to what the sound came with, the copy goes on the next Save | with the level that is built. The shared cache is not written, so other levels keep the mouth they have |
-| The words, their shapes, the gain, the brow and blink keys | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they are Studio editing and portrait data |
+| The words, their shapes, the gain, the way mouth keys join, the brow and blink keys | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they are Studio editing and portrait data |
 
 Save from Lips keeps the mouth and its timing sheet. At the end of the
 line the preview holds the last mouth sample, which **Key it here** uses.
@@ -113,7 +113,10 @@ The curve is what was drawn, opened further and softened
 | The sound came with it | the disc's curve | leaves it |
 | **From the words** | each shape's part of the jaw | draws it again |
 | **From the sound** | how loud the line is, or a file, or the new line a voice said | leaves it |
-| A hand's keys | straight lines between them | leaves it |
+| A hand's keys | **Straight lines** or **Smooth**, chosen under **Between keys** | leaves it |
+
+**Smooth** eases into and out of each mouth key. It keeps the key values and
+bakes the opening between them to the same 30 ticks per second.
 
 - A key on a curve that was drawn takes the curve as it is seen: its gain and
   softness are then in the keys.

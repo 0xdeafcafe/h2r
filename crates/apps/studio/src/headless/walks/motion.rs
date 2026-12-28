@@ -659,6 +659,51 @@ fn lip_sync_keys_the_brows_and_blinks_without_changing_the_mouth() -> Result<()>
     })
 }
 
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn lip_sync_smooths_the_mouth_between_keys_and_reopens() -> Result<()> {
+    use sound_edit::lipsync::{Between, Key as MouthKey};
+
+    walk("motion-lips-between", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        let mut smooth = None;
+        w.step("between-keys", |w| {
+            lips_page(w)?;
+            let keys = vec![MouthKey { tick: 0, value: 0.0 }, MouthKey { tick: 4, value: 1.0 }];
+            w.app.lips_act(&lips::Act::Keys { keys: keys.clone() }).map_err(anyhow::Error::msg)?;
+            w.settled()?;
+            let before = mouth(w)?;
+            const FIELD: &str = "###lips-between";
+            w.reveal("##lips-side", FIELD)?;
+            w.click(FIELD)?;
+            w.click("###lips-between-1")?;
+            let after = mouth(w)?;
+            ensure!(after.sheet.between == Between::Smooth && after.keys == keys, "Smooth changed the key values");
+            ensure!(after.curve[..5] == [0, 40, 128, 215, 255], "Smooth did not change the in-between mouth values");
+            ensure!(after.sheet.words == before.sheet.words && after.wave == before.wave, "Smooth changed the line or its sound");
+            smooth = Some(after.curve.clone());
+            w.shortcut(Key::Z, false)?;
+            let undone = mouth(w)?;
+            ensure!(undone.curve == before.curve && undone.sheet.between == Between::Linear, "Undo did not restore straight lines");
+            w.shortcut(Key::Z, true)?;
+            let redone = mouth(w)?;
+            ensure!(redone.curve == after.curve && redone.sheet.between == Between::Smooth, "Redo did not restore smooth joins");
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("reopened", |w| {
+            lips_page(w)?;
+            let after = mouth(w)?;
+            ensure!(Some(after.curve.clone()) == smooth && after.sheet.between == Between::Smooth, "the smooth curve did not reopen");
+            Ok(())
+        })
+    })
+}
+
 fn cine_page(w: &mut Walk<'_>) -> Result<()> {
     if w.app.front_page() != Page::Cinematics {
         w.shortcut(Key::K, false)?;
