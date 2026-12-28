@@ -24,6 +24,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, across, column};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
@@ -32,9 +33,6 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::world::swatch;
 use crate::ui::shell::Cx;
 
-const SIZE_W: f32 = 96.0;
-/// The longer side of the picture of what the brush did.
-const PAINTED: f32 = 56.0;
 /// What the mist over the whole level is called.
 pub(super) const OVER_ALL: &str = "Ground mist";
 /// A level has one, and it is one of [`MAX_PLACES`].
@@ -83,7 +81,7 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) {
         bar::next(ui);
         bar::word(ui, "Size");
         let tip = Tip::new("Size", "How far the brush reaches from its middle").key(Bound::Own("[ ]"));
-        let field = Number::new("fog-size", tip, SIZE_W).ends(SIZES).step(0.05, 2).unit("units");
+        let field = Number::new("fog-size", tip, size::DIAL_ENTRY).ends(SIZES).step(0.05, 2).unit("units");
         bar::centred(ui, size::FIELD, || field.show(ui, &mut cx.app.fog.placing.size));
     }
     bar::gap(ui);
@@ -227,8 +225,8 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
     let ui = cx.ui;
     let picked = cx.app.placed_mist().map(|p| p.id.clone());
     let mut done = Ok(());
-    let [x, top] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
+    let (top, _) = Area::here(ui, [w, 0.0]).corners();
     let mut ground_row = None;
     let mut rows = all(cx.app);
     if rows.first().is_some_and(|one| one.id.is_none()) {
@@ -236,7 +234,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
     }
     for One { id, name, note, hidden, colour } in rows {
         if id.is_none() {
-            ground_row = Some(ui.cursor_screen_pos()[1]);
+            ground_row = Some(Area::here(ui, [w, 0.0]).corners().1);
         }
         if let Some(draft) = naming.as_mut().filter(|draft| id.as_ref() == Some(&draft.of)) {
             if draft.row_checked(ui, "fog-place-rename", size::ROW, |name| {
@@ -308,8 +306,8 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
             });
         }
     }
-    let foot = ground_row.unwrap_or_else(|| ui.cursor_screen_pos()[1]);
-    let dropped = drag::land_between(ui, [x, top], [x + w, foot], size::ROW, |c| match &c.what {
+    let foot = ground_row.unwrap_or_else(|| Area::here(ui, [w, 0.0]).corners().1);
+    let dropped = drag::land_between(ui, top, foot, size::ROW, |c| match &c.what {
         Cargo::Entry { of, .. } if of == LIST => Some(Ok("Put it here in the list".into())),
         _ => None,
     });
@@ -426,29 +424,31 @@ impl Picked {
         }
         let picture = self.paint.show(cx, &was.id, plan, |plan| swatch::paint(|u, v| [plan.at([u, 1.0 - v]) * 0.5; 3]));
         let [wide, deep] = was.shape.frame().size.map(|s| s.max(0.01));
-        let most = PAINTED / wide.max(deep);
-        let room = [wide, deep].map(|s| (s * most).max(8.0).round());
+        let side = size::VALUE_ROW_INLINE;
+        let most = side / wide.max(deep);
+        let room = [wide, deep].map(|s| (s * most).max(space::WORD).round());
         // With no shape under it the paint is all there is.
         let all = matches!(was.shape, Shape::Painted { .. });
         let [thinnest, thickest] = plan.ends();
         let (mut fill, mut clear) = (false, false);
-        let right = (ui.content_region_avail()[0] - room[0] - space::WORD).max(1.0);
-        bar::action_group_spaced(ui, space::WORD, |row| {
-            row.item(room[0], |ui| {
+        let width = ui.content_region_avail()[0];
+        across(ui, [width, side], &[Len::Is(room[0]), Len::REST], space::WORD, |n, cell| {
+            if n == 0 {
                 let tip = Tip::new("Painted", "Lighter is thicker, where you painted");
-                Card { id: "fog-painted-preview", tip, note: "", picture, icon: Icon::Paint, selected: false, off: None }.plain(ui, room);
-            });
-            row.item(right, |ui| ui.group(|| {
-                crate::ui::kit::words::muted(ui, "Thicker where you painted.");
-                bar::action_group_spaced(ui, space::FIELD, |buttons| {
+                Card { id: "fog-painted-preview", tip, note: "", picture, icon: Icon::Paint, selected: false, off: None }.plain(ui, [cell.width(), room[1]]);
+            } else {
+                column(ui, |body| {
+                    body.put(|_| crate::ui::kit::words::muted(ui, "Thicker where you painted."));
+                    body.put(|_| bar::action_group_spaced(ui, space::FIELD, |buttons| {
                     let does = if all { "All of the box it was painted in is as thick as its thickest" } else { "All of it is as thick as its thickest" };
                     let even = (thinnest == thickest && thickest > 0.0).then_some("It is as thick all over");
                     fill = buttons.show(Button::new("fog-fill-paint", "Fill", does).off(even));
                     let does = if all { "Takes the paint off. None of it is left until you paint more" } else { "Takes the paint off. It is whole again, as it was before the brush" };
                     let none = (all && thickest == 0.0).then_some("There is no paint on it");
                     clear = buttons.show(Button::new("fog-unpaint", "Clear", does).off(none));
+                    }));
                 });
-            }));
+            }
         });
         // A shape without paint is even already.
         let even = |amount: f32| (all || amount != 1.0).then(|| Plan::even(amount));

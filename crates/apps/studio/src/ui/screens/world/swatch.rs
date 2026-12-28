@@ -10,9 +10,9 @@ use super::land;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::colour::{ColourField, Kept, value::display};
+use crate::ui::kit::layout::{Len, Pad, column, flow, solve};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 
 const ACROSS: usize = 3;
@@ -40,24 +40,24 @@ pub(in crate::ui::screens) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize
 
 /// The same: the one that was pressed, and the one under the pointer.
 pub(super) fn cards_over(ui: &Ui, cards: &[Card<'_>]) -> [Option<usize>; 2] {
-    let [x, y] = ui.cursor_screen_pos();
-    let gap = space::ICON;
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    let widest = cards.iter().map(|card| ui.calc_text_size(card.tip.name)[0].ceil()).fold(1.0, f32::max);
-    let across = (((room + gap) / (widest + 3.0 * gap)).floor() as usize).clamp(1, ACROSS);
-    let w = ((room - (across - 1) as f32 * gap) / across as f32).floor().max(1.0);
     let [mut hit, mut over] = [None; 2];
-    for (n, card) in cards.iter().enumerate() {
-        ui.set_cursor_screen_pos([x + space::EDGE + (n % across) as f32 * (w + gap), y + gap + (n / across) as f32 * (SMALL[1] + gap)]);
-        let on = card.small(ui, w, "");
-        if on.clicked {
-            hit = Some(n);
-        }
-        if on.hovered {
-            over = Some(n);
-        }
-    }
-    end_at(ui, [x, y + 2.0 * gap + cards.len().div_ceil(across) as f32 * (SMALL[1] + gap)]);
+    column(ui, |body| body.inset(Pad::sides(space::EDGE, 0.0), |grid| grid.put(|width| {
+        let gap = space::FIELD;
+        let widest = cards.iter().map(|card| ui.calc_text_size(card.tip.name)[0].ceil()).fold(1.0, f32::max);
+        let least = widest + 3.0 * gap;
+        let columns = ((width + gap) / (least + gap)).floor() as usize;
+        let widths = solve(&vec![Len::REST; columns.clamp(1, ACROSS)], width, gap);
+        let w = widths.into_iter().map(|(_, width)| width).fold(width, f32::min);
+        flow(ui, width, [gap; 2], &vec![[w, SMALL[1]]; cards.len()], |n, tile| {
+            let on = cards[n].small(ui, tile.width(), "");
+            if on.clicked {
+                hit = Some(n);
+            }
+            if on.hovered {
+                over = Some(n);
+            }
+        });
+    })));
     [hit, over]
 }
 
