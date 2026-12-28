@@ -63,6 +63,9 @@ pub(super) fn steps_bar(ui: &Ui, col: &mut Column<'_>, done: [bool; 4]) -> Optio
     let link = Button::new(OPEN_STEPS.0, OPEN_STEPS.1, OPEN_STEPS.2).tone(Tone::Link);
     let link_w = link.natural(ui);
     let title = "Getting started";
+    if done.into_iter().all(|step| step) {
+        return col.put(|w| start::section_link(ui, title, &link, w)).then_some(Pressed::All);
+    }
     let steps_w = start::steps_width(ui, &steps) + INSET + 2.0 * space::WORD;
     let fits = start::title_width(ui, title) + steps_w + link_w + 3.0 * INSET <= col.width();
     col.put(|w| {

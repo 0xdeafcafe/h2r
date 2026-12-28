@@ -44,7 +44,7 @@ together so the disc and the checkbox stay within reach.
 | The foot | What the levels are read from, and **Games** |
 | **Show Home when ick opens** | An ordinary launch shows Home with the workspace held for **Carry on**. The option is off with fresh settings. Kept in the layout file (`Frame::ini`, `StartHidden`) |
 | **Where you were** | [What was open](#where-you-were). The last level has a large picture even on its own |
-| **Getting started** | Four steps in the heading and ten cards below it. Each has a picture on the left and a name and short description on the right. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
+| **Getting started** | Four steps in the heading until all four are complete. **Open** always opens the guide. Each card below has a picture, name and short description. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
 | **Needs you** | [What needs an answer](#needs-attention), each row with its button |
 | **Running now** | Each job with how far it is, and a level on its way with a cross that stops it. A press shows it where it runs (`shell::show_work`) |
 | **What's new** | Five entries from `ui::guide::NEWS`, four before the first disc. **Show me** opens an editor, **Read** opens the guide and **All of it** opens the change list |
