@@ -101,7 +101,6 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if let Some(n) = tabs::switch(ui, "vr-place", &PLACES, cx.app.vr_desk.place as usize) {
         cx.app.vr_desk.place = Place::ALL[n];
     }
-    ui.same_line_with_spacing(0.0, 0.0);
     bar::gap(ui);
     let waits = cx.studio.play.play.editor.keys.listening.is_some();
     let off = if !cx.studio.play.play.is_paired() {

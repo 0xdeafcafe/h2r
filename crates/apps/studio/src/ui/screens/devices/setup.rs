@@ -7,6 +7,7 @@ use dear_imgui_rs::Ui;
 use super::{Devices, PAD};
 use crate::app::device_hub::told;
 use crate::devices::{Ask, Kind, Met, Need, SetUp};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::Card;
 use crate::ui::kit::device::Model;
@@ -105,28 +106,32 @@ impl Devices {
         self.title(cx, &words, &about);
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + PAD, y]);
-        if let Some(device) = &done {
-            let words = format!("Play on {}", device.name);
-            let play = Button::new("device-setup-play", &words, "Builds the game, sends it there and starts it").icon(Icon::Play).tone(Tone::Primary).big();
-            if play.off(cx.app.devices.play_off(device).as_deref()).show(ui) {
-                self.pick(cx.app, &device.id);
-                self.ask(cx.app, "", &Ask::LeaveSetUp);
-                self.play(cx.app, device);
-                return;
-            }
-            ui.same_line_with_spacing(0.0, space::WORD);
-        }
-        let (words, does) = if done.is_some() { ("Done", "Shows the device") } else { ("Leave it for later", "What is done stays done, and Add a device goes on from here") };
-        if Button::new("device-setup-leave", words, does).show(ui) {
-            self.adding = false;
+        let played = bar::action_group_spaced(ui, space::word(), |row| {
             if let Some(device) = &done {
-                self.pick(cx.app, &device.id);
+                let words = format!("Play on {}", device.name);
+                let play = Button::new("device-setup-play", &words, "Builds the game, sends it there and starts it").icon(Icon::Play).tone(Tone::Primary).big();
+                if row.show(play.off(cx.app.devices.play_off(device).as_deref())) {
+                    self.pick(cx.app, &device.id);
+                    self.ask(cx.app, "", &Ask::LeaveSetUp);
+                    self.play(cx.app, device);
+                    return true;
+                }
+            }
+            let (words, does) = if done.is_some() { ("Done", "Shows the device") } else { ("Leave it for later", "What is done stays done, and Add a device goes on from here") };
+            if row.show(Button::new("device-setup-leave", words, does)) {
+                self.adding = false;
+                if let Some(device) = &done {
+                    self.pick(cx.app, &device.id);
+                    self.ask(cx.app, "", &Ask::LeaveSetUp);
+                }
+            }
+            if done.is_none() && row.show(Button::new("device-setup-other", "Another kind", "Goes back to the kinds of device")) {
                 self.ask(cx.app, "", &Ask::LeaveSetUp);
             }
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if done.is_none() && Button::new("device-setup-other", "Another kind", "Goes back to the kinds of device").show(ui) {
-            self.ask(cx.app, "", &Ask::LeaveSetUp);
+            false
+        });
+        if played {
+            return;
         }
         end_at(ui, [x, ui.item_rect_max()[1] + PAD]);
         if let Some(trouble) = &now.trouble {
@@ -185,30 +190,29 @@ impl Devices {
         ui.set_cursor_screen_pos([x, ui.cursor_screen_pos()[1]]);
         let act = told::need_act(need, kind);
         let mut go = false;
-        if need.typed() {
-            let (name, hint) = if need == Need::PairCode { ("Code", "123456") } else { ("Address", "192.168.1.20") };
-            let tip = Tip::new(name, told::need_how(need, kind));
-            TextField::new("device-need-typed", tip, hint, (room * 0.5).min(180.0)).show(ui, &mut self.setup.typed);
-            go = returned(ui) && !self.setup.typed.trim().is_empty();
-            ui.same_line_with_spacing(0.0, space::ICON);
-        }
-        if let Some((words, does)) = act {
-            let empty = need.typed() && self.setup.typed.trim().is_empty();
-            let off = empty.then_some(if need == Need::PairCode { "Type the code the Apple TV shows" } else { "Type its address" });
-            go |= Button::new("device-need-act", words, does).tone(Tone::Primary).off(off).show(ui);
-        }
-        if go {
-            self.need(cx, kind, need);
-        }
-        if *met == Met::Unseen {
-            if act.is_some() {
-                ui.same_line_with_spacing(0.0, space::WORD);
+        bar::action_group_spaced(ui, space::icon(), |row| {
+            if need.typed() {
+                let (name, hint) = if need == Need::PairCode { ("Code", "123456") } else { ("Address", "192.168.1.20") };
+                let tip = Tip::new(name, told::need_how(need, kind));
+                let width = (room * 0.5).min(180.0);
+                row.item(width, |ui| TextField::new("device-need-typed", tip, hint, width).show(ui, &mut self.setup.typed));
+                go = returned(ui) && !self.setup.typed.trim().is_empty();
             }
-            let does = "ick can't see this one from here, so you say when it is done";
-            if Button::new("device-need-said", "It is done", does).tone(if act.is_none() { Tone::Primary } else { Tone::default() }).show(ui) {
-                self.ask(cx.app, "", &Ask::Said { kind, need });
+            if let Some((words, does)) = act {
+                let empty = need.typed() && self.setup.typed.trim().is_empty();
+                let off = empty.then_some(if need == Need::PairCode { "Type the code the Apple TV shows" } else { "Type its address" });
+                go |= row.show(Button::new("device-need-act", words, does).tone(Tone::Primary).off(off));
             }
-        }
+            if go {
+                self.need(cx, kind, need);
+            }
+            if *met == Met::Unseen {
+                let does = "ick can't see this one from here, so you say when it is done";
+                if row.show(Button::new("device-need-said", "It is done", does).tone(if act.is_none() { Tone::Primary } else { Tone::default() })) {
+                    self.ask(cx.app, "", &Ask::Said { kind, need });
+                }
+            }
+        });
     }
 
     fn need(&mut self, cx: &mut Cx<'_, '_>, kind: Kind, need: Need) {

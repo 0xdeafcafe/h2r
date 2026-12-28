@@ -321,14 +321,19 @@ impl History {
         let off = self.front.say.trim().is_empty().then_some("Say what to change first");
         ui.set_cursor_screen_pos([x, at]);
         let tip = Tip::new("What to change", "It makes this again as you say. You still keep or discard it").key(Bound::Focused("Return"));
-        TextField::new("history-say", tip, "Say what to change", (wide - send_w - space::WORD).min(560.0)).show(ui, &mut self.front.say);
-        let enter = returned(ui) && off.is_none();
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if send.off(off).show(ui) || enter {
+        let field_width = (wide - send_w - space::word()).clamp(1.0, 560.0);
+        let ask = bar::action_group_spaced(ui, space::word(), |row| {
+            let enter = row.item(field_width, |ui| {
+                TextField::new("history-say", tip, "Say what to change", field_width).show(ui, &mut self.front.say);
+                returned(ui) && off.is_none()
+            });
+            row.show(send.off(off)) || enter
+        });
+        if ask {
             let words = std::mem::take(&mut self.front.say).trim().to_owned();
             self.asks.push(Ask::Say { key: entry.key.clone(), words });
         }
-        end_at(ui, [x, at + size::FIELD]);
+        end_at(ui, [x, ui.item_rect_max()[1]]);
     }
 
     /// The things, the one that is shown, and its values.

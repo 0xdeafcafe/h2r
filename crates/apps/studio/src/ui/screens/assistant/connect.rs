@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use crate::app::rush_session::Harness;
 use crate::assistant::connect::{Standing, install_url, limits, program};
 use crate::assistant::conversation::{Choice, Way};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, TextField};
@@ -17,7 +18,6 @@ use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{talk, words};
 use crate::ui::shell::Cx;
 
-use super::said::Line;
 
 #[derive(Default)]
 pub(super) struct Connect {
@@ -94,28 +94,31 @@ impl Connect {
             for limit in limits(choice) {
                 words::paragraph(ui, limit, t::DIM, w);
             }
-            let mut acts = Line::default();
-            let off = used.then_some("New conversations are with it already");
-            if acts.next(ui).show_in(&Button::new(&of("use"), "Use", "New conversations are with it").tone(Tone::Primary).off(off)) {
-                self.wrong = Self::pick(cx, choice);
-            }
-            match standing {
-                Standing::Missing => {
-                    acts.next(ui);
-                    button::web_link(ui, &of("get"), "Get it", install_url(choice));
+            bar::action_group_spaced(ui, space::icon(), |row| {
+                let off = used.then_some("New conversations are with it already");
+                if row.show(Button::new(&of("use"), "Use", "New conversations are with it").tone(Tone::Primary).off(off)) {
+                    self.wrong = Self::pick(cx, choice);
                 }
-                Standing::SignedOut | Standing::Ready(_) if !settings.keyed(choice) => {
-                    let does = format!("Opens the sign-in of {} itself, in a terminal. ick sees no password and no key", program(choice));
-                    let words = if standing.ready() { "Sign in again" } else { "Sign in" };
-                    if acts.next(ui).show_in(&Button::new(&of("sign-in"), words, &does).icon(Icon::Key)) {
-                        self.wrong = cx.app.assistant_sign_in(choice).err().unwrap_or_default();
+                match standing {
+                    Standing::Missing => {
+                        let url = install_url(choice);
+                        if row.show(Button::new(&of("get"), "Get it", url).tone(Tone::Link)) {
+                            button::open_web(ui, url);
+                        }
                     }
+                    Standing::SignedOut | Standing::Ready(_) if !settings.keyed(choice) => {
+                        let does = format!("Opens the sign-in of {} itself, in a terminal. ick sees no password and no key", program(choice));
+                        let words = if standing.ready() { "Sign in again" } else { "Sign in" };
+                        if row.show(Button::new(&of("sign-in"), words, &does).icon(Icon::Key)) {
+                            self.wrong = cx.app.assistant_sign_in(choice).err().unwrap_or_default();
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            }
-            if acts.next(ui).show_in(&Button::new(&of("look"), "Look again", "Asks the program again whether it is signed in").tone(Tone::Link)) {
-                cx.app.assistant.links.look_again();
-            }
+                if row.show(Button::new(&of("look"), "Look again", "Asks the program again whether it is signed in").tone(Tone::Link)) {
+                    cx.app.assistant.links.look_again();
+                }
+            });
             if choice.way != Way::Rush {
                 self.key(cx, choice, settings.keyed(choice), w);
             }
@@ -146,8 +149,7 @@ impl Connect {
         let id = choice.id();
         let of = |name: &str| format!("assistant-{id}-{name}");
         if keyed {
-            let mut acts = Line::default();
-            if acts.next(ui).show_in(&Button::new(&of("key-out"), "Remove API key", "Takes your key out of the Keychain. Its own sign-in is used again")) {
+            if Button::new(&of("key-out"), "Remove API key", "Takes your key out of the Keychain. Its own sign-in is used again").show(ui) {
                 self.wrong = cx.app.assistant_key(choice.runs, "").err().unwrap_or_default();
             }
             return;
@@ -158,12 +160,17 @@ impl Connect {
         let tip = Tip::new("API key", "Your own key, billed to your API account. It is kept in the Keychain and nowhere else");
         let button = Button::new("save", "Save", "").natural(ui).max(size::DIALOG_BUTTON[0] * 0.6);
         let [x, y] = ui.cursor_screen_pos();
-        TextField::new(&of("key"), tip, hint, width - button - space::ICON).secret().off(off).show(ui, typed);
-        let returned = field::returned(ui);
-        ui.set_cursor_screen_pos([x + width - button, y]);
-        let none = off.or(typed.trim().is_empty().then_some("Type or paste a key first"));
-        let save = Button::new(&of("key-in"), "Save", "Puts the key in the Keychain and uses it from now on").width(button).off(none).show(ui);
-        if save || (returned && none.is_none()) {
+        let field_width = (width - button - space::icon()).max(1.0);
+        let save = bar::action_group_spaced(ui, space::icon(), |row| {
+            let returned = row.item(field_width, |ui| {
+                TextField::new(&of("key"), tip, hint, field_width).secret().off(off).show(ui, typed);
+                field::returned(ui)
+            });
+            let none = off.or(typed.trim().is_empty().then_some("Type or paste a key first"));
+            row.show(Button::new(&of("key-in"), "Save", "Puts the key in the Keychain and uses it from now on").width(button).off(none))
+                || (returned && none.is_none())
+        });
+        if save {
             self.wrong = match cx.app.assistant_key(choice.runs, &std::mem::take(typed)) {
                 Ok(()) => String::new(),
                 Err(why) => why,

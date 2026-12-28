@@ -16,6 +16,7 @@ use crate::app::ui_screens::scene::{Step, clock};
 use crate::app::{Action, Pick};
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Number;
@@ -353,13 +354,14 @@ fn head(cx: &mut Cx<'_, '_>, pick: &Pick) {
     Words::Strong.show(ui, &cx.studio.fonts(), name(pick));
     at += size::ROW + space::ICON;
     ui.set_cursor_screen_pos([x + space::EDGE, at]);
-    let half = ((w - space::WORD) * 0.5).floor();
+    let half = ((w - space::word()) * 0.5).floor();
     let off = open_off(cx.app, pick);
-    if Button::new("ui-about-open", "Open", "Shows its pieces, to move and change them").key(Bound::Own("Return")).tone(Tone::Primary).width(half).off(off).show(ui) {
-        open(cx, pick);
-    }
-    ui.same_line_with_spacing(0.0, space::WORD);
-    export(cx, half);
+    bar::action_group_spaced(ui, space::word(), |row| {
+        if row.show(Button::new("ui-about-open", "Open", "Shows its pieces, to move and change them").key(Bound::Own("Return")).tone(Tone::Primary).width(half).off(off)) {
+            open(cx, pick);
+        }
+        row.item(half, |_| export(cx, half));
+    });
     end_at(ui, [x, at + size::BUTTON + space::EDGE]);
 }
 

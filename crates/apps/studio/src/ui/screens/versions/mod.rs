@@ -206,26 +206,28 @@ impl Versions {
         ui.set_cursor_screen_pos([left, y + top]);
         let off = (!cx.studio.dialogs).then_some("File pickers open in the window only");
         let choose = Button::new("versions-choose", "Choose\u{2026}", "Picks the folder").beside_field().off(off);
-        let field_w = w - choose.natural(ui) - space::WORD;
+        let field_w = w - choose.natural(ui) - space::word();
         let tip = Tip::new("Folder", "Where the project is kept, as a full path").note("Not ick's own data folder");
-        TextField::new("versions-folder", tip, "/path/to/project", field_w).show(ui, &mut self.folder);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if choose.show(ui)
-            && let Some(at) = FileDialog::new().set_title("Choose the project's folder").pick_folder()
-        {
-            self.folder = at.display().to_string();
-        }
+        bar::action_group_spaced(ui, space::word(), |row| {
+            row.item(field_w, |ui| TextField::new("versions-folder", tip, "/path/to/project", field_w).show(ui, &mut self.folder));
+            if row.show(choose)
+                && let Some(at) = FileDialog::new().set_title("Choose the project's folder").pick_folder()
+            {
+                self.folder = at.display().to_string();
+            }
+        });
         let folder = self.folder.trim().to_owned();
         let off = folder.is_empty().then_some("Say which folder first");
         ui.set_cursor_screen_pos([left, y + top + size::FIELD + space::EDGE]);
-        let start = Button::new("versions-start", "Start here", "Makes a Git history in this folder, with the rules that leave built maps out and keep pictures and sounds in LFS");
-        if start.tone(Tone::Primary).off(off).show(ui) {
-            call(cx, m::HISTORY_START, json!({"root": folder}));
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("versions-open", "Open it", "Uses the Git history this folder has already").off(off).show(ui) {
-            call(cx, m::HISTORY_OPEN, json!({"root": folder}));
-        }
+        bar::action_group_spaced(ui, space::word(), |row| {
+            let start = Button::new("versions-start", "Start here", "Makes a Git history in this folder, with the rules that leave built maps out and keep pictures and sounds in LFS");
+            if row.show(start.tone(Tone::Primary).off(off)) {
+                call(cx, m::HISTORY_START, json!({"root": folder}));
+            }
+            if row.show(Button::new("versions-open", "Open it", "Uses the Git history this folder has already").off(off)) {
+                call(cx, m::HISTORY_OPEN, json!({"root": folder}));
+            }
+        });
         end_at(ui, [x, y + room[1]]);
     }
 }

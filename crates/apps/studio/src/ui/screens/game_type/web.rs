@@ -5,24 +5,28 @@ use dear_imgui_rs::Ui;
 
 use crate::app::{Action, App};
 use crate::theme::{self, Fonts};
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, ButtonKind};
 use crate::ui::kit::code::{frame, paint};
 use crate::ui::kit::tips;
 
 /// The spike has a separate, disposable model. Only its last confirmed text is
 /// painted here. The native script's file watcher never sees these edits.
 pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &Fonts) {
-    let save = {
-        let _disabled = theme::off_if(ui, !app.rules_view.model_ready(), "The script model is not ready yet");
-        crate::ui::kit::button::Button::from_label("Save", crate::ui::kit::button::ButtonKind::Primary).show(ui)
-    };
-    if save {
-        app.dispatch(Action::SaveRules);
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text("Record the disposable model's version");
-    }
-    ui.same_line();
-    crate::ui::kit::words::muted(ui, "Disposable Rules script");
+    bar::action_group(ui, |row| {
+        let save = {
+            let _disabled = theme::off_if(ui, !app.rules_view.model_ready(), "The script model is not ready yet");
+            row.show(Button::from_label("Save", ButtonKind::Primary))
+        };
+        if save {
+            app.dispatch(Action::SaveRules);
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip_text("Record the disposable model's version");
+        }
+        let title = "Disposable Rules script";
+        row.item(ui.calc_text_size(title)[0], |ui| crate::ui::kit::words::muted(ui, title));
+    });
     let view = &mut app.rules_view;
     if let Some(error) = &view.error {
         crate::ui::kit::feedback::copy_line(ui, "rules-web-error", error, theme::ERROR);

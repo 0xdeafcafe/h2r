@@ -9,6 +9,7 @@ use dear_imgui_rs::Ui;
 use super::{Devices, PAD, said};
 use crate::app::device_hub::told;
 use crate::devices::{Ask, Beside, Device, Item, Sort, Store};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
@@ -168,34 +169,34 @@ impl Devices {
         let away = away.as_deref();
         let none = |list: &[String], why: &'static str| if list.is_empty() { Some(why) } else { None };
 
-        let send = counted("Send", can.send.len(), "");
-        let does = "Puts the ticked ones there as they are here";
-        let off = away.or(none(&can.send, "Tick something that is not sent, or that is older there"));
-        if Button::new("device-send", &send, does).off(off).show(ui) {
-            self.act(cx, device, |device| Ask::Send { device, items: can.send.clone() });
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        let remove = counted("Remove", can.remove.len(), if can.lost.is_empty() { "" } else { "…" });
-        let off = away.or(none(&can.remove, "Tick something that is on it"));
-        if Button::new("device-remove", &remove, "Takes the ticked ones off the device. What is here stays").off(off).show(ui) {
-            if can.lost.is_empty() {
-                self.act(cx, device, |device| Ask::Remove { device, items: can.remove.clone() });
-            } else {
-                self.holds.asks = true;
+        bar::action_group_spaced(ui, space::word(), |row| {
+            let send = counted("Send", can.send.len(), "");
+            let does = "Puts the ticked ones there as they are here";
+            let off = away.or(none(&can.send, "Tick something that is not sent, or that is older there"));
+            if row.show(Button::new("device-send", &send, does).off(off)) {
+                self.act(cx, device, |device| Ask::Send { device, items: can.send.clone() });
             }
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        let bring = counted("Bring back", can.bring.len(), "");
-        let off = away.or(none(&can.bring, "Tick a save that is only there, or newer there"));
-        if Button::new("device-bring", &bring, "Copies the ticked saves to this computer").off(off).show(ui) {
-            self.act(cx, device, |device| Ask::Bring { device, items: can.bring.clone() });
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        let off = away.or(store.reads.then_some("It is being read"));
-        if Tool::new("device-read", Icon::Refresh, "Read it again", "Looks at what is on the device now").side(size::BUTTON).off(off).show(ui) {
-            self.ask(cx.app, &device.id, &Ask::Read { device: device.id.clone() });
-        }
-        end_at(ui, [x, y + 2.0 * space::EDGE + size::BUTTON]);
+            let remove = counted("Remove", can.remove.len(), if can.lost.is_empty() { "" } else { "…" });
+            let off = away.or(none(&can.remove, "Tick something that is on it"));
+            if row.show(Button::new("device-remove", &remove, "Takes the ticked ones off the device. What is here stays").off(off)) {
+                if can.lost.is_empty() {
+                    self.act(cx, device, |device| Ask::Remove { device, items: can.remove.clone() });
+                } else {
+                    self.holds.asks = true;
+                }
+            }
+            let bring = counted("Bring back", can.bring.len(), "");
+            let off = away.or(none(&can.bring, "Tick a save that is only there, or newer there"));
+            if row.show(Button::new("device-bring", &bring, "Copies the ticked saves to this computer").off(off)) {
+                self.act(cx, device, |device| Ask::Bring { device, items: can.bring.clone() });
+            }
+            let off = away.or(store.reads.then_some("It is being read"));
+            if row.item(size::button(), |ui| Tool::new("device-read", Icon::Refresh, "Read it again", "Looks at what is on the device now").side(size::button()).off(off).show(ui)) {
+                self.ask(cx.app, &device.id, &Ask::Read { device: device.id.clone() });
+            }
+        });
+        let foot = (y + space::edge() + size::button()).max(ui.item_rect_max()[1]);
+        end_at(ui, [x, foot + space::edge()]);
     }
 
     /// Asks for `ask`, and unticks what it was about.

@@ -349,7 +349,6 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if let Some(n) = tabs::switch(ui, "vr-shows", &shows, wear.shows as usize) {
         cx.app.vr_desk.wear.show(Shows::ALL[n]);
     }
-    ui.same_line_with_spacing(0.0, 0.0);
     bar::gap(ui);
     let all = [
         ("vr-both", Icon::Split, "Both eyes", "Draws the two eyes side by side, or the left one alone", "O", Some(wear.both), Does::Both),

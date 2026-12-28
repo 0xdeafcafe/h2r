@@ -116,11 +116,13 @@ pub(super) fn conflict_band(ui: &Ui, w: f32, e: &Entry, d: &mut Draft) -> f32 {
         ("script-take", "Take the level's", "Puts the level's text here and lets the changes go"),
     ];
     let mut hit = [false; 2];
-    for (n, (id, words, does)) in buttons.into_iter().enumerate() {
-        ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], mid(y, size::PANE_TOOLS, size::FIELD)]);
-        hit[n] = Button::new(id, words, does).beside_field().show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-    }
+    ui.set_cursor_screen_pos([x, mid(y, size::PANE_TOOLS, size::field())]);
+    bar::action_group_spaced(ui, space::word(), |row| {
+        for (n, (id, words, does)) in buttons.into_iter().enumerate() {
+            hit[n] = row.show(Button::new(id, words, does).beside_field());
+        }
+    });
+    ui.set_cursor_screen_pos([ui.item_rect_max()[0] + space::word(), mid(y, size::PANE_TOOLS, size::TOOL)]);
     bar::word(ui, "The level's version of it has changed too");
     end_at(ui, [x, y + size::PANE_TOOLS]);
     if hit[0] {

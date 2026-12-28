@@ -18,6 +18,7 @@ use crate::device_build::android_key::{self, Refusal};
 use crate::device_build::signing::{self, Inventory};
 use crate::device_build::{Action, Target};
 use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
@@ -217,11 +218,12 @@ impl Signing {
         let missing = (!matches!(self.android.key.state, android_key::State::Present(_))).then_some("There is no debug key to export");
         let (mut export, mut import) = (false, false);
         prop("device-key-move", Tip::new("Another Mac", "Moves the key, so that Mac can update an app this one installed")).form(ui, |_, _| {
-            let does = "Copies the key to a file you choose. Keep the file to yourself: whoever has it can update your apps";
-            export = Button::new("device-key-export", "Export key…", does).icon(Icon::Upload).off(working.or(missing)).show(ui);
-            ui.same_line_with_spacing(0.0, space::WORD);
-            let does = "Reads a key another Mac exported, and asks before it takes the place of this one";
-            import = Button::new("device-key-import", "Import key…", does).icon(Icon::Download).off(working).show(ui);
+            bar::action_group_spaced(ui, space::word(), |row| {
+                let does = "Copies the key to a file you choose. Keep the file to yourself: whoever has it can update your apps";
+                export = row.show(Button::new("device-key-export", "Export key…", does).icon(Icon::Upload).off(working.or(missing)));
+                let does = "Reads a key another Mac exported, and asks before it takes the place of this one";
+                import = row.show(Button::new("device-key-import", "Import key…", does).icon(Icon::Download).off(working));
+            });
         });
         said(ui, None, "A headset keeps the game's saves only for updates signed with the key that installed it.");
         if let Some((words, level)) = &self.android.result {
@@ -337,16 +339,17 @@ impl Signing {
         let tip = Tip::new("Signing folder", does);
         prop("device-xbox-keys", tip).form(ui, |w, _| {
             let browse = Button::new("device-keys-browse", "Choose…", "Picks the folder").beside_field();
-            let browse_w = if dialogs { browse.natural(ui) + space::ICON } else { 0.0 };
-            TextField::new("device-xbox-keys", tip, "The usual development folder", w - browse_w).show(ui, &mut self.xbox_folder);
-            if dialogs {
-                ui.same_line_with_spacing(0.0, space::ICON);
-                if browse.show(ui)
-                    && let Some(path) = FileDialog::new().set_title("Xbox development signing folder").pick_folder()
-                {
-                    self.xbox_folder = path.display().to_string();
+            let browse_w = if dialogs { browse.natural(ui) + space::icon() } else { 0.0 };
+            bar::action_group_spaced(ui, space::icon(), |row| {
+                row.item(w - browse_w, |ui| TextField::new("device-xbox-keys", tip, "The usual development folder", w - browse_w).show(ui, &mut self.xbox_folder));
+                if dialogs {
+                    if row.show(browse)
+                        && let Some(path) = FileDialog::new().set_title("Xbox development signing folder").pick_folder()
+                    {
+                        self.xbox_folder = path.display().to_string();
+                    }
                 }
-            }
+            });
         });
         said(ui, None, "Use the same folder for every update, and keep it to yourself.");
     }
@@ -392,22 +395,24 @@ impl Signing {
         let does = "The Apple team a build is signed for. With nobody picked, Install uses the project's own team";
         let tip = Tip::new("Signed by", does);
         prop("device-teams", tip).form(ui, |w, _| {
-            Combo::new("device-teams", tip, &shown, w - size::FIELD - space::ICON).list(ui, || {
-                for (id, label) in &items {
-                    let does = if id.is_empty() { "Builds it with no signature. Install then uses the project's team" } else { "Xcode signs it for this team" };
-                    if MenuRow::new(&format!("device-team-{id}"), label).does(does).radio(!*manual && *selected == *id).show(ui) {
-                        *manual = false;
-                        selected.clone_from(id);
+            bar::action_group_spaced(ui, space::icon(), |row| {
+                let width = w - size::field() - space::icon();
+                row.item(width, |ui| Combo::new("device-teams", tip, &shown, width).list(ui, || {
+                    for (id, label) in &items {
+                        let does = if id.is_empty() { "Builds it with no signature. Install then uses the project's team" } else { "Xcode signs it for this team" };
+                        if MenuRow::new(&format!("device-team-{id}"), label).does(does).radio(!*manual && *selected == *id).show(ui) {
+                            *manual = false;
+                            selected.clone_from(id);
+                        }
                     }
-                }
-                rule(ui);
-                if MenuRow::new("device-team-typed", "Type a team ID…").does("Opens a field for a team this Mac does not list").radio(*manual).show(ui) {
-                    *manual = true;
-                }
+                    rule(ui);
+                    if MenuRow::new("device-team-typed", "Type a team ID…").does("Opens a field for a team this Mac does not list").radio(*manual).show(ui) {
+                        *manual = true;
+                    }
+                }));
+                let tool = Tool::new("device-team-refresh", Icon::Refresh, "Read the teams again", "Looks in this Mac's keychain and the Xcode projects");
+                again = row.item(size::field(), |ui| tool.side(size::field()).off(looking).show(ui));
             });
-            ui.same_line_with_spacing(0.0, space::ICON);
-            let tool = Tool::new("device-team-refresh", Icon::Refresh, "Read the teams again", "Looks in this Mac's keychain and the Xcode projects");
-            again = tool.side(size::FIELD).off(looking).show(ui);
         });
         if *manual {
             let tip = Tip::new("Team ID", "The team's own ID, from its Apple developer account").note("10 letters and numbers");

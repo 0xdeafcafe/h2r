@@ -18,6 +18,7 @@ use crate::assistant::conversation::{Changed, Conversation, Entry, Went, Yours};
 use crate::assistant::wire::clip;
 use crate::assistant::says;
 use crate::ui::interact;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
@@ -469,29 +470,30 @@ impl Page<'_, '_> {
                     todo.push(Do::Fold(rows(id)));
                 }
             }
-            let mut acts = Line::default();
-            if !over && acts.next(ui).show_in(&Button::new(&format!("assistant-keep-{id}"), "Accept", "Keeps it, and folds the card").tone(Tone::Primary)) {
-                todo.push(Do::Keep(id.to_owned()));
-            }
-            if !c.undone && c.review.is_none() {
-                let off = match c.step {
-                    None => Some("It was made before ick was last opened: undo it on its own page"),
-                    Some(step) if !self.app.can_take_back(step) => Some("Later changes sit on top of it: undo those first"),
-                    Some(_) => None,
-                };
-                if acts.next(ui).show_in(&Button::new(&format!("assistant-undo-{id}"), "Take back", "Puts every value back as it was").icon(Icon::Undo).off(off)) {
-                    todo.push(Do::Undo(id.to_owned()));
+            bar::action_group_spaced(ui, space::icon(), |row| {
+                if !over && row.show(Button::new(&format!("assistant-keep-{id}"), "Accept", "Keeps it, and folds the card").tone(Tone::Primary)) {
+                    todo.push(Do::Keep(id.to_owned()));
                 }
-            }
-            if let Some(item) = c.review {
-                let does = "Opens it in Review, where you pick which of it to take";
-                if acts.next(ui).show_in(&Button::new(&format!("assistant-review-{id}"), "Pick in Review", does)) {
-                    todo.push(Do::Review(item));
+                if !c.undone && c.review.is_none() {
+                    let off = match c.step {
+                        None => Some("It was made before ick was last opened: undo it on its own page"),
+                        Some(step) if !self.app.can_take_back(step) => Some("Later changes sit on top of it: undo those first"),
+                        Some(_) => None,
+                    };
+                    if row.show(Button::new(&format!("assistant-undo-{id}"), "Take back", "Puts every value back as it was").icon(Icon::Undo).off(off)) {
+                        todo.push(Do::Undo(id.to_owned()));
+                    }
                 }
-            }
-            if over && acts.next(ui).show_in(&Button::new(&format!("assistant-fold-{id}"), "Fold", "Makes the card one line again").tone(Tone::Link)) {
-                todo.push(Do::Fold(card(id)));
-            }
+                if let Some(item) = c.review {
+                    let does = "Opens it in Review, where you pick which of it to take";
+                    if row.show(Button::new(&format!("assistant-review-{id}"), "Pick in Review", does)) {
+                        todo.push(Do::Review(item));
+                    }
+                }
+                if over && row.show(Button::new(&format!("assistant-fold-{id}"), "Fold", "Makes the card one line again").tone(Tone::Link)) {
+                    todo.push(Do::Fold(card(id)));
+                }
+            });
         });
         self.todo.extend(todo);
     }
@@ -515,30 +517,6 @@ impl Page<'_, '_> {
             }
         });
         self.todo.extend(todo);
-    }
-}
-
-/// Buttons one after another at the foot of a card.
-#[derive(Default)]
-pub(super) struct Line {
-    begun: bool,
-}
-
-/// Where the next button of a [`Line`] goes.
-pub(super) struct Spot<'a>(&'a Ui);
-
-impl Line {
-    pub(super) fn next<'a>(&mut self, ui: &'a Ui) -> Spot<'a> {
-        if std::mem::replace(&mut self.begun, true) {
-            ui.same_line_with_spacing(0.0, space::ICON);
-        }
-        Spot(ui)
-    }
-}
-
-impl Spot<'_> {
-    pub(super) fn show_in(self, button: &Button<'_>) -> bool {
-        button.show(self.0)
     }
 }
 

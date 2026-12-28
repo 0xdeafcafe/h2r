@@ -10,6 +10,7 @@ use super::{History, icon, upload};
 use crate::app::frame::plural;
 use crate::app::past::{Ask, Choice, Detail, Entry, Stands};
 use crate::theme;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::either::{Either, Face};
 use crate::ui::kit::tips::Bound;
@@ -37,13 +38,14 @@ impl History {
             text(ui, &theme::paint(), x, y, HEAD, room[0], t::TEXT, &words)
         };
         ui.set_cursor_screen_pos([x + used + 2.0 * space::EDGE, mid(y, HEAD, size::BUTTON)]);
-        if Button::new("history-all-now", mine, "Leaves every one of these as it is now").tone(Tone::Link).show(ui) {
-            self.asks.push(Ask::Choose { key: key(), clash: None, takes_back: false });
-        }
-        ui.same_line_with_spacing(0.0, 2.0 * space::EDGE);
-        if Button::new("history-all-then", theirs, puts).tone(Tone::Link).show(ui) {
-            self.asks.push(Ask::Choose { key: key(), clash: None, takes_back: true });
-        }
+        bar::action_group_spaced(ui, 2.0 * space::edge(), |row| {
+            if row.show(Button::new("history-all-now", mine, "Leaves every one of these as it is now").tone(Tone::Link)) {
+                self.asks.push(Ask::Choose { key: key(), clash: None, takes_back: false });
+            }
+            if row.show(Button::new("history-all-then", theirs, puts).tone(Tone::Link)) {
+                self.asks.push(Ask::Choose { key: key(), clash: None, takes_back: true });
+            }
+        });
 
         let foot_height = size::dialog_button_height() + 2.0 * space::word();
         ui.set_cursor_screen_pos([x, y + HEAD]);
@@ -78,17 +80,18 @@ impl History {
         let [go, does] = if waits { ["Keep it", "Takes it in as you chose"] } else { ["Undo it", "Puts back what you chose, as a new entry"] };
         let go = Button::new("history-settle", go, does).tone(Tone::Primary);
         ui.set_cursor_screen_pos([x, mid(foot, foot_height, size::dialog_button_height())]);
-        if go.off((left > 0).then_some(wait.as_str())).dialog(ui).show(ui) {
-            self.asks.push(Ask::Settle(key()));
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("history-unsettle", "Cancel", "Leaves everything as it is").key(Bound::Own("Esc")).dialog(ui).show(ui) {
-            cx.app.past.page.choosing = false;
-        }
+        bar::action_group_spaced(ui, space::word(), |row| {
+            if row.show(go.off((left > 0).then_some(wait.as_str())).dialog(ui)) {
+                self.asks.push(Ask::Settle(key()));
+            }
+            if row.show(Button::new("history-unsettle", "Cancel", "Leaves everything as it is").key(Bound::Own("Esc")).dialog(ui)) {
+                cx.app.past.page.choosing = false;
+            }
+        });
         if left > 0 {
-            ui.same_line_with_spacing(0.0, 2.0 * space::EDGE);
-            let [x, _] = ui.cursor_screen_pos();
-            text(ui, &theme::paint(), x, foot, foot_height, 240.0, t::DIM, &wait);
+            let wait_x = ui.item_rect_max()[0] + 2.0 * space::edge();
+            let width = (x + room[0] - wait_x).clamp(0.0, 240.0);
+            text(ui, &theme::paint(), wait_x, foot, foot_height, width, t::DIM, &wait);
         }
         end_at(ui, [x, y + room[1]]);
     }
