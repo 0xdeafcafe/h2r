@@ -27,11 +27,10 @@ source, **Show**, the lamp and the lighting choice beside the switch
 between **Timeline** and **Form**. The lamp changes the level's light.
 Particles keep their own colours.
 
-**Properties** starts with [Edits apply to](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map).
-**Backdrop** follows it. The Effect screen and Tag preview share that
-choice. **Grid** draws before the particles so their blends and distortion
-sample it. **Plain** adds **Behind it** to choose a dark or light ground.
-**Level** is for model previews.
+An effect opens paused at the earliest tick with the most particles in
+the first 20 seconds. The camera frames that burst. The preview starts
+with a plain background. **Show** offers **Grid** and **Light background**.
+The particle draw samples the grid when blending and distorting its pixels.
 
 | Size | Points |
 |---|---|
@@ -63,6 +62,11 @@ starts there.
 A tick at the left of a track mutes it on hover. **Curves** shows the picked
 track's curves together, with their numbers at the left.
 
+The first particle starts selected with its curves expanded. The timeline
+starts with the authored events in view, for at least one second when a
+longer tail continues past them. **Fit** includes every part's full duration.
+Select **At once** or clear the selection to see the effect's settings.
+
 ## A particle
 
 | Section | Holds |
@@ -82,13 +86,13 @@ curves with the space between them filled.
 
 | Part | Does |
 |---|---|
-| Fired from | An object of the level, or nothing. Each particle starts at the object's marker of that name; the object shows as its box and its markers. A name the game knows itself (`up`, `gravity`, `normal`, `forward`, `backward`, `reflection`) is a way, not a marker: the track says it in words ("upwards") and its particles go that way |
-| Drag, wheel, F | Turns, zooms, fits. A [controller](../component-kit.md#a-controller) flies it |
-| Show | Where each particle starts, its path, its box, the ground, a figure for size |
+| Fired from | Starts with the closest object that refers to the effect, if there is one. Each particle starts at the object's named marker. The game's own directions (`up`, `gravity`, `normal`, `forward`, `backward`, `reflection`) appear in words such as "upwards" |
+| Drag, wheel, F | Turns, zooms, frames the visible effect. A [controller](../component-kit.md#a-controller) flies it |
+| Show | Grid, light background, emission shapes, paths, bounds, ground, scale figure, preview mode and dependencies |
 | Again | Plays it once more from the start |
 | Lamp | Changes the lighting of the level. The particles use their own colours |
 
-**Preview** runs the local clock. **In the game** keeps the timeline and
+**Show → Preview** runs the local clock. **Show → In the game** keeps the timeline and
 properties in place and shows the paired desktop game's picture. A click
 (Enter for the centre) casts from the frame camera against the open
 level's triangles. The point and facing normal ignore moving objects.
@@ -96,7 +100,7 @@ level's triangles. The point and facing normal ignore moving objects.
 markers. Changing level, effect or game epoch discards the target. Losing
 an object clears its marker. These choices do not edit the tag.
 
-**Dependencies** checks the effect and its direct references against the
+**Show → Dependencies** checks the effect and its direct references against the
 loaded tag set, or the map's own entries before that set arrives. Hover a
 missing name for its path. Bring missing tags into the map before using
 **Play level** for the usual build and reload path. The browser has the

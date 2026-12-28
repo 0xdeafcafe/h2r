@@ -72,7 +72,10 @@ pub(super) fn code(part: Part) -> u32 {
 /// Where an item at `marker` is, beside its name: a way of the game's own,
 /// or a marker of the object.
 pub(super) fn starts_at(marker: &str) -> String {
-    way(marker).map_or_else(|| format!("at its marker {marker}"), |w| w.words.to_owned())
+    way(marker).map_or_else(
+        || format!("at the {}", marker.strip_prefix("primary_").or_else(|| marker.strip_prefix("primary ")).unwrap_or(marker).replace('_', " ")),
+        |w| w.words.to_owned(),
+    )
 }
 
 /// What the number `code` is of.
@@ -232,6 +235,22 @@ impl Line {
             Item::Key(k) => keys.get(*k as usize).is_some_and(|(c, _)| here(part(*c))),
         });
         self.muted.retain(|id| open.item(*id).is_some());
+        if open.line.items.is_empty() {
+            self.span.fit();
+        }
+    }
+
+    pub(super) fn open_first(&mut self, open: &Open) {
+        if let Some(first) = open.line.items.iter().find(|item| item.kind == Kind::Particles) {
+            self.pick(&[first.id]);
+            self.open.insert(code(Part::Item(first.id)));
+        }
+        // Fit the authored events. Long tails remain on their bars and Fit
+        // shows their full duration.
+        let authored = open.line.events.last().map_or(0.0, |event| event.end as f32).max(1.0);
+        if open.length() > authored * 1.02 {
+            self.span.look(Some([0.0, authored * 1.02]));
+        }
     }
 
     /// Picks `items` alone, and brings the first into sight.
@@ -315,7 +334,7 @@ impl Line {
         for n in 0..count {
             let Some(source) = open.source(item.id, n) else { continue };
             for (curve, line) in source.view.curves.iter().zip(&source.lines) {
-                if !all && !curve.shape.is_moving() {
+                if !all && curve.id.curve != CurveName::Size && !curve.shape.is_moving() {
                     continue;
                 }
                 let length = item.length.unwrap_or(0.0);
@@ -325,6 +344,7 @@ impl Line {
                     _ => length + item.after,
                 };
                 let (words, unit) = curve_words(curve.id.curve);
+                let words = if curve.id.curve == CurveName::Size { "How big" } else { words };
                 let name = if count > 1 { format!("{words}, {}", n + 1) } else { words.to_owned() };
                 rows.push(self.lane(Part::Curve(curve.id), 2, &name, (&curve.shape, line, unit), [item.start, over.max(TICK)], lanes));
             }
@@ -994,7 +1014,8 @@ mod tests {
     #[test]
     fn a_marker_is_told_from_a_way_of_the_games() {
         assert_eq!(starts_at("up"), "upwards");
-        assert_eq!(starts_at("up_front"), "at its marker up_front");
+        assert_eq!(starts_at("up_front"), "at the up front");
+        assert_eq!(starts_at("primary_trigger"), "at the trigger");
     }
 
     #[test]
