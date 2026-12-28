@@ -517,7 +517,7 @@ impl Cx<'_, '_> {
                         .side(cell.width().min(cell.height()))
                         .show(ui)
                 {
-                    self.actions.push(Action::OpenPage(page.to_owned()));
+                    self.actions.push(Action::Go(crate::app::shell::Dest::Key(page.to_owned())));
                 }
             })
         });
