@@ -334,15 +334,17 @@ fn the_program_beside_studio_comes_before_the_one_beside_h2() {
 fn a_missing_program_is_said_in_words_once() {
     let t = Temp::new("level-view-missing");
     let mut app = super::super::testing::editor(&t);
+    let exe = t.0.join(format!("ick{}", std::env::consts::EXE_SUFFIX));
+    let find = || find_beside(Some(&exe), None);
     let mut view = LevelView { enabled: true, ..Default::default() };
     let now = Instant::now();
-    view.step(&mut app, None, || None, now);
+    view.step(&mut app, None, find, now);
     assert_eq!(view.failure(), Some(missing().as_str()), "the World says it");
     assert_eq!(app.unseen_error(), Some(missing().as_str()), "and the footer");
     app.error_seen();
     view.restart();
-    view.step(&mut app, None, || None, now);
-    assert!(view.failure().is_some());
+    view.step(&mut app, None, find, now);
+    assert_eq!(view.failure(), Some(missing().as_str()), "the World still says it");
     assert_eq!(app.unseen_error(), None, "the footer does not say it again");
 }
 
