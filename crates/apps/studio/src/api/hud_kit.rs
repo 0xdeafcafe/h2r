@@ -468,7 +468,8 @@ fn list_item(checkout: &Path, path: &Path) -> Result<(), RpcError> {
         preset: None,
     });
     manifest.validate().map_err(|e| err(code::REFUSED, e.to_string()))?;
-    std::fs::write(&manifest_path, manifest.to_toml()).map_err(|e| failed(format!("{}: {e}", manifest_path.display())))
+    let now = manifest.to_toml_over(&text).map_err(|e| err(code::REFUSED, e.to_string()))?;
+    std::fs::write(&manifest_path, now).map_err(|e| failed(format!("{}: {e}", manifest_path.display())))
 }
 
 fn render(app: &mut App, p: &P) -> Reply {

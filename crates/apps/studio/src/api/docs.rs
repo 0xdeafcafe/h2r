@@ -324,6 +324,11 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 run(app, Action::CloseDoc(doc), false)?;
                 return Ok(json!({ "closed": true }));
             }
+            // As `doc.save` takes it: the script in front has a tab and no tool.
+            if p.str("doc")? == "rules" {
+                run(app, Action::CloseDoc(Doc::Rules), p.bool("discard")?)?;
+                return Ok(json!({ "closed": true }));
+            }
             let t = parse_doc(p.str("doc")?)?;
             if t == ToolKind::Package {
                 run(app, Action::CloseDoc(Doc::Package), false)?;

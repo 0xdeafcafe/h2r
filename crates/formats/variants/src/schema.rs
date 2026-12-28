@@ -491,10 +491,13 @@ impl Schema {
     /// (read from the retail tag): `engine - 1` match options, 9 player,
     /// 11 vehicles, 12 weapons, `12 + engine` the type's own options,
     /// `21 + engine` a summary page (left out: it repeats the others),
-    /// `31 + engine` team options. Unknown ids are shown for every type.
+    /// `31 + engine` team options. Unknown ids are shown for every type. A
+    /// page another of the same title holds all of is left out: the disc has
+    /// team options for every type (31) and again, with more, for each.
     pub fn pages_for(&self, ty: GameType) -> Vec<Page> {
         let e = ty.menu_template().engine() as u32;
-        self.pages
+        let mut pages: Vec<Page> = self
+            .pages
             .iter()
             .filter(|p| match p.id {
                 0..=8 => p.id + 1 == e,
@@ -515,7 +518,30 @@ impl Schema {
                     .collect(),
             })
             .filter(|p| !p.settings.is_empty())
-            .collect()
+            .collect();
+        let mut n = 0;
+        while n < pages.len() {
+            let page = &pages[n];
+            let again = pages.iter().enumerate().any(|(i, other)| {
+                i != n && other.title == page.title && page.settings.iter().all(|s| other.settings.contains(s))
+            });
+            if again {
+                pages.remove(n);
+            } else {
+                n += 1;
+            }
+        }
+        pages
+    }
+
+    /// An issue in words a person reads: the setting by its title.
+    pub fn words(&self, issue: &Issue) -> String {
+        match issue {
+            Issue::NotOffered { id, value } => {
+                format!("{} is {value}, which is not one of the values the game offers for it", self.title(*id))
+            }
+            other => other.to_string(),
+        }
     }
 
     /// Findings for a variant: the clean-up's rules, our own
@@ -867,6 +893,36 @@ mod script_tests {
         assert!(v.bytes()[record::TYPE_AREA].iter().all(|&b| b == 0));
         assert_eq!(schema.pages_for(v.game_type()), schema.pages[..1]);
         assert!(schema.validate(&v).is_empty());
+    }
+
+    #[test]
+    fn a_page_that_another_of_its_title_holds_is_shown_once() {
+        let page = |id: u32, title: &str, settings: &[u32]| Page {
+            id,
+            title: title.into(),
+            settings: settings.iter().copied().map(SettingId).collect(),
+        };
+        let mut s = Schema::fallback();
+        s.pages = vec![
+            page(31, "Team options", &[22, 24]),
+            page(9, "Player options", &[22, 24]),
+            page(33, "Team options", &[91, 22, 24]),
+        ];
+        let ids = |s: &Schema| s.pages_for(GameType::Slayer).iter().map(|p| p.id).collect::<Vec<_>>();
+        assert_eq!(ids(&s), [9, 33], "the fuller one stays, and so does another title's");
+        s.pages[2].settings.remove(1);
+        assert_eq!(ids(&s), [31, 9, 33], "each has one the other lacks");
+        s.pages[2] = page(33, "Team options", &[24, 22]);
+        assert_eq!(ids(&s), [9, 33], "two alike are one");
+    }
+
+    #[test]
+    fn a_value_that_is_not_offered_is_told_by_the_settings_title() {
+        let s = Schema::fallback();
+        let id = SettingId(89);
+        let said = s.words(&Issue::NotOffered { id, value: 5 });
+        assert_eq!(said, format!("{} is 5, which is not one of the values the game offers for it", s.title(id)));
+        assert!(!said.contains("89"), "{said}");
     }
 
     /// With no disc, the settings every type has are in our sections, each

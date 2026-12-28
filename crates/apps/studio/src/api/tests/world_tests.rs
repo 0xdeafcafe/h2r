@@ -392,6 +392,20 @@ fn the_camera_tool_lists_and_looks_through_only_the_levels_own_points() {
 }
 
 #[test]
+fn the_sky_tool_comes_with_the_tab_that_is_asked_for() {
+    let t = Temp::new("sky-tab");
+    let (mut app, mut api) = (super::app(&t), Api::new());
+    assert_eq!(call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": "sky"}))["tab"], "mood");
+    let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": "sky", "tab": "weather"}));
+    assert_eq!((v["tool"].clone(), v["tab"].clone()), (json!("sky"), json!("weather")), "{v}");
+    call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": "select"}));
+    let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"tab": "air"}));
+    assert_eq!((v["tool"].clone(), v["tab"].clone()), (json!("sky"), json!("air")), "a tab takes its tool: {v}");
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, json!({"tab": "soup"}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, json!({"tool": "move", "tab": "sky"}))), code::INVALID_PARAMS);
+}
+
+#[test]
 fn the_building_preview_requires_a_real_floor_and_keeps_the_building() {
     let t = Temp::new("building-preview");
     let mut app = super::app(&t);

@@ -14,6 +14,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::graph::Address;
 use crate::app::places;
+use crate::app::sky_list::{SkyAction, SkyTab};
 use crate::app::{clouds, sky_tags};
 use crate::app::world::Source;
 use crate::app::world_tool::{self, PickFrom, WorldTool};
@@ -48,8 +49,8 @@ const MOVE: MethodDef = def(
 const TOOL: MethodDef = def(
     m::WORLD_TOOL,
     "building_view sets outside, inside or cutaway for a building in hand, with optional zero-based floor. textures opens the level picture sheet with before, now or both. Taking Camera also lists the level cameras. camera picks a level camera index, through looks through it, frame_picture opens the level picture frame. With menu, open Perspective or Show on the next World bar. The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
-    r#"{"tool?":"string","piece?":"string","structure?":"boolean","browse_structures?":"open the Structures shelf in Place","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer","pick_from?":"one|alike: what Place picks the next piece from, the piece itself or it and those like it"}"#,
-    r#"{"tool":"string","piece":"string|null","pick_from?":"one|alike","pool?":"[string]: the pieces the next one can be","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer"}"#,
+    r#"{"tool?":"string","piece?":"string","structure?":"boolean","browse_structures?":"open the Structures shelf in Place","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer","pick_from?":"one|alike: what Place picks the next piece from, the piece itself or it and those like it","tab?":"mood|weather|clouds|sky|air: the tab of the Sky and weather pane to have in front"}"#,
+    r#"{"tool":"string","piece":"string|null","pick_from?":"one|alike","pool?":"[string]: the pieces the next one can be","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer","tab?":"string"}"#,
     r#"{"tool":"move"}"#,
 );
 
@@ -539,6 +540,17 @@ fn tool(app: &mut App, p: &P) -> Reply {
     let camera = p.opt_usize("camera")?;
     let through = p.has("through").then(|| p.bool("through")).transpose()?;
     let frame = p.has("frame_picture") && p.bool("frame_picture")?;
+    let tab = p
+        .opt_str("tab")?
+        .map(|id| {
+            let known = SkyTab::ALL.into_iter().find(|t| t.name().eq_ignore_ascii_case(id));
+            known.ok_or_else(|| err(code::INVALID_PARAMS, "Choose mood, weather, clouds, sky or air"))
+        })
+        .transpose()?;
+    if tab.is_some() && asked.is_some_and(|t| t != WorldTool::Sky) {
+        return Err(err(code::INVALID_PARAMS, "tab is a tab of the Sky tool: take that one with it"));
+    }
+    let asked = asked.or(tab.map(|_| WorldTool::Sky));
     use crate::ui::kit::colour::many::{self, Shows};
     if p.has("building_view") || p.has("floor") {
         use world_tool::BuildingView;
@@ -595,6 +607,9 @@ fn tool(app: &mut App, p: &P) -> Reply {
     } else if let Some(tool) = asked.or((piece.is_some() || inspect.is_some()).then_some(WorldTool::Place)) {
         app.take_world_tool(tool).map_err(refused)?;
     }
+    if let Some(tab) = tab {
+        app.sky_act(&SkyAction::Show(tab)).map_err(refused)?;
+    }
     if piece.is_some() {
         app.world.browse_structures = false;
         app.structure_shelf.picked = None;
@@ -628,6 +643,9 @@ fn tool(app: &mut App, p: &P) -> Reply {
     if app.world_tool() == WorldTool::Place && app.world.piece.is_some() {
         result["pick_from"] = json!(app.world.pick_from.id());
         result["pool"] = json!(app.pick_pool(app.world.pick_from));
+    }
+    if app.world_tool() == WorldTool::Sky {
+        result["tab"] = json!(app.sky_list.tab.name().to_ascii_lowercase());
     }
     if app.world_tool() == WorldTool::Building && app.building.held().is_some() {
         result["building_view"] = json!(app.world.building_view.label().to_ascii_lowercase());

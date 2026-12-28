@@ -60,6 +60,15 @@ pub fn lights(app: &mut App, now: Instant) -> Option<Lights> {
         let sun = app.level_sky()?.day.sun(hour);
         return Some(Lights { sun, moon: Some(sun.map(|c| -c)), scripted: false });
     };
+    // A sky of the level's own that stands still has its sun where its day has
+    // it. What the game is given is what casts the light there: the moon at
+    // night, and with neither up no way at all.
+    let still = app.pairing.environment.draft.kind == CycleKind::Static;
+    if let Some(sky) = app.level_sky().filter(|sky| still && !sky.light.keeps_level) {
+        let sun = sky.day.sun(sky.day.hour(0.0));
+        let moon = app.level_sky_now(None).and_then(|now| now.light().moon).map(|moon| moon.way);
+        return Some(Lights { sun, moon, scripted: false });
+    }
     let world = env::world(app);
     let state = &app.pairing.environment;
     let at = state.sun_at(now);

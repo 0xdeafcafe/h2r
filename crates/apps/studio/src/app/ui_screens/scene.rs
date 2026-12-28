@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 #[cfg(feature = "native")]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::app::screen_kit::ui_kit::preview::Image;
 use crate::app::screen_kit::ui_kit::preview::scene::{ModelPicture, ScenePictures};
@@ -23,6 +23,11 @@ use crate::App;
 /// How long a call that waits sleeps between two looks at the load.
 #[cfg(feature = "native")]
 const LOAD_STEP: Duration = Duration::from_millis(20);
+
+/// How long a call waits for the 3D parts before it answers without them:
+/// nothing else in ick moves meanwhile.
+#[cfg(feature = "native")]
+const ANSWER: Duration = Duration::from_secs(6);
 
 /// What a step left to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,13 +303,16 @@ impl App {
         step
     }
 
-    /// Every part of the 3D scene drawn, or why not, before it answers:
-    /// what a call that writes the picture waits for.
+    /// Whether every part of the 3D scene is drawn, or said why not. It waits
+    /// for them up to [`ANSWER`]; the next call goes on from there, and so
+    /// does the page while it is in front.
     #[cfg(feature = "native")]
-    pub(crate) fn menu_scene_settle(&mut self) {
+    pub(crate) fn menu_scene_settle(&mut self) -> bool {
+        let end = Instant::now() + ANSWER;
         loop {
             match self.menu_scene_step() {
-                Step::Done => return,
+                Step::Done => return true,
+                _ if Instant::now() >= end => return false,
                 Step::Loading => std::thread::sleep(LOAD_STEP),
                 Step::Drawing => {}
             }
@@ -409,7 +417,7 @@ mod tests {
         for (tag, tick) in [(super::super::menu::MAIN_MENU_TAG.to_owned(), 0), (super::super::menu::MAIN_MENU_TAG.to_owned(), 900), (settings, 900)] {
             app.ui_screens.select(Pick::retail(&tag)).unwrap();
             app.ui_screens.scene.set_tick(tick);
-            app.menu_scene_settle();
+            while !app.menu_scene_settle() {}
             let said = app.ui_screens.scene_json();
             assert_eq!(said["error"], Value::Null, "{said}");
             assert_eq!(said["backdrop"]["drawn"], true, "{said}");

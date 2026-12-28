@@ -240,7 +240,8 @@ pub(crate) fn hour(day: &Day, when: When) -> f32 {
         When::Afternoon => 15.0,
         When::Evening => set - 0.5,
         When::Sunset => set - 0.2,
-        When::Dusk => set + 5.0 / 6.0,
+        // The sun is just gone and there is light left: an hour on it is night.
+        When::Dusk => set + 1.0 / 6.0,
         When::Night => 23.0_f32.max((set + 23.0) / 2.0),
         When::Midnight => 0.0,
     };

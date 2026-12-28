@@ -156,6 +156,8 @@ png = "0.18"
 lewton = "0.10"
 libc = "0.2"
 toml = "0.9"
+# A file a person writes, changed and otherwise left as it is (package.toml).
+toml_edit = "0.25"
 sha2 = "0.10"
 libloading = "0.8"
 rustc-hash = "2"

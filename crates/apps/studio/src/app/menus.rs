@@ -609,6 +609,16 @@ impl App {
         self.menus.picks = self.menus.picks.wrapping_add(1);
     }
 
+    /// The page is closed and draws none of the menus any more, so none is
+    /// picked. The page opens as it does the first time.
+    pub(crate) fn menus_closed(&mut self) {
+        if self.menus.picked.as_ref().is_some_and(Front::is_menu) {
+            self.menus.play.rest();
+            self.menus.flow_button = None;
+            self.menus.picked = None;
+        }
+    }
+
     /// Another screen is drawn: it is the one picked, whoever picked it.
     pub(crate) fn menus_shown(&mut self) {
         self.menus.needs_level = false;
