@@ -299,7 +299,8 @@ impl<'a> Row<'a> {
         Self { picker: true, ..*self }.show_sized(ui, ui.content_region_avail()[0], size::DIALOG_KIND_ROW, None)
     }
 
-    pub(super) fn pick_picture(&self, ui: &Ui) -> RowHit {
+    /// An Open choice whose owner also handles the row's context menu.
+    pub(in crate::ui) fn pick_picture(&self, ui: &Ui) -> RowHit {
         Self { landscape: true, ..*self }.pick_kind(ui)
     }
 
