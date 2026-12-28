@@ -7,7 +7,7 @@ Switch: none.
 
 | Start with | What appears |
 |---|---|
-| Empty field | Recent work followed by choices for the open workspace |
+| Empty field | What was used last, then the commands the page in front is likeliest to want, then the rest |
 | Words | One ranked list across kinds, including guide titles and the open tag's fields |
 | `#` | Tags, with optional `group:` and `in:` filters |
 | `@` | Objects placed in the open level |
@@ -20,6 +20,13 @@ The [kit](component-kit.md#command-pane) marks the first result.
 Return runs the marked row. For any non-empty query the last row is
 [Ask the assistant](assistant.md#the-command-pane). When nothing matches,
 the pane says **Nothing found** above that row.
+
+## With no words
+
+`app/commands/useful.rs` has a list of commands for every page, best first:
+Play, Place and Ground on a level, Open a level and New on Home. One that is
+off, or was used lately and so is above, is left out. The list is part of the
+snapshot taken on opening, so it costs no search. `>` alone has the same order.
 
 ## Matching
 

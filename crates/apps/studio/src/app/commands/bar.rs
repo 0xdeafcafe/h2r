@@ -397,6 +397,8 @@ impl Content {
 pub(crate) struct Snapshot {
     live: Vec<(BarEntry, i32)>,
     recent: Vec<String>,
+    /// The commands the page in front is likeliest to want ([`super::useful`]).
+    useful: &'static [&'static str],
     shown: String,
     voices: std::path::PathBuf,
     library: Option<LibraryInput>,
@@ -420,6 +422,7 @@ impl Snapshot {
         let placements = old.is_none_or(|o| o.world != content.world || o.markers != content.markers || o.source != content.source);
         Self {
             live, recent,
+            useful: super::useful::on(app.front_page()),
             shown: content.shown.clone().unwrap_or_default(),
             voices: app.voices_dir(),
             library: reload.then(|| LibraryInput::capture(app)),
@@ -503,17 +506,19 @@ pub(crate) struct CommandSources {
     fields: Rows,
     values: Index,
     recent: Vec<String>,
+    useful: &'static [&'static str],
     shown: String,
 }
 
 impl CommandSources {
     pub(crate) fn update(&mut self, snapshot: Snapshot) {
-        let Snapshot { mut live, recent, shown, voices, library, objects: level, fields } = snapshot;
+        let Snapshot { mut live, recent, useful, shown, voices, library, objects: level, fields } = snapshot;
         if let Some(input) = library {
             self.input = Some(input);
         }
         self.shown = shown;
         self.recent = recent;
+        self.useful = useful;
         self.live = Rows::default();
         add_help(&mut |row, base| live.push((row, base)));
         for shelf in [guide::Shelf::Alone].into_iter().chain(guide::Shelf::FOLDERS) {
@@ -607,7 +612,30 @@ impl CommandSources {
             out.retain(|(rank, _)| !rank.corrected());
         }
         out.sort_by_key(|(rank, _)| *rank);
-        out.into_iter().take(limit).map(|(_, row)| row).collect()
+        let rows = out.into_iter().map(|(_, row)| row);
+        if text.is_empty() && matches!(mode, Mode::All | Mode::Commands) {
+            return self.with_no_words(mode, rows.collect(), limit);
+        }
+        rows.take(limit).collect()
+    }
+
+    /// `found`, which is in order of rank, as a pane with no words typed has
+    /// it: what was used last, the commands the page in front is likeliest to
+    /// want, then the rest.
+    fn with_no_words(&self, mode: Mode, found: Vec<BarEntry>, limit: usize) -> Vec<BarEntry> {
+        let (mut rows, rest): (Vec<_>, Vec<_>) = found.into_iter()
+            .partition(|row| row.kind == "recent" || self.recent.contains(&row.id));
+        // From the table itself: `found` was cut at `limit`.
+        let useful: Vec<BarEntry> = self.useful.iter().filter_map(|id| {
+            self.live.rows.iter().find(|row| row.id.strip_prefix("menu:") == Some(*id))
+        })
+            .filter(|row| mode.includes(row.kind) && !matches!(row.target, BarTarget::Disabled) && !self.recent.contains(&row.id))
+            .cloned().collect();
+        let rest: Vec<_> = rest.into_iter().filter(|row| !useful.iter().any(|u| u.id == row.id)).collect();
+        rows.extend(useful);
+        rows.extend(rest);
+        rows.truncate(limit);
+        rows
     }
 
     pub(crate) fn warning(&self) -> Option<&str> {
@@ -702,6 +730,30 @@ mod tests {
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, "b");
+    }
+
+    /// With no words: what was used last, then the page's own commands, best
+    /// first, and no command that is off among them.
+    #[test]
+    fn no_words_list_what_was_used_then_what_the_page_wants() {
+        let app = App::new();
+        assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home));
+        let rows = || super::super::menu_bar::entries(&app);
+        let list = |q: &str, recent: &[String], limit| command_rows(&app, q, None, rows, recent, limit, &mut CommandSources::default());
+        let all = rows();
+        let on = |id: &&str| all.iter().any(|row| row.id == format!("menu:{id}") && !matches!(row.target, BarTarget::Disabled));
+        let wants: Vec<String> = super::super::useful::on(app.front_page()).iter().filter(|id| on(id)).map(|id| format!("menu:{id}")).collect();
+        assert!(wants.len() > 3, "{wants:?}");
+        let used: Vec<String> = ["menu:cheat-sheet", wants[1].as_str()].map(str::to_owned).into();
+        for text in ["", ">"] {
+            let ids: Vec<String> = list(text, &used, 200).into_iter().filter(|row| row.kind != "recent").map(|row| row.id).collect();
+            assert_eq!(ids[..2], used[..], "{text:?}");
+            let page: Vec<_> = wants.iter().filter(|id| !used.contains(id)).cloned().collect();
+            assert_eq!(ids[2..2 + page.len()], page[..], "{text:?}");
+            assert!(page.iter().all(|id| ids.iter().filter(|row| *row == id).count() == 1), "each once");
+        }
+        let first: Vec<_> = list(">", &[], 2).into_iter().map(|row| row.id).collect();
+        assert_eq!(first, wants[..2], "a short list has them too");
     }
 
     /// A command typed by its exact name comes first.
