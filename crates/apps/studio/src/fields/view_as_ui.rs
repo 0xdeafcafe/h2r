@@ -17,6 +17,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{Combo, TextField};
+use crate::ui::kit::layout::{self, Area, Column, Len};
 use crate::ui::kit::{number, popup_anchor};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips;
@@ -26,8 +27,6 @@ use crate::ui::kit::touch;
 
 /// The popover's id.
 const POPOVER: &str = "##view-math";
-/// The height of the picture, in points.
-const PICTURE: f32 = 112.0;
 
 impl Cx<'_, '_> {
     fn view_key(&self, f: &Field) -> String {
@@ -101,167 +100,35 @@ impl Cx<'_, '_> {
             return;
         }
         let Some(draft) = self.st.math.get(&(self.tag, a)) else { return };
-        let gap = space::FIELD;
         let scale = Button::new("math-scale-go", "Scale", "Multiplies the numbers. Bounds and rectangles grow about their centre").beside_field();
         let offset = Button::new("math-offset-go", "Offset", "Adds to the numbers and leaves colour opacity unchanged").beside_field();
         let button = scale.natural(ui).max(offset.natural(ui));
         // Fit both operations and up to four full numbers. On a smaller
         // display the operations and runs flow onto as many lines as needed.
         let number_w = ui.calc_text_size("-000.0000 rad")[0] + 2.0 * space::edge();
-        let count = draft.vals.len().min(4) as f32;
-        let body = (count * (number_w + gap) - gap).max(2.0 * (number_w + button) + 3.0 * gap);
-        let room = ui.main_viewport().work_size();
-        let margin = 2.0 * space::edge();
-        let w = (body + margin).min((room[0] - margin).max(1.0));
-        popup_anchor::next_popup_size([w, 0.0], [w, (room[1] - margin).max(1.0)]);
+        let count = draft.vals.len().min(4);
+        let value_w = (number_w + space::FIELD) * count as f32 - space::FIELD;
+        let operation_w = 2.0 * (number_w + button) + 3.0 * space::FIELD;
+        let [wide, tall] = ui.main_viewport().work_size();
+        let margin = Len::Is(space::edge());
+        let room = |total| layout::solve(&[margin, Len::REST, margin], total, 0.0)[1].1.max(1.0);
+        let width = (value_w.max(operation_w) + 2.0 * space::edge()).min(room(wide));
+        popup_anchor::next_popup_size([width, 0.0], [width, room(tall)]);
         let Some(_popup) = popup_anchor::begin_popup_below(ui, POPOVER) else { return };
         let Some(mut d) = self.st.math.remove(&(self.tag, a)) else { return };
         let locked = f.reserved || self.doc.refusal(self.tag).is_some();
-        let n = d.vals.len();
-        let width = ui.content_region_avail()[0].max(1.0);
-
-        words::wrapped(ui, super::row::label(f));
-        let kinds = ViewAs::options(n);
-        let words: Vec<&str> = kinds.iter().map(|k| k.words()).collect();
-        let on = kinds.iter().position(|k| *k == d.kind).unwrap_or(usize::MAX);
-        let view = Combo::new("math-as", Tip::new("View as", "What the numbers are"), d.kind.words(), width);
-        if let Some(kind) = view.choose(ui, &words, on).and_then(|i| kinds.get(i)) {
-            d.kind = *kind;
-            d.message = None;
-        }
-        if d.kind.is_length() {
-            let does = format!("Shows lengths in metres. 1 world unit is {} m", view_as::WORLD_UNIT_METRES);
-            button::check(ui, "math-metres", &Tip::new("Metres", &does), &mut d.metres, false, None);
-        }
-
-        // The numbers, each under its name.
-        let mut shown = d.shown();
-        let names = view_as::component_names(d.kind, n);
-        let (columns, each) = super::run_layout(n.min(4), width);
-        let line = ui.text_line_height();
-        let unit = match d.kind {
-            ViewAs::Degrees | ViewAs::Euler => Some("°"),
-            ViewAs::Radians => Some("rad"),
-            kind if kind.is_length() && d.metres => Some("m"),
-            kind if kind.is_length() => self.guide(f).and_then(|g| g.unit).and_then(|(unit, _)| super::row::suffix(unit)),
-            _ => None,
-        };
-        let _draft_numbers = number::sheet_numbers(unit, None);
-        let speed = if matches!(d.kind, ViewAs::Degrees | ViewAs::Euler) { 0.5 } else { 0.01 };
-        let mut edited = false;
-        for (chunk, values) in shown.chunks_mut(columns).enumerate() {
-            bar::action_group_spaced(ui, gap, |row| {
-                for name in names.iter().skip(chunk * columns).take(values.len()) {
-                    row.item(each, |ui| {
-                        let [x, y] = ui.cursor_screen_pos();
-                        touch::text(ui, &theme::paint(), x, y, line, each, theme::FAINT, name);
-                        ui.dummy([each, line]);
-                    });
-                }
-            });
-            bar::action_group_spaced(ui, gap, |row| {
-                for (i, value) in values.iter_mut().enumerate() {
-                    let id = format!("##math-values-{}", chunk * columns + i);
-                    edited |= row.item(each, |ui| tips::told(ui, number::number_f32(ui, &id, value, each, speed, 4), "Drag a number or type it. The tag keeps its own units"));
-                }
-            });
-        }
-        if edited {
-            d.set_shown(&shown);
-        }
-
-        // What they read as.
-        let shown = d.shown();
-        words::wrapped(ui, view_as::summary(d.kind, &shown));
-        for (label, value) in view_as::derived(d.kind, &shown) {
-            crate::ui::kit::row::facts::kv(ui, &label, &value);
-        }
-        if matches!(d.kind, ViewAs::Rgb | ViewAs::Rgba) {
-            // These are user-selected RGB(A) runs, with alpha last. Keep
-            // the pick in the math draft until Apply, like a typed value.
-            let mut rgba = [1.0; 4];
-            rgba[..n].copy_from_slice(&shown);
-            let strong = rgba[..3].iter().copied().fold(1.0, f32::max);
-            let tip = Tip::new("Colour", "Picks the numbers as a colour");
-            let field = ColourField::new("math-colour", tip, width, Kept::Screen).strong(strong);
-            let hit = if d.kind == ViewAs::Rgb {
-                let mut rgb = [rgba[0], rgba[1], rgba[2]];
-                let hit = field.show(ui, &mut rgb);
-                rgba[..3].copy_from_slice(&rgb);
-                hit
-            } else {
-                field.show(ui, &mut rgba)
-            };
-            if hit.changed {
-                d.set_shown(&rgba[..n]);
-            }
-        } else {
-            let origin = ui.cursor_screen_pos();
-            ui.dummy([width, PICTURE]);
-            draw_picture(ui, d.kind, &shown, origin, [width, PICTURE]);
-        }
-
-        // The operations.
-        ui.separator();
-        let pair = if width >= 2.0 * (super::RUN_MIN + button) + 3.0 * gap { (width - gap) / 2.0 } else { width };
-        let field = (pair - button - gap).max(1.0);
-        bar::action_group_spaced(ui, gap, |row| {
-            let factor = number::sheet_numbers(None, None);
-            row.item(field, |ui| tips::told(ui, number::number_f32(ui, "##math-scale", &mut d.scale, field, 0.01, 3), "Multiply each value by this factor"));
-            drop(factor);
-            if row.show(scale.width(button)) {
-                d.run(&Op::Scale(d.scale));
-            }
-            row.item(field, |ui| tips::told(ui, number::number_f32(ui, "##math-offset", &mut d.offset, field, 0.01, 3), "Add this amount to each value"));
-            if row.show(offset.width(button)) {
-                d.run(&Op::Offset(d.offset));
-            }
-        });
-        bar::action_group(ui, |row| {
-            if row.show(Button::new("math-normalise", "Normalise", "Vectors to length 1, colours into 0 to 1, angles into half a turn either side").beside_field()) {
-                d.run(&Op::Normalise);
-            }
-            if matches!(d.kind, ViewAs::Bounds | ViewAs::Rect)
-                && row.show(Button::new("math-swap", "Swap min/max", "Puts each min under its max, and makes a rect's negative size positive").beside_field())
-            {
-                d.run(&Op::SwapMinMax);
-            }
-            if row.show(Button::new("math-reset", "Reset", "Goes back to the field's values").beside_field()) {
-                d.reset();
-            }
-        });
-
-        words::wrapped(ui, "Leave an expression blank to keep that value. Try x*2 or max(x0, 0).");
-        bar::action_group_spaced(ui, gap, |row| {
-            for (i, name) in names.iter().enumerate() {
-                row.item(each, |ui| {
-                    TextField::new(&format!("math-expr{i}"), Tip::new(name, "Expression for this value"), name, each)
-                        .show(ui, &mut d.exprs[i])
-                });
-            }
-        });
-        if Button::new("math-expr-go", "Run expressions", "Works out each number that has an expression").beside_field().show(ui) {
-            let op = Op::Expr(d.exprs.clone());
-            d.run(&op);
-        }
-        if let Some(why) = &d.message {
-            words::warning(ui, why);
-        }
-
-        ui.separator();
-        let why = if locked {
-            Some("This tag cannot be written here")
-        } else if !d.changed() {
-            Some("The values match the tag")
-        } else {
-            None
-        };
-        let apply = bar::action_group(ui, |row| {
-            let apply = row.show(Button::new("math-apply", "Apply", "Writes the numbers as one undo step").tone(Tone::Primary).off(why));
-            if row.show(Button::new("math-close", "Close", "Closes without applying any more changes")) {
-                ui.close_current_popup();
-            }
-            apply
+        let length_unit = self.guide(f).and_then(|g| g.unit).and_then(|(unit, _)| super::row::suffix(unit));
+        let apply = layout::column(ui, |column| {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            column.gap(space::GROUP);
+            column.put(|width| math_kind(ui, width, f, &mut d));
+            column.put(|width| math_values(ui, width, &mut d, length_unit));
+            math_preview(ui, column, &mut d);
+            column.put(|_| ui.separator());
+            column.put(|width| math_operations(ui, width, &mut d, scale, offset, button));
+            math_expressions(ui, column, &mut d);
+            column.put(|_| ui.separator());
+            column.put(|_| math_footer(ui, &d, locked))
         });
         if apply {
             self.write(a, d.bytes(), &f.name);
@@ -273,12 +140,182 @@ impl Cx<'_, '_> {
     }
 }
 
+fn math_kind(ui: &Ui, width: f32, f: &Field, d: &mut view_as::Draft) {
+    words::wrapped(ui, super::row::label(f));
+    let kinds = ViewAs::options(d.vals.len());
+    let labels: Vec<&str> = kinds.iter().map(|k| k.words()).collect();
+    let on = kinds.iter().position(|k| *k == d.kind).unwrap_or(usize::MAX);
+    let view = Combo::new("math-as", Tip::new("View as", "What the numbers are"), d.kind.words(), width);
+    if let Some(kind) = view.choose(ui, &labels, on).and_then(|i| kinds.get(i)) {
+        d.kind = *kind;
+        d.message = None;
+    }
+    if d.kind.is_length() {
+        let does = format!("Shows lengths in metres. 1 world unit is {} m", view_as::WORLD_UNIT_METRES);
+        button::check(ui, "math-metres", &Tip::new("Metres", &does), &mut d.metres, false, None);
+    }
+}
+
+/// Four columns at most. A narrower pane wraps at the form's number width.
+fn math_tiles(ui: &Ui, width: f32, tall: f32, count: usize, draw: impl FnMut(usize, Area)) {
+    let four = layout::solve(&[Len::REST; 4], width, space::FIELD);
+    let least = four.iter().map(|&(_, width)| width).fold(f32::INFINITY, f32::min);
+    layout::tiles(ui, width, [least.max(size::VALUE_ROW_INLINE), tall], space::FIELD, count, draw);
+}
+
+fn math_values(ui: &Ui, width: f32, d: &mut view_as::Draft, length_unit: Option<&str>) {
+    let mut shown = d.shown();
+    let names = view_as::component_names(d.kind, shown.len());
+    let unit = match d.kind {
+        ViewAs::Degrees | ViewAs::Euler => Some("°"),
+        ViewAs::Radians => Some("rad"),
+        kind if kind.is_length() && d.metres => Some("m"),
+        kind if kind.is_length() => length_unit,
+        _ => None,
+    };
+    let _draft_numbers = number::sheet_numbers(unit, None);
+    let speed = if matches!(d.kind, ViewAs::Degrees | ViewAs::Euler) { 0.5 } else { 0.01 };
+    let line = ui.text_line_height();
+    let mut edited = false;
+    math_tiles(ui, width, line + space::GROUP + size::field(), shown.len(), |i, tile| {
+        let mut cell = layout::Dock::new(ui, tile).gap(space::GROUP);
+        cell.top(line, |name| {
+            let text = words::fit(ui, names[i], name.width());
+            words::coloured(ui, theme::FAINT, text);
+        });
+        cell.fill(|value| {
+            let id = format!("##math-values-{i}");
+            edited |= tips::told(
+                ui, number::number_f32(ui, &id, &mut shown[i], value.width(), speed, 4),
+                "Drag a number or type it. The tag keeps its own units",
+            );
+        });
+    });
+    if edited {
+        d.set_shown(&shown);
+    }
+}
+
+fn math_preview(ui: &Ui, column: &mut Column<'_>, d: &mut view_as::Draft) {
+    let shown = d.shown();
+    column.put(|_| words::wrapped(ui, view_as::summary(d.kind, &shown)));
+    for (label, value) in view_as::derived(d.kind, &shown) {
+        column.put(|_| crate::ui::kit::row::facts::kv(ui, &label, &value));
+    }
+    if matches!(d.kind, ViewAs::Rgb | ViewAs::Rgba) {
+        column.put(|width| math_colour(ui, width, d, &shown));
+    } else {
+        column.band(size::DIALOG_LABEL, |area| draw_picture(ui, d.kind, &shown, area));
+    }
+}
+
+fn math_colour(ui: &Ui, width: f32, d: &mut view_as::Draft, shown: &[f32]) {
+    // Keep the pick in the math draft until Apply, like a typed value.
+    let mut rgba = [1.0; 4];
+    rgba[..shown.len()].copy_from_slice(shown);
+    let strong = rgba[..3].iter().copied().fold(1.0, f32::max);
+    let tip = Tip::new("Colour", "Picks the numbers as a colour");
+    let field = ColourField::new("math-colour", tip, width, Kept::Screen).strong(strong);
+    let hit = if d.kind == ViewAs::Rgb {
+        let mut rgb = [rgba[0], rgba[1], rgba[2]];
+        let hit = field.show(ui, &mut rgb);
+        rgba[..3].copy_from_slice(&rgb);
+        hit
+    } else {
+        field.show(ui, &mut rgba)
+    };
+    if hit.changed {
+        d.set_shown(&rgba[..shown.len()]);
+    }
+}
+
+fn math_operations(ui: &Ui, width: f32, d: &mut view_as::Draft, scale: Button<'_>, offset: Button<'_>, button: f32) {
+    let gap = space::FIELD;
+    let height = size::field();
+    let _numbers = number::sheet_numbers(None, None);
+    layout::tiles(ui, width, [size::VALUE_ROW_INLINE + gap + button, height], gap, 2, |i, tile| {
+        let (id, value, does, action) = if i == 0 {
+            ("##math-scale", &mut d.scale, "Multiply each value by this factor", scale)
+        } else {
+            ("##math-offset", &mut d.offset, "Add this amount to each value", offset)
+        };
+        let mut pressed = false;
+        layout::across(ui, tile.size(), &[Len::REST, Len::Is(button)], gap, |n, cell| {
+            if n == 0 {
+                tips::told(ui, number::number_f32(ui, id, value, cell.width(), 0.01, 3), does);
+            } else {
+                pressed = action.width(cell.width()).show(ui);
+            }
+        });
+        if pressed {
+            d.run(&if i == 0 { Op::Scale(d.scale) } else { Op::Offset(d.offset) });
+        }
+    });
+    layout::column(ui, |column| {
+        column.space(space::GROUP);
+        column.put(|_| {
+            bar::action_group_spaced(ui, space::WORD, |row| {
+                if row.show(Button::new("math-normalise", "Normalise", "Vectors to length 1, colours into 0 to 1, angles into half a turn either side").beside_field()) {
+                    d.run(&Op::Normalise);
+                }
+                if matches!(d.kind, ViewAs::Bounds | ViewAs::Rect)
+                    && row.show(Button::new("math-swap", "Swap min/max", "Puts each min under its max, and makes a rect's negative size positive").beside_field())
+                {
+                    d.run(&Op::SwapMinMax);
+                }
+                if row.show(Button::new("math-reset", "Reset", "Goes back to the field's values").beside_field()) {
+                    d.reset();
+                }
+            });
+        });
+    });
+}
+
+fn math_expressions(ui: &Ui, column: &mut Column<'_>, d: &mut view_as::Draft) {
+    column.put(|_| words::wrapped(ui, "Leave an expression blank to keep that value. Try x*2 or max(x0, 0)."));
+    let names = view_as::component_names(d.kind, d.vals.len());
+    column.put(|width| {
+        math_tiles(ui, width, size::field(), names.len(), |i, cell| {
+            let name = names[i];
+            TextField::new(&format!("math-expr{i}"), Tip::new(name, "Expression for this value"), name, cell.width())
+                .show(ui, &mut d.exprs[i]);
+        });
+    });
+    column.put(|_| {
+        if Button::new("math-expr-go", "Run expressions", "Works out each number that has an expression").beside_field().show(ui) {
+            let op = Op::Expr(d.exprs.clone());
+            d.run(&op);
+        }
+    });
+    if let Some(why) = &d.message {
+        column.put(|_| words::warning(ui, why));
+    }
+}
+
+fn math_footer(ui: &Ui, d: &view_as::Draft, locked: bool) -> bool {
+    let why = if locked {
+        Some("This tag cannot be written here")
+    } else if !d.changed() {
+        Some("The values match the tag")
+    } else {
+        None
+    };
+    bar::action_group_spaced(ui, space::WORD, |row| {
+        let apply = row.show(Button::new("math-apply", "Apply", "Writes the numbers as one undo step").tone(Tone::Primary).off(why));
+        if row.show(Button::new("math-close", "Close", "Closes without applying any more changes")) {
+            ui.close_current_popup();
+        }
+        apply
+    })
+}
+
 /// The popover's picture: an arrow for a vector or quaternion, a box for
 /// bounds or a rect, a dial for angles. Drawn in
-/// the `size` box at `at`, from values in the units on show.
-fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) {
+/// its area, from values in the units on show.
+fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], area: Area) {
     let dl = ui.get_window_draw_list();
-    let end = [at[0] + size[0], at[1] + size[1]];
+    let (at, end) = area.corners();
+    let size = area.size();
     let paint = theme::paint();
     touch::fill(&paint, at, end, theme::WELL);
     touch::line(&paint, at, end, theme::RULE);
