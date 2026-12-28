@@ -160,6 +160,12 @@ before it is applied to the draft.
   level. `script.live {when?, threads?}` reads or sets when a script goes in
   by itself (`asked`, `on_save`, `as_typed`) and what a running one does with
   its new text (`start_again`, `finish`).
+  `script.run {name?}` starts a script from its top in that level as it is
+  typed, finished or not. `script.stops {name?, line?}` lists the stops of a
+  script, by line within its own text, and with `line` sets or takes off the
+  one there; `held` says which scripts a stop holds and where. `script.step
+  {how}` lets a held one go `on`, `over`, `in` or `out`. Run and step are
+  `REFUSED` with no running test and with nothing held.
 - **Game type scripts.** `rules.*` drive the one script the Game types
   screen shows (`app/rules_edit.rs`). Each answers its state:
   `title`, `path`, `dirty`, `problems` (each `line`, `col` from 1,

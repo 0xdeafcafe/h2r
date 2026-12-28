@@ -112,7 +112,7 @@ declaration. The first option appears until a selection is made.
 
 | Declared as | Is |
 |---|---|
-| `int` | A number that is dragged or typed, kept in its range |
+| `int` | A slider between its ends that also takes a typed number. One with more than 100 values between them is a number field |
 | `time` | The same, in seconds |
 | `bool` | A switch |
 | An `enum` of the script | A list of its names |

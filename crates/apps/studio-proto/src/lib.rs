@@ -1577,6 +1577,9 @@ pub mod method {
     pub const SCRIPT_EVAL: &str = "script.eval";
     pub const SCRIPT_SWAP: &str = "script.swap";
     pub const SCRIPT_LIVE: &str = "script.live";
+    pub const SCRIPT_RUN: &str = "script.run";
+    pub const SCRIPT_STOPS: &str = "script.stops";
+    pub const SCRIPT_STEP: &str = "script.step";
 
     // The game type script editor (docs/apps/studio/design/game-types.md).
     pub const RULES_OPEN: &str = "rules.open";
