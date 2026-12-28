@@ -27,6 +27,9 @@ can queue one pack behind the current build. Only one pack writes at a
 time. Studio checks available space again when the next build starts on
 systems that report it. Stop cancels the queued start and keeps completed
 pictures. A failed build also leaves the next pack unstarted.
+A build under way shows the disk space it was allowed. After 20 pictures and
+10 seconds it also shows how long is left, at the pace of the pictures made
+so far (`Job::time_left`).
 The switch and exclusions take effect on the next level load. The browser
 explains that this needs the desktop app.
 
