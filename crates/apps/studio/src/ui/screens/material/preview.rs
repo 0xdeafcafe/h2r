@@ -32,6 +32,7 @@ use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -118,6 +119,7 @@ struct Look {
     camera: Camera,
     grid: bool,
     light: Light,
+    lit: bool,
     seconds: f32,
     hurt: [f32; 2],
     size: [u32; 2],
@@ -139,6 +141,9 @@ pub(super) struct Preview {
     stand: Option<(OnShape, Got<(Shape, Mesh)>)>,
     orbit: Orbit,
     light: Light,
+    lit: bool,
+    beside_ball: bool,
+    graph_backdrop: Backdrop,
     pub playing: bool,
     pub(super) seconds: f32,
     hurt: [f32; 2],
@@ -167,6 +172,9 @@ impl Preview {
             stand: None,
             orbit: Orbit::default(),
             light: Light::Room,
+            lit: true,
+            beside_ball: false,
+            graph_backdrop: Backdrop::Plain,
             playing: false,
             seconds: 0.0,
             hurt: [1.0; 2],
@@ -329,7 +337,7 @@ impl Preview {
             dock.top(size::PANE_TOOLS, |bar| self.head(cx, bar.width(), &[], true, None));
         }
         dock.fill(|area| {
-            if self.on == OnShape::Sphere {
+            if self.on == OnShape::Sphere || (!above && !self.beside_ball) {
                 self.subject(cx, sheet, if above { "Ball" } else { name }, area, Some(id), above);
                 return;
             }
@@ -345,6 +353,8 @@ impl Preview {
             ball.stand(cx.app, cx.gpu);
             ball.seconds = self.seconds;
             ball.light = self.light;
+            ball.lit = self.lit;
+            ball.graph_backdrop = self.graph_backdrop;
             ball.hurt = self.hurt;
             left.draw(ui, |left| {
                 still(ui, "##material-ball-view", left.size(), || {
@@ -400,14 +410,13 @@ impl Preview {
         };
         if ready {
             self.said = false;
-            self.paint(cx.gpu, &built.program, &built.values, size, cx.app.model_view.backdrop);
+            self.paint(cx.gpu, &built.program, &built.values, size, self.graph_backdrop);
         }
         let seen = matches!(&self.stand, Some((on, Ok(_))) if *on == self.on) && built.program.is_some() && self.drawn.is_some();
         if !seen && busy {
             words = "Reading it…".to_owned();
         }
-        let tip = Tip::new("Preview", "Drag to orbit, scroll towards the pointer, or press F to frame. Click a part to put the material there alone")
-            .note(if cx.app.model_view.backdrop == Backdrop::Level { "Level backdrop requires a disc object" } else { "" });
+        let tip = Tip::new("Preview", "Drag to orbit, scroll towards the pointer, or press F to frame. Click a part to put the material there alone");
         let picture = self.face.texture().filter(|_| seen);
         let hit = Stage { id: stage, tip, picture, icon: Icon::Material, words: words.trim_end(), busy }.show(ui, room);
         if picture.is_some() {
@@ -434,6 +443,20 @@ impl Preview {
                     if let Some(on) = self.places(ui, cx.app, &[]) {
                         self.stand_on(on);
                     }
+                });
+                if !above && self.on != OnShape::Sphere
+                    && MenuRow::new("material-ball-beside", "Ball beside the subject")
+                        .does("Compare with the same material on a ball").check(self.beside_ball).show(ui)
+                {
+                    self.beside_ball = !self.beside_ball;
+                }
+                menu::sub(ui, "material-draw-cost", "Drawing cost", "What it takes to draw and update the material", None, || {
+                    let (passes, does) = if sheet.graph.glows() { ("2 passes", "Surface and glow") } else { ("1 pass", "Surface") };
+                    Row::new("material-passes", passes).icon(Icon::Layers).note(does).show(ui);
+                    Row::new("material-value-cost", "Change a value").icon(Icon::Curve)
+                        .note("Update values only").does(sheet.built.change.unwrap_or("The program stays the same when only the values change")).show(ui);
+                    Row::new("material-wire-cost", "Change a wire").icon(Icon::Link)
+                        .note("Compile again").does("A different program is compiled when the graph changes").show(ui);
                 });
                 self.settings(cx, true, words::hurts(&sheet.graph), None);
                 let target = picture_actions::material(format!("graph:{id}"));
@@ -567,10 +590,12 @@ impl Preview {
         Tool::new("material-play", icon, name, "Runs what moves in the material").switch(playing).off(off).show(ui)
     }
 
-    pub(super) fn light_tool(&mut self, ui: &Ui, width: f32) {
+    pub(super) fn light_tool(&mut self, ui: &Ui, width: f32, icon: bool) {
         let on = Light::ALL.iter().position(|l| *l == self.light).unwrap_or(0);
-        let tip = Tip::new("Light", "What lights the preview. A level has its own");
-        if let Some(n) = Combo::new("material-light", tip, Light::WORDS[on], width).icon(Icon::Light).bar().choose(ui, &Light::WORDS, on) {
+        let tip = Tip::new("Light", "What lights the graph preview");
+        let field = Combo::new("material-light", tip, Light::WORDS[on], width).bar();
+        let field = if icon { field.icon(Icon::Light) } else { field };
+        if let Some(n) = field.choose(ui, &Light::WORDS, on) {
             self.light = Light::ALL[n];
         }
     }
@@ -590,17 +615,17 @@ impl Preview {
     /// The tools pinned above a docked preview.
     fn head(&mut self, cx: &mut Cx<'_, '_>, width: f32, users: &[(TagId, String)], ours: bool, swing: Option<f64>) {
         let ui = cx.ui;
-        let utilities = if ours {
-            size::TOOL + LIGHT_W
-        } else {
-            2.0 * size::TOOL + RETAIL_LIGHT_W
-        };
+        let utilities = 2.0 * size::TOOL + RETAIL_LIGHT_W;
         bar::pane_bar(ui, "material-preview-more", width, utilities, |end, _| match end {
             bar::End::Left => self.subject_field(cx, users),
             bar::End::Right if ours => {
                 self.play_tool(ui);
                 bar::next(ui);
-                self.light_tool(ui, LIGHT_W);
+                if Tool::new("material-lit", Icon::Light, "Light", "Switch between the chosen light and an evenly lit preview").switch(self.lit).show(ui) {
+                    self.lit = !self.lit;
+                }
+                bar::next(ui);
+                self.light_tool(ui, RETAIL_LIGHT_W, false);
             }
             bar::End::Right => {
                 let playing = swing.is_some() && cx.app.object_clock.runs();
@@ -630,7 +655,13 @@ impl Preview {
             labels.extend(["Health", "Shield"]);
         }
         let rows = Settings::new(ui, &labels);
-        rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "material-backdrop", width));
+        if ours {
+            if let Some(backdrop) = rows.show(ui, "Backdrop", |width| lit_by::pick_backdrop(ui, "material-backdrop", width, self.graph_backdrop, false)) {
+                self.graph_backdrop = backdrop;
+            }
+        } else {
+            rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "material-backdrop", width));
+        }
         if !ours {
             rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "material-brightness", width));
         }
@@ -701,6 +732,7 @@ impl Preview {
             camera,
             grid: backdrop == Backdrop::Grid,
             light: self.light,
+            lit: self.lit,
             seconds: self.seconds,
             hurt: self.hurt,
             size,
@@ -710,7 +742,11 @@ impl Preview {
             return;
         }
         let Some(target) = self.face.fit(gpu, size) else { return };
-        let block = ObjectBlock { seconds: self.seconds, health: self.hurt[0], shield: self.hurt[1], ..self.light.block() };
+        let mut block = ObjectBlock { seconds: self.seconds, health: self.hurt[0], shield: self.hurt[1], ..self.light.block() };
+        if !self.lit {
+            block.light = [[1.0; 3], [0.0; 3], [0.0; 3], [0.0; 3]];
+            block.key_colour = [0.0; 3];
+        }
         let shown = program.as_ref().map(|program| Shown { program, values, on: self.part });
         painter.draw_on(target, shape, shown, &camera, &block, BACKGROUND, look.grid);
         self.drawn = Some(look);

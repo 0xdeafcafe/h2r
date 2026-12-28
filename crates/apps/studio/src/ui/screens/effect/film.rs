@@ -4,17 +4,18 @@
 //! would have them. A decal, a flare and a light are drawn as they are
 //! laid out. It draws again only when something it shows is another one.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use dear_imgui_rs::{FocusedFlags, Key, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use effect_edit::{ItemId, List};
-use map::TagId;
+use map::{FourCC, TagId};
+use native_render::particle_ranges;
 use scenario_edit::native_view::preview::Matrix;
 
 use super::lines::{self, Seg, View};
-use super::{Open, value::number};
+use super::Open;
 use crate::app::art_reads::{Got, MapKey, Thing};
 use crate::app::fx::preview::{self, Dot, MAX_PARTICLES};
 use crate::app::fx::render::{self, Batch, Look, picture};
@@ -24,12 +25,12 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pad::Does;
 use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::screens::parts::{leaf, objects, on_glass};
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
@@ -40,8 +41,6 @@ const TURN: [f32; 2] = [picture::YAW, picture::PITCH];
 const STEEP: f32 = 1.5;
 /// How near and how far it is looked at from.
 const AWAY: [f32; 2] = [0.05, 10_000.0];
-/// The times a picture is made to fit all of.
-const LOOKS: usize = 12;
 /// The most a frame moves the clock, in seconds.
 const FRAME: f32 = 0.05;
 
@@ -106,9 +105,11 @@ pub(super) struct Film {
     /// What it is looked round: a controller slides it.
     centre: [f32; 3],
     light: bool,
+    grid: bool,
     show: u32,
     /// The object it is fired from.
     pub from: Option<TagId>,
+    from_manual: bool,
     thing: Option<(TagId, Got<Thing>)>,
     typed: String,
     face: Option<Face>,
@@ -129,13 +130,15 @@ impl Default for Film {
             time: 0.0,
             playing: false,
             repeat: true,
-            speed: 3,
+            speed: 1,
             turn: TURN,
             away: None,
             centre: [0.0; 3],
             light: false,
-            show: GROUND,
+            grid: false,
+            show: 0,
             from: None,
+            from_manual: false,
             thing: None,
             typed: String::new(),
             face: None,
@@ -183,30 +186,81 @@ fn dots(read: &Effect, t: f32, muted: &BTreeSet<ItemId>) -> Vec<Dot> {
     out
 }
 
+/// The closest object that refers to the effect, with direct users first.
+fn fired_from(doc: &TagDoc, effect: TagId) -> Option<TagId> {
+    let scenario = doc.tags().iter().find(|t| t.group.0 == *b"scnr").map(|t| t.id);
+    let index = doc.reverse_index(scenario);
+    let mut seen = BTreeSet::from([effect]);
+    let mut next = VecDeque::from([effect]);
+    while let Some(at) = next.pop_front() {
+        for &(tag, _) in index.names(at) {
+            if seen.insert(tag) {
+                if doc.tag(tag).is_some_and(|t| doc.fits(t.group, &[FourCC(*b"obje")])) {
+                    return Some(tag);
+                }
+                next.push_back(tag);
+            }
+        }
+    }
+    None
+}
+
+/// Frame the visible burst, including room for sprites at a shared position.
+fn frame_burst(draws: &[Batch], systems: &HashMap<TagId, (u64, Got<render::System>)>, aspect: f32) -> Option<([f32; 3], f32)> {
+    let mut births = draws.iter().filter_map(|batch| {
+        let (_, system) = systems.get(&batch.particle)?;
+        Some((batch, &system.as_ref().ok()?.definition))
+    }).flat_map(|(batch, definition)| batch.births.iter().filter_map(move |birth| {
+        let (size, alpha, _) = particle_ranges::evaluate(definition, birth);
+        let radius = size * batch.look.size;
+        (radius.is_finite() && radius > 0.0 && alpha * batch.look.alpha > 0.0 && birth.position.iter().all(|v| v.is_finite()))
+            .then_some((birth.position, radius))
+    }));
+    let (start, first) = births.next()?;
+    let (low, high, sprite) = births.fold((start, start, first), |(low, high, sprite), (point, radius)| {
+        (
+            std::array::from_fn(|i| low[i].min(point[i])),
+            std::array::from_fn(|i| high[i].max(point[i])),
+            sprite.max(radius),
+        )
+    });
+    let centre = std::array::from_fn(|i| (low[i] + high[i]) * 0.5);
+    let reach = (0..3).map(|i| ((high[i] - low[i]) * 0.5).powi(2)).sum::<f32>().sqrt();
+    let half_view = (render::FOV * 0.5).tan() * aspect.clamp(0.1, 1.0);
+    let distance = reach + (reach + sprite).max(0.1) / (half_view / 3.0);
+    Some((centre, distance.clamp(AWAY[0], AWAY[1])))
+}
+
 impl Film {
-    /// Starts over for another tag, or another map: at the first of it that
-    /// is seen.
-    pub(super) fn follow(&mut self, app: &App, tag: TagId, read: Option<&Effect>) {
+    /// Starts another tag paused where the burst is most visible.
+    pub(super) fn follow(&mut self, app: &App, tag: TagId, open: Option<&Open>) {
         let now = (app.art_map(), tag);
         if self.of.as_ref() == Some(&now) {
+            if let Some(open) = open {
+                self.first = picture::first_burst(&open.read);
+                if open.line.items.is_empty() {
+                    if !self.from_manual {
+                        (self.from, self.thing) = (None, None);
+                    }
+                    self.go(0.0);
+                }
+            }
             return;
         }
         if self.of.as_ref().is_some_and(|(map, _)| *map != now.0) {
-            (self.from, self.thing) = (None, None);
             self.systems.clear();
             self.prints = (u64::MAX, HashMap::new());
             // Its path may be another picture's there.
             self.flat = None;
         }
         self.of = Some(now);
+        self.from = open.filter(|o| !o.line.items.is_empty()).and_then(|_| fired_from(app.shown_tags(), tag));
+        self.from_manual = false;
+        self.thing = None;
+        let read = open.map(|o| &o.read);
         self.first = read.and_then(picture::first_burst);
-        (self.time, self.playing) = (self.first.unwrap_or(0.0), false);
+        (self.time, self.playing) = (read.and_then(picture::peak_burst).or(self.first).unwrap_or(0.0), false);
         self.fit();
-    }
-
-    /// The effect changed, so the first of it may be seen at another time.
-    pub(super) fn changed(&mut self, read: &Effect) {
-        self.first = picture::first_burst(read);
     }
 
     pub(super) fn play(&mut self, length: f32) {
@@ -216,7 +270,7 @@ impl Film {
         }
     }
 
-    /// Looks at all of it again.
+    /// Reframes the visible burst.
     pub(super) fn fit(&mut self) {
         (self.away, self.turn, self.centre) = (None, TURN, [0.0; 3]);
     }
@@ -323,8 +377,11 @@ impl Film {
     }
 
     /// The picture, `size` in texels.
-    fn paint(&mut self, gpu: &mut Gpu<'_>, camera: &frame_scene::RenderCamera, draws: &[Batch], size: [u32; 2], grid: bool) {
-        let mut key = vec![u32::from(self.light), size[0], size[1], u32::from(grid)];
+    fn paint(&mut self, gpu: &mut Gpu<'_>, camera: &frame_scene::RenderCamera, draws: &[Batch], size: [u32; 2]) {
+        let dark = crate::theme::look_colour(t::DOCUMENT);
+        let ground = if self.light { picture::LIGHT } else { [dark[0], dark[1], dark[2]].map(f64::from) };
+        let mut key = vec![size[0], size[1], u32::from(self.grid)];
+        key.extend(ground.map(|value| (value as f32).to_bits()));
         key.extend(camera.position.iter().chain(&camera.forward).map(|f| f.to_bits()));
         let tags = render::particles(draws);
         for tag in &tags {
@@ -351,8 +408,7 @@ impl Film {
                 self.systems.insert(*tag, (*print, Err(why)));
             }
         }
-        let ground = if self.light { picture::LIGHT } else { picture::DARK };
-        face.stage.draw_on(gpu.device, gpu.queue, camera, ground, draws, grid);
+        face.stage.draw_on(gpu.device, gpu.queue, camera, ground, draws, self.grid);
         self.drawn = Some(key);
     }
 
@@ -369,24 +425,6 @@ impl Film {
             self.flat = Some(Flat { path, id, _view: view });
         }
         self.flat.as_ref().and_then(|f| f.id)
-    }
-
-    /// How far off all of `read` is seen from, over its whole length.
-    fn fitted(&self, read: &Effect, muted: &BTreeSet<ItemId>) -> f32 {
-        let length = read.length().min(picture::SEARCH);
-        let mut all = Vec::new();
-        for n in 0..=LOOKS {
-            let at = length * n as f32 / LOOKS as f32;
-            let mut some = dots(read, at, muted);
-            self.place(read, &mut some);
-            all.extend(render::births_by_particle(read, &some, at));
-        }
-        if let Some(first) = self.first {
-            let mut some = dots(read, first, muted);
-            self.place(read, &mut some);
-            all.extend(render::births_by_particle(read, &some, first));
-        }
-        picture::fit_distance(&all)
     }
 
     /// The picture in the room there is, with what is drawn over it.
@@ -417,25 +455,57 @@ impl Film {
         };
         let mut over: Vec<Seg> = Vec::new();
         let mut faces: Vec<Over> = Vec::new();
-        let mut draws = Vec::new();
-        let mut strip = None;
+        let some = read.map(|(read, muted)| {
+            let mut some = dots(read, self.time, muted);
+            self.place(read, &mut some);
+            some
+        });
+        let mut draws = read.zip(some.as_deref()).map_or_else(Vec::new, |((read, _), some)| {
+            render::births_by_particle(read, some, self.time)
+        });
+        let strip = if let Of::Particle(tag, p) = of {
+            let spacing = picture::alone_spacing(p);
+            draws = vec![Batch { particle: tag, look: Look::ONE, births: render::strip(picture::ALONE, picture::ALONE_LIFE, spacing) }];
+            Some(spacing)
+        } else {
+            None
+        };
+        let (busy, refused) = self.fetch(cx.app, &draws);
         let away = match (self.away, read, of) {
             (Some(away), ..) => away,
-            (None, Some((read, muted)), _) => self.fitted(read, muted),
+            (None, Some(_), _) => {
+                let focus = match (of, some.as_deref()) {
+                    (Of::Effect { open, picked, .. }, Some(some)) if !picked.is_empty() => {
+                        let selected: Vec<_> = some.iter().copied().filter(|d| picked.contains(&item_of(d.event, d.system))).collect();
+                        let draws = render::births_by_particle(&open.read, &selected, self.time);
+                        frame_burst(&draws, &self.systems, aspect)
+                    }
+                    _ => None,
+                };
+                if let Some((centre, away)) = focus.or_else(|| frame_burst(&draws, &self.systems, aspect)) {
+                    self.centre = centre;
+                    if !busy && (self.from.is_none() || self.thing.as_ref().is_some_and(|(of, _)| Some(*of) == self.from)) {
+                        self.away = Some(away);
+                    }
+                    away
+                } else {
+                    picture::DISTANCE
+                }
+            }
             (None, None, Of::Decal(d)) => lines::decal_radius(d) * 3.4,
             (None, None, Of::Light(l)) => lines::light_reach(l) * 2.6,
             _ => picture::DISTANCE,
         };
-        self.away = Some(away);
         let view = View { turn: self.turn, centre: self.centre, away, aspect };
-        let mut camera = render::orbit_camera(self.turn[0], self.turn[1], away, size);
-        camera.position = [0, 1, 2].map(|i| camera.position[i] + self.centre[i]);
-        self.count = 0;
-        if let Some((read, muted)) = read {
-            let mut some = dots(read, self.time, muted);
-            self.place(read, &mut some);
-            self.count = some.len();
-            draws = render::births_by_particle(read, &some, self.time);
+        let camera = if let Some(spacing) = strip {
+            render::strip_camera(picture::ALONE, spacing, size)
+        } else {
+            let mut camera = render::orbit_camera(self.turn[0], self.turn[1], away, size);
+            camera.position = [0, 1, 2].map(|i| camera.position[i] + self.centre[i]);
+            camera
+        };
+        self.count = draws.iter().map(|batch| batch.births.len()).sum();
+        if let (Some((read, _)), Some(some)) = (read, &some) {
             if self.show & PATHS != 0 {
                 over.extend(some.iter().map(lines::path));
             }
@@ -448,13 +518,6 @@ impl Film {
             }
         }
         match of {
-            Of::Particle(tag, p) => {
-                let spacing = picture::alone_spacing(p);
-                draws = vec![Batch { particle: tag, look: Look::ONE, births: render::strip(picture::ALONE, picture::ALONE_LIFE, spacing) }];
-                camera = render::strip_camera(picture::ALONE, spacing, size);
-                self.count = picture::ALONE;
-                strip = Some(lines::strip_at(self.time, spacing, aspect));
-            }
             Of::Decal(d) => {
                 let id = self.flat(cx.app, cx.gpu, d.bitmap);
                 let ink = lines::between(d.colour_lower, d.colour_upper, d.opacity(self.time));
@@ -476,25 +539,25 @@ impl Film {
         if self.show & FIGURE != 0 && !matches!(of, Of::Particle(..) | Of::Lens(_)) {
             over.extend(lines::figure());
         }
-        if let Some((_, Ok(thing))) = self.thing.as_ref().filter(|(of, _)| Some(*of) == self.from)
+        if self.show & BOX != 0
+            && let Some((_, Ok(thing))) = self.thing.as_ref().filter(|(of, _)| Some(*of) == self.from)
             && let Some((min, max)) = thing.bounds
         {
             over.extend(lines::boxed([min, max].into_iter(), t::DIM));
         }
 
-        let (busy, refused) = self.fetch(cx.app, &draws);
-        let grid = cx.app.model_view.backdrop == crate::app::pose_background::Backdrop::Grid;
-        self.paint(cx.gpu, &camera, &draws, size, grid);
+        self.paint(cx.gpu, &camera, &draws, size);
         faces.extend(over.iter().filter_map(|seg| view.line(seg)));
-        faces.extend(strip);
+        if let Some(spacing) = strip {
+            faces.extend(lines::strip_at(self.time, spacing, aspect));
+        }
         let tip = Tip::new("The effect", "Drag to turn it, wheel to go nearer").key(Bound::Own("F"));
         let picture = self.face.as_ref().map(|f| f.id.texture_id());
-        let words = if cx.app.model_view.backdrop == crate::app::pose_background::Backdrop::Level { "Level backdrops are unavailable for particles" } else { "" };
-        let stage = Stage { id: "effect-stage", tip, picture, icon: Icon::Effect, words, busy };
+        let stage = Stage { id: "effect-stage", tip, picture, icon: Icon::Effect, words: "", busy };
         // A particle alone and a flare are seen from one side.
         let flies = !matches!(of, Of::Particle(..) | Of::Lens(_));
         let Some(hit) = area.draw(ui, |area| {
-            stage.show_as(ui, area.size(), &faces, flies.then_some(Does { slides: true, picked: Some("Shows it whole") }))
+            stage.show_as(ui, area.size(), &faces, flies.then_some(Does { slides: true, picked: Some("Frames it here") }))
         }) else { return };
         if hit.moved() {
             self.centre = view.slid(hit.slid.map(|v| v / room[1].max(1.0)));
@@ -505,7 +568,7 @@ impl Film {
             self.fit();
         }
         self.keys(ui, length);
-        self.said(cx, area, matches!(of, Of::Effect { .. } | Of::Within(_)), missing.as_deref(), refused);
+        self.said(cx, area, away, matches!(of, Of::Effect { .. } | Of::Within(_)), missing.as_deref(), refused);
         cx.studio.tags.keep_preview(RESTART, &Restart {
             turn: self.turn,
             away: self.away,
@@ -549,13 +612,13 @@ impl Film {
 
     /// The time, the count and how far off it is, on glass at the foot; over
     /// them what keeps something from being seen.
-    fn said(&mut self, cx: &mut Cx<'_, '_>, area: Area, counts: bool, missing: Option<&str>, refused: Option<(TagId, String)>) {
+    fn said(&mut self, cx: &mut Cx<'_, '_>, area: Area, away: f32, counts: bool, missing: Option<&str>, refused: Option<(TagId, String)>) {
         let ui = cx.ui;
         let mut notes = Dock::new(ui, area.pad(Pad::all(space::EDGE)));
         notes.gap(space::ICON);
         let time = format!("{:.3} s", self.time);
         let count = if self.count == 1 { "1 particle".to_owned() } else { format!("{} particles", self.count) };
-        let from = format!("Seen from {} units", number(f64::from(self.away.unwrap_or(0.0))));
+        let from = format!("Seen from {away:.1} units");
         let ink = if self.count >= MAX_PARTICLES { t::GOLD } else { t::DIM };
         let mut parts = vec![(time.as_str(), t::TEXT)];
         if counts {
@@ -617,11 +680,13 @@ impl Film {
     /// What it is fired from, `width` wide at the cursor.
     pub(super) fn fired_from(&mut self, ui: &Ui, app: &App, width: f32) {
         let doc = app.shown_tags();
-        let shown = self.from.and_then(|id| doc.tag(id)).map_or("Nothing", |t| leaf(&t.name)).to_owned();
+        let current = self.from.and_then(|id| doc.tag(id));
+        let shown = current.map_or("Nothing", |t| leaf(&t.name));
+        let icon = current.map_or(Icon::Crate, |t| crate::ui::tags::class::icon(t.group));
         let tip = Tip::new("Fired from", "The object it plays on: each part of it starts where the object has its marker");
         let (from, typed) = (&mut self.from, &mut self.typed);
         let mut to = None;
-        Combo::new("effect-from", tip, &shown, width).bar().icon(Icon::Crate).list(ui, || {
+        Combo::new("effect-from", tip, shown, width).bar().icon(icon).list(ui, || {
             if MenuRow::new("effect-from-none", "Nothing").does("It plays in an empty place").check(from.is_none()).show(ui) {
                 to = Some(None);
                 ui.close_current_popup();
@@ -630,30 +695,30 @@ impl Film {
             to = objects(ui, app, typed, *from).map(Some).or(to);
         });
         if let Some(to) = to {
+            self.from_manual = true;
             (*from, self.away) = (to, None);
         }
     }
 
     /// What is drawn over it.
-    pub(super) fn shows(&mut self, ui: &Ui, width: f32) {
+    pub(super) fn shows(&mut self, ui: &Ui, width: f32, more: impl FnOnce()) {
         let tip = Tip::new("Show", "What is drawn over the picture to help you see it");
         let show = &mut self.show;
         Combo::new("effect-show", tip, "Show", width).bar().list(ui, || {
+            if MenuRow::from_label("Grid###effect-backdrop").does("Draw a perspective grid behind the effect").check(self.grid).show(ui) {
+                self.grid = !self.grid;
+            }
+            if MenuRow::from_label("Light background###effect-ground").does("Show the effect against a light background").check(self.light).show(ui) {
+                self.light = !self.light;
+            }
+            menu::rule(ui);
             for (n, (words, does)) in SHOW.into_iter().enumerate() {
                 if MenuRow::new(&format!("effect-show-{n}"), words).does(does).check(*show & (1 << n) != 0).show(ui) {
                     *show ^= 1 << n;
                 }
             }
+            more();
         });
-    }
-
-    /// What is behind it. The game lights no particle here.
-    pub(super) fn ground(&mut self, ui: &Ui, width: f32) {
-        let tip = Tip::new("Behind it", "How light it is behind the effect. The level's own light is not in this picture");
-        let names = ["Dark", "Light"];
-        if let Some(n) = Combo::new("effect-ground", tip, names[usize::from(self.light)], width).bar().icon(Icon::Light).choose(ui, &names, usize::from(self.light)) {
-            self.light = n == 1;
-        }
     }
 
     pub(super) fn speeds(&mut self, ui: &Ui, width: f32) {

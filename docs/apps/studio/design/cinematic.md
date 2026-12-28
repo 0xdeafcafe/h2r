@@ -99,7 +99,7 @@ where everything can change.
 
 | State | Shows |
 |---|---|
-| Nothing yet | One shot, two people talking, round a thing, nothing, bring in a camera |
+| Nothing yet | A clear stage with One shot, Two people talking, Round a thing, Nothing and Bring in a camera. The timeline has Camera, Sound and Titles rows ready for a drop |
 | The level is loading | The timeline works, the picture is the last one |
 | A person is missing | Their track is gold. **Pick another** is in its menu and its fields |
 | Can't start in the middle | "The game has to play it from the start" with **Play from the start** |
@@ -148,7 +148,7 @@ scripts are here; one of the package can be made meanwhile, and stays shown
 |---|---|
 | The picture | the page's own drawing of the level, through the shot's lens, with the people in their poses over it |
 | Play | here, with the lines and the sounds. It starts once the sounds it needs are off the disc |
-| Save | writes the cinematic into the package saves go to, and so does File > Save into the package with the level. Edits that no package has are in the list of what is not saved |
+| Save | the Name row's context menu in Properties writes the cinematic into the package saves go to, and so does File > Save into the package with the level. Edits that no package has are in the list of what is not saved |
 | A shot of the level's own | compiles into the open level, as a script does. Save keeps the level with it in the package, and until then closing the level warns |
 | **Bring in a camera** | the page's picker takes the `.jma`, and one dropped on the window comes in too (`crates/apps/studio/src/app/browser/cinematics.rs`) |
 | Plays in the game, looking through a shot there, taking hold of somebody and recording a take | not there: a page has no running game, and each says so |

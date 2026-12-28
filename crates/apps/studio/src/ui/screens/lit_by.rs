@@ -28,25 +28,31 @@ const CLOCK_TOOLS: f32 = size::TOOL + space::ICON + TIME_W;
 pub(super) const BACKDROP_W: f32 = size::OBJECT_BACKDROP;
 
 pub(super) fn backdrop(cx: &mut Cx<'_, '_>, id: &str, width: f32) -> Option<Backdrop> {
-    let labels = ["Grid", "Plain", "Level"];
-    let tips = ["Blue world-unit lines and a soft floor shadow", "An even dark background", "The open level, with the current preview light"];
     let current = cx.app.model_view.backdrop;
-    let on = Backdrop::ALL.iter().position(|&b| b == current).unwrap_or(0);
-    let mut picked = None;
-    Combo::new(id, Tip::new("Backdrop", "Choose what the preview stands against"), labels[on], width)
-        .list(cx.ui, || {
-            for (i, label) in labels.into_iter().enumerate() {
-                if MenuRow::new(&format!("{id}-{i}"), label).does(tips[i]).radio(i == on).show(cx.ui) {
-                    picked = Some(Backdrop::ALL[i]);
-                }
-            }
-        });
+    let picked = pick_backdrop(cx.ui, id, width, current, true);
     if let Some(backdrop) = picked {
         if cx.app.pose.background == current.background() {
             cx.app.pose.background = backdrop.background();
         }
         cx.app.model_view.backdrop = backdrop;
     }
+    picked
+}
+
+pub(super) fn pick_backdrop(ui: &Ui, id: &str, width: f32, current: Backdrop, with_level: bool) -> Option<Backdrop> {
+    let labels = ["Grid", "Plain", "Level"];
+    let tips = ["Blue world-unit lines and a soft floor shadow", "An even dark background", "The open level, with the current preview light"];
+    let on = Backdrop::ALL.iter().position(|&b| b == current).unwrap_or(0);
+    let mut picked = None;
+    Combo::new(id, Tip::new("Backdrop", "Choose what the preview stands against"), labels[on], width)
+        .list(ui, || {
+            for (i, label) in labels.into_iter().enumerate() {
+                let off = (!with_level && Backdrop::ALL[i] == Backdrop::Level).then_some("The level backdrop needs a disc material");
+                if MenuRow::new(&format!("{id}-{i}"), label).does(tips[i]).radio(i == on).off(off).show(ui) {
+                    picked = Some(Backdrop::ALL[i]);
+                }
+            }
+        });
     picked
 }
 

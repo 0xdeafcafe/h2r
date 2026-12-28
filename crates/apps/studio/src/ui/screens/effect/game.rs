@@ -2,7 +2,9 @@
 //! and editing never send a play command to the simulation.
 use super::{Cx, Film, Open, TagId, bar, size, space};
 use crate::ui::kit::layout::{Area, Dock, Edge, Len};
-use crate::ui::kit::{button::Button, field::Combo, tips::Tip, words};
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::{field::Combo, menu, menu::MenuRow, tips::Tip, words};
 use crate::ui::screens::tag::try_it;
 
 #[derive(Default)]
@@ -38,7 +40,48 @@ impl Trial {
         }
     }
 
+    pub(super) fn show_menu(&mut self, ui: &dear_imgui_rs::Ui, app: &crate::app::App, open: &Open, from: Option<TagId>) {
+        let off = if !app.game_paired() {
+            Some("Connect a running game in desktop Studio")
+        } else {
+            try_it::targets(app, from).is_none().then_some("Open this same level in the game and wait for its objects")
+        };
+        menu::rule(ui);
+        if MenuRow::from_label("Preview###effect-local").does("Show the local picture and its editable clock").radio(!self.game && !self.needs).show(ui) {
+            self.show(false);
+        }
+        if MenuRow::from_label("In the game###effect-live").does("Pick a target in the running level").radio(self.game && !self.needs).off(off).show(ui) {
+            self.show(true);
+        }
+        let tags = app.shown_tags();
+        let count = open.needs.iter().filter(|(_, id)| !id.is_some_and(|t| tags.resident(t))).count()
+            + usize::from(!tags.resident(open.tag));
+        let note = if count > 0 { format!("{count} missing") } else { String::new() };
+        if MenuRow::from_label("Dependencies###effect-needs").does("Show which tags are missing from the level").note(&note).radio(self.needs).show(ui) {
+            self.needs = !self.needs;
+        }
+    }
+
+    pub(super) fn tools(&mut self, ui: &dear_imgui_rs::Ui) {
+        let off = Some("The game cannot play or stop an individual effect yet");
+        // The extra hash keeps the IDs of these former text buttons.
+        Tool::new("#effect-play-here", Icon::Play, "Play here", "Start at the chosen target").off(off).show(ui);
+        bar::next(ui);
+        Tool::new("#effect-replay", Icon::Refresh, "Replay", "Restart at the same target").off(off).show(ui);
+        bar::next(ui);
+        Tool::new("#effect-stop", Icon::Stop, "Stop", "End this burst").off(off).show(ui);
+        bar::gap(ui);
+        let label = if self.marker { "Pick a point" } else { "Use a marker" };
+        if Tool::new("#effect-target", Icon::Target, label, "Switch between the level surface and a live object").switch(self.marker).show(ui) {
+            self.marker = !self.marker;
+            self.why = None;
+        }
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area, open: &Open, film: &mut Film) -> Option<Area> {
+        if !self.needs && !self.game {
+            return Some(area);
+        }
         let ui = cx.ui;
         let mut dock = Dock::new(ui, area);
         dock.gap(space::ICON);
@@ -54,22 +97,6 @@ impl Trial {
         let objects = objects.unwrap_or_default();
         self.follow(epoch, film.from, &objects);
         self.game &= off.is_none();
-        let label = if count > 0 { format!("Missing ({count})") } else { "Dependencies".into() };
-        dock.top(size::BUTTON, |_| bar::action_group(ui, |row| {
-            if row.show(Button::new("effect-local", "Preview", "Show the local picture and its editable clock").tone(
-                if !self.game && !self.needs { super::Tone::Primary } else { super::Tone::Ghost })) {
-                self.game = false;
-                self.needs = false;
-            }
-            if row.show(Button::new("effect-live", "In the game", "Pick a target in the running level").off(off)
-                .tone(if self.game && !self.needs { super::Tone::Primary } else { super::Tone::Ghost })) {
-                self.game = true;
-                self.needs = false;
-            }
-            if row.show(Button::new("effect-needs", &label, "Show which tags are missing from the level")) {
-                self.needs = !self.needs;
-            }
-        }));
         if self.needs {
             if count > 0 {
                 dock.top(size::BUTTON, |_| try_it::offer_play(cx));
@@ -88,29 +115,12 @@ impl Trial {
             });
             return None;
         }
-        if !self.game { return Some(dock.rest()); }
-        let no = Some("The game cannot play or stop an individual effect yet");
-        dock.top(size::BUTTON, |_| bar::action_group(ui, |row| {
-            let label = if self.marker { "Pick a point" } else { "Use a marker" };
-            if row.show(Button::new("effect-target", label, "Switch between the level surface and a live object")) {
-                self.marker = !self.marker;
-                self.why = None;
-            }
-            row.show(Button::new("effect-play-here", "Play here", "Start at the chosen target").off(no));
-            row.show(Button::new("effect-replay", "Replay", "Restart at the same target").off(no));
-            row.show(Button::new("effect-stop", "Stop", "End this burst").off(no));
-        }));
-        dock.top(size::PANE_TOOLS, |row| {
-            if self.marker {
-                film.refresh_markers(cx.app);
-                let names = film.markers();
-                self.markers(ui, row.width(), &objects, &names);
-            } else if let Some([[a, b, c], _]) = self.point {
-                words::body(ui, format!("Level point   {a:.2}, {b:.2}, {c:.2}"));
-            } else {
-                words::muted(ui, "Pick a wall or the ground. Moving objects are ignored.");
-            }
-        });
+        if !self.game { return Some(area); }
+        if self.marker {
+            film.refresh_markers(cx.app);
+            let names = film.markers();
+            dock.top(size::PANE_TOOLS, |row| self.markers(ui, row.width(), &objects, &names));
+        }
         let status = dock.cut(Edge::Bottom, Len::Is(size::ROW));
         dock.fill(|picture| {
             match try_it::level_point(cx, picture.size(), !self.marker) {
@@ -121,8 +131,16 @@ impl Trial {
                 Err(why) => { self.point = None; self.why = Some(why); }
             }
         });
-        if let Some(why) = self.why {
-            status.draw(ui, |_| words::muted(ui, why));
+        if !self.marker {
+            status.draw(ui, |_| {
+                if let Some(why) = self.why {
+                    words::muted(ui, why);
+                } else if let Some([[a, b, c], _]) = self.point {
+                    words::body(ui, format!("Level point   {a:.2}, {b:.2}, {c:.2}"));
+                } else {
+                    words::muted(ui, "Pick a wall or the ground. Moving objects are ignored.");
+                }
+            });
         }
         None
     }

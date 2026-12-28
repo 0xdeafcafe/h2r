@@ -36,7 +36,7 @@ pub const PITCH: f32 = 0.35;
 /// The distance the tabs start at (a fitted camera comes no nearer than a
 /// tenth of it).
 pub const DISTANCE: f32 = 4.0;
-/// How far into an effect its first burst is looked for.
+/// How far into an effect to look for a burst.
 pub const SEARCH: f32 = 20.0;
 /// The stage's backgrounds (sRGB-encoded, as the picture): the tabs'.
 pub const DARK: [f64; 3] = [0.07, 0.08, 0.1];
@@ -105,15 +105,34 @@ impl Plan {
 }
 
 /// The first time `effect` has a particle, within its length (at most
-/// [`SEARCH`] seconds of it): the tabs' start.
+/// [`SEARCH`] seconds of it): the render API's default time.
 pub fn first_burst(effect: &Effect) -> Option<f32> {
-    if effect.events.iter().all(|e| e.systems.is_empty()) {
-        return None;
+    burst_times(effect).find(|&t| !preview::effect(effect, t).is_empty())
+}
+
+/// The first tick with the most particles alive, for the editor's opening
+/// picture. A tie keeps the earlier burst so the view opens near its start.
+pub(crate) fn peak_burst(effect: &Effect) -> Option<f32> {
+    let mut peak = None;
+    let mut count = 0;
+    for t in burst_times(effect) {
+        let alive = preview::effect(effect, t).len();
+        if alive > count {
+            peak = Some(t);
+            count = alive;
+            if count >= preview::MAX_PARTICLES {
+                break;
+            }
+        }
     }
-    let ticks = (effect.length().min(SEARCH) / preview::TICK).ceil() as u32;
-    (0..=ticks)
-        .map(|i| i as f32 * preview::TICK)
-        .find(|&t| !preview::effect(effect, t).is_empty())
+    peak
+}
+
+fn burst_times(effect: &Effect) -> impl Iterator<Item = f32> {
+    effect.events.iter().any(|e| !e.systems.is_empty()).then(|| {
+        let last = (effect.length().min(SEARCH) / preview::TICK).ceil() as u32;
+        0..=last
+    }).into_iter().flatten().map(|tick| tick as f32 * preview::TICK)
 }
 
 /// How far apart a particle alone is drawn: its quad is twice its size

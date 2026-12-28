@@ -185,6 +185,14 @@ impl Sheet {
         }
         self.alone = self.alone.take().filter(|end| self.graph.node(end.node).is_some_and(|n| n.kind.output(&end.port).is_some()));
         let sound = self.wrong.iter().all(|w| !w.error);
+        // A series of edits can finish before the first frame shows the
+        // material. Use the latest valid graph it actually passed through.
+        if self.built.of.is_none() && !sound
+            && let Some(before) = open.doc.changes(true).map(|(before, _)| before)
+                .find(|before| words::wrong(before, doc).iter().all(|w| !w.error))
+        {
+            self.built.build(&Arc::new(before.clone()), None, true, now);
+        }
         self.built.build(&self.graph, self.alone.as_ref(), sound, now);
     }
 
@@ -1012,6 +1020,22 @@ mod tests {
         built.build(&whole, None, true, 9.0);
         assert!(Arc::ptr_eq(built.program.as_ref().unwrap(), &worked), "the same program is the same");
         assert_eq!(built.old, None);
+    }
+
+    #[test]
+    fn a_graph_that_breaks_before_its_first_frame_keeps_the_previous_program() {
+        let mut app = App::new();
+        let id = app.shader_graphs.start(Some(sg::Template::Glass), None).unwrap();
+        let before = app.shader_graphs.get(id).unwrap().doc.graph().compile().unwrap();
+        let edits = vec![Op::Add { kind: Kind::Number, at: [0.0; 2] }; sg::MAX_VALUES];
+        app.shader_graphs.edit(id, &edits, None).unwrap();
+
+        let mut sheet = Sheet::new();
+        sheet.follow(&app, id, 5.0);
+        assert!(sheet.errors() > 0);
+        assert_eq!(sheet.built.program.as_deref(), Some(&before));
+        assert_eq!(sheet.built.last_good(), Some(5.0));
+        assert_eq!(app.shader_graphs.get(id).unwrap().doc.graph(), sheet.graph.as_ref());
     }
 
     #[test]

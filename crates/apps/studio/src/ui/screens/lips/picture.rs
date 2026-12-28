@@ -15,7 +15,7 @@ use crate::app::lips::{HZ, Showing};
 use crate::theme;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Len, Pad, Stick};
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -25,6 +25,8 @@ use crate::ui::shell::Cx;
 
 /// Where the face is seen from, and how far round that is.
 pub(super) const SEEN: [(&str, f32); 4] = [("Front", 0.0), ("Between", FRAC_PI_2 * 0.5), ("His left", FRAC_PI_2), ("His right", -FRAC_PI_2)];
+const CAPTION_SIZE: f32 = 16.0;
+const CAPTION_BOTTOM: f32 = 36.0;
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing) {
     let ui = cx.ui;
@@ -48,7 +50,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing) {
             on_glass(ui, "lips-open", foot, None, &[(time.as_str(), t::TEXT), (open.as_str(), t::LABEL)]);
         }
         if cx.app.lips.words_shown {
-            let captions = content.pad(Pad { bottom: size::TOOL + space::WORD, ..Pad::default() });
+            let captions = area.pad(Pad { bottom: CAPTION_BOTTOM, ..Pad::sides(space::EDGE, 0.0) });
             caption(ui, cx.app, s, captions);
         }
     });
@@ -134,23 +136,31 @@ fn caption(ui: &Ui, app: &App, s: &Showing, area: Area) {
     if shown.is_empty() {
         return;
     }
-    let widths: Vec<f32> = shown.iter().map(|w| ui.calc_text_size(w)[0]).collect();
+    let _font = ui.push_font_with_size(None, CAPTION_SIZE);
+    let bold = theme::BOLD_FONT.get();
+    let active = now.and_then(|n| n.checked_sub(first));
+    let widths: Vec<f32> = shown.iter().enumerate().map(|(i, w)| {
+        let _bold = (active == Some(i)).then(|| ui.push_font_with_size(bold, CAPTION_SIZE));
+        ui.calc_text_size(w)[0]
+    }).collect();
     let gap = ui.calc_text_size(" ")[0];
-    let caption_width = [Len::Part { share: 0.8, least: 1.0, most: area.width() }];
-    let room = area.columns(&caption_width, 0.0)[0].width();
+    let room = (area.width() - 2.0 * space::EDGE).max(1.0);
     let lines = laid(&widths, gap, room);
     let long = |line: &Range<usize>| widths[line.clone()].iter().sum::<f32>() + gap * (line.len() - 1) as f32;
     let wide = lines.iter().map(long).fold(0.0, f32::max).ceil() + 2.0 * space::EDGE;
-    let tall = lines.len() as f32 * size::ROW + 2.0 * space::ICON;
-    area.stick(Stick::Bottom, [wide, tall]).draw(ui, |caption| {
-        let ([left, top], _) = caption.corners();
+    let tall = lines.len() as f32 * size::TOOL + 2.0 * space::ICON;
+    area.stick(Stick::Bottom, [wide, tall]).overlay(ui, |caption| {
+        let ([left, top], end) = caption.corners();
         bar::glass(ui, caption.size());
         let dl = theme::paint();
+        let _clip = dl.clip([left, top], end);
         for (n, line) in lines.iter().enumerate() {
-            let mut x = left + (caption.width() - long(line)) * 0.5;
+            let mut x = left + ((caption.width() - long(line)) * 0.5).max(space::EDGE);
             for i in line.clone() {
-                let ink = if now == Some(first + i) { t::GOLD } else { t::TEXT };
-                text(ui, &dl, x, top + space::ICON + n as f32 * size::ROW, size::ROW, widths[i] + 1.0, ink, shown[i]);
+                let hot = active == Some(i);
+                let _bold = hot.then(|| ui.push_font_with_size(bold, CAPTION_SIZE));
+                let ink = if hot { t::GOLD } else { t::TEXT };
+                text(ui, &dl, x, top + space::ICON + n as f32 * size::TOOL, size::TOOL, widths[i] + 1.0, ink, shown[i]);
                 x += widths[i] + gap;
             }
         }

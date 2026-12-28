@@ -29,7 +29,7 @@ use crate::app::shortcuts::Command;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App, Doc, frame};
 use crate::ui::interact;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -44,9 +44,9 @@ const LINES: &str = "lines";
 const TIMELINE: &str = "timeline";
 const PROPERTIES: &str = "properties";
 
-const SPEAKER_W: f32 = size::SCREEN_THUMB[1];
-const OR_FROM_W: f32 = size::VALUE_ROW_NUMBER;
-const SHOW_W: f32 = size::VALUE_ROW_NUMBER;
+const SPEAKER_W: f32 = 112.0;
+const SEEN_W: f32 = 68.0;
+const SHOW_W: f32 = 68.0;
 
 /// The two sides of a line's sound.
 pub(in crate::ui) const SIDES: [(&str, &str); 2] =
@@ -313,12 +313,14 @@ impl Lips {
         let off = s.why.as_deref();
         let app = &mut *cx.app;
         let unheard = off.or(s.wave.as_ref().err().map(String::as_str));
-        if Tool::new("lips-from-sound", Icon::Wave, "From the sound", "Opens the mouth as far as the line is loud").off(unheard).show(ui) {
+        if Button::new("lips-from-sound", "From the sound", "Opens the mouth as far as the line is loud")
+            .item_label("##lips-from-sound").icon(Icon::Wave).beside_field().off(unheard).show(ui)
+        {
             act(app, &Act::FromSound { file: None, line: None });
         }
         bar::next(ui);
         let tip = Tip::new("Or from", "Draws the mouth from another sound: one that will take the line's place");
-        Combo::new("lips-or-from", tip, "Or from", OR_FROM_W).bar().off(off).list(ui, || {
+        Combo::from_label("Or from###lips-or-from", tip, "", size::TOOL).bar().off(off).list(ui, || {
             let said = lines::said(app, &s.path);
             let none = said.err();
             if MenuRow::new("lips-from-line", "The new line").does("The newest take a voice said for this sound").icon(Icon::Mic).off(none).show(ui) {
@@ -331,7 +333,9 @@ impl Lips {
         });
         bar::next(ui);
         let none = off.or(s.sheet.text.trim().is_empty().then_some("Write what is said under The words first"));
-        if Tool::new("lips-from-words", Icon::Text, "From the words", "Fits the words to the sound, and gives the mouth the shape each part of them needs").off(none).show(ui) {
+        if Button::new("lips-from-words", "From the words", "Fits the words to the sound, and gives the mouth the shape each part of them needs")
+            .item_label("##lips-from-words").icon(Icon::Text).beside_field().off(none).show(ui)
+        {
             act(app, &Act::FromWords {});
         }
         bar::next(ui);
@@ -348,7 +352,7 @@ impl Lips {
         let tip = Tip::new("Seen from", "The face's angle. Drag the picture to turn it");
         let names = picture::SEEN.map(|v| v.0);
         bar::word(ui, "Seen from");
-        let field = Combo::new("lips-seen", tip, on.map_or("Turned", |n| names[n]), 84.0).bar();
+        let field = Combo::new("lips-seen", tip, on.map_or("Turned", |n| names[n]), SEEN_W).bar();
         if let Some(n) = field.choose(ui, &names, on.unwrap_or(names.len())) {
             app.lips.view.yaw = picture::SEEN[n].1;
             app.lips.view.pitch = 0.0;
@@ -459,6 +463,16 @@ impl Screen for Lips {
 
     fn note(&self, _app: &App, id: &str) -> Option<String> {
         self.beside.note(id)
+    }
+
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        let (_, front) = self.front.as_ref()?;
+        if id == PROPERTIES && let Front::Here(shown) = front.as_ref()
+            && tag::entry(app).is_some_and(|entry| entry.id == shown.id)
+        {
+            return Some(format!("Mouth, at {:.2} s", app.lips.head));
+        }
+        None
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

@@ -14,18 +14,21 @@ use super::{act, said_here};
 use crate::app::App;
 use crate::app::lips::{self, Act, By, MOST, SOFTEST, Showing, Take, language};
 use crate::app::lipsync_face::ActorSource;
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, Shown, Slider, area};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu::MenuRow;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::layout::{self, Pad};
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
 /// How long after the last letter the words are fitted, in seconds.
 const STOPPED: f64 = 0.6;
-const WORDS_H: f32 = crate::ui::kit::tile::TILE;
+const WORDS_H: f32 = 52.0;
+const WHOLE_MENU: &str = "##lips-whole-menu";
 
 const NO_SHAPE: &str = "No word is said here. Pick a shape, or put the playhead on one";
 
@@ -44,15 +47,6 @@ fn languages(count: usize) -> String {
         1 => "in 1 language".to_owned(),
         n => format!("in {n} languages"),
     }
-}
-
-/// A button as wide as the pane.
-fn button(ui: &Ui, id: &str, words: &str, does: &str, icon: Icon, off: Option<&str>) -> bool {
-    let mut hit = false;
-    crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |w| {
-        hit = Button::new(id, words, does).icon(icon).width(w).beside_field().off(off).show(ui);
-    });
-    hit
 }
 
 impl Side {
@@ -80,7 +74,7 @@ impl Side {
     /// The mouth at the playhead.
     fn mouth(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
         let at = app.lips.head;
-        if !self.band(ui, "lips-here", "Mouth", &format!("at {at:.2} s")) {
+        if !self.band(ui, "lips-here", "Mouth", "") {
             return;
         }
         let off = s.why.as_deref();
@@ -133,11 +127,11 @@ impl Side {
             Some((_, ActorSource::Path)) => "From the sound name",
             None => "No speaker found",
         };
-        let tip = Tip::new("Speaker", "How the preview found the face. Pick another under Speaker above.");
+        let tip = Tip::new("Speaker", "How the preview found the face. Pick another under Speaker above.")
+            .note("This preview uses the sound's mouth curve. The sound has no gaze, brow or blink tracks.");
         property(ui, "lips-source-row", tip, "", None, |w| {
             Shown::new("lips-source", tip, source, w).show(ui);
         });
-        words_in(ui, "Only the mouth moves here. The sound reader can't show gaze, brows or blinks.");
     }
 
     /// What is said.
@@ -150,10 +144,12 @@ impl Side {
         self.typed.take_if(|t| (t.0, t.1) != (s.id, s.take));
         let mut text = self.typed.as_ref().map_or_else(|| s.sheet.text.clone(), |t| t.2.clone());
         let tip = Tip::new("The words", off.unwrap_or("What is said. The words are fitted to the sound again as you stop"));
-        let mut changed = false;
-        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |w| {
-            let _off = crate::ui::kit::touch::disabled::off(ui, off);
-            changed = area(ui, "lips-text", tip, &mut text, [w, WORDS_H]);
+        let pad = Pad { top: space::GROUP, bottom: space::EDGE + space::GROUP, ..Pad::sides(space::EDGE, 0.0) };
+        let changed = layout::column(ui, |column| {
+            column.inset(pad, |body| body.put(|w| {
+                let _off = crate::ui::kit::touch::disabled::off(ui, off);
+                area(ui, "lips-text", tip, &mut text, [w, WORDS_H])
+            }))
         });
         if changed && off.is_none() {
             self.typed = Some((s.id, s.take, text, now));
@@ -171,7 +167,7 @@ impl Side {
         let none = off.or(s.sheet.text.trim().is_empty().then_some("Write what is said first")).or(s.wave.as_ref().err().map(String::as_str));
         let does = "Puts each word where it is heard again. Words that were moved go back";
         property(ui, "lips-fit-row", Tip::new("Fit", does), "", none, |w| {
-            let fit = Button::new("lips-fit-words", "Fit the words to the sound", does).off(none);
+            let fit = Button::new("lips-fit-words", "Fit the words to the sound", does).beside_field().off(none);
             if fit.width(fit.natural(ui).min(w)).show(ui) {
                 act(app, &Act::Fit {});
             }
@@ -197,10 +193,32 @@ impl Side {
 
     /// The whole curve.
     fn whole(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
-        if !self.band(ui, "lips-whole", "Whole line", s.sheet.by.words()) {
+        let off = s.why.as_deref();
+        let as_drawn = s.sheet.gain == 1.0 && s.sheet.softer == 0.0;
+        let own = match s.sheet.by {
+            By::Sound if as_drawn => Some("It is the one the sound came with"),
+            By::Missing => Some("The line has no mouth yet"),
+            _ => None,
+        };
+        let (name, does) = if s.given {
+            ("The mouth as it was saved", "Puts back the curve the package has for this line, or none when it has none. The words stay")
+        } else {
+            ("The mouth it came with", "Puts back the curve the sound came with. The words stay")
+        };
+        let open = self.open.entry("lips-whole").or_insert(true);
+        form::band_with(ui, "lips-whole", "Whole line", "", open, size::TOOL, || {
+            if Tool::new("lips-whole-more", Icon::More, "Whole line actions", "Actions for the entire mouth curve").key(Bound::None).show(ui) {
+                menu::open_below(ui, WHOLE_MENU, false);
+            }
+            if let Some(_menu) = menu::popup(ui, WHOLE_MENU)
+                && MenuRow::from_label(&format!("{name}###lips-revert")).does(does).icon(Icon::Undo).off(off.or(own)).show(ui)
+            {
+                act(app, &Act::Revert {});
+            }
+        });
+        if !*open {
             return;
         }
-        let off = s.why.as_deref();
         let run = Some(app.lips.run());
         for (id, field, name, does, value, most, unit, usual, first) in [
             ("lips-gain-row", "lips-gain-field", "Mouth", "How much further it opens than was drawn, all through", s.sheet.gain, MOST, "\u{d7}", 1.0, true),
@@ -215,19 +233,6 @@ impl Side {
                     let _said = app.lips_act_in(&finish, run);
                 }
             });
-        }
-        let as_drawn = s.sheet.gain == 1.0 && s.sheet.softer == 0.0;
-        let own = match s.sheet.by {
-            By::Sound if as_drawn => Some("It is the one the sound came with"),
-            By::Missing => Some("The line has no mouth yet"),
-            _ => None,
-        };
-        let (name, does) = match s.given {
-            false => ("The mouth it came with", "Puts back the curve the sound came with. The words stay"),
-            true => ("The mouth as it was saved", "Puts back the curve the package has for this line, or none when it has none. The words stay"),
-        };
-        if button(ui, "lips-revert", name, does, Icon::Undo, off.or(own)) {
-            act(app, &Act::Revert {});
         }
         if s.copied {
             words_in(ui, "Many levels share this sound's mouth. What is drawn here is your package's own copy of it, and Save keeps it there.");

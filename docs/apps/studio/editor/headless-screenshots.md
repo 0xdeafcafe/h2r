@@ -138,6 +138,13 @@ window sizes and the agent calls that open and clear each state. A
 `--level`. Studio's coverage test checks registered pages and dialogs
 against the manifest.
 
+Lips opens with `tag.open {tab: "wave", view: "lips"}` before `lips.view`
+sets its playhead and overlays. Effect recipes open tags from their
+level's disc index. The empty recipe applies the Blank template to a
+draft and undoes it after capture. The Lockout recipe shows the local
+preview because In the game requires a paired game. The `effect-parts`
+tour step opens the Battle Rifle's muzzle flash as a standalone particle.
+
 The report's `settle_ms` is the capture's wait for the UI. The step's
 `took_ms` includes opening and capturing the state. The command exits 1 if it records
 a failed step, a layout finding or a contact-sheet error. The run directory

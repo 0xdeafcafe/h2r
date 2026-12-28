@@ -120,16 +120,20 @@ fn an_effect_opens_as_a_picture_over_its_timeline() {
     for part in ["tools-effect>##effect-add", "tools-effect>###effect-view-1", "pane-effect-timeline>##effect-snap"] {
         assert!(h.scene.find(part).is_ok(), "{part}");
     }
+    assert!(h.scene.find("pane-effect-properties>###effect-comes-out").is_ok());
 
     let before = app.shown_tags().rev();
     // The local fixture has the burst. The running level in this test
     // has an earlier build without it.
     app.shown_tags_mut().live_datums = Some(std::sync::Arc::default());
     frames(&mut h, &mut app, 2);
-    click(&mut h, &mut app, "screen-effect>###effect-needs");
+    let show = "tools-effect>###effect-show";
+    click(&mut h, &mut app, show);
+    click(&mut h, &mut app, "###effect-needs");
     assert!(h.scene.find("screen-effect>###effect-reload").is_ok());
     assert!(h.scene.find("pane-effect-timeline>##effect-snap").is_ok());
-    click(&mut h, &mut app, "screen-effect>###effect-local");
+    click(&mut h, &mut app, show);
+    click(&mut h, &mut app, "###effect-local");
     assert_eq!(app.shown_tags().rev(), before);
     assert!(h.scene.find("screen-effect>###effect-reload").is_err());
 

@@ -24,9 +24,10 @@ use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::Cx;
 
 /// How tall the pane starts.
-pub(super) const HIGH: f32 = size::EMPTY_WIDTH;
+pub(super) const HIGH: f32 = 348.0;
+const WAVE: f32 = 56.0;
 /// How tall the curve starts.
-const CURVE: f32 = 64.0;
+const CURVE: f32 = 48.0;
 const TICK: f32 = 1.0 / HZ;
 
 const SOUND: u32 = 1;
@@ -111,7 +112,6 @@ pub(super) fn delete(app: &mut App) {
     }
 }
 
-#[derive(Default)]
 pub(super) struct Tracks {
     of: Option<(TagId, Take)>,
     span: Span,
@@ -123,6 +123,19 @@ pub(super) struct Tracks {
     menu: (Option<Item>, f32),
     /// A shape was pressed: let go of where it is, it asks for another.
     pressed: bool,
+}
+
+impl Default for Tracks {
+    fn default() -> Self {
+        Self {
+            of: None,
+            span: Span::editor_ruler(size::LEFT.0),
+            high: None,
+            was: Picked::default(),
+            menu: (None, 0.0),
+            pressed: false,
+        }
+    }
 }
 
 impl Tracks {
@@ -235,6 +248,7 @@ impl Tracks {
                 note: &long,
                 clips: vec![Clip { to: s.length, ..bar(Bar::Sound, "", "The line", 0.0, 0.0, ink::SOUND) }],
                 wave: loud,
+                high: WAVE,
                 wrong: why.as_deref(),
                 ..Track::default()
             },
@@ -420,14 +434,12 @@ impl Tracks {
         if let Some(n) = tabs::switch(ui, "lips-times", &TIMES, usize::from(app.lips.frames)) {
             app.lips.frames = n == 1;
         }
-        bar::gap(ui);
-        bar::word(ui, "Take");
-        let ranges = s.takes.iter().any(|t| t.0 != s.take.0);
-        let label = |(r, p): Take| if ranges { format!("Range {} / {}", r + 1, p + 1) } else { (p + 1).to_string() };
-        let tip = Tip::new("Take", "The recorded line and its own mouth, grouped by pitch range");
-        if s.takes.len() < 2 {
-            bar::said(ui, &label(s.take));
-        } else {
+        if s.takes.len() > 1 {
+            bar::gap(ui);
+            bar::word(ui, "Take");
+            let ranges = s.takes.iter().any(|t| t.0 != s.take.0);
+            let label = |(r, p): Take| if ranges { format!("Range {} / {}", r + 1, p + 1) } else { (p + 1).to_string() };
+            let tip = Tip::new("Take", "The recorded line and its own mouth, grouped by pitch range");
             let names: Vec<_> = s.takes.iter().copied().map(label).collect();
             let words: Vec<_> = names.iter().map(String::as_str).collect();
             let on = s.takes.iter().position(|t| *t == s.take).unwrap_or(words.len());

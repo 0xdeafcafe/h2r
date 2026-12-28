@@ -22,11 +22,15 @@
 2 ui/screens/devices/watch.rs
 2 ui/screens/effect/film.rs
 4 ui/screens/effect/lines.rs
+1 ui/screens/effect/mod.rs
 1 ui/screens/game_content/mod.rs
 2 ui/screens/game_type/clock.rs
 3 ui/screens/game_type/scenarios.rs
+3 ui/screens/lips/mod.rs
+2 ui/screens/lips/picture.rs
 1 ui/screens/lips/portrait.rs
-2 ui/screens/lips/tracks.rs
+1 ui/screens/lips/side.rs
+4 ui/screens/lips/tracks.rs
 1 ui/screens/material/preview.rs
 1 ui/screens/model/build.rs
 1 ui/screens/model/bumps.rs

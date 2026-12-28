@@ -269,6 +269,23 @@ fn fx_render_plays_an_effect_at_its_first_burst_and_says_what_it_leaves_out() {
 }
 
 #[test]
+fn the_editor_opens_at_the_earliest_peak_in_particle_count() {
+    let e = effect(&effe(), ROOT);
+    let first = render::picture::first_burst(&e).unwrap();
+    let peak = render::picture::peak_burst(&e).unwrap();
+    let at = |t| preview::effect(&e, t).len();
+    assert!(at(peak) > at(first));
+    let last = (e.length() / preview::TICK).ceil() as u32;
+    for tick in 0..=last {
+        let t = tick as f32 * preview::TICK;
+        assert!(at(t) <= at(peak));
+        if t < peak {
+            assert!(at(t) < at(peak), "an earlier tick matched the peak");
+        }
+    }
+}
+
+#[test]
 fn shapes_follow_the_engines_table() {
     let d = [0.25, 0.5, 0.3, 0.7];
     let (p, dir) = preview::shape(0, 0.0, 1.0, d);

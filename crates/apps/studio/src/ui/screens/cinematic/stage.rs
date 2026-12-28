@@ -27,8 +27,8 @@ use crate::ui::shell::Cx;
 use crate::viewport::cinematics::framing;
 use crate::viewport::ghost::Person;
 
-/// How much of the picture's height one of the game's black bars covers.
-const BAR: f32 = 1.0 / 8.0;
+/// The letterbox on the stage, kept clear of the picture's caption chips.
+const BAR: f32 = 24.0;
 /// The share of the picture inside the two guides.
 const SAFE: [f32; 2] = [0.9, 0.8];
 /// The shot's picture in the corner of the level.
@@ -194,7 +194,11 @@ fn moved(app: &App, was: Eye, now: &Camera) -> Vec<Action> {
 fn chip(app: &App) -> Option<(String, String)> {
     let tool = &app.cinematics;
     let tick = tool.shown_tick();
-    let time = script::time_in(tick, tool.view.time);
+    let time = if tool.view.time == script::TimeDisplay::Seconds {
+        format!("{:.2} s", super::secs(tick))
+    } else {
+        script::time_in(tick, tool.view.time)
+    };
     let (name, n, of) = match own(app) {
         Some((_, line)) => {
             let shot = line::shot_at(&line, tick)?;
@@ -251,6 +255,17 @@ impl Stage {
         let ui = cx.ui;
         let stage = Area::here(ui, cx.room);
         let ([x, y], foot) = stage.corners();
+        if start {
+            self.held = None;
+            rest(cx.app, &mut cx.studio.viewport.camera);
+            cx.studio.viewport.hide_surface();
+            cx.studio.viewport.under = None;
+            cx.studio.viewport.tools.ghost.people.clear();
+            stage.paint(theme::WELL);
+            game::chooser(cx);
+            landing(cx, [x, y], foot);
+            return;
+        }
         let [w, h] = stage.size();
         let aspect = w / h.max(1.0);
         let see = cx.app.cinematics.see;
@@ -263,7 +278,7 @@ impl Stage {
         }
         // The corner takes its press before the picture under it does.
         let corner = stage.pad(Pad::all(space::WORD)).stick(Stick::BottomRight, CORNER);
-        let small = shot.filter(|_| see == See::Both && !start && w > 2.0 * CORNER[0] && h > 2.0 * CORNER[1]);
+        let small = shot.filter(|_| see == See::Both && w > 2.0 * CORNER[0] && h > 2.0 * CORNER[1]);
         if small.is_some() {
             corner.draw(ui, |area| {
                 let tip = Tip::new("The shot", "What the camera sees at this moment. A press looks through it");
@@ -278,7 +293,7 @@ impl Stage {
             // The cinematic lights the level: no bar for the time of day.
             cx.studio.viewport.tools.no_daylight = true;
             people(cx, tick);
-            game::picture(cx, start);
+            game::picture(cx);
             cx.studio.viewport.tools.no_daylight = false;
             cx.app.cinematics.in_shot = false;
         });
@@ -292,10 +307,9 @@ impl Stage {
             framing(ui, [x, y, corner.width(), corner.height()], eye.at, eye.turn, eye.lens, &stands(cx.app, tick));
         }
         landing(cx, [x, y], foot);
-        if start {
-            return;
-        }
-        let strip = stage.pad(Pad::all(space::EDGE)).stick(Stick::Bottom, [stage.width(), size::CHIP]);
+        let bar = through.is_some() && bars(cx.app);
+        let strip = stage.pad(Pad { bottom: space::EDGE + letterbox(h, bar), ..Pad::all(space::EDGE) })
+            .stick(Stick::Bottom, [stage.width(), size::CHIP]);
         let halves = strip.columns(&[Len::REST; 2], space::WORD);
         if let Some((name, facts)) = chip(cx.app) {
             let ([left, _], [_, bottom]) = halves[0].corners();
@@ -351,12 +365,16 @@ impl Stage {
     }
 }
 
+fn letterbox(height: f32, on: bool) -> f32 {
+    if on { BAR.min((height * 0.125).round()) } else { 0.0 }
+}
+
 /// What the cinematic itself puts over the picture: its fades, titles and
 /// lines, the game's black bars, and the guides.
 fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
     let dl = theme::paint();
     let (a, b) = ([x, y], [x + w, y + h]);
-    let bar_h = (h * BAR).round();
+    let bar_h = letterbox(h, bars(app));
     let centred = |words: &str, foot: f32| {
         let wide = ui.calc_text_size(words)[0].min(w);
         let left = x + ((w - wide) * 0.5).round();
@@ -371,12 +389,12 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
                 touch::fill_value(&dl, a, b, [r, g, blue, f.amount as f32]);
             }
         }
-        if bars(app) {
+        if bar_h > 0.0 {
             touch::fill(&dl, a, [b[0], y + bar_h], t::BLACK);
             touch::fill(&dl, [x, b[1] - bar_h], b, t::BLACK);
         }
-        // Words stand between the bars, the lines under the titles.
-        let mut foot = b[1] - bar_h - space::WORD;
+        // Lines and titles have the picture above its caption chips.
+        let mut foot = b[1] - bar_h - space::EDGE - size::CHIP - space::WORD;
         if let Some(frame) = &frame {
             for said in frame.lines.iter().filter(|l| !l.subtitle.is_empty()) {
                 centred(&said.subtitle, foot);

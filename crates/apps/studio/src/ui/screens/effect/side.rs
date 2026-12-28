@@ -30,8 +30,7 @@ const LSND: FourCC = FourCC(*b"lsnd");
 const NOWHERE: &str = "Where the effect is";
 
 const COMES_OUT: [CurveName; 3] = [CurveName::SpawnRate, CurveName::Lifespan, CurveName::Speed];
-const LIFE: [CurveName; 4] = [CurveName::Size, CurveName::Spin, CurveName::Alpha, CurveName::Tint];
-const SHAPE: [CurveName; 2] = [CurveName::ShapeSize, CurveName::Spread];
+const LIFE: [CurveName; 4] = [CurveName::Size, CurveName::Spin, CurveName::Tint, CurveName::Alpha];
 /// The fields that have a place of their own above the rest.
 const PLACED: [&str; 3] = ["camera_mode", "fade", "lod"];
 
@@ -40,13 +39,21 @@ pub(super) struct Side {
     run: Run,
     pick: Pick,
     open: [bool; 5],
+    particles: bool,
+    own: bool,
+    own_more: bool,
+    first_event_open: bool,
     emitter: usize,
     of: Option<ItemId>,
 }
 
 impl Default for Side {
     fn default() -> Self {
-        Self { curves: Curves::default(), run: Run::default(), pick: Pick::default(), open: [true, true, true, false, false], emitter: 0, of: None }
+        Self {
+            curves: Curves::default(), run: Run::default(), pick: Pick::default(),
+            open: [true, true, true, false, false], particles: true, own: true,
+            own_more: false, first_event_open: false, emitter: 0, of: None,
+        }
     }
 }
 
@@ -82,7 +89,7 @@ fn does(curve: CurveName) -> &'static str {
 }
 
 impl Side {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: &Open, line: &mut Line, film: &Film) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: &Open, line: &mut Line, film: &Film, live: bool) {
         self.run.settle(cx.ui);
         self.curves.settle(cx.ui);
         let ask = std::mem::take(&mut line.wants_tag);
@@ -91,7 +98,13 @@ impl Side {
             (self.of, self.emitter) = (picked.first().copied(), 0);
         }
         match (picked.as_slice(), line.event()) {
-            ([one], _) => self.item(cx, open, *one, film, ask),
+            ([one], _) => self.item(cx, open, *one, film, ask, live),
+            ([], Some(0)) => {
+                self.effect(cx, open);
+                if opens(cx.ui, "effect-first-event", "Event", "", &mut self.first_event_open) {
+                    self.event(cx, open, 0);
+                }
+            }
             ([], Some(event)) => self.event(cx, open, event),
             ([], None) => self.effect(cx, open),
             (many, _) => {
@@ -111,21 +124,31 @@ impl Side {
 
     // ------------------------------------------------------------- one thing
 
-    fn item(&mut self, cx: &mut Cx<'_, '_>, open: &Open, id: ItemId, film: &Film, ask: bool) {
+    fn item(&mut self, cx: &mut Cx<'_, '_>, open: &Open, id: ItemId, film: &Film, ask: bool, live: bool) {
         let Some(item) = open.item(id) else { return };
         let ui = cx.ui;
         let at = item_path(id);
         if let Some(why) = open.wrong.get(&id) {
             feedback::message(ui, Level::Error, why, ui.content_region_avail()[0]);
         }
-        self.tag_of(cx, open, item, &at, ask);
-        marker(cx, open, item, &at, film);
         let fields = open.doc.fields(id).unwrap_or_default();
         let find = |name: &str| fields.iter().find(|f| f.field == name);
-        if item.kind == Kind::Particles {
-            self.sources(cx, open, item, &at);
-            if let Some(f) = find("camera_mode") {
-                self.item_field(cx, open, id, &at, f);
+        let particle = item.kind == Kind::Particles;
+        if ask {
+            self.particles = true;
+        }
+        self.emitter = self.emitter.min(item.emitters.saturating_sub(1));
+        if !particle || !live || opens(ui, "effect-particles", "Particles", "", &mut self.particles) {
+            if particle && live {
+                super::reach(cx, open.tag);
+            }
+            self.tag_of(cx, open, item, &at, ask);
+            marker(cx, open, item, &at, film);
+            if particle {
+                self.movement(cx, open, item, &at);
+                if let Some(f) = find("camera_mode") {
+                    self.item_field(cx, open, id, &at, f);
+                }
             }
         }
         let source = open.source(id, self.emitter);
@@ -150,14 +173,15 @@ impl Side {
                     }
                 }
                 if opens(ui, "effect-shape", "Shape", "", &mut self.open[2]) {
-                    for (k, f) in source.view.fields.iter().enumerate() {
+                    let field = |name| source.view.fields.iter().find(|f| f.field == name);
+                    if let Some(f) = field("emission_shape") {
                         self.emitter_field(cx, open, (id, n), &at, f);
-                        // Its size and its spread come after which shape it is.
-                        if k == 0 {
-                            for i in SHAPE.into_iter().filter_map(shown) {
-                                self.curve(cx, open, source, i);
-                            }
-                        }
+                    }
+                    if let Some(i) = shown(CurveName::Spread) {
+                        self.curve(cx, open, source, i);
+                    }
+                    if let Some(f) = field("translational_offset") {
+                        self.emitter_field(cx, open, (id, n), &at, f);
                     }
                 }
             }
@@ -170,18 +194,28 @@ impl Side {
                 self.item_field(cx, open, id, &at, lod);
             }
         }
-        let rest: Vec<&Field> = fields.iter().filter(|f| !PLACED.contains(&f.field)).collect();
-        if !rest.is_empty() {
-            // What has nothing above it is open.
-            let mut shows = self.open[4] || item.kind != Kind::Particles;
-            if opens(ui, "effect-rest", "More", "", &mut shows) {
-                for f in rest {
-                    self.item_field(cx, open, id, &at, f);
+        let mut shows = self.open[4] || !particle;
+        if opens(ui, "effect-rest", "More", "", &mut shows) {
+            if !particle || !live {
+                super::reach(cx, open.tag);
+            }
+            if particle {
+                self.emitter_controls(cx, open, item);
+                if let Some(source) = source.as_deref() {
+                    if let Some(i) = source.view.curves.iter().position(|c| c.id.curve == CurveName::ShapeSize) {
+                        self.curve(cx, open, source, i);
+                    }
+                    if let Some(f) = source.view.fields.iter().find(|f| f.field == "relative_direction") {
+                        self.emitter_field(cx, open, (id, self.emitter), &at, f);
+                    }
                 }
             }
-            if item.kind == Kind::Particles {
-                self.open[4] = shows;
+            for f in fields.iter().filter(|f| !PLACED.contains(&f.field)) {
+                self.item_field(cx, open, id, &at, f);
             }
+        }
+        if particle {
+            self.open[4] = shows;
         }
     }
 
@@ -207,9 +241,8 @@ impl Side {
         cx.actions.push(edit(open.tag, Edit::Reference { item: item.id, reference }, None));
     }
 
-    /// Which of a system's sources the rows are of, and how its particles
-    /// move once they are out.
-    fn sources(&mut self, cx: &mut Cx<'_, '_>, open: &Open, item: &effect_edit::Item, at: &str) {
+    /// Which of a system's sources the rows are of.
+    fn emitter_controls(&mut self, cx: &mut Cx<'_, '_>, open: &Open, item: &effect_edit::Item) {
         let ui = cx.ui;
         let count = item.emitters;
         self.emitter = self.emitter.min(count.saturating_sub(1));
@@ -241,6 +274,9 @@ impl Side {
                 }
             });
         });
+    }
+
+    fn movement(&mut self, cx: &mut Cx<'_, '_>, open: &Open, item: &effect_edit::Item, at: &str) {
         let Some(source) = open.source(item.id, self.emitter) else { return };
         let tip = Tip::new("Moves like", "What pulls and slows its particles once they are out: gravity, drag, wind");
         let path = format!("{at}.emitters[{}].movement", self.emitter);
@@ -341,9 +377,13 @@ impl Side {
         let path = open.doc.key().path.clone();
         row(ui, false, &Property { id: "effect-name", tip: Tip::new("Name", "The last of its path").note(&path), ..Property::default() }, |_| note(ui, leaf(&path)));
         let count = open.line.items.len();
-        let kind = if count == 1 { "Effect, one thing in it".to_owned() } else { format!("Effect, {count} things in it") };
+        let kind = match count {
+            0 => "Effect".to_owned(),
+            1 => "Effect, one thing in it".to_owned(),
+            _ => format!("Effect, {count} things in it"),
+        };
         row(ui, false, &Property { id: "effect-kind", tip: Tip::new("Kind", "What the tag is"), ..Property::default() }, |_| note(ui, &kind));
-        if !opens(ui, "effect-own", "Effect", "", &mut self.open[0]) {
+        if !opens(ui, "effect-own", "Effect", "", &mut self.own) {
             return;
         }
         let names: Vec<String> = open.line.events.iter().map(|e| if e.start < effect_edit::TICK * 0.5 { "The start".to_owned() } else { format!("{:.2} s", e.start) }).collect();
@@ -364,10 +404,13 @@ impl Side {
             Some(TagAsked::Reset) => back(cx, open.tag, "looping_sound"),
             None => {}
         }
-        for f in open.doc.effect_fields() {
-            if let Some(value) = plain(cx, open, f.field, &f) {
-                let run = self.run.typed();
-                cx.actions.push(edit(open.tag, Edit::EffectField { field: f.field.to_owned(), value }, run));
+        if opens(ui, "effect-own-more", "More", "", &mut self.own_more) {
+            super::reach(cx, open.tag);
+            for f in open.doc.effect_fields() {
+                if let Some(value) = plain(cx, open, f.field, &f) {
+                    let run = self.run.typed();
+                    cx.actions.push(edit(open.tag, Edit::EffectField { field: f.field.to_owned(), value }, run));
+                }
             }
         }
     }
@@ -404,13 +447,14 @@ fn plain(cx: &mut Cx<'_, '_>, open: &Open, path: &str, f: &Field) -> Option<Plai
     let angle = tag_api::resolve(doc, open.tag, path).is_ok_and(|(_, _, f)| is_angle(&f));
     let stands = cx.studio.tags.panel.stands(doc, open.tag, path);
     let words = if f.field == "emission_shape" { "From a" } else { f.label };
+    let choices = if f.field == "camera_mode" { &["Any view", "First person", "Third person", "Both views"][..] } else { f.choices };
     let tip = Tip::new(words, "A value the game reads with this part").note(path);
     let id = format!("effect-{path}");
     let mut to = None;
     let p = Property { id: &id, tip, change: stands.change, was: &stands.was, off: open.off, ..Property::default() };
     let hit = row(ui, false, &p, |w| {
         let id = format!("{id}-field");
-        to = field(ui, &Plainly { id: &id, tip, choices: f.choices, angle, colour: false, change: stands.change, off: open.off }, &f.value, w);
+        to = field(ui, &Plainly { id: &id, tip, choices, angle, colour: false, change: stands.change, off: open.off }, &f.value, w);
     });
     if to.is_none() && hit.reset {
         back(cx, open.tag, path);
