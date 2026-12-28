@@ -59,6 +59,9 @@ fn new_ground(w: &mut Walk<'_>) {
         w.until_for("starter map build", Duration::from_secs(120), |w| {
             w.app.new_map_error().is_some() || w.app.new_map_written().is_some()
         })?;
+        ensure!(w.app.new_map_error().is_none(), "{:?}", w.app.new_map_error());
+        let written = w.app.new_map_written().context("starter did not report a written map")?;
+        ensure!(written.name == MAP, "starter wrote {:?}, expected {MAP}", written.name);
         ground_ready(w)
     });
 }
