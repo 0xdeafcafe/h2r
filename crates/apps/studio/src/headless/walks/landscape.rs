@@ -100,12 +100,8 @@ fn ground_view(w: &mut Walk<'_>, tool: WorldTool) -> Result<()> {
 /// Point to the actual ground position, then give World keyboard focus.
 fn aim_ground(w: &mut Walk<'_>, xy: [f32; 2]) -> Result<()> {
     let at = point(w.project(on(&w.app, xy)?)?);
-    w.input(Step::Move(at))?;
-    w.h.button(MouseButton::Middle, true);
-    let focus = w.input(Step::Wait(1));
-    w.h.button(MouseButton::Middle, false);
-    focus?;
-    w.input(Step::Wait(1))
+    // A stationary middle click opens the World menu and takes Return.
+    w.input(Step::Click(at, Button::Right))
 }
 
 fn drag(w: &mut Walk<'_>, from: [f32; 2], to: [f32; 2]) -> Result<()> {
