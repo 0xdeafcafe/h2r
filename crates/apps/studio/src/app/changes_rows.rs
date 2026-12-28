@@ -283,6 +283,27 @@ fn copy_files(from: &Path, to: &Path, rels: &[String], left: bool) -> Result<(),
     Ok(())
 }
 
+/// The rows of the package `view` is of, whose folder is under `data`: see
+/// [`App::package_rows`].
+pub(super) fn rows_of(view: super::patch_store::PatchView, data: &Path) -> PackageRows {
+    let pkg = view.package;
+    let mut out = PackageRows { package: pkg.clone(), error: view.error, ..PackageRows::default() };
+    for row in view.rows {
+        match out.groups.iter_mut().find(|g| g.tag == row.tag) {
+            Some(g) => g.patches.push(row),
+            None => out.groups.push(TagGroup { tag: row.tag.clone(), group: row.group, name: row.name.clone(), patches: vec![row] }),
+        }
+    }
+    if let Ok(dir) = dir_of(data, &pkg) {
+        let (list, manifest) = super::changes::read_dir(&dir);
+        for item in manifest.iter().flat_map(|m| m.items.iter()).filter(|i| !patches::is_lowered(&list, i)) {
+            let name = item.source.clone().or_else(|| item.tag.clone()).unwrap_or_else(|| kind_word(item));
+            out.items.push(ItemRow { key: item_key(item), kind: kind_word(item), name, maps: patches::maps_word(&item.maps) });
+        }
+    }
+    out
+}
+
 impl App {
     /// Move only the tag rows a Save wrote, retaining other fields in
     /// the same patches. Use the journal's overlap and current-value
@@ -317,22 +338,7 @@ impl App {
     /// they first appear, then its items no patch lowers to.
     pub fn package_rows(&mut self, pkg: &str) -> PackageRows {
         let view = self.patch_view_of(pkg);
-        let mut out = PackageRows { package: pkg.to_owned(), error: view.error.clone(), ..PackageRows::default() };
-        for row in view.rows {
-            match out.groups.iter_mut().find(|g| g.tag == row.tag) {
-                Some(g) => g.patches.push(row),
-                None => out.groups.push(TagGroup { tag: row.tag.clone(), group: row.group, name: row.name.clone(), patches: vec![row] }),
-            }
-        }
-        let data = self.data_root();
-        if let Ok(dir) = dir_of(&data, pkg) {
-            let (list, manifest) = super::changes::read_dir(&dir);
-            for item in manifest.iter().flat_map(|m| m.items.iter()).filter(|i| !patches::is_lowered(&list, i)) {
-                let name = item.source.clone().or_else(|| item.tag.clone()).unwrap_or_else(|| kind_word(item));
-                out.items.push(ItemRow { key: item_key(item), kind: kind_word(item), name, maps: patches::maps_word(&item.maps) });
-            }
-        }
-        out
+        rows_of(view, &self.data_root())
     }
 
     /// Move `rows` of package `from` into package `to` (module docs).

@@ -96,6 +96,8 @@ impl Watch {
                     continue;
                 }
                 let set = Arc::new(read(&r));
+                // Each package by itself too, for what asks for one of them.
+                crate::app::package_doc::warm(&r);
                 *s.read.lock().unwrap_or_else(|e| e.into_inner()) = Some(Read { turn, stamp, set });
                 // The window takes it on its next turn.
                 crate::app::new_map::wake();

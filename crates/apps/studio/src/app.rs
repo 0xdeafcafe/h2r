@@ -132,6 +132,7 @@ pub mod pending_edits;
 pub mod changes;
 pub mod changes_disc;
 pub mod changes_history;
+mod changes_read;
 pub mod changes_rows;
 pub mod changes_view;
 pub mod blockout;

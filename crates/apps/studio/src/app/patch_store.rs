@@ -20,7 +20,9 @@ use ::tags::repo::TagKey;
 #[cfg(feature = "native")]
 use ::tags::repo::{LooseTag, TagRepo, format};
 use ::workspace::SetLine;
-use ::workspace::patches::{self, MapInfo, Patch, Receipt, Resolution, World};
+#[cfg(not(feature = "native"))]
+use ::workspace::patches::MapInfo;
+use ::workspace::patches::{self, Patch, Receipt, Resolution, World};
 use content::package::{MapScope, Maps};
 use serde_json::{Value, json};
 
@@ -30,6 +32,7 @@ use super::into_package::Puts;
 use super::package_doc;
 use crate::App;
 
+pub(super) mod over;
 mod unsorted;
 pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
 
@@ -46,21 +49,17 @@ struct RowsOf {
 /// What the app keeps of the patch layer.
 #[derive(Default)]
 pub struct PatchState {
+    /// The tree as a world, and what it was made from: every action
+    /// invalidated the rows, and making it per call was most of a frame
+    /// (each map's tag list, for every map).
+    #[cfg(feature = "native")]
+    tree: Option<over::Tree>,
     /// The class of each map of the tree, read once per tree.
     #[cfg(feature = "native")]
     classes: Option<(PathBuf, BTreeMap<String, MapScope>)>,
-    /// The tree as a world, made once per Index and tree: every action
-    /// invalidates the rows (`App::run`), and making it per call was most
-    /// of a frame (each map's tag list, for every map).
-    #[cfg(feature = "native")]
-    world: Option<(PathBuf, Arc<super::graph::Index>, Arc<super::cross_game::Converted>, Arc<World>)>,
     /// The Patches window's rows, read again when a package was written or
     /// what they are resolved over is another.
     rows: Option<(RowsOf, PatchView)>,
-    /// The levels that are forks, each with its base, by the packages they
-    /// were listed in: listing them reads every package.
-    #[cfg(feature = "native")]
-    forks: Option<((u64, PathBuf), BTreeMap<String, String>)>,
     /// How many patches the window showed last: the panel is empty at none.
     pub shown: usize,
     /// Patches `(package, id)` whose change the running game does not have
@@ -92,7 +91,7 @@ impl PatchState {
         #[cfg(feature = "native")]
         {
             self.classes = None;
-            self.world = None;
+            self.tree = None;
         }
         self.rows = None;
     }
@@ -192,12 +191,7 @@ impl App {
         {
             return Ok(c.clone());
         }
-        let repo = TagRepo::open(&root).map_err(|e| e.to_string())?;
-        let mut out = BTreeMap::new();
-        for stem in repo.maps().map_err(|e| e.to_string())? {
-            let m = repo.manifest(&stem).map_err(|e| e.to_string())?;
-            out.insert(stem, ::workspace::scope_of(m.cache_type()));
-        }
+        let out = over::classes_of(&root)?;
         self.patch_state.classes = Some((root, out.clone()));
         Ok(out)
     }
@@ -208,57 +202,27 @@ impl App {
         self.map_classes().ok()?.get(map).copied()
     }
 
-    /// The onto projects (map forks) by name, each with its base. Listing
-    /// them reads every package, so it is done once per package set.
+    /// What the tree's world is made from; `None` when there is no Index (no
+    /// tree, or it is not built).
     #[cfg(feature = "native")]
-    fn level_forks(&mut self) -> BTreeMap<String, String> {
-        let of = (self.packages_written(), self.tags_root());
-        if let Some((seen, forks)) = &self.patch_state.forks
-            && *seen == of
-        {
-            return forks.clone();
-        }
-        let forks: BTreeMap<String, String> = ::workspace::project::list(&self.project_roots())
-            .into_iter()
-            .filter(|p| p.mode == Some(::workspace::Mode::Onto))
-            .filter_map(|p| p.name.zip(p.base))
-            .collect();
-        self.patch_state.forks = Some((of, forks.clone()));
-        forks
+    pub(in crate::app) fn tree_from(&mut self) -> Option<over::TreeFrom> {
+        let index = self.index().ok()?;
+        Some(over::TreeFrom { roots: self.project_roots(), written: self.packages_written(), index, last: self.patch_state.tree.clone() })
     }
 
-    /// The tree as a world; `None` when there is no Index (no tree, or it
-    /// is not built).
+    /// Holds the tree's world for the next that asks.
+    #[cfg(feature = "native")]
+    pub(in crate::app) fn tree_keep(&mut self, tree: over::Tree) {
+        self.patch_state.classes = Some((tree.root.clone(), tree.classes.clone()));
+        self.patch_state.tree = Some(tree);
+    }
+
+    /// The tree as a world; `None` when there is no Index.
     #[cfg(feature = "native")]
     fn tree_world(&mut self) -> Option<Arc<World>> {
-        let ix = self.index().ok()?;
-        let root = self.tags_root();
-        // The converted stores, kept while their files stand: a store
-        // converted again makes a new world, so a take's donor is never
-        // judged on a stale read.
-        let converted = self.converted_tags();
-        // The onto projects (map forks) by name, each with its base: a
-        // new fork makes a new world.
-        let forks = self.level_forks();
-        if let Some((r, made_from, conv, world)) = &self.patch_state.world
-            && *r == root
-            && Arc::ptr_eq(made_from, &ix)
-            && Arc::ptr_eq(conv, &converted)
-            && world.forks == forks
-        {
-            return Some(Arc::clone(world));
-        }
-        let classes = self.map_classes().ok()?;
-        let maps = ix
-            .maps
-            .keys()
-            .map(|name| {
-                let class = classes.get(name).copied().unwrap_or(MapScope::Shared);
-                (name.clone(), MapInfo { class, tags: ix.map_tags(name).unwrap_or_default() })
-            })
-            .collect();
-        let world = Arc::new(World { maps, donors: converted.donors(), forks });
-        self.patch_state.world = Some((root, ix, converted, Arc::clone(&world)));
+        let tree = self.tree_from()?.make()?;
+        let world = Arc::clone(&tree.world);
+        self.tree_keep(tree);
         Some(world)
     }
 
@@ -305,21 +269,7 @@ impl App {
         if let Some(w) = self.tree_world() {
             return (w, true);
         }
-        let mut names: Vec<String> = self.loaded_map().map(str::to_owned).into_iter().collect();
-        for p in list {
-            if let Maps::Names(n) = &p.maps {
-                names.extend(n.iter().cloned());
-            }
-        }
-        let keys: Vec<TagKey> = list.iter().filter_map(|p| p.key().ok()).collect();
-        let maps = names
-            .into_iter()
-            .map(|n| {
-                let tags = keys.iter().map(|k| (k.clone(), None)).collect();
-                (n.clone(), MapInfo { class: MapScope::Shared, tags })
-            })
-            .collect();
-        (Arc::new(World { maps, ..World::default() }), false)
+        (Arc::new(over::open_world(self.loaded_map().map(str::to_owned), list)), false)
     }
 
     /// Resolve `list` over the world with the tree's guard (or none).
@@ -332,28 +282,27 @@ impl App {
         if list.is_empty() {
             return Ok(Vec::new());
         }
-        let (world, tree) = self.patch_world(list);
-        let mut guard = self.guard_for(tree);
-        let mut made = patches::Made::default();
-        list.iter()
-            .map(|p| {
-                let r = patches::resolve_after(p, &world, &made, &mut *guard)?;
-                made.note(p, &r)?;
-                Ok((p.id.clone(), r))
-            })
-            .collect()
+        let over = self.patches_over(list);
+        over.resolutions(list, &mut over.guard())
     }
 
-    pub(super) fn guard_for(
-        &self,
-        tree: bool,
-    ) -> Box<dyn FnMut(&TagKey, Option<&str>, &SetLine) -> Result<Option<String>, String>> {
+    /// The guard over the tree's files, or none where the world is no tree's.
+    pub(super) fn guard_for(&self, tree: bool) -> over::Guard {
         #[cfg(feature = "native")]
-        if tree {
-            return Box::new(tree_guard(self.tags_root()));
-        }
-        let _ = tree;
-        Box::new(|_, _, _| Ok(None))
+        let root = tree.then(|| self.tags_root());
+        #[cfg(not(feature = "native"))]
+        let root = tree.then(std::path::PathBuf::new);
+        over::guard_of(root)
+    }
+
+    /// The world `list` is resolved over, with the tree its guard reads.
+    pub(super) fn patches_over(&mut self, list: &[Patch]) -> over::Over {
+        let (world, tree) = self.patch_world(list);
+        #[cfg(feature = "native")]
+        let tree = tree.then(|| self.tags_root());
+        #[cfg(not(feature = "native"))]
+        let tree = tree.then(std::path::PathBuf::new);
+        over::Over { world, tree }
     }
 
     /// The maps a new patch of `tag` (`<group>:<path>`) takes: the scope of
@@ -617,9 +566,8 @@ impl App {
     /// The build receipt of package `pkg`: what each map gets.
     pub fn patch_receipt(&mut self, pkg: &str) -> Result<Receipt, String> {
         let list = self.patches_read(pkg)?;
-        let (world, tree) = self.patch_world(&list);
-        let mut guard = self.guard_for(tree);
-        patches::lower(&list, &world, &mut *guard).map(|(_, r)| r)
+        let over = self.patches_over(&list);
+        over.receipt(&list, &mut over.guard())
     }
 
     /// The scopes the maps picker offers for `base` (this level when one is
@@ -671,40 +619,9 @@ impl App {
         {
             return v.clone();
         }
-        let mut view = PatchView { package: pkg.clone(), ..Default::default() };
-        match self.patches_read(&pkg) {
-            Err(e) => view.error = Some(e),
-            Ok(list) => {
-                let resolved = self.patch_resolutions(&list).unwrap_or_default();
-                for p in &list {
-                    let summary = resolved
-                        .iter()
-                        .find(|(id, _)| *id == p.id)
-                        .map_or_else(String::new, |(_, r)| r.summary());
-                    let (group, name) = tag_words(&p.tag);
-                    view.rows.push(PatchRow {
-                        id: p.id.clone(),
-                        label: p.label.clone(),
-                        tag: p.tag.clone(),
-                        group,
-                        name,
-                        what: what_words(p),
-                        reach: reach_words(&p.maps),
-                        op: p.op().map_or("?", |o| o.word()),
-                        maps: p.maps_word(),
-                        on: p.on,
-                        effect: p.effect(),
-                        summary,
-                        level_only: matches!(&p.maps, Maps::Names(n) if n.len() == 1),
-                    });
-                }
-                if let Ok(r) = self.patch_receipt(&pkg) {
-                    let skips: usize = r.maps.values().map(|m| m.skips.len()).sum();
-                    let maps = super::frame::plural(r.maps.len(), "map", "maps");
-                    view.receipt = if skips == 0 { maps } else { format!("{maps} \u{b7} {skips} skipped") };
-                }
-            }
-        }
+        let list = self.patches_read(&pkg);
+        let over = self.patches_over(list.as_deref().unwrap_or_default());
+        let view = over.view(&pkg, list.as_deref().map_err(Clone::clone), &mut over.guard());
         if pkg == self.patch_package(None) {
             self.patch_state.shown = view.rows.len();
         }

@@ -46,6 +46,12 @@ pub(super) fn root(data: &Path) -> PathBuf {
     data.join(PACKAGES_DIR)
 }
 
+/// Reads every package under `data`, so that the window finds them read.
+#[cfg(feature = "native")]
+pub(in crate::app) fn warm(data: &Path) {
+    known(data);
+}
+
 /// Every package that reads: the built-in ones, then the folders under
 /// `<data>/packages/`, with the folder of a local one.
 pub(super) struct Known {
