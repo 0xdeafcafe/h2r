@@ -94,7 +94,7 @@ A screen can supply a changing pane heading with `Screen::pane_title`. The tab k
 | Home | 28 section with 12 at both ends, 22 links and recent work, 44 setup steps with a green tick for completion |
 | Games | 36 desktop, 40 compact |
 | History | 52 event with 68 × 40 picture, 24 save point, 44 ruler in a 60 band |
-| Status message | 24, gap 8 between icon and text |
+| Status message | `size::MESSAGE_ROW` reserves 24, with 8 between icon and text. A wrapped explanation grows with its contents |
 | Form row | 22, with a 20 high field or segmented switch centred in the row. The whole row lights up under the pointer |
 | Field, combo, button | 20 |
 | Dialog button | 24 high, 80 wide or more |
@@ -502,6 +502,12 @@ one outside the visible range.
 | Name | Starts 4 pt after the icon. Standalone rows without an icon start 8 pt from the edge |
 | Value | One line, 8 pt in from the right at every depth. A count (up to 40 pt) is kept whole. Longer words are cut to what the name leaves, and the tooltip holds them |
 | Action | At the right edge. The eye appears on hover or keyboard focus, with the value to its left, and stays crossed out while hidden |
+
+Findings keep a 32 pt severity column. The Problems pane assigns 45% to
+the message and 28% to the location. Menus uses 44% and 25%. Material
+uses 330 and 190 pt, scaling down below 880 pt. The action takes the
+remaining space. Pass the same `findings::Layout` to `findings::head_for`
+and `Finding::show_in` to keep headings, rules and cells aligned.
 
 A group of properties has 4 pt over its first row and 8 pt under its last
 (`ui/kit/form.rs`, `band_with`). `ui/kit/audit.rs` compares the columns of the
