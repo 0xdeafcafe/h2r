@@ -669,6 +669,15 @@ fn a_slot_is_named_by_what_its_passes_do_with_it() {
     assert_eq!(other.name, "Vector 0");
     assert!(!other.known && other.lanes.is_empty());
     assert_eq!(doc.name(Slot::new(SlotKind::Vector, 1)), tint.name);
+    // A list of changes calls the value at a path what the form does.
+    let at = |path| ShaderTag::field_name(&names, path);
+    assert_eq!(at("postprocess[0].vectors[1].vector").as_deref(), Some("Reflection tint, head on"));
+    assert_eq!(at("postprocess[0].bitmaps[0].image").as_deref(), Some("Base map, which image"));
+    assert_eq!(at("parameters[0].specular_color").as_deref(), Some("Specular colour"));
+    assert_eq!(at("postprocess[0].parameter_colors[1].color").as_deref(), Some("Specular colour"));
+    assert_eq!(at("postprocess[0].properties[0].function").as_deref(), Some("What moves 1"));
+    assert_eq!(at("postprocess[0].vectors[99].vector"), None);
+    assert_eq!(at("template"), None);
 }
 
 #[test]

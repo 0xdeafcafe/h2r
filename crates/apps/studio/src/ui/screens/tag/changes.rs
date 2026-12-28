@@ -267,11 +267,18 @@ fn lines(app: &mut App, records: &[Record], only: Option<TagId>) -> Vec<Line> {
     };
     let browsing = app.browsing().is_some();
     let doc = app.shown_tags();
+    let mut shader = app.shader_words();
     records
         .iter()
         .map(|r| {
             let key = (r.addr.tag, r.addr.path.as_str().to_owned());
-            line(doc, r, own.get(&key), browsing || doc.refusal(r.addr.tag).is_some())
+            let mut line = line(doc, r, own.get(&key), browsing || doc.refusal(r.addr.tag).is_some());
+            // A shader's compiled values have no name of their own in the
+            // tag: the material's form has worked out what each is for.
+            if let Some(name) = shader(line.tag, &line.path) {
+                line.words = name;
+            }
+            line
         })
         .collect()
 }
