@@ -27,8 +27,8 @@ const PICK: MethodDef = def(
 const FACE: MethodDef = def(
     m::INSPECT_FACE,
     "The Face lens's Draft (docs/apps/studio/inspect.md, \"A face\"): one triangle of the open level explained from its `sbsp`, with no game. `address` is `game:face/<bsp>/<c cluster or i placement>/<part>/<triangle>`, or the same four as `bsp`, `cluster` or `instance`, `part`, `triangle`; `show` opens the face beside the World picture. `vertices` (the pick's three section vertex indices) finds the triangle whatever the index order. The answer is the triangle (positions, normals, uvs, lightmap_uvs, area), its face normal, material, lightmap rect, the three neighbours (`shared`: welded, coincident or none, with the normal angle and the uv and lightmap gaps) and the seam findings on it. `shader`, `lightmap.page` and `texels_per_unit` are null and named in `missing`: the Draft does not read them yet",
-    r#"{"address?":"string","bsp?":"integer","cluster?":"integer","instance?":"integer","part?":"integer","triangle?":"integer","vertices?":"[integer,integer,integer]","show?":"boolean"}"#,
-    r#"{"address":"string","source":"draft","triangle":"object","face_normal":"[x,y,z]","material":"integer|null","shader":"null","lightmap":"{page,rect}","neighbours":"[{edge,triangle,shared,normal_angle,uv_gap,lightmap_gap}]","findings":"[{kind,severity,at,size,edge,why}]","missing":"[string]"}"#,
+    r#"{"address?":"string","bsp?":"integer","cluster?":"integer","instance?":"integer","part?":"integer","triangle?":"integer","vertices?":"[integer,integer,integer]","show?":"boolean","edge?":"integer (0 to 2, requires show)"}"#,
+    r#"{"address":"string","source":"draft","triangle":"object","face_normal":"[x,y,z]","material":"integer|null","shader":"null","lightmap":"{page,rect}","neighbours":"[{edge,triangle,shared,normal_angle,uv_gap,lightmap_gap}]","findings":"[{kind,severity,at,size,edge,why}]","missing":"[string]","edge?":"integer"}"#,
     r#"{"address":"game:face/0/c0/0/0"}"#,
 );
 
@@ -137,6 +137,10 @@ fn face(app: &mut App, p: &P) -> Reply {
         }
     };
     let show = p.bool("show")?;
+    let edge = p.opt_u64("edge")?;
+    if edge.is_some_and(|edge| edge > 2 || !show) {
+        return Err(err(code::INVALID_PARAMS, "edge is 0 to 2 and requires show"));
+    }
     let result = if let Some(v) = p.get("vertices") {
         if !v.as_array().is_some_and(|a| a.len() == 3 && a.iter().all(Value::is_u64)) {
             return Err(err(code::INVALID_PARAMS, "vertices: three whole numbers"));
@@ -161,7 +165,12 @@ fn face(app: &mut App, p: &P) -> Reply {
         app.inspect_cache.faces.clear();
         app.inspect_cache.faces.insert(result.address.clone(), Ok(result.clone()));
     }
-    Ok(result.json())
+    let mut reply = result.json();
+    if let Some(edge) = edge {
+        app.choose_inspect_edge(&result, edge as usize).map_err(|why| err(code::REFUSED, why))?;
+        reply["edge"] = json!(edge);
+    }
+    Ok(reply)
 }
 
 pub(super) fn time(app: &mut App, p: &P) -> Reply {

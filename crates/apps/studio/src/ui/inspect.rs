@@ -24,7 +24,7 @@ mod views;
 mod lightmap;
 mod picture;
 
-pub(crate) use picture::overlay;
+pub(crate) use picture::{click_edge, overlay};
 
 use crate::app::world_tool::WorldTool;
 use crate::ui::shell::{Cx, Pane, Place as DockSide, Status};
@@ -101,7 +101,7 @@ impl crate::ui::screens::world::Hand for Tool {
 
     fn status(&self, app: &App) -> Status {
         let hint = if app.pairing.inspect.lens == 0 && current(app).is_some() {
-            "Select an edge to compare both faces. Double-click a neighbour to go to it."
+            "Click a gold edge or a Neighbours row to compare both faces. Double-click a neighbour to go to it."
         } else if app.pairing.published.is_some() {
             "Click a surface or object to inspect it. Shift-click to sample a pixel."
         } else {

@@ -61,6 +61,25 @@ fn projected(app: &mut App, camera: &Camera, aspect: f32, rest: &str) -> Option<
     points.iter().flatten().all(|n| n.is_finite()).then_some((e, points))
 }
 
+/// Takes a press on a projected shared edge before the picture asks the game for a pick.
+pub(crate) fn click_edge(app: &mut App, area: Area, camera: &Camera, point: [f32; 2]) -> bool {
+    if app.pairing.inspect.lens != 0 {
+        return false;
+    }
+    let Some(rest) = current(app) else { return false };
+    let Some((face, points)) = projected(app, camera, area.width() / area.height(), &rest) else { return false };
+    let marks = Over::new(area.corners().0, area.size());
+    edge_under(&face, points, &marks, point).is_some_and(|i| app.choose_inspect_edge(&face, i).is_ok())
+}
+
+fn edge_under(face: &Explained, points: Corners, marks: &Over, point: [f32; 2]) -> Option<usize> {
+    face.neighbours.iter().filter(|(_, other)| other.is_some()).filter_map(|(neighbour, _)| {
+        let i = neighbour.edge as usize;
+        let distance = marks.off_lines(&[[points[i], points[(i + 1) % 3]]], point);
+        (distance <= t::space::ICON).then_some((i, distance))
+    }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+}
+
 fn draw_face(ui: &Ui, app: &mut App, marks: &Over, area: Area, camera: &Camera, rest: &str) -> bool {
     let aspect = area.width() / area.height();
     let Some((e, face)) = projected(app, camera, aspect, rest) else { return false };
@@ -99,6 +118,13 @@ fn draw_face(ui: &Ui, app: &mut App, marks: &Over, area: Area, camera: &Camera, 
     marks.wash(&[face], t::MESH_FACE);
     marks.outline(&[face.to_vec()], false);
     marks.lines(&[[face[edge], face[(edge + 1) % 3]]], t::GOLD, true);
+    let (a, b) = area.corners();
+    if ui.is_window_hovered() && ui.is_mouse_hovering_rect(a, b) && !ui.io().key_shift()
+        && let Some(near) = edge_under(&e, face, marks, ui.io().mouse_pos())
+    {
+        marks.lines(&[[face[near], face[(near + 1) % 3]]], t::GOLD, true);
+        ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::Hand));
+    }
     marks.dots(&face, t::TEXT);
     if let Some((words, at, _)) = selected {
         marks.chip(ui, at, &words, t::LINK);

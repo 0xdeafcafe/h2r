@@ -329,7 +329,12 @@ impl GameViewUi {
             // gizmo in its own: here they are Studio's.
             let world = World { origin, size, camera, steer: true, cancel, marks_by_game: false, gizmo_by_game: false };
             let mut asked = Vec::new();
-            viewport.draw(ui, app, gpu, &world, &mut asked);
+            let edge = app.pairing.inspect.on && hovered && !ui.io().key_shift()
+                && ui.is_mouse_clicked(MouseButton::Left)
+                && super::inspect::click_edge(app, view, &camera, mouse);
+            if !edge {
+                viewport.draw(ui, app, gpu, &world, &mut asked);
+            }
             if app.pairing.inspect.on {
                 super::inspect::overlay(ui, app, view, Some(&camera));
             }
@@ -676,7 +681,13 @@ fn input_with_camera(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], si
         if hovered && ui.is_mouse_clicked(MouseButton::Left) {
             let m = ui.io().mouse_pos();
             let uv = [(m[0] - origin[0]) / size[0].max(1.0), (m[1] - origin[1]) / size[1].max(1.0)];
-            super::inspect::click(app, uv, ui.io().key_shift());
+            let shift = ui.io().key_shift();
+            let edge = !shift && camera.is_some_and(|camera| {
+                super::inspect::click_edge(app, Area::new(origin, size), camera, m)
+            });
+            if !edge {
+                super::inspect::click(app, uv, shift);
+            }
         } else if hovered && ui.is_window_focused() && !ui.is_any_item_active() {
             super::inspect::keys(ui, app);
         }
