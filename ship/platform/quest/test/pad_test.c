@@ -351,6 +351,9 @@ static void menu_aim(void) {
     hand.aim_p[1] += 0.003f;
     f = AIM();
     CHECK(f.b[1] > 0.075f && f.b[1] < 0.0765f);
+    // Settle back on the row centre, then move one row during the pull.
+    hand.aim_p[1] = 0.075f;
+    for (int i = 0; i < 30; i++) f = AIM();
     float lit = f.point.pos[1];
     pad.rt = 0.48f;
     hand.aim_p[1] = 0;
@@ -361,11 +364,26 @@ static void menu_aim(void) {
     CHECK(f.point.pressed && f.point.down && f.point.pos[1] == lit);
     CHECK(fabsf(f.b[1] - (0.5f - f.point.pos[1]) * panel[8]) < 1e-6f);
     CHECK(fabsf(f.b[1] - hand.aim_p[1]) > 0.074f);
+    struct h2_immersive post = sample(7, 0);
+    post.cursor = cfg.generation;
+    post.press_id = post.id;
+    post.pointers[1] = f.point;
+    char json[2048];
+    CHECK(pose_json(&post, json, sizeof json) > 0);
+    CHECK(strstr(json, "\"pos\":[0.50000,0.41667],\"down\":true,\"pressed\":true"));
+    CHECK(strstr(json, "\"cursor\":1,\"press_id\":7"));
+    CHECK(fabsf(f.b[1] - (0.5f - 0.41667f) * panel[8]) < 0.000005f);
     f = AIM();
     CHECK(!f.point.pressed && f.point.down);
     pad.rt = 0;
     f = AIM();
     CHECK(!f.point.down && fabsf(f.b[1]) < 1e-6f); // fast sweep, no lag
+    pad.rt = 0.45f;
+    hand.aim_p[1] = 0.075f;
+    f = AIM();
+    CHECK(fabsf(f.b[1]) < 1e-6f);
+    for (int i = 0; i < 7; i++) f = AIM();
+    CHECK(fabsf(f.b[1] - 0.075f) < 1e-6f && !f.point.down);
     hand.aim_p[0] = 0.81f;
     pad.rt = 1;
     f = AIM();

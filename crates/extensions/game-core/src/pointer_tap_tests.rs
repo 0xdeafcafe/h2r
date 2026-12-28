@@ -450,7 +450,7 @@ fn the_moved_main_menu_label_owns_the_hit() {
     let label = 0xb000;
     widget(&mut m, label, ui_audit::TEXT, row_at(2));
     place(&mut m, label, [50, -100, 22, 100]);
-    let pick = |y| hit(&m, [0.5, y / 480.0], FULL).map(|u| u.row);
+    let pick = |y: f32| hit(&m, [0.5, y / 480.0], FULL).map(|u| u.row);
     assert_eq!(pick(200.0), Some(Some(2)));
     assert_eq!(pick(240.0), None, "the old container cannot steal a hit");
 }
