@@ -70,8 +70,8 @@ impl Kind {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Part {
     Model,
-    Animation,
     Hands,
+    Animation,
     Pictures,
     Shots,
     Effects,
@@ -87,9 +87,9 @@ pub(crate) enum Part {
 impl Part {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Model => "Model and collision",
+            Self::Model => "Models",
+            Self::Hands => "First person",
             Self::Animation => "Animations",
-            Self::Hands => "In your hands",
             Self::Pictures => "Pictures and materials",
             Self::Shots => "Shots and damage",
             Self::Effects => "Effects",
@@ -100,6 +100,15 @@ impl Part {
             Self::Other => "Other parts",
             Self::Links => "Other objects",
             Self::Shared => "Shared with others",
+        }
+    }
+
+    /// Keep existing fold paths independent of the words shown in the tree.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Model => "Model and collision",
+            Self::Hands => "In your hands",
+            _ => self.label(),
         }
     }
 
@@ -138,6 +147,9 @@ pub(crate) struct Object {
 #[derive(Default)]
 pub(crate) struct Book {
     pub addresses: Vec<String>,
+    /// One label per part address, even when several objects share it.
+    /// Empty for objects and tags outside the object tree.
+    pub part_names: Vec<String>,
     pub objects: Vec<Object>,
     pub owners: Vec<usize>,
     pub incomplete: bool,
@@ -269,6 +281,9 @@ impl Gather {
         }
         let mut objects = Vec::new();
         let mut names = HashMap::<String, Vec<usize>>::new();
+        let mut part_names = vec![String::new(); keys.len()];
+        let shared: Vec<_> = (0..keys.len()).filter(|&id| owners[id] > 1).collect();
+        name_parts(&keys, &shared, None, &mut part_names);
         for (root, members) in self.parts {
             let Some(kind) = Kind::of(keys[root].group) else { continue };
             let name = self.names.get(&root).cloned().unwrap_or_else(|| clean(&keys[root].path));
@@ -278,8 +293,11 @@ impl Gather {
                 let part = if owners[id] > 1 { Part::Shared } else { part };
                 parts.entry(part).or_default().push(id);
             }
-            for ids in parts.values_mut() {
-                ids.sort_unstable_by_key(|&id| (leaf(&keys[id].path), &keys[id]));
+            let owner = leaf(&keys[root].path).replace('_', " ");
+            for (&part, ids) in &parts {
+                if !matches!(part, Part::Shared | Part::Links) {
+                    name_parts(&keys, ids, Some(&owner), &mut part_names);
+                }
             }
             objects.push(Object { root, name, kind, parts });
         }
@@ -306,7 +324,17 @@ impl Gather {
             }
         }
         objects.sort_by_cached_key(|t| (t.kind, t.name.to_lowercase(), t.root));
-        Book { addresses: keys.iter().map(|k| Address::tag(k).to_string()).collect(), objects, owners, incomplete: self.incomplete }
+        let mut order: Vec<_> = part_names.iter().map(|s| s.to_lowercase()).collect();
+        for object in &objects {
+            order[object.root] = object.name.to_lowercase();
+        }
+        for object in &mut objects {
+            for ids in object.parts.values_mut() {
+                ids.sort_unstable_by_key(|&id| (&order[id], &keys[id]));
+            }
+        }
+        let addresses = keys.iter().map(|k| Address::tag(k).to_string()).collect();
+        Book { addresses, part_names, objects, owners, incomplete: self.incomplete }
     }
 }
 
@@ -315,11 +343,86 @@ fn leaf(path: &str) -> &str {
 }
 
 fn clean(path: &str) -> String {
-    let name = leaf(path).replace('_', " ");
+    let name = leaf(path)
+        .split(['_', ' '])
+        .filter(|s| !s.is_empty())
+        .map(|word| match word {
+            "bkd" => "background",
+            "fp" => "first person",
+            "lod" => "LOD",
+            "hud" => "HUD",
+            _ if word.eq_ignore_ascii_case("smg") => "SMG",
+            _ => word,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
     let mut chars = name.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => path.to_owned(),
+    }
+}
+
+fn part_type(key: &TagKey) -> String {
+    match &key.group.0 {
+        b"bitm" => "Picture".into(),
+        b"shad" => "Material".into(),
+        _ => crate::app::kinds::group_label(key.group),
+    }
+}
+
+/// Only drop whole words from a private part. A shared tag keeps the
+/// same name in every branch, regardless of which owner we walk first.
+fn part_name(key: &TagKey, owner: Option<&str>) -> String {
+    let name = leaf(&key.path).replace('_', " ");
+    let mut name = name.trim();
+    if name.is_empty() {
+        return part_type(key);
+    }
+    if let Some(owner) = owner {
+        if name.eq_ignore_ascii_case(owner) || name.strip_prefix("fp ").is_some_and(|s| s.eq_ignore_ascii_case(owner)) {
+            return part_type(key);
+        }
+        if let Some((prefix, rest)) = name.split_at_checked(owner.len())
+            && prefix.eq_ignore_ascii_case(owner)
+            && rest.starts_with(' ')
+        {
+            name = rest.trim_start();
+        }
+    }
+    if name.eq_ignore_ascii_case("bump") && key.group.0 == *b"bitm" {
+        "Bump map".into()
+    } else if name.eq_ignore_ascii_case("lod") {
+        "Level of detail".into()
+    } else {
+        clean(name)
+    }
+}
+
+fn name_parts(keys: &[TagKey], ids: &[usize], owner: Option<&str>, names: &mut [String]) {
+    let mut same = HashMap::<String, Vec<usize>>::new();
+    for &id in ids {
+        names[id] = part_name(&keys[id], owner);
+        same.entry(names[id].to_lowercase()).or_default().push(id);
+    }
+    // Same leaf, different type (a picture and its material), or the
+    // same type in two folders (first-person and world materials).
+    for ids in same.values().filter(|ids| ids.len() > 1) {
+        let mut which: Vec<_> = ids.iter().map(|&id| part_type(&keys[id])).collect();
+        let mut parents: Vec<_> = ids.iter().map(|&id| keys[id].path.rsplit(['\\', '/']).skip(1)).collect();
+        while which.iter().map(|s| s.to_lowercase()).collect::<HashSet<_>>().len() != ids.len() {
+            which = parents.iter_mut().map(|path| path.next().map(clean).unwrap_or_default()).collect();
+            if which.iter().all(String::is_empty) {
+                which = ids.iter().map(|&id| keys[id].to_string()).collect();
+                break;
+            }
+        }
+        let all_named = which.iter().all(|s| !s.is_empty());
+        for (&id, label) in ids.iter().zip(which) {
+            if !label.is_empty() && !(all_named && owner.is_some_and(|s| s.eq_ignore_ascii_case(&label))) {
+                names[id].push_str(&format!(" ({label})"));
+            }
+        }
     }
 }
 
