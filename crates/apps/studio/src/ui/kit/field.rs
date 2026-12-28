@@ -362,6 +362,11 @@ impl<'a> Combo<'a> {
     }
 
     fn face(&self, ui: &Ui) -> Touch {
+        self.face_with(ui, "")
+    }
+
+    /// A secondary fact yields to the current choice when space runs out.
+    pub(super) fn face_with(&self, ui: &Ui, fact: &str) -> Touch {
         let _off = field_off(ui, self.off);
         let h = if self.cell { size::row() } else { super::dialog::field_height(size::field()) };
         super::dialog::first_field(ui, !self.cell && !self.bar && super::touch::disabled::off_now().is_none());
@@ -384,7 +389,15 @@ impl<'a> Combo<'a> {
         }
         let arrow = on.max[0] - VALUE_PAD - TRAIL_ICON;
         let ink = if well.disabled { t::DISABLED } else { self.ink };
-        text(ui, &dl, x, on.min[1], h, arrow - x - space::icon(), ink, self.shown);
+        let mut right = arrow - space::icon();
+        if !fact.is_empty() {
+            let width = ui.calc_text_size(fact)[0];
+            if x + ui.calc_text_size(self.shown)[0] + space::edge() + width <= right {
+                text(ui, &dl, right - width, on.min[1], h, width + 1.0, t::DIM, fact);
+                right -= width + space::edge();
+            }
+        }
+        text(ui, &dl, x, on.min[1], h, right - x, ink, self.shown);
         if arrow >= on.min[0] {
             icon::draw_at(ui, Icon::Down, [arrow, mid(on.min[1], h, TRAIL_ICON)], TRAIL_ICON, alpha);
         }
@@ -476,14 +489,14 @@ impl<'a> Combo<'a> {
     /// The open list of many choices, those with the words typed. Return
     /// picks the first.
     fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
-        let _list = menu::popup(ui, list)?;
         let w = self.width.max(200.0);
-        let mut typed = TYPED.take().unwrap_or_default();
-        let opening = ui.is_window_appearing();
-        if opening {
-            ui.set_keyboard_focus_here();
+        if !ui.is_popup_open(list) {
+            return None;
         }
-        search(ui, &format!("{}-find", self.id), Tip::new("Find a choice", "Shows only the choices with these words"), "Find a choice", &mut typed, w);
+        let mut typed = TYPED.take().unwrap_or_default();
+        let tip = Tip::new("Find a choice", "Shows only the choices with these words");
+        let _list = search_popup(ui, list, self.id, tip, &mut typed, w)?;
+        let opening = ui.is_window_appearing();
         let enter = !opening && (footer.is_none() || ui.is_item_active())
             && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
         let hits: Vec<usize> =
@@ -513,6 +526,18 @@ impl<'a> Combo<'a> {
         TYPED.set(Some(typed));
         picked
     }
+}
+
+/// The same anchored, focused search above ordinary choices and virtual rows.
+pub(super) fn search_popup<'ui>(
+    ui: &'ui Ui, list: &str, id: &str, tip: Tip<'_>, typed: &mut String, width: f32,
+) -> Option<super::popup_anchor::AnchoredPopup<'ui>> {
+    let popup = menu::popup(ui, list)?;
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    search(ui, &format!("{id}-find"), tip, tip.name, typed, width);
+    Some(popup)
 }
 
 /// A line of text.
