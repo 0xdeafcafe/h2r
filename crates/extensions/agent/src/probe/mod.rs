@@ -117,6 +117,7 @@ pub(crate) fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<
         "airborne_ticks": m.u8(body + l::BIPED_AIRBORNE_TICKS).map_err(fault)? as i8,
         "ground_normal": supported.then_some(normal),
     });
+    add_pose(m, body, handle, &mut row)?;
     row["control"] = control_json(m, body)?;
     row["animation"] = animation_json(m, body)?;
     row["children"] = children_json(m, body).unwrap_or_else(|e| json!({"unreadable": e.message}));
@@ -132,6 +133,43 @@ pub(crate) fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<
     }
     if let Some(store) = store_json(handle) {
         row["store"] = store;
+    }
+    Ok(row)
+}
+
+fn add_pose(m: &dyn GuestMemory, body: u32, handle: u32, row: &mut Value) -> Result<(), RpcError> {
+    use sim_objects::{ObjectCore, UnitPart, unit_part::BODY_OFFSET};
+    row["handle"] = json!(format!("{handle:08x}"));
+    row["definition"] = json!(format!("0x{:08x}", m.u32(body + ObjectCore::DEFINITION.offset).map_err(fault)?));
+    row["forward"] = json!(m.vec3(body + ObjectCore::FORWARD.offset).map_err(fault)?);
+    row["up"] = json!(m.vec3(body + ObjectCore::UP.offset).map_err(fault)?);
+    row["angular"] = json!(m.vec3(body + ObjectCore::ANGULAR_VELOCITY.offset).map_err(fault)?);
+    row["health"] = json!(m.f32(body + ObjectCore::HEALTH.offset).map_err(fault)?);
+    row["shield"] = json!(m.f32(body + ObjectCore::SHIELD.offset).map_err(fault)?);
+    row["crouch"] = json!(m.f32(body + BODY_OFFSET as u32 + UnitPart::CROUCH.offset).map_err(fault)?);
+    Ok(())
+}
+
+fn move_sample(m: &dyn GuestMemory, body: u32, handle: u32, vehicle: Option<u32>) -> Result<Value, RpcError> {
+    let mut row = move_state(m, body, handle)?;
+    let parent = m.u32(body + sim_objects::ObjectCore::PARENT.offset).map_err(fault)?;
+    let id = vehicle.unwrap_or(parent);
+    if id != u32::MAX {
+        match objects::get(m, DatumHandle(id)).map_err(fault)? {
+            Some((objects::VEHICLE, v)) => {
+                let mut sample = json!({
+                    "position": m.vec3(v.addr + l::BODY_POSITION).map_err(fault)?,
+                    "velocity": m.vec3(v.addr + l::BODY_VELOCITY).map_err(fault)?,
+                    "control": control_json(m, v.addr)?,
+                    "occupied_by_player": parent == id,
+                    "store": store_json(id),
+                });
+                add_pose(m, v.addr, id, &mut sample)?;
+                row["vehicle"] = sample;
+            }
+            _ if vehicle.is_some() => return Err(unavailable("the measured vehicle is gone")),
+            _ => {}
+        }
     }
     Ok(row)
 }
@@ -524,6 +562,8 @@ impl Probes {
             session.writable_session(ctx)?;
             let p: Move = params(p)?;
             check_move_steps(&p.steps, p.ticks)?;
+            let vehicle = p.vehicle.as_deref().map(datum).transpose()?;
+            if vehicle == Some(u32::MAX) { return Err(invalid("vehicle cannot be the null handle")); }
             let capture = probes.begin(p.ticks, None)?;
             // The step names each slide hit's source for these ticks only.
             let classify = sim_objects::biped::step_host::Classifying::start();
@@ -536,7 +576,7 @@ impl Probes {
                 let body = state::unit(m, player)?
                     .ok_or_else(|| unavailable("the player has no unit now"))?;
                 let handle = state::unit_handle(m, p.player)?;
-                Ok((move_state(m, body.addr, handle)?, port))
+                Ok((move_sample(m, body.addr, handle, vehicle)?, port))
             })?;
             let start = ctx
                 .at
@@ -565,7 +605,7 @@ impl Probes {
                             let body = state::unit(m, player)?
                                 .ok_or_else(|| unavailable("the biped is gone during capture"))?;
                             let handle = state::unit_handle(m, p.player)?;
-                            move_state(m, body.addr, handle)
+                            move_sample(m, body.addr, handle, vehicle)
                         })?;
                         row["tick"] = json!(tick);
                         rows.push(row);
@@ -816,6 +856,8 @@ mod tests {
         assert_eq!(v["position"], json!([1., 2., 3.]));
         assert_eq!(v["velocity"], json!([3., 4., -1.]));
         assert_eq!(v["speed"], json!(5.));
+        assert_eq!(v["handle"], "0a0b0001");
+        assert_eq!(v["forward"], json!([0.0, 0.0, 0.0]));
         assert_eq!(v["mode"], json!(1));
         assert_eq!(v["airborne"], json!(false));
         assert_eq!(v["ground_normal"], json!([0., 0., 1.]));

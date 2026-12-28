@@ -72,6 +72,8 @@ pub struct H1Store {
     /// The game's local random seed (the cell `0x2e3648`, which `0x11000`
     /// steps): one word for every Halo 1 biped, saved after the objects.
     pub seed: u32,
+    /// Last move's damage request, for probes only. Never saved or hashed.
+    pub(crate) landing: BTreeMap<u32, f32>,
 }
 
 impl H1Store {
@@ -208,6 +210,7 @@ impl H1Store {
     /// The object `handle` is deleted.
     pub fn remove(&mut self, handle: u32) {
         self.objects.remove(&handle);
+        self.landing.remove(&handle);
         crate::outputs::remove(handle);
         crate::reconcile::remove(handle);
     }
@@ -335,6 +338,7 @@ impl Store for H1Store {
                 crate::outputs::remove(handle);
                 crate::reconcile::remove(handle);
             }
+            self.landing.clear();
             (self.objects, self.seed) = *state;
         }
     }
