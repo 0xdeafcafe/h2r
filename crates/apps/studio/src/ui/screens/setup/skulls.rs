@@ -4,13 +4,13 @@ use content::skull_set::{Dial, MAX_NAME, RETAIL, dials};
 use dear_imgui_rs::{Key, TextureId};
 use crate::app::game_setup::{LevelsFrom, campaign::Pickable};
 use crate::app::shortcuts::{Context, Run};
-use crate::ui::kit::{bar, field, menu, tabs};
+use crate::ui::kit::{bar, feedback, field, menu, tabs};
 use crate::ui::kit::coin::{Coin, miniatures};
 use crate::ui::kit::skull_art::Art;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::tips::Bound;
 
-use super::{Destination, Kept, Question, many, none_saved, packages_read, property, saves, send};
+use super::{Destination, Kept, Question, many, packages_read, property, saves, send};
 use crate::app::game_setup::skulls::{Card as Skull, Listed, SkullsEdit, cards};
 use crate::app::game_setup::{Saved, SetupAction};
 use crate::app::shell::Page;
@@ -99,10 +99,12 @@ impl Skulls {
     }
 
     /// The set: its name, and where Save writes it.
-    fn set(&mut self, cx: &mut Cx<'_, '_>) {
+    fn set(&mut self, cx: &mut Cx<'_, '_>, all: &[Skull]) {
         let ui = cx.ui;
-        let count = cx.app.game_setup.skulls.set.on.len();
-        if !opens(ui, "skulls-set", "Skull set", &many(count, "skull"), &mut self.open[0]) {
+        let gold = all.iter().filter(|s| s.on && s.gold).count();
+        let silver = all.iter().filter(|s| s.on && !s.gold).count();
+        let tiers = if gold + silver == 0 { String::new() } else { format!("{gold} gold, {silver} silver") };
+        if !opens(ui, "skulls-set", "Skull set", &tiers, &mut self.open[0]) {
             return;
         }
         let set = cx.app.game_setup.skulls.set.clone();
@@ -251,8 +253,9 @@ impl Screen for Skulls {
         let (all, picked) = (cards(&page.set), page.selected);
         crate::ui::interact::offer_keys(cx.ui, Context::Skulls, |_, run| matches!(run, Run::Panel));
         let find = self.find.trim().to_lowercase();
-        let visible = |s: &&Skull| (match self.filter { 1 => s.on, 2 => s.multiplayer, _ => true })
-            && (find.is_empty() || [s.name, s.level, s.effect].iter().any(|v| v.to_lowercase().contains(&find)));
+        let filter = self.filter;
+        let visible = |s: &&Skull| (match filter { 1 => s.on, 2 => s.multiplayer, _ => true })
+            && find.split_whitespace().all(|word| [s.name, s.level, s.effect].iter().any(|v| v.to_lowercase().contains(word)));
         let mut asked = None;
         let ui = cx.ui;
         let room = cx.room;
@@ -270,7 +273,16 @@ impl Screen for Skulls {
                 asked = grid(cx, &mut self.art, &shown, picked, across.min(max), h).or(asked.take());
             }
             if !found {
-                words_in(ui, if self.filter == 1 && find.is_empty() { "Choose All to add a skull." } else { "No skulls match. Try another name or filter." });
+                let (title, hint) = if filter == 1 && find.is_empty() {
+                    ("This set is empty", "Tick a skull to add it to the set.")
+                } else {
+                    ("No matching skulls", "Try a name, effect or mission.")
+                };
+                let reset = ("Show all skulls", "Clear the search and show every skull");
+                if feedback::empty(ui, "skull-reset", Icon::Search, title, hint, Some(reset), room) {
+                    self.find.clear();
+                    self.filter = 0;
+                }
             }
         });
         if let Some(asked) = asked {
@@ -291,10 +303,21 @@ impl Screen for Skulls {
                 let mut open = None;
                 field::search(ui, "set-find", Tip::new("Find a set", "Searches saved set names"), "Find a set", &mut self.find_set, room[0]);
                 let find = self.find_set.trim().to_lowercase();
-                scroll(ui, "##skull-sets", [room[0], (room[1] - size::SEARCH - space::EDGE).max(1.0)], || {
+                let list = [room[0], (room[1] - size::SEARCH - space::EDGE).max(1.0)];
+                scroll(ui, "##skull-sets", list, || {
                     let sets = self.sets.get().map(Vec::as_slice).unwrap_or_default();
                     if sets.is_empty() {
-                        none_saved(ui);
+                        feedback::empty(ui, "skull-unsaved", Icon::Save, "No saved sets",
+                            "Tick the skulls you want, name the set in Properties and choose File > Save.", None, list);
+                        return;
+                    }
+                    if !sets.iter().any(|l| l.set.name.to_lowercase().contains(&find)) {
+                        if feedback::empty(ui, "skull-sets-reset", Icon::Search, "No matching sets", "",
+                            Some(("Show all sets", "Clear the set search")), list)
+                        {
+                            self.find_set.clear();
+                        }
+                        return;
                     }
                     for (n, l) in sets.iter().enumerate() {
                         if !l.set.name.to_lowercase().contains(&find) { continue; }
@@ -320,11 +343,24 @@ impl Screen for Skulls {
             }
             "about" => scroll(ui, "##skull-about", room, || {
                 let page = &cx.app.game_setup.skulls;
-                let skull = cards(&page.set).into_iter().nth(page.selected);
-                self.set(cx);
-                if let Some(skull) = skull {
-                    self.skull(cx, &skull);
-                    self.effect(cx, &skull);
+                let all = cards(&page.set);
+                let picked = page.selected;
+                self.set(cx, &all);
+                if let Some(skull) = all.get(picked) {
+                    self.skull(cx, skull);
+                    self.effect(cx, skull);
+                }
+                let mut others = all.iter().filter(|s| s.on && s.index != picked).peekable();
+                if others.peek().is_some() {
+                    group(ui, "Also in this set");
+                }
+                for other in others {
+                    let id = format!("skull-member-{}", other.key);
+                    let art = self.art.get(cx, other.index);
+                    let hit = Row::new(&id, other.name).list().picture(art).does(other.effect).show(ui);
+                    if hit.clicked || hit.opened {
+                        edit(cx, SkullsEdit::Select(other.index));
+                    }
                 }
             }),
             _ => {}
@@ -365,10 +401,8 @@ impl Screen for Skulls {
 
     fn status(&self, app: &App) -> Status {
         let on = app.game_setup.skulls.set.on.len();
-        let mut cells = vec![Cell { id: "on", words: if on == 0 { "None on".into() } else { format!("{on} on") }, does: "The skulls the set turns on", acts: false }];
-        if let Some(place) = self.place.get() {
-            cells.push(Cell { id: "place", words: place.words(), does: "Where Save writes the set", acts: true });
-        }
+        let cells = vec![Cell { id: "place", words: format!("{on} of {} selected", content::skull_set::KEYS.len()),
+            does: "Show the set and where it saves in Properties", acts: true }];
         Status { hint: "Pick a skull to see its effect. Double-click or press Space to change the set.".into(), cells }
     }
 
