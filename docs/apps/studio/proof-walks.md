@@ -122,6 +122,10 @@ Select the motion walks with `-E 'test(headless::walks::motion::)'`.
 Each walk writes its own evidence directory. Native ImGui
 contexts share a lock within one test process.
 
+The My face walk needs no disc: `walk_made_up` in `mod.rs` starts a walk over
+an invented level, and its face is made from numbers. Select it with
+`-E 'test(headless::walks::face::)'`.
+
 Use the assets module filter for the Tag form, Picture, Shader, Model,
 Wrap, Sound, Effects, Damage and Fonts walks. These use the asset previews.
 

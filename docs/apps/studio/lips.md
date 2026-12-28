@@ -4,7 +4,7 @@ Status: Built. What it draws and does not do is in [Limits](#limits). The drawin
 Code: `crates/apps/studio/src/ui/screens/lips/` (the screen), `crates/apps/studio/src/app/lips.rs` (what it shows and does), `crates/apps/studio/src/app/sound_mouth.rs` (the curve and its steps), `crates/apps/studio/src/app/lipsync.rs` and `crates/apps/studio/src/app/lipsync_face.rs` (the curve from a sound, the face), `crates/apps/studio/src/api/lips.rs` (`lips.view`, `lips.do`, `lips.lines`), `crates/tools/sound-edit/src/words.rs` (the words). Tests: `app/lips_tests.rs`, `api/lips_tests.rs`, `ui/screens/lips/tests.rs` and in its parts, `crates/tools/sound-edit/src/words_tests.rs`.
 Switch: none.
 
-A `snd!` that is speech opens with **Wave** and **Lips** at its top. Lips
+A `snd!` that is speech opens with **Wave**, **Lips** and [**My face**](face-page.md) at its top. Lips
 shows the face of who says the line over its words, the shape for each part
 of them and the curve the game plays.
 
@@ -13,7 +13,7 @@ what is drawn over the face. The timeline's **Take** switches the sound
 and mouth together, stopping the line and returning to the start.
 
 ```text
- Wave|Lips | Speaker | from the sound, or from, from the words | undo | Seen from | Show | light
+ Wave|Lips|My face | Speaker | from the sound, or from, from the words | undo | Seen from | Show | light
 +-------------+--------------------------------------------------+--------------------+
 | Lines       |                                                  | Properties         |
 | by scene    |              the speaker's face                  |  Mouth at 0.42 s   |
@@ -158,7 +158,7 @@ The Shortcuts page and the cheat sheet have them all, under Lips
 
 | Key | Does |
 |---|---|
-| 1, 2 | the wave, the lips |
+| 1, 2, 3 | the wave, the lips, my face |
 | Space, Home, End | play or stop, to the start, to the end |
 | J, L | the key before, the key after |
 | Comma, full stop | a tick back, a tick on |
@@ -186,7 +186,7 @@ Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.m
 |---|---|
 | The shapes on the face | the picture and the game show how far open the mouth is. The shapes make that curve and are kept with the words |
 | Pictures in the grid of mouths | icons |
-| **Looks at**, **Brows**, **Blinks** | not there: the sound's facial sequence is neither read nor written |
+| **Looks at**, **Brows**, **Blinks** | not here. [My face](face-page.md#what-the-game-plays) writes brows and blinks as a face track |
 | **Between keys** | shows how hand-drawn keys join, always in straight lines, a byte a tick |
 | A slower line | not there: it plays at the speed it has |
 | Another length | not there: a curve is as long as its line |
@@ -197,6 +197,6 @@ Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.m
 ## Related
 
 - [design/animation.md](design/animation.md): the drawing.
-- [Face capture](../../tools/mocap/face-capture.md) for recording a face take and applying it to the line.
+- [face-page.md](face-page.md): your own lips on the line.
 - [rich-editors.md](rich-editors.md#sounds-and-facial-animation): the sound's data, and the curve from a sound.
 - [mouth-keys.md](../../tools/cine-edit/mouth-keys.md): shapes as keys, for a cinematic.

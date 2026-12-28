@@ -1,14 +1,14 @@
 # Face capture
 
-Status: Partly built. The capture backend and document services are ready for page wiring.
-Code: `crates/platform/body-camera/src/face.rs`, `crates/tools/mocap/src/face/`, `crates/apps/studio/src/app/face_take.rs`.
-Tests: `crates/tools/mocap/src/face/solve/tests.rs`, `crates/apps/studio/src/app/lips_tests.rs`.
+Status: Built. The page that uses it is [My face](../../apps/studio/face-page.md).
+Code: `crates/platform/body-camera/src/face.rs`, `crates/tools/mocap/src/face/`, `crates/apps/studio/src/app/faces.rs`.
+Tests: `crates/tools/mocap/src/face/solve/tests.rs`, `crates/apps/studio/src/app/faces/tests.rs`.
 Switch: none.
 
 Face capture turns a local camera or video file into expression tracks at
-30 Hz and keeps its voice on the same timeline. The record page arms the
-source on a person's action. Discovery and arming leave the camera and
-microphone closed. Recording a file uses its audio track and needs no
+30 Hz and keeps its voice on the same timeline. Looking for
+cameras leaves the camera and the microphone closed: a person's press on the
+page opens them. Recording a file uses its audio track and needs no
 device permissions.
 
 ## How it works
@@ -40,17 +40,10 @@ An audio closure cue is an estimate based on the waveform.
 
 ## Interfaces
 
-| Method | Result |
-|---|---|
-| `face.sources` | Available cameras, the default microphone name and file support |
-| `face.take.state` | Phase, elapsed seconds, cleaned ticks, filled mouth ticks and whether voice is present |
-| `face.take.record` | Starts the source armed in Studio. Arming is consumed on each start |
-| `face.take.stop` | Stops acquisition and starts local cleanup, or discards the recording with `discard: true` |
-| `face.take.select` | Selects one of the clean takes kept in the current Studio session |
-| `face.take.use` | Puts the expression tracks and the selected sound permutation's jaw curve into Lips as one undo step |
-| `face.take.head` | Adds the head turn to a node in an open body or cinematic animation document as one undo step |
-
-`face.take.use` takes a `tag`. Optional `range` and `permutation` pick the sound take.
+The page's methods are `face.view` and `face.do`
+([agent-api-methods-assets.md](../../apps/studio/agent-api/agent-api-methods-assets.md)).
+`face.do`'s `from` lays a stretch over the take, `put` gives the line the take
+and `head` puts the head turn on a node of an open animation.
 A stretch is `{from,to,source}` in 30 Hz ticks, with `from` included and `to` excluded.
 
 A word stretch uses the line's fitted words. A sound stretch uses the
@@ -76,10 +69,11 @@ measurements lower coverage. A hand that Vision tracks as a plausible
 mouth can evade the confidence estimate. The audio cue sharpens likely
 closures and cannot identify every phoneme.
 
-The destination sound and face take must match in length within one tick.
+The page times the take to the line word by word, so that the two match in length.
 A facial payload needs a package
-save target. Studio keeps the preview, landmarks and voice in memory and
-stores the derived animation tracks in the Lips document.
+save target. Studio keeps the pictures in memory only. The
+landmarks and the voice are in the take's file, and the derived tracks are a
+step of the sound's document.
 
 ## Evidence
 
@@ -95,4 +89,5 @@ playback need a recording and an in-game check on the owner's Mac.
 ## Related
 
 - [Markerless capture](markerless-capture.md)
+- [My face](../../apps/studio/face-page.md)
 - [Lips](../../apps/studio/lips.md)

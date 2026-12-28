@@ -718,11 +718,15 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::SOUND_MOUTH | m::LIPS_VIEW | m::LIPS_DO | m::LIPS_LINES => {
+        m::SOUND_MOUTH | m::LIPS_VIEW | m::LIPS_DO | m::LIPS_LINES | m::FACE_VIEW | m::FACE_DO => {
             // The same sound with a mouth curve on permutation 0.
             let map = t.path("mouth.map");
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            if matches!(name, m::FACE_VIEW | m::FACE_DO) {
+                // They work on the sound in front.
+                c(m::LIPS_VIEW, json!({"tag": r"snd!:objects\test\blaster"}));
+            }
         }
         m::TAG_CHOICES => {
             // The example picks the object of entries[0]. The base map's collection is empty.
