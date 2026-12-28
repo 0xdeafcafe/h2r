@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client, Endpoint};
-use game_values::limits::{self as list, Limit, Near, PLAYING, Seen, What, near};
+use game_values::limits::{self as list, Limit, Near, PLAYING, Room, Seen, What, near};
 use scenario_edit::{BlockKind, layout};
 use serde_json::{Value, json};
 
@@ -406,9 +406,14 @@ fn read(endpoint: &Endpoint) -> Result<Vec<(&'static str, Seen)>, String> {
     Ok(told(&answers))
 }
 
-/// What the answers say of each.
+/// What the answers say of each: nothing before a level is there. The game
+/// counts its sounds from its start, so they do not show that one is.
 fn told(answers: &BTreeMap<&str, Value>) -> Vec<(&'static str, Seen)> {
-    PLAYING.iter().filter_map(|p| Some((p.id, p.read(answers.get(p.method)?)?))).collect()
+    let seen: Vec<_> = PLAYING.iter().filter_map(|p| Some((p, p.read(answers.get(p.method)?)?))).collect();
+    if seen.iter().all(|(p, _)| p.room == Room::Fixed) {
+        return Vec::new();
+    }
+    seen.into_iter().map(|(p, seen)| (p.id, seen)).collect()
 }
 
 #[cfg(test)]
@@ -453,7 +458,7 @@ mod tests {
 
     #[test]
     fn a_game_with_no_level_yet_says_nothing() {
-        let empty = BTreeMap::from([("sim.pools", json!({"objects": {"live": null}})), ("world.pools", json!({}))]);
+        let empty = BTreeMap::from([("sim.pools", json!({"objects": {"live": null}})), ("world.pools", json!({})), ("audio.voices", json!({"starts": {"playing": 0}}))]);
         assert!(told(&empty).is_empty());
         let some = BTreeMap::from([("sim.pools", json!({"objects": {"live": 4, "peak_live": 9, "capacity": 4096}}))]);
         assert_eq!(told(&some), [("objects", Seen { now: 4, most: 9, here: 4096 })]);

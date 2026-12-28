@@ -16,6 +16,10 @@ collision-build = { path = "../collision-build" }
 level-geo = { path = "../../engine/level-geo", default-features = false }
 # What a map file, its tag memory and its placements may hold.
 map.workspace = true
+# What each pool of a running game keeps, the original's and here.
+pool-sizes.workspace = true
+# The sounds a running game keeps at once.
+sim-sound.workspace = true
 # A running game's answer is read by name.
 serde_json.workspace = true
 

@@ -53,9 +53,9 @@ const BACK: MethodDef = def(
 
 const LIST: MethodDef = def(
     m::LIMITS_LIST,
-    "What the open level has of everything a game has only so much room for, beside what the original Xbox and this game keep. `now` is null for one not read, `near` is room, close (from nine in ten) or over, and `places` whether limits.pick picks things. `playing` is what a running game fills: `now`, `most` and `here` are null until limits.measure has read them, and `measured` is never, waiting, reading, read or why it failed",
+    "What the open level has of everything a game has only so much room for, beside what the original Xbox and this game keep. `now` is null for one not read, `near` is room, close (from nine in ten) or over, and `places` whether limits.pick picks things. `playing` is what a running game fills: `now` and `most` are null until limits.measure has read them, `here` is what this build keeps until the game has said what it runs at, `raised` whether that is more than the original, and `measured` is never, waiting, reading, read or why it failed",
     r#"{}"#,
-    r#"{"limits":"[{id,name,unit,now,xbox,here,near,places,counted,over,change,source}]","playing":"[{id,name,unit,now,most,xbox,here,counted,source}]","measured":"string"}"#,
+    r#"{"limits":"[{id,name,unit,now,xbox,here,near,places,counted,over,change,source}]","playing":"[{id,name,unit,now,most,xbox,here,raised,counted,source}]","measured":"string"}"#,
     r#"{}"#,
 );
 
@@ -343,7 +343,8 @@ fn limits(app: &mut App) -> Reply {
                 "now": s.map(|s| s.now),
                 "most": s.map(|s| s.most),
                 "xbox": l.xbox,
-                "here": s.map(|s| s.here),
+                "here": s.map_or(l.here, |s| s.here),
+                "raised": l.raised(),
                 "counted": l.counted,
                 "source": l.source,
             })
@@ -403,6 +404,9 @@ mod tests {
         let mut app = level_app(&t.0);
         let told = Limits.call(&mut app, m::LIMITS_LIST, &json!({})).unwrap().unwrap();
         assert_eq!(told["measured"], "never");
+        let lights = told["playing"].as_array().unwrap().iter().find(|r| r["id"] == "lights").unwrap();
+        assert_eq!((&lights["now"], &lights["raised"]), (&Value::Null, &json!(true)));
+        assert!(lights["here"].as_u64() > lights["xbox"].as_u64());
         let rows = told["limits"].as_array().unwrap();
         let row = rows.iter().find(|r| r["places"] == true && r["now"].as_u64() > Some(0)).expect("a placement in the test level");
         let picked = Limits.call(&mut app, m::LIMITS_PICK, &json!({"id": row["id"], "last": 1})).unwrap().unwrap();

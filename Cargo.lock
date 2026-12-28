@@ -5606,9 +5606,11 @@ dependencies = [
  "collision-build",
  "level-geo",
  "map",
+ "pool-sizes",
  "serde_json",
  "sim-effects",
  "sim-objects",
+ "sim-sound",
  "tag-defs-data",
  "tags",
 ]

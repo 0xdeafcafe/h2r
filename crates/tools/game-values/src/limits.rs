@@ -4,12 +4,13 @@
 //! Place, Problems, the export and the Limits pane all read it.
 //!
 //! A number of this game's is read from the constant the engine is made
-//! with. What a running game fills ([`PLAYING`]) has the original's number
-//! alone: this game's comes from the game that runs.
+//! with, and what a running game fills ([`PLAYING`]) from the table its pools
+//! are made from (`pool_sizes::TABLE`), so the list and the game agree.
 
 use level_geo::limits::GeoLimits;
 use map::limits::{Limits, OBJECT_TYPES};
 use map::{CacheTarget, CacheType};
+use pool_sizes::Pool;
 use serde_json::Value;
 
 /// What is counted.
@@ -197,14 +198,25 @@ pub fn level(kind: CacheType) -> Vec<Limit> {
     all
 }
 
-/// Something a running game fills. The most here is what the game that runs
-/// says.
+/// Where the most a running game has room for is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    /// In its answer, as it may be started at the original's sizes.
+    Said(&'static str),
+    /// Every game of this build has the same, and does not say it.
+    Fixed,
+}
+
+/// Something a running game fills. What this build keeps is known without
+/// one; the most here is what the game that runs says, where it says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Playing {
     pub id: &'static str,
     pub name: &'static str,
     pub unit: Unit,
+    /// The most on the original Xbox and in this build.
     pub xbox: u64,
+    pub here: u64,
     pub counted: &'static str,
     /// Its method in the game's agent API, and where in the answer the count
     /// now, the most seen (nowhere for one the game keeps no mark of) and the
@@ -212,123 +224,123 @@ pub struct Playing {
     pub method: &'static str,
     pub now: &'static str,
     pub peak: Option<&'static str>,
-    pub room: &'static str,
+    pub room: Room,
     pub source: &'static str,
 }
 
-const OBJECTS: &str = "crates/engine/sim-objects/src/limits.rs";
-const PARTICLES: &str = "crates/engine/sim-effects/src/particle/table.rs";
-const AI: &str = "crates/engine/sim-ai/src/limits.rs";
+const POOLS: &str = "crates/engine/pool-sizes/src/lib.rs";
+
+/// What the running game says of a pool.
+struct Paths {
+    method: &'static str,
+    now: &'static str,
+    peak: Option<&'static str>,
+    room: &'static str,
+}
+
+/// A row of `pool_sizes::TABLE`, in the pane's words.
+const fn pool(pool: Pool, id: &'static str, name: &'static str, counted: &'static str, at: Paths) -> Playing {
+    let row = pool.row();
+    let unit = match row.unit {
+        pool_sizes::Unit::Bytes => Unit::Bytes,
+        pool_sizes::Unit::Things | pool_sizes::Unit::Pages => Unit::Count,
+    };
+    Playing {
+        id,
+        name,
+        unit,
+        xbox: row.original as u64,
+        here: row.here as u64,
+        counted,
+        method: at.method,
+        now: at.now,
+        peak: at.peak,
+        room: Room::Said(at.room),
+        source: POOLS,
+    }
+}
+
+const fn sim(now: &'static str, peak: &'static str, room: &'static str) -> Paths {
+    Paths { method: "sim.pools", now, peak: Some(peak), room }
+}
 
 /// What a running game fills, in the order it is listed.
 pub const PLAYING: &[Playing] = &[
+    pool(
+        Pool::Objects,
+        "objects",
+        "Objects at once",
+        "Everything that is there: scenery, characters, weapons, vehicles, shots",
+        sim("/objects/live", "/objects/peak_live", "/objects/capacity"),
+    ),
+    pool(
+        Pool::ObjectMemory,
+        "object-memory",
+        "Object memory",
+        "What those objects take",
+        sim("/objects/heap/used", "/objects/heap/peak_used", "/objects/heap/size"),
+    ),
+    pool(
+        Pool::PhysicsParts,
+        "physics",
+        "Things that move and fall",
+        "The objects the physics has hold of",
+        sim("/components/live", "/components/peak_live", "/components/capacity"),
+    ),
+    pool(
+        Pool::Effects,
+        "effects",
+        "Effects",
+        "Explosions, sparks, dust and smoke at once",
+        sim("/effects/effect/live", "/effects/effect/peak_live", "/effects/effect/capacity"),
+    ),
+    pool(
+        Pool::Particles,
+        "particles",
+        "Particles",
+        "The single specks those effects are made of",
+        sim("/effects/particle/live", "/effects/particle/peak_live", "/effects/particle/capacity"),
+    ),
+    pool(
+        Pool::Lights,
+        "lights",
+        "Lights",
+        "Lights that come and go: shots, engines, torches",
+        sim("/effects/light/live", "/effects/light/peak_live", "/effects/light/capacity"),
+    ),
+    pool(
+        Pool::Decals,
+        "decals",
+        "Marks on walls",
+        "Bullet holes, burns and blood",
+        Paths { method: "world.pools", now: "/decals", peak: None, room: "/capacity/decals" },
+    ),
+    pool(
+        Pool::Actors,
+        "ai",
+        "Characters that think",
+        "Enemies and allies the game runs",
+        sim("/ai/actors/live", "/ai/actors/peak_live", "/ai/actors/capacity"),
+    ),
+    pool(
+        Pool::Squads,
+        "squads",
+        "Squads",
+        "The groups those characters are in",
+        sim("/ai/squads/live", "/ai/squads/peak_live", "/ai/squads/capacity"),
+    ),
     Playing {
-        id: "objects",
-        name: "Objects at once",
+        id: "sounds",
+        name: "Sounds",
         unit: Unit::Count,
-        xbox: 2048,
-        counted: "Everything that is there: scenery, characters, weapons, vehicles, shots",
-        method: "sim.pools",
-        peak: Some("/objects/peak_live"),
-        now: "/objects/live",
-        room: "/objects/capacity",
-        source: OBJECTS,
-    },
-    Playing {
-        id: "object-memory",
-        name: "Object memory",
-        unit: Unit::Bytes,
-        xbox: 1 << 20,
-        counted: "What those objects take",
-        method: "sim.pools",
-        peak: Some("/objects/heap/peak_used"),
-        now: "/objects/heap/used",
-        room: "/objects/heap/size",
-        source: OBJECTS,
-    },
-    Playing {
-        id: "physics",
-        name: "Things that move and fall",
-        unit: Unit::Count,
-        xbox: 512,
-        counted: "The objects the physics has hold of",
-        method: "sim.pools",
-        peak: Some("/components/peak_live"),
-        now: "/components/live",
-        room: "/components/capacity",
-        source: OBJECTS,
-    },
-    Playing {
-        id: "effects",
-        name: "Effects",
-        unit: Unit::Count,
-        xbox: 256,
-        counted: "Explosions, sparks, dust and smoke at once",
-        method: "sim.pools",
-        peak: Some("/effects/effect/peak_live"),
-        now: "/effects/effect/live",
-        room: "/effects/effect/capacity",
-        source: "crates/engine/sim-effects/src/table.rs",
-    },
-    Playing {
-        id: "particles",
-        name: "Particles",
-        unit: Unit::Count,
-        xbox: 1024,
-        counted: "The single specks those effects are made of",
-        method: "sim.pools",
-        peak: Some("/effects/particle/peak_live"),
-        now: "/effects/particle/live",
-        room: "/effects/particle/capacity",
-        source: PARTICLES,
-    },
-    Playing {
-        id: "lights",
-        name: "Lights",
-        unit: Unit::Count,
-        xbox: 350,
-        counted: "Lights that come and go: shots, engines, torches",
-        method: "sim.pools",
-        peak: Some("/effects/light/peak_live"),
-        now: "/effects/light/live",
-        room: "/effects/light/capacity",
-        source: "crates/engine/sim-objects/src/lights.rs",
-    },
-    Playing {
-        id: "decals",
-        name: "Marks on walls",
-        unit: Unit::Count,
-        xbox: 1024,
-        counted: "Bullet holes, burns and blood",
-        method: "world.pools",
+        xbox: sim_sound::instances::CAPACITY as u64,
+        here: sim_sound::instances::CAPACITY as u64,
+        counted: "Sounds playing at this moment: shots, steps, speech, engines, music",
+        method: "audio.voices",
+        now: "/starts/playing",
         peak: None,
-        now: "/decals",
-        room: "/capacity/decals",
-        source: "crates/engine/sim-effects/src/decals/mod.rs",
-    },
-    Playing {
-        id: "ai",
-        name: "Characters that think",
-        unit: Unit::Count,
-        xbox: 256,
-        counted: "Enemies and allies the game runs",
-        method: "sim.pools",
-        peak: Some("/ai/actors/peak_live"),
-        now: "/ai/actors/live",
-        room: "/ai/actors/capacity",
-        source: AI,
-    },
-    Playing {
-        id: "squads",
-        name: "Squads",
-        unit: Unit::Count,
-        xbox: 335,
-        counted: "The groups those characters are in",
-        method: "sim.pools",
-        peak: Some("/ai/squads/peak_live"),
-        now: "/ai/squads/live",
-        room: "/ai/squads/capacity",
-        source: AI,
+        room: Room::Fixed,
+        source: "crates/engine/sim-sound/src/instances.rs",
     },
 ];
 
@@ -356,7 +368,23 @@ impl Playing {
         let number = |path: &str| at(answer, path)?.as_u64();
         let now = number(self.now)?;
         let most = self.peak.and_then(number).unwrap_or(now).max(now);
-        Some(Seen { now, most, here: number(self.room)? })
+        let here = match self.room {
+            Room::Said(path) => number(path)?,
+            Room::Fixed => self.here,
+        };
+        Some(Seen { now, most, here })
+    }
+
+    /// What this build keeps, said where no game has been read: `4,096`, or
+    /// `2,048, as the original` for one that is not raised.
+    pub fn kept(&self) -> String {
+        let here = self.unit.whole(self.here);
+        if self.raised() { here } else { format!("{here}, as the original") }
+    }
+
+    /// Whether this build keeps more than the original.
+    pub const fn raised(&self) -> bool {
+        self.here > self.xbox
     }
 }
 
@@ -420,12 +448,17 @@ impl Unit {
         }
     }
 
+    /// A number on its own, with what it counts in: `80.0 MB`, `100`.
+    pub fn whole(self, n: u64) -> String {
+        match self {
+            Unit::Bytes => format!("{} MB", megabytes(n)),
+            Unit::Count => thousands(n),
+        }
+    }
+
     /// The most, as it stands after the count: `of 80.0 MB`, `of 100`.
     pub fn most(self, n: u64) -> String {
-        match self {
-            Unit::Bytes => format!("of {} MB", megabytes(n)),
-            Unit::Count => format!("of {}", thousands(n)),
-        }
+        format!("of {}", self.whole(n))
     }
 }
 
@@ -503,6 +536,19 @@ mod tests {
     }
 
     #[test]
+    fn a_pool_says_what_this_game_keeps_and_when_that_is_the_originals() {
+        for p in PLAYING {
+            assert!(p.xbox > 0 && p.here >= p.xbox, "{}", p.id);
+            assert_eq!(p.kept().ends_with("as the original"), !p.raised(), "{}", p.id);
+        }
+        let of = |id: &str| PLAYING.iter().find(|p| p.id == id).unwrap();
+        assert_eq!((of("effects").xbox, of("effects").here), (u64::from(Pool::Effects.original()), u64::from(Pool::Effects.here())));
+        assert_eq!(of("objects").kept(), "2,048, as the original");
+        assert_eq!(of("object-memory").kept(), "1.0 MB, as the original");
+        assert_eq!(of("sounds").kept(), "384, as the original");
+    }
+
+    #[test]
     fn the_originals_pools_are_the_engines_own_numbers() {
         use sim_effects::particle::table::ParticleLimits;
         use sim_effects::table::EffectLimits;
@@ -529,6 +575,10 @@ mod tests {
         assert_eq!(read("ai"), Some(Seen { now: 30, most: 41, here: 512 }));
         assert_eq!(read("lights"), None);
         assert_eq!(read("squads"), None);
+        let heard = serde_json::json!({"starts": {"requested": 90, "playing": 17}});
+        let sounds = PLAYING.iter().find(|p| p.method == "audio.voices").unwrap();
+        assert_eq!(sounds.read(&heard), Some(Seen { now: 17, most: 17, here: 384 }));
+        assert_eq!(sounds.read(&serde_json::json!({"voices": []})), None);
         let world = serde_json::json!({"decals": 12, "capacity": {"decals": 1024}});
         let decals = PLAYING.iter().find(|p| p.method == "world.pools").unwrap();
         assert_eq!(decals.read(&world), Some(Seen { now: 12, most: 12, here: 1024 }));
