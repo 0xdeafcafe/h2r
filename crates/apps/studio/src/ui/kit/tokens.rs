@@ -366,24 +366,45 @@ pub(crate) mod size {
     pub(crate) const ASSISTANT_PANE: f32 = 396.0;
     pub(crate) const ASSISTANT_SCOPE: f32 = 180.0;
     pub(crate) const DEVICE_CHART: f32 = 52.0;
+    /// Full device list dock above Connection.
+    pub(crate) const DEVICE_LIST_HEIGHT: f32 = 424.0;
+    pub(crate) const DEVICE_INSPECTOR: f32 = 300.0;
+    pub(crate) const DEVICE_SETUP_PLATE: f32 = 64.0;
+    pub(crate) const DEVICE_MEMORY_METER: f32 = 8.0;
+    pub(crate) const DEVICE_GAME_LOG: f32 = 218.0;
     pub(crate) const LOG_ACTIONS: f32 = 216.0;
     pub(crate) const DEVICE_OUTPUT: f32 = 134.0;
     pub(crate) const MEMORY_PLOT: f32 = 136.0;
     pub(crate) const DEVICE_LOG: f32 = 298.0;
     pub(crate) const VR_REFRESH: f32 = 172.0;
     pub(crate) const VR_GRIP: f32 = 370.0;
+    pub(crate) const VR_INSPECTOR: f32 = 300.0;
+    pub(crate) const VR_LATE: f32 = 226.0;
+    pub(crate) const VR_FRAME_TIMELINE: f32 = 136.0;
+    pub(crate) const VR_LATE_COLUMNS: [f32; 6] = [92.0, 120.0, 108.0, 108.0, 112.0, 120.0];
     pub(crate) const TRAINING_PLOT: f32 = 284.0;
+    pub(crate) const STEP_PLOT_INSETS: [f32; 4] = [56.0, 12.0, 24.0, 44.0];
     pub(crate) const TRAINING_MATCH: f32 = 204.0;
+    pub(crate) const TRAINING_NUMBERS: f32 = 300.0;
     pub(crate) const TRAINING_LEVEL: [f32; 2] = [220.0, 116.0];
+    pub(crate) const TRAINING_STEPS: [f32; 7] = [70.0, 108.0, 106.0, 96.0, 96.0, 150.0, 0.0];
+    pub(crate) const TRAINING_MATCH_SLOTS: [f32; 2] = [176.0, 152.0];
+    pub(crate) const TRAINING_MATCH_SCORES: [f32; 7] = [0.0, 108.0, 104.0, 104.0, 112.0, 104.0, 116.0];
+    pub(crate) const TRAINING_SETTINGS: [f32; 3] = [0.0, 76.0, 72.0];
+    pub(crate) const TRAINING_STEP_SCORES: [f32; 3] = [0.0, 70.0, 84.0];
     pub(crate) const PROFILER_RECORDINGS: f32 = 488.0;
     pub(crate) const PROFILER_MEMORY: f32 = 76.0;
+    pub(crate) const PROFILER_AGAINST: f32 = 172.0;
+    pub(crate) const PROFILER_THREADS: f32 = 136.0;
     pub(crate) const FRAME_CHART: f32 = 144.0;
     pub(crate) const COSTS_PANE: f32 = 264.0;
     pub(crate) const MEAN_COLUMN: f32 = 108.0;
     pub(crate) const CHANGE_COLUMN: f32 = 104.0;
     pub(crate) const DIFFERENCE_COLUMN: f32 = 172.0;
+    pub(crate) const GAME_INSPECTOR: f32 = 300.0;
     pub(crate) const RUNNING_MEMORY: f32 = 206.0;
     pub(crate) const RUNNING_ARRAY: f32 = 176.0;
+    pub(crate) const RUNNING_OBJECT_COLUMNS: [f32; 2] = [132.0, 228.0];
 
     // Model, material and tag inspectors.
     pub(crate) const MODEL_START: f32 = 400.0;
@@ -417,7 +438,7 @@ pub(crate) mod size {
     pub(crate) const OUTPUT_JOBS: f32 = 228.0;
     pub(crate) const OUTPUT_FILTER: f32 = 128.0;
     pub(crate) const OUTPUT_PREVIEW: f32 = 300.0;
-    pub(crate) const OUTPUT_STEP_TIME: f32 = TWO_LINE_ROW + super::space::EDGE;
+    pub(crate) const OUTPUT_STEP_TIME: f32 = 44.0;
     /// Minimum band for an inline status or refusal, including its icon.
     pub(crate) const MESSAGE_ROW: f32 = 24.0;
     pub(crate) const TWO_LINE_ROW: f32 = 44.0;
@@ -453,6 +474,9 @@ pub(crate) mod size {
     pub(crate) const DIAL_ENTRY: f32 = 96.0;
     /// Widest line in an empty preview.
     pub(crate) const EMPTY_WIDTH: f32 = 360.0;
+    /// Full-size pictures in the screen cursor editor.
+    pub(crate) const CURSOR_CANVAS: f32 = 352.0;
+    pub(crate) const CURSOR_PREVIEW: [f32; 2] = [472.0, 354.0];
     /// A cluster's size marker.
     pub(crate) const SIZE_CELL: [f32; 2] = [40.0, 30.0];
     pub(crate) const COMBO_MIN: f32 = 96.0;
@@ -579,6 +603,8 @@ pub(crate) mod space {
     pub(crate) const FACT_ROW: f32 = 2.5;
     pub(crate) const LEVEL_CARD_INSET: f32 = 12.0;
     pub(crate) const LEVEL_CARD_GAP: f32 = 12.0;
+    /// Between the hot-spot canvas and the live menu.
+    pub(crate) const CURSOR_PICTURES: f32 = 24.0;
 
     /// Between an icon and its word.
     pub(crate) const ICON: f32 = 4.0;

@@ -903,13 +903,13 @@ impl TableRow {
     pub(crate) fn step(ui: &Ui, id: &str, name: &str, elapsed: &str, icon: Icon, detail: &str) -> Touch {
         let detail_width = ui.calc_text_size(detail)[0].ceil() + 2.0 * space::edge();
         let columns = [
-            Column { title: "Time", width: size::OUTPUT_STEP_TIME, right: false },
+            Column { title: "Time", width: size::OUTPUT_STEP_TIME + space::edge(), right: false },
             Column { title: "", width: size::CHECK + space::edge(), right: false },
             Column { title: "Step", width: 0.0, right: false },
             Column { title: "Result", width: detail_width, right: true },
         ];
         let tip = Tip::new(name, "Opens this step in the log");
-        Self::Trace.drawn(ui, id, &tip, &columns, false, false, |n, at, w, ink| {
+        let hit = Self::Trace.drawn(ui, id, &tip, &columns, false, false, |n, at, w, ink| {
             let h = Self::Trace.height();
             match n {
                 0 => cell(ui, &columns[n], at, w, h, t::DIM, elapsed),
@@ -920,7 +920,9 @@ impl TableRow {
                 3 => cell(ui, &columns[n], at, w, h, t::DIM, detail),
                 _ => {}
             }
-        })
+        });
+        crate::ui::interact::copy_row(ui, &[elapsed, name]);
+        hit
     }
 
     #[allow(clippy::too_many_arguments)]
