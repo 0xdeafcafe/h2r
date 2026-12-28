@@ -84,11 +84,16 @@ impl Going {
         self.head.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Starts `command`. What it writes to standard error is gathered on a
-    /// thread, so that it never waits for a reader.
-    fn start(&self, command: &mut Command) -> io::Result<(Ends, JoinHandle<String>)> {
-        self.stopped.store(false, Ordering::SeqCst);
-        let (mut child, tree) = Tree::spawn(command.stderr(Stdio::piped()))?;
+    /// Starts `command`, unless it was told to stop before. What it writes to
+    /// standard error is gathered on a thread, so that it never waits for a
+    /// reader.
+    fn start(&self, command: &mut Command) -> Result<(Ends, JoinHandle<String>), VoiceError> {
+        if self.was_stopped() {
+            return Err(stopped());
+        }
+        let started = Tree::spawn(command.stderr(Stdio::piped()));
+        let (mut child, tree) =
+            started.map_err(|e| VoiceError::Setup(format!("{} did not start: {e}", command.get_program().to_string_lossy())))?;
         let ends = Ends { ask: child.stdin.take(), tells: child.stdout.take() };
         let mut errors = child.stderr.take();
         let wrote = std::thread::spawn(move || {
@@ -99,6 +104,10 @@ impl Going {
             String::from_utf8_lossy(&text).into_owned()
         });
         *self.head() = Some((child, tree));
+        // Told while it was being started, when there was nothing to end.
+        if self.was_stopped() {
+            self.end();
+        }
         Ok((ends, wrote))
     }
 
@@ -169,7 +178,7 @@ fn fetch_from(from: &str, parts: &[Part], dir: &Path, on: &mut dyn FnMut(&Progre
                     .arg(format!("{from}/{}", part.name))
                     .stdin(Stdio::null())
                     .stdout(Stdio::null());
-                let (_, wrote) = going.start(&mut curl).map_err(|e| VoiceError::Setup(format!("curl did not start: {e}")))?;
+                let (_, wrote) = going.start(&mut curl)?;
                 let status = loop {
                     if let Some(status) = going.ended().map_err(|e| io(&half, e))? {
                         break status;
@@ -213,6 +222,24 @@ struct Serving {
     wrote: JoinHandle<String>,
 }
 
+/// The answer to what was asked; `None` when there is none to come.
+fn answer(tells: &mut impl BufRead, on: &mut dyn FnMut(&Progress)) -> Option<Result<Value, VoiceError>> {
+    for line in tells.lines().map_while(Result::ok) {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if let Some(p) = v.get("progress") {
+            let count = |k: &str| p[k].as_u64().unwrap_or(0);
+            let mut told = Progress::new(p["stage"].as_str().unwrap_or_default(), count("done"), count("total"));
+            told.text = p["text"].as_str().map(str::to_owned);
+            on(&told);
+        } else if let Some(ok) = v.get("ok") {
+            return Some(Ok(ok.clone()));
+        } else if let Some(why) = v["error"].as_str() {
+            return Some(Err(VoiceError::Model(why.to_owned())));
+        }
+    }
+    None
+}
+
 /// The program, as what says lines and is taught voices.
 pub struct F5 {
     program: PathBuf,
@@ -226,14 +253,10 @@ impl F5 {
         F5 { program, base, going: Going::default(), serving: None }
     }
 
-    fn start(&self, command: &mut Command) -> Result<(Ends, JoinHandle<String>), VoiceError> {
-        self.going.start(command).map_err(|e| VoiceError::Model(format!("{} did not start: {e}", self.program.display())))
-    }
-
     fn serve(&self) -> Result<Serving, VoiceError> {
         let mut command = idle(&self.program);
         command.arg("serve").arg(&self.base).stdin(Stdio::piped()).stdout(Stdio::piped());
-        let (ends, wrote) = self.start(&mut command)?;
+        let (ends, wrote) = self.going.start(&mut command)?;
         let gone = || VoiceError::Model("the voice model has no way to be asked".into());
         Ok(Serving { ask: ends.ask.ok_or_else(gone)?, tells: BufReader::new(ends.tells.ok_or_else(gone)?), wrote })
     }
@@ -254,7 +277,6 @@ impl F5 {
     /// Asks the process that serves. It ends by itself when nothing was asked
     /// for a while, so one that is gone is started again, once.
     fn ask(&mut self, op: &str, params: &Value, on: &mut dyn FnMut(&Progress)) -> Result<Value, VoiceError> {
-        self.going.stopped.store(false, Ordering::SeqCst);
         let asked = json!({"op": op, "params": params}).to_string();
         let mut again = self.serving.is_some();
         loop {
@@ -262,22 +284,11 @@ impl F5 {
                 Some(s) => s,
                 None => self.serve()?,
             };
-            if writeln!(side.ask, "{asked}").and_then(|()| side.ask.flush()).is_ok() {
-                for line in side.tells.by_ref().lines().map_while(Result::ok) {
-                    let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-                    if let Some(p) = v.get("progress") {
-                        let count = |k: &str| p[k].as_u64().unwrap_or(0);
-                        let mut told = Progress::new(p["stage"].as_str().unwrap_or_default(), count("done"), count("total"));
-                        told.text = p["text"].as_str().map(str::to_owned);
-                        on(&told);
-                    } else if let Some(answer) = v.get("ok") {
-                        self.serving = Some(side);
-                        return Ok(answer.clone());
-                    } else if let Some(why) = v["error"].as_str() {
-                        self.serving = Some(side);
-                        return Err(VoiceError::Model(why.to_owned()));
-                    }
-                }
+            let heard = writeln!(side.ask, "{asked}").and_then(|()| side.ask.flush()).is_ok();
+            let answer = if heard { answer(&mut side.tells, on) } else { None };
+            if let Some(answer) = answer {
+                self.serving = Some(side);
+                return answer;
             }
             let why = self.why(side.wrote);
             if self.going.was_stopped() || !std::mem::take(&mut again) {
@@ -308,10 +319,10 @@ impl F5 {
         }
         for k in ["say", "like"] {
             if let Some(v) = params[k].as_str() {
-                command.args([&format!("--{k}"), v]);
+                command.args([format!("--{k}").as_str(), v]);
             }
         }
-        let (ends, wrote) = self.start(&mut command)?;
+        let (ends, wrote) = self.going.start(&mut command)?;
         let mut left_out = Vec::new();
         let (mut steps, mut done) = (params["steps"].as_u64(), false);
         for line in ends.tells.into_iter().flat_map(|t| BufReader::new(t).lines()).map_while(Result::ok) {

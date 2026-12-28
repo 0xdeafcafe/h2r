@@ -252,6 +252,8 @@ struct Desk {
     stamp: Option<SystemTime>,
     raw: Arc<[Line]>,
     lines: Arc<[Taught]>,
+    /// The one of the ticked lines that is copied at each point.
+    real: Option<Taught>,
     sounds: Sounds,
     /// How many sounds there were when they were judged last, and how many
     /// of the lines have one.
@@ -285,6 +287,8 @@ impl Desk {
                 on: self.choices.on(&l.id, why),
             })
             .collect();
+        let ticked: Vec<Line> = self.raw.iter().zip(self.lines.iter()).filter(|(_, l)| l.on).map(|(r, _)| r.clone()).collect();
+        self.real = dataset::pick_reference(&ticked, None).ok().and_then(|r| self.lines.iter().find(|l| l.id == r.id).cloned());
     }
 
     fn ready(&self) -> Ready {
@@ -386,7 +390,8 @@ impl App {
                 voice: voice.to_owned(),
                 stamp,
                 raw,
-                lines: Arc::default(),
+                lines: Arc::from([]),
+                real: None,
                 sounds,
                 judged: 0,
                 listened: 0,
@@ -444,8 +449,6 @@ impl App {
                 }
             })?
         });
-        let ticked = desk.raw.iter().zip(desk.lines.iter()).filter(|(_, l)| l.on).map(|(r, _)| r.clone()).collect::<Vec<_>>();
-        let real = dataset::pick_reference(&ticked, None).ok().and_then(|r| desk.lines.iter().find(|l| l.id == r.id).cloned());
         let kind = if needs_base { "base" } else { "train" };
         let failed = failures.into_iter().find(|(k, _)| *k == kind).map(|(_, why)| readable(&why));
         let job = learning.or(fetching);
@@ -467,7 +470,7 @@ impl App {
             failed,
             cannot,
             off,
-            real,
+            real: desk.real.clone(),
         })
     }
 
