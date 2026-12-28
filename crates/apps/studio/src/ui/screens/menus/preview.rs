@@ -54,11 +54,9 @@ fn icon_of(icon: Icon, wrong: bool) -> Icon {
     if wrong { Icon::Warning } else { icon }
 }
 
-/// Draws it over the document and answers how tall it is. `front` is what is
-/// drawn.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
+/// Draws the preview bar over the document. `front` is what is drawn.
+pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
     let (ui, room) = (cx.ui, cx.room);
-    let top = ui.cursor_screen_pos()[1];
     let play = cx.app.menus.walk.on || front.is_some_and(Front::is_menu);
     let right = size::TOOL * if play { 3.0 } else { 2.0 };
     bar::pane_bar(ui, "menus-preview", room[0], right, |end, available| match end {
@@ -82,7 +80,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
         }
     });
     missing(cx, front);
-    ui.cursor_screen_pos()[1] - top
 }
 
 /// Each control lives either on the bar or in the settings popup. Keep both
@@ -111,11 +108,11 @@ impl Field {
 
     fn width(self, ui: &Ui) -> f32 {
         match self {
-            Self::Size => 144.0,
-            Self::Width => 76.0,
-            Self::Players => 104.0,
+            Self::Size => size::LIST_SIDE_MIN,
+            Self::Width => size::DIALOG_BUTTON[0],
+            Self::Players => size::LABEL_W,
             Self::Position => tabs::switch_width(ui, &POSITIONS),
-            Self::Language => 120.0,
+            Self::Language => size::FORM_INLINE_MIN,
             Self::Words => tabs::switch_width(ui, &WORDS),
         }
     }
