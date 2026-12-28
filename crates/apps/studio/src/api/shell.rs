@@ -261,7 +261,8 @@ fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
     }))
 }
 
-/// `shell.dialogs`: every dialog and whether it is open.
+/// `shell.dialogs`: every dialog and whether it is open, with the question
+/// about unsaved changes while one waits.
 pub fn dialogs(app: &App) -> Reply {
     Ok(json!({"dialogs": app.dialog_list()}))
 }

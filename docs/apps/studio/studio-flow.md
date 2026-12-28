@@ -253,6 +253,18 @@ refused.
 A new stack gives its names one of those two ways and is a branch of
 `App::owner_steps`.
 
+### The question about unsaved changes
+
+What the person does in the window waits on the question
+(`app/unsaved_ask.rs`); a call never raises it: it is refused with `UNSAVED`
+instead ([agent-api.md](agent-api/agent-api.md#unsaved-changes)).
+
+| When | The question |
+|---|---|
+| Save, Discard or Cancel is picked | is answered |
+| The level it asks about is closed another way, or another level opens | goes away: there is nothing left to answer |
+| It is about quitting or restarting | stays until it is answered |
+
 ### Unsaved edits at every exit
 
 Quit, Restart, another map, another source, **Close** on the scenario,

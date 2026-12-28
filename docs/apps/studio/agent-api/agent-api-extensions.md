@@ -887,7 +887,7 @@ ground is laid live outside its built faces and null for the others
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
-`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is the Level choice in File > New > New...
+`map.new {name, kind?, template?, replace?, discard?}` (`api/new_map.rs`) is the Level choice in File > New > New...
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -898,6 +898,7 @@ opens the map.
 | `kind` | `multiplayer` (default) or `campaign` |
 | `template` | `ground` (default: hills of grass under a clear day, [ground.md](../ground.md#in-the-built-map)), `empty` (a floor plate), `courtyard`, `range` (the weapon range for `h2 vr --range`) or `incursion` (a start pad in a play volume for live terrain patches): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
 | `replace` | make it in the place of the map of that name, which is kept aside. The new one has nothing of it ([editor-scenario.md](../editor-scenario.md#in-place-of-another-map)) |
+| `discard` | open the new map over changes that are not saved, which are lost once it is built. Without it they refuse the call |
 
 It answers `{custom, name, kind, dir, map_id, scenario, opened, replaced}`.
 `replaced` is the number of the map it took the place of, else null.
@@ -908,6 +909,7 @@ under Custom Maps. Pass `map_id` to the game's `maps.load`.
 |---|---|
 | `INVALID_PARAMS` | `kind` is not one of the two |
 | `REFUSED` | no source is open, the source lacks the base map, the name is not a map name, a build is running, the package exists without `replace`, the map to be replaced is open with unsaved edits, the data directory is in a Git checkout |
+| `UNSAVED` | the open level has changes that are not saved, and `discard` is not true. Nothing is built |
 | `FAILED` | the build failed; the message names the step and the tag |
 
 Boot check for a multiplayer map, on the game's agent API:

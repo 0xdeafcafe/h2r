@@ -282,8 +282,22 @@ the caller gets the log lines it wrote or why it failed. A notice line
 kept, such as a tag change no package line can say) is one of the lines,
 not a failure.
 
+### Unsaved changes
+
 An action that would drop unsaved edits is refused (`UNSAVED`) unless the call passes
-`"discard": true`; the API never holds one for a prompt.
+`"discard": true`; the API never holds one for a prompt. The calls that build a
+level and open it (`map.new`, `structure.import`, `structure.place`,
+`blockout.build`, `map.bring_back`, a level started in Games) say so before they build. Only
+`map.new` takes `discard` of these: for another, `doc.save` first, or
+`doc.close {"doc":"map","discard":true}`.
+
+A call that comes upon the question all the same (`api/leaving.rs`) takes it back
+and answers `UNSAVED`, with `data` `{unsaved, done}`: what is not saved, and
+what the call did before. `studio.restart` alone leaves its question for the
+person, and says so with `held`. A question the person raised in the window
+stays through any call, until its level is closed or another opens;
+`shell.dialogs` lists it as `unsaved`, and `shell.dialog {"id":"unsaved","open":false}`
+is its Cancel.
 
 What goes through actions, from both sides:
 
@@ -478,8 +492,8 @@ In the window `shell.capture` waits for the window to draw three frames after th
 
 | Method | Does |
 |---|---|
-| `shell.dialogs` | Every registered dialog and picker with whether it is open, as `{dialogs: [{id, label, about, open, window}]}`. The popups are `play-setup`, `command-bar`, `new-map`, `export-level`, `new-tag`, `bring`, `scenarios` (Open), `open-package` (Open on Packages) and `about`. The [tool pages](../frame.md#tool-pages) and Games (`imports`) are in the same list. About draws in the window and in a headless capture. |
-| `shell.dialog {id, open?, fields?}` | opens (`open` true, the default) or closes a dialog, as its menu item and its Cancel do (`app/dialogs.rs`). `new-map` takes `fields` `{name?, kind?, starter?, replace?, bring?}` (`kind` multiplayer or campaign, `starter` a `map.templates` name). `map.new` runs the build. `export-level` takes `fields.target` (`this` by default or `xbox`) and opens the preview without saving. With the Xbox target open, `map.check` returns the finished checklist. `scenarios` accepts `fields` with a text `query` and `tab` (`levels`, `tags`, `recent` or `browse`). `open-package` accepts only `query` and opens on Packages. Both queue the picker for the next frame, including `shell.capture`. An unknown id is `INVALID_PARAMS` naming every id. Answers `{id, open, queued}` |
+| `shell.dialogs` | Every registered dialog and picker with whether it is open, as `{dialogs: [{id, label, about, open, window}]}`. While a question about [unsaved changes](#unsaved-changes) waits it is the first: `{id: "unsaved", open: true, asks, unsaved}`, its words and what is not saved. The popups are `play-setup`, `command-bar`, `new-map`, `export-level`, `new-tag`, `bring`, `scenarios` (Open), `open-package` (Open on Packages) and `about`. The [tool pages](../frame.md#tool-pages) and Games (`imports`) are in the same list. About draws in the window and in a headless capture. |
+| `shell.dialog {id, open?, fields?}` | opens (`open` true, the default) or closes a dialog, as its menu item and its Cancel do (`app/dialogs.rs`). `new-map` takes `fields` `{name?, kind?, starter?, replace?, bring?}` (`kind` multiplayer or campaign, `starter` a `map.templates` name). `map.new` runs the build. `export-level` takes `fields.target` (`this` by default or `xbox`) and opens the preview without saving. With the Xbox target open, `map.check` returns the finished checklist. `scenarios` accepts `fields` with a text `query` and `tab` (`levels`, `tags`, `recent` or `browse`). `open-package` accepts only `query` and opens on Packages. Both queue the picker for the next frame, including `shell.capture`. `unsaved` can be closed, which is Cancel, and not opened (`REFUSED`). An unknown id is `INVALID_PARAMS` naming every id. Answers `{id, open, queued}` |
 
 For **Bring into**, use `shell.dialog` with
 `{"id":"bring","fields":{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","text":"coagulation","count":true}}`.

@@ -140,6 +140,7 @@ pub mod draft_journal;
 pub(crate) mod localized_strings;
 pub mod string_drafts;
 pub mod pending_edits;
+pub mod unsaved_ask;
 pub mod changes;
 pub mod changes_disc;
 pub mod changes_history;
@@ -1329,6 +1330,9 @@ pub struct App {
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
     pending: Option<(Action, Unsaved)>,
+    /// The level the held action was asked about, when it leaves one
+    /// ([`unsaved_ask`]).
+    pending_level: Option<unsaved_ask::LevelMark>,
     /// The runtime data root (`--data`); `None` is the default one.
     data_root: Option<PathBuf>,
     /// The bots' nav mesh and spots loading for the open map
@@ -1892,6 +1896,7 @@ impl App {
             open_map_mark: Default::default(),
             open_map_trees: Default::default(),
             pending: None,
+            pending_level: None,
             data_root: None,
             bot_nav: Default::default(),
             light_probe: Default::default(),
@@ -2402,11 +2407,11 @@ impl App {
         }
         // Every edit an exit or a map change drops, in one list.
         if let Some(list) = self.pending_list_for(&action) {
-            self.pending = Some((action, Unsaved::List(list)));
+            self.ask_unsaved(action, Unsaved::List(list));
             return;
         }
         if let Some(tool) = action.discards(self) {
-            self.pending = Some((action, Unsaved::Tool(tool)));
+            self.ask_unsaved(action, Unsaved::Tool(tool));
             return;
         }
         self.run(action);
@@ -2455,7 +2460,7 @@ impl App {
             self.hold_for_save(action);
         } else if self.tool_dirty(tool) {
             // The save failed (the log says why): ask again.
-            self.pending = Some((action, Unsaved::Tool(tool)));
+            self.ask_unsaved(action, Unsaved::Tool(tool));
         } else {
             self.dispatch(action);
         }
@@ -2547,6 +2552,7 @@ impl App {
         }
         self.sync_pages();
         self.sync_tool_pages();
+        self.drop_stale_question();
     }
 
     fn run_action(&mut self, action: Action) {
