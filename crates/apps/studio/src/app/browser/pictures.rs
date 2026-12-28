@@ -260,13 +260,12 @@ impl App {
     pub(crate) fn mesh_came(&mut self, name: &str, bytes: &[u8], asked: bool) {
         let on = match asked {
             true => self.model_view.mesh_for.take(),
-            false => self.front_tag_doc().filter(|&id| self.nothing_to_draw(id)),
+            false => self.model_drop_target(),
         };
         let Some(tag) = on else { return self.clip_came(name, bytes) };
-        let read = self.picked_file(name, bytes).and_then(|path| self.read_model_file(&path, &Default::default()));
-        match read {
-            Ok(read) => self.model_view.mesh = Some((tag, read)),
-            Err(why) => self.error(format!("{name}: {why}")),
+        let read = self.picked_file(name, bytes).and_then(|path| self.preview_model_file(tag, &path));
+        if let Err(why) = read {
+            self.error(format!("{name}: {why}"));
         }
     }
 

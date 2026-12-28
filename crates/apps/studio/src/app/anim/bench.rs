@@ -429,15 +429,26 @@ impl App {
         graph && !page && frame::tab_of(&link.address, &link.lens) == "animation"
     }
 
-    /// A GLB or glTF file dropped on the window with the Clip screen in front
-    /// is a new clip of its graph. Whether it was taken.
-    pub fn clip_file_drop(&mut self, file: &Path) -> bool {
+    /// Which graph takes this file as a new clip, while its Clip page is in front.
+    pub(crate) fn clip_drop_target(&self, file: &Path) -> Option<TagId> {
         let takes = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb") || e.eq_ignore_ascii_case("gltf"));
-        if !takes || !self.clip_in_front() || self.anim.bench.tag.is_none() {
-            return false;
-        }
-        let _said = self.clip_act(&Act::Bring { file: file.to_owned() });
+        (takes && self.clip_in_front()).then(|| self.front_tag_doc()).flatten()
+    }
+
+    /// Bring the file into the Clip page if it is in front. The status shows the result.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn clip_file_drop(&mut self, file: &Path) -> bool {
+        let Some(tag) = self.clip_drop_target(file) else { return false };
+        let _said = self.clip_drop_into(tag, file);
         true
+    }
+
+    pub(crate) fn clip_drop_into(&mut self, tag: TagId, file: &Path) -> Result<String, String> {
+        self.clip_follow(tag);
+        if self.anim.bench.tag != Some(tag) {
+            return Err("The animation graph could not be read".to_owned());
+        }
+        self.clip_act(&Act::Bring { file: file.to_owned() })
     }
 
     /// The graph the Clip screen is of now, when it is in front.

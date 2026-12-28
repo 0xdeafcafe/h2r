@@ -78,6 +78,23 @@ pub(crate) struct Reading {
 }
 
 impl App {
+    /// The blank Model page in front can look at a dropped mesh before it is taken.
+    pub(crate) fn model_drop_target(&self) -> Option<TagId> {
+        self.shows_model(self.front_page())
+            .then(|| self.front_tag_doc())
+            .flatten()
+            .filter(|&tag| self.nothing_to_draw(tag))
+    }
+
+    pub(crate) fn preview_model_file(&mut self, tag: TagId, path: &Path) -> Result<(), String> {
+        if let Some(why) = self.mesh_refusal(tag) {
+            return Err(why);
+        }
+        let read = self.read_model_file(path, &Take::default())?;
+        self.model_view.mesh = Some((tag, read));
+        Ok(())
+    }
+
     /// `f` on the file of the map `map`, without what is edited in it.
     fn on_map<T>(&self, map: &str, f: impl FnOnce(Base<'_>) -> Result<T, String>) -> Result<T, String> {
         let (from, region, _) = self.reader_of(map)?;

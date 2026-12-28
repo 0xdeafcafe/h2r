@@ -886,8 +886,6 @@ impl App {
             // A picture is put on the one in front.
         } else if let Some(import) = self.mix_file_drop(&path) {
             self.dispatch(import);
-        } else if self.clip_file_drop(&path) {
-            // A clip out of another tool is one of the graph in front.
         } else if let Some(shot) = self.cinematic_file_drop(&path) {
             for action in shot {
                 self.dispatch(action);
@@ -1841,7 +1839,6 @@ impl App {
                 if files.is_empty() {
                     return Err("no file was dropped".into());
                 }
-                // A mesh starts or replaces a map: it is dropped alone.
                 if files.len() > 1 && files.iter().any(|f| FileDrop::of(f) == FileDrop::Mesh) {
                     return Err("a mesh is dropped on its own, one at a time".into());
                 }
@@ -1852,8 +1849,20 @@ impl App {
                         does.push(format!("add {name} to {}", self.doc_title(super::shell::Doc::Sound(mix))));
                         continue;
                     }
+                    let name = file.file_name().unwrap_or_default().to_string_lossy();
+                    if self.clip_drop_target(file).is_some() {
+                        does.push(format!("bring {name} into the animation graph"));
+                        continue;
+                    }
                     does.push(match FileDrop::of(file) {
-                        FileDrop::Mesh => self.mesh_drop_does(file)?,
+                        FileDrop::Mesh => if let Some(tag) = self.model_drop_target() {
+                            if let Some(why) = self.mesh_refusal(tag) {
+                                return Err(why);
+                            }
+                            format!("look at {name} as the model of {}", self.doc_title(super::shell::Doc::Tag(tag)))
+                        } else {
+                            self.mesh_drop_does(file)?
+                        },
                         other => other.does(file)?,
                     });
                 }
@@ -2000,12 +2009,21 @@ impl App {
                         self.run(Action::Mix(super::mixes::MixAction::Import { mix, file: file.clone(), track: None, at }));
                         continue;
                     }
+                    if let Some(tag) = self.clip_drop_target(file) {
+                        return self.clip_drop_into(tag, file);
+                    }
                     match FileDrop::of(file) {
                         FileDrop::Item(_) | FileDrop::Source => self.run(Action::DropFile {
                             file: file.clone(),
                             package: package.clone(),
                         }),
-                        FileDrop::Mesh => self.mesh_drop(file.clone()),
+                        FileDrop::Mesh => {
+                            if let Some(tag) = self.model_drop_target() {
+                                self.preview_model_file(tag, file)?;
+                            } else {
+                                self.mesh_drop(file.clone());
+                            }
+                        }
                         FileDrop::Refused(why) => return Err(why),
                     }
                 }

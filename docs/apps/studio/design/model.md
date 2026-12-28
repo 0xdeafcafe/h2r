@@ -447,6 +447,10 @@ In Shape:
 
 ## States
 
+Drop a GLB, glTF or OBJ on the blank Model page, or choose **Bring in a
+model**. The file preview shows the size, axes and changes before **Bring
+it in** gives the object its model in one undo step.
+
 | State | Shows |
 |---|---|
 | Nothing yet | Four 52-point choices in a stack up to 400 wide. The right pane lists each need and its status in a two-line, 44-point row. **Pick** can bring in a file, and **See** opens the linked physics model |
