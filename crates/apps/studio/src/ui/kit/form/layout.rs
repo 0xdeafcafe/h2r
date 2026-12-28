@@ -56,15 +56,23 @@ pub fn field_row<R>(
     value: impl FnOnce(f32) -> R,
 ) -> R {
     let place = FieldPlace::at(ui, label, unit, column);
-    if place.stacked() {
-        let _ink = ui.push_style_color(StyleColor::Text, theme::look_colour(t::DIM));
-        ui.text_wrapped(label);
-    } else {
-        ui.align_text_to_frame_padding();
-        crate::ui::kit::words::coloured(ui, t::DIM, label);
+    {
+        let _paint = crate::paint_probe::role("form-label");
+        if place.stacked() {
+            let _ink = ui.push_style_color(StyleColor::Text, theme::look_colour(t::DIM));
+            crate::ui::kit::words::wrapped(ui, label);
+        } else {
+            ui.align_text_to_frame_padding();
+            crate::ui::kit::words::coloured(ui, t::DIM, label);
+        }
     }
     let width = place.to_value(ui, unit);
-    value(width)
+    let drawn = value(width);
+    let bottom = ui.item_rect_max()[1];
+    let [x, y] = place.origin;
+    let column = if place.stacked() { 0.0 } else { (column - gutter()).max(0.0) };
+    super::audit_form_row(ui, label, [x, y, x + place.avail, bottom], column);
+    drawn
 }
 
 /// Where the parts of a [`field_row`] go, beside each other or stacked.

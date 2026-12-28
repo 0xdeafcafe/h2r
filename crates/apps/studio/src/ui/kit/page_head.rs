@@ -101,8 +101,10 @@ fn page_head_with_body_padding<'ui>(
     let dl = theme::paint();
     let room = (avail - if right_w > 0.0 { right_w + space::edge() } else { 0.0 }).max(1.0);
     let mut drawn = Drawn { title: title.to_owned(), top, centre, parts: Vec::new(), baselines: Vec::new() };
+    crate::paint_probe::structure("band", title, [left, top, right, top + h], &[]);
     // The title face: the glyph and the title, their line box centred.
     let (baseline, mut x) = {
+        let _paint = crate::paint_probe::role("title");
         let _title = crate::ui::kit::words::push_title(ui);
         let line = ui.text_line_height();
         let ascent = ui.current_baked_font().ascent();

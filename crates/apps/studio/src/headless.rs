@@ -211,6 +211,7 @@ impl Headless {
         crate::theme::refresh(self.ctx.style_mut());
         let ui = crate::theme::typography::frame(&mut self.ctx, [self.target.width(), self.target.height()], FORMAT);
         probe::begin();
+        crate::paint_probe::begin(self.size);
         crate::ui::kit::audit::begin();
         let mut gpu = Gpu {
             device: &self.device,
@@ -323,6 +324,11 @@ impl Headless {
     pub(crate) fn save_drawn(&self, path: &Path) -> Result<()> {
         let [w, h] = Self::pixels(self.size, self.scale);
         write_png(path, &self.read(&self.target)?, w, h)
+    }
+
+    /// Add the last frame's native ImGui fills to the kit's measurements.
+    pub(crate) fn measure_paint(&self) {
+        crate::paint_probe::rendered_boxes(&self.ctx);
     }
 
     /// Render `frames` frames and write the last to `path` as a PNG.

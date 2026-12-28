@@ -1,6 +1,6 @@
 //! The text styles: every line of words on a page is one of these.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{StyleColor, Ui};
 
 use super::button::{Button, ButtonKind};
 use super::tokens as t;
@@ -90,17 +90,20 @@ impl Words {
 
 /// Body text in the active font and ink, on the current line.
 pub(crate) fn body(ui: &Ui, text: impl AsRef<str>) {
-    ui.text(text);
+    let text = text.as_ref();
+    crate::paint_probe::stock_text(ui, text, None, StyleColor::Text, || ui.text(text));
 }
 
 /// A quiet label, hint or secondary value in the active font.
 pub(crate) fn muted(ui: &Ui, text: impl AsRef<str>) {
-    ui.text_disabled(text);
+    let text = text.as_ref();
+    crate::paint_probe::stock_text(ui, text, None, StyleColor::TextDisabled, || ui.text_disabled(text));
 }
 
 /// Body text wrapped at the active wrap width or at the pane edge.
 pub(crate) fn wrapped(ui: &Ui, text: impl AsRef<str>) {
-    ui.text_wrapped(text);
+    let text = text.as_ref();
+    crate::paint_probe::stock_text(ui, text, None, StyleColor::Text, || ui.text_wrapped(text));
 }
 
 /// A help button beside the last item. Its popover holds a full explanation.
@@ -121,7 +124,9 @@ pub(crate) fn help(ui: &Ui, id: &str, text: &str) {
 
 /// A line whose status or content supplies its ink.
 pub(crate) fn coloured(ui: &Ui, colour: [f32; 4], text: impl AsRef<str>) {
-    ui.text_colored(theme::look_colour(colour), text);
+    let text = text.as_ref();
+    let colour = theme::look_colour(colour);
+    crate::paint_probe::stock_text(ui, text, Some(colour), StyleColor::Text, || ui.text_colored(colour, text));
 }
 
 /// A warning in the active font.

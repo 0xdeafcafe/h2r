@@ -92,7 +92,11 @@ impl Title<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let b = [x + width, y + size::PANE_TITLE];
         let dl = theme::paint();
-        wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
+        crate::paint_probe::structure("band", self.words, [x, y, b[0], b[1]], &[]);
+        {
+            let _paint = crate::paint_probe::role("band");
+            wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
+        }
         let pin = self.pin.words();
         let all = [
             (self.menu, Icon::Down, "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
@@ -110,7 +114,10 @@ impl Title<'_> {
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::PANE_TITLE], &tip));
         let ink = if self.focused { t::ON_SELECTED } else { t::LABEL };
         let text_x = x + space::edge();
-        let end = text_x + text(ui, &dl, text_x, y, size::PANE_TITLE, width - tools - space::edge(), ink, self.words);
+        let end = {
+            let _paint = crate::paint_probe::role("band");
+            text_x + text(ui, &dl, text_x, y, size::PANE_TITLE, width - tools - space::edge(), ink, self.words)
+        };
         let dots = if self.focused { t::GRIP_FOCUSED } else { t::GRIP };
         let top = y + (size::PANE_TITLE - GRIP_HEIGHT) * 0.5;
         grip(&dl, [end + GRIP_GAP, top], [b[0] - tools - GRIP_GAP, top + GRIP_HEIGHT], dots);

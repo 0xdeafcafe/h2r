@@ -58,6 +58,11 @@ pub(crate) enum Top {
 /// gradient. The cursor goes to where the row's first part sits.
 pub(crate) fn top(ui: &Ui, row: Top, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
+    let _paint = crate::paint_probe::role(match row {
+        Top::Title => "title",
+        Top::Menu => "menu",
+        Top::Tools => "toolbar",
+    });
     let (n, height, part) = match row {
         Top::Title => (0, size::TITLE, size::SEARCH),
         Top::Menu => (1, size::MENU_BAR, size::MENU_BAR),

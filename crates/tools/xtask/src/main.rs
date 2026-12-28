@@ -67,6 +67,7 @@ Commands:
   docs-check [--strict] [PATH...]
              check the docs against the repository (docs/meta/docs-style.md)
   studio-tour  photograph the built Studio in both themes (studio-tour --help)
+  studio-match  measure Studio against its HTML drawings (studio-match --help)
   docs-move  move docs pages by scripts/docs-pathmap.tsv and repoint every
              citation: `--only PREFIX | --pages FILE | --all [--apply]`
   features-match [--target TRIPLE]
@@ -284,6 +285,7 @@ fn repo_command(args: &[String]) -> Option<i32> {
         "features-match" => features_match::run,
         "device" => device::run,
         "studio-tour" => studio_tour::run,
+        "studio-match" => studio_tour::run_match,
         _ => return None,
     };
     let code = match docs_check::repo_root().and_then(|root| handler(&root, rest)) {
