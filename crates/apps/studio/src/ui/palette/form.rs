@@ -57,7 +57,7 @@ pub(super) fn draw(d: &crate::ui::kit::dialog::Body<'_>, ui: &Ui, row: &Value, f
     });
     let run = Button::new("command-pane-run", "Run", "Runs it with what is typed").tone(Tone::Primary);
     let back = Button::new("command-pane-back", "Back", "Goes back to the results");
-    match d.buttons(&[(Foot::Does, run), (Foot::Other, back)]) {
+    match d.split_buttons(&[(Foot::Other, back), (Foot::Does, run)]) {
         Some(Foot::Other) => Some(Answer::Back),
         Some(Foot::Does) => Some(Answer::Run),
         _ => None,

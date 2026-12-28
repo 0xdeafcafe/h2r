@@ -11,6 +11,7 @@ use studio_proto::{code, method as m};
 
 use super::kit::dialog::{Body, Dialog};
 use super::kit::find::{self, CommandPane, Found, Go, On};
+use super::kit::focus;
 use super::map_list::MapListUi;
 use super::tags::preview::Card;
 use crate::api::Api;
@@ -290,8 +291,14 @@ impl PaletteUi {
         let current = match self.pane.on { On::Result(n) => self.found.get(n).map(|f| (n, f)), _ => None };
         let verb = current.and_then(|(_, f)| Go::Open.words(f)).unwrap_or_else(|| "Open".into());
         let off = current.map_or(Some("Choose a result first"), |(_, f)| Go::Open.off(f));
+        // Return in the search or results is handled by CommandPane. A
+        // group can expand and select its next row during the same press.
+        let enter = plain_return(ui);
+        let cancel = enter && focus::owns(ui, ui.get_id("###command-pane-cancel").raw());
+        let open = !enter || focus::owns(ui, ui.get_id("###command-pane-ok").raw());
         match d.action("command-pane", &verb, false, off) {
-            Some(true) if go.is_none() => go = current.map(|(n, _)| (n, Go::Open)),
+            _ if cancel => return self.close(),
+            Some(true) if open && go.is_none() => go = current.map(|(n, _)| (n, Go::Open)),
             Some(false) => return self.close(),
             _ => {}
         }
@@ -427,6 +434,13 @@ impl PaletteUi {
             Err(error) => self.pane.wrong = error.message,
         }
     }
+}
+
+/// The dialog treats unmodified Return as its default action.
+fn plain_return(ui: &Ui) -> bool {
+    let io = ui.io();
+    !io.key_super() && !io.key_ctrl() && !io.key_alt()
+        && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false))
 }
 
 /// What the pane says when it has nothing to show for `typed`: the words,
