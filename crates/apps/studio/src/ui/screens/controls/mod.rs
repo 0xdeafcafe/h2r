@@ -1,0 +1,231 @@
+//! Cursor pictures, the headset pointer and button prompts share a package
+//! and one undo history. Only the active view's inspector is in the pane.
+mod buttons;
+mod inspector;
+mod list;
+mod preview;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use content::controls::CursorSet;
+use dear_imgui_rs::{Key, MouseButton, Ui};
+use crate::app::App;
+use crate::app::controls::{View, glyphs};
+use crate::app::map_pack::Picture;
+use crate::app::shell::{LinkPage, Page};
+use crate::ui::interact;
+use crate::ui::kit::card::Shown;
+use crate::ui::kit::control_canvas::{self as canvas, Edit};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{bar, button, tabs, words};
+use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
+
+const LEFT: &str = "controls-sets";
+const RIGHT: &str = "controls-properties";
+const COPY: &str = "Choose New set to make an editable copy first.";
+
+#[derive(Default)]
+pub(crate) struct Controls {
+    preview: preview::Preview,
+    buttons: buttons::Buttons,
+    list: list::List,
+    inspector: inspector::Inspector,
+    frame: Option<usize>,
+    art: BTreeMap<(usize,bool), (Vec<u8>, Arc<Picture>)>,
+    last_cursor: View,
+}
+
+fn bare(ui: &Ui) -> bool {
+    let io = ui.io();
+    super::model::free(ui) && !io.key_super() && !io.key_ctrl() && !io.key_alt() && !ui.is_any_item_active()
+}
+
+fn place(set: &mut CursorSet, pressed: bool, hot: [u32;2]) {
+    if set.same { set.hot = [hot;2]; } else { set.hot[usize::from(pressed)] = hot; }
+}
+
+impl Controls {
+    fn ready(&mut self, cx: &mut Cx<'_, '_>) {
+        if self.frame.replace(cx.ui.frame_count()) == Some(cx.ui.frame_count()) { return; }
+        let app = &mut *cx.app;
+        if let Err(why) = app.controls_open(app.controls.view) {
+            app.controls.error = Some(why);
+        }
+        if cx.ui.is_key_pressed_with_repeat(Key::Escape, false) {
+            app.controls_cancel();
+            if app.controls.ready() { app.controls.error = None; }
+        }
+        app.controls_poll();
+        app.controls.hover = None;
+        app.controls.over_picture = false;
+        if !cx.ui.is_mouse_down(MouseButton::Left) && !cx.ui.is_any_item_active() {
+            app.controls.settle();
+        }
+        if app.controls.view != View::Buttons { self.last_cursor = app.controls.view; }
+    }
+
+    fn keys(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if !cx.focused || !bare(ui) || !cx.app.controls.ready() || cx.app.controls.listening { return; }
+        let hit = |k| ui.is_key_pressed_with_repeat(k,false);
+        let app = &mut *cx.app;
+        for (key,view) in [(Key::Key1,View::Screen),(Key::Key2,View::Headset),(Key::Key3,View::Buttons)] {
+            if hit(key) { app.controls.error = app.controls_open(view).err(); }
+        }
+        if hit(Key::N) { self.list.start(app, true, false); cx.show_pane(LEFT); }
+        if hit(Key::F2) { self.list.start(app, false, false); cx.show_pane(LEFT); }
+        if hit(Key::Delete) { app.controls.error = app.controls_delete().err(); }
+        match app.controls.view {
+            View::Headset if hit(Key::B) => app.controls.both ^= true,
+            View::Buttons if hit(Key::C) => app.controls.compare ^= true,
+            View::Buttons if hit(Key::P) => {
+                if app.controls.stock() { app.controls.error = Some(COPY.into()); }
+                else { app.controls_listen(); }
+            }
+            _ => {}
+        }
+    }
+
+    fn texture(&mut self, cx: &mut Cx<'_, '_>, index: usize, pressed: bool) -> Option<Shown> {
+        let set = cx.app.controls.cursor_at(index);
+        let src = if pressed { &set.pressed } else { &set.rest };
+        let key = (index,pressed);
+        if self.art.get(&key).is_none_or(|(bytes,_)| bytes != src) {
+            let (width,height,rgba) = content::map_list::decode_image(src).ok()?;
+            self.art.insert(key, (src.clone(), Arc::new(Picture { width: width as u32, height: height as u32, rgba })));
+        }
+        let pic = &self.art.get(&key)?.1;
+        let texture = cx.studio.map_list.picture(cx.gpu,&format!("controls/art/{index}/{pressed}"),pic)?;
+        Some((texture,[pic.width,pic.height]))
+    }
+
+    fn desktop(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let [x,y] = ui.cursor_screen_pos();
+        let [w,h] = cx.room;
+        let gap = (w * 0.025).min(3.0*space::word());
+        let edge = (w * 0.02).min(2.0*space::word());
+        let top = size::TOOL + space::icon();
+        let side = ((w - gap - 2.0*edge)*3.0/7.0).min(h-top-2.0*edge).floor().max(1.0);
+        let left = x + ((w - side*7.0/3.0 - gap)*0.5).max(0.0);
+        let start = y + ((h-side-top)*0.5).max(0.0);
+        ui.set_cursor_screen_pos([left,start]);
+        if let Some(i) = tabs::named(ui,"controls-state",&["controls-rest","controls-pressed"],
+            &[("Rest","Edit the cursor with the button up"),("Pressed","Edit the cursor with the button down")], usize::from(cx.app.controls.pressed)) {
+            cx.app.controls.pressed = i == 1;
+        }
+        let pressed = cx.app.controls.pressed;
+        let image = self.texture(cx, cx.app.controls.cursor, pressed);
+        let mut set = cx.app.controls.cursor_set().clone();
+        let hot = set.hot[usize::from(pressed && !set.same)];
+        ui.set_cursor_screen_pos([left,start+top]);
+        let (over, edit) = canvas::canvas(ui, image.map(|p| p.0),side,hot,cx.app.controls.stock().then_some(COPY));
+        cx.app.controls.over_picture = over;
+        match edit {
+            Some(Edit::Place(to)) => {
+                place(&mut set,pressed,to);
+                cx.app.controls.error = cx.app.controls_drag(set.clone(),ui.is_mouse_down(MouseButton::Left)).err();
+            }
+            Some(Edit::Replace) => cx.app.controls_replace(),
+            Some(Edit::Make) => cx.app.controls_make(),
+            None => (),
+        }
+        ui.set_cursor_screen_pos([left+side+gap,start+top]);
+        self.preview.draw(cx,&set,pressed,None,false,[side*4.0/3.0,side]);
+    }
+}
+
+impl Screen for Controls {
+    fn id(&self) -> &'static str { "controls" }
+
+    fn shows(&self, _: &App, page: Page) -> bool { page == Page::Link(LinkPage::Controls) }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let (sets,props) = match app.controls.view {
+            View::Screen => ("Cursor sets","Properties"),
+            View::Headset => ("Cursor sets","Headset"),
+            View::Buttons => ("Button sets",glyphs::name(app.controls.unit)),
+        };
+        vec![Pane::new(LEFT,sets,Icon::List,Place::Left).size(238.0),Pane::new(RIGHT,props,Icon::Info,Place::Right).size(300.0)]
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place { Place::Left => Some(LEFT), Place::Right => Some(RIGHT), _ => None }
+    }
+
+    fn bars(&self, _: &App) -> Bars { Bars { tools:true, strip:false } }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        self.ready(cx);
+        let ui = cx.ui;
+        let app = &mut *cx.app;
+        bar::tools(ui, "controls-more", cx.room[0], 0.0, |end,_| {
+            if matches!(end,bar::End::Right) { return; }
+            let buttons = app.controls.view == View::Buttons;
+            if let Some(i) = tabs::named(ui,"controls-kind",&["controls-cursors","controls-buttons"],
+                &[("Cursors","Edit pointers for the screen and headset"),("Buttons","Edit the controller pictures and bindings (3)")],usize::from(buttons)) {
+                app.controls.error = app.controls_open(if i == 0 { self.last_cursor } else { View::Buttons }).err();
+            }
+            bar::gap(ui);
+            if app.controls.view != View::Buttons {
+                if let Some(i) = tabs::named(ui,"controls-where",&["controls-screen","controls-headset"],
+                    &[("Screen","Place the click point on a menu (1)"),("Headset","Aim at a menu panel in the headset (2)")],usize::from(app.controls.view == View::Headset)) {
+                    app.controls.error = app.controls_open(if i == 0 { View::Screen } else { View::Headset }).err();
+                }
+                if app.controls.view == View::Headset {
+                    bar::gap(ui);
+                    button::check(ui,"controls-both",&Tip::new("Both eyes","Show the same aim from the two eye positions").key(Bound::Own("B")),&mut app.controls.both,false,None);
+                }
+            } else {
+                button::check(ui,"controls-compare",&Tip::new("Compare all","Show every controller in a column").key(Bound::Own("C")),&mut app.controls.compare,false,None);
+            }
+        });
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        interact::panel(cx.ui, interact::Panel::Page);
+        self.ready(cx);
+        self.keys(cx);
+        if let Some(why) = cx.app.controls.error.as_ref() {
+            let y = cx.ui.cursor_screen_pos()[1];
+            words::paragraph(cx.ui,why,crate::ui::kit::tokens::GOLD,cx.room[0]);
+            cx.room[1] = (cx.room[1] - (cx.ui.cursor_screen_pos()[1]-y)).max(1.0);
+        }
+        if !cx.app.controls.ready() { return; }
+        match cx.app.controls.view {
+            View::Screen => self.desktop(cx),
+            View::Headset => {
+                let d = &cx.app.controls;
+                self.preview.draw(cx,&d.cursor_set().clone(),false,Some(&d.headset()),d.both,cx.room);
+            }
+            View::Buttons => self.buttons.draw(cx,false),
+        }
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        self.ready(cx);
+        if !cx.app.controls.ready() { return; }
+        self.keys(cx);
+        if id == LEFT { self.sets(cx); }
+        else if id == RIGHT {
+            match cx.app.controls.view {
+                View::Screen => self.inspector.cursor(cx),
+                View::Headset => self.inspector.headset(cx),
+                View::Buttons => self.buttons.draw(cx,true),
+            }
+        }
+    }
+
+    fn status(&self, app:&App) -> Status {
+        let hint = match app.controls.view {
+            View::Headset => "Point at the menu. Hold Space to press.",
+            _ if app.controls.stock() => COPY,
+            View::Screen => "Drag the hot spot. Drop a new picture on the canvas.",
+            View::Buttons if app.controls.listening => "Press a control on your controller. Escape stops listening.",
+            View::Buttons => "Drop a picture on a button. Press P to set its binding.",
+        };
+        Status { hint:hint.into(), ..Default::default() }
+    }
+}
