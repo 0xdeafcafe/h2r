@@ -96,6 +96,8 @@ pub struct TagsUi {
     pub(in crate::ui) changes_view: super::screens::tag::changes::View,
     /// **Steer in 3D**, while its dialog is open.
     pub(in crate::ui) steer: super::screens::tag::steer::Steering,
+    /// The model under the picture a row of numbers has open.
+    pub(in crate::ui) ground: fields::model_view::Shots,
     /// What the search of the form found (`screens::tag::find`).
     pub(in crate::ui) found: super::screens::tag::find::Found,
     /// Recovery, the last save and its open questions.
@@ -443,6 +445,11 @@ pub(in crate::ui) fn facts(app: &App, t: &TagEntry) -> (String, String) {
 /// alone, in the window being drawn, which scrolls them.
 pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, dialogs: bool, actions: &mut Vec<Action>) {
     st.panel.follow(app);
+    // The tab keeps which picture is open: an agent opens one there too.
+    if let Some((_, path)) = app.tag_views.picture.take_if(|(tag, _)| *tag == id) {
+        app.tag_views.live.picture = path;
+    }
+    st.panel.pictures.open = app.tag_views.live.picture.clone().map(|path| (id, path));
     let doc = app.shown_tags();
     let scene = if app.browsing().is_none() {
         app.session.scenario()
@@ -518,6 +525,7 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
     if let Some(action) = resolution {
         app.pairing.requests.push(Request::Apply(action));
     }
+    app.tag_views.live.picture = st.panel.pictures.open.as_ref().map(|(_, path)| path.clone());
     st.panel.store(app);
 }
 

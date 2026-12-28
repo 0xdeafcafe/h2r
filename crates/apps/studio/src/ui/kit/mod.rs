@@ -40,6 +40,7 @@ pub(crate) mod either;
 pub(crate) mod face_pair;
 pub(crate) mod feedback;
 pub(crate) mod field;
+pub(crate) mod field_picture;
 pub(crate) mod find;
 pub(crate) mod findings;
 pub(crate) mod flags;

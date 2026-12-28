@@ -268,6 +268,9 @@ tags.workspace = true
 h3-tags.workspace = true
 tag-repo-build.workspace = true
 tag-links.workspace = true
+# Which picture a field of numbers has, and its handles (src/fields/picture.rs;
+# docs/apps/studio/field-pictures.md).
+field-pictures = { path = "../../tools/field-pictures" }
 tags-material.workspace = true
 # Sparse animation documents and edit history (docs/apps/studio/studio-redesign.md).
 anim-edit = { workspace = true, optional = true }

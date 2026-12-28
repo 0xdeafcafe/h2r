@@ -237,6 +237,7 @@ mod tag_draft;
 mod tag_io;
 mod tag_names;
 mod tag_outline;
+mod tag_picture;
 mod tag_units;
 mod tag_search;
 mod tags;

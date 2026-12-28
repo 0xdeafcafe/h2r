@@ -70,6 +70,7 @@ mod links_tests;
 mod tag_form_tests;
 mod tag_range_tests;
 mod string_id_tests;
+mod tag_picture_tests;
 mod tag_units_tests;
 mod level_values_tests;
 mod own_tags_tests;

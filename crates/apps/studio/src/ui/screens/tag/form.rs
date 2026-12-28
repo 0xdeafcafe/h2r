@@ -131,6 +131,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     view.drawn = drawn;
     view.class = layout::Class::of(page.width()).id();
     view.selected = selected;
+    ground::follow(cx);
 }
 
 pub(super) fn bounds(area: Area) -> [f32; 4] {
