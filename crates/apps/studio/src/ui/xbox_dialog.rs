@@ -48,7 +48,9 @@ pub(super) fn modal(ui: &Ui, app: &mut App) {
     let mut shown = true;
     let working = matches!(app.xbox_state(), State::Step(..));
     let mut stop = false;
-    Dialog::new(POPUP).show(ui, &mut shown, |d| {
+    let level = app.xbox.level().or_else(|| app.session.map_name()).unwrap_or("the open level");
+    let lead = format!("Export *{level}* for the original Xbox.");
+    Dialog::new(POPUP).lead(&lead).show(ui, &mut shown, |d| {
         let offered = matches!(app.xbox_state(), State::Offered(_));
         let off = d.body_named("##xbox-rows", || body(ui, d, app));
         if working {
@@ -86,7 +88,8 @@ pub(super) fn modal(ui: &Ui, app: &mut App, problems: &mut ProblemsUi) {
     }
     let mut shown = true;
     let working = matches!(app.xbox_state(), State::Working);
-    Dialog::new(POPUP).show(ui, &mut shown, |d| {
+    let lead = format!("Export *{}* for the original Xbox.", app.session.map_name().unwrap_or("the open level"));
+    Dialog::new(POPUP).lead(&lead).show(ui, &mut shown, |d| {
         let off = d.body_named("##xbox-rows", || body(ui, d, app));
         if working {
             return d.background(None).is_some();
@@ -146,13 +149,13 @@ fn body(ui: &Ui, d: &Body<'_>, app: &App) -> Option<&'static str> {
         #[cfg(not(feature = "native"))]
         State::Step(doing, share) => {
             words::body(ui, doing);
-            d.progress(Some(share), "You can carry on working. Open Export again to save the file.");
+            d.working(Some(share), app.xbox.elapsed(), "Open Export again to save the file.");
             Some("The level is being made")
         }
         #[cfg(feature = "native")]
         State::Working => {
             words::body(ui, "Making the level for the original Xbox");
-            d.progress(None, "You can carry on working. Open Export again to save the file.");
+            d.working(None, app.xbox.elapsed(), "Open Export again to save the file.");
             // Its width as it will be, so the window does not jump.
             ui.dummy([width, 0.0]);
             Some("The level is being made")

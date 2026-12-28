@@ -304,6 +304,19 @@ impl Body<'_> {
         words::paragraph(self.ui, remaining, t::DIM, self.width());
     }
 
+    /// Estimate from completed units only. A job without a total can
+    /// report elapsed time, but has no reliable finish time.
+    pub(crate) fn working(&self, fraction: Option<f32>, elapsed: f32, note: &str) {
+        let when = match fraction {
+            Some(f) if f > 0.0 && f < 1.0 && elapsed >= 1.0 => {
+                let left = (elapsed * (1.0 - f) / f).ceil() as u64;
+                format!("About {left} s left.")
+            }
+            _ => format!("{} s so far.", elapsed as u64),
+        };
+        self.progress(fraction, &format!("{when} {note}"));
+    }
+
     pub(crate) fn form<T>(&self, label: &str, draw: impl FnOnce(f32) -> T) -> T {
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();

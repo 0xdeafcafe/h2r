@@ -7,6 +7,7 @@
 
 use ::workspace::xbox::{self, Check};
 use serde_json::json;
+use timeline::host_clock::Instant;
 
 use super::App;
 use super::environment::level_docs;
@@ -32,6 +33,7 @@ enum Stage {
     #[default]
     Offered,
     Working {
+        started: Instant,
         doing: String,
         at: (usize, usize),
         /// The disc it is read from (`Start::discs`).
@@ -55,6 +57,21 @@ pub(crate) struct Xbox {
 }
 
 impl Xbox {
+    pub(crate) fn elapsed(&self) -> f32 {
+        match &self.stage {
+            Stage::Working { started, .. } => started.elapsed().as_secs_f32(),
+            _ => 0.0,
+        }
+    }
+
+    /// The download can outlive the level that was open when work began.
+    pub(crate) fn level(&self) -> Option<&str> {
+        match &self.stage {
+            Stage::Working { map, .. } | Stage::Over { map, .. } if !map.is_empty() => Some(map),
+            _ => None,
+        }
+    }
+
     /// How much is behind the one that is being made, while one is.
     pub(crate) fn share(&self) -> Option<f32> {
         match &self.stage {
@@ -144,7 +161,9 @@ impl App {
         files.extend(geometry.map(|g| (GEOMETRY.to_owned(), g.patch)));
         self.start.ask(Ask::Xbox { ask: ask.to_string(), own, files });
         self.xbox.went = None;
-        self.xbox.stage = Stage::Working { doing: "Opening the disc".into(), at: (0, 1), disc: self.start.discs, map };
+        self.xbox.stage = Stage::Working {
+            started: Instant::now(), doing: "Opening the disc".into(), at: (0, 1), disc: self.start.discs, map,
+        };
         Ok(())
     }
 

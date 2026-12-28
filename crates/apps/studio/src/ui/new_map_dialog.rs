@@ -100,9 +100,13 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mut shown = true;
     if let Some(r) = app.new_map_running() {
         let lead = format!("{} for *{}*.", r.step(), r.title);
-        let note = format!("{} s so far. You can carry on working.", r.started.elapsed().as_secs());
+        #[cfg(not(feature = "native"))]
+        let fraction = r.progress();
+        #[cfg(feature = "native")]
+        let fraction = None;
+        let elapsed = r.started.elapsed().as_secs_f32();
         Dialog::new(POPUP).lead(&lead).show(ui, &mut shown, |d| {
-            d.body(|| d.progress(None, &note));
+            d.body(|| d.working(fraction, elapsed, "You can carry on working."));
             #[cfg(feature = "native")]
             let stop = None;
             #[cfg(not(feature = "native"))]
