@@ -11,6 +11,7 @@ use crate::ui::kit::popup_anchor::keep_last_item;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::steer_button;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::end_at;
 
@@ -19,15 +20,18 @@ use crate::ui::kit::touch::end_at;
 pub(super) struct Beside {
     /// What the field itself has of the width.
     pub width: f32,
+    tool: Area,
     /// It has its words, not its icon alone.
     words: bool,
 }
 
 /// The button beside a field that needs `least` of `width`.
 fn beside(ui: &Ui, width: f32, least: f32) -> Beside {
-    let long = steer_button("steer", None).natural(ui) + RUN_GAP;
-    let words = width - long >= least;
-    Beside { width: (width - if words { long } else { size::FIELD + RUN_GAP }).max(1.0), words }
+    let long = steer_button("steer", None).natural(ui);
+    let words = width >= least + long + RUN_GAP;
+    let mut dock = Dock::new(ui, Area::here(ui, [width, size::field()]));
+    let tool = dock.gap(RUN_GAP).cut(Edge::Right, Len::Is(if words { long } else { size::FIELD }));
+    Beside { width: dock.rest().width().max(1.0), tool, words }
 }
 
 impl Cx<'_, '_> {
@@ -42,23 +46,28 @@ impl Cx<'_, '_> {
 
     /// The button, of the field that starts at `start`. The field stays the
     /// item drawn last.
-    pub(super) fn steer_beside(&mut self, r: &Row, start: [f32; 2], room: Beside) {
+    pub(super) fn steer_beside(&mut self, r: &Row, _start: [f32; 2], room: Beside) {
         let ui = self.ui;
-        let at = [start[0] + room.width + RUN_GAP, start[1]];
+        if room.tool.is_empty() {
+            return;
+        }
         let pressed = keep_last_item(|| {
+            // The field can wrap. Restore its measured end after drawing the dock.
             let end = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos(at);
-            let pressed = if room.words {
-                steer_button("steer", r.read_only).show(ui)
-            } else {
-                Tool::new("steer", Icon::Steer, "Steer in 3D", "Places it and turns it over the model").side(size::FIELD).off(r.read_only).show(ui)
-            };
+            let pressed = room.tool.draw(ui, |area| {
+                if room.words {
+                    steer_button("steer", r.read_only).width(area.width()).show(ui)
+                } else {
+                    Tool::new("steer", Icon::Steer, "Steer in 3D", "Places it and turns it over the model")
+                        .side(area.width()).off(r.read_only).show(ui)
+                }
+            }).unwrap_or(false);
             end_at(ui, end);
             pressed
         });
         // It is the row's last part.
         let last = self.st.cursor.last_part();
-        self.part(r, last, at, if room.words { steer_button("steer", None).natural(ui) } else { size::FIELD });
+        self.part(r, last, room.tool.corners().0, room.tool.width());
         if pressed || (r.read_only.is_none() && last > 0 && self.part_pressed(r) == Some(last)) {
             self.ask_steer(r);
         }
