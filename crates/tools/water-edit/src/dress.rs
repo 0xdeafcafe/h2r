@@ -157,8 +157,7 @@ impl Look {
         Look::preset(name).or_else(|| Look::preset(stem))
     }
 
-    /// It, so far on the way to `to`. It keeps its name and its shore, which no
-    /// number is.
+    /// It, so far on the way to `to`. It keeps its name.
     pub fn towards(&self, to: &Look, t: f32) -> Look {
         let one = |of: fn(&Look) -> f32| mix(of(self), of(to), t);
         Look {
@@ -168,7 +167,8 @@ impl Look {
             waves: Waves { height: one(|l| l.waves.height), length: one(|l| l.waves.length), speed: one(|l| l.waves.speed) },
             ripples: one(|l| l.ripples),
             foam: Foam { width: one(|l| l.foam.width), amount: one(|l| l.foam.amount), crests: one(|l| l.foam.crests) },
-            shore: self.shore,
+            // What is no number is the nearer one's.
+            shore: if t < 0.5 { self.shore } else { to.shore },
             shine: one(|l| l.shine),
             // A material is drawn in place of the numbers, so the numbers need
             // it gone. One cannot be blended.

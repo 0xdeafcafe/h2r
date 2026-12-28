@@ -164,7 +164,7 @@ fn made(before: &Level, ask: &Ask) -> Level {
             warmth: mix(was.warmth, kind.warmth, t),
             bright: mix(was.bright, kind.bright, t),
         },
-        water: before.water.as_ref().map(|water| tide::under(water, ask)),
+        water: before.water.as_ref().map(|water| tide::under(water, ask, None)),
         picture: Picture {
             stops: mix(pic.stops, kind.stops, t),
             contrast: mix(pic.contrast, kind.contrast, t),
