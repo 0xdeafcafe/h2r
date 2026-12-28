@@ -1,9 +1,10 @@
 //! The level picker the toolbar's Open tool opens, and the peek card over a
 //! place the editor has been (docs/apps/studio/frame.md, "The chain").
 
-use crate::ui::kit::bar::{self, End};
-use crate::ui::kit::button::ButtonKind;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, ButtonKind};
 use crate::ui::kit::form::layout;
+use crate::ui::kit::layout::{Len, Pad, across, column_wide, flow};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
 use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
@@ -20,9 +21,8 @@ use crate::theme;
 
 /// The picker's width, points: four cards and a scrollbar.
 fn picker_width() -> f32 {
-    use crate::ui::kit::tokens::{size, space};
     4.0 * size::LEVEL_CARD + 3.0 * space::LEVEL_CARD_GAP
-        + 2.0 * crate::ui::kit::tokens::density::space().window_padding[0] + theme::look_number("theme.SCROLLBAR_W", theme::SCROLLBAR_W) + 4.0
+        + 2.0 * crate::ui::kit::tokens::density::space().window_padding[0] + theme::look_number("theme.SCROLLBAR_W", theme::SCROLLBAR_W) + space::GROUP
 }
 
 
@@ -152,33 +152,18 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
             let games: Vec<_> = catalog.tabs.iter().filter(|t| t.key != crate::app::level_catalog::CONTENT).collect();
             let mut game = games.iter().position(|t| state.tab.as_deref() == Some(t.key.as_str()))
                 .or_else(||games.iter().position(|t| t.groups.iter().flat_map(|g| &g.entries).any(|e| e.current))).unwrap_or(0);
-            let kinds = ["Levels","Tags","Packages","Recent"];
             let labels: Vec<_> = games.iter().map(|t| t.label.as_str()).collect();
-            let room = d.width();
-            let tab_width = kit::tabs::segmented_width(ui, &kinds.map(str::to_owned)).min(room);
-            let x = ui.cursor_screen_pos()[0];
-            bar::action_group(ui,|row| {
-                if let Some(i) = row.item(tab_width,|ui| kit::tabs::choice(ui,"Show",&kinds,
-                    &["Levels in a game","Tags in the open level","Local and level packages","Recently opened levels"],"open-kinds",state.page,tab_width)) {
-                    state.page = i;
-                    reset = true;
-                }
-                if state.page == 0 && (app.session.is_open() || app.loaded_halo1().is_some()) {
-                    close_level = row.show(kit::button::Button::new("here-repository","Close level","Returns to Content"));
-                }
-                browse = row.show(kit::button::Button::new("open-browse","Browse","Chooses a disc, map or folder on this computer"));
-            });
-            if state.page == 0 && !labels.is_empty() {
-                let width = size::LEVEL_CARD.min(room);
-                let left = x + room - width;
-                bar::same_line_with_room(ui, width + space::edge());
-                ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1]]);
-                let tip = Tip::new("Game","Lists levels for this game");
-                if let Some(i) = kit::field::Combo::new("here-tabs",tip,labels[game],width).icon(Icon::Disc).choose(ui,&labels,game) {
-                    game = i;
-                    state.tab = Some(games[i].key.clone());
-                    reset = true;
-                }
+            let tools = open_tools(ui, d.width(), state.page, &labels, game, app.session.is_open() || app.loaded_halo1().is_some());
+            close_level = tools.close_level;
+            browse = tools.browse;
+            if let Some(page) = tools.page {
+                state.page = page;
+                reset = true;
+            }
+            if let Some(i) = tools.game {
+                game = i;
+                state.tab = Some(games[i].key.clone());
+                reset = true;
             }
             let mut rows = Vec::new();
             match state.page {
@@ -328,6 +313,75 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
     }
 }
 
+#[derive(Default)]
+struct OpenTools {
+    page: Option<usize>,
+    game: Option<usize>,
+    close_level: bool,
+    browse: bool,
+}
+
+fn open_tools(ui: &Ui, width: f32, page: usize, games: &[&str], game: usize, level_open: bool) -> OpenTools {
+    let kinds = ["Levels", "Tags", "Packages", "Recent"];
+    let labels = ["Levels in a game", "Tags in the open level", "Local and level packages", "Recently opened levels"];
+    let close = Button::new("here-repository", "Close level", "Returns to Content");
+    let browse = Button::new("open-browse", "Browse", "Chooses a disc, map or folder on this computer");
+    let tab_width = kit::tabs::segmented_width(ui, &kinds.map(str::to_owned));
+    let buttons: Vec<_> = [(page == 0 && level_open).then_some(close), Some(browse)].into_iter().flatten().collect();
+    let mut sizes = vec![[tab_width, size::TOOL]];
+    sizes.extend(buttons.iter().map(|button| [button.natural(ui), size::TOOL]));
+    let gap = space::edge();
+    let has_game = page == 0 && !games.is_empty();
+    let game_width = size::LEVEL_CARD.min(width);
+    let same_line = has_game && sizes.iter().map(|[w, _]| w + gap).sum::<f32>() + game_width <= width;
+    let mut hit = OpenTools::default();
+    let left = |width, hit: &mut OpenTools| {
+        flow(ui, width, [gap; 2], &sizes, |n, cell| {
+            if n == 0 {
+                hit.page = kit::tabs::choice(ui, "Show", &kinds, &labels, "open-kinds", page, cell.width());
+            } else if buttons[n - 1].clone().width(cell.width()).show(ui) {
+                if n == sizes.len() - 1 {
+                    hit.browse = true;
+                } else {
+                    hit.close_level = true;
+                }
+            }
+        });
+    };
+    let choose_game = |width| {
+        let tip = Tip::new("Game", "Lists levels for this game");
+        kit::field::Combo::new("here-tabs", tip, games[game], width).icon(Icon::Disc).choose(ui, games, game)
+    };
+    column_wide(ui, width, |column| {
+        let parts = [Len::REST, Len::Is(game_width)];
+        column.gap(gap);
+        if same_line {
+            column.put(|width| {
+                across(ui, [width, size::TOOL], &parts, gap, |n, cell| {
+                    if n == 0 {
+                        left(cell.width(), &mut hit);
+                    } else {
+                        hit.game = choose_game(cell.width());
+                    }
+                });
+            });
+        } else {
+            column.put(|width| left(width, &mut hit));
+            if has_game {
+                column.put(|width| {
+                    across(ui, [width, size::TOOL], &parts, gap, |n, cell| {
+                        if n == 1 {
+                            hit.game = choose_game(cell.width());
+                        }
+                    });
+                });
+            }
+        }
+        column.space(gap);
+    });
+    hit
+}
+
 struct Choice {
     id:String, title:String, note:String, detail:String, icon:Icon, action:Option<Pick>,
     picture:Option<std::sync::Arc<crate::app::map_pack::Picture>>, off:Option<String>, location:Option<String>,
@@ -376,7 +430,7 @@ fn popup_at(ui: &Ui, id: &str, at: [f32; 2], body: impl FnOnce() -> Option<Pick>
     }
     let h = ui.main_viewport().work_size()[1] * 0.8;
     let width = picker_width();
-    crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, h.max(240.0)]);
+    crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, h.max(size::RIGHT.1[0])]);
     crate::ui::kit::popup_anchor::next_popup_at(at, ui);
     let style = crate::ui::kit::popup_anchor::style(ui);
     let popup = crate::ui::kit::popup_anchor::begin_placed(ui, id);
@@ -462,27 +516,11 @@ fn settle_source(state: &mut LevelPicker, opened: Result<(), String>) -> bool {
 
 /// The picker's search, tabs and cards in the open popup.
 fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapListUi, gpu: &mut Gpu<'_>, chosen: Option<&str>) -> Option<Pick> {
-    let mut pick = None;
-    let full = ui.content_region_avail()[0];
-    if ui.is_window_appearing() { ui.set_keyboard_focus_here(); }
-    let mut list = None;
-    let width = bar::action_width(ui, "Content stage", ButtonKind::Ghost);
-    bar::ends(ui, full, width, |end| match end {
-        End::Left => bar::action_group(ui, |row| {
-            row.item(220.0, |ui| crate::ui::kit::field::Search::new("here-search", "Search levels", 220.0).show(ui, &mut state.query, &mut false));
-            let entered = ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Enter);
-            let query = state.query.trim().to_lowercase();
-            list = Some((query.is_empty(), app.level_catalog(&query), entered));
-        }),
-        End::Right => {
-            if tips::told(ui, crate::ui::kit::button::ghost(ui, "Content stage", "vr-scene-stage"), "Shows a flat stage with just the content") {
-                pick = Some(Pick::Content);
-            }
-        }
-    });
-    let (empty, catalog, entered) = list?;
+    let (mut pick, entered) = scene_tools(ui, ui.content_region_avail()[0], &mut state.query);
+    let query = state.query.trim().to_lowercase();
+    let catalog = app.level_catalog(&query);
+    let empty = query.is_empty();
     let Some(tab) = catalog.tabs.iter().find(|t| t.key == level_sources::host::GAME) else {
-        ui.dummy([0.0, 8.0]);
         if empty {
             crate::ui::kit::feedback::empty_state(ui, theme::icon::DISC, "No levels yet", "Open a disc image, a map or a folder of maps, or put them in the disc folder");
         } else {
@@ -491,7 +529,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
         return pick;
     };
     let width = ui.content_region_avail()[0];
-    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([crate::ui::kit::tokens::space::LEVEL_CARD_GAP, crate::ui::kit::tokens::space::LEVEL_CARD_GAP]));
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([space::LEVEL_CARD_GAP; 2]));
     let mut first = None;
     for group in &tab.groups {
         // A scene is a level: a source to import is not one.
@@ -525,6 +563,32 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
         ui.close_current_popup();
     }
     pick
+}
+
+fn scene_tools(ui: &Ui, width: f32, query: &mut String) -> (Option<Pick>, bool) {
+    let stage = Button::from_label("Content stage###vr-scene-stage", ButtonKind::Ghost)
+        .does("Shows a flat stage with just the content");
+    let mut pick = None;
+    let mut entered = false;
+    column_wide(ui, width, |column| {
+        column.band(size::TOOL, |row| {
+            let row = row.pad(Pad { right: 2.0 * space::icon(), ..Pad::default() });
+            row.draw(ui, |row| {
+                across(ui, row.size(), &[Len::REST, Len::Is(stage.natural(ui))], space::WORD, |n, cell| {
+                    if n == 0 {
+                        if ui.is_window_appearing() { ui.set_keyboard_focus_here(); }
+                        let search = size::SCREEN_STRIP[1].min(cell.width());
+                        kit::field::Search::new("here-search", "Search levels", search).show(ui, query, &mut false);
+                        entered = ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Enter);
+                    } else if stage.clone().width(cell.width()).show(ui) {
+                        pick = Some(Pick::Content);
+                    }
+                });
+            });
+        });
+        column.space(space::edge());
+    });
+    (pick, entered)
 }
 
 /// The glyph and tint a level card shows when it has no picture.
@@ -591,7 +655,7 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, pictures: &mut MapLis
 /// The UVs that crop a `w` by `h` picture to the card's thumbnail,
 /// centred.
 pub(super) fn crop(w: u32, h: u32) -> ([f32; 2], [f32; 2]) {
-    let want = (crate::ui::kit::tokens::size::LEVEL_CARD - 8.0) / (crate::ui::kit::tokens::size::LEVEL_PICTURE - 4.0);
+    let want = (size::LEVEL_CARD - 2.0 * space::FIELD) / (size::LEVEL_PICTURE - space::FIELD);
     let have = w.max(1) as f32 / h.max(1) as f32;
     if have > want {
         let keep = want / have;
@@ -642,9 +706,9 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
             (false, true) => A::BottomLeft,
             (true, true) => A::BottomRight,
         };
-        (crate::ui::kit::anchored::Host::point(at), anchor, [16.0, 16.0])
+        (crate::ui::kit::anchored::Host::point(at), anchor, crate::ui::kit::anchored::TOAST_OFFSET)
     } else {
-        (main, crate::ui::kit::anchored::Anchor::TopLeft, [10.0, super::shell::chrome::height() + 6.0])
+        (main, crate::ui::kit::anchored::Anchor::TopLeft, [space::edge() + bar::NEXT, super::shell::chrome::height() + space::icon() + bar::NEXT])
     };
     crate::ui::kit::anchored::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {
