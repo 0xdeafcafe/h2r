@@ -2,6 +2,7 @@
 //! (docs/apps/studio/design/tags.md, "Trying it in the game"). The offline
 //! preview stays in place until the trial has a fresh game picture.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, TextureId, Ui, sys};
@@ -9,7 +10,8 @@ use map::TagId;
 
 use super::preview::model;
 use crate::app::game_window::Surface;
-use crate::app::model_damage::hit::Blow;
+use crate::app::model_damage::hit::{Blow, Hurt};
+use crate::app::model_damage::plan::Plan;
 use crate::app::{App, tag_tree};
 use crate::play::need::{self, Need};
 use crate::play::pane_size;
@@ -22,11 +24,11 @@ use crate::ui::kit::menu;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -117,7 +119,7 @@ impl Trace {
             value: &|v| format!("{v:.1}"), said: &|i| format!("Tick {} · {:.1} km/h", samples[i].0, points[i].y),
             feet: ["Earlier", "Latest"],
         };
-        let hit = chart.show(ui, [w, 86.0], Some(picked));
+        let hit = chart.show(ui, [w, size::LEVEL_PICTURE], Some(picked));
         if let Some(i) = hit.picked {
             self.frozen = Some((samples.to_vec(), i));
         }
@@ -134,30 +136,23 @@ pub(super) fn draw(
     cx: &mut Cx<'_, '_>,
     kind: Kind,
     id: TagId,
-    [w, mut h]: [f32; 2],
+    room: [f32; 2],
     state: &mut TrialUi,
     still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2]),
 ) {
     let ui = cx.ui;
+    let mut dock = Dock::new(ui, Area::here(ui, room));
     let vehicle = cx.app.tags.tag(id).is_some_and(|t| &t.group.0 == b"vehi");
     let id = if vehicle && kind == Kind::Fire {
-        let weapons: Vec<_> = cx.app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
-        let names: Vec<_> = weapons.iter().map(|(_, name)| *name).collect();
-        let selected = state.gun.and_then(|id| weapons.iter().position(|(tag, _)| *tag == id));
-        let tip = Tip::new("Weapon to fire", "Choose a weapon from this level. You leave the vehicle before firing");
-        let off = cx.app.pairing.trying.on.is_some().then_some("Leave the current trial first");
-        if let Some(n) = Combo::new("trial-gun", tip, selected.map_or("Choose a weapon", |i| names[i]), w)
-            .off(off.or(names.is_empty().then_some("This level has no weapons"))).choose(ui, &names, selected.unwrap_or(names.len())) {
-            state.gun = Some(weapons[n].0);
-        }
-        h -= size::PANE_TOOLS;
-        let Some(gun) = state.gun.filter(|tag| weapons.iter().any(|(t, _)| tag == t)) else {
-            crate::ui::kit::words::wrapped(ui, "Choose a weapon to start the firing trial on foot.");
-            still(cx, [w, (h - size::PANE_TOOLS).max(1.0)]);
+        let gun = dock.top(size::PANE_TOOLS, |bar| weapon_to_fire(cx, state, bar)).flatten();
+        let Some(gun) = gun else {
+            waiting(cx, dock, "Choose a weapon to start the firing trial on foot.", still);
             return;
         };
         gun
-    } else { id };
+    } else {
+        id
+    };
     if state.next == Some(kind) {
         if ui.is_key_pressed(Key::Escape) {
             state.next = None;
@@ -167,15 +162,11 @@ pub(super) fn draw(
             state.waiting = state.error.is_none();
         } else {
             crate::perf::keep_drawing("leaving the previous trial");
-            crate::ui::kit::words::wrapped(ui, "Leaving the previous trial. Escape cancels the next one.");
-            still(cx, [w, (h - size::PANE_TOOLS).max(1.0)]);
+            waiting(cx, dock, "Leaving the previous trial. Escape cancels the next one.", still);
             return;
         }
     }
-    let [x, y] = ui.cursor_screen_pos();
-    let top = y + size::PANE_TOOLS;
-    let mut body = [w, (h - size::PANE_TOOLS - size::ROW).max(1.0)];
-    let right = x + w - space::ICON;
+
     let active = cx.app.pairing.trying.on == Some((kind, id));
     let waits = try_it::waits(cx.app, kind, id);
     if active {
@@ -188,20 +179,30 @@ pub(super) fn draw(
     state.waiting = waits && !active;
     let leaving = active && cx.app.pairing.trying.leaving;
     let live = active && cx.app.pairing.trying.live;
-    if kind == Kind::Drive && active && h >= 310.0 {
+    if kind == Kind::Drive && active && room[1] >= size::RIGHT.0 {
         let view = &cx.app.pairing.trying;
-        if let (Some(thing), Some(sample)) = (&view.thing, view.speed) { state.trace.push(thing, sample); }
-        body[1] -= 152.0;
-        ui.set_cursor_screen_pos([x, y + h - 152.0]);
-        scroll(ui, "##drive-readings", [w, 152.0], || state.trace.draw(ui, ui.content_region_avail()[0], view.speed.is_some()));
+        if let (Some(thing), Some(sample)) = (&view.thing, view.speed) {
+            state.trace.push(thing, sample);
+        }
+        let readings = dock.cut(Edge::Bottom, Len::Is(size::LIST_SIDE_MIN));
+        readings.scroll(ui, "##drive-readings", |column| {
+            column.put(|width| state.trace.draw(ui, width, view.speed.is_some()));
+        });
     } else if !active {
         state.trace = Trace::default();
     }
+
+    let bar = dock.cut(Edge::Top, Len::Is(size::PANE_TOOLS));
+    let status = dock.cut(Edge::Bottom, Len::Is(size::row()));
+    let drive = (kind == Kind::Drive && !pending).then(|| {
+        dock.cut(Edge::Bottom, Len::Is(size::TOOL + space::GROUP)).pad(Pad::sides(space::EDGE, 0.0))
+    });
+    let body = dock.rest();
     let docked = cx.app.game_window.feeds(Surface::Panel);
     let cancel = pending && !leaving && escape(cx, docked);
-    let (frame, picture_error) = if pending && !leaving {
+    let (frame, picture_error) = if pending && !leaving && !body.is_empty() {
         crate::perf::keep_drawing("tag trial picture");
-        match picture(cx, body, live) {
+        match picture(cx, body.size(), live) {
             Ok(frame) => (frame, None),
             Err(why) => (None, Some(why)),
         }
@@ -209,37 +210,26 @@ pub(super) fn draw(
         (None, None)
     };
 
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    let (op, off, damage) = if let Some(frame) = frame {
-        let op = tools(ui, cx.app, kind, right);
-        end_at(ui, [x, top]);
+    let (mut op, off, damage) = if let Some(frame) = frame {
+        let op = bar.draw(ui, |bar| tools(ui, cx.app, kind, bar.width())).flatten();
         let input = docked && !cancel && !matches!(&op, Some(Op::Stop)) && cx.app.pairing.trying.busy.is_none();
-        game(cx, body, frame, input);
+        body.draw(ui, |body| game(cx, body, frame, input));
         (op, None, None)
     } else {
-        let (op, off) = if pending {
-            let (words, does) = if live {
-                ("Get out", "Ends the trial")
-            } else {
-                ("Cancel", "Cancels this trial")
-            };
-            let stop = Button::new("tag-try-stop", words, does)
-                .key(Bound::Own("Esc"))
-                .off(leaving.then_some("The trial is being put away"));
-            let stop = bar::centred(ui, size::BUTTON, || stop.show(ui)).then_some(Op::Stop);
-            (stop, None)
-        } else {
-            launch(ui, cx.app, kind, id, right, &mut state.error)
-        };
-        let damage = if kind == Kind::Damage {
-            Some(hurting(cx, id, [x, y], body))
-        } else {
-            end_at(ui, [x, top]);
-            still(cx, body);
-            None
-        };
-        (op, off, damage)
+        offline(cx, kind, id, bar, body, pending, leaving, live, state, still)
     };
+    if let Some(foot) = drive {
+        let button = launch_button(kind).tone(Tone::Link);
+        foot.stick(Stick::Top, [foot.width(), size::TOOL]).draw(ui, |chip| {
+            bar::glass(ui, chip.size());
+            let inside = chip.pad(Pad::sides(space::WORD, 0.0));
+            inside.stick(Stick::Right, [button.natural(ui), size::button()]).draw(ui, |cell| {
+                if button.width(cell.width()).off(off.as_deref()).show(ui) {
+                    op = Some(Op::Try { kind, tag: id, seat: None });
+                }
+            });
+        });
+    }
 
     if let Some(op) = if cancel { Some(Op::Stop) } else { op } {
         if matches!(&op, Op::Again | Op::Stop | Op::Try { .. }) { state.trace = Trace::default(); }
@@ -290,11 +280,104 @@ pub(super) fn draw(
     let detail = words;
     let words = if matches!(level, Level::Error) { "Trial unavailable. Hover for details." } else { words };
     if !words.is_empty() {
-        ui.set_cursor_screen_pos([x + space::ICON, top + body[1]]);
-        feedback::message(ui, level, words, (w - 2.0 * space::ICON).max(1.0));
-        ui.set_item_tooltip(detail);
+        status.pad(Pad::sides(space::ICON, 0.0)).draw(ui, |line| {
+            feedback::message(ui, level, words, line.width());
+            ui.set_item_tooltip(detail);
+        });
     }
-    end_at(ui, [x, y + h]);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn offline(
+    cx: &mut Cx<'_, '_>, kind: Kind, id: TagId, bar: Area, body: Area,
+    pending: bool, leaving: bool, live: bool, state: &mut TrialUi,
+    still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2]),
+) -> (Option<Op>, Option<String>, Option<String>) {
+    let ui = cx.ui;
+    let mut op = None;
+    let mut off = None;
+    let mut damage = None;
+    let hurt = (kind == Kind::Damage).then(|| cx.app.model_hurt(id));
+    let mut blow = None;
+    let mut mend = false;
+    bar.draw(ui, |bar| {
+        let mut tools = Dock::new(ui, bar.pad(Pad::sides(space::ICON, 0.0)));
+        if let Some(hurt) = &hurt {
+            tools.gap(space::ICON);
+            tools.right(Len::Is(2.0 * size::TOOL + bar::NEXT), |cell| {
+                let cell = cell.stick(Stick::Centre, [cell.width(), size::TOOL]);
+                cell.draw(ui, |_| {
+                    (blow, mend) = damage_tools(ui, hurt.as_ref().err().map(String::as_str), hurt.as_ref().is_ok_and(|(_, hurt)| hurt.is_new()));
+                });
+            });
+            tools.gap(0.0);
+        }
+        if pending {
+            let (words, does) = if live { ("Get out", "Ends the trial") } else { ("Cancel", "Cancels this trial") };
+            let stop = Button::new("tag-try-stop", words, does)
+                .key(Bound::Own("Esc"))
+                .off(leaving.then_some("The trial is being put away"));
+            tools.left(Len::Is(stop.natural(ui)), |cell| {
+                cell.stick(Stick::Left, [cell.width(), size::button()]).draw(ui, |_| {
+                    if stop.show(ui) {
+                        op = Some(Op::Stop);
+                    }
+                });
+            });
+        } else {
+            let button = launch_button(kind);
+            let launch = (kind != Kind::Drive).then(|| {
+                tools.gap(space::ICON);
+                tools.cut(Edge::Right, Len::Is(button.natural(ui)))
+            });
+            tools.fill(|cell| location(ui, cx.app, &mut state.error, cell));
+            off = try_it::off(cx.app, kind, id);
+            if let Some(cell) = launch {
+                cell.draw(ui, |cell| {
+                    cell.stick(Stick::Right, [cell.width(), size::button()]).draw(ui, |cell| {
+                        if button.width(cell.width()).off(off.as_deref()).show(ui) {
+                            op = Some(Op::Try { kind, tag: id, seat: None });
+                        }
+                    });
+                });
+            }
+        }
+    });
+    body.draw(ui, |body| {
+        if let Some(hurt) = hurt {
+            damage = Some(hurting(cx, id, body, hurt, blow, mend));
+        } else {
+            still(cx, body.size());
+        }
+    });
+    (op, off, damage)
+}
+
+fn weapon_to_fire(cx: &mut Cx<'_, '_>, state: &mut TrialUi, bar: Area) -> Option<TagId> {
+    let ui = cx.ui;
+    let weapons: Vec<_> = cx.app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
+    let names: Vec<_> = weapons.iter().map(|(_, name)| *name).collect();
+    let selected = state.gun.and_then(|id| weapons.iter().position(|(tag, _)| *tag == id));
+    let tip = Tip::new("Weapon to fire", "Choose a weapon from this level. You leave the vehicle before firing");
+    let off = cx.app.pairing.trying.on.is_some().then_some("Leave the current trial first");
+    let field = bar.pad(Pad::sides(space::ICON, 0.0));
+    field.stick(Stick::Left, [field.width(), size::field()]).draw(ui, |cell| {
+        if let Some(n) = Combo::new("trial-gun", tip, selected.map_or("Choose a weapon", |i| names[i]), cell.width())
+            .off(off.or(names.is_empty().then_some("This level has no weapons"))).choose(ui, &names, selected.unwrap_or(names.len())) {
+            state.gun = Some(weapons[n].0);
+        }
+    });
+    state.gun.filter(|tag| weapons.iter().any(|(t, _)| tag == t))
+}
+
+fn waiting(cx: &mut Cx<'_, '_>, mut dock: Dock<'_>, words: &str, still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2])) {
+    let ui = cx.ui;
+    dock.top(size::WAVE_TRACK, |line| {
+        line.pad(Pad::all(space::ICON)).draw(ui, |line| {
+            crate::ui::kit::words::paragraph(ui, words, crate::theme::TEXT, line.width());
+        });
+    });
+    dock.fill(|body| still(cx, body.size()));
 }
 
 #[cfg(test)]
@@ -333,47 +416,45 @@ fn escape(cx: &Cx<'_, '_>, docked: bool) -> bool {
     }
 }
 
-fn launch(
-    ui: &Ui,
-    app: &mut App,
-    kind: Kind,
-    id: TagId,
-    right: f32,
-    error: &mut Option<String>,
-) -> (Option<Op>, Option<String>) {
+fn launch_button(kind: Kind) -> Button<'static> {
+    let (words, does) = match kind {
+        Kind::Drive => ("Drive it", "Drive this vehicle in the game"),
+        Kind::Fire => ("Try it", "Fire this weapon or try its shot in the game"),
+        Kind::Damage => ("Try it", "Shoot at this object in the game"),
+    };
+    Button::new("tag-try-launch", words, does).tone(Tone::Primary)
+}
+
+fn location(ui: &Ui, app: &mut App, error: &mut Option<String>, area: Area) {
     let places = ["Range", "Open level"];
     let on = match app.pairing.trial_options.place { Place::Range => 0, Place::Level => 1 };
-    let words = match kind {
-        Kind::Drive => "Drive this vehicle in the game",
-        Kind::Fire => "Fire this weapon or try its shot in the game",
-        Kind::Damage => "Shoot at this object in the game",
-    };
-    let button = Button::new("tag-try-launch", "Try it", words).tone(Tone::Primary);
     let tip = Tip::new("Test location", "Choose the grid range or the level open in Studio");
-    let damage = if kind == Kind::Damage { 2.0 * size::TOOL + 2.0 * bar::NEXT } else { 0.0 };
-    let spare = size::TOOL + bar::NEXT;
-    let width = (right - ui.cursor_screen_pos()[0] - button.natural(ui) - bar::NEXT - damage - spare).clamp(size::FIELD, 116.0);
-    bar::action_group_spaced(ui, bar::NEXT, |row| {
-        if let Some(n) = row.item(width, |ui| Combo::new("tag-try-place", tip, places[on], width).bar().choose(ui, &places, on)) {
-            app.pairing.trial_options.place = [Place::Range, Place::Level][n];
-            *error = None;
-        }
-        if app.pairing.trial_options.place == Place::Range {
-            const OPTIONS: &str = "##tag-range-options";
-            if row.item(size::TOOL, |ui| Tool::new("tag-try-options", Icon::More, "Range options", "Change the look of the range").show(ui)) {
-                menu::open_below(ui, OPTIONS, false);
+    let mut dock = Dock::new(ui, area);
+    dock.gap(bar::NEXT);
+    dock.left(Len::Is(size::COMBO_MIN), |cell| {
+        cell.stick(Stick::Left, [cell.width(), size::field()]).draw(ui, |field| {
+            if let Some(n) = Combo::new("tag-try-place", tip, places[on], field.width()).choose(ui, &places, on) {
+                app.pairing.trial_options.place = [Place::Range, Place::Level][n];
+                *error = None;
             }
-            if let Some(_popup) = menu::popup(ui, OPTIONS) {
-                let tip = Tip::new("Ground and Chief effects", "At launch, light the grid and use simulator armour. Reduced motion keeps the glow without rings");
-                if toggle(ui, "tag-range-effects", &tip, &mut app.pairing.trial_options.effects, false, None) {
-                    *error = None;
+        });
+    });
+    if app.pairing.trial_options.place == Place::Range {
+        dock.left(Len::Is(size::TOOL), |cell| {
+            cell.stick(Stick::Left, [cell.width(), size::TOOL]).draw(ui, |_| {
+                const OPTIONS: &str = "##tag-range-options";
+                if Tool::new("tag-try-options", Icon::More, "Range options", "Change the look of the range").show(ui) {
+                    menu::open_below(ui, OPTIONS, false);
                 }
-            }
-        }
-        let off = try_it::off(app, kind, id);
-        let op = row.item(button.natural(ui), |ui| bar::centred(ui, size::button(), || button.off(off.as_deref()).show(ui))).then_some(Op::Try { kind, tag: id, seat: None });
-        (op, off)
-    })
+                if let Some(_popup) = menu::popup(ui, OPTIONS) {
+                    let tip = Tip::new("Ground and Chief effects", "At launch, light the grid and use simulator armour. Reduced motion keeps the glow without rings");
+                    if toggle(ui, "tag-range-effects", &tip, &mut app.pairing.trial_options.effects, false, None) {
+                        *error = None;
+                    }
+                }
+            });
+        });
+    }
 }
 
 /// Keep the stream and resize request going while the offline preview is up.
@@ -426,13 +507,12 @@ pub(in crate::ui::screens) fn level_point(cx: &mut Cx<'_, '_>, room: [f32; 2], p
         return Err("Waiting for a picture from the game");
     };
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + (room[0] - shape[0]) * 0.5, y + (room[1] - shape[1]) * 0.5]);
+    let screen = Area::here(ui, room).stick(Stick::Centre, shape);
     let tip = Tip::new("Running game", if pick {
         "Click the level or press Enter for the centre. Moving objects are ignored"
     } else { "Choose an object and marker above" });
-    let hit = Stage { id: "effect-game", tip, picture: Some(texture), icon: Icon::Play, words: "", busy: false }
-        .show_as(ui, shape, &[], None);
+    let stage = Stage { id: "effect-game", tip, picture: Some(texture), icon: Icon::Play, words: "", busy: false };
+    let Some(hit) = screen.draw(ui, |screen| stage.show_as(ui, screen.size(), &[], None)) else { return Ok(None) };
     let Some([u, v]) = hit.at.or_else(|| hit.touch.key(ui, Key::Enter).then_some([0.5; 2])).filter(|_| pick) else {
         return Ok(None);
     };
@@ -448,123 +528,131 @@ pub(in crate::ui::screens) fn level_point(cx: &mut Cx<'_, '_>, room: [f32; 2], p
     Ok(Some([surface.point, surface.normal]))
 }
 
-fn game(cx: &mut Cx<'_, '_>, room: [f32; 2], (texture, shape): (TextureId, [f32; 2]), input: bool) {
+fn game(cx: &mut Cx<'_, '_>, area: Area, (texture, shape): (TextureId, [f32; 2]), input: bool) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let at = [x + ((room[0] - shape[0]) * 0.5).round(), y + ((room[1] - shape[1]) * 0.5).round()];
-    ui.set_cursor_screen_pos(at);
+    let screen = area.stick(Stick::Centre, shape);
+    let at = screen.corners().0;
     let tip = Tip::new("The running game", "Click to play with the keyboard, mouse or controller. Escape ends the trial");
-    let hit = Stage { id: "tag-try-game", tip, picture: Some(texture), icon: Icon::Play, words: "", busy: false }
-        .show_as(ui, shape, &[], None);
-    if let Some([body, shield]) = cx.app.pairing.trying.vitality {
+    let stage = Stage { id: "tag-try-game", tip, picture: Some(texture), icon: Icon::Play, words: "", busy: false };
+    let Some(hit) = screen.draw(ui, |screen| stage.show_as(ui, screen.size(), &[], None)) else { return };
+    let view = &cx.app.pairing.trying;
+    let facts = if let Some((_, _, _, speed)) = view.speed {
+        Some((format!("{speed:.1} speed"), String::new()))
+    } else if let Some([body, shield]) = view.vitality {
         let percent = |fraction: f32| fraction.clamp(0.0, 1.0) * 100.0;
-        bar::facts(
-            ui,
-            [at[0] + space::WORD, at[1] + shape[1] - space::WORD],
-            (shape[0] - 2.0 * space::WORD).max(0.0),
-            &format!("Body {:.0}%", percent(body)),
-            &format!("Shield {:.0}%", percent(shield)),
-        );
+        Some((format!("Body {:.0}%", percent(body)), format!("Shield {:.0}%", percent(shield))))
+    } else {
+        None
+    };
+    if let Some((name, facts)) = facts {
+        let inset = screen.pad(Pad::all(space::EDGE));
+        inset.stick(Stick::BottomLeft, [inset.width(), size::TOOL]).draw(ui, |chip| {
+            let ([left, _], [_, bottom]) = chip.corners();
+            bar::facts(ui, [left, bottom], chip.width(), &name, &facts);
+        });
     }
     if input {
         if cx.app.pairing.input.captured() {
-            game_view::play_input(ui, cx.app, hit.touch.hovered, at, shape);
+            game_view::play_input(ui, cx.app, hit.touch.hovered, at, screen.size());
         } else if hit.touch.key(ui, Key::Enter) || (hit.touch.hovered && ui.is_mouse_clicked(MouseButton::Left)) {
             cx.app.pairing.input.request_capture();
         }
     }
 }
 
-fn tools(ui: &Ui, app: &App, kind: Kind, right: f32) -> Option<Op> {
+fn tools(ui: &Ui, app: &App, kind: Kind, width: f32) -> Option<Op> {
     let view = &app.pairing.trying;
     let off = view.busy.map(|_| "Wait until it is ready");
-    bar::action_group_spaced(ui, bar::NEXT, |row| {
-        let mut op = None;
-        let stop = Button::new("tag-try-stop", "Get out", "Ends the trial").key(Bound::Own("Esc"));
-        if row.item(stop.natural(ui), |ui| bar::centred(ui, size::button(), || stop.show(ui))) {
-            op = Some(Op::Stop);
-        }
-        if row.item(size::TOOL, |ui| Tool::new("tag-try-again", Icon::Refresh, "Start over", "A new one, at the start").off(off).show(ui)) {
-            op = Some(Op::Again);
-        }
-        if kind == Kind::Drive {
-            if row.item(size::TOOL, |ui| Tool::new("tag-try-upright", Icon::Rotate, "Upright", "Turns it back on its wheels").off(off).show(ui)) {
-                op = Some(Op::Upright);
-            }
-            let flat = off.or((!view.stage).then_some("There was no room for the stage here"));
-            for (id, icon, name, does, part, off) in [
-                ("tag-try-ramp", Icon::Ramp, "Ramp", "Puts it before the ramp, 30 degrees and open at its end", Part::Ramp, flat),
-                ("tag-try-slope", Icon::Raise, "Slope", "Puts it on the slope, 15 degrees", Part::Slope, flat),
-                ("tag-try-drop", Icon::Drop, "Drop", "Puts it over a drop", Part::Drop, off),
-            ] {
-                if row.item(size::TOOL, |ui| Tool::new(id, icon, name, does).off(off).show(ui)) {
-                    op = Some(Op::Go(part));
+    let choice = kind != Kind::Drive || view.seats.len() > 1;
+    let choice_width = if choice { size::COMBO_MIN } else { 0.0 };
+    let mut op = None;
+    bar::pane_bar(ui, "tag-try-live-more", width, choice_width, |end, room| {
+        match end {
+            bar::End::Left => {
+                let stop = Button::new("tag-try-stop", "Get out", "Ends the trial").key(Bound::Own("Esc"));
+                if bar::centred(ui, size::button(), || stop.show(ui)) {
+                    op = Some(Op::Stop);
+                }
+                bar::next(ui);
+                if Tool::new("tag-try-again", Icon::Refresh, "Start over", "A new one, at the start").off(off).show(ui) {
+                    op = Some(Op::Again);
+                }
+                if kind == Kind::Drive {
+                    bar::next(ui);
+                    if Tool::new("tag-try-upright", Icon::Rotate, "Upright", "Turns it back on its wheels").off(off).show(ui) {
+                        op = Some(Op::Upright);
+                    }
+                    let flat = off.or((!view.stage).then_some("There was no room for the stage here"));
+                    for (id, icon, name, does, part, off) in [
+                        ("tag-try-ramp", Icon::Ramp, "Ramp", "Puts it before the ramp, 30 degrees and open at its end", Part::Ramp, flat),
+                        ("tag-try-slope", Icon::Raise, "Slope", "Puts it on the slope, 15 degrees", Part::Slope, flat),
+                        ("tag-try-drop", Icon::Drop, "Drop", "Puts it over a drop", Part::Drop, off),
+                    ] {
+                        bar::next(ui);
+                        if Tool::new(id, icon, name, does).off(off).show(ui) {
+                            op = Some(Op::Go(part));
+                        }
+                    }
                 }
             }
-            if view.seats.len() > 1 {
-                let names: Vec<&str> = view.seats.iter().map(String::as_str).collect();
+            bar::End::Right if choice && kind == Kind::Drive => {
+                let names: Vec<_> = view.seats.iter().map(String::as_str).collect();
                 let on = view.seat.as_deref().and_then(|s| names.iter().position(|n| *n == s)).unwrap_or(0);
                 let tip = Tip::new("Seat", "Where you sit in it");
-                let width = (right - ui.item_rect_max()[0] - bar::NEXT).max(size::TOOL);
-                if let Some(n) = row.item(width, |ui| Combo::new("tag-try-seat", tip, names[on], width).bar().off(off).choose(ui, &names, on)) {
+                if let Some(n) = Combo::new("tag-try-seat", tip, names[on], room).bar().off(off).choose(ui, &names, on) {
                     op = Some(Op::Seat(names[n].to_owned()));
                 }
             }
-        } else {
-            let weapons: Vec<(TagId, &str)> = app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
-            let names: Vec<&str> = weapons.iter().map(|(_, name)| *name).collect();
-            let on = view.holds.and_then(|id| weapons.iter().position(|(w, _)| *w == id));
-            let tip = Tip::new("Weapon", "What is in your hands");
-            let width = (right - ui.item_rect_max()[0] - bar::NEXT).max(size::TOOL);
-            let shown = on.map_or("Your own", |n| names[n]);
-            if let Some(n) = row.item(width, |ui| Combo::new("tag-try-weapon", tip, shown, width).bar().off(off).choose(ui, &names, on.unwrap_or(names.len()))) {
-                op = Some(Op::Hold(weapons[n].0));
+            bar::End::Right if choice => {
+                let weapons: Vec<_> = app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
+                let names: Vec<_> = weapons.iter().map(|(_, name)| *name).collect();
+                let on = view.holds.and_then(|id| weapons.iter().position(|(w, _)| *w == id));
+                let tip = Tip::new("Weapon", "What is in your hands");
+                let shown = on.map_or("Your own", |n| names[n]);
+                if let Some(n) = Combo::new("tag-try-weapon", tip, shown, room).bar().off(off).choose(ui, &names, on.unwrap_or(names.len())) {
+                    op = Some(Op::Hold(weapons[n].0));
+                }
             }
+            bar::End::Right => {}
         }
-        op
-    })
+    });
+    op
+}
+
+fn damage_tools(ui: &Ui, known: Option<&str>, whole: bool) -> (Option<Blow>, bool) {
+    let destroy = Tool::new("tag-try-destroy", Icon::Skull, "Destroy it", "Shows it with nothing left").off(known).show(ui);
+    bar::next(ui);
+    let mend_off = known.or(whole.then_some("It is as new"));
+    let mend = Tool::new("tag-try-mend", Icon::Undo, "Mend it", "Shows it as new").off(mend_off).show(ui);
+    (destroy.then_some(Blow::Left(0.0)), mend)
 }
 
 /// The offline Damage preview, including its part list, stays put at launch.
-fn hurting(cx: &mut Cx<'_, '_>, id: TagId, [x, y]: [f32; 2], [w, h]: [f32; 2]) -> String {
+fn hurting(cx: &mut Cx<'_, '_>, id: TagId, area: Area, hurt: Result<(Arc<Plan>, Arc<Hurt>), String>, mut blow: Option<Blow>, mend: bool) -> String {
     let ui = cx.ui;
-    let top = y + size::PANE_TOOLS;
-    let hurt = cx.app.model_hurt(id);
-    let known = hurt.as_ref().err().map(String::as_str);
-    let mut blow = None;
-    ui.set_cursor_screen_pos([x + w - space::ICON - 2.0 * size::TOOL - bar::NEXT, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    let mend = bar::action_group_spaced(ui, bar::NEXT, |row| {
-        if row.item(size::TOOL, |ui| Tool::new("tag-try-destroy", Icon::Skull, "Destroy it", "Shows it with nothing left").off(known).show(ui)) {
-            blow = Some(Blow::Left(0.0));
-        }
-        let whole = hurt.as_ref().is_ok_and(|(_, hurt)| hurt.is_new());
-        let mend_off = known.or(whole.then_some("It is as new"));
-        row.item(size::TOOL, |ui| Tool::new("tag-try-mend", Icon::Undo, "Mend it", "Shows it as new").off(mend_off).show(ui))
-    });
-    end_at(ui, [x, top]);
-
-    let parts = hurt.as_ref().map_or(0, |(plan, _)| plan.parts.len());
-    let list = (parts as f32 * size::ROW).min((h * 0.4).max(size::ROW)).min(h - 1.0).max(0.0);
-    model(cx, id, [w, h - list]);
+    let mut dock = Dock::new(ui, area);
     if let Ok((plan, hurt)) = &hurt
-        && list > 0.0
+        && !plan.parts.is_empty()
     {
-        ui.set_cursor_screen_pos([x, top + h - list]);
-        scroll(ui, "##tag-try-parts", [w, list], || {
+        let list = dock.cut(Edge::Bottom, Len::Part { share: 0.4, least: size::row(), most: plan.parts.len() as f32 * size::row() });
+        list.scroll(ui, "##tag-try-parts", |column| {
             for (n, part) in plan.parts.iter().enumerate() {
-                let section = part.section.and_then(|s| plan.sections.get(s));
-                let off = section.is_none().then_some("Nothing hits it: its damage is the whole's");
-                let state = hurt.state(&part.name);
-                let row = format!("tag-try-part-{n}");
-                let row = Row::new(&row, &part.name).list().note(state.label()).does("A click hurts it until its next state shows").off(off);
-                if row.show(ui).clicked
-                    && let Some(section) = section
-                {
-                    blow = Some(Blow::Hit { section: part.section, damage: plan.points(section).max(1.0) });
-                }
+                column.put(|width| {
+                    let section = part.section.and_then(|s| plan.sections.get(s));
+                    let off = section.is_none().then_some("Nothing hits it: its damage is the whole's");
+                    let state = hurt.state(&part.name);
+                    let row = format!("tag-try-part-{n}");
+                    let row = Row::new(&row, &part.name).list().note(state.label()).does("A click hurts it until its next state shows").off(off);
+                    if row.show_width(ui, width).clicked
+                        && let Some(section) = section
+                    {
+                        blow = Some(Blow::Hit { section: part.section, damage: plan.points(section).max(1.0) });
+                    }
+                });
             }
         });
     }
+    dock.fill(|stage| model(cx, id, stage.size()));
     if mend {
         cx.app.model_mend(id);
     }
