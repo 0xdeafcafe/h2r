@@ -47,6 +47,7 @@ const RAW: &[&str] = &[
 
 const COUNTS: &str = "src/ui/kit/raw_counts.txt";
 const THEME_COUNTS: &str = "src/ui/kit/legacy_theme_counts.txt";
+const PLACED_COUNTS: &str = "src/ui/kit/placed_counts.txt";
 const COLOUR_COUNTS: &str = "src/ui/kit/raw_colour_counts.txt";
 
 /// Whether the file at `path` (from `src`) is a screen's: not the kit, the
@@ -136,6 +137,36 @@ pub(super) fn may_only_fall(list: &str, what: &str, fix: &str, screen: fn(&str) 
 #[test]
 fn screens_draw_through_the_kit() {
     may_only_fall(COUNTS, "raw calls", "draw these with ui::kit instead", screen, raw);
+}
+
+/// The places a page works out by itself, and the sizes it keeps of its
+/// own. `ui::kit::layout` puts things down; `tokens` has the sizes.
+fn placed(text: &str) -> Vec<usize> {
+    let code = text.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
+    let mut out = Vec::new();
+    for (n, line) in code.lines().enumerate() {
+        let line = line.split("//").next().unwrap_or("");
+        let calls = [".set_cursor_screen_pos(", ".set_cursor_pos(", ".cursor_screen_pos(", ".cursor_pos("];
+        out.extend(calls.iter().flat_map(|c| line.matches(c)).map(|_| n + 1));
+        let own = line.split_once("const ").and_then(|(_, rest)| rest.split_once(": f32 = "));
+        if own.is_some_and(|(_, value)| value.starts_with(|c: char| c.is_ascii_digit())) {
+            out.push(n + 1);
+        }
+    }
+    out
+}
+
+#[test]
+fn pages_are_laid_out_by_the_kits_containers() {
+    may_only_fall(PLACED_COUNTS, "places or sizes of its own", "use ui::kit::layout and tokens::{size, space}", screen, placed);
+}
+
+#[test]
+fn a_place_and_a_size_of_a_pages_own_are_counted() {
+    let count = |text| placed(text).len();
+    assert_eq!(count("let [x, y] = ui.cursor_screen_pos();\nui.set_cursor_screen_pos([x + 4.0, y]);"), 2);
+    assert_eq!(count("const WIDE: f32 = 640.0;\npub(super) const LEFT: f32 = size::LEFT.0;"), 1);
+    assert_eq!(count("dock.top(size::TOOLBAR, |area| bar(area)); // ui.cursor_pos()"), 0);
 }
 
 #[test]

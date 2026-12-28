@@ -19,6 +19,8 @@ Switch: none.
 
 - A screen never draws a control itself. It asks the kit for one. Only the
   3D picture's own overlays draw outside it.
+- A screen never works out a position. It puts things in the kit's
+  [containers](#containers).
 - Every part has the same eight states: rest, hover, pressed, focused,
   selected, changed, disabled and busy. The Kit page shows them all.
 - Every part answers the pointer and the keyboard, and does the same thing
@@ -28,6 +30,46 @@ Switch: none.
 - One gesture is one undo step: a whole drag, a whole stroke, one typed value.
 - Nothing the running game answers moves a row or a button
   ([What follows the running game](#what-follows-the-running-game)).
+
+## Containers
+
+`ui/kit/layout.rs` holds what a page is arranged with. A page says what
+sticks to an edge, what fills the rest, what goes down a column and how much
+is kept clear. The container works out the places, so the same page fits
+any window size.
+
+| Container | Use it for |
+|---|---|
+| `Dock` | Bars and panes that stick to the top, bottom, left or right, and `fill` for the rest |
+| `Column` | One thing under another, with one `gap`; `inset` keeps a group clear of the sides |
+| `across` | Cells in one row |
+| `flow` | Buttons, tags and chips that go on to the next line |
+| `tiles` | Equal cards or pictures, as many beside each other as fit |
+| `Area::stick` | One thing in a corner or in the centre, over a picture |
+| `Area::scroll` | A column taller than its room |
+
+A length is one of three: `Len::Is` a size from the tokens or the width of
+its words, `Len::Rest` what the others leave (with a least), or `Len::Part`
+a share between two lengths.
+
+```rust
+let mut page = Dock::new(ui, Area::here(ui, cx.room));
+page.top(size::TOOLBAR, |bar| self.tools(cx, bar));
+page.left(Len::Part { share: 0.25, least: LEFT.1[0], most: LEFT.1[1] }, |pane| self.list(cx, pane));
+page.fill(|rest| {
+    rest.pad(Pad::all(space::EDGE)).scroll(ui, "##body", |column| {
+        column.gap(space::EDGE);
+        column.put(|width| self.head(cx, width));
+        column.put(|width| self.form(cx, width));
+    });
+});
+```
+
+Three checks keep pages to this. `ui/kit/placed_counts.txt` has the
+number of places and sizes each page still works out by itself, and it may
+only fall. The headless walk of every page and menu fails when a control is
+drawn past the edge of its container. `cargo xtask studio-match` measures
+each page against its drawing.
 
 ## Sizes
 
