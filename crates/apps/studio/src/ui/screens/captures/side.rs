@@ -17,7 +17,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self as rows, Row, Table};
 use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::Tip;
@@ -247,10 +247,18 @@ impl Side {
         fact(ui, "captures-name", "Name", "What the file is called", &leaf(&path));
         fact(ui, "captures-folder", "Folder", "The folder of the game that made it", &leaf(root));
         fact(ui, "captures-bytes", "Size", "The room it takes on the disk", &films::size_line(bytes));
-        if row(ui, "captures-reveal-file", Icon::FolderOpen, "Show its file", "Shows the file outside Studio", None) {
+        let id = "captures-reveal-file";
+        let show = Row::new(id, host_shell::words::show_in_manager()).icon(Icon::FolderOpen).does("Shows the file outside Studio").show(ui);
+        if show.clicked {
             return Some(Ask::Reveal(path));
         }
-        row(ui, "captures-delete-file", Icon::Delete, "Delete\u{2026}", "The file is gone for good, once you say so", None).then(|| Ask::Remove(BTreeSet::from([Key::from(path)])))
+        if let Some(_menu) = menu::context(ui, id, &show.at)
+            && MenuRow::new("captures-delete-file", "Delete\u{2026}").icon(Icon::Delete)
+                .does("The file is gone for good, once you say so").show(ui)
+        {
+            return Some(Ask::Remove(BTreeSet::from([Key::from(path)])));
+        }
+        None
     }
 
     /// A clip's name and range, which can be changed.

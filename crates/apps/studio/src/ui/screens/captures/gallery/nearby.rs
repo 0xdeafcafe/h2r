@@ -8,23 +8,23 @@ use dear_imgui_rs::{Key as K, ListClipper, MouseButton};
 use super::super::parts::Thing;
 use super::super::{Ask, FIND, command, pressed};
 use crate::app::Action;
-use crate::app::films::{Films, Item, Key, Kind, local_time};
+use crate::app::films::{self, Films, Item, Key, Kind};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::card::{CHOICE, Card, Shown, cover_uv};
 use crate::ui::kit::field::search;
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{end_at, scroll, tight};
-use crate::ui::kit::{focus, form, keys, menu, pane};
+use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::touch::{fill, line, scroll, tight};
+use crate::ui::kit::{focus, form, keys, menu, rename};
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
 
 const LIST: &str = "##captures-list";
 const FIND_ID: &str = "captures-near-find";
 const REFRESH: &str = "captures-near-refresh";
-const ROW_PITCH: f32 = 22.0;
+const THUMB_WIDTH: f32 = 68.0;
 const HEADS: [(&str, Kind); 3] = [
     ("captures-near-films", Kind::Films),
     ("captures-near-shots", Kind::Shots),
@@ -48,7 +48,7 @@ impl Nearby {
         bar::pane_tools(ui, wide, size::TOOL, |end| match end {
             bar::End::Left => {
                 if Button::new("captures-all", "All captures", "Goes back to the full gallery and its filters")
-                    .icon(Icon::Back).key(Bound::Focused("Return")).show(ui)
+                    .icon(Icon::Back).tone(Tone::Ghost).key(Bound::Focused("Return")).show(ui)
                 {
                     cx.actions.push(Action::OpenFilms);
                 }
@@ -63,11 +63,8 @@ impl Nearby {
                 }
             }
         });
-        let mut changed = false;
-        pane::inset(ui, wide, |width| {
-            let tip = Tip::new(FIND, "By level, player, game type, variant, date, file or clip");
-            changed = search(ui, FIND_ID, tip, FIND, &mut self.search, width);
-        });
+        let tip = Tip::new(FIND, "By level, player, game type, variant, date, file or clip");
+        let changed = search(ui, FIND_ID, tip, FIND, &mut self.search, wide);
 
         let here = open.map(|thing| match thing {
             Thing::Film(film) => Key::File(film.path.clone()),
@@ -108,7 +105,7 @@ impl Nearby {
                 form::band(ui, id, kind.name(), &keys.len().to_string(), &mut expanded);
                 self.folded[n] = !expanded;
                 if expanded {
-                    let mut clip = ListClipper::new(keys.len()).items_height(row_pitch()).begin(ui);
+                    let mut clip = ListClipper::new(keys.len()).items_height(CHOICE).begin(ui);
                     for key in [follow.as_ref(), self.focus.as_ref(), self.ringed.as_ref()].into_iter().flatten() {
                         if let Some(at) = keys.iter().position(|k| k == key) {
                             clip.include_item_by_index(at);
@@ -130,7 +127,7 @@ impl Nearby {
             let shown: Vec<_> = groups.iter().zip(self.folded).filter(|(_, folded)| !folded)
                 .flat_map(|(keys, _)| keys).collect();
             if let Some(at) = shown.iter().position(|shown| *shown == key)
-                && let Some(to) = crate::ui::interact::list_step(ui, Some(at), shown.len(), (rest / row_pitch()) as usize)
+                && let Some(to) = crate::ui::interact::list_step(ui, Some(at), shown.len(), (rest / CHOICE) as usize)
                 && to != at
             {
                 let key = shown[to].clone();
@@ -170,26 +167,30 @@ impl Nearby {
         &self, cx: &mut Cx<'_, '_>, key: &Key, thing: &Thing, here: Option<&Key>, follow: Option<&Key>, ringed: &mut Option<Key>,
     ) -> Option<Ask> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let pitch = row_pitch();
-        let visible = ui.is_rect_visible_with_size([ui.content_region_avail()[0], pitch]);
-        let picture = visible.then(|| thing.picture(cx)).flatten().map(|p| p.0);
-        let (id, name, note) = (row_id(key), thing.name(cx.app), note(thing));
+        let width = ui.content_region_avail()[0].max(1.0);
+        let visible = ui.is_rect_visible_with_size([width, CHOICE]);
+        let picture = visible.then(|| thing.picture(cx)).flatten();
+        let (name, note) = caption(cx.app, thing);
+        let id = row_id(key);
         let selected = cx.app.films.is_picked(key) || (cx.app.films.selected().is_none() && here == Some(key));
         let move_focus = cx.focused && self.focus.as_ref() == Some(key);
         if move_focus {
             ui.set_keyboard_focus_here();
         }
-        let hit = Row::new(&id, &name)
-            .list().icon(thing.icon()).picture(picture).note(&note).selected(selected, cx.focused)
-            .does(thing.wrong().unwrap_or("Return opens it. Double-click to play a film or clip.")).show(ui);
-        focus::row(ui);
+        let does = thing.wrong().unwrap_or("Return opens it. Double-click to play a film or clip.");
+        let card = Card {
+            id: &id,
+            tip: Tip::new(&name, does).note(&note).picture(picture.map(|p| p.0)),
+            note: &note,
+            picture: picture.map(|p| p.0),
+            icon: thing.icon(),
+            selected,
+            off: None,
+        };
+        let on = card.drawn(ui, width, THUMB_WIDTH, |centre, room| thumbnail(ui, picture, card.icon, centre, room));
         if (follow == Some(key) || move_focus) && !visible {
             ui.set_scroll_here_y(0.5);
         }
-        end_at(ui, [x, y + pitch]);
-
-        let on = hit.at;
         let owns = focus::owns(ui, on.id);
         if owns {
             *ringed = Some(key.clone());
@@ -197,8 +198,8 @@ impl Nearby {
         let io = ui.io();
         let keyed = owns && !io.key_alt() && !io.key_ctrl() && !io.key_super()
             && !crate::ui::interact::text_active(ui);
-        let clicked = hit.clicked && on.hovered && ui.is_mouse_released(MouseButton::Left);
-        if hit.clicked || (keyed && pressed(ui, K::Space))
+        let clicked = on.clicked && on.hovered && ui.is_mouse_released(MouseButton::Left);
+        if on.clicked || (keyed && pressed(ui, K::Space))
             || (on.focused && self.focus.is_none() && self.ringed.as_ref() != Some(key))
             || (on.asks_menu(ui) && !selected)
         {
@@ -207,7 +208,7 @@ impl Nearby {
         if let Some(_menu) = menu::context(ui, &id, &on) {
             return command::menu(cx, key, thing);
         }
-        if hit.rename && matches!(thing, Thing::Clip(..)) {
+        if matches!(thing, Thing::Clip(..)) && rename::requested(ui, &on) {
             return Some(Ask::Name(key.clone()));
         }
         if keyed && (pressed(ui, K::Delete) || pressed(ui, K::Backspace)) {
@@ -228,19 +229,56 @@ impl Nearby {
     }
 }
 
-fn row_pitch() -> f32 {
-    ROW_PITCH.max(size::row())
+fn thumbnail(ui: &dear_imgui_rs::Ui, picture: Option<Shown>, icon: Icon, centre: [f32; 2], room: [f32; 2]) {
+    let a = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
+    let b = [0, 1].map(|i| a[i] + room[i]);
+    let dl = crate::theme::paint();
+    fill(&dl, a, b, t::WELL);
+    if let Some((texture, pixels)) = picture {
+        let (uv, uv_max) = cover_uv(pixels, room, [0.5; 2]);
+        dl.image(texture, a, b, uv, uv_max, crate::theme::IMAGE);
+    } else {
+        icon::draw(ui, icon, centre.map(|v| (v - size::ICON * 0.5).round()));
+    }
+    line(&dl, a, b, t::LINE);
 }
 
-fn note(thing: &Thing) -> String {
+fn caption(app: &crate::app::App, thing: &Thing) -> (String, String) {
     match thing {
-        Thing::Shot(shot) if shot.taken_ms == 0 => "Time unknown".into(),
-        Thing::Shot(shot) => {
-            let (.., hour, minute) = local_time(shot.taken_ms);
-            format!("{hour:02}:{minute:02}")
+        Thing::Film(film) => {
+            let date = films::day_heading(film.started_ms, films::now_ms());
+            let when = if film.started_ms == 0 {
+                date
+            } else {
+                let (.., hour, minute) = films::local_time(film.started_ms);
+                format!("{date}, {hour:02}:{minute:02}")
+            };
+            (film_title(app, film), format!("{when} · {}", thing.tag()))
         }
-        _ => thing.tag(),
+        Thing::Shot(shot) => {
+            let name = shot.path.file_stem().and_then(|s| s.to_str())
+                .map_or_else(|| thing.name(app), films::title_words);
+            let mut note = shot.meta.map.as_ref().map_or_else(String::new, |map| super::level(app, map));
+            if shot.taken_ms != 0 {
+                let (.., hour, minute) = films::local_time(shot.taken_ms);
+                if !note.is_empty() { note.push_str(" · "); }
+                note.push_str(&format!("{hour:02}:{minute:02}"));
+            }
+            (name, note)
+        }
+        Thing::Clip(clip, film) => {
+            let length = thing.tag();
+            let note = film.as_ref().map_or_else(|| length.clone(), |film| {
+                format!("{} · {length}", film_title(app, film))
+            });
+            (clip.title(), note)
+        }
     }
+}
+
+fn film_title(app: &crate::app::App, film: &films::FilmRow) -> String {
+    let map = Thing::Film(film.clone()).name(app);
+    film.game_type.as_ref().map_or_else(|| map.clone(), |game| format!("{game} on {map}"))
 }
 
 /// The same ID when a row moves, its group folds, or its title changes.
