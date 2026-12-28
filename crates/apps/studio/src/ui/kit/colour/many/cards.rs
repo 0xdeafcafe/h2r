@@ -11,6 +11,7 @@ use crate::theme;
 use crate::ui::kit::button::tick;
 use crate::ui::kit::colour::swatches;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{Area, Stick};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, fill, fill_value, line, mid, text, tight, touch};
@@ -126,8 +127,7 @@ impl Open {
         let tip = Tip::new(&item.name, "Whether it changes with the others");
         tight(ui, || tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref()));
         if self.own[n] != Own::With {
-            ui.set_cursor_screen_pos([end[0] - size::field(), end[1] - size::field()]);
-            self.own_mark(ui, n);
+            Area::new([x, y], [w, h]).stick(Stick::BottomRight, [size::field(); 2]).draw(ui, |_| self.own_mark(ui, n));
         }
         let mut words_w = w - 2.0 * space::icon();
         let second = y + h + WORDS;
