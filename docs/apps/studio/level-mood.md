@@ -18,6 +18,7 @@ One pick changes the whole look of a level, in one step of Undo:
 | Rain, snow, ash, lightning | how much of each | Halo 2's flat sheets, no lightning |
 | Wind | speed and gusts | another way |
 | Water, sound | the look of the level's own water; a looping sound of the disc's | left out |
+| Lamps | the hue of the lights placed in the level ([lamps](#lamps)) | the same |
 | Picture, contrast, colour | the exposure in stops; the grade of the map | left out |
 
 The tab's band **Original Xbox** lists the rows by `Row::on_xbox`. The export does
@@ -50,6 +51,22 @@ line for each.
 with none given. **Mix in another** blends a second mood into the first. What
 cannot be blended, such as the sound, comes from the larger share.
 
+## Lamps
+
+`lamp.rs` moves the two colours of each light tag that a placed light has, and
+`app/mood/lamps.rs` writes them, in the mood's own step of Undo.
+
+| A lamp | |
+|---|---|
+| How bright it is | stays |
+| Its hue | goes at most 0.8 of the way to the mood's. The stronger the lamp's own colour, the less it goes, so a red light by a red base stays red |
+| Two lights of one tag | change together, as in the game |
+| A light tag that is still to come, or that cannot be written | is left alone. With no other lamp the row is off and says so |
+| Its light in the baked lightmap | stays until the level's light is baked again |
+
+The row has the hue as a colour to set by hand. The colours are the tags', so
+Save keeps them as it keeps any change of a tag.
+
 ## What stays
 
 | | |
@@ -68,12 +85,12 @@ changed by hand.
 
 **Keep as my mood** at the foot of the tab keeps how the level looks as a mood
 beside the twelve, on every level: its light, sky, clouds, fog, weather, wind,
-sound and picture, what was changed by hand among them. The level stays as it
+lamps, sound and picture, what was changed by hand among them. The level stays as it
 is.
 
 | | |
 |---|---|
-| Read off the level | the numbers a mood is made of (`Own::of` in `own.rs`), at the hour the level has. The pieces of its sky, its lights and its ground stay with the level |
+| Read off the level | the numbers a mood is made of (`Own::of` in `own.rs`), at the hour the level has. The pieces of its sky, its lights and its ground stay with the level; of its lamps it has the hue they have together |
 | Water | the look most of the level's own water has. A level with none keeps a mood that leaves water as it is |
 | Given | all of it, not 85%: it is how a level looked. It is mixed, locked and made weaker like the twelve |
 | Kept in | `studio/my-moods.json` in Studio's data folder (`app/mood/own.rs`), in the browser in the page's own files. It is no part of a level or a package |
@@ -99,8 +116,9 @@ it has, can have it made weaker or taken off, and still marks what was changed
 by hand. A lock is a step of Undo of its own.
 
 How the picture is drawn (exposure, contrast, colour) goes to the level's
-environment file at the same time. A level's fog is written by Save: a mood
-whose fog was never saved says on opening that the fog was changed by hand.
+environment file at the same time. A level's fog and the colours of its lamps
+are written by Save: a mood whose fog or lamps were never saved says on opening
+that they were changed by hand.
 
 A `mood.json` that does not read is left as it is. The tab says why, and gives
 no mood until it is mended or taken away. A recipe of a map does not share the
@@ -143,7 +161,7 @@ picture has no Glamour pass, so both are seen in the game only.
 | `level_mood.state` | the mood the open level has, and each row |
 | `level_mood.set` | gives one, changes how strong it is or the mix, locks rows, or takes it off with `mood: null` |
 | `level_mood.words` | the same by words |
-| `level_mood.adjust` | the tint, temperature, brightness, contrast and colour by hand |
+| `level_mood.adjust` | the tint, temperature, brightness, lamps, contrast and colour by hand |
 | `level_mood.keep` | keeps how the level looks as a mood of the person's own |
 | `level_mood.rename`, `level_mood.remove` | names one of those, or takes it away. They need no level |
 | `level_mood.give` | has the level's mood wait for the level that `doc.open` opens next |
@@ -172,7 +190,7 @@ the ground is lit.
 
 - The cards show a small valley, not the open level.
 - Pointing at a card shows its sky, not its exposure or its grade.
-- A mood does not change the lamps of a level.
+- A mood changes no lamp that is an effect or a glowing surface.
 
 ## Not verified
 

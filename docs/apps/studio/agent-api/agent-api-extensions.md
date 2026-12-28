@@ -1103,7 +1103,7 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 | `level_mood.state {}` | the `mood` the level has, null for none, how `strong`, the `mix`, and each of the `rows`: what it `says`, whether it is `locked` or was `changed` by hand, and why it is `off` |
 | `level_mood.set {mood?, strong?, mix?, share?, locked?}` | a mood in one undo step: hour, sun, sky light, clouds, fog, weather, wind, water, sound and picture. The level keeps its own sky. `mood: null` takes it off; without `mood` the one there is takes the other values |
 | `level_mood.words {words}` | the same by words, such as "moody at dusk with a rough sea" |
-| `level_mood.adjust {tint?, temperature?, brightness?, contrast?, colour?}` | how the mood treats the level's own sky and its picture, by hand |
+| `level_mood.adjust {tint?, temperature?, brightness?, lamps?, contrast?, colour?}` | how the mood treats the level's own sky, its lamps and its picture, by hand |
 | `level_mood.keep {name?}` | keeps how the level looks as a [mood of the person's own](../level-mood.md#your-own). Answers its `mood` and `name`; `level_mood.list` has it in `own` |
 | `level_mood.rename {mood, name}`, `level_mood.remove {mood}` | names one of those or takes it away, with no level open too |
 | `level_mood.give {give?}` | has the level's mood wait for the level opened next, or no more. `waits` of the state says which does |

@@ -60,6 +60,8 @@ fn a_mood_is_one_call_and_one_step_and_locks_hold() {
 
     let warm = call(&mut api, &mut app, m::LEVEL_MOOD_ADJUST, json!({"temperature": 30, "contrast": 0.3}));
     assert_eq!((&warm["wash"]["temperature"], row(&warm, "contrast")["changed"].clone()), (&json!(30.0), json!(true)));
+    assert_eq!((&warm["lamps"], row(&warm, "lamps")["off"].is_string()), (&Value::Null, true), "the level has none");
+    assert_eq!(code_of(api.call(&mut app, m::LEVEL_MOOD_ADJUST, json!({"lamps": [1, 0.7, 0.4]}))), code::REFUSED);
     let none = call(&mut api, &mut app, m::LEVEL_MOOD_SET, json!({"mood": null}));
     assert_eq!(none["mood"], json!(null));
 

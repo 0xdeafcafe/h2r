@@ -4,7 +4,7 @@ use water_edit::{Halo, Waters};
 use super::*;
 
 fn level(sky: Sky) -> Level {
-    Level { sky, wash: Wash::default(), water: None, picture: Picture::default() }
+    Level { sky, wash: Wash::default(), water: None, lamps: Vec::new(), picture: Picture::default() }
 }
 
 /// A sky as the disc has one: a sun that stands still, and scenery all round.
@@ -377,4 +377,30 @@ fn a_mood_of_ones_own_is_known_by_what_it_is_made_of() {
     assert!(!named.is(&other.into()), "two people's first moods are not one");
     assert_eq!(Ask::of(named).water(), None, "a level with no water of its own says nothing of water");
     assert_eq!((Ask::of(Mood::Dust).strong, Ask::of(own).strong), (USUAL, 1.0));
+}
+
+#[test]
+fn lamps_go_some_way_to_the_moods_hue_and_stay_as_bright() {
+    let lamp = |tag: &str, upper: [f32; 3]| Lamp { tag: tag.into(), lower: [0.0; 3], upper };
+    let before = Level { lamps: vec![lamp("white", [0.8; 3]), lamp("red", [0.9, 0.0, 0.0])], ..disc() };
+    let moody = first(&before, &full(Mood::Moody));
+    let [white, red] = &moody.lamps[..] else { panic!() };
+    assert!(white.upper[0] > white.upper[2] + 0.2, "a white lamp is warm: {:?}", white.upper);
+    assert!((white.upper[0] - 0.8).abs() < 1e-5, "and as bright");
+    assert_eq!((red, white.lower), (&before.lamps[1], [0.0; 3]), "a lamp with a colour of its own keeps it");
+
+    let mut now = moody.clone();
+    now.lamps[0].upper = [0.2, 0.2, 0.8];
+    now.lamps.push(lamp("new", [0.5; 3]));
+    assert_eq!(changed(&moody, &now), [Row::Lamps]);
+    let kept = change(&before, &moody, &now, &full(Mood::BigStorm), &[Row::Lamps]).level;
+    assert_eq!(kept.lamps, now.lamps);
+    let off = change(&before, &moody, &now, &Ask { strong: 0.0, ..full(Mood::Moody) }, &[]);
+    assert_eq!(off.level.lamps[..2], before.lamps[..]);
+    assert_eq!(off.lamps[2], now.lamps[2], "one placed since is as it was placed");
+
+    let own = Own::of("my-1".into(), "Mine".into(), &moody);
+    assert!(Ask::of(own).lamps().is_some());
+    let none = Own::of("my-2".into(), "None".into(), &disc());
+    assert_eq!(first(&before, &Ask::of(none)).lamps, before.lamps, "a level with no lamps says nothing of them");
 }

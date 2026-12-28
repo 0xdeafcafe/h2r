@@ -12,7 +12,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::mood::{Done, PICK_FIRST};
 
-const STATE_RESULT: &str = r#"{"map":"string","mood":"string|null","name":"string|null","strong":"number|null","mix":"{mood,share}|null","waits":"string|null (the mood the level opened next gets)","rows":"[{row,label,says,locked,changed,off,xbox}]","locked":"[string]","wash":"{tint,temperature,brightness}","contrast":"number","colour":"number","off":"string|null","notes":"[string]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","mood":"string|null","name":"string|null","strong":"number|null","mix":"{mood,share}|null","waits":"string|null (the mood the level opened next gets)","rows":"[{row,label,says,locked,changed,off,xbox}]","locked":"[string]","wash":"{tint,temperature,brightness}","lamps":"[r,g,b]|null (null with none)","contrast":"number","colour":"number","off":"string|null","notes":"[string]"}"#;
 
 const LIST: MethodDef = def(
     m::LEVEL_MOOD_LIST,
@@ -66,8 +66,8 @@ const STATE: MethodDef = def(
 
 const SET: MethodDef = def(
     m::LEVEL_MOOD_SET,
-    "Give the open level a mood, all of it as one step of Undo: hour, sun, sky light, clouds, fog, weather, wind, water, sound and how the picture is drawn. The level's own sky is kept and only tinted. `mood` is a name of level_mood.list, or null to take the mood off, `strong` how much of it, above 0 to 1 (0.85 with none given), and `mix` a second mood with `share` of it, 0 to 1. Without `mood` the one the level has takes the other values, and keeps what was changed by hand. `locked` names the rows this call and later ones leave alone, and [] lets them all go. The mood and the locks are kept with the level. INVALID_PARAMS for a mood or a row there is not, REFUSED on a level with no mood to change or whose fog has nowhere to be kept",
-    r#"{"mood?":"string|null","strong?":"number","mix?":"string|null","share?":"number","locked?":"[hour|tint|temperature|brightness|clouds|sun|light|fog|falls|wind|water|sound|picture|contrast|colour]"}"#,
+    "Give the open level a mood, all of it as one step of Undo: hour, sun, sky light, clouds, fog, weather, wind, water, lamps, sound and how the picture is drawn. The level's own sky is kept and only tinted. `mood` is a name of level_mood.list, or null to take the mood off, `strong` how much of it, above 0 to 1 (0.85 with none given), and `mix` a second mood with `share` of it, 0 to 1. Without `mood` the one the level has takes the other values, and keeps what was changed by hand. `locked` names the rows this call and later ones leave alone, and [] lets them all go. The mood and the locks are kept with the level. INVALID_PARAMS for a mood or a row there is not, REFUSED on a level with no mood to change or whose fog has nowhere to be kept",
+    r#"{"mood?":"string|null","strong?":"number","mix?":"string|null","share?":"number","locked?":"[hour|tint|temperature|brightness|clouds|sun|light|fog|falls|wind|water|lamps|sound|picture|contrast|colour]"}"#,
     STATE_RESULT,
     r#"{"mood":"golden-hour","strong":0.8,"locked":["wind"]}"#,
 );
@@ -82,8 +82,8 @@ const WORDS: MethodDef = def(
 
 const ADJUST: MethodDef = def(
     m::LEVEL_MOOD_ADJUST,
-    "Change by hand how the level's mood treats its own sky and its picture, as one step of Undo. `tint` is three numbers the sky is multiplied by, 0 to 2, `temperature` -100 cold to 100 warm, `brightness` 0.05 to 3, `contrast` 0 to 0.5 and `colour`, how strong colours are, 0.5 to 1.3. What is not given stays. REFUSED on a level with no mood",
-    r#"{"tint?":"[r,g,b]","temperature?":"number","brightness?":"number","contrast?":"number","colour?":"number"}"#,
+    "Change by hand how the level's mood treats its own sky and its picture, as one step of Undo. `tint` is three numbers the sky is multiplied by, 0 to 2, `temperature` -100 cold to 100 warm, `brightness` 0.05 to 3, `contrast` 0 to 0.5 and `colour`, how strong colours are, 0.5 to 1.3. `lamps` is the hue the lamps go to, three numbers of 0 to 1: each stays as bright. What is not given stays. REFUSED on a level with no mood, and for `lamps` on one with no lamp whose colour can be changed",
+    r#"{"lamps?":"[r,g,b]","tint?":"[r,g,b]","temperature?":"number","brightness?":"number","contrast?":"number","colour?":"number"}"#,
     STATE_RESULT,
     r#"{"temperature":10}"#,
 );
@@ -200,6 +200,7 @@ fn state(app: &mut App, notes: Vec<String>) -> Value {
         "rows": rows,
         "locked": app.mood_locked().iter().map(|row| row.key()).collect::<Vec<_>>(),
         "wash": {"tint": wash.tint, "temperature": wash.warmth, "brightness": wash.bright},
+        "lamps": app.mood_lamps_now(),
         "contrast": grade.contrast,
         "colour": grade.colour,
         "off": app.mood_off(),
@@ -297,39 +298,43 @@ fn words(app: &mut App, p: &P) -> Reply {
     did(app, done)
 }
 
+/// Three numbers of `p`, each up to `most`.
+fn rgb(p: &P, key: &str, most: f32) -> Result<Option<[f32; 3]>, agent_proto::RpcError> {
+    let Some(given) = p.get(key) else { return Ok(None) };
+    let parts: Vec<f32> = given.as_array().into_iter().flatten().filter_map(Value::as_f64).map(|v| v as f32).collect();
+    let rgb: [f32; 3] = parts.try_into().map_err(|_| invalid(format!("{key}: three numbers")))?;
+    if !rgb.iter().all(|v| (0.0..=most).contains(v)) {
+        return Err(invalid(format!("{key}: each is 0 to {most}")));
+    }
+    Ok(Some(rgb))
+}
+
 fn adjust(app: &mut App, p: &P) -> Reply {
-    let tint = match p.get("tint") {
-        None | Some(Value::Null) => None,
-        Some(tint) => {
-            let parts: Vec<f32> = tint.as_array().into_iter().flatten().filter_map(Value::as_f64).map(|v| v as f32).collect();
-            let tint: [f32; 3] = parts.try_into().map_err(|_| invalid("tint: three numbers"))?;
-            if !tint.iter().all(|v| (0.0..=2.0).contains(v)) {
-                return Err(invalid("tint: each is 0 to 2"));
-            }
-            Some(tint)
-        }
-    };
+    let (tint, lamps) = (rgb(p, "tint", 2.0)?, rgb(p, "lamps", 1.0)?);
     let warmth = within(p, "temperature", [-100.0, 100.0])?;
     let bright = within(p, "brightness", [0.05, 3.0])?;
     let contrast = within(p, "contrast", sky_light::grade::CONTRAST)?;
     let colour = within(p, "colour", sky_light::grade::COLOUR)?;
     let (wash, grade) = (tint.is_some() || warmth.is_some() || bright.is_some(), contrast.is_some() || colour.is_some());
-    if !wash && !grade {
-        return Err(invalid("a tint, a temperature, a brightness, a contrast or a colour"));
+    if !wash && !grade && lamps.is_none() {
+        return Err(invalid("a tint, a temperature, a brightness, the lamps, a contrast or a colour"));
     }
     if app.mood_now().is_none() {
         return Err(refused(PICK_FIRST.into()));
     }
+    // All of it is one step, and the lamps, which can be refused, go first.
+    if let Some(lamps) = lamps {
+        app.mood_lamps(lamps, true).map_err(refused)?;
+    }
     if wash {
         let had = app.mood_wash_now();
         let next = sky_edit::Wash { tint: tint.unwrap_or(had.tint), warmth: warmth.unwrap_or(had.warmth), bright: bright.unwrap_or(had.bright) };
-        app.mood_wash(next, true).map_err(refused)?;
+        app.mood_wash(next, lamps.is_none()).map_err(refused)?;
     }
     if grade {
         let had = app.pairing.environment.draft.grade;
         let next = Grade { contrast: contrast.unwrap_or(had.contrast), colour: colour.unwrap_or(had.colour) };
-        // With a tint it is one step.
-        app.mood_grade(next, !wash).map_err(refused)?;
+        app.mood_grade(next, !wash && lamps.is_none()).map_err(refused)?;
     }
     written(app);
     Ok(state(app, Vec::new()))

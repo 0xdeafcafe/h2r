@@ -516,6 +516,25 @@ pub(crate) fn water(mood: Mood) -> &'static str {
     }
 }
 
+/// The hue of its lamps. In a cold or a dark one they are warm, which is where
+/// a room looks lived in; what the picture has already they have less of.
+pub(crate) fn lamps(mood: Mood) -> Rgb {
+    match mood {
+        Mood::BrightDay => [1.0, 0.96, 0.9],
+        Mood::GoldenHour => [1.0, 0.86, 0.66],
+        Mood::ColdMorning => [1.0, 0.8, 0.56],
+        Mood::Moody => [1.0, 0.72, 0.4],
+        Mood::MoonlitNight => [1.0, 0.76, 0.48],
+        Mood::BigStorm => [0.86, 0.93, 1.0],
+        Mood::DeepFog => [1.0, 0.88, 0.7],
+        Mood::Dust => [1.0, 0.8, 0.54],
+        Mood::AshFall => [1.0, 0.66, 0.38],
+        Mood::Winter => [1.0, 0.82, 0.6],
+        Mood::Tropical => [1.0, 0.95, 0.86],
+        Mood::AfterTheRain => [1.0, 0.86, 0.66],
+    }
+}
+
 /// The looping sound of the disc's own that goes with it. The disc has none
 /// that is only rain, wind or ash.
 pub(crate) fn sound(mood: Mood) -> Option<&'static str> {

@@ -12,12 +12,14 @@
 
 mod change;
 mod kinds;
+pub mod lamp;
 mod own;
 mod picture;
 mod tide;
 mod words;
 
 pub use change::{Change, change, changed};
+pub use lamp::Lamp;
 pub use own::{Own, Which};
 pub use picture::{card, graded};
 pub use tide::watered;
@@ -144,6 +146,7 @@ pub enum Row {
     Falls,
     Wind,
     Water,
+    Lamps,
     Sound,
     Picture,
     Contrast,
@@ -151,7 +154,7 @@ pub enum Row {
 }
 
 impl Row {
-    pub const ALL: [Row; 15] = [
+    pub const ALL: [Row; 16] = [
         Row::Hour,
         Row::Tint,
         Row::Temperature,
@@ -163,6 +166,7 @@ impl Row {
         Row::Falls,
         Row::Wind,
         Row::Water,
+        Row::Lamps,
         Row::Sound,
         Row::Picture,
         Row::Contrast,
@@ -183,6 +187,7 @@ impl Row {
             Row::Falls => "Rain, snow and ash",
             Row::Wind => "Wind",
             Row::Water => "Water",
+            Row::Lamps => "Lamps",
             Row::Sound => "Sound",
             Row::Picture => "Picture",
             Row::Contrast => "Contrast",
@@ -204,6 +209,7 @@ impl Row {
             Row::Falls => "falls",
             Row::Wind => "wind",
             Row::Water => "water",
+            Row::Lamps => "lamps",
             Row::Sound => "sound",
             Row::Picture => "picture",
             Row::Contrast => "contrast",
@@ -218,7 +224,7 @@ impl Row {
     /// What of it an original Xbox has.
     pub fn on_xbox(self) -> Xbox {
         match self {
-            Row::Tint | Row::Temperature | Row::Brightness | Row::Fog => Xbox::Same,
+            Row::Tint | Row::Temperature | Row::Brightness | Row::Fog | Row::Lamps => Xbox::Same,
             Row::Hour | Row::Clouds | Row::Sun | Row::Light | Row::Falls | Row::Wind => Xbox::AnotherWay,
             Row::Water | Row::Sound | Row::Picture | Row::Contrast | Row::Colour => Xbox::LeftOut,
         }
@@ -266,6 +272,9 @@ pub struct Level {
     pub wash: Wash,
     /// The water the level was given. None for one with none of its own.
     pub water: Option<Waters>,
+    /// The lights placed in it whose colour can be changed, one of each tag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lamps: Vec<Lamp>,
     pub picture: Picture,
 }
 
@@ -288,6 +297,15 @@ impl Ask {
     /// as it is.
     pub fn water(&self) -> Option<&str> {
         self.lead().water_name()
+    }
+
+    /// The hue its lamps go to. None of a mood that leaves them as they are.
+    pub fn lamps(&self) -> Option<[f32; 3]> {
+        let Some((other, share)) = &self.mix else { return self.mood.lamps() };
+        match (self.mood.lamps(), other.lamps()) {
+            (Some(one), Some(two)) => Some(kinds::mixed(one, two, *share)),
+            _ => self.lead().lamps(),
+        }
     }
 
     /// The mood that has the larger share: what cannot be blended is its own.

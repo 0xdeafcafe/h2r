@@ -11,7 +11,7 @@ use crate::app::mood::{Done, PICK_FIRST, RowNow};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::field::{Combo, Number, Shown};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::Area;
@@ -89,6 +89,7 @@ fn about(row: Row) -> &'static str {
         Row::Falls => "What comes down, and lightning. The Weather tab has the rest of it",
         Row::Wind => "How hard it blows. The Air tab has the rest of it",
         Row::Water => "How the level's own water looks. The Water tool has the rest of it",
+        Row::Lamps => "The hue of the lamps placed in the level. Each stays as bright, and one with a strong colour of its own keeps it. Light that is baked stays as it was until it is baked again",
         Row::Sound => "What is heard everywhere",
         Row::Picture => "How bright the picture is drawn, in stops: one more is twice the light",
         Row::Contrast => "How far darks and brights are apart. It is seen in the game, not in this picture",
@@ -352,6 +353,7 @@ impl Sky {
         let shown = picks::Row { id: &id, tip, changed: now.changed, locked: now.locked, off: now.off };
         let mut wash = cx.app.mood_wash_now();
         let mut picture = cx.app.pairing.environment.draft.grade;
+        let mut hue = [1.0; 3];
         let mut moved = false;
         let mut number = |value: &mut f32, ends: [f32; 2], unit: &'static str| {
             shown.show(ui, |w| moved = Number::new(&id, tip, w).ends(ends).step(0.5, 0).unit(unit).off(now.off).show(ui, value))
@@ -378,12 +380,24 @@ impl Sky {
                 did
             }
             Row::Tint => shown.show(ui, |w| moved = swatch::colour_in(ui, &id, tip, &mut wash.tint, w, 2.0, now.off)),
+            Row::Lamps if now.off.is_none() => {
+                hue = cx.app.mood_lamps_now().unwrap_or(hue);
+                let word = format!("{id}-word");
+                shown.show(ui, |w| picks::halves(ui, w, |first, half| {
+                    if first {
+                        moved = swatch::colour_in(ui, &id, tip, &mut hue, half, 1.0, None);
+                    } else {
+                        Shown::new(&word, tip, &now.says, half).show(ui);
+                    }
+                }))
+            }
             _ => shown.say(ui, &now.says),
         };
         if moved {
             let begin = self.mood.begins();
             let done = match row {
                 Row::Contrast | Row::Colour => cx.app.mood_grade(picture, begin),
+                Row::Lamps => cx.app.mood_lamps(hue, begin),
                 _ => cx.app.mood_wash(wash, begin),
             };
             self.told(done);

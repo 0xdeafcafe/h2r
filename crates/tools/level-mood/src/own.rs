@@ -8,7 +8,7 @@ use water_edit::Look;
 
 use crate::change::{lead_fog, up_at};
 use crate::kinds::{self, Kind, Rgb};
-use crate::{Level, Mood, USUAL};
+use crate::{Level, Mood, USUAL, lamp};
 
 /// A mood of a person's own. What it is made of never changes once it is kept;
 /// its name does.
@@ -24,6 +24,9 @@ pub struct Own {
     water: Option<Look>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sound: Option<String>,
+    /// None of a level with no lamps: it leaves lamps as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lamps: Option<Rgb>,
 }
 
 /// The mood a level is given: one of the twelve, or one a person kept.
@@ -102,6 +105,13 @@ impl Which {
         }
     }
 
+    pub(crate) fn lamps(&self) -> Option<Rgb> {
+        match self {
+            Which::Of(mood) => Some(kinds::lamps(*mood)),
+            Which::Own(own) => own.lamps,
+        }
+    }
+
     pub(crate) fn sound(&self) -> Option<&str> {
         match self {
             Which::Of(mood) => kinds::sound(*mood),
@@ -114,12 +124,13 @@ impl Own {
     /// The look `level` has, called `name`.
     pub fn of(key: String, name: String, level: &Level) -> Own {
         let kind = kind(level);
-        Own { key, name, kind, water: water(level), sound: level.sky.weather.sound.clone() }
+        Own { key, name, kind, water: water(level), sound: level.sky.weather.sound.clone(), lamps: lamp::hue(&level.lamps) }
     }
 
     /// Whether `other` is this one, by whatever name.
     pub fn is(&self, other: &Own) -> bool {
-        self.key == other.key && self.kind == other.kind && self.water == other.water && self.sound == other.sound
+        let made = |own: &Own| (own.kind, own.lamps);
+        self.key == other.key && made(self) == made(other) && self.water == other.water && self.sound == other.sound
     }
 }
 
