@@ -66,6 +66,7 @@ pub trait PointerSource: Send {
     fn output(&self) -> (u32, u32);
     /// `menu_up`: whether a guest menu takes the pad, published every read.
     fn publish_menu_up(&mut self, up: bool);
+    fn receiver_changed(&mut self) {}
 }
 
 /// [`PointerSource`] over `input::pointer`: the active slot's position,
@@ -110,6 +111,10 @@ impl PointerSource for InputPointer {
             // its render target. Each headset eye inherits the same fit.
             crate::render_aspect::layout_report().map_or_else(|| fallback(), |(size, _, _)| size)
         })
+    }
+
+    fn receiver_changed(&mut self) {
+        crate::pointer_cursor::receiver_changed();
     }
 
     fn publish_menu_up(&mut self, up: bool) {
@@ -421,6 +426,9 @@ impl PointerTap {
         let input = self.source.read();
         let owner = ui_audit::pointed(m);
         self.source.publish_menu_up(owner.is_some());
+        if owner.as_ref().map_or(0, |o| o.target.screen) != self.screen {
+            self.source.receiver_changed();
+        }
         let Some(owner) = owner else {
             self.reset();
             self.screen = 0;

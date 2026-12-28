@@ -128,6 +128,12 @@ struct ImmersiveBody {
     pose: ImmersivePose,
     #[serde(default)]
     motion: Vec<MotionEvidence>,
+    #[serde(default)]
+    cursor: Option<u32>,
+    #[serde(default)]
+    pointers: [input::pointer::HandSample; 2],
+    #[serde(default)]
+    press_id: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -242,6 +248,10 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
 }
 
 fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> bool {
+    apply_post(next, motion, None)
+}
+
+fn apply_post(next: ImmersivePose, motion: &[MotionEvidence], posted: Option<crate::menu_panel::Posted>) -> bool {
     let now = timeline::host_clock::Instant::now();
     #[cfg(feature = "gpu")]
     let projection = crate::xr_projection::project(next.eyes.map(|eye| eye.fov));
@@ -281,6 +291,7 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
             extent,
             next.hands.as_ref(),
             next.pad.map_or([f32::NAN; 2], |p| [p.lt, p.rt]),
+            posted,
         ));
         // Hands, head and right stick go to the sim as one admitted sample
         // (`input_hands::hand_admit`); the hands latch below is the renderer's
@@ -951,7 +962,10 @@ fn serve(mut stream: TcpStream) {
                     Some(body) => {
                         poster.posted();
                         crate::vr_record::record(&body.pose);
-                        apply_immersive_sample(body.pose, &body.motion);
+                        let posted = body.cursor.map(|generation| crate::menu_panel::Posted {
+                            generation, pointers: body.pointers, press_id: body.press_id,
+                        });
+                        apply_post(body.pose, &body.motion, posted);
                         ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
                     }
                     None => (
@@ -1393,7 +1407,7 @@ pub mod tests {
         clear_immersive();
         assert_eq!(pointer::pos(PointerId::Hand(1)), None);
         pointer::set_menu_up(old_menu);
-        let _ = crate::menu_panel::drive(None, 0, ([0.0; 3], [0.0, 0.0, 0.0, 1.0]), [0, 0], None, [0.0; 2]);
+        let _ = crate::menu_panel::drive(None, 0, ([0.0; 3], [0.0, 0.0, 0.0, 1.0]), [0, 0], None, [0.0; 2], None);
     }
 
     #[test]
