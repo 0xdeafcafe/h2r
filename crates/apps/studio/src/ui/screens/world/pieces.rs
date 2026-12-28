@@ -15,7 +15,7 @@ use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::card::{Card, PICTURE_ROW, SMALL};
+use crate::ui::kit::card::{Card, PICTURE_ROW, PLACE};
 use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::words;
 use crate::ui::screens::parts::inset;
@@ -35,6 +35,8 @@ pub(super) const FEW: usize = 60;
 /// What the list keeps between frames (`Studio::pieces`).
 #[derive(Default)]
 pub(in crate::ui) struct Pieces {
+    /// Limit disc pieces, including favourites and recent entries, to the current source map.
+    pub(in crate::ui) this_level: bool,
     palette: Option<&'static str>,
     list: bool,
     alphabetical: bool,
@@ -44,9 +46,9 @@ pub(in crate::ui) struct Pieces {
     pub(super) whole: BTreeSet<&'static str>,
     /// Why the disc was not read, until it is tried again.
     why: Option<String>,
-    /// What the last search found: the words, how many entries there were,
+    /// What the last search found: the text and map, how many entries there were,
     /// and which of them each palette has.
-    found: Option<(String, usize, Vec<Vec<usize>>)>,
+    found: Option<(Filter, usize, Vec<Vec<usize>>)>,
     /// What the last search found of Halo 1 or Halo 3.
     pub(super) other: Option<super::other_games::Found>,
     /// The turn of the pictures' store that was uploaded.
@@ -220,9 +222,12 @@ fn plain(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<Did>
 fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<Did>) {
     let Some(catalogue) = cx.app.palettes.held() else { return };
     let entries = &catalogue.entries;
-    let fresh = state.found.as_ref().is_none_or(|(words, count, _)| words != find || *count != entries.len());
+    let map = if state.this_level { cx.app.session.map_name() } else { None };
+    let fresh = state.found.as_ref().is_none_or(|(filter, count, _)| {
+        filter.text != find || filter.map.as_deref() != map || *count != entries.len()
+    });
     if fresh {
-        let filter = Filter { within: Within::Palettes, text: find.to_owned(), ..Filter::default() };
+        let filter = Filter { within: Within::Palettes, map: map.map(str::to_owned), text: find.to_owned(), ..Filter::default() };
         let mut found = vec![Vec::new(); Palette::ALL.len()];
         for (n, entry) in entries.iter().enumerate().filter(|(_, e)| filter.takes(e)) {
             if let Spot::Palette(palette) = entry.place
@@ -231,7 +236,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
                 found[at].push(n);
             }
         }
-        state.found = Some((find.to_owned(), entries.len(), found));
+        state.found = Some((filter, entries.len(), found));
     }
     let Some((query, count, found)) = state.found.take() else { return };
     let finding = !find.is_empty();
@@ -242,7 +247,9 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
             ("pieces-favourites", "Favourites", Icon::Star, &shelf.favourites),
             ("pieces-recent", "Placed last", Icon::Clock, &shelf.recent),
         ] {
-            let entries = ids.iter().filter_map(|id| catalogue.get(id)).collect();
+            let entries = ids.iter().filter_map(|id| catalogue.get(id))
+                .filter(|entry| map.is_none_or(|map| entry.maps.iter().any(|name| name.eq_ignore_ascii_case(map))))
+                .collect();
             groups.push(PaletteRow { key, title, icon, entries });
         }
     }
@@ -287,10 +294,10 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
                 row(cx, entry, &catalogue.from(entry), group.key, did, None);
             }
         } else {
-            inset(ui, Pad::all(space::EDGE), |width| {
-                let min = [size::SCREEN_THUMB[0], SMALL[1]];
-                let room = if visible.len() == 1 { width.min(size::LABEL_W + space::ICON) } else { width };
-                layout::tiles(ui, room, min, space::EDGE, visible.len(), |n, cell| {
+            // The scroll child reserves its own trailing edge. Keep room for
+            // both photographs when its scrollbar appears at the default width.
+            inset(ui, Pad { right: 0.0, ..Pad::all(space::EDGE) }, |width| {
+                layout::flow(ui, width, [space::EDGE; 2], &vec![PLACE; visible.len()], |n, cell| {
                     let entry = visible[n];
                     row(cx, entry, &catalogue.from(entry), group.key, did, Some(cell.size()));
                 });
@@ -314,9 +321,13 @@ struct PaletteRow<'a> {
 
 fn palette_bar(cx: &Cx<'_, '_>, state: &mut Pieces, title: &str) {
     let ui = cx.ui;
-    let tools = 3.0 * size::TOOL + 2.0 * space::ICON;
+    let tools = 3.0 * size::TOOL;
     bar::pane_bar(ui, "pieces-display", ui.content_region_avail()[0], tools, |end, w| match end {
-        bar::End::Left => bar::centred(ui, ui.text_line_height(), || words::body(ui, words::fit(ui, title, w))),
+        bar::End::Left => layout::column_wide(ui, w, |col| {
+            col.inset(Pad { left: space::EDGE - bar::PANE_INSET, ..Pad::default() }, |label| {
+                label.put(|w| bar::centred(ui, ui.text_line_height(), || words::body(ui, words::fit(ui, title, w))));
+            });
+        }),
         bar::End::Right => {
             if Tool::new("pieces-sort", Icon::Sort, "Sort by name", "Switch between alphabetical and palette order")
                 .switch(state.alphabetical).show(ui)
@@ -347,7 +358,7 @@ fn row(cx: &mut Cx<'_, '_>, entry: &Entry, from: &str, of: &str, did: &mut Vec<D
     let (line, icon, off) = (format!("{of}-{id}"), icon_of(entry), off(entry));
     let selected = cx.app.world.piece.as_deref() == Some(id.as_str());
     let card = Card { id: &line, tip: Tip::new(entry.own_name(), &does), note: from, picture, icon, selected, off };
-    let hit = if tile.is_some() { card.small(ui, room[0], "") } else { card.child(ui, room[0], 1) };
+    let hit = if tile.is_some() { card.place(ui, room[0]) } else { card.child(ui, room[0], 1) };
     let tag = match &entry.source {
         Source::Tag { group, path } => Some((group, path)),
         Source::Level(_) => None,

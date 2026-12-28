@@ -30,7 +30,7 @@ launch choices. See [the game view](../game-view.md#bots).
 
 Shift+P takes Place and brings Pieces forward. Option+C opens Perspective
 at the bar, with framing, flying speed, lens and connected camera modes.
-In Squads, Creatures and Events, **Show > Perspective** holds the same camera choices.
+In Squads, Creatures, Building and Events, **Show > Perspective** holds the same camera choices.
 Option+V opens Show. Use a layer's menu to solo it or restore the other
 layers. Placements can be hidden separately from their marks. Dragging a
 placement over Show opens the list of drop targets. Drawing includes the
@@ -326,7 +326,9 @@ Code: `crates/apps/studio/src/viewport/measure_tool.rs`.
 
 ### Place
 
-The Library turns to **Pieces**. Pick a palette for its pictures or list, sort by name, or browse the
+The Library turns to **Pieces**. On desktop choose **All levels** or **This level** to narrow the palette,
+including favourites and recent pieces. The same choice lists other games and gives access to Objects.
+Pick a palette for its pictures or list, sort by name, or browse the
 [structures of the player's own pack](../structure-pack.md#in-studios-library),
 which are dragged onto the level. A press takes a piece in hand, a drag
 carries it, and a right click keeps it as a favourite. In the level the piece

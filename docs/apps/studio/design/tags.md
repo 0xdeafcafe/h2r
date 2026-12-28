@@ -154,7 +154,7 @@ game on this machine is being played. In the [browser](../../studio-web/web-edit
 | Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, **Put in** the package, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags. A class's name or code (`weapon`, `weap:`) narrows to it |
 | Follows | The tag in front. On this level's tags, also the tag of what is picked in the World (`LibraryUi::follow_placed`) |
-| Filter | In Pieces choose the game on desktop. In Objects choose **In this level** or **All levels**. In Tags arrange by folder or class, choose origins and levels, or **Go to the open tag** |
+| Filter | In Pieces on desktop, choose **All levels**, **This level** or a game. The choice also holds Objects and Library options when the two tabs fit beside it. In Objects choose **In this level** or **All levels**. In Tags arrange by folder or class, choose origins and levels, or **Go to the open tag** |
 | New tag | In the Tags filter menu. Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists everything else there is to make |
 
 ## Beside the form

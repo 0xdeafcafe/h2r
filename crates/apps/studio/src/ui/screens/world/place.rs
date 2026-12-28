@@ -94,11 +94,10 @@ fn ways(cx: &mut Cx<'_, '_>, now: Way) {
             }
         }
         pick
-    } else if let Some(why) = along.as_deref() {
-        tabs::segmented_all(ui, &WAY_WORDS.map(|(words, _)| words), &WAY_WORDS.map(|(_, tip)| tip),
-            &[None, Some(why), None], "place-mode", at)
     } else {
-        tabs::named(ui, "place-mode", &WAY_IDS, &WAY_WORDS, at)
+        bar::centred(ui, size::field(), || {
+            tabs::named_choices(ui, "place-mode", &WAY_IDS, &WAY_WORDS, &[None, along.as_deref(), None], at, None)
+        })
     };
     let picked = picked.filter(|&n| n != at).map(|n| WAYS[n]);
     let asked = match picked {
@@ -480,7 +479,8 @@ mod place_tests {
         let temp = Temp::new("place-mode-segments");
         let mut app = level_app(&temp.0);
         let mut h = window(&mut app, WorldTool::Place);
-        assert!(h.scene.find("tools-world>Along a path###place-along").is_ok());
+        let (along, _) = h.scene.find("tools-world>Along a path###place-along").unwrap();
+        assert_eq!(along[3] - along[1], size::field());
         assert!(h.scene.find("pane-world-place>###place-none").is_ok());
         let random = app.tool_options.random[0];
         h.step(&mut app, &Step::Click("tools-world>##place-random".to_owned(), Button::Left)).unwrap();
@@ -585,12 +585,10 @@ impl Hand for Volume {
         let view = &mut cx.studio.viewport;
         bar::gap(ui);
         let mode = usize::from(view.volume_faces);
-        let mode = if let Some(why) = face_off.as_deref() {
-            tabs::segmented_all(ui, &VOLUME_MODES.map(|(words, _)| words), &VOLUME_MODES.map(|(_, does)| does),
-                &[None, Some(why)], "volume-mode", mode)
-        } else {
-            tabs::named(ui, "volume-mode", &["volume-box", "volume-faces"], &VOLUME_MODES, mode)
-        };
+        let mode = bar::centred(ui, size::field(), || {
+            tabs::named_choices(ui, "volume-mode", &["volume-box", "volume-faces"], &VOLUME_MODES,
+                &[None, face_off.as_deref()], mode, None)
+        });
         if let Some(mode) = mode {
             view.volume_faces = mode == 1;
             if selected.is_some() {
@@ -700,6 +698,7 @@ mod volume_tests {
         let mut h = window(&mut app, WorldTool::Volume);
         let before = app.session.volumes().unwrap().triggers.len();
         assert!(h.scene.find("tools-world>Trigger###volume-add-kind").is_ok());
+        assert!(h.scene.find("tools-world>###volume-faces").is_ok(), "the disabled segment keeps its ID");
 
         let empty = "pane-world-volume-empty>###volume-empty";
         assert_eq!(app.session.volume_add_refusal(VolumeKind::Trigger).as_deref(), Some(scenario_edit::GROWTH_OFF));

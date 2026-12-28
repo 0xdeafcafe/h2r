@@ -186,7 +186,7 @@ impl Lay {
             facts.push(("place-triangles", Tip::new("Triangles", "How much there is to draw, at its finest"), triangles));
         }
         let card = Card { id: "place-piece", tip, note: &note, picture, icon, selected: false, off: None };
-        if preview::show(ui, card, preview::PLACE, &facts).is_some_and(|hit| hit.clicked || hit.return_pressed(ui)) {
+        if preview::show(ui, card, preview::Preview::Place(&facts)).is_some_and(|hit| hit.clicked || hit.return_pressed(ui)) {
             cx.app.world.pieces_asked = true;
         }
         if model {
@@ -209,9 +209,8 @@ impl Lay {
             return;
         }
         let mut take = None;
-        inset(ui, Pad::all(space::EDGE), |width| {
-            let picture = [2.0 * size::STRIP, 2.0 * size::PROPERTY];
-            layout::flow(ui, width, [space::EDGE; 2], &vec![picture; like.len()], |n, cell| {
+        inset(ui, Pad { top: space::GROUP, ..Pad::sides(space::EDGE, 0.0) }, |width| {
+            layout::flow(ui, width, [space::EDGE; 2], &vec![size::PLACE_SUGGESTION; like.len()], |n, cell| {
                 let one = &like[n];
                 let picture = pieces::picture(cx, &one.id);
                 let does = format!("Takes this one in hand: {}", one.why);
