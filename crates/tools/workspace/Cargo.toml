@@ -116,6 +116,8 @@ vr-grip.workspace = true
 live-proto.workspace = true
 
 [dev-dependencies]
+h1-sim = { path = "../../games/h1-sim" }
+sim-objects.workspace = true
 tag-defs-data.workspace = true
 # The games' manifests, registered as the composition roots do, for the
 # dual wield tests (`sandbox_dual_wield_tests`).

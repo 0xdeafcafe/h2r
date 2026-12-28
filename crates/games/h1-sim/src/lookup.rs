@@ -82,3 +82,20 @@ pub fn entry(tags: &(impl TagBytes + ?Sized), datum: u32) -> Result<(Entry, Read
     let read = e.read().map_err(|why| LookupError::Entry { datum, why })?;
     Ok((e, read))
 }
+
+/// A foreign player's definition names the match's cyborg record. Check
+/// its header without allocating or decoding seven blocks every tick.
+/// Binding the object still reads and validates the whole entry once.
+pub fn player_record(tags: &dyn TagBytes, definition: u32) -> bool {
+    let Ok(Some(unit)) = tags.locate(definition as u16) else { return false };
+    if unit.datum != definition || unit.group != *b"bipd" { return false; }
+    let Ok(Some(id)) = marked(tags, unit.address) else { return false };
+    let Ok(Some(record)) = tags.locate(id as u16) else { return false };
+    if record.datum != id || record.group != entry::GROUP { return false; }
+    let mut root = [0; entry::ROOT_LEN];
+    if tags.read(record.address, &mut root).is_err() { return false; }
+    let word = |at| u32::from_le_bytes(root[at..at + 4].try_into().expect("entry word"));
+    word(entry::KIND) == (u32::from(entry::VERSION) << 16 | 1)
+        && word(entry::PARTS[5]) == h1_contract::physics::player::FULL as u32
+        && word(entry::PARTS[5] + 4) != 0
+}
