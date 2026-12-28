@@ -90,8 +90,14 @@ func newRun(o *Options, files []*File) (*Run, error) {
 	if n := len(filepath.Join(r.dir, "s")); n > 100 {
 		return nil, fmt.Errorf("TMPDIR is too long for a socket: %s", r.dir)
 	}
+	if err := giveFiles("out", o.out); err != nil {
+		return nil, err
+	}
 	if o.data == "" {
 		o.data = filepath.Join(r.dir, "d")
+		if err := giveFiles("data", o.data); err != nil {
+			return nil, err
+		}
 	}
 	for _, d := range []string{o.data, filepath.Join(r.dir, "c"), filepath.Join(r.dir, "f")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {

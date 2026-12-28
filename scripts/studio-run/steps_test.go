@@ -52,6 +52,27 @@ left "a person at the window"
 	}
 }
 
+func TestTheMadeUpFilesAreWhereAStepLooks(t *testing.T) {
+	out, data := t.TempDir(), t.TempDir()
+	if err := giveFiles("out", out); err != nil {
+		t.Fatal(err)
+	}
+	if err := giveFiles("data", data); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{out + "/frames.csv", data + "/studio/profiler/1.h2perf", data + "/studio/profiler/2.h2perf"} {
+		if !isFile(p) {
+			t.Fatal(p)
+		}
+	}
+	// A recording is a line that says what it is, then the whole of it.
+	b, _ := os.ReadFile(data + "/studio/profiler/2.h2perf")
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 2 || !json.Valid([]byte(lines[0])) || !json.Valid([]byte(lines[1])) {
+		t.Fatal("not a recording")
+	}
+}
+
 func TestFaultsNameTheirLine(t *testing.T) {
 	_, bad := file(t, "area A\nfeature 1 x\nfly away\nc nodots\nwant .a =~ 3\n")
 	if len(bad) != 3 || !strings.Contains(bad[0].Error(), "steps:3") {
