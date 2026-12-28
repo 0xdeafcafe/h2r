@@ -686,6 +686,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
             }
             let texture = doc.texture(cx, &id, background, None);
             let mut pick = cx.app.sandbox_design.pick;
+            doc.view.snaps = !cx.app.sandbox_design.free_drag;
             let hits = draw_flat(ui, room, doc, texture, pick);
             if !hits.is_empty() {
                 crate::perf::keep_drawing("HUD placement");

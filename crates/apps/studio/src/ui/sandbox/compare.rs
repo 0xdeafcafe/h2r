@@ -812,6 +812,12 @@ fn copy_controls(ui: &Ui, app: &mut App) {
     }
 }
 
+pub(super) fn can_step(app:&App)->(bool,bool) {
+    let d=&app.sandbox_design;
+    d.compare.last_target.and_then(|i|d.sessions[i].as_ref())
+        .map_or((false,false),|s|(s.can_undo(),s.can_redo()))
+}
+
 /// Route the page's Edit menu and global undo to the destination session.
 /// Each successful transfer uses one unmerged HudSession write.
 pub(crate) fn history(app: &mut App, redo: bool) -> bool {

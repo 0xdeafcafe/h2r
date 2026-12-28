@@ -716,7 +716,7 @@ pub fn widget_text(w: &Widget, string: Option<&str>, st: &HudState) -> String {
     match name {
         "scoreboard_playerscore" => "12".to_owned(),
         "scoreboard_otherplayerscore" => "9".to_owned(),
-        "scoreboard_timeleft" => "5:00".to_owned(),
+        "scoreboard_timeleft" => st.clock_text().unwrap_or_else(|| "5:00".to_owned()),
         "scoreboard_variantname" => "Slayer".to_owned(),
         _ => format!("<{name}>"),
     }
