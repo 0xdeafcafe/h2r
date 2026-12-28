@@ -694,7 +694,7 @@ pub(crate) fn facts(ui: &Ui, at: [f32; 2], room: f32, name: &str, facts: &str) {
     let w = (name_w + facts_w + inset).min(room);
     let [x, y] = [at[0], at[1] - size::TOOL];
     ui.set_cursor_screen_pos([x, y]);
-    glass(ui, [w, size::TOOL]);
+    plate(ui, [w, size::TOOL]);
     let dl = theme::paint();
     text(ui, &dl, x + space::WORD, y, size::TOOL, name_w + 1.0, t::TEXT, name);
     let after = x + space::WORD + name_w + CHIP_GAP;

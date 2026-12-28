@@ -3,7 +3,7 @@
 use super::{Compare, Lies, Over, Sight, end_at, fill, label, line, size, space, split, square, t, tips, touch};
 use crate::theme;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::touch::{glass, text};
+use crate::ui::kit::touch::{plate, text};
 use dear_imgui_rs::{Key, TextureId, Ui};
 
 const NAMES: [&str; 3] = ["Original", "2×", "4×"];
@@ -133,7 +133,7 @@ impl Sizes {
                     at.max(on.min[i]).min(on.max[i] - extent[i]).round()
                 });
                 fill(&dl, corner, [corner[0] + extent[0], corner[1] + extent[1]], t::PANE);
-                glass(&dl, corner, [corner[0] + extent[0], corner[1] + extent[1]]);
+                plate(&dl, corner, [corner[0] + extent[0], corner[1] + extent[1]]);
                 for i in 0..3 {
                     let left = corner[0] + LOUPE_PAD + i as f32 * (side + LOUPE_GAP);
                     let top = corner[1] + LOUPE_PAD;
