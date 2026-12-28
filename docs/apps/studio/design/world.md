@@ -331,10 +331,11 @@ Escape stops them.
 
 ### Paint
 
-Up to four layers, as in a picture editor: an eye, a sample, the name, what
-lays it, its share of the ground. **Lies on its own** sets the slope and
-height a layer takes without painting. A stroke is by hand and stays over it.
-The facts line says what is under the pointer.
+**Layers** adds and removes layers, up to four. Each row has an eye,
+a sample, a name and a share of the whole ground sheet. The selected
+layer's material comes next. **Lies on its own** sets the slope and height
+a layer takes without painting. A stroke stays over it. **Plants** follows
+the layer rules. With no sheet, **Open Ground** leads to the tool that makes one.
 
 ### Water
 
