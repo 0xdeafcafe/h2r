@@ -98,7 +98,7 @@ answers only the computer it was paired with.
 ### The browser game
 
 The game in the browser ([web-runtime.md](../../apps/web-runtime/web-runtime.md))
-answers the same API when it runs on the dev server, and only there:
+answers the same API. On the dev server other programs reach it:
 
 ```sh
 cd web && bun run dev            # or: bun run dev --live
@@ -128,6 +128,9 @@ h2 agent --socket ~/Library/Caches/h2recomp/agents/browser-<pid>-<n>.sock sessio
    relayed one (`agent::relay::Relay`): its lines go to the page, the
    answers back. The socket goes with the page.
 
+Studio's page speaks to the game it plays over a link inside the page, on
+any host, with no relay and no socket ([web-play.md](../../apps/studio-web/web-play.md)).
+
 The worker has one thread, no files, no std clock and no way to hold a
 tick, so the browser answers a fixed list (`web_runtime::agent::browser_gate`,
 through `Agent::set_gate`): any other method is refused with
@@ -137,7 +140,7 @@ answers.
 | Answers | Refuses |
 |---|---|
 | `session.status`, `methods`, `claim`, `release`, `resume`, `wait`, `when`, `subscribe` | `session.pause`, `session.step`: the page's step loop can't hold the game inside a tick; read at ticks with `session.wait` |
-| `world.count`, `query`, `object`, `breakable`, `render.stats`, `render.first_person` | Other `render.*` and `frame.*` methods require desktop services such as file output or GPU readback. |
+| `world.count`, `query`, `object`, `breakable`, `render.stats`, `first_person`, `view`, `view.live`, `view.current`, `spawn_view`, `flycam`, `sun`, `environment`, `world.placement.edit`, `world.placement.fill`, `world.object.set`, `animate`, `delete`, `respawn`, `map.reload`, `edit.map`, `tags`, `get`, `set`, `read`, `batch`, `changes`, `revert` | Other `render.*` and `frame.*` methods require desktop services such as file output or GPU readback. |
 | `input.pad`, `release`, `state`, `route`, `route.status`, `route.stop` | `input.record`, `replay`, `stop`, `list`, `log.read`, `trace.*`, `flight.*`, and `profile.*` but `profile.trips`, `faults`, `stores`, `counters`, `capture` and `gpu`: files or the native sampler |
 | `sim.*`, `hs.*`, `ui.*`, `ai.*`, `pools.*`, `havok.*`, `collision.*`, `anim.*`, `actors.*`, `net.*`, `firefight.*`, `cheat.*`, `player.*` | `state.*`: machine snapshots are boot's |
 | `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu`, `profile.trips`, `profile.faults`, `profile.stores` (the runtime's and the stores' counters, `add_runtime_methods`), `profile.counters`, `profile.capture`, `profile.gpu` (the frame-stats window and GPU timing, read in memory), `render.stats` (the renderer's counters: the display-rate loop, effects, uploads) | `host.*`, `live.*` and the rest: the native host's |
