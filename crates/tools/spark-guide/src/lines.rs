@@ -139,8 +139,7 @@ pub const WALKS: [Walk; 12] = [
         step("world", "Properties", "Say who they are and how many, here in **Properties**.", "change", None),
     ] },
     Walk { id: "device", title: "Play on a device", asked: "phone iphone ipad quest headset android tv send run install", guide: "devices", steps: &[
-        step("", "Devices", "Open **Devices**. It lists what ick can find near you.", "page:devices", Some("device-builds")),
-        step("devices", "Play", "Pick yours, then press **Play**. The first build is slow. I have waited longer.", "press", None),
+        step("", "Devices", "Open **Devices**, pick yours, then press its **Play**. The first build is slow. I have waited longer.", "page:devices", Some("device-builds")),
     ] },
     Walk { id: "cinematic", title: "Make a new cinematic", asked: "cutscene film camera movie scene shot", guide: "cinematic", steps: &[
         step("", "New cinematic", "Start a **New cinematic**. It asks how it should begin.", "page:cinematic", Some("new-cinematic")),
