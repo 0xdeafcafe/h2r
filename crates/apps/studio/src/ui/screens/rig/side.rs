@@ -126,6 +126,7 @@ impl Side {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, view: &View) {
         let ui = cx.ui;
         if let Some(node) = cx.app.pose.selected {
+            self.place(ui, cx.app, hand, node);
             if let Some(l) = limb_of(cx.app, node) {
                 self.holds(ui, cx.app, hand, l);
             }
@@ -133,13 +134,10 @@ impl Side {
             self.quick(ui, cx.app);
         }
         fingers::draw(self, ui, cx.app, hand);
-        if let Some(node) = cx.app.pose.selected {
-            self.place(ui, cx.app, hand, node);
-        }
+        self.face(ui, cx.app, hand, view);
         if self.band(ui, "rig-stage", "Picture", "", true) {
             super::stage_rows(cx);
         }
-        self.face(ui, cx.app, hand, view);
         self.character(ui, cx.app, c);
         self.as_clip(ui, cx.app, c);
     }

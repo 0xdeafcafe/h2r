@@ -37,8 +37,8 @@ use crate::ui::shell::{Cell, Cx};
 const TABLE_W: f32 = 604.0;
 const TABLE_LEAST: f32 = 320.0;
 const PICTURE_LEAST: f32 = 240.0;
-const FROM_W: f32 = 180.0;
-const TO_W: f32 = 196.0;
+const FROM_W: f32 = 196.0;
+const TO_W: f32 = 204.0;
 
 /// His bones, as the tree lets them be carried.
 const HIS: &str = "rig-his-bones";
@@ -251,7 +251,8 @@ impl Table {
             self.top(ui, cx.app, &count, room[0]);
             let to = format!("To the {}", short_name(&c.name));
             let from = format!("From {}", now.open.file());
-            let columns = [(from.as_str(), FROM_W), (to.as_str(), TO_W), ("Because", 0.0)].map(|(title, width)| Column { title, width, right: false });
+            let width = room[0].min(TABLE_W) / TABLE_W;
+            let columns = [(from.as_str(), FROM_W * width), (to.as_str(), TO_W * width), ("Because", 0.0)].map(|(title, width)| Column { title, width, right: false });
             row::table_head(ui, "rig-match-head", &columns, None);
             let h = (room[1] - size::PANE_TOOLS - size::BAND).max(size::ROW);
             scroll(ui, "##rig-match-rows", [room[0], h], || self.rows(ui, cx.app, &now, &columns, cx.focused, moved));

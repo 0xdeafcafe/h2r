@@ -44,7 +44,7 @@ use crate::ui::pose::{self, Who, short_name};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How tall the poses start.
-const POSES_H: f32 = 166.0;
+const POSES_H: f32 = 164.0;
 const SHOW_W: f32 = 72.0;
 
 /// The benches of the screen, as [`RigBench::ALL`] has them.
