@@ -21,6 +21,27 @@ use crate::ui::kit::{bar, feedback};
 use crate::ui::screens::game_type;
 use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 
+/// Follow a use without recreating the event or losing the selected action.
+pub(super) fn follow(cx: &mut Cx<'_, '_>, index: usize, action: Option<usize>) {
+    if let Err(why) = cx.app.take_world_tool(WorldTool::Event) {
+        cx.app.error(why);
+        return;
+    }
+    cx.actions.push(Action::Event(EventAction::View(EventsView::List)));
+    cx.actions.push(Action::Event(EventAction::Select(Some(index))));
+    cx.actions.push(Action::Event(EventAction::Pick(action)));
+}
+
+/// A use of a squad or volume. Keep the timing on the event that owns it.
+pub(super) fn link(ui: &dear_imgui_rs::Ui, id: &str, e: &::rules::events::Event, detail: &str) -> bool {
+    use crate::ui::kit::{row::Row, tokens};
+    let when = format!("{}, after {}", words::when(&e.when), words::time(e.delay));
+    let tip = format!("Open {}. {}. {}. {}", e.name, when, words::repeat(e.repeat), detail);
+    let hit = Row::new(id, &e.name).list().icon(Icon::Event).note(words::repeat(e.repeat)).does(&tip).show(ui);
+    super::parts::lines(ui, Icon::Clock, tokens::LABEL, &when);
+    hit.clicked || hit.opened
+}
+
 /// The parts of the options bar: what a press puts in.
 const PUTS: [(Put, &str, Icon, &str, &str); 4] = [
     (Put::Area, "event-put-area", Icon::Volume, "Area", "The event happens when a player enters the area you press or draw"),

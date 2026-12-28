@@ -10,7 +10,7 @@ use super::names::{self, Names, concerns, member, severity_icon};
 use super::sheet::{Sheet, Typed};
 use crate::app::EncounterAction as Do;
 use crate::app::encounters::{Fill, FillSource, Placing, fresh_name, removal_off};
-use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
@@ -20,6 +20,7 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::words;
 use crate::ui::screens::world::parts::lines;
 use crate::viewport::encounters::area_of;
 
@@ -42,6 +43,8 @@ impl Default for Form {
 pub(super) struct About<'a> {
     pub ui: &'a Ui,
     pub state: &'a EncounterState,
+    pub events: &'a crate::app::events::EventsNow,
+    pub follow: &'a mut Option<(usize, usize)>,
     pub names: &'a Names,
     pub findings: &'a [Finding],
     pub placing: Option<Placing>,
@@ -87,7 +90,10 @@ impl Form {
             }
             self.fields(about, whole, |f| f.name == "name");
             match whole {
-                Target::Squad(s) => self.squad(about, s, part),
+                Target::Squad(s) => {
+                    self.arrivals(about, s);
+                    self.squad(about, s, part);
+                }
                 Target::Area(z, a) => self.area(about, z, a, part),
                 Target::Zone(z) => self.zone(about, z),
                 Target::Order(o) => self.order(about, o),
@@ -99,6 +105,22 @@ impl Form {
             }
             self.problems(about, target);
         });
+    }
+
+    fn arrivals(&mut self, about: &mut About<'_>, s: usize) {
+        let Some(q) = about.state.now.squads.get(s) else { return };
+        let calls = super::callers(about.events);
+        let Some(rows) = calls.get(&q.name().to_ascii_lowercase()) else { return };
+        if !self.band(about.ui, "squad-arrivals", "When they come", &rows.len().to_string()) {
+            return;
+        }
+        for &(i, row) in rows {
+            let e = &about.events.list.events[i];
+            let detail = crate::app::events::words::action(&e.actions[row]);
+            if super::super::events::link(about.ui, &format!("squad-event-{i}-{row}"), e, &detail) {
+                *about.follow = Some((i, row));
+            }
+        }
     }
 
     fn fields(&mut self, about: &mut About<'_>, target: Target, which: impl Fn(&Field) -> bool) {
@@ -143,10 +165,11 @@ impl Form {
             self.fields(about, whole, |f| WHAT.contains(&f.name));
         }
         let Some(squad) = about.state.now.squads.get(s) else { return };
+        let order = squad.order();
         let parts: Vec<Part> = (0..squad.starts.len())
             .map(|i| Part {
                 target: Target::Start(s, i),
-                words: member(about.state, about.names, s, i),
+                words: format!("{}. {}", i + 1, member(about.state, about.names, s, i)),
                 note: about.state.start_name(&squad.starts[i]).unwrap_or_default().to_owned(),
                 does: "One of the squad, and where it stands when it comes out",
             })
@@ -159,6 +182,56 @@ impl Form {
             && self.band(ui, "squad-member", &format!("Member {}", i + 1), "")
         {
             self.fields(about, target, main);
+        }
+        self.squad_order(about, order);
+    }
+
+    fn squad_order(&mut self, about: &mut About<'_>, index: i16) {
+        let ui = about.ui;
+        let Ok(o) = usize::try_from(index) else { return };
+        let Some(order) = about.state.now.orders.get(o) else { return };
+        order_sharing(ui, &about.state.now, o);
+        let edit = Button::new("squad-edit-order", "Edit order", "Opens the order editor with both area lists")
+            .tone(Tone::Link)
+            .icon(Icon::Link)
+            .key(Bound::Focused("Return"));
+        if wide(ui, &edit) {
+            about.acts.push(Do::Select(Some(Target::Order(o))));
+        }
+        for (id, label, set) in [
+            ("squad-order-primary", "Primary areas", AreaSet::Primary),
+            ("squad-order-secondary", "Secondary areas", AreaSet::Secondary),
+        ] {
+            let refs = order.set(set);
+            if !self.band(ui, id, label, &refs.len().to_string()) {
+                continue;
+            }
+            if refs.is_empty() {
+                words::note(ui, "No areas assigned.", None);
+            }
+            for (n, r) in refs.iter().enumerate() {
+                let area = names::area(about.state, r.zone, r.area);
+                let label = match area.as_deref() {
+                    Some("") => "Unnamed area",
+                    Some(name) => name,
+                    None => "Missing area",
+                };
+                let row_id = format!("{id}-{n}");
+                let zone_name = about.names.zone(r.zone);
+                let hit = Row::new(&row_id, label)
+                    .list()
+                    .icon(Icon::Link)
+                    .note(&zone_name)
+                    .does("Opens the area and its firing points")
+                    .off(area.is_none().then_some("This area is missing from the level"))
+                    .show(ui);
+                if area.is_some()
+                    && (hit.clicked || hit.opened)
+                    && let (Ok(zone), Ok(area)) = (usize::try_from(r.zone), usize::try_from(r.area))
+                {
+                    about.acts.push(Do::Select(Some(Target::Area(zone, area))));
+                }
+            }
         }
     }
 
@@ -248,6 +321,7 @@ impl Form {
         ];
         let e = &about.state.now;
         let Some(order) = e.orders.get(o) else { return };
+        order_sharing(ui, e, o);
         for (id, words, set, does) in sets {
             let refs = order.set(set);
             let (add, list) = (format!("{id}-add"), format!("##{id}-list"));
@@ -332,6 +406,13 @@ impl Form {
         if about.idle && squad {
             lines(ui, Icon::Warning, t::TEXT, "Squads run in campaign and Firefight. Other game types leave them out.");
         }
+    }
+}
+
+fn order_sharing(ui: &Ui, encounters: &Encounters, order: usize) {
+    let squads = encounters.squads.iter().filter(|squad| usize::try_from(squad.order()).ok() == Some(order)).count();
+    if squads > 1 {
+        words::note(ui, &format!("Shared by {squads} squads. Area edits affect all of them."), Some(t::WARN));
     }
 }
 

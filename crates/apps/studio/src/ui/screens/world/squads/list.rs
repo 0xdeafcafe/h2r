@@ -57,6 +57,8 @@ pub(super) struct Shown<'a> {
     pub selected: Option<Target>,
     /// The running game's, while it is read.
     pub game: Option<&'a Snapshot>,
+    pub events: &'a crate::app::events::EventsNow,
+    pub callers: &'a std::collections::BTreeMap<String, Vec<(usize, usize)>>,
     /// Why the running game can't be read.
     pub no_game: Option<&'a str>,
     /// Why nothing can be added.
@@ -84,8 +86,8 @@ const fn col(title: &'static str, width: f32) -> Column<'static> {
 }
 
 fn columns(view: usize) -> &'static [Column<'static>] {
-    const SQUAD: [Column<'static>; 7] =
-        [col("Name", 0.0), col("Who", 0.0), col("Weapon", 0.0), col("Team", 80.0), col("Members", 72.0), col("Zone", 0.0), col("Order", 0.0)];
+    const SQUAD: [Column<'static>; 8] =
+        [col("Name", 0.0), col("Who", 0.0), col("Weapon", 0.0), col("Team", 80.0), col("Members", 72.0), col("Zone", 0.0), col("Order", 0.0), col("Called by", 0.0)];
     const AREA: [Column<'static>; 3] = [col("Name", 0.0), col("Zone", 0.0), col("Firing points", 100.0)];
     const ORDER: [Column<'static>; 4] = [col("Name", 0.0), col("Primary areas", 0.0), col("Secondary areas", 0.0), col("Squads", 72.0)];
     const GROUP: [Column<'static>; 4] = [col("Name", 0.0), col("In", 0.0), col("Order", 0.0), col("Squads", 72.0)];
@@ -389,6 +391,17 @@ fn entries(view: usize, s: &Shown<'_>) -> Vec<Entry> {
                     q.starts.len().to_string(),
                     names.zone(q.zone()),
                     names.order(q.order()),
+                    s.callers.get(&q.name().to_ascii_lowercase()).map_or_else(|| {
+                        use crate::app::events::Reading;
+                        match &s.events.reading {
+                            Reading::Unread => "Script unread".into(),
+                            Reading::NoScript => "No script open".into(),
+                            Reading::BuiltIn(_) => "Built-in game".into(),
+                            Reading::Ready => "No event".into(),
+                        }
+                    }, |uses| {
+                        uses.iter().map(|(i, _)| s.events.list.events[*i].name.as_str()).collect::<Vec<_>>().join(", ")
+                    }),
                 ];
                 entry(i, Target::Squad(i), cells)
             })

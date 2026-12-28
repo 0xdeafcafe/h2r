@@ -238,6 +238,8 @@ impl Squads {
         let [w, h] = cx.room;
         let full = cx.app.squad_growth_off();
         let mut fill = cx.app.encounters.fill;
+        let events = cx.app.events_now();
+        let mut follow = None;
         let mut acts = Vec::new();
         let picked = cx.app.desk().encounter_selected();
         // No agent runs beside the browser's.
@@ -261,6 +263,8 @@ impl Squads {
                         state,
                         names: &Names::read(cx.app, state),
                         findings: &cx.app.encounters.check.findings,
+                        events: &events,
+                        follow: &mut follow,
                         placing: cx.app.encounters.placing,
                         fill: &mut fill,
                         full: full.as_deref(),
@@ -271,6 +275,9 @@ impl Squads {
                     self.form.show(&mut about, target, [w, (h - ask).max(1.0)]);
                 }
             }
+        }
+        if let Some((i, row)) = follow {
+            super::events::follow(cx, i, Some(row));
         }
         cx.app.encounters.fill = fill;
         cx.actions.extend(acts.into_iter().map(Action::Encounter));
@@ -287,6 +294,8 @@ impl Squads {
     fn foot(&mut self, cx: &mut Cx<'_, '_>) {
         let full = cx.app.squad_growth_off();
         let no_game = paired_endpoint(cx.app.pairing.published.as_ref()).err();
+        let events = cx.app.events_now();
+        let callers = callers(&events);
         let live = &cx.app.encounters.live;
         let game = live.is_shown().then(|| live.snapshot());
         let mut search = std::mem::take(&mut cx.app.encounters.search);
@@ -303,6 +312,8 @@ impl Squads {
                 findings: &cx.app.encounters.check.findings,
                 selected: cx.app.desk().encounter_selected(),
                 game: game.as_ref(),
+                events: &events,
+                callers: &callers,
                 no_game: no_game.as_deref(),
                 full: full.as_deref(),
                 search: &mut search,
@@ -326,6 +337,20 @@ impl Squads {
         cx.app.encounters.search = search;
         cx.actions.extend(acts.into_iter().map(Action::Encounter));
     }
+}
+
+/// Spatial Firefight spawns name kit slots. Only SpawnSquad names
+/// a scenario squad. An order by itself does not bring anyone in.
+fn callers(now: &crate::app::events::EventsNow) -> std::collections::BTreeMap<String, Vec<(usize, usize)>> {
+    let mut by_squad = std::collections::BTreeMap::<String, Vec<(usize, usize)>>::new();
+    for (i, event) in now.list.events.iter().enumerate() {
+        for (row, action) in event.actions.iter().enumerate() {
+            if let ::rules::events::Action::SpawnSquad { squad, .. } = action {
+                by_squad.entry(squad.to_ascii_lowercase()).or_default().push((i, row));
+            }
+        }
+    }
+    by_squad
 }
 
 /// What the next press on the level does.

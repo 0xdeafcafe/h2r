@@ -29,11 +29,17 @@ pub(super) struct Shortcuts {
     sorted: Option<(usize, bool)>,
 }
 
+// Keys handled by the focused kit control, outside the global bindings.
+const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Return", "Squad: open the focused order, area or event"),
+];
+
 impl Default for Shortcuts {
     fn default() -> Self {
         let lines = shortcuts::cheat_sheet()
             .into_iter()
             .flat_map(|(place, lines)| lines.into_iter().map(move |(keys, does)| Line { does, keys: host_shell::words::keys(&keys), place }))
+            .chain(WORLD_KEYS.iter().map(|&(keys, does)| Line { keys: keys.into(), does: does.into(), place: Context::Viewport }))
             .collect();
         Self { lines, find: String::new(), place: None, picked: None, sorted: None }
     }

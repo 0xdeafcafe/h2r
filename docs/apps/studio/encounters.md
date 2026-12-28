@@ -20,6 +20,15 @@ a firing position of its zone's. The socket and the checks use those names.
 
 ### The tool
 
+Member numbers match the starts in the picture. The initial order links to
+its primary and secondary areas. Editing a shared order affects every squad
+that uses it. Secondary areas alone do not cause a retreat.
+
+**Called by** lists spawn actions found in the open events script. **When
+they come** shows each trigger, delay and repeat setting. Select a row to
+open that action in Event. An empty cell says nothing about calls from other
+scripts or calls the event reader cannot understand.
+
 ```text
  [new squad][member][point] | [move][turn][drop] | snap | [in the game]
  +---------------------------------------+  +-- Squad -----------------+
@@ -72,7 +81,7 @@ With the Squad tool in hand (`viewport/encounters.rs`):
 | Member | The character glyph (people, `#D55E00`) with a line the way it faces; the selected squad's line in white |
 | Firing point | A disc in its area's colour (the marker palette, in turn per area) |
 | Area | The hull of its points, bright when selected |
-| Selected squad's order | Lines from its members' centre to each primary area (accent) and secondary area (dim) |
+| Selected squad's order | Solid lines to primary areas and dashed lines to secondary areas, from the picked start or the centre of the squad |
 | Finding with a place | A ring: error red, warning amber, while the findings describe the map as it is |
 | Live actor | A vermilion disc where it stands (outlined white in the selected squad), its behaviour beside it, an amber line to what it is looking at |
 

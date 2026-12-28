@@ -25,6 +25,24 @@ fn click(h: &mut Headless, app: &mut App, target: &str) {
 }
 
 #[test]
+fn the_squad_opens_the_action_that_calls_it() {
+    use crate::app::events::EventAction;
+    use ::rules::events::{Action as Does, Event, Trigger};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("squad-hand-arrival");
+    let mut app = level(&t, fixture::fixture_with_encounters_at_end());
+    app.event_apply(EventAction::Start).unwrap();
+    let event = Event::new("ambush", Trigger::RoundStart, vec![Does::SpawnSquad { squad: "grunts".into(), order: None }]);
+    app.event_apply(EventAction::Add { name: None, event: Some(Box::new(event)) }).unwrap();
+    app.event_apply(EventAction::Select(None)).unwrap();
+    let mut h = window(&mut app, WorldTool::Squad);
+    click(&mut h, &mut app, "pane-world-squads>###squads-0");
+    click(&mut h, &mut app, "pane-world-squad>###squad-event-0-0");
+    assert_eq!((app.events.selected, app.events.action), (Some(0), Some(0)));
+    assert!(h.scene.find("pane-world-event>###event-happens").is_ok());
+}
+
+#[test]
 fn a_squad_picked_in_the_list_shows_its_members_and_the_one_picked_its_rows() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("squad-hand-pick");
