@@ -667,6 +667,14 @@ impl<'ui> Table<'ui> {
         self.ui.table_set_column_index(column);
     }
 
+    /// Passive text in this cell, on the same baseline as a field in the row.
+    pub(crate) fn text_beside(&self, field: &Touch, ink: [f32; 4], words: &str) {
+        let ui = self.ui;
+        let x = ui.cursor_screen_pos()[0];
+        let height = field.max[1] - field.min[1];
+        text(ui, &theme::paint(), x, field.min[1], height, ui.content_region_avail()[0], ink, words);
+    }
+
     /// Pick this row from any of its columns. Its other cells still draw
     /// their values and show their own tips.
     pub(crate) fn pick(&self, label: &str, tip: &Tip<'_>, selected: bool, height: f32) -> bool {
