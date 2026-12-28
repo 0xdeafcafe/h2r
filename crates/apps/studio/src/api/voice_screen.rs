@@ -1,7 +1,7 @@
 //! The Voice screen as the agent API ([`super::Provider`], registered in
 //! [`super::seams`]): how the voices stand and the steps of one
 //! (`voice.state`), those steps (`voice.read`, `voice.listen`; teaching is
-//! `voice.clone.train`), its lines and the ones it made (`voice.lines`,
+//! `voice.teach.*`), its lines and the ones it made (`voice.lines`,
 //! `voice.line.play`, `voice.compare`, `voice.made.*`), what is set about it
 //! (`voice.cast.*`) and what the window shows of it (`voice.view`). New
 //! lines themselves are `voice.newline.*` ([`super::voice_newline`]).
@@ -111,8 +111,8 @@ const CAST_REMOVE: MethodDef = def(
 const VIEW: MethodDef = def(
     m::VOICE_VIEW,
     "What the Voice screen shows: the voice, its Lines or its Set up, which lines are listed, the words looked for, the row that is picked and the draft that is open. What is given is changed first; `draft` 0 closes the draft",
-    r#"{"voice?":"string","pane?":"lines|setup","shown?":"all|real|made|to say|no words","find?":"string","all?":"boolean (list every row)","kind?":"real|made|draft (the row to pick, with `id`)","id?":"string or integer","draft?":"integer"}"#,
-    r#"{"voice":"string|null","pane":"lines|setup","shown":"string","find":"string","all":"boolean","picked":"{kind,id}|null","draft":"integer|null"}"#,
+    r#"{"voice?":"string","pane?":"lines|setup|teach","shown?":"all|real|made|to say|no words","find?":"string","all?":"boolean (list every row)","kind?":"real|made|draft (the row to pick, with `id`)","id?":"string or integer","draft?":"integer"}"#,
+    r#"{"voice":"string|null","pane":"lines|setup|teach","shown":"string","find":"string","all":"boolean","picked":"{kind,id}|null","draft":"integer|null"}"#,
     r#"{"voice":"cortana","pane":"lines"}"#,
 );
 
@@ -313,7 +313,8 @@ fn view(app: &mut App, p: &P) -> Reply {
         None => None,
         Some("lines") => Some(Pane::Lines),
         Some("setup") => Some(Pane::Setup),
-        Some(other) => return Err(err(code::INVALID_PARAMS, format!("pane: lines or setup, not {other:?}"))),
+        Some("teach") => Some(Pane::Teach),
+        Some(other) => return Err(err(code::INVALID_PARAMS, format!("pane: lines, setup or teach, not {other:?}"))),
     };
     let (shown, find, picked) = (shown(p)?, p.opt_str("find")?.map(str::to_owned), pick(p)?);
     let all = p.has("all").then(|| flag(p, "all", false)).transpose()?;
@@ -346,7 +347,11 @@ fn view(app: &mut App, p: &P) -> Reply {
     let v = &app.voices.view;
     Ok(json!({
         "voice": app.voices.doc,
-        "pane": if app.voices.pane == Pane::Setup { "setup" } else { "lines" },
+        "pane": match app.voices.pane {
+            Pane::Lines => "lines",
+            Pane::Setup => "setup",
+            Pane::Teach => "teach",
+        },
         "shown": v.shown.id(),
         "find": v.find,
         "all": v.all,

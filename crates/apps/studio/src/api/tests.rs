@@ -958,6 +958,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::VOICE_CAST_ADD
         | m::VOICE_VIEW => super::voice_screen::test_voice(app, false),
         m::VOICE_CAST_REMOVE => super::voice_screen::test_voice(app, true),
+        m::VOICE_TEACH_STATE | m::VOICE_TEACH_SET | m::VOICE_TEACH_FETCH | m::VOICE_TEACH_STOP => {
+            super::voice_teach::test_taught(app, false);
+        }
+        m::VOICE_TEACH_KEEP | m::VOICE_TEACH_REMOVE | m::VOICE_SAMPLES | m::VOICE_SAMPLES_PLAY => {
+            super::voice_teach::test_taught(app, true);
+        }
+        m::VOICE_TEACH_START => super::voice_teach::test_stopped(app),
         m::VOICE_SAY | m::VOICE_LIST => {
             // The fake voice (never the service), a headless output.
             app.audition.headless = true;

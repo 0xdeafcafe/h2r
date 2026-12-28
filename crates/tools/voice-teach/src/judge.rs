@@ -90,7 +90,7 @@ const NOISE_DB: f32 = 14.0;
 const RESTS_MS: u64 = 2_500;
 /// Letters a second: more can't be said, and fewer means words are missing.
 const FAST: f64 = 25.0;
-const SLOW: f64 = 2.0;
+const SLOW: f64 = 1.5;
 /// The share of a line that has to be between words before it is judged by it.
 const BETWEEN: f32 = 0.06;
 /// What a line with nothing between its words has.

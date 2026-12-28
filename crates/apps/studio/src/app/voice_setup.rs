@@ -116,7 +116,7 @@ impl Act {
         match self {
             Act::ReadLevel | Act::ReadAll => "voice.read",
             Act::Listen => "voice.listen",
-            Act::Teach => "voice.clone.train",
+            Act::Teach => "voice.teach.start",
             Act::Write | Act::Announcer => "voice.view",
             Act::LookAgain => "voice.state",
         }
@@ -384,7 +384,7 @@ fn teach(f: &Facts, of: &Pronouns, jobs: &Jobs) -> Card {
         card.progress = Some(share_of(p));
         card.count = (p.total > 0).then(|| format!("{} of {}", p.done, p.total));
         card.words = match &card.count {
-            Some(c) => format!("Round {c}. It runs on {here}."),
+            Some(c) => format!("Step {c}. It runs on {here}."),
             None => format!("Getting ready. It runs on {here}."),
         };
         card.left = left_of(j);

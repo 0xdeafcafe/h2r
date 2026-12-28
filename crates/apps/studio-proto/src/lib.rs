@@ -731,6 +731,16 @@ pub mod method {
     pub const VOICE_CAST_ADD: &str = "voice.cast.add";
     pub const VOICE_CAST_REMOVE: &str = "voice.cast.remove";
     pub const VOICE_VIEW: &str = "voice.view";
+    // Teaching a voice, and what it sounds like along the way (api/voice_teach.rs).
+    pub const VOICE_TEACH_STATE: &str = "voice.teach.state";
+    pub const VOICE_TEACH_SET: &str = "voice.teach.set";
+    pub const VOICE_TEACH_FETCH: &str = "voice.teach.fetch";
+    pub const VOICE_TEACH_START: &str = "voice.teach.start";
+    pub const VOICE_TEACH_STOP: &str = "voice.teach.stop";
+    pub const VOICE_TEACH_KEEP: &str = "voice.teach.keep";
+    pub const VOICE_TEACH_REMOVE: &str = "voice.teach.remove";
+    pub const VOICE_SAMPLES: &str = "voice.samples";
+    pub const VOICE_SAMPLES_PLAY: &str = "voice.samples.play";
 
     // Every content check in one list (api/checks.rs).
     pub const CHECK_RUN: &str = "check.run";

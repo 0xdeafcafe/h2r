@@ -249,6 +249,7 @@ mod voice_clone;
 pub(crate) use voice_clone::test_setup as test_voices;
 mod voice_newline;
 mod voice_screen;
+mod voice_teach;
 mod voice_inventory;
 mod nodes;
 mod chain;
