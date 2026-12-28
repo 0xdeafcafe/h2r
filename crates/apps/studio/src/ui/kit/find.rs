@@ -325,6 +325,7 @@ const PICTURE_H: f32 = 190.0;
 const HEAD_H: f32 = 36.0;
 const TABS_H: f32 = 24.0;
 pub(super) const FOOT_H: f32 = 26.0;
+const GROUP_H: f32 = size::ROW;
 const RESULT_H: f32 = size::BLOCK;
 /// The results of one kind while every kind shows.
 const FEW: usize = 3;
@@ -342,7 +343,7 @@ enum Line {
 
 impl Line {
     fn height(self) -> f32 {
-        if matches!(self, Line::Head(..)) { size::BAND } else { RESULT_H }
+        if matches!(self, Line::Head(..)) { GROUP_H } else { RESULT_H }
     }
 
     fn on(self) -> Option<On> {
@@ -627,8 +628,8 @@ impl CommandPane {
             let tall = l.height();
             if moved && l.on() == Some(self.on) {
                 // The first of a group brings its header with it.
-                if at - size::BAND < top {
-                    ui.set_scroll_y((at - size::BAND).max(0.0));
+                if at - GROUP_H < top {
+                    ui.set_scroll_y((at - GROUP_H).max(0.0));
                 } else if at + tall > top + h {
                     ui.set_scroll_y(at + tall - h);
                 }
@@ -650,7 +651,7 @@ impl CommandPane {
     fn group(&self, ui: &Ui, kind: Kind, count: usize, w: f32) {
         let [x, y] = ui.cursor_screen_pos();
         let dl = theme::paint();
-        fill(&dl, [x, y], [x + w, y + size::BAND], t::BAND);
+        fill(&dl, [x, y], [x + w, y + GROUP_H], t::BAND);
         let title = match kind {
             Kind::Field if !self.inside.is_empty() => format!("Fields in {}", self.inside),
             _ => kind.title().to_owned(),
@@ -658,10 +659,10 @@ impl CommandPane {
         let grid = super::row::RowGrid::new(ui, x, w, 0, 0.0);
         // The agent's row is one thing to do, not a count of results.
         let count = if kind == Kind::Agent { String::new() } else { crate::ui::kit::words::thousands(count) };
-        super::audit::row(ui, &title, grid, y, size::BAND);
+        super::audit::row(ui, &title, grid, y, GROUP_H);
         let fit = grid.fit(ui, &title, &count);
-        text(ui, &dl, grid.name, y, size::BAND, fit.room, t::LABEL, &title);
-        text(ui, &dl, fit.x, y, size::BAND, fit.width, t::DIM, fit.value);
+        text(ui, &dl, grid.name, y, GROUP_H, fit.room, t::LABEL, &title);
+        text(ui, &dl, fit.x, y, GROUP_H, fit.width, t::DIM, fit.value);
     }
 
     /// The row that shows the rest of a group. One press is enough.

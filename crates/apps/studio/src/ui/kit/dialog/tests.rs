@@ -6,6 +6,7 @@ fn head_body_and_foot_follow_the_sheet() {
     assert_eq!(layout(viewport, Frame::Standard), Layout { width: 480.0, head: 32.0, body_max: 788.0, foot: 48.0 });
     assert_eq!(layout(viewport, Frame::New).width, 672.0);
     assert_eq!(layout(viewport, Frame::Open).width, 760.0);
+    assert_eq!(layout(viewport, Frame::Command), Layout { width: 860.0, head: 32.0, body_max: 462.0, foot: 26.0 });
     assert_eq!(layout(viewport, Frame::Report), Layout { width: 560.0, head: 28.0, body_max: 791.0, foot: 49.0 });
     assert_eq!(size::dialog_inset(), 16.0);
     assert_eq!((size::dialog_min_button(), size::dialog_control()), (80.0, 24.0));
