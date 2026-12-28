@@ -119,6 +119,13 @@ fn check_name(what: &str, name: &str) -> Result<(), String> {
             "{what} {name:?} needs 1 to 31 letters, digits or underscores"
         ));
     }
+    // content_kit::brought::name_of folds case and trims underscores.
+    // Keep an exact match between the editable name and the rig's key.
+    if name.trim_matches('_') != name || name.bytes().any(|b| b.is_ascii_uppercase()) {
+        return Err(format!(
+            "{what} {name:?} changes on import. Use lower-case letters and digits, with underscores only between them"
+        ));
+    }
     Ok(())
 }
 
@@ -293,7 +300,7 @@ pub fn build(text: &str) -> Result<Mesh, String> {
             return Err(fault(None, "the game takes at most 16 parts".into()));
         }
         check_name("part", &part.name).map_err(|e| fault(None, e))?;
-        if !seen.insert(part.name.trim_matches('_').to_ascii_lowercase()) {
+        if !seen.insert(&part.name) {
             return Err(fault(None, "two parts have this name".into()));
         }
         if !finite(part.pivot) {

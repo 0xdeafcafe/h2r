@@ -41,6 +41,7 @@ fn repair_uses_source_faults_then_four_difference_pictures() {
                 }
                 3 => {
                     assert_eq!(diff.len(), 4);
+                    assert!(prompt.contains("block: 12 triangles"));
                     assert!(diff[0].overlap < 0.7 && prompt.contains("Too small"));
                     Ok(format!("```yaml\n{BOX}```"))
                 }
@@ -113,6 +114,10 @@ fn moving_parts_have_contact_names_pivots_and_line_numbers() {
     );
     assert!(build(&BOX.replace("size:", "typo:")).is_err());
     assert!(build(&BOX.replace("size:", "triangles: [], size:")).is_err());
+    for (before, after) in [("block", "Block"), ("paint", "_paint")] {
+        let fault = build(&BOX.replace(before, after)).unwrap_err();
+        assert!(fault.contains("changes on import"), "{fault}");
+    }
 }
 
 #[test]

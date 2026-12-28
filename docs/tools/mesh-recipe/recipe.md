@@ -42,7 +42,8 @@ bounds at zero.
 
 Each part has a model-space `pivot` (default zero) and an
 `asset_flow::Role` of `body`, `wheel`, `turret_yaw`, `turret_pitch`, `door` or
-`panel`. Part and material names use up to 31 letters, digits or underscores.
+`panel`. Part and material names use up to 31 lower-case letters and digits
+with underscores between words, so they keep their names on import.
 
 | Shape option | Meaning |
 |---|---|

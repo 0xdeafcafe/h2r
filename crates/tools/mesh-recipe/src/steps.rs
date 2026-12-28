@@ -13,7 +13,7 @@ parts:
     pivot: [0, 0, 0]
     shapes:
       - {type: box, size: [1, 0.6, 0.4], bevel: 0.02, material: paint}
-Use unique part names and short material names (1-31 letters, digits and underscores). At most 16 parts. Roles: body, wheel, turret_yaw, turret_pitch, door, panel. Make moving pieces separate parts, each with a pivot in model space. All parts must touch, directly or through other parts.
+Use unique part names and short material names (1-31 lower-case letters and digits, with underscores between words). At most 16 parts. Roles: body, wheel, turret_yaw, turret_pitch, door, panel. Make moving pieces separate parts, each with a pivot in model space. All parts must touch, directly or through other parts.
 Each shape requires material and type. Shape fields by type:
 box or plate: size [x,y,z] centred at zero, optional bevel smaller than half the least size.
 extrude: outline of [x,y] pairs anticlockwise seen from above, positive height from z=0.
@@ -131,6 +131,14 @@ pub fn run(
             "\n{} triangles. Difference pictures follow in this order. Aim for 90% overlap in every view.",
             mesh.triangles()
         );
+        for part in &mesh.parts {
+            let _ = writeln!(
+                request,
+                "{}: {} triangles",
+                part.info.name,
+                part.triangles.len()
+            );
+        }
         for d in &feedback {
             let _ = writeln!(
                 request,
