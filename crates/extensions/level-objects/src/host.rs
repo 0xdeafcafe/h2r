@@ -757,13 +757,20 @@ fn shader_properties(o: &Opened, shader: u32) -> Vec<[u32; 3]> {
 /// picks a permutation by weight and a point between the bounds at random;
 /// the stage takes the middle, so a picture is the same each time.
 pub fn change_colours_of(o: &Opened, definition: TagId) -> Option<[[f32; 3]; 4]> {
-    let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    let count = tag_word(o, definition, 0xac).ok()? as i32;
+    change_colours_in(&o.ctx, definition, None)
+}
+
+/// [`change_colours_of`] an object that has variant `variant` in place of
+/// its definition's default one, from the map's tags alone.
+pub fn change_colours_in(ctx: &tags::object::Context, definition: TagId, variant: Option<tags::StringId>) -> Option<[[f32; 3]; 4]> {
+    let word = |address: u32| ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (root, _) = ctx.catalog.get(definition)?.location?;
+    let count = word(root + 0xac)? as i32;
     if count <= 0 {
         return None;
     }
-    let block = tag_word(o, definition, 0xb0).ok()?;
-    let variant = tag_word(o, definition, 0x30).unwrap_or(0);
+    let block = word(root + 0xb0)?;
+    let variant = variant.map_or_else(|| word(root + 0x30).unwrap_or(0), |v| v.0);
     let mut out = [[1.0f32; 3]; 4];
     for (k, colour) in out.iter_mut().enumerate().take(count.min(4) as usize) {
         let channel = block.wrapping_add(k as u32 * 0x10);
