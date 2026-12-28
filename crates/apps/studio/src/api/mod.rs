@@ -1321,8 +1321,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_PANEL,
-        "Focus a dock panel and show its scope. The panel id is listed by the command pane. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
-        r#"{"panel":"string"}"#,
+        "Focus a dock panel and show its scope. The command pane lists panel ids. For assistant, open Connections or an existing conversation from assistant.list without sending a message. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
+        r#"{"panel":"string","connections?":"boolean","conversation?":"string"}"#,
         r#"{"panel":"string","scope":"string"}"#,
         r#"{"panel":"outliner"}"#,
     ),

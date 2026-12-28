@@ -284,6 +284,26 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
             let id = if id == "log" { "console" } else { id };
+            if p.has("connections") || p.has("conversation") {
+                if id != "assistant" {
+                    return Err(err(code::INVALID_PARAMS, "Only the Assistant has connections and conversations"));
+                }
+                let connections = p.bool("connections")?;
+                if let Some(conversation) = p.opt_str("conversation")? {
+                    if connections {
+                        return Err(err(code::INVALID_PARAMS, "Choose either Connections or a conversation"));
+                    }
+                    app.assistant_open();
+                    if app.assistant.get(conversation).is_none() {
+                        return Err(err(code::INVALID_PARAMS, "Choose a conversation from assistant.list once it has loaded"));
+                    }
+                    // Settle the current package before picking a conversation
+                    // from a different one, as the list does when drawn.
+                    app.assistant_follow();
+                    app.assistant_show(conversation);
+                }
+                app.assistant.connect = connections;
+            }
             // The Library is a pane: it shows and takes the search, and the
             // page in front stays. The scenario names set its scope too.
             if matches!(id, "library" | "tags-home" | "repository" | "browser" | "scenario-tags" | "map-tags") {

@@ -699,6 +699,30 @@ fn skulls_stay_dirty_across_a_campaign_save() {
     assert_eq!(list["name"], "Changed", "{list}");
 }
 
+#[test]
+fn shell_panel_opens_connections_or_a_conversation_without_sending() {
+    let t = Temp::new("shell-panel-assistant");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let fake = crate::assistant::tests::Fakes::install(&mut app);
+    let id = app.assistant_new();
+    app.assistant.shown = None;
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":"assistant","connections":true}));
+    assert!(app.assistant.connect);
+    for bad in [
+        json!({"panel":"assistant","conversation":"unknown"}),
+        json!({"panel":"assistant","connections":true,"conversation":id}),
+        json!({"panel":"console","connections":true}),
+    ] {
+        assert_eq!(api.call(&mut app, m::SHELL_PANEL, bad).unwrap_err().code, code::INVALID_PARAMS);
+        assert!(app.assistant.connect);
+    }
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":"assistant","conversation":id}));
+    assert!(!app.assistant.connect);
+    assert_eq!(app.assistant.shown, Some(id));
+    assert!(fake.sent().is_empty());
+}
+
 /// `shell.panel {panel: "outliner"}` chooses the open scenario's Outliner
 /// tab, and is refused in editor words with none open.
 #[test]
