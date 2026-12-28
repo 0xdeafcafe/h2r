@@ -110,3 +110,34 @@ fn the_unsaved_confirmation_requires_a_real_edit() {
     assert!(show(&mut app, Dialog::DuplicatePackage).is_err());
     assert!(app.dialogs.new_map.is_none());
 }
+
+#[cfg(test)]
+#[test]
+fn the_package_dialogs_use_saved_changes_and_the_existing_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new();
+    app.set_data_root(dir.path().into());
+    let mut history = None;
+    super::jobs::add_history(&mut app, &mut history).unwrap();
+
+    show(&mut app, Dialog::Move).unwrap();
+    let (change, name) = app.dialogs.tour_move.as_ref().unwrap();
+    assert_eq!(
+        (change.package.as_str(), change.id.as_str()),
+        ("studio-tour-history", "c-0005")
+    );
+    assert!(name.is_none());
+    show(&mut app, Dialog::MoveNew).unwrap();
+    assert_eq!(
+        app.dialogs.tour_move.as_ref().unwrap().1.as_deref(),
+        Some("Night rifles")
+    );
+    clear(&mut app, Some(Dialog::MoveNew));
+    assert!(app.dialogs.tour_move.is_none());
+
+    crate::app::package_doc::new(dir.path(), "lockout-night", "Lockout night").unwrap();
+    app.packages_changed();
+    show(&mut app, Dialog::DuplicatePackage).unwrap();
+    let form = app.dialogs.new_map.as_ref().unwrap();
+    assert_eq!((form.route, form.package.as_str()), (7, "Lockout night"));
+}
