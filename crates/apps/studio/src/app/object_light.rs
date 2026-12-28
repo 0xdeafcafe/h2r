@@ -6,7 +6,6 @@ use level_objects::host;
 use level_objects::host::{FloorTexels, HostLight};
 use level_objects::host::ObjectLight;
 use scenario_edit::geometry::{Camera, cross, normalize};
-#[cfg(any(test, feature = "native"))]
 use scenario_edit::geometry::dot;
 use scenario_edit::native_view::preview::{self, Lamp, ShapeLight};
 
@@ -248,7 +247,6 @@ pub(crate) fn studio_light(camera: &Camera) -> ObjectLight {
 }
 
 /// Diffuse lighting for the lightweight painted thumbnails, in full units.
-#[cfg(any(test, feature = "native"))]
 pub(crate) fn diffuse_at(light: &ObjectLight, normal: [f32; 3]) -> [f32; 3] {
     let key = (-dot(normal, light.primary_direction)).max(0.0);
     let rim = (-dot(normal, light.secondary_direction)).max(0.0);
@@ -257,7 +255,6 @@ pub(crate) fn diffuse_at(light: &ObjectLight, normal: [f32; 3]) -> [f32; 3] {
 
 /// The same display-space shoulder as the backdrop pass. All channels
 /// share one factor so that brightening a saturated base keeps its hue.
-#[cfg(any(test, feature = "native"))]
 pub(crate) fn brighten(colour: [f32; 3], gain: f32) -> [f32; 3] {
     let headroom = 1.0 - colour.into_iter().fold(0.0, f32::max).clamp(0.0, 1.0);
     let factor = 1.0 + (gain - 1.0) * headroom * headroom;
