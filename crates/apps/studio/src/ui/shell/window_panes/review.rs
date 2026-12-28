@@ -31,6 +31,7 @@ pub(super) fn pending(app: &mut App) -> usize {
 impl Review {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let count = pending(cx.app);
+        cx.app.poll_reviews();
         let file = cx.app.reviews.file();
         if self.project.as_deref() != file {
             self.project = file.map(PathBuf::from);
