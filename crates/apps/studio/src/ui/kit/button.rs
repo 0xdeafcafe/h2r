@@ -404,6 +404,7 @@ pub(crate) struct Tool<'a> {
     on: bool,
     lit: bool,
     more: bool,
+    quiet: bool,
     side: f32,
     accent: bool,
     off: Option<&'a str>,
@@ -416,7 +417,7 @@ thread_local! {
 
 impl<'a> Tool<'a> {
     pub(crate) fn new(id: &'a str, icon: Icon, name: &'a str, does: &'a str) -> Self {
-        Self { id, icon, name, does, key: Bound::None, on: false, lit: false, more: false, side: size::TOOL, accent: false, off: None }
+        Self { id, icon, name, does, key: Bound::None, on: false, lit: false, more: false, quiet: false, side: size::TOOL, accent: false, off: None }
     }
 
     pub(crate) fn key(mut self, key: Bound) -> Self {
@@ -435,6 +436,13 @@ impl<'a> Tool<'a> {
     pub(crate) fn switch(mut self, on: bool) -> Self {
         self.lit = on;
         self
+    }
+
+    /// Others are behind it on a held press or a right click, as a menu says
+    /// too: no corner mark.
+    pub(crate) fn behind(mut self) -> Self {
+        self.quiet = true;
+        self.more()
     }
 
     /// It has others of its kind behind it: a corner mark.
@@ -505,7 +513,7 @@ impl<'a> Tool<'a> {
         let side = icon.min((self.side - 2.0 * BORDER).max(0.0));
         let at = on.min.map(|v| mid(v, self.side, side));
         paint_icon(&dl, at, side, off);
-        if self.more {
+        if self.more && !self.quiet {
             corner(&dl, on.max);
         }
         finish_button(ui, &dl, &on, off, self.on || self.accent);

@@ -23,6 +23,7 @@ use crate::ui::kit::field::{Change, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::list::{BlockList, Entry, ListHit, Title};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::touch::Touch;
 use crate::ui::tags::keys;
