@@ -148,6 +148,9 @@ pub(crate) struct ActionBounds {
     pub open: Option<super::layout::Area>,
     pub pick: Option<super::layout::Area>,
     pub clear: Option<super::layout::Area>,
+    pub link: Option<super::layout::Area>,
+    pub play: Option<super::layout::Area>,
+    pub well: Option<super::layout::Area>,
 }
 
 impl ActionBounds {
@@ -1385,6 +1388,12 @@ pub(crate) struct PaletteActions<'a> {
     pub clear_off: Option<&'a str>,
 }
 
+pub(crate) struct LinkActions<'a> {
+    pub start: &'a mut dyn FnMut(&Touch),
+    pub play: Option<&'a mut dyn FnMut()>,
+    pub active: bool,
+}
+
 impl TagField<'_> {
     pub(crate) fn show(&self, ui: &Ui) -> Option<TagHit> {
         self.show_named(ui, self.path)
@@ -1399,6 +1408,13 @@ impl TagField<'_> {
         self.face(ui, name, bounds).0
     }
 
+    /// A tag form field adds a link handle at the end of the well.
+    pub(crate) fn show_linked(
+        &self, ui: &Ui, name: &str, bounds: &mut ActionBounds, link: LinkActions<'_>,
+    ) -> Option<TagHit> {
+        super::bar::stand(ui, size::field(), || self.draw(ui, name, bounds, None, Some(link))).0
+    }
+
     /// A tag backed by a palette uses the same searchable list and step
     /// keys as a combo. Return the choice index separately from tag actions.
     pub(crate) fn choose_named(&self, ui: &Ui, name: &str, options: &[&str], on: usize) -> (Option<TagHit>, Option<usize>) {
@@ -1408,7 +1424,7 @@ impl TagField<'_> {
 
     /// Keep Browse, Open and Clear in their places across empty and mixed values.
     pub(crate) fn choose_palette(&self, ui: &Ui, name: &str, options: &[&str], on: usize, actions: PaletteActions<'_>) -> (Option<TagHit>, Option<usize>) {
-        let (hit, at) = super::bar::stand(ui, size::field(), || self.draw(ui, name, &mut ActionBounds::default(), Some(actions)));
+        let (hit, at) = super::bar::stand(ui, size::field(), || self.draw(ui, name, &mut ActionBounds::default(), Some(actions), None));
         self.tag_choices(ui, name, options, on, hit, at)
     }
 
@@ -1430,20 +1446,28 @@ impl TagField<'_> {
     }
 
     fn face(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> (Option<TagHit>, Touch) {
-        super::bar::stand(ui, size::field(), || self.draw(ui, name, bounds, None))
+        super::bar::stand(ui, size::field(), || self.draw(ui, name, bounds, None, None))
     }
 
-    fn draw(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds, palette: Option<PaletteActions<'_>>) -> (Option<TagHit>, Touch) {
+    fn draw(
+        &self, ui: &Ui, name: &str, bounds: &mut ActionBounds, palette: Option<PaletteActions<'_>>,
+        mut link: Option<LinkActions<'_>>,
+    ) -> (Option<TagHit>, Touch) {
         *bounds = ActionBounds::default();
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
+        bounds.well = Some(super::layout::Area::new([x, y], [self.width, size::field()]));
         let none = self.path.is_empty();
         let off = field_off(ui, self.off);
         let well = Well::at(ui, [x, y], max);
         let dl = theme::paint();
         fill(&dl, [x, y], max, well.face());
-        let shown = if palette.is_none() && none { "None" } else { name };
+        let shown = if palette.is_none() && link.is_none() && none { "None" } else { name };
         let buttons = if palette.is_none() && (none || well.disabled) { 1 } else { 3 };
+        let linked = link.is_some();
+        let sourcing = link.as_ref().is_some_and(|link| link.active);
+        let play = link.as_mut().and_then(|actions| actions.play.take());
+        let buttons = buttons + usize::from(linked) + usize::from(play.is_some());
         let tools = max[0] - BORDER - buttons as f32 * action_pitch();
         let left = x + VALUE_PAD;
         let name_x = left + size::ICON + space::icon();
@@ -1470,7 +1494,7 @@ impl TagField<'_> {
                 count: 1,
             });
         }
-        let ink = if well.disabled { t::DISABLED } else if self.missing { t::ERROR } else if none { t::DIM } else { t::TEXT };
+        let ink = if well.disabled { t::DISABLED } else if sourcing { t::TEXT } else if self.missing { t::ERROR } else if none { t::DIM } else { t::TEXT };
         text(ui, &dl, name_x, y, size::field(), room, ink, &path);
         drop(off);
         let command = ui.io().key_super() || ui.io().key_ctrl();
@@ -1486,11 +1510,26 @@ impl TagField<'_> {
         let mut focused = on.focused || on.held;
         crate::ui::kit::popup_anchor::keep_last_item(|| {
             let mut at = tools;
-            for (icon, part, tip, why, answer) in [
+            if let Some(play) = play {
+                ui.set_cursor_screen_pos([at, y]);
+                let tip = Tip::new("Play", "Plays or pauses this sound").key(Bound::Focused("Space"));
+                let tool = field_action(ui, &format!("{}-play", self.id), Icon::Play, tip, size::field(), None);
+                bounds.play = Some(ActionBounds::area(&tool));
+                if tool.clicked {
+                    play();
+                }
+                focused |= tool.focused;
+                at += action_pitch();
+            }
+            let mut tools = [
                 (Icon::Open, "open", Tip::new("Open", "Opens the tag in a tab").key(Bound::Focused("Cmd+Return")), open_off, TagHit::Open),
-                (Icon::Search, "pick", Tip::new(browse, "Finds another tag for it").key(Bound::Focused("Return")), self.off, TagHit::Pick),
+                (if link.is_some() { Icon::Down } else { Icon::Search }, "pick", Tip::new(browse, "Finds another tag for it").key(Bound::Focused("Return")), self.off, TagHit::Pick),
                 (Icon::Close, "clear", Tip::new("Clear", "Leaves it with no tag").key(Bound::Focused("Delete")), clear_off, TagHit::Clear),
-            ] {
+            ];
+            if link.is_some() {
+                tools.swap(1, 2);
+            }
+            for (icon, part, tip, why, answer) in tools {
                 let show = palette.is_some() || match answer {
                     TagHit::Open => !none,
                     TagHit::Pick => none || !well.disabled,
@@ -1515,13 +1554,33 @@ impl TagField<'_> {
                 }
                 at += action_pitch();
             }
+            if let Some(link) = link {
+                ui.set_cursor_screen_pos([max[0] - BORDER - action_pitch(), y]);
+                let _off = field_off(ui, self.off);
+                let tip = Tip::new("Link", "Drag to a tag, a linked field or a thing in the level. Return opens the picker.");
+                let tool = touch(ui, "##link-handle", [action_pitch(), size::field()], &tip);
+                bounds.link = Some(ActionBounds::area(&tool));
+                let centre = std::array::from_fn(|i| (tool.min[i] + tool.max[i]) * 0.5);
+                let ink = if well.disabled { t::DISABLED } else if sourcing || tool.hovered || tool.held { t::GOLD } else { t::DIM };
+                dl.add_circle(centre, 4.0, theme::ink(ink)).filled(sourcing || !none).thickness(1.5).build();
+                if !well.disabled {
+                    (link.start)(&tool);
+                    if tool.clicked && !drag::linking() {
+                        hit = Some(TagHit::Pick);
+                    }
+                }
+                focused |= tool.focused;
+            }
             ui.set_cursor_screen_pos([x, y]);
             ui.dummy([self.width, size::field()]);
         });
         PLAIN.set(well.disabled);
         let border = if self.missing { FieldBorder::Invalid } else { FieldBorder::Value(self.change) };
         well.finish(ui, &dl, [x, y], max, border, focused);
-        if !well.disabled
+        if sourcing {
+            line(&dl, [x, y], max, t::GOLD);
+        }
+        if !linked && !well.disabled
             && let Some(Carried { what: Cargo::Tag { path, .. }, .. }) = drag::land(ui, [x, y], max, |c| self.judge(c))
         {
             hit = Some(TagHit::Drop(path));

@@ -587,6 +587,9 @@ impl Tree<'_> {
         if let (Some(_), Some(other)) = (landed, from.get()) {
             actions.push(Action::Drop { payload: Payload::Placements(vec![other]), target: Target::Placement(kind, i) });
         }
+        if drag::linking() {
+            actions.extend(crate::ui::interact::link_target(ui, app, hit.at.min, hit.at.max, Target::Placement(kind, i)));
+        }
         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
             if editable && rename_menu(ui, "entry-rename", "Changes the name scripts call it") {
                 self.level.naming = Some(Draft::new(named, own()));

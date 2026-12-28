@@ -139,6 +139,26 @@ pub(crate) fn popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     begin_popup(ui, id)
 }
 
+/// A searchable menu anchored to a field. Its width is limited to the
+/// window and its height is limited to the room beside the field.
+pub(crate) fn field_popup<'ui>(ui: &'ui Ui, id: &str, anchor: Rect, width: f32) -> Option<AnchoredPopup<'ui>> {
+    if !ui.is_popup_open(id) {
+        return None;
+    }
+    let width = width.min((ui.io().display_size()[0] - 2.0 * space::EDGE).max(1.0));
+    // SAFETY: places the next popup in the current UI frame.
+    unsafe {
+        sys::igSetNextWindowSizeConstraints(
+            sys::ImVec2_c { x: width, y: 0.0 },
+            sys::ImVec2_c { x: width, y: f32::MAX },
+            None,
+            std::ptr::null_mut(),
+        );
+    }
+    popup_anchor::place_next_popup_against(ui, id, anchor);
+    begin_popup(ui, id)
+}
+
 fn begin_popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     begin_popup_inset(ui, id, POPUP_INSET)
 }

@@ -595,6 +595,11 @@ impl Default for ViewportView {
 }
 
 impl ViewportView {
+    /// The visible placement under a field's link drag.
+    pub(crate) fn link_pick(&self, session: &Session, layers: &Layers) -> Option<(BlockKind, usize)> {
+        gameplay::pick(session, self.under.as_ref()?, layers, &BTreeSet::new(), Some(self.picture_marks.projected()))
+    }
+
     pub fn new() -> Self {
         Self {
             tools: Default::default(),

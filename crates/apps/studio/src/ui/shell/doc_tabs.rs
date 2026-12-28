@@ -248,6 +248,22 @@ fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: b
             } else {
                 asked = hit.map(|(to, hit)| (to, Did::Hit(hit))).or(asked);
             }
+            if drag::linking() {
+                let world = matches!(e.page, Page::World | Page::Doc(Doc::Map));
+                let at = crate::ui::kit::touch::Touch { min, max, id: ui.get_id(&e.id).raw(), ..Default::default() };
+                if world && Some(i) != front && drag::sprung(ui, &at) {
+                    asked = Some((i, Did::Hit(TabHit::Show)));
+                }
+                let address = document(e.page).and_then(|doc| app.doc_asset(doc))
+                    .filter(|address| address.starts_with("tag:"));
+                if let Some(address) = address {
+                    let target = crate::app::interact::Target::Tag(address);
+                    actions.extend(crate::ui::interact::link_target(ui, app, min, max, target));
+                } else {
+                    let why = if world { "Hold here to open the level" } else { "This tab does not hold a tag" };
+                    drag::link_target(ui, min, max, |_| Err(why.into()));
+                }
+            }
             if let Some(Doc::Tag(id)) = document(e.page)
                 && let Some(tag) = app.tags.tag(id)
             {

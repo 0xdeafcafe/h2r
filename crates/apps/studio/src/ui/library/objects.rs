@@ -521,6 +521,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
                 } else {
                     carried(ui, &hit.at, &name, &tag.group, address);
                 }
+                if let Some(link) = super::link_target(ui, app, &hit.at, address) {
+                    asked.link = Some(link);
+                }
                 if hit.opened {
                     activate = Some(i);
                 } else if hit.clicked {
