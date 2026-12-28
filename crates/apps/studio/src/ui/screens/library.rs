@@ -24,7 +24,7 @@ use crate::ui::kit::tokens::{size, space};
 #[cfg(feature = "native")]
 use crate::ui::reference;
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
-use crate::ui::{interact, library};
+use crate::ui::{interact, library, tag_explorer};
 
 const SIDES: [(&str, &str); 3] = [
     ("Pieces", "What the World places: scenery, vehicles, weapons, characters"),
@@ -144,20 +144,21 @@ impl Library {
     fn header(&mut self, cx: &mut Cx<'_, '_>, head: Area) {
         let ui = cx.ui;
         let on = if self.pieces { 0 } else if cx.app.frame.tags_home.objects { 1 } else { 2 };
-        let strip = head.pad(Pad::sides(space::icon(), 0.0));
+        let strip = head.pad(Pad::sides(crate::ui::kit::bar::PANE_INSET, 0.0));
         let mut dock = Dock::new(ui, strip.stick(Stick::Centre, [strip.width(), size::TOOL]));
-        dock.gap(space::icon());
         let tools = dock.cut(Edge::Right, Len::Is(size::TOOL));
         let levels = (on == 2).then(|| dock.cut(Edge::Right, Len::Is(size::COMBO_MIN)));
         let sides = dock.rest();
         let pair = [SIDES[0], SIDES[2]];
-        let compact = on == 2 && tabs::switch_width(ui, &SIDES) > sides.width() && tabs::strip_width(ui, &pair) <= sides.width();
+        let full = tabs::switch_width(ui, &SIDES) <= sides.width();
+        let compact = on == 2 && !full && tabs::switch_width(ui, &pair) <= sides.width();
+        let sides = if compact || full { sides.stick(Stick::Centre, [sides.width(), size::field()]) } else { sides };
         let picked = sides.draw(ui, |area| {
             if compact {
                 let ids = ["library-side-0", "library-side-2"];
                 return tabs::named(ui, "library-side", &ids, &pair, 1).map(|i| [0, 2][i]);
             }
-            if tabs::switch_width(ui, &SIDES) <= area.width() {
+            if full {
                 return tabs::switch(ui, "library-side", &SIDES, on);
             }
             let mut picked = None;
@@ -242,7 +243,7 @@ fn browser_pieces(cx: &mut Cx<'_, '_>, find: &mut String, focus: bool, body: Are
     let mut dock = Dock::new(ui, body);
     dock.top(size::SEARCH, |bar| {
         if focus { ui.set_keyboard_focus_here(); }
-        field::search(ui, "library-pieces-find", Tip::new("Find a piece", "Searches what Place can add"), "Search the Library", find, bar.width());
+        field::search(ui, "library-pieces-find", Tip::new("Find a piece", "Searches what Place can add"), &tag_explorer::hint("Search the Library"), find, bar.width());
     });
     let text = find.trim().to_lowercase();
     dock.rest().scroll(ui, "##library-pieces-list", |list| list.put(|_| {
@@ -299,7 +300,7 @@ fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, game: &mut Option<Game>, ask: 
         if ask {
             ui.set_keyboard_focus_here();
         }
-        field::search(ui, "library-pieces-find", tip, "Search the Library", find, bar.width());
+        field::search(ui, "library-pieces-find", tip, &tag_explorer::hint("Search the Library"), find, bar.width());
     });
     dock.rest().scroll(ui, "##library-pieces-list", |list| list.put(|_| {
         match *game {

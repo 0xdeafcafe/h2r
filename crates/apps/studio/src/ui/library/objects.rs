@@ -357,10 +357,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
         st.reveal = Some(address);
     }
     let mut asked = Asked::default();
-    let mut height = height;
+    let mut dock = Dock::new(ui, Area::here(ui, [ui.content_region_avail()[0], height]));
     if out.incomplete {
-        feedback::message(ui, Level::Warning, "Some references could not be read", ui.content_region_avail()[0]);
-        height = (height - size::row()).max(size::row());
+        dock.top(size::MESSAGE_ROW, |row| feedback::message(ui, Level::Warning, "Some references could not be read", row.width()));
+    }
+    let height = dock.rest().height();
+    if height < 1.0 {
+        return asked;
     }
     let mut target = st.reveal.take().and_then(|a| {
         // A click on a shared part should stay under the current owner.
