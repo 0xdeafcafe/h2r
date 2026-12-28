@@ -507,6 +507,14 @@ pub(super) fn drop_shadow(
     }
 }
 
+/// The key of the tool before it, in its cap.
+pub(crate) fn key(ui: &Ui, chord: &str) {
+    let w = super::key_strip::cap_width(ui, chord);
+    let [x, y] = ui.cursor_screen_pos();
+    super::key_strip::cap(ui, &theme::paint(), [x, mid(y, size::TOOL, super::key_strip::CAP)], chord, None, false);
+    ui.dummy([w, size::TOOL]);
+}
+
 /// A word on a bar, before the combo it names. What comes next goes beside
 /// it.
 pub(crate) fn word(ui: &Ui, words: &str) {

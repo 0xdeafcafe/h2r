@@ -21,9 +21,7 @@ pub fn install(agent: &Agent) {
     agent.add_game_method("hs.faults", Access::Read, |params, _| {
         let script = name_filter(&params, "script")?;
         let since = fault_since(&params)?;
-        engine::hs_runtime::inspect(|vm| faults(vm, script.as_deref(), since))|params, _| {
-        let script = name_filter(&params, "script")?;
-        engine::hs_runtime::inspect(|vm| faults(vm, script.as_deref()))
+        engine::hs_runtime::inspect(|vm| faults(vm, script.as_deref(), since))
             .ok_or_else(|| unavailable("no map's scripts are loaded"))
     });
     agent.add_game_method("hs.calls", Access::Read, |params, _| {

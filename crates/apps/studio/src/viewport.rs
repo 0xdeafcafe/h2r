@@ -531,7 +531,6 @@ pub struct ViewportView {
     /// Where the last frame showed the image: origin and size in points.
     shown: Option<[f32; 4]>,
     /// The lens and pose the picture actually used, including any crop.
-    #[cfg(test)]
     pub(crate) drawn_by: Option<geometry::Camera>,
     /// Which of the viewport and the Game panel's picture hold a drag.
     holds: GizmoHolds,
@@ -642,7 +641,6 @@ impl ViewportView {
             menus: Default::default(),
             area: Default::default(),
             shown: None,
-            #[cfg(test)]
             drawn_by: None,
             holds: GizmoHolds::default(),
             drag: [None; 2],
@@ -678,6 +676,14 @@ impl ViewportView {
 
     pub fn hovered(&self) -> bool {
         self.hovered
+    }
+
+    /// Where the picture last shown has the place `at` of the level. None
+    /// behind the camera, and before there is a picture.
+    pub(crate) fn spot(&self, at: [f32; 3]) -> Option<[f32; 2]> {
+        let ([x, y, w, h], camera) = (self.shown?, self.drawn_by.as_ref()?);
+        let [u, v] = camera.project(at, w / h.max(1.0))?;
+        Some([x + u * w, y + v * h])
     }
 
     /// The marks the World would draw over a `size` picture from `camera`,
@@ -748,10 +754,7 @@ impl ViewportView {
         let over = Over { camera: &drawn_by, origin, size, by_game };
         let rect = over.rect();
         self.shown = Some(rect);
-        #[cfg(test)]
-        {
-            self.drawn_by = Some(drawn_by);
-        }
+        self.drawn_by = Some(drawn_by);
         let aspect = size[0] / size[1].max(1.0);
         stage.begin_world(aspect);
         if self.bare {

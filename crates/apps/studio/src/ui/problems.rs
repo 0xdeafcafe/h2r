@@ -15,12 +15,13 @@ use crate::app::problems::level::{self as level_checks, Target};
 use crate::app::problems::unpackaged;
 use crate::app::panel_state::Panel;
 use crate::app::problems::{Problem, SOURCES, source_label};
+use crate::app::game_says::{self, Goes};
 use crate::app::{Action, App, bsp_problems, flag_rules, rebuild, xbox};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Tool, ToolHit, fly_out};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo};
-use crate::ui::kit::findings::{self, Finding, FindingHit};
+use crate::ui::kit::findings::{self, Finding, FindingHit, Layout};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
@@ -124,6 +125,9 @@ fn fix(app: &App, p: &Problem) -> (String, &'static str) {
     if p.area == bsp_problems::AREA {
         return goes("Fix", "Correct this structure assignment in one undo step");
     }
+    if p.area == game_says::AREA {
+        return game_link(app, p);
+    }
     if p.area == unpackaged::AREA {
         let words = format!("Add to {}", app.package_name(&app.write_target_name()));
         return (words, "Saves this one's changes into the package edits go to, and no other's");
@@ -170,6 +174,22 @@ fn fix(app: &App, p: &Problem) -> (String, &'static str) {
     }
 }
 
+/// The link of what the running game said: to the thing, the line of the
+/// script or the tag.
+fn game_link(app: &App, p: &Problem) -> (String, &'static str) {
+    let Some(known) = app.game_says_of(p).and_then(|id| app.game_says.known(id)) else { return Default::default() };
+    match (known.goes(), known.placed.len()) {
+        (Goes::Script, _) => {
+            let line = app.problems.seen(p).and_then(|s| s.line.as_ref()).map(|(_, line)| *line);
+            (line.map_or("Open the script".to_owned(), |line| format!("Go to line {line}")), "Opens the script there")
+        }
+        (Goes::Placed, 1) => ("Show it".to_owned(), "Selects it in the level"),
+        (Goes::Placed, n) => (format!("Show all {n}"), "Selects each of them in the level"),
+        (Goes::Tag, _) => ("Open the tag".to_owned(), "Opens the tag"),
+        (Goes::Nowhere, _) => Default::default(),
+    }
+}
+
 /// The log file of the job a row came from (`app::jobs`).
 fn job_log(p: &Problem) -> Option<&str> {
     p.path.as_deref().filter(|_| p.area == "jobs")
@@ -192,7 +212,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
     cx.app.poll_problem_floor();
     let pick = cx.app.problems.pick_for_view.take()
         .and_then(|pick| cx.app.problems.rows.iter().position(|row| *row == pick));
-    let unread = !cx.app.problems.checked && cx.app.problems.rows.is_empty();
+    let unread = cx.app.problems.unread();
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     dock.top(size::PANE_TOOLS, |area| tools(cx, st, area.paint(t::WINDOW).width()));
     dock.fill(|area| {
@@ -304,7 +324,14 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2], pick: Option
     if let Some((by, down)) = st.sorted {
         let key = |g: &Vec<usize>| {
             let p = &problems.rows[g[0]];
-            [p.message.to_lowercase(), place(p).to_lowercase(), fix(cx.app, p).0][by.min(2)].clone()
+            // Numbers of one length sort as words.
+            match by {
+                0 => p.message.to_lowercase(),
+                1 => problems.seen(p).map(|s| format!("{:010}", s.times)).unwrap_or_default(),
+                2 => problems.seen(p).and_then(|s| s.first).map(|s| format!("{s:010.2}")).unwrap_or_default(),
+                3 => place(p).to_lowercase(),
+                _ => fix(cx.app, p).0,
+            }
         };
         groups.sort_by_cached_key(key);
         if !down {
@@ -328,8 +355,10 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2], pick: Option
         }
         return;
     }
+    // Only what the running game says has a count and a time.
+    let layout = if groups.iter().flatten().any(|i| problems.seen(&problems.rows[*i]).is_some()) { Layout::Seen } else { Layout::Problems };
     scroll(ui, "##problems", [w, h], || {
-        if let Some(by) = findings::head(ui, "problems-head", st.sorted) {
+        if let Some(by) = findings::head_for(ui, "problems-head", st.sorted, layout) {
             // A third press gives the worst first again.
             st.sorted = match st.sorted {
                 Some((was, true)) if was == by => Some((by, false)),
@@ -338,11 +367,12 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2], pick: Option
             };
         }
         let [head_w, head_h] = [ui.content_region_avail()[0], (h - size::BAND).max(1.0)];
-        scroll(ui, "##problem-rows", [head_w, head_h], || rows(ui, cx.app, cx.actions, cx.focused, st, &groups));
+        scroll(ui, "##problem-rows", [head_w, head_h], || rows(ui, cx.app, cx.actions, cx.focused, st, &groups, layout));
     });
 }
 
-fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut ProblemsUi, groups: &[Vec<usize>]) {
+#[allow(clippy::too_many_arguments)]
+fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut ProblemsUi, groups: &[Vec<usize>], layout: Layout) {
     let problems = &app.problems.rows;
     let mut lines = Vec::new();
     for group in groups {
@@ -365,12 +395,12 @@ fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut P
                 Line::Many(group, key, open) => {
                     let p = &problems[group[0]];
                     let places = format!("{} places", group.len());
-                    let row = Finding::new(&format!("problems-{key}"), level(p.severity), &p.message, &places).does("Several that say the same").fold(*open).show(ui);
+                    let row = Finding::new(&format!("problems-{key}"), level(p.severity), &p.message, &places).does("Several that say the same").fold(*open).show_in(ui, layout);
                     if let Some(FindingHit::Fold(to)) = row.0 {
                         if to { st.open.insert(key.clone()) } else { st.open.remove(key) };
                     }
                 }
-                Line::One(i, inside) => one(ui, app, &problems[*i], *i, *inside, st, actions, focused),
+                Line::One(i, inside) => one(ui, app, &problems[*i], *i, *inside, st, actions, focused, layout),
             }
         }
     });
@@ -383,12 +413,16 @@ fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut P
 }
 
 #[allow(clippy::too_many_arguments)]
-fn one(ui: &Ui, app: &App, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, actions: &mut Vec<Action>, focused: bool) {
+fn one(ui: &Ui, app: &App, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, actions: &mut Vec<Action>, focused: bool, layout: Layout) {
     let (words, does) = fix(app, p);
-    let more: Vec<String> = [Some(p.code.clone()), p.asset.clone(), p.field.as_ref().map(|f| format!("field {f}")), p.path.clone()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
+    let seen = app.problems.seen(p);
+    // The game's own words, for who wants to look one up.
+    let raw = seen.map(|s| format!("The game says: {}", s.said));
+    let (times, first) = (seen.map(|s| s.times.to_string()).unwrap_or_default(), seen.and_then(|s| s.first).map(game_errors::clock).unwrap_or_default());
+    let more: Vec<String> = [raw, Some(p.code.clone()), p.asset.clone(), p.field.as_ref().map(|f| format!("field {f}")), p.path.clone()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
     let (id, more) = (format!("problem-{i}"), more.join("\n"));
-    let row = Finding::new(&id, level(p.severity), &p.message, place(p)).does(&more).fix(&words, does).inside(inside).selected(st.selected == Some(i), focused);
-    let (hit, on) = row.show(ui);
+    let row = Finding::new(&id, level(p.severity), &p.message, place(p)).does(&more).seen(&times, &first).fix(&words, does).inside(inside).selected(st.selected == Some(i), focused);
+    let (hit, on) = row.show_in(ui, layout);
     if on.hovered && let Some(index) = app.problem_bsp(p) {
         super::areas::bsp_tip(app, &on, index, &p.message);
     }

@@ -529,6 +529,7 @@ impl Studio {
         app.poll_disc_values();
         app.poll_workspace();
         app.tick_getting_ready();
+        app.poll_game_says();
         app.poll_jobs();
         app.training_tick();
         app.light_queue_tick();
@@ -609,6 +610,7 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.tick_getting_ready();
+        app.poll_game_says();
         app.poll_jobs();
         app.training_tick();
         app.light_queue_tick();
@@ -1255,6 +1257,7 @@ impl Studio {
                         app.dispatch(Action::OpenSky);
                     }
                 }
+                C::GameText => app.toggle_game_text(),
                 // The tag page's side panel, the user's setting on every tag.
                 C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),

@@ -32,6 +32,8 @@ mod level_picture;
 mod links;
 mod marks;
 mod materials;
+#[cfg(feature = "native")]
+mod said;
 mod measure;
 mod metres;
 pub(super) mod mode;
@@ -629,8 +631,14 @@ impl Screen for World {
         let foot = false;
         let (min, max) = area.corners();
         self.landing(cx, min, max);
-        if !foot && !self.player_view(cx.app) && let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
-            Self::caption(ui, area, &name, &facts);
+        let facts = if foot || self.player_view(cx.app) { None } else { self.hand(cx.app).facts(cx.app) };
+        if let Some((name, facts)) = &facts {
+            Self::caption(ui, area, name, facts);
+        }
+        // The colours of the whole level have the picture's foot.
+        #[cfg(feature = "native")]
+        if !foot {
+            said::draw(cx, area, facts.is_some());
         }
         #[cfg(feature = "native")]
         {
@@ -804,12 +812,16 @@ impl Screen for World {
             return (variant.status)(app);
         }
         if self.player_view(app) {
-            let hint = Self::player_hint(app);
-            return Status { hint: hint.to_owned(), cells: Vec::new() };
+            let hint = Self::player_hint(app).to_owned();
+            #[cfg(feature = "native")]
+            let hint = said::hint(app).unwrap_or(hint);
+            return Status { hint, cells: Vec::new() };
         }
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
         let hint = level_picture::hint(app).unwrap_or(hint);
+        #[cfg(feature = "native")]
+        let hint = said::hint(app).unwrap_or(hint);
         #[cfg(not(feature = "native"))]
         let hint = self.moving.clone().unwrap_or(hint);
         let mut cells = hand.cells;

@@ -87,6 +87,13 @@ impl Reports {
         }
     }
 
+    /// Leaves out what `stands` says no more, as the same level begins again.
+    pub fn keep(&mut self, stands: impl Fn(&Report) -> bool) {
+        let had = self.rows.len();
+        self.rows.retain(stands);
+        self.changes += u64::from(self.rows.len() != had);
+    }
+
     pub fn rows(&self) -> &[Report] {
         &self.rows
     }
@@ -208,6 +215,18 @@ mod tests {
         all.add(said("a", "b"), at(0.0));
         assert_eq!((all.rows().len(), all.rows()[0].id, all.rows()[0].times), (1, 2, 1));
         assert!(all.get(1).is_none());
+    }
+
+    #[test]
+    fn what_no_longer_stands_is_left_out_and_only_that_is_a_change() {
+        let mut all = Reports::default();
+        all.add(said("a", "b"), at(0.0));
+        all.add(said("c", "d"), at(0.0));
+        let changes = all.changes();
+        all.keep(|_| true);
+        assert_eq!(all.changes(), changes);
+        all.keep(|r| r.id == 2);
+        assert_eq!((all.rows().len(), all.changes()), (1, changes + 1));
     }
 
     #[test]

@@ -118,7 +118,7 @@ impl Studio {
             // The held editor game can step without a session pause.
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
             Blockout => (!app.session.is_open()).then_some("Open a level first"),
-            LightLens => (!app.surface().is_map()).then_some("Switch to World"),
+            LightLens | GameText => (!app.surface().is_map()).then_some("Switch to World"),
             FoldPanes | LockLayout | ColourTheme(_) => None,
             ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
@@ -149,6 +149,7 @@ impl Studio {
             GameInBackground => app.pairing.game_start() == GameStart::Background,
             GameOnPlay => app.pairing.game_start() == GameStart::Play,
             GameNever => app.pairing.game_start() == GameStart::Never,
+            GameText => app.game_text() != crate::app::game_says::Show::Off,
             AimSelect => app.pairing.selection.enabled,
             PlayHeadset => self.play.play.vr.on(),
             Edit => self.play.play.live_edits,
@@ -195,6 +196,7 @@ impl Studio {
             LightLens => {
                 app.dispatch(Action::OpenSky);
             }
+            GameText => app.toggle_game_text(),
             CommandBar => self.palette.open(),
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,

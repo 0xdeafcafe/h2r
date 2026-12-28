@@ -74,7 +74,11 @@ fn request_from_keys(cx: &mut Cx<'_, '_>) {
 
 pub(super) fn width(cx: &mut Cx<'_, '_>, round: bool) -> f32 {
     request_from_keys(cx);
-    if round {
+    #[cfg(feature = "native")]
+    let said = super::said::width(cx.ui, cx.app, cx.room[0]);
+    #[cfg(not(feature = "native"))]
+    let said = 0.0;
+    said + if round {
         GAME_W + bar::DOCUMENT_NEXT + SHOW_W
     } else if compact(cx.app) && cx.app.world.view_menu != Some(WorldViewMenu::Perspective)
         && !cx.ui.is_popup_open("##world-view-list")
@@ -158,6 +162,10 @@ pub(super) fn play_options(cx: &mut Cx<'_, '_>) -> bool {
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, round: bool) {
     let ui = cx.ui;
+    #[cfg(feature = "native")]
+    if super::said::width(ui, cx.app, cx.room[0]) > 0.0 {
+        super::said::tools(cx);
+    }
     crate::ui::areas::bsp_menu(ui, cx.app, cx.actions);
     let off = super::playing(cx.app);
     let requested = if off.is_none() { cx.app.world.view_menu.take() } else { None };
@@ -417,6 +425,8 @@ pub(super) fn show_rows(cx: &mut Cx<'_, '_>) {
             layer_actions::row_actions(cx, &mut layers, *id);
         }
     }
+    #[cfg(feature = "native")]
+    super::said::rows(cx);
     menu::rule(ui);
     menu::sub(ui, "show-preset", "Show for", "Shows and marks what one kind of work needs", None, || {
         for preset in Preset::ALL {

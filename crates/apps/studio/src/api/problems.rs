@@ -49,7 +49,7 @@ fn list(app: &mut App, p: &P) -> Reply {
         if let Some(prefix) = select {
             let row = app.problems.of(source).find(|row| row.code.starts_with(prefix))
                 .cloned().ok_or_else(|| err(code::REFUSED, format!("No finding has a code beginning with {prefix:?}")))?;
-            reply["selected"] = row.json();
+            reply["selected"] = app.problems.row_json(&row);
             app.problems.pick_for_view = Some(row);
         }
         return Ok(reply);

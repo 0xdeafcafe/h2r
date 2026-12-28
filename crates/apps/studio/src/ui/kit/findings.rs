@@ -57,6 +57,8 @@ const SEVERITY_WIDTH: f32 = 32.0;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Layout {
     Problems,
+    /// With how often a finding was seen and when first ([`Finding::seen`]).
+    Seen,
     Menus,
     Material,
 }
@@ -64,10 +66,15 @@ pub(crate) enum Layout {
 const FOLD_ICON: f32 = 12.0;
 const FOLD_EDGE: f32 = 2.0;
 
-fn widths(room: f32, layout: Layout) -> [f32; 4] {
+const TIMES_WIDTH: f32 = 56.0;
+const FIRST_WIDTH: f32 = 76.0;
+
+/// The level, what is wrong, how often, since when, where, and the link.
+fn widths(room: f32, layout: Layout) -> [f32; 6] {
     let severity = room.min(SEVERITY_WIDTH);
     let (message, location) = match layout {
         Layout::Problems => (room * 0.45, room * 0.28),
+        Layout::Seen => (room * 0.45, room * 0.18),
         Layout::Menus => (room * 0.44, room * 0.25),
         Layout::Material => {
             // Keep the two fixed columns until the pane shrinks below the drawing.
@@ -76,21 +83,30 @@ fn widths(room: f32, layout: Layout) -> [f32; 4] {
         }
     };
     let message = message.floor().min(room - severity);
-    let location = location.floor().min(room - severity - message);
-    [severity, message, location, room - severity - message - location]
+    // The counts are left out whole before the words get no room.
+    let counts = match layout {
+        Layout::Seen if room >= 4.0 * (TIMES_WIDTH + FIRST_WIDTH) => [TIMES_WIDTH, FIRST_WIDTH],
+        _ => [0.0; 2],
+    };
+    let left = room - severity - message - counts[0] - counts[1];
+    let location = location.floor().min(left);
+    [severity, message, counts[0], counts[1], location, left - location]
 }
 
-fn columns(room: f32, layout: Layout) -> [Column<'static>; 4] {
-    let [severity, message, location, fix] = widths(room, layout);
+fn columns(room: f32, layout: Layout) -> [Column<'static>; 6] {
+    let [severity, message, times, first, location, fix] = widths(room, layout);
     [
         Column { title: "", width: severity, right: false },
         Column { title: "What is wrong", width: message, right: false },
+        Column { title: "Times", width: times, right: true },
+        Column { title: "First seen", width: first, right: true },
         Column { title: "Where", width: location, right: false },
         Column { title: "Put it right", width: fix, right: false },
     ]
 }
 
-/// The list's head. Sort indices address the three text columns.
+/// The list's head. Sort indices address the text columns: what is wrong,
+/// how often, since when, where, and the link.
 pub(crate) fn head(ui: &Ui, id: &str, sorted: Option<(usize, bool)>) -> Option<usize> {
     head_for(ui, id, sorted, Layout::Problems)
 }
@@ -107,7 +123,11 @@ pub(crate) fn head_for(ui: &Ui, id: &str, sorted: Option<(usize, bool)>, layout:
     let hit = if severity < w {
         table_rule(&dl, [x, y], severity, h, t::LINE);
         ui.set_cursor_screen_pos([x + severity, y]);
-        table_head(ui, id, &columns[1..], sorted)
+        // A column that is not there would take the room left over.
+        let there: Vec<usize> = (1..columns.len()).filter(|n| columns[*n].width > 0.0).collect();
+        let shown: Vec<Column<'_>> = there.iter().map(|n| Column { ..columns[*n] }).collect();
+        let sorted = sorted.and_then(|(by, down)| Some((there.iter().position(|n| *n == by + 1)?, down)));
+        table_head(ui, id, &shown, sorted).map(|n| there[n] - 1)
     } else {
         None
     };
@@ -135,6 +155,7 @@ pub(crate) struct Finding<'a> {
     what: &'a str,
     place: &'a str,
     does: &'a str,
+    seen: (&'a str, &'a str),
     fix: (&'a str, &'a str),
     open: Option<bool>,
     inside: bool,
@@ -144,12 +165,19 @@ pub(crate) struct Finding<'a> {
 
 impl<'a> Finding<'a> {
     pub(crate) fn new(id: &'a str, level: Level, what: &'a str, place: &'a str) -> Self {
-        Self { id, level, what, place, does: "", fix: ("", ""), open: None, inside: false, selected: false, focused: false }
+        Self { id, level, what, place, does: "", seen: ("", ""), fix: ("", ""), open: None, inside: false, selected: false, focused: false }
     }
 
     /// More of it, for its tooltip.
     pub(crate) fn does(mut self, does: &'a str) -> Self {
         self.does = does;
+        self
+    }
+
+    /// How often it was seen, and when first. [`Layout::Seen`] has the
+    /// columns.
+    pub(crate) fn seen(mut self, times: &'a str, first: &'a str) -> Self {
+        self.seen = (times, first);
         self
     }
 
@@ -186,9 +214,10 @@ impl<'a> Finding<'a> {
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0].max(1.0);
         let columns = columns(w, layout);
-        let [severity, message, location, fix_w] = columns.map(|c| c.width);
+        let [severity, message, times, first, location, fix_w] = columns.each_ref().map(|c| c.width);
         let what = x + severity;
-        let place = what + message;
+        let counts = what + message;
+        let place = counts + times + first;
         let from = place + location;
         let edge = space::edge();
         let h = size::ROW;
@@ -225,8 +254,12 @@ impl<'a> Finding<'a> {
             }
         }
         let ink = |ink| if lit { t::ON_SELECTED } else { ink };
-        text(ui, &dl, grid.name, y, h, place - edge - grid.name, ink(t::TEXT), self.what);
-        cell(ui, &columns[2], [place, y], location, h, ink(t::LABEL), self.place);
+        text(ui, &dl, grid.name, y, h, counts - edge - grid.name, ink(t::TEXT), self.what);
+        if times > 0.0 {
+            cell(ui, &columns[2], [counts, y], times, h, ink(t::LABEL), self.seen.0);
+            cell(ui, &columns[3], [counts + times, y], first, h, ink(t::LABEL), self.seen.1);
+        }
+        cell(ui, &columns[4], [place, y], location, h, ink(t::LABEL), self.place);
         on.ring(ui, &dl, lit);
 
         let end = [x + w, y + h];
@@ -236,13 +269,13 @@ impl<'a> Finding<'a> {
             ui.set_cursor_screen_pos([from, y]);
             let link = tight(ui, || touch(ui, &label(self.fix.0, &format!("{}-fix", self.id)), [fix_w, h], &Tip::new(self.fix.0, self.fix.1)));
             fill(&dl, link.min, link.max, row_fill(&link, self.selected, self.focused));
-            cell(ui, &columns[3], [from, y], fix_w, h, ink(t::LINK), self.fix.0);
+            cell(ui, &columns[5], [from, y], fix_w, h, ink(t::LINK), self.fix.0);
             link.ring(ui, &dl, lit);
             if link.clicked {
                 hit = Some(FindingHit::Fix);
             }
         }
-        for (start, width) in [(x, severity), (what, message), (place, location)] {
+        for (start, width) in [(x, severity), (what, message), (counts, times), (counts + times, first), (place, location)] {
             if width > 0.0 && start + width < end[0] {
                 table_rule(&dl, [start, y], width, h, t::CELL_LINE);
             }
@@ -268,11 +301,13 @@ mod tests {
 
     #[test]
     fn severity_has_its_own_column_and_the_action_takes_the_remainder() {
-        assert_eq!(widths(800.0, Layout::Problems), [32.0, 360.0, 224.0, 184.0]);
-        assert_eq!(widths(880.0, Layout::Material), [32.0, 330.0, 190.0, 328.0]);
-        assert_eq!(widths(800.0, Layout::Menus), [32.0, 352.0, 200.0, 216.0]);
+        assert_eq!(widths(800.0, Layout::Problems), [32.0, 360.0, 0.0, 0.0, 224.0, 184.0]);
+        assert_eq!(widths(800.0, Layout::Seen), [32.0, 360.0, 56.0, 76.0, 144.0, 132.0]);
+        assert_eq!(widths(400.0, Layout::Seen)[2..4], [0.0, 0.0]);
+        assert_eq!(widths(880.0, Layout::Material), [32.0, 330.0, 0.0, 0.0, 190.0, 328.0]);
+        assert_eq!(widths(800.0, Layout::Menus), [32.0, 352.0, 0.0, 0.0, 200.0, 216.0]);
         for room in [1.0, 32.0, 100.0, 300.0, 1600.0] {
-            for layout in [Layout::Problems, Layout::Material, Layout::Menus] {
+            for layout in [Layout::Problems, Layout::Seen, Layout::Material, Layout::Menus] {
                 let columns = widths(room, layout);
                 assert_eq!(columns.iter().sum::<f32>(), room);
                 assert!(columns.iter().all(|&width| width >= 0.0));
