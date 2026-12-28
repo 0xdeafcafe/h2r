@@ -325,40 +325,50 @@ impl Shelf {
             let head = strip.cut(Edge::Top, Len::Is(size::PANE_TOOLS));
             pick = shelf_head(ui, head, place.words().0, others.len(), [prev, next], free);
             let [min, max] = size::SCREEN_THUMB;
-            let gap = if beside { 0.0 } else { GAP };
-            let available_h = strip.rest().height() - size::PANE_TOOLS - gap;
-            let fit = if beside {
+            let room = strip.rest();
+            let card_height = Plate::height(min) + 2.0 * GAP;
+            let compact = !beside && room.height() < card_height;
+            let gap = if beside || compact { 0.0 } else { GAP };
+            let available_h = room.height() - size::PANE_TOOLS;
+            let fit = if compact {
+                1
+            } else if beside {
                 (available_h / Plate::beside_height(min)).round() as usize
             } else {
-                ((strip.rest().width() - GAP) / (max + GAP)) as usize
+                ((room.width() - GAP) / (max + GAP)) as usize
             };
             let nearby = fit.clamp(1, NEARBY);
-            let foot = (others.len() > nearby && strip.rest().height() > size::PANE_TOOLS + size::ROW)
+            // After reserving Show all, leave room for the same kind of
+            // entry. A footer cannot turn a thumbnail into a sliver.
+            let entry_height = if beside || compact { size::row() } else { card_height };
+            let foot = (others.len() > nearby && available_h >= entry_height)
                 .then(|| strip.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS)));
             let list = strip.rest();
             if !others.is_empty() {
                 let child = if expanded { "##menus-shelf-all" } else { "##menus-shelf-nearby" };
                 list.scroll(ui, child, |column| column.inset(Pad::all(gap), |column| column.put(|available| {
-                    let image = if beside {
+                    let image = if compact {
+                        0.0
+                    } else if beside {
                         let by_height = (list.height() / nearby as f32 - 2.0 * space::edge()) / 0.75;
                         by_height.clamp(1.0, SHELF_PICTURE).min(available * 0.6).floor().max(1.0)
                     } else {
                         ((list.height() - 2.0 * gap - size::row()) / 0.75).floor().clamp(1.0, max).min(available)
                     };
-                    let count = if beside { nearby } else { (((available + gap) / (image + gap)) as usize).clamp(1, nearby) };
+                    let count = if beside || compact { nearby } else { (((available + gap) / (image + gap)) as usize).clamp(1, nearby) };
                     let on = here.unwrap_or(0);
                     let first = self.first.filter(|(was, _)| *was == place).map_or(on.saturating_sub(count / 2), |(_, first)| first);
                     let first = first.clamp(on.saturating_sub(count - 1), on).min(others.len().saturating_sub(count));
                     self.first = Some((place, first));
                     let shown = if expanded { others } else { &others[first..(first + count).min(others.len())] };
-                    let width = if beside { available } else { image };
+                    let width = if beside || compact { available } else { image };
                     let tall = if beside { Plate::beside_height(image) } else { Plate::height(image) };
                     let cells = vec![[width, tall]; shown.len()];
                     layout::flow(ui, available, [gap; 2], &cells, |n, cell| {
                         let other = &shown[n];
                         let selected = other == front;
                         let visible = ui.is_rect_visible(cell.size());
-                        let look = if beside { PlateLayout::Beside(image) } else { PlateLayout::Below };
+                        let look = (!compact).then_some(if beside { PlateLayout::Beside(image) } else { PlateLayout::Below });
                         let (hit, opened) = Self::plate(cx, pictures, other, cell.width(), visible, selected, look);
                         if selected && std::mem::take(&mut self.reveal) && !visible {
                             ui.set_scroll_here_y(0.5);
@@ -402,7 +412,7 @@ impl Shelf {
                     let card_area = cell.stick(crate::ui::kit::layout::Stick::Top, [card, cell.height()]);
                     card_area.draw(ui, |card_area| {
                         let visible = ui.is_rect_visible(card_area.size());
-                        let (hit, opened) = Self::plate(cx, pictures, front, card_area.width(), visible, false, PlateLayout::Below);
+                        let (hit, opened) = Self::plate(cx, pictures, front, card_area.width(), visible, false, Some(PlateLayout::Below));
                         if opened {
                             cx.actions.push(Action::Menus(MenusAction::Design(front.clone())));
                         } else if hit.clicked {
@@ -414,9 +424,18 @@ impl Shelf {
         });
     }
 
-    fn plate(cx: &mut Cx<'_, '_>, pictures: &mut Pictures, front: &Front, width: f32, visible: bool, selected: bool, layout: PlateLayout) -> (Touch, bool) {
+    fn plate(cx: &mut Cx<'_, '_>, pictures: &mut Pictures, front: &Front, width: f32, visible: bool, selected: bool, layout: Option<PlateLayout>) -> (Touch, bool) {
         let ui = cx.ui;
-        let mut does = "Press to preview. Double press to open in Design.".to_owned();
+        let (name, full) = (name_of(front), full_name(front));
+        let id = format!("menus-plate-{full}");
+        let does = "Press to preview. Double press to open in Design.";
+        let Some(layout) = layout else {
+            let row = row::Row::new(&id, &name).icon(Icon::Picture).list()
+                .does(does).selected(selected, cx.focused).show_width(ui, width);
+            let opened = context(cx, &id, &row.at, &full) || row.opened;
+            return (row.at, opened);
+        };
+        let mut does = does.to_owned();
         let (picture, pixels, nothing) = if visible {
             match pictures.get(cx, front) {
                 Small::Ready(texture, size) => (Some(texture), size, ""),
@@ -434,8 +453,6 @@ impl Shelf {
         if !found.is_empty() {
             does = found.join("\n");
         }
-        let (name, full) = (name_of(front), full_name(front));
-        let id = format!("menus-plate-{full}");
         let mark = (!found.is_empty()).then_some((Icon::Warning, count.as_str()));
         let tip = Tip::new(&name, &does).note(&full).key(Bound::Focused("Return"));
         let plate = Plate { id: &id, tip, picture, nothing, mark, selected };
