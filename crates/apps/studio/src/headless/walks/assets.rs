@@ -13,6 +13,11 @@ use super::{
 };
 use crate::app::{Doc, package_doc, tag_api, tag_structure};
 
+mod film_and_text;
+mod sounds;
+mod effects;
+mod pictures;
+
 const LEVEL: &str = "beavercreek";
 const PACKAGE: &str = "scratch";
 const SNIPER: &str = r"objects\weapons\rifle\sniper_rifle\sniper_rifle";
