@@ -1074,7 +1074,6 @@ fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
     );
     match pressed.map(|i| options[i].1) {
         Some(EmptyAction::SetUpLibrary) => {
-            app.frame.library.asked = false;
             app.frame.home_extract = true;
             actions.push(Action::ShowHome);
         }

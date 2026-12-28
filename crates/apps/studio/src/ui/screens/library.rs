@@ -72,13 +72,9 @@ impl SharedPane for Library {
         Pane::new("library", "Library", Icon::Folder, Place::Left).size(size::LEFT.0).key(Bound::Own("Cmd+L"))
     }
 
-    /// Home and the pages that open no tags have it while it is
-    /// asked for there: Command and L, a tag that wants its place shown.
-    fn beside(&self, app: &App, page: Page) -> bool {
-        match page {
-            Page::Link(link) => link.library_beside() || app.frame.library.asked,
-            _ => true,
-        }
+    /// Every page has it.
+    fn beside(&self, _: &App, _: Page) -> bool {
+        true
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {

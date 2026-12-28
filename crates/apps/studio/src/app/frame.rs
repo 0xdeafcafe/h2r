@@ -495,22 +495,12 @@ impl Chain {
         Ok(())
     }
 
-    /// A close truncates the chain. Check the whole suffix before touching
-    /// it, including a pinned link that may be further along the chain.
-    pub fn close_off(&self, i: usize) -> Option<&'static str> {
-        use super::shell::LinkPage;
-        self.links.get(i..)?.iter().find_map(|link| LinkPage::of(&link.address)?.close_off())
-    }
-
     /// Close link `i` and the links past it (they were hopped to from it).
     /// A cursor on or past it moves to the link before, or to Here.
-    /// Refused for a missing link or a pinned page.
+    /// Refused for a missing link.
     pub fn close(&mut self, i: usize) -> Result<(), String> {
         if i >= self.links.len() {
             return Err(format!("there is no link {i}: the chain has {}", self.links.len()));
-        }
-        if let Some(why) = self.close_off(i) {
-            return Err(why.to_owned());
         }
         self.links.truncate(i);
         if self.cursor.is_some_and(|c| c >= i) {
@@ -575,9 +565,6 @@ impl LibraryScope {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LibraryState {
     pub scope: LibraryScope,
-    /// Asked for on a page that does not start with it
-    /// ([`LinkPage::library_beside`](super::LinkPage::library_beside)).
-    pub asked: bool,
     /// Its search takes the keys at the next draw (Cmd+L, `shell.open {page: "tags"}`).
     pub focus: bool,
     /// It held the keyboard on the last frame.

@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::app::dock::{Area, Panel, Region, Side};
 use crate::app::frame::Drawer;
 use crate::app::level_tab::LevelTab;
-use crate::app::panes::{LIBRARY, Place, Seen, WINDOW};
+use crate::app::panes::{LIBRARY, Place, Seen, WINDOW, stays};
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
@@ -227,12 +227,16 @@ impl PaneAsks {
                 }
                 continue;
             };
-            let layout = app.frame.panes.edit(screen);
+            let panes = &mut app.frame.panes;
             match ask {
-                PaneAsk::Dock(to) => layout.dock(pane.id, to, home),
-                PaneAsk::Open => layout.show(pane.id, pane.place),
+                PaneAsk::Dock(to) => {
+                    panes.edit(screen).dock(pane.id, to, home);
+                    panes.take_out(screen, to);
+                }
+                PaneAsk::Open => panes.show(screen, pane.id, pane.place),
+                PaneAsk::Close if stays(pane.id) => panes.put_away(screen, pane.place),
                 PaneAsk::Close => {
-                    layout.shut.insert(pane.id.to_owned());
+                    panes.edit(screen).shut.insert(pane.id.to_owned());
                 }
             }
             if matches!(ask, PaneAsk::Dock(Place::Foot)) || matches!(ask, PaneAsk::Open) && pane.place == Place::Foot {
@@ -247,11 +251,10 @@ impl PaneAsks {
             }
         }
         for (place, away) in self.away {
-            let kept = &mut app.frame.panes.edit(screen).away;
             if away {
-                kept.insert(place);
+                app.frame.panes.put_away(screen, place);
             } else {
-                kept.remove(&place);
+                app.frame.panes.take_out(screen, place);
             }
             if place == Place::Foot && away {
                 app.frame.drawer = None;

@@ -207,6 +207,13 @@ pub(crate) trait SharedPane {
     /// Whether it stands beside `page`, which a [`Screen`] draws.
     fn beside(&self, app: &App, page: Page) -> bool;
 
+    /// Whether it may be the one in front beside `page` before another is
+    /// picked.
+    fn leads(&self, app: &App, page: Page) -> bool {
+        let _ = (app, page);
+        true
+    }
+
     /// What its tab says after its name: "9", "2 to save".
     fn note(&self, app: &App) -> Option<String> {
         let _ = app;

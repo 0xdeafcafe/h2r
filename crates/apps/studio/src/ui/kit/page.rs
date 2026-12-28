@@ -860,7 +860,10 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     ui.dummy([1.0, space::edge()]);
     tabs::foot_tabs(ui, "kit-foot", &["Library", "Level", "Package"], 0, 284.0);
     ui.dummy([1.0, space::edge()]);
-    tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
+    let tab = tabs::PaneTab::new;
+    tabs::edge_tabs(ui, "kit-edge", &[("problems", tab("Problems").note(Some("12"))), ("output", tab("Output")), ("changes", tab("Changes")), ("review", tab("Review").note(Some("2"))), ("console", tab("Console"))], Some(2));
+    ui.dummy([1.0, space::edge()]);
+    tabs::side_tabs(ui, "kit-side", &[("level", tab("Level")), ("library", tab("Library")), ("package", tab("Package").note(Some("3")))], Some(1), [size::FOOT_TAB, 220.0]);
     heading(ui, "What a search found");
     scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 5.0 * size::row()], || {
         row::found(ui, "kit-found-close", "2 fields with", "spread");

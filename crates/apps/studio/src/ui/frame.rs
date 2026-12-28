@@ -188,9 +188,6 @@ impl Studio {
             app.frame.panes.fresh = false;
             app.frame.drawer.get_or_insert(crate::app::frame::Drawer::Problems);
         }
-        // On a page that does not start with it the Library stays until it
-        // is closed, or a page that does comes in front.
-        app.frame.library.asked &= !app.library_beside();
         if std::mem::take(&mut app.pairing.open_pending) {
             app.open_game_edits();
         }

@@ -1539,6 +1539,28 @@ impl Paint {
             crate::paint_probe::drawn_text(self, at, text, ink);
         }
     }
+    /// Text that reads downwards, turned a quarter to the right, its middle
+    /// at `middle`. `size` is what it takes unturned.
+    pub(crate) fn add_text_down(&self, middle: [f32; 2], size: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
+        // A whole pixel stays one when the middle is on a corner of four.
+        let middle = middle.map(f32::round);
+        let at = [middle[0] - (size[0] * 0.5).round(), middle[1] - (size[1] * 0.5).round()];
+        let end = [at[0] + size[0].max(size[1]) + 1.0, at[1] + size[0].max(size[1]) + 1.0];
+        // SAFETY: the frame's live draw list. The text is drawn where it is
+        // not cut, and the corners it added are turned about its middle.
+        unsafe {
+            let dl = self.0;
+            dear_imgui_rs::sys::ImDrawList_PushClipRect(dl, v2([at[0] - 1.0, at[1] - end[0] + at[0]]), v2(end), false);
+            let from = (*dl).VtxBuffer.Size.max(0) as usize;
+            self.add_text(at, colour, text);
+            let to = (*dl).VtxBuffer.Size.max(0) as usize;
+            for k in from..to {
+                let v = &mut (*(*dl).VtxBuffer.Data.add(k)).pos;
+                (v.x, v.y) = (middle[0] - (v.y - middle[1]), middle[1] + (v.x - middle[0]));
+            }
+            dear_imgui_rs::sys::ImDrawList_PopClipRect(dl);
+        }
+    }
     /// A rectangle filled from `left` at its left edge to `right` at its
     /// right (a progress bar's fill).
     pub(crate) fn add_rect_across(&self, a: [f32; 2], b: [f32; 2], left: [f32; 4], right: [f32; 4]) {

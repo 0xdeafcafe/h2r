@@ -1336,34 +1336,28 @@ fn home_is_pinned_first_and_refuses_every_shell_close() {
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     assert_eq!((tabs["frame"]["front"].clone(), tabs["home"].clone()), (json!("world"), json!(false)));
     assert_eq!(strip(&tabs)[0], "home");
-    let refused = api.call(&mut app, m::SHELL_CLOSE, json!({"page": "home"})).unwrap_err();
-    assert_eq!(refused.code, code::REFUSED);
-    assert!(refused.message.contains("Home is pinned"));
-    assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
 
     let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
     assert_eq!((opened["page"].clone(), opened["home"].clone(), opened["front"].clone()), (json!("home"), json!(true), Value::Null));
     assert!(app.session.is_open(), "Home leaves the level open");
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     assert_eq!((tabs["front"].clone(), tabs["home"].clone()), (Value::Null, json!(true)));
-    assert_eq!(tabs["frame"]["strip"][0], json!({"key":"home","title": "Home","front":true,"pinned":true}));
+    assert_eq!(tabs["frame"]["strip"][0], json!({"key":"home","title": "Home","front":true,"pinned":false}));
     for arg in [json!({"page":"home"}), json!({"tab":"home"}), json!({"doc":"home","discard":true})] {
-        let refused = api.call(&mut app, m::SHELL_CLOSE, arg).unwrap_err();
-        assert_eq!(refused.code, code::REFUSED);
-        assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
-        assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
+        let closed = call(&mut api, &mut app, m::SHELL_CLOSE, arg);
+        assert_eq!((closed["closed"].clone(), strip(&closed).contains(&"home".to_owned())), (json!(true), false));
+        assert_eq!(call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}))["page"], "home");
     }
     let reopened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
     assert_eq!(reopened["page"], "home");
     assert_eq!(strip(&reopened), strip(&tabs));
 
-    // Alone: refused, with why.
+    // Alone: the window is empty.
     let mut blank = App::new();
     let tabs = call(&mut api, &mut blank, m::SHELL_TABS, Value::Null);
     assert_eq!((strip(&tabs), tabs["home"].clone()), (vec!["home".to_owned()], json!(true)));
-    let refused = api.call(&mut blank, m::SHELL_CLOSE, json!({"page": "home"})).unwrap_err();
-    assert_eq!(refused.code, code::REFUSED);
-    assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
+    let closed = call(&mut api, &mut blank, m::SHELL_CLOSE, json!({"page": "home"}));
+    assert_eq!((closed["closed"].clone(), strip(&closed)), (json!(true), Vec::<String>::new()));
 }
 
 /// `shell.open {page: "tags"}` and `shell.panel` name the Library: it

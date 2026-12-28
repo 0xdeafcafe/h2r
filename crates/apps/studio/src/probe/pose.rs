@@ -744,11 +744,16 @@ pub(crate) fn reveal(app: &mut App) -> Option<[f32; 4]> {
                 .or_insert_with(|| app.frame.panes.edit(screen).clone());
         }
         for id in &shot.pose.closed {
-            if app.frame.panes.seen.iter().any(|p| p.id == id && p.home.is_some() && p.open) {
+            let open = app.frame.panes.seen.iter().find(|p| p.id == id && p.home.is_some() && p.open).map(|p| p.place);
+            if let Some(place) = open {
                 let screen = app.frame.panes.key();
                 let layout = app.frame.panes.edit(screen);
                 shot.layouts.entry(screen).or_insert_with(|| layout.clone());
-                layout.shut.insert(id.clone());
+                if crate::app::panes::stays(id) {
+                    layout.away.insert(place);
+                } else {
+                    layout.shut.insert(id.clone());
+                }
             }
         }
         let id = shot.pose.focus.as_deref()?;

@@ -1933,10 +1933,13 @@ impl SharedPane for Level {
         Pane::new("level", "Level", Icon::Level, Place::Left).size(size::LEFT.0)
     }
 
-    fn beside(&self, app: &App, page: Page) -> bool {
-        if !app.session.is_open() {
-            return false;
-        }
+    /// Every page has it while a level is open.
+    fn beside(&self, app: &App, _: Page) -> bool {
+        app.session.is_open()
+    }
+
+    /// In front beside the level's own pages, and an effect placed in it.
+    fn leads(&self, app: &App, page: Page) -> bool {
         matches!(page, Page::World | Page::Cinematics | Page::Sky)
             || matches!(page, Page::Tag | Page::Doc(crate::app::Doc::Tag(_)))
                 && app.drawn_link().is_some_and(|link| crate::app::frame::tab_of(&link.address, &link.lens) == "effect")

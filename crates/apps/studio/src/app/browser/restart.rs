@@ -164,7 +164,6 @@ impl App {
                 "panes": self.frame.panes.snapshot(),
                 "widths": self.frame.widths.snapshot(),
                 "library": self.frame.library.snapshot(),
-                "library_open": self.frame.library.asked,
                 "drawer": self.frame.drawer.map(frame::Drawer::id),
                 "folded": self.frame.aside_folded,
                 "tags_home": self.frame.tags_home.snapshot(),
@@ -273,7 +272,6 @@ impl App {
         self.frame.panes = crate::app::panes::Panes::restore(&layout["panes"]);
         self.frame.widths = frame::Widths::restore(&layout["widths"]);
         self.frame.library = frame::LibraryState::restore(&layout["library"]);
-        self.frame.library.asked = layout["library_open"] == true;
         self.frame.drawer = layout["drawer"].as_str().and_then(frame::Drawer::parse);
         self.frame.aside_folded = layout["folded"] == true;
         self.frame.tags_home = frame::TagsHome::restore(&layout["tags_home"]);

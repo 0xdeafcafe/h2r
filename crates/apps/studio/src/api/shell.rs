@@ -396,9 +396,6 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             // A link page leaves the strip, as its Close page does; the
             // page under it shows again.
             if let Some(page) = tab_param(p)?.or(p.opt_str("page")?).and_then(LinkPage::from_key) {
-                if let Some(why) = page.close_off() {
-                    return Err(err(code::REFUSED, why));
-                }
                 app.close_link_page(page);
                 app.sync_tabs();
                 let view = app.frame_view();

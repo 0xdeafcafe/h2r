@@ -193,8 +193,7 @@ before resolves to one place.
 
 ### Documents
 
-The Home tab appears first on Home, Games and the Guide, including Getting
-started. Other pages keep Home in the list under the arrow at the right.
+The Home tab is first, and stays until it is closed.
 The document strip (`ui/shell/doc_tabs.rs`) shows the open level,
 its Scripts and Cinematics once they have been opened, the link pages and the
 documents, in the order of [Pages and focus](#pages-and-focus). **World** is
@@ -207,7 +206,7 @@ joins.
 | Icon and name | what the document is; tabs of one name are told apart by the nearest part of their key |
 | `*` | unsaved work |
 | Pin | on the tab in front and the one under the pointer. A preview tab's lies on its side: a press keeps it ([Opening tags](#opening-tags)). An unpinned page closes when you go to another; the level stays until it is closed |
-| Cross | closes the tab, asking about its edits. The level's closes the level. Home has none |
+| Cross | closes the tab, asking about its edits. The level's closes the level |
 | Tooltip | where a tag's edits land (one map, or every map that uses it), and what is unsaved |
 | The arrow at the end | every open document, the hidden ones among them |
 
@@ -231,9 +230,9 @@ it, even if the frame has yet to draw them (`App::open_link_page`).
 | 2 | a library tag is open with no tab and no level | Tag, a page of its own that shows only while in front |
 | 3 | the map's tab is in front, or none with a level open | World, or Scripts, Cinematics or Sky while the level's tools are in front on that tab |
 | 4 | another tab is in front | that document |
-| 5 | nothing else is open | Home |
+| 5 | nothing else is open | Home, or the empty window once Home is closed |
 
-Home is a permanent link page (`LinkPage::Home`). **View > Home** (Cmd+1) brings
+Home is a link page (`LinkPage::Home`) that opens with the window and closes as any tab. **View > Home** (Cmd+1) brings
 it forward.
 The rows over the page and the foot stay in place. Opening a level, a
 package or a file brings it in front of Home.
@@ -509,13 +508,16 @@ to its `Area`. Nothing floats, and there are no layout presets.
 +----------------------------------------------+
 ```
 
+What is put away at the left has its names down the window's left edge
+instead, reading downwards.
+
 | Whose panes | Which | Move |
 |---|---|---|
 | The screen's | what its [`panes`](screens.md#the-trait) lists | to any place |
-| Several screens' | Level, Library, Package ([screens.md](screens.md#panes-several-screens-have)) | to any place |
+| The window's side | Level while a level is open, Library, Package ([screens.md](screens.md#panes-several-screens-have)) | to any place. They are on every page, and are put away but never closed. The left put away on one page is away on all |
 | The window's own | Problems, Output, Changes, Review, Console and Chat ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
 
-Panes of one place share it as tabs at its foot. A place with no open pane
+Panes of one place share it as tabs at its foot. A tab has a badge with the count of what waits in it. A place with no open pane
 takes no room, and the document takes it.
 
 | To | Do |
@@ -525,7 +527,7 @@ takes no room, and the document takes it.
 | Fill the window with it | double click its title, or **Fill the window**; the same again puts it back, and so does going to another part of the page |
 | Put it away | the pin, or **Hide**: every pane of its place goes to the window's edge, as words over bars |
 | Look at one put away | press its word: it slides out over the page. Escape, or a press elsewhere, sends it back. The pin keeps it open |
-| Close it | the cross. The **Window** menu brings it back where it was |
+| Close it | the cross. The **Window** menu brings it back where it was. Level, Library and Package have none |
 | Fold every pane away | F11, or a double click on the document's tab: all of them go to the window's edge, on every page, and the arrangement is kept. The same again brings them back, and so does asking for any one of them |
 
 One part of the page has the keyboard (`ui/shell/focus.rs`). A pane that has

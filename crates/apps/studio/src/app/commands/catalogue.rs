@@ -298,7 +298,7 @@ fn unsaved(app: &App) -> Option<String> {
 fn closable(app: &App) -> Option<String> {
     match app.front_page() {
         Page::Doc(Doc::Map) | Page::World => Some("World is pinned: File > Close level closes it".to_owned()),
-        Page::Link(link) => link.close_off().map(str::to_owned),
+        page @ Page::Link(_) => (!app.strip_pages().contains(&page)).then(|| "Nothing is open".to_owned()),
         Page::Doc(_) | Page::Scripts | Page::Cinematics | Page::Sky => None,
         page @ Page::Tag => Some(format!("{} stays open", app.page_title(page))),
     }
@@ -1171,15 +1171,14 @@ mod tests {
     }
 
     #[test]
-    fn close_page_is_off_on_home_even_with_other_pages_open() {
+    fn close_page_closes_home_and_is_off_with_nothing_open() {
         let mut app = App::new();
         let close = keyed(K::ClosePage).unwrap();
-        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
-        app.open_page("games").unwrap();
-        assert!(matches!(action(&app, close), Some(Action::ClosePage)));
         app.open_page("home").unwrap();
+        assert!(matches!(action(&app, close), Some(Action::ClosePage)));
+        app.close_front_page().unwrap();
         assert!(action(&app, close).is_none());
-        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Nothing is open"));
     }
 
     /// The rows of the open level are off with none open and say why;

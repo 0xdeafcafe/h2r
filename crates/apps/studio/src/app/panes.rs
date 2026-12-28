@@ -17,11 +17,20 @@ pub const PAGES: &str = "page";
 pub const LIBRARY: &str = "library";
 /// The id of the Level, what is in the level in front.
 pub const LEVEL: &str = "level";
+/// The id of the Package, what is saved to it.
+pub const PACKAGE: &str = "package";
 /// The id of the assistant.
 pub const ASSISTANT: &str = "assistant";
 /// The key the window's own panes are closed under: closed on one page,
 /// they are closed on all.
 pub const WINDOW: &str = "window";
+
+/// The Level, the Library and the Package are part of the window: their
+/// place can be put away to its edge, where their names stay, and nothing
+/// closes them.
+pub fn stays(id: &str) -> bool {
+    [LEVEL, LIBRARY, PACKAGE].contains(&id)
+}
 
 /// Where a pane sits. Those of one place share it, as tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -167,8 +176,34 @@ impl Panes {
         if self.screen.is_empty() { PAGES } else { self.screen }
     }
 
+    /// The left put away on one page is away on all, so that the side does
+    /// not come and go between tabs.
     pub fn layout(&self, screen: &str) -> Layout {
-        self.kept.get(screen).cloned().unwrap_or_default()
+        let mut layout = self.kept.get(screen).cloned().unwrap_or_default();
+        layout.shut.retain(|id| !stays(id));
+        if self.kept.get(WINDOW).is_some_and(|l| l.away.contains(&Place::Left)) {
+            layout.away.insert(Place::Left);
+        }
+        layout
+    }
+
+    /// Put `place` away to the window's edge.
+    pub fn put_away(&mut self, screen: &str, place: Place) {
+        self.edit(if place == Place::Left { WINDOW } else { screen }).away.insert(place);
+    }
+
+    /// Dock `place` again.
+    pub fn take_out(&mut self, screen: &str, place: Place) {
+        self.edit(screen).away.remove(&place);
+        if place == Place::Left {
+            self.edit(WINDOW).away.remove(&place);
+        }
+    }
+
+    /// [`Layout::show`] on `screen`, the left taken out for every page.
+    pub fn show(&mut self, screen: &str, id: &str, place: Place) {
+        self.take_out(screen, place);
+        self.edit(screen).show(id, place);
     }
 
     pub fn edit(&mut self, screen: &str) -> &mut Layout {
@@ -246,10 +281,25 @@ mod tests {
         assert_eq!(back.layout("tag"), panes.layout("tag"));
         assert_eq!(back.layout("tag").sizes.get(&Place::Left), Some(&301.0));
         assert_eq!(back.layout("world"), panes.layout("world"));
-        let bad = Panes::restore(&json!({ "tag": { "sizes": "wide", "moved": { "links": "ceiling" } }, "world": { "shut": ["level"] } }));
+        let bad = Panes::restore(&json!({ "tag": { "sizes": "wide", "moved": { "links": "ceiling" } }, "world": { "shut": ["links"] } }));
         assert_eq!(bad.layout("tag"), Layout::default());
-        assert!(bad.layout("world").shut.contains("level"));
+        assert!(bad.layout("world").shut.contains("links"));
         assert_eq!(Panes::restore(&Value::Null), Panes::default());
+    }
+
+    #[test]
+    fn the_left_is_put_away_for_every_page_and_its_own_tabs_never_close() {
+        let mut panes = Panes::default();
+        panes.put_away("world", Place::Left);
+        assert!(panes.layout("home").away.contains(&Place::Left));
+        panes.show("home", LIBRARY, Place::Left);
+        assert!(!panes.layout("world").away.contains(&Place::Left));
+        panes.put_away("world", Place::Right);
+        assert!(!panes.layout("home").away.contains(&Place::Right));
+        for id in [LEVEL, LIBRARY, PACKAGE] {
+            panes.edit("world").shut.insert(id.to_owned());
+            assert!(panes.layout("world").shows(id, Place::Left), "{id}");
+        }
     }
 
     #[test]

@@ -1074,7 +1074,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Link(crate::app::shell::LinkPage::Home)), Body::Page(crate::app::shell::LinkPage::Home));
     let view = app.frame_view();
     assert_eq!(view["front"], "home");
-    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": true}));
+    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Home", "pinned": false, "front": true}));
     assert_eq!(view["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
 }
 
@@ -1552,19 +1552,20 @@ fn scripts_and_cinematics_are_keyed_by_the_open_level() {
 /// The close commands cannot remove Home or let a background close
 /// take the keyboard away from it. File > Close scenario closes the map.
 #[test]
-fn home_survives_close_page_close_others_and_close_scenario() {
+fn home_closes_as_any_tab_and_stays_through_close_others_and_close_scenario() {
     use super::shell::CloseBatch;
-    let t = Temp::new("home-pinned");
+    let t = Temp::new("home-closes");
     let mut app = level_app(&t.0);
     let kit = Doc::Tag(kit_id());
     app.dispatch(Action::OpenDoc(kit));
     app.dispatch(Action::ShowHome);
     let before = app.strip_pages();
     assert_eq!(before.first(), Some(&Page::Link(LinkPage::Home)));
-    assert!(app.close_front_page().unwrap_err().contains("pinned"));
-    app.dispatch(Action::ClosePage);
-    app.close_link_page(LinkPage::Home);
-    assert!(app.home_front());
+    app.close_front_page().unwrap();
+    assert!(!app.home_front(), "what was behind it comes in front");
+    assert_eq!(app.strip_pages(), before[1..]);
+    app.dispatch(Action::ShowHome);
+    app.sync_pages();
     assert_eq!(app.strip_pages(), before);
 
     app.dispatch(Action::CloseBatch(Some(Doc::Map), CloseBatch::Others));
@@ -1575,6 +1576,9 @@ fn home_survives_close_page_close_others_and_close_scenario() {
     app.dispatch(Action::CloseDoc(Doc::Map));
     assert_eq!(app.strip_pages(), [Page::Link(LinkPage::Home)]);
     assert!(app.home_front());
+    app.close_front_page().unwrap();
+    assert!(app.strip_pages().is_empty());
+    assert!(app.close_front_page().is_err(), "nothing is open");
 }
 
 /// The keyboard's way through the strip: the next and the previous page,

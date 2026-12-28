@@ -102,6 +102,10 @@ const PARTS: &[Part] = &[
         let names = vec![w.name; w.many.clamp(1, 12)];
         tabs::foot_tabs(ui, "foot", &names, 0, w.room);
     }),
+    ("tabs down the side", |ui, w| {
+        let all = vec![("side", tabs::PaneTab::new(w.name).note(Some("12"))); w.many.clamp(1, 4)];
+        tabs::side_tabs(ui, "side", &all, None, [size::FOOT_TAB, w.room]);
+    }),
     ("fields", |ui, w| {
         let tip = Tip::new("Field", "Holds a value");
         TextField::new("text", tip, w.name, w.room).show(ui, &mut String::new());

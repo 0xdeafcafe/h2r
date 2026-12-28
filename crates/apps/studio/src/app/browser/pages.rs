@@ -58,6 +58,8 @@ pub struct Tabs {
     /// The tab whose document would go with changes nobody saved: a second
     /// Close in a row lets them go.
     asked: Option<Doc>,
+    /// Home's tab was closed. With nothing else open it is there all the same.
+    home_shut: bool,
 }
 
 impl Tabs {
@@ -193,7 +195,9 @@ impl App {
     /// The strip: Home, the level and its own pages, the tool pages and the
     /// tags.
     pub fn strip_pages(&self) -> Vec<Page> {
-        let mut pages = vec![Page::Link(LinkPage::Home)];
+        let home = Page::Link(LinkPage::Home);
+        let mut pages = Vec::new();
+        pages.extend((!self.tabs.home_shut || self.front_page() == home).then_some(home));
         pages.extend(self.tabs.has(Doc::Map).then_some(Page::World));
         pages.extend(&self.tabs.level);
         pages.extend(self.tabs.links.iter().map(|&p| Page::Link(p)));
@@ -830,7 +834,9 @@ impl App {
     /// Link page `page` is on the strip, and the tab in front keeps its link.
     fn hold_page(&mut self, page: LinkPage) {
         self.keep_link();
-        if page != LinkPage::Home && !self.tabs.links.contains(&page) {
+        if page == LinkPage::Home {
+            self.tabs.home_shut = false;
+        } else if !self.tabs.links.contains(&page) {
             self.tabs.links.push(page);
         }
     }
@@ -838,6 +844,7 @@ impl App {
     /// Take link page `page` off the strip. In front, it gives way to the
     /// tab it was over.
     pub fn close_tool_page(&mut self, page: LinkPage) {
+        self.tabs.home_shut |= page == LinkPage::Home;
         self.tabs.links.retain(|&p| p != page);
         if self.front_page() == Page::Link(page) {
             self.leave_link();
@@ -845,9 +852,7 @@ impl App {
     }
 
     pub fn close_link_page(&mut self, page: LinkPage) {
-        if page.close_off().is_none() {
-            self.close_tool_page(page);
-        }
+        self.close_tool_page(page);
     }
 
     /// Take a page of the level's own off the strip. In front, it gives way

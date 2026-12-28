@@ -88,7 +88,7 @@ pub enum Page {
 }
 
 impl Page {
-    /// Home and the level begin the strip, and stay there.
+    /// Home, while it is open, and the level begin the strip.
     pub(crate) fn stays_first(self) -> bool {
         matches!(self, Page::World | Page::Link(LinkPage::Home))
     }
@@ -126,8 +126,8 @@ pub(crate) fn moved(mut pages: Vec<Page>, page: Page, slot: usize) -> Vec<Page> 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkPage {
     /// Home (`home:Home`; docs/apps/studio/home.md): where a
-    /// level or a package is picked. Open at every launch, and the page
-    /// the window falls back to when nothing else is open.
+    /// level or a package is picked. Open at every launch, and closed as
+    /// any other tab is.
     Home,
     /// The disc being read the first time, level by level
     /// (`disc:getting-ready`; docs/apps/studio/home.md). Its tab opens and
@@ -281,13 +281,6 @@ impl LinkPage {
         LinkPage::Kit,
     ];
 
-    /// Whether this page starts with the Library beside it: the tools that
-    /// open and edit tags. Every other link page has it only while it is
-    /// asked for (`App::show_library`).
-    pub fn library_beside(self) -> bool {
-        matches!(self, LinkPage::Make | LinkPage::NewPicture | LinkPage::Strings)
-    }
-
     /// Whether it is a part of the running game's one screen: these pages
     /// share a tab, and the page says which part is in front.
     pub fn of_the_game(self) -> bool {
@@ -332,11 +325,6 @@ impl LinkPage {
             _ => key,
         };
         Self::ALL.into_iter().find(|p| p.key() == key)
-    }
-
-    /// A pinned link stays in the strip even with another page open.
-    pub fn close_off(self) -> Option<&'static str> {
-        (self == LinkPage::Home).then_some("Home is pinned and cannot be closed")
     }
 
     /// Its name in the strip.

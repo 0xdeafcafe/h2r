@@ -12,7 +12,7 @@ use super::window_panes::{self, WindowPane};
 use super::{Cx, FLAGS, Pane, Place, Shell, doc_tabs, empty};
 use crate::app::App;
 use crate::app::frame::Drawer;
-use crate::app::panes::{ASSISTANT, LEVEL, LIBRARY, Layout, PAGES, Seen, WINDOW};
+use crate::app::panes::{ASSISTANT, LEVEL, LIBRARY, Layout, PAGES, Seen, WINDOW, stays};
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command as K;
 use crate::theme;
@@ -22,6 +22,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pane::{self, PaneHit, Pin, Side, Splitter, Title};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tabs::PaneTab;
 use crate::ui::kit::{bar, drag, field, keys, tabs, touch};
 
 /// What a pane carried by its title is an entry of.
@@ -50,6 +51,8 @@ enum Kind {
 struct Item {
     pane: Pane,
     kind: Kind,
+    /// It may be in front before another is picked.
+    leads: bool,
 }
 
 impl Item {
@@ -216,31 +219,33 @@ impl Shell {
         let chat = self.chat_at_foot(app);
         let beside = self.shared.iter().enumerate().filter(|(_, p)| {
             let id = p.pane().id;
-            !(chat && id == ASSISTANT) && (p.beside(app, page) || (empty && id == LIBRARY))
+            !(chat && id == ASSISTANT) && p.beside(app, page)
         });
-        let mut items: Vec<Item> = beside.map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i) }).collect();
+        let mut items: Vec<Item> = beside.map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i), leads: p.leads(app, page) }).collect();
         if let Some(n) = n {
-            items.extend(self.screens[n].panes(app).into_iter().map(|pane| Item { pane, kind: Kind::Own }));
+            items.extend(self.screens[n].panes(app).into_iter().map(|pane| Item { pane, kind: Kind::Own, leads: true }));
         }
         if empty {
-            items.push(Item { pane: empty::PROPERTIES, kind: Kind::Own });
+            items.push(Item { pane: empty::PROPERTIES, kind: Kind::Own, leads: true });
         }
         // At the left what is in the document in front is the first tab:
         // the Level, or the page's own. The others keep their order.
         let follows = |i: &Item| i.pane.place == Place::Left && matches!(i.kind, Kind::Shared(_)) && i.pane.id != LEVEL;
         items.sort_by_key(follows);
-        items.extend(WindowPane::ALL.map(|p| Item { pane: p.pane(), kind: Kind::Window(p) }));
+        items.extend(WindowPane::ALL.map(|p| Item { pane: p.pane(), kind: Kind::Window(p), leads: true }));
         items
     }
 
     /// Which of `here`, the panes at `place`, is in front until another is
     /// picked: the one page `n` names, else the first of its own, so that
-    /// the Library and the others it shares stand behind it, else the first.
+    /// the Library and the others it shares stand behind it, else the first
+    /// that leads.
     fn starts(&self, n: Option<usize>, place: Place, items: &[Item], here: &[usize]) -> usize {
         let named = n.and_then(|n| self.screens[n].starts_on(place));
         let named = named.and_then(|id| here.iter().position(|&i| items[i].pane.id == id));
         let own = || here.iter().position(|&i| matches!(items[i].kind, Kind::Own));
-        named.or_else(own).unwrap_or(0)
+        let leads = || here.iter().position(|&i| items[i].leads);
+        named.or_else(own).or_else(leads).unwrap_or(0)
     }
 
     /// The open panes by their place: those docked, and those put away.
@@ -332,9 +337,8 @@ impl Shell {
         let n = self.screen_of(app, page);
         let id = n.map_or(PAGES, |n| self.screens[n].kept_as(app));
         let Some(item) = self.items(n, app, page, empty::shows(app, page)).into_iter().find(|i| i.pane.id == pane) else { return };
-        let layout = app.frame.panes.edit(id);
-        let place = place_of(layout, &item);
-        layout.show(pane, place);
+        let place = place_of(&app.frame.panes.layout(id), &item);
+        app.frame.panes.show(id, pane, place);
         if place == Place::Foot {
             app.frame.drawer = None;
         }
@@ -355,9 +359,8 @@ impl Shell {
                 cx.studio.show_window_pane(cx.app, Some(p));
             }
             _ => {
-                let layout = cx.app.frame.panes.edit(id);
-                let place = place_of(layout, item);
-                layout.show(item.pane.id, place);
+                let place = place_of(&cx.app.frame.panes.layout(id), item);
+                cx.app.frame.panes.show(id, item.pane.id, place);
                 if place == Place::Foot {
                     cx.studio.show_window_pane(cx.app, None);
                 }
@@ -420,7 +423,7 @@ impl Shell {
         let mut layout = cx.app.frame.panes.layout(id);
         if self.seek.is_some() && layout.away.remove(&Place::Left) {
             // A pane at the left that was put away comes back to be searched.
-            cx.app.frame.panes.edit(id).away.remove(&Place::Left);
+            cx.app.frame.panes.take_out(id, Place::Left);
         }
         let (mut docked, mut away) = self.groups(n, &layout, &items, cx);
         self.docked = docked.iter().map(|g| g.place).collect();
@@ -437,7 +440,17 @@ impl Shell {
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let mut frame = Dock::new(ui, all);
         let status = frame.cut(Edge::Bottom, Len::Is(size::STATUS));
-        let row = frame.cut(Edge::Bottom, Len::Is(if away.is_empty() { 0. } else { EDGE }));
+        let filled = self.filled.and_then(|id| docked.iter().find_map(|g| Some((g, g.here.iter().position(|&i| items[i].pane.id == id)?))));
+        // What is put away has its names at the edge it went to: the left's
+        // down the side, the others' along the foot. A pane that fills the
+        // window leaves the left's in sight too.
+        let mut side: Vec<usize> = away.iter().filter(|g| g.place == Place::Left).flat_map(|g| g.here.iter().copied()).collect();
+        if filled.is_some_and(|(g, _)| g.place != Place::Left) {
+            side.extend(docked.iter().filter(|g| g.place == Place::Left).flat_map(|g| g.here.iter().copied()));
+        }
+        let edge: Vec<usize> = away.iter().filter(|g| g.place != Place::Left).flat_map(|g| g.here.iter().copied()).collect();
+        let row = frame.cut(Edge::Bottom, Len::Is(if edge.is_empty() { 0. } else { EDGE }));
+        let rail = frame.cut(Edge::Left, Len::Is(if side.is_empty() { 0. } else { EDGE }));
         let r = frame.rest().pad(Pad { bottom: 0., ..Pad::all(size::PANE_GAP) });
         let locked = cx.app.frame.panel.locked;
         let mut asks = Vec::new();
@@ -445,9 +458,9 @@ impl Shell {
         self.parts.clear();
         let mut seen: Vec<(usize, Area)> = Vec::new();
 
-        let filled = self.filled.and_then(|id| docked.iter().find_map(|g| Some((g, *g.here.iter().find(|&&i| items[i].pane.id == id)?))));
-        if let Some((g, i)) = filled {
-            let alone = Group { place: g.place, here: vec![i], on: 0 };
+        if let Some((g, on)) = filled {
+            // The panes of its place keep their tabs.
+            let (alone, i) = (Group { place: g.place, here: g.here.clone(), on }, g.here[on]);
             self.parts.push((Part::Pane(g.place), r));
             self.group(cx, id, &items, &alone, r, Look::Filled, &mut asks);
             seen.push((i, r));
@@ -512,15 +525,23 @@ impl Shell {
             seen.push((i, at));
         }
 
-        let edge: Vec<usize> = away.iter().flat_map(|g| g.here.iter().copied()).collect();
-        let words: Vec<(&str, String)> = edge.iter().map(|&i| (items[i].pane.id, self.tab_words(cx, n, &items[i]))).collect();
-        let words: Vec<(&str, &str)> = words.iter().map(|(id, words)| (*id, words.as_str())).collect();
-        let on = self.out.and_then(|id| edge.iter().position(|&i| items[i].pane.id == id));
         let mut picked = None;
-        if !words.is_empty() {
-            part(cx, "##edge-row", row, false, None, |cx| {
-                let tabs_area = row.paint(t::WINDOW).pad(Pad::sides(space::edge(), 0.));
-                picked = tabs_area.draw(cx.ui, |_| tabs::edge_tabs(cx.ui, "edge", &words, on)).flatten();
+        for (at, here) in [(row, &edge), (rail, &side)] {
+            if here.is_empty() {
+                continue;
+            }
+            let notes: Vec<Option<String>> = here.iter().map(|&i| self.tab_note(cx, n, &items[i])).collect();
+            let all: Vec<(&str, PaneTab<'_>)> = here.iter().zip(&notes)
+                .map(|(&i, note)| (items[i].pane.id, PaneTab::new(items[i].pane.words).note(note.as_deref()))).collect();
+            let on = self.out.and_then(|id| here.iter().position(|&i| items[i].pane.id == id));
+            let down = std::ptr::eq(here, &side);
+            part(cx, if down { "##edge-side" } else { "##edge-row" }, at, false, None, |cx| {
+                let area = at.paint(t::WINDOW);
+                let area = if down { area.pad(Pad::sides(0., space::edge())) } else { area.pad(Pad::sides(space::edge(), 0.)) };
+                let hit = area.draw(cx.ui, |area| {
+                    if down { tabs::side_tabs(cx.ui, "edge", &all, on, area.size()) } else { tabs::edge_tabs(cx.ui, "edge", &all, on) }
+                });
+                picked = hit.flatten().map(|to| here[to]).or(picked);
             });
         }
         let mut said = if empty { Default::default() } else { n.map(|n| self.screens[n].status(cx.app)).unwrap_or_default() };
@@ -536,11 +557,17 @@ impl Shell {
         cx.studio.chrome.said = said;
         cx.studio.status_row(ui, cx.app, status);
         if let Some(pick) = picked {
-            if on == Some(pick) {
+            let pane = items[pick].pane.id;
+            if self.docked.contains(&place_of(&layout, &items[pick])) && !self.folded {
+                // It is there, under the pane that fills the window.
+                self.filled = None;
+                self.show(cx, id, &items[pick]);
+                self.want = Some((Part::Pane(place_of(&layout, &items[pick])), TRIES));
+            } else if self.out == Some(pane) {
                 self.out = None;
                 self.want = Some((Part::Document, TRIES));
             } else {
-                self.out = Some(items[edge[pick]].pane.id);
+                self.out = Some(pane);
                 self.want = Some((Part::Out, TRIES));
             }
         }
@@ -625,14 +652,13 @@ impl Shell {
         });
     }
 
-    /// A pane's word on its tab, and its count.
-    fn tab_words(&self, cx: &mut Cx<'_, '_>, n: Option<usize>, item: &Item) -> String {
-        let note = match item.kind {
+    /// What a pane's tab says after its name: how many wait in it, or what.
+    fn tab_note(&self, cx: &mut Cx<'_, '_>, n: Option<usize>, item: &Item) -> Option<String> {
+        match item.kind {
             Kind::Window(p) => cx.studio.window_pane_note(cx.app, p),
             Kind::Shared(i) => self.shared[i].note(cx.app),
             Kind::Own => n.and_then(|n| self.screens[n].note(cx.app, item.pane.id)),
-        };
-        note.map_or_else(|| item.pane.words.to_owned(), |note| format!("{} {note}", item.pane.words))
+        }
     }
 
     /// Draw group `g` over `r`: the title of the pane in front, its content
@@ -647,12 +673,12 @@ impl Shell {
         let has = self.has == me;
         let n = self.now;
         let foot = if g.here.len() > 1 { size::FOOT_TAB } else { 0.0 };
-        let words: Vec<String> = if foot > 0.0 { g.here.iter().map(|&i| self.tab_words(cx, n, &items[i])).collect() } else { Vec::new() };
-        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let notes: Vec<Option<String>> = if foot > 0.0 { g.here.iter().map(|&i| self.tab_note(cx, n, &items[i])).collect() } else { Vec::new() };
+        let words: Vec<PaneTab<'_>> = g.here.iter().zip(&notes).map(|(&i, note)| PaneTab::new(items[i].pane.words).note(note.as_deref())).collect();
         let owner = if item.fixed() { WINDOW } else { id };
         let name = format!("{}###pane-{owner}-{}", p.words, p.id);
         let tabs = |ui: &Ui, w: f32, asks: &mut Vec<Ask>| {
-            if let Some(to) = tabs::foot_tabs(ui, &format!("{id}-{}", g.place.id()), &words, g.on, w) {
+            if let Some(to) = tabs::pane_tabs(ui, &format!("{id}-{}", g.place.id()), &words, &[], g.on, w) {
                 asks.push(Ask::Front(g.here[to]));
             }
         };
@@ -721,8 +747,13 @@ impl Shell {
                 }
             }
             Kind::Shared(n) if self.shared[n].leaves(true) => {}
-            // Beside a page that has it only when it is asked for, it goes.
-            _ if pane == LIBRARY && cx.app.frame.library.asked && !empty::shows(cx.app, cx.page) => cx.app.frame.library.asked = false,
+            // Slid out it goes back to the edge, docked its place does.
+            _ if stays(pane) => {
+                if self.out != Some(pane) {
+                    let place = place_of(&cx.app.frame.panes.layout(id), item);
+                    cx.app.frame.panes.put_away(id, place);
+                }
+            }
             _ if pane == ASSISTANT => cx.app.frame.assistant.out = false,
             _ => {
                 cx.app.frame.panes.edit(id).shut.insert(pane.to_owned());
@@ -743,6 +774,7 @@ impl Shell {
             Ask::Keys(part) => self.want = (part != Part::Out).then_some((part, TRIES)),
             Ask::Front(i) | Ask::Pin(i) => {
                 self.show(cx, id, &items[i]);
+                self.filled = self.filled.map(|_| items[i].pane.id);
                 self.want = Some((Part::Pane(place(cx, i)), TRIES));
             }
             Ask::Float(i) => {
@@ -761,7 +793,7 @@ impl Shell {
                 self.want = Some((Part::Pane(place(cx, i)), TRIES));
             }
             Ask::PutAway(at) => {
-                cx.app.frame.panes.edit(id).away.insert(at);
+                cx.app.frame.panes.put_away(id, at);
                 if at == Place::Foot {
                     cx.studio.show_window_pane(cx.app, None);
                 }
@@ -771,6 +803,7 @@ impl Shell {
             Ask::Move(i, to) => {
                 let pane = items[i].pane;
                 cx.app.frame.panes.edit(id).dock(pane.id, to, pane.place);
+                cx.app.frame.panes.take_out(id, to);
                 if to == Place::Foot {
                     cx.studio.show_window_pane(cx.app, None);
                 }
@@ -940,7 +973,7 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
             _ => Pin::Hide,
         },
         menu: true,
-        closes: true,
+        closes: !stays(p.id),
         moves: !(item.fixed() || locked || out),
         fills: !out,
         key: if let Look::Docked(n) = look { Bound::Shell(K::Pane(n)) } else { p.key },
@@ -994,7 +1027,7 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
     } else if MenuRow::new("pane-hide", "Hide").does("Puts the panes here away to the window's edge").show(ui) {
         asks.push(Ask::PutAway(place));
     }
-    if MenuRow::new("pane-close", "Close").does("Closes the pane. The Window menu brings it back").show(ui) {
+    if !stays(p.id) && MenuRow::new("pane-close", "Close").does("Closes the pane. The Window menu brings it back").show(ui) {
         asks.push(Ask::Close(i));
     }
 }

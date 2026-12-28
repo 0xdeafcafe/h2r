@@ -107,16 +107,6 @@ fn is_preview(app: &App, doc: Doc) -> bool {
     app.tabs().iter().any(|tab| tab.doc == doc && tab.preview)
 }
 
-/// Home stays in the document list and in the saved order. Only the
-/// starting pages show its tab. Offsets into the full list still drive
-/// moves and the overflow menu, even when the first tab is out of sight.
-fn strip_start(page: Page) -> usize {
-    match page {
-        Page::Link(LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::GettingReady) => 0,
-        _ => 1,
-    }
-}
-
 /// The tabs that fit in `room`, in their order: the first ones, and always
 /// the one in `front`.
 fn visible(widths: &[f32], front: Option<usize>, room: f32) -> Vec<usize> {
@@ -203,14 +193,12 @@ fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: b
     let room = dock.rest();
     let mut entries = entries(app);
     let page = app.front_page();
-    let start = strip_start(page);
     let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
-    let mut widths: Vec<f32> = entries[start..].iter().enumerate().map(|(i, e)| doc_tab(e, Some(start + i) == front, focused).width(ui)).collect();
+    let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front, focused).width(ui)).collect();
     if widths.iter().sum::<f32>() > room.width() {
         widths.iter_mut().for_each(|w| *w = w.min(size::TAB_LIMIT));
     }
-    let active = front.map(|i| i - start);
-    if let Some(f) = active {
+    if let Some(f) = front {
         widths[f] = widths[f].min(room.width());
     }
     let mut asked = None;
@@ -220,14 +208,14 @@ fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: b
             asked = Some((i, Did::Hit(TabHit::Close)));
         }
     }
-    let shown: Vec<_> = visible(&widths, active, room.width()).into_iter().map(|i| start + i).collect();
+    let shown: Vec<_> = visible(&widths, front, room.width());
     shell.tab_name.take_if(|draft| !shown.iter().any(|&i| {
         let page = entries[i].page;
         page == draft.of.page && app.page_key(page) == draft.of.key
     }));
     let (min, max) = room.corners();
     let mut stops = vec![min[0]];
-    let cells: Vec<_> = shown.iter().map(|&i| Len::Is(widths[i - start])).collect();
+    let cells: Vec<_> = shown.iter().map(|&i| Len::Is(widths[i])).collect();
     for (&i, cell) in shown.iter().zip(room.columns(&cells, 0.0)) {
         let e = &entries[i];
         let (min, max) = cell.corners();
@@ -238,8 +226,7 @@ fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: b
                 return;
             }
             let hit = doc_tab(e, Some(i) == front, focused)
-                .show_in(ui, cell.width(), i - start, widths.len())
-                .map(|(to, hit)| (to + start, hit));
+                .show_in(ui, cell.width(), i, widths.len());
             if hit == Some((i, TabHit::Rename)) {
                 if let Some((target, name)) = tab_name(app, e.page) {
                     shell.tab_name = Some(Draft::new(target, &name));
@@ -270,7 +257,7 @@ fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: b
         });
     }
     // The gap after the nth tab in sight, among them all.
-    let gap = |n: usize| n.checked_sub(1).map_or(start, |n| shown[n] + 1);
+    let gap = |n: usize| n.checked_sub(1).map_or(0, |n| shown[n] + 1);
     let first = entries.iter().filter(|e| e.page.stays_first()).count();
     let landed = drag::land_along(ui, min, max, &stops, |c, n| {
         matches!(&c.what, Cargo::Entry { of, .. } if of == tabs::TAB).then(|| {
@@ -481,13 +468,13 @@ enum StripClose {
     Level(Page),
 }
 
-/// The close the strip offers on `page`, if any: Home stays. The level's
+/// The close the strip offers on `page`, if any. The level's
 /// closes the level as File > Close level does, asking about its edits.
 fn close_from_strip(page: Page) -> Option<StripClose> {
     match page {
         Page::World | Page::Doc(Doc::Map) => Some(StripClose::Doc(Doc::Map)),
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
-        Page::Link(link) => link.close_off().is_none().then_some(StripClose::Link(link)),
+        Page::Link(link) => Some(StripClose::Link(link)),
         Page::Scripts | Page::Cinematics | Page::Sky => Some(StripClose::Level(page)),
         Page::Tag => None,
     }
@@ -569,10 +556,10 @@ fn link_tip(link: LinkPage) -> &'static str {
 mod tests {
     use super::*;
 
-    /// Every tab but Home's closes, the level's as File > Close level does
+    /// Every tab closes, the level's as File > Close level does
     /// (docs/apps/studio/frame.md, "Documents").
     #[test]
-    fn the_strip_closes_every_tab_but_home() {
+    fn the_strip_closes_every_tab() {
         for level in [Page::World, Page::Doc(Doc::Map)] {
             assert_eq!(close_from_strip(level), Some(StripClose::Doc(Doc::Map)));
         }
@@ -582,8 +569,7 @@ mod tests {
         }
         assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));
         for link in LinkPage::ALL {
-            let expected = (link != LinkPage::Home).then_some(StripClose::Link(link));
-            assert_eq!(close_from_strip(Page::Link(link)), expected);
+            assert_eq!(close_from_strip(Page::Link(link)), Some(StripClose::Link(link)));
             assert!(!link_tip(link).is_empty() && link_tip(link) != link.title());
         }
     }
@@ -646,16 +632,6 @@ mod tests {
         step(&mut app, Step::Click(to.into(), Button::Left));
         step(&mut app, Step::Wait(3));
         assert_eq!(app.strip_pages(), [before[0], before[2], before[1]], "the menu does it without the mouse");
-    }
-
-    #[test]
-    fn only_the_starting_pages_keep_home_in_the_drawn_strip() {
-        for page in [LinkPage::Home, LinkPage::Guide, LinkPage::Games, LinkPage::GettingReady] {
-            assert_eq!(strip_start(Page::Link(page)), 0);
-        }
-        for page in [Page::World, Page::Tag, Page::Doc(Doc::Rules), Page::Link(LinkPage::Settings), Page::Link(LinkPage::Shortcuts)] {
-            assert_eq!(strip_start(page), 1);
-        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ const PROBLEMS: &str = "win:###pane-window-problems";
 fn the_top_pane_can_ask_for_height_without_changing_the_column_width() {
     let preview = Pane::new("preview", "Preview", crate::ui::kit::icon::Icon::Show, Place::Right);
     let changes = Pane::new("changes", "Changes", crate::ui::kit::icon::Icon::Undo, Place::Below);
-    let mut items = [Item { pane: preview, kind: Kind::Own }, Item { pane: changes, kind: Kind::Own }];
+    let mut items = [Item { pane: preview, kind: Kind::Own, leads: true }, Item { pane: changes, kind: Kind::Own, leads: true }];
     let groups = [Group { place: Place::Right, here: vec![0], on: 0 }, Group { place: Place::Below, here: vec![1], on: 0 }];
     assert_eq!(usual(&items, &groups, Place::Below, 768.0), changes.size);
     items[0].pane.top_height = Some(size::TAG_PREVIEW);
@@ -98,8 +98,8 @@ fn no_page_with_a_pane_of_its_own_at_the_left_starts_on_the_library() {
     let shell = Shell::new();
     let mut had = Vec::new();
     for (n, screen) in shell.screens.iter().enumerate() {
-        let shared = shell.shared.iter().enumerate().map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i) });
-        let own = screen.panes(&app).into_iter().map(|pane| Item { pane, kind: Kind::Own });
+        let shared = shell.shared.iter().enumerate().map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i), leads: true });
+        let own = screen.panes(&app).into_iter().map(|pane| Item { pane, kind: Kind::Own, leads: true });
         let items: Vec<Item> = shared.chain(own).collect();
         let here: Vec<usize> = (0..items.len()).filter(|&i| items[i].pane.place == Place::Left).collect();
         let front = &items[here[shell.starts(Some(n), Place::Left, &items, &here)]];
@@ -229,7 +229,7 @@ fn every_pane_folds_away_and_comes_back() {
     assert!(rig.rect(PLACES).is_none());
     assert!(rig.rect("win:###screen-shortcuts").unwrap()[0] < page[0], "the document takes the room");
     assert!(rig.app.frame.panes.layout("shortcuts").away.is_empty(), "the arrangement is as it was");
-    rig.click("##edge-row>###edge-places");
+    rig.click("##edge-side>###edge-places");
     assert_eq!(rig.has(), Part::Out, "one slides out while the rest stay away");
     rig.step(Step::Key(Key::F11, 1));
     assert_eq!((rig.rect(PLACES), rig.rect("win:###screen-shortcuts")), (Some(pane), Some(page)));
@@ -245,12 +245,43 @@ fn every_pane_folds_away_and_comes_back() {
     assert_eq!(rig.rect(PLACES), Some(pane));
 }
 
+/// The Library and the Package are beside every page, the Level with one
+/// open. The left put away leaves their names down the window's side, on
+/// this page and the next.
+#[test]
+fn nothing_hides_the_names_at_the_left() {
+    let Some(mut rig) = Rig::new() else { return };
+    let app = App::new();
+    let shell = Shell::new();
+    for page in [Page::World, Page::Link(crate::app::shell::LinkPage::Home), Page::Link(crate::app::shell::LinkPage::Settings), Page::Doc(crate::app::Doc::Package)] {
+        let left: Vec<_> = shell.items(None, &app, page, false).iter().filter(|i| i.pane.place == Place::Left).map(|i| i.pane.id).collect();
+        assert_eq!(left, [LIBRARY, "package"], "{page:?}");
+    }
+    let names = ["##edge-side>###edge-places", "##edge-side>###edge-library", "##edge-side>###edge-package"];
+    assert!(rig.rect(names[1]).is_none(), "docked, they are its tabs");
+    rig.app.frame.panes.put_away("shortcuts", Place::Left);
+    rig.wait();
+    let at = names.map(|name| rig.rect(name).expect(name));
+    assert!(at.windows(2).all(|p| p[0][3] <= p[1][1]) && at.iter().all(|r| r[3] - r[1] > r[2] - r[0]), "{at:?}");
+    rig.app.dispatch(Action::ShowHome);
+    rig.wait();
+    assert!(rig.rect(names[1]).is_some() && rig.rect(names[2]).is_some(), "Home keeps them");
+    rig.click(names[1]);
+    assert!(rig.rect("win:###pane-home-library").is_some() || rig.has() == Part::Out);
+    // Closing it from the Window menu puts it away, no more.
+    rig.app.frame.panes.show("home", LIBRARY, Place::Left);
+    rig.wait();
+    assert!(rig.rect(names[1]).is_none());
+    rig.pick(LIBRARY);
+    assert!(rig.rect(names[1]).is_some());
+}
+
 /// Cmd and ; goes to the pane at the left, from away too: to its search
 /// when it has one (`the_left_panes_search_has_a_key`), else to its rows.
 #[test]
 fn the_left_pane_with_no_search_takes_the_keyboard_itself() {
     let Some(mut rig) = Rig::new() else { return };
-    rig.app.frame.panes.edit("shortcuts").away.insert(Place::Left);
+    rig.app.frame.panes.put_away("shortcuts", Place::Left);
     rig.wait();
     assert!(rig.rect(PLACES).is_none());
     rig.h.hold(Key::ModCtrl, true);
