@@ -5,7 +5,7 @@ use std::cell::OnceCell;
 use dear_imgui_rs::Ui;
 use starter_map::{Kind, Mode, Template};
 
-use super::kit::{self, button::{Button, Tone}, dialog::{Body, Choice, Dialog, Foot}, field::{Combo, TextField}, icon::Icon, row::Row, tips::Tip};
+use super::kit::{self, button::{Button, Tone}, dialog::{Body, Choice, Dialog, Foot}, field::{Combo, TextField}, icon::Icon, layout, row::Row, tips::Tip, tokens::space};
 use super::map_list::MapListUi;
 use crate::app::new_map::{self, NewMapForm};
 use crate::app::{Action, App, rules_edit};
@@ -61,9 +61,9 @@ fn mode_reason(chosen: &Template, modes: &[Mode]) -> Option<String> {
 fn source(ui: &Ui, app: &App, form: &mut NewMapForm, starters: &[(&'static str, Template)],
           pictures: &mut MapListUi, gpu: &mut Gpu<'_>, open: &mut bool) {
     Dialog::new(SOURCE).show(ui, open, |list| {
-        let mut picked = None;
-        list.body(|| {
-            if list.search("new-map-search", "Find a starter or source level", &mut form.query) {
+        let picked = list.body(|| layout::column(ui, |column| {
+            column.gap(space::edge());
+            if column.put(|_| list.search("new-map-search", "Find a starter or source level", &mut form.query)) {
                 list.select(0);
             }
             let query = form.query.to_lowercase();
@@ -76,7 +76,7 @@ fn source(ui: &Ui, app: &App, form: &mut NewMapForm, starters: &[(&'static str, 
             let mut at = list.cursor(matches.len(), initial);
             let mut last = None;
             let groups = matches.chunk_by(|a, b| a.1.common(form.kind).base == b.1.common(form.kind).base).count();
-            list.list("##starters", matches.len() + groups, false, || {
+            column.put(|_| list.list("##starters", matches.len() + groups, false, || {
                 for (i, (name, t)) in matches.iter().copied().enumerate() {
                     let base = t.common(form.kind).base;
                     if last != Some(base) {
@@ -88,11 +88,12 @@ fn source(ui: &Ui, app: &App, form: &mut NewMapForm, starters: &[(&'static str, 
                     let row = Row::new(&id, &t.title).picture(image).icon(Icon::Level).does(short(&t.description));
                     if list.pick(row, at == i) { at = i; }
                 }
-            });
+            }));
             list.select(at);
-            picked = matches.get(at).map(|s| s.0);
+            let picked = matches.get(at).map(|s| s.0);
             if picked.is_none() { list.note("No starters match"); }
-        });
+            picked
+        }));
         match list.action("starter", "Choose", false, picked.is_none().then_some("Choose a starter")) {
             Some(true) => {
                 if let Some(name) = picked.filter(|name| *name != form.template) {
@@ -108,6 +109,11 @@ fn source(ui: &Ui, app: &App, form: &mut NewMapForm, starters: &[(&'static str, 
 
 fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut MapListUi,
          gpu: &mut Gpu<'_>) -> (Option<String>, bool) {
+    layout::column(ui, |column| level_fields(ui, d, app, form, pictures, gpu, column))
+}
+
+fn level_fields(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut MapListUi,
+                gpu: &mut Gpu<'_>, column: &mut layout::Column<'_>) -> (Option<String>, bool) {
     if std::mem::take(&mut form.suggest_title) && form.title.is_empty() {
         let data = app.data_root();
         for n in 1.. {
@@ -119,7 +125,7 @@ fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut
             }
         }
     }
-    let (reviewed, there, replaces, mut reason) = d.form("Name", |width| {
+    let (reviewed, there, replaces, mut reason) = column.put(|_| d.form("Name", |width| {
         let tip = Tip::new("Name", "The level name in the game's menus");
         let changed = TextField::new("new-map-name", tip, "Level name", width).select_all().show(ui, &mut form.title);
         let reviewed = d.reviewed("new-map-name", changed);
@@ -133,15 +139,15 @@ fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut
             d.error(why);
         }
         (reviewed, there, replaces, reason)
-    });
-    d.form("Kind", |width| {
+    }));
+    column.put(|_| d.form("Kind", |width| {
         let at = KINDS.iter().position(|k| k.0 == form.kind).unwrap_or_default();
         let tip = Tip::new("Kind", KINDS[at].2);
         if let Some(i) = Combo::new("new-map-kind", tip, KINDS[at].1, width).choose(ui, &KINDS.map(|k| k.1), at) {
             form.kind = KINDS[i].0;
         }
-    });
-    STARTERS.with(|cell| {
+    }));
+    column.put(|_| STARTERS.with(|cell| {
         let starters = cell.get_or_init(|| starter_map::TEMPLATES.iter()
             .filter_map(|(name, _)| Template::named(name).ok().map(|t| (*name, t))).collect());
         let Some((_, chosen)) = starters.iter().find(|(name, _)| *name == form.template) else {
@@ -181,19 +187,21 @@ fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut
         if pick { form.query.clear(); }
         let mut open = pick || ui.is_popup_open(SOURCE);
         source(ui, app, form, starters, pictures, gpu, &mut open);
+    }));
+    column.put(|_| {
+        d.destination_slot();
+        form.destination.draw_for_edits(ui, app, d, &mut form.saves_to);
     });
-    d.destination_slot();
-    form.destination.draw_for_edits(ui, app, d, &mut form.saves_to);
     reason = reason.or_else(|| form.destination.blocked(&form.saves_to).map(str::to_owned));
     if let Some(there) = there.as_ref().filter(|_| REPLACES && (reviewed || form.replace)) {
-        d.form("", |_| {
+        column.put(|_| d.form("", |_| {
             let tip = Tip::new("Replace the existing level", "Keeps the old level aside. File > Bring back the replaced map swaps the two.");
             kit::button::check(ui, "new-map-replace", &tip, &mut form.replace, false, None);
-        });
-        d.form("", |_| d.ask(&format!("Replace {}?", there.title), &format!("This replaces {}.", there.holds)));
+        }));
+        column.put(|_| d.form("", |_| d.ask(&format!("Replace {}?", there.title), &format!("This replaces {}.", there.holds))));
     }
     if form.built && let Some(e) = app.new_map_error() {
-        d.form("", |_| super::states::failed(ui, "The level was not built", e));
+        column.put(|_| d.form("", |_| super::states::failed(ui, "The level was not built", e)));
     }
     (reason, replaces)
 }
