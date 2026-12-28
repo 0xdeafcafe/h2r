@@ -13,7 +13,7 @@ use crate::app::shell_tests::Temp;
 use crate::play::warm::PlayState;
 
 fn at(w: &Walk<'_>, kind: BlockKind) -> Result<f32> {
-    let place = w.app.session.scenario().and_then(|level| level.get(kind, 0, "position"));
+    let place = w.app.session.scenario().and_then(|level| level.get(kind, 0, "position").ok());
     place.and_then(|place| place.as_vec3()).map(|[x, ..]| x).ok_or_else(|| anyhow!("{kind:?} 0 has no place"))
 }
 

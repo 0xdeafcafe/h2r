@@ -119,9 +119,9 @@ impl Provider for Playtest {
             ),
             def(
                 m::PLAYTEST_SIMULATION,
-                "Watch the open level's live Superbounce trials. Run starts the same fixed-step game and batch as the panel. Stop cancels it. Save explicitly persists the finished verdicts. Status includes the measured flight and per-spot counts.",
-                r#"{"action?":"status|run|stop|save","kind?":"drops|chains|monster|crouch","scope?":"unproven|all|selected","seats?":"1..15","speed?":"1|2|4","chain?":"2..6 for chains","page?":"zero-based","page_size?":"spots per page, bounded by the trial limit"}"#,
-                r#"{"state":"idle|waiting|running|done|cancelled|failed","status":"string","done":"number","total":"number","busy":"boolean","can_save":"boolean","page":"number","pages":"number","page_size":"number","saved":"string|null","rows":"[{spot,stand,result,stats}]","highlight":"{trial,spot,positions,launches,stop}|null"}"#,
+                "Watch the open level's live Superbounce trials. Run starts the same fixed-step game and batch as the panel, and answers at once: while where the bots can walk is still being read, preparing says so, and why it never began is the status of a failed state. With wait it is read before the answer. Stop cancels it. Save explicitly persists the finished verdicts. Status includes the measured flight and per-spot counts.",
+                r#"{"action?":"status|run|stop|save","kind?":"drops|chains|monster|crouch","scope?":"unproven|all|selected","seats?":"1..15","speed?":"1|2|4","chain?":"2..6 for chains","page?":"zero-based","page_size?":"spots per page, bounded by the trial limit","wait?":"boolean, run only: read where the bots can walk before answering"}"#,
+                r#"{"state":"idle|waiting|running|done|cancelled|failed","status":"string","preparing":"string|null: what is done before the game is asked","done":"number","total":"number","busy":"boolean","can_save":"boolean","page":"number","pages":"number","page_size":"number","saved":"string|null","rows":"[{spot,stand,result,stats}]","highlight":"{trial,spot,positions,launches,stop}|null"}"#,
                 r#"{"action":"status"}"#,
             ),
             def(
@@ -264,13 +264,15 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
             }
             if !matches!(
                 key.as_str(),
-                "kind" | "scope" | "seats" | "speed" | "chain" | "page" | "page_size"
+                "kind" | "scope" | "seats" | "speed" | "chain" | "page" | "page_size" | "wait"
             ) {
                 return Err(err(code::INVALID_PARAMS, format!("unknown setting {key}")));
             }
         }
     }
     match action {
+        // A run that waits for the level to be read goes on as it is asked after.
+        "status" if app.sim.preparing().is_some() => app.poll_simulation(),
         "status" => {}
         "run" => {
             let kind = match p.opt_str("kind")?.unwrap_or("drops") {
@@ -309,7 +311,8 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
             if app.session.map_name().is_none() {
                 return Err(err(code::NO_DOCUMENT, "open a level first"));
             }
-            if app.session.bot_nav().is_none() {
+            let wait = p.has("wait") && p.bool("wait")?;
+            if wait && app.session.bot_nav().is_none() {
                 app.playtest_static(true)
                     .ok_or_else(|| err(code::NO_DOCUMENT, "open a level first"))?
                     .map_err(|e| err(code::FAILED, e))?;
@@ -324,7 +327,7 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
             }
             app.sim.page_size = page_size;
             app.sim.page = page;
-            app.sim_run().map_err(|e| err(code::REFUSED, e))?;
+            app.sim_ask().map_err(|e| err(code::REFUSED, e))?;
         }
         "stop" if app.sim.phase.active() => app.sim_cancel(),
         "save" if app.sim.can_save() => app.sim_save(),
@@ -336,7 +339,7 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
         "spot": row.spot, "stand": row.stand, "result": row.mark.label(), "stats": row.stats,
     })).collect();
     Ok(json!({
-        "state": format!("{:?}", s.phase).to_ascii_lowercase(), "status": s.status,
+        "state": format!("{:?}", s.phase).to_ascii_lowercase(), "status": s.status, "preparing": s.preparing(),
         "done": s.done, "total": s.total, "busy": s.busy(), "can_save": s.can_save(),
         "page": s.run_page, "page_size": s.run_capacity,
         "pages": if s.targets.is_empty() { 0 } else { 1 + s.left_out.div_ceil(s.run_capacity) },

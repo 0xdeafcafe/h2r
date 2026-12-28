@@ -114,6 +114,8 @@ pub(crate) struct Row<'a> {
     swatch: Option<([f32; 4], [f32; 2])>,
     of: &'a str,
     note: &'a str,
+    /// The colour of the note, where it is a state.
+    note_ink: Option<[f32; 4]>,
     depth: usize,
     open: Option<bool>,
     list: bool,
@@ -252,6 +254,12 @@ impl<'a> Row<'a> {
     /// Words at its right: a count, a class.
     pub(crate) fn note(mut self, note: &'a str) -> Self {
         self.note = note;
+        self
+    }
+
+    /// A state at its right, in the state's colour.
+    pub(crate) fn state(mut self, word: &'a str, ink: [f32; 4]) -> Self {
+        (self.note, self.note_ink) = (word, Some(ink));
         self
     }
 
@@ -454,6 +462,7 @@ impl<'a> Row<'a> {
             } else {
                 inks(lit, self.dim, self.change)
             };
+            let note_ink = self.note_ink.filter(|_| !lit && !disabled).unwrap_or(note_ink);
             let icon_alpha = if disabled { DISABLED_ICON } else if self.dim && !lit { 0.5 } else { 1.0 };
             let mut hit = RowHit { clicked: on.clicked, at: on, extent: [[x, y], b], ..RowHit::default() };
             let requested = crate::paint_probe::pose::anchor(self.id, self.words, [y, b[1]], self.open);

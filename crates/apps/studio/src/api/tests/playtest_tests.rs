@@ -735,6 +735,34 @@ fn live_simulation_rejects_invalid_runs_before_launch() {
     assert_eq!(code_of(api.call(&mut app, m, json!({"action":"run","speed":4,"kind":"chains"}))), code::NO_DOCUMENT);
 }
 
+/// The bots' mesh is read behind the answer, and `why` it never began is said.
+#[test]
+fn live_simulation_answers_before_the_level_is_read() {
+    let t = Temp::new("sim-at-once");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let bytes = fixture::fixture_with_pathfinding();
+    invented_mesh(&t.path("data"), &bytes);
+    open_map(&mut api, &mut app, &t, "playtest.map", bytes);
+    assert!(app.session.bot_nav().is_none(), "nothing has read it yet");
+    let m = m::PLAYTEST_SIMULATION;
+    let run = json!({"action": "run", "scope": "all"});
+    let asked = call(&mut api, &mut app, m, run.clone());
+    assert_eq!((asked["state"].as_str(), asked["busy"].as_bool()), (Some("waiting"), Some(true)), "{asked}");
+    assert_eq!(asked["preparing"], "Loading where the bots can walk");
+    assert_eq!(code_of(api.call(&mut app, m, run.clone())), code::REFUSED, "one at a time");
+
+    let stopped = call(&mut api, &mut app, m, json!({"action": "stop"}));
+    assert_eq!((stopped["state"].as_str(), &stopped["preparing"]), (Some("cancelled"), &Value::Null), "{stopped}");
+
+    // The invented level has no spots, so the run ends there and says so.
+    call(&mut api, &mut app, m, run);
+    app.wait_bot_nav();
+    let ended = call(&mut api, &mut app, m, json!({}));
+    assert_eq!((ended["state"].as_str(), ended["busy"].as_bool()), (Some("failed"), Some(false)), "{ended}");
+    assert!(ended["status"].as_str().is_some_and(|why| why.contains("no") && why.contains("spots")), "{ended}");
+}
+
 #[test]
 fn map_review_uses_the_draft_and_refuses_a_jump_after_an_edit() {
     let t = Temp::new("map-review");
