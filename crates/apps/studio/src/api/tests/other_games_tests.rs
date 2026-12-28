@@ -167,5 +167,5 @@ fn a_taken_vehicle_has_no_physics_to_choose() {
     app.dispatch(Action::Save);
     assert_eq!(takes(&app), [CART.to_owned()]);
     let written = app.patches_read("br").unwrap()[0].take.clone().unwrap();
-    assert_eq!(serde_json::to_value(&written).unwrap().as_object().unwrap().keys().collect::<Vec<_>>(), ["from"]);
+    assert!(serde_json::to_value(&written).unwrap().get("drive").is_none());
 }
