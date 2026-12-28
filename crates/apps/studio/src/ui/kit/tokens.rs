@@ -21,7 +21,7 @@ pub(crate) const LABEL: [f32; 4] = grey(0xd0);
 /// The outer edge of a dialog.
 pub(crate) const DIALOG_LINE: [f32; 4] = crate::theme::RULE_STRONG;
 /// The selected row of a pane that has not got the keyboard.
-pub(crate) const SELECTED_IDLE: [f32; 4] = LINE;
+pub(crate) const SELECTED_IDLE: [f32; 4] = rgb(63, 63, 69);
 /// The dots of a pane's grip, and on a focused pane's title.
 pub(crate) const GRIP: [f32; 4] = [0.275, 0.275, 0.29, 1.0];
 pub(crate) const GRIP_FOCUSED: [f32; 4] = [0.35, 0.66, 0.87, 1.0];
@@ -32,7 +32,7 @@ pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
 /// A selected card, under its picture.
 pub(crate) const SELECTED_CARD: [f32; 4] = [0.122, 0.231, 0.341, 1.0];
 /// A form's row under the pointer, darker than its boxes.
-pub(crate) const ROW_LIT: [f32; 4] = rgb(40, 40, 43);
+pub(crate) const ROW_LIT: [f32; 4] = crate::theme::Surface::Sidebar.hover();
 /// The ground of a list inside a form.
 pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
 /// How far a number with known ends goes, behind its digits.
@@ -88,7 +88,7 @@ pub(crate) const MARK_PART: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
 /// What a piece of a model that is drawn here is, until it has a material.
 pub(crate) const NO_MATERIAL: [f32; 4] = [0.6, 0.6, 0.6, 1.0];
 /// Words on a colour that is light.
-pub(crate) const ON_LIGHT: [f32; 4] = grey(0x1e);
+pub(crate) const ON_LIGHT: [f32; 4] = grey(0x1d);
 /// The squares seen through a colour that is not solid.
 pub(crate) const SQUARES: [[f32; 4]; 2] = [[0.35, 0.35, 0.35, 1.0], [0.55, 0.55, 0.55, 1.0]];
 /// The lower half of a day's line: the ground under its sky.
@@ -371,4 +371,48 @@ mod built_tests {
         assert_eq!(crate::theme::look_colour(ACCENT), ACCENT);
         assert_eq!(crate::ui::kit::tokens::density::space(), DENSITY);
     }
+}
+
+/// Shared edges, grips and fills. Keep the diagram's lines separate from
+/// the decorative seams of a table, even when their dark inks are close.
+pub(crate) const GRIP_INK: [f32; 4] = rgb(95, 95, 100);
+pub(crate) const THUMB: [f32; 4] = rgb(26, 26, 28);
+pub(crate) const HOVER_EDGE: [f32; 4] = crate::theme::CONTROL_BORDER_HOVER;
+pub(crate) const TICK_EDGE: [f32; 4] = rgb(138, 138, 143);
+pub(crate) const SECTION_HOVER: [f32; 4] = rgb(71, 71, 77);
+pub(crate) const NODE_EDGE: [f32; 4] = rgb(70, 70, 76);
+pub(crate) const TITLE_TOP: [f32; 4] = rgb(58, 58, 63);
+pub(crate) const RULE_COLOUR: [f32; 4] = BAND;
+pub(crate) const ROW_HOVER: [f32; 4] = rgb(19, 19, 21);
+pub(crate) const CELL_LINE: [f32; 4] = rgb(46, 46, 49);
+pub(crate) const TIP_TOP: [f32; 4] = rgb(66, 66, 72);
+pub(crate) const TIP_BASE: [f32; 4] = rgb(44, 44, 48);
+pub(crate) const TIP_LABEL: [f32; 4] = grey(196);
+pub(crate) const TIP_EDGE: [f32; 4] = rgb(90, 90, 96);
+pub(crate) const MODAL_EDGE: [f32; 4] = rgb(85, 85, 90);
+pub(crate) const SHEET_RULE: [f32; 4] = rgb(42, 42, 45);
+pub(crate) const SHEET_NONE: [f32; 4] = rgb(104, 33, 122);
+pub(crate) const SHEET_CLOSE: [f32; 4] = rgb(255, 90, 77);
+pub(crate) const SHEET_MARK: [f32; 4] = rgb(255, 217, 160);
+pub(crate) const CLIP_INK: [f32; 4] = crate::theme::black(119.0 / 255.0);
+pub(crate) const CLIP_SELECTED_INNER: [f32; 4] = crate::theme::white(128.0 / 255.0);
+pub(crate) const RULER_TICK: [f32; 4] = MODAL_EDGE;
+pub(crate) const LANE_RULE: [f32; 4] = SHEET_RULE;
+
+/// Artwork for a missing level picture. The art keeps its own colours.
+pub(crate) mod poster {
+    use super::{ACCENT, DIM, rgb};
+    use crate::ui::kit::card::poster::Poster;
+    /// One tone a game and mode: cool for a campaign, warm for multiplayer,
+    /// each game its own hue; slate for anything else.
+    pub const POSTER_H2_CAMPAIGN: Poster = Poster { lit: rgb(48, 80, 124), deep: rgb(15, 22, 35), ink: ACCENT };
+    pub const POSTER_H2_MULTIPLAYER: Poster =
+        Poster { lit: rgb(120, 86, 46), deep: rgb(34, 24, 15), ink: rgb(228, 191, 153) };
+    pub const POSTER_H1_CAMPAIGN: Poster = Poster { lit: rgb(40, 94, 84), deep: rgb(13, 30, 28), ink: rgb(130, 208, 199) };
+    pub const POSTER_H1_MULTIPLAYER: Poster =
+        Poster { lit: rgb(88, 94, 50), deep: rgb(26, 28, 15), ink: rgb(206, 210, 146) };
+    pub const POSTER_H3_CAMPAIGN: Poster = Poster { lit: rgb(78, 62, 122), deep: rgb(23, 19, 38), ink: rgb(195, 173, 235) };
+    pub const POSTER_H3_MULTIPLAYER: Poster =
+        Poster { lit: rgb(116, 58, 78), deep: rgb(34, 17, 24), ink: rgb(236, 170, 188) };
+    pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23, 28), ink: DIM };
 }

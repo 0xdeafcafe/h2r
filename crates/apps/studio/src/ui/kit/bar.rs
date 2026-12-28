@@ -16,7 +16,7 @@ use crate::theme;
 const RULE: [f32; 4] = t::TOOL_LINE;
 const RULE_LENGTH: f32 = 16.0;
 const RULE_MARGIN: f32 = 4.0;
-const GRIP_INK: [f32; 4] = theme::rgb(95, 95, 100);
+const GRIP_INK: [f32; 4] = t::GRIP_INK;
 const GRIP_WIDTH: f32 = 5.0;
 const GRIP_MARGIN: f32 = 2.0;
 const PANE_INSET: f32 = 2.0;
@@ -33,7 +33,7 @@ pub(crate) fn ground(ui: &Ui, width: f32, height: f32) {
 
 /// The viewport's own ground behind the gaps between panes.
 pub(crate) fn window_ground(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
-    ui.get_background_draw_list().add_rect(min, max, t::WINDOW).filled(true).build();
+    ui.get_background_draw_list().add_rect(min, max, theme::look_colour(t::WINDOW)).filled(true).build();
 }
 
 /// The rule at a title band's lower edge.
@@ -335,7 +335,7 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
         }
         let mut at = end + CELL;
         if let Some(icon) = part.icon {
-            icon::draw(ui, icon, [at, mid(y, size::STATUS, size::ICON)]);
+            icon::on_face(ui, icon, [at, mid(y, size::STATUS, size::ICON)], size::ICON, 1.0, true);
             at += icon_w;
         }
         if let Some(done) = part.work {
@@ -430,11 +430,12 @@ pub(super) fn drop_shadow(
     [x, y]: [f32; 2], [r, b]: [f32; 2], offset: f32, blur: f32, opacity: f32,
     mut fill: impl FnMut([f32; 2], [f32; 2], [f32; 4]),
 ) {
+    let opacity = if theme::is_light() { opacity * 0.5 } else { opacity };
     for (reach, shade) in [(1.0, 0.06), (0.72, 0.12), (0.48, 0.21), (0.24, 0.36)] {
         let spread = (blur * reach).round();
         let top = y + offset - spread;
         let bottom = b + offset + spread;
-        let ink = [0.0, 0.0, 0.0, opacity * shade];
+        let ink = theme::black(opacity * shade);
         fill([x - spread, top], [x, bottom], ink);
         fill([r, top], [r + spread, bottom], ink);
         if top < y {

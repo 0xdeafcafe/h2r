@@ -452,21 +452,21 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
     plot(origin, size, &f, open.blend, PLOT_COLUMNS, true);
     let line = ui.text_line_height();
     let right = origin[0] + size[0] + 6.0;
-    dl.add_text([right, origin[1]], theme::DIM, &top);
-    dl.add_text([right, origin[1] + (size[1] - line) * 0.5], theme::FAINT, OUTPUT);
-    dl.add_text([right, origin[1] + size[1] - line], theme::DIM, &bottom);
+    dl.add_text([right, origin[1]], theme::ink(theme::DIM), &top);
+    dl.add_text([right, origin[1] + (size[1] - line) * 0.5], theme::ink(theme::FAINT), OUTPUT);
+    dl.add_text([right, origin[1] + size[1] - line], theme::ink(theme::DIM), &bottom);
     let under = origin[1] + size[1] + 2.0;
-    dl.add_text([origin[0], under], theme::DIM, "0");
+    dl.add_text([origin[0], under], theme::ink(theme::DIM), "0");
     let input_w = ui.calc_text_size(INPUT)[0];
-    dl.add_text([origin[0] + (size[0] - input_w) * 0.5, under], theme::FAINT, INPUT);
-    dl.add_text([origin[0] + size[0] - ui.calc_text_size("1")[0], under], theme::DIM, "1");
+    dl.add_text([origin[0] + (size[0] - input_w) * 0.5, under], theme::ink(theme::FAINT), INPUT);
+    dl.add_text([origin[0] + size[0] - ui.calc_text_size("1")[0], under], theme::ink(theme::DIM), "1");
     ui.dummy([size[0], line + 4.0]);
     // Under the pointer: the input and what the curve gives for it.
     if hovered {
         let x = ((ui.io().mouse_pos()[0] - origin[0]) / size[0]).clamp(0.0, 1.0);
         let y = f.evaluate(x, open.blend);
         let at = origin[0] + x * size[0];
-        dl.add_line([at, origin[1]], [at, origin[1] + size[1]], theme::FAINT).build();
+        dl.add_line([at, origin[1]], [at, origin[1] + size[1]], theme::ink(theme::FAINT)).build();
         ui.tooltip_text(readout(x, y));
     }
 

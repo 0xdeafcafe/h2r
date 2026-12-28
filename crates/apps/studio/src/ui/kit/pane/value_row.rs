@@ -21,7 +21,7 @@ pub(crate) fn value_row(ui: &Ui, id: &str, name: &str, v: &mut f32, bar: ValueBa
     let beside = name_beside(width, label_w, ui.calc_text_size(name)[0] + gutter, number_w);
     if !beside {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(t::DIM, name);
+        crate::ui::kit::words::coloured(ui, t::DIM, name);
     }
     let label_w = if beside { label_w } else { 0.0 };
     let [x, y] = ui.cursor_screen_pos();

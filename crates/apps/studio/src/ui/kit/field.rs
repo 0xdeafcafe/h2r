@@ -63,7 +63,7 @@ fn search_pad() -> f32 {
     BORDER + space::edge()
 }
 const TRAIL_ICON: f32 = 14.0;
-const HOVER_EDGE: [f32; 4] = [106.0 / 255.0, 106.0 / 255.0, 112.0 / 255.0, 1.0];
+const HOVER_EDGE: [f32; 4] = t::HOVER_EDGE;
 
 /// Fields name their disabled colours, including the fill and border.
 pub(super) fn field_off<'ui>(ui: &'ui Ui, why: Option<&str>) -> crate::ui::kit::touch::disabled::Off<'ui> {
@@ -148,7 +148,7 @@ pub(super) fn field_action(ui: &Ui, id: &str, icon: Icon, tip: Tip<'_>, height: 
         fill(&dl, [at.min[0], at.min[1] + BORDER], [at.max[0], at.max[1] - BORDER], if at.held { t::ACCENT_PRESS } else { t::FIELD_HOVER });
     }
     let p = [mid(at.min[0], action_pitch(), TRAIL_ICON), mid(at.min[1], height, TRAIL_ICON)];
-    icon::draw_at(ui, icon, p, TRAIL_ICON, if disabled { 0.35 } else { 1.0 });
+    icon::on_face(ui, icon, p, TRAIL_ICON, if disabled { 0.35 } else { 1.0 }, at.held);
     if at.focused && !disabled {
         line(&dl, at.min, at.max, t::LINK);
     }
@@ -163,7 +163,7 @@ pub(crate) enum Tick {
     Mixed,
 }
 
-const TICK_EDGE: [f32; 4] = [138.0 / 255.0, 138.0 / 255.0, 143.0 / 255.0, 1.0];
+const TICK_EDGE: [f32; 4] = t::TICK_EDGE;
 const MIXED_SIDE: f32 = 6.0;
 
 fn tick_colours(state: Tick, hovered: bool, disabled: bool) -> ([f32; 4], [f32; 4]) {

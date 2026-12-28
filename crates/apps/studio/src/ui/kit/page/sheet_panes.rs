@@ -126,7 +126,7 @@ fn property_fields(ui: &Ui) {
             let dl = theme::paint();
             let a = [x + 5.0, y + 4.0];
             let b = [a[0] + 28.0, a[1] + 12.0];
-            fill(&dl, a, b, [1.0, 90.0 / 255.0, 77.0 / 255.0, 1.0]);
+            fill(&dl, a, b, t::SHEET_CLOSE);
             line(&dl, a, b, t::SHADE);
             text(ui, &dl, b[0] + 4.0, y, size::field(), w - 37.0, t::TEXT, "Red");
             ui.dummy([w, size::field()]);
@@ -219,9 +219,9 @@ fn tooltip_face(at: [f32; 2], width: f32, height: f32) {
     let dl = theme::paint();
     let end = [at[0] + width, at[1] + height];
     bar::drop_shadow(at, end, 4.0, 12.0, 0.53, |a, b, ink| fill(&dl, a, b, ink));
-    let tint = |r, g, b| theme::ink(theme::faded(theme::rgb(r, g, b), 242.0 / 255.0));
-    dl.add_rect_down(at, end, tint(0x42, 0x42, 0x48), tint(0x2c, 0x2c, 0x30));
-    line(&dl, at, end, theme::rgb(0x5a, 0x5a, 0x60));
+    let tint = |colour| theme::faded(theme::ink(colour), 242.0 / 255.0);
+    dl.add_rect_down(at, end, tint(t::TIP_TOP), tint(t::TIP_BASE));
+    line(&dl, at, end, t::TIP_EDGE);
 }
 
 fn prose(ui: &Ui, [x, mut y]: [f32; 2], width: f32, paragraphs: &[(&str, &str)]) {
@@ -353,7 +353,7 @@ fn sample_picker(ui: &Ui, [x, y]: [f32; 2]) {
 }
 
 fn sample_dialog(ui: &Ui, [x, y]: [f32; 2]) {
-    let edge = theme::rgb(0x55, 0x55, 0x5a);
+    let edge = t::MODAL_EDGE;
     popup_surface([x, y], [DIALOG_WIDTH, dialog_height()], edge);
 
     let left = x + 1.0 + DIALOG_INSET;

@@ -25,7 +25,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, line, over, touch};
+use crate::ui::kit::touch::{fill_value as fill, line, over, touch};
 use crate::ui::screens::model::free;
 use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;

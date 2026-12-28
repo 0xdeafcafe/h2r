@@ -172,9 +172,9 @@ fn flow(ui: &Ui, x: &mut f32, width: f32, gap: f32) {
 fn verdict(ui: &Ui, good: bool, what: &str) {
     let _caption = crate::ui::kit::words::push_caption(ui);
     let (word, colour) = if good { ("Do", theme::OK) } else { ("Don't", theme::ERROR) };
-    ui.text_colored(colour, word);
+    crate::ui::kit::words::coloured(ui, colour, word);
     ui.same_line_with_spacing(0.0, 4.0);
-    ui.text_colored(theme::DIM, format!("· {what}"));
+    crate::ui::kit::words::coloured(ui, theme::DIM, format!("· {what}"));
 }
 
 const LONG_NAME: &str = "ivory_tower_dusk_overcast_sky_with_extra_cloud_layers";
@@ -273,13 +273,13 @@ fn bad_fixed_column(ui: &Ui) {
 
 fn bad_cut_value(ui: &Ui) {
     ui.align_text_to_frame_padding();
-    ui.text_colored(theme::DIM, "Source");
+    crate::ui::kit::words::coloured(ui, theme::DIM, "Source");
     ui.same_line();
     ui.text(crate::ui::kit::words::fit(ui, LONG_PATH, ui.content_region_avail()[0]));
 }
 
 fn bad_error(ui: &Ui) {
-    ui.text_colored(theme::ERROR, "Error");
+    crate::ui::kit::words::coloured(ui, theme::ERROR, "Error");
 }
 
 /// What the write chip replaces: a view's own save word, which can go

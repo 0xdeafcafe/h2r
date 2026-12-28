@@ -285,7 +285,7 @@ impl Compare<'_> {
         let _clip = dl.clip(a, b);
         match self.pictures[n] {
             Some((picture, _)) => square(ui, self.pixels && lies.scale >= PIXELS_FROM, || {
-                ui.get_window_draw_list().add_image(picture, lies.a, lies.b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
+                ui.get_window_draw_list().add_image(picture, lies.a, lies.b, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
             }),
             None => {
                 fill(&dl, lies.a, lies.b, t::WELL);

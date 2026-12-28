@@ -161,11 +161,13 @@ impl Panel {
                 }
             }
         }
+        let wire = theme::ink(theme::ACCENT);
+        let point = theme::ink(theme::WIDGET_FOCUS);
         for (a, b) in edges {
-            draw.add_line(at(a), at(b), theme::ACCENT).build();
+            draw.add_line(at(a), at(b), wire).build();
         }
         for &(p, pinned) in &points {
-            draw.add_circle(at(p), if pinned { 4. } else { 2. }, theme::WIDGET_FOCUS)
+            draw.add_circle(at(p), if pinned { 4. } else { 2. }, point)
                 .filled(true)
                 .build();
         }

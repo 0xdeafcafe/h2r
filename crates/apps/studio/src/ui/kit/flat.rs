@@ -381,11 +381,12 @@ impl Flat<'_> {
 
         let dl = theme::paint();
         let _in = dl.clip(corner, [corner[0] + room[0], corner[1] + room[1]]);
-        fill(&dl, corner, [corner[0] + room[0], corner[1] + room[1]], t::DOCUMENT);
+        let surround = if self.picture.is_some() { theme::VIEWPORT_BG } else { t::DOCUMENT };
+        fill(&dl, corner, [corner[0] + room[0], corner[1] + room[1]], surround);
         let (a, b) = place.rect(&[0.0, 0.0, self.size[0], self.size[1]]);
-        fill(&dl, a, b, t::WELL);
+        fill(&dl, a, b, if self.picture.is_some() { theme::STAGE } else { t::WELL });
         match self.picture {
-            Some(picture) => ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4])),
+            Some(picture) => ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE)),
             None => self.nothing(ui, &dl, corner, room),
         }
         line(&dl, [a[0] - 1.0, a[1] - 1.0], [b[0] + 1.0, b[1] + 1.0], t::LINE);
@@ -680,7 +681,7 @@ impl Flat<'_> {
 
     fn paint_frame(&self, ui: &Ui, dl: &Paint, place: &Place, frame: &Frame<'_>) {
         let (a, b) = place.rect(&frame.at);
-        let ink = theme::ink(t::LABEL);
+        let ink = theme::value_ink(t::LABEL);
         for (i, along) in [(0, [a, [b[0], a[1]]]), (0, [[a[0], b[1]], b]), (1, [a, [a[0], b[1]]]), (1, [[b[0], a[1]], b])] {
             let [from, to] = along;
             let mut p = from[i];
@@ -692,7 +693,9 @@ impl Flat<'_> {
                 p += 2.0 * DASH;
             }
         }
-        text(ui, dl, a[0] + space::ICON, a[1], size::ROW, b[0] - a[0] - 2.0 * space::ICON, t::LABEL, frame.name);
+        let w = (ui.calc_text_size(frame.name)[0] + 2.0 * space::ICON).min(b[0] - a[0]);
+        fill(dl, a, [a[0] + w, a[1] + size::ROW], t::MARK_EDGE);
+        text(ui, dl, a[0] + space::ICON, a[1], size::ROW, w - 2.0 * space::ICON, t::MARK, frame.name);
     }
 
     fn paint_parts(&self, dl: &Paint, place: &Place, hovered: Option<usize>, grips: &[(Side, Touch)]) {
@@ -706,9 +709,9 @@ impl Flat<'_> {
                 continue;
             }
             let (a, b) = place.rect(&part.at);
-            line(dl, a, b, if near { t::TEXT } else { part.tone.ink() });
+            dl.outline(a, b, theme::value_ink(if near { t::MARK } else { part.tone.ink() }));
             if lit {
-                line(dl, a.map(|v| v - 1.0), b.map(|v| v + 1.0), part.tone.ink());
+                dl.outline(a.map(|v| v - 1.0), b.map(|v| v + 1.0), theme::value_ink(part.tone.ink()));
             }
         }
         if let Some([from, to]) = self.held {
@@ -723,7 +726,7 @@ impl Flat<'_> {
             let c = grip_at(a, b, *side);
             let half = GRIP * 0.5;
             let (p, q) = (c.map(|v| (v - half).round()), c.map(|v| (v + half).round()));
-            fill(dl, p, q, on.ease(t::TEXT, t::LINK, t::ACCENT));
+            fill(dl, p, q, on.ease(t::MARK, t::ACCENT, t::ACCENT_PRESS));
             line(dl, p, q, t::ACCENT);
         }
     }

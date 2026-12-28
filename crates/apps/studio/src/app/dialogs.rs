@@ -38,7 +38,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "git", label: "Git", about: "The Git page: a project's folder in Git, its commits, branches and restores", window: false },
     DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
     DialogInfo { id: "training", label: "Bots and training", about: "The Bots and training page: clankers trained over rounds, test matches, and the superbounce search", window: false },
-    DialogInfo { id: "settings", label: "Settings", about: "The Settings page: which kinds of long job a notification tells of", window: false },
+    DialogInfo { id: "settings", label: "Settings", about: "Choose a theme, notifications and assistant settings", window: false },
     DialogInfo { id: "kit", label: "Component kit", about: "The component kit page: every part of the window in every state", window: false },
     DialogInfo { id: "generate-lightmaps", label: "Generate lightmaps", about: "The Generate lightmaps page: bake maps one after another and follow the queue", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },

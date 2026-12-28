@@ -110,9 +110,9 @@ impl Card<'_> {
     pub(super) fn draw(&self, ui: &Ui) {
         let dl = ui.get_foreground_draw_list();
         let ([x, y], b) = (self.min, self.max);
-        dl.add_rect([x + 1.0, y + 1.0], [b[0] + 2.0, b[1] + 2.0], t::LABEL_SHADE).filled(true).build();
-        dl.add_rect([x, y], b, t::POPUP).filled(true).build();
-        dl.add_rect([x + 0.5, y + 0.5], [b[0] - 0.5, b[1] - 0.5], t::BUTTON_LINE).build();
+        dl.add_rect([x + 1.0, y + 1.0], [b[0] + 2.0, b[1] + 2.0], crate::theme::ink(t::LABEL_SHADE)).filled(true).build();
+        dl.add_rect([x, y], b, crate::theme::ink(t::POPUP)).filled(true).build();
+        dl.add_rect([x + 0.5, y + 0.5], [b[0] - 0.5, b[1] - 0.5], crate::theme::ink(t::BUTTON_LINE)).build();
         for (c, column) in self.columns.iter().enumerate() {
             let x = x + space::EDGE + c as f32 * COLUMN;
             for (n, line) in column.iter().enumerate() {
@@ -121,15 +121,15 @@ impl Card<'_> {
                 match line {
                     Line::Head(place) => {
                         let _bold = crate::ui::kit::words::push_bold(ui);
-                        dl.add_text([x, top], t::TEXT, crate::ui::kit::words::fit(ui, place, room));
+                        dl.add_text([x, top], crate::theme::ink(t::TEXT), crate::ui::kit::words::fit(ui, place, room));
                     }
                     Line::Key(keys, does) => {
                         let w = KEYS_W.max(ui.calc_text_size(keys)[0] + space::WORD);
-                        dl.add_text([x, top], t::TEXT, keys);
-                        dl.add_text([x + w, top], t::LABEL, crate::ui::kit::words::fit(ui, does, room - w));
+                        dl.add_text([x, top], crate::theme::ink(t::TEXT), keys);
+                        dl.add_text([x + w, top], crate::theme::ink(t::LABEL), crate::ui::kit::words::fit(ui, does, room - w));
                     }
                     Line::Rest => {
-                        dl.add_text([x, top], t::DIM, crate::ui::kit::words::fit(ui, REST, room));
+                        dl.add_text([x, top], crate::theme::ink(t::DIM), crate::ui::kit::words::fit(ui, REST, room));
                     }
                 }
             }

@@ -262,13 +262,13 @@ impl Sweep<'_> {
         behind(ui, view, a, b);
         let middle = view.screen([0.0, 0.0]);
         for by in [[6.0, 0.0], [0.0, 6.0]] {
-            dl.add_line([middle[0] - by[0], middle[1] - by[1]], [middle[0] + by[0], middle[1] + by[1]], t::WARN).thickness(2.0).build();
+            dl.add_line([middle[0] - by[0], middle[1] - by[1]], [middle[0] + by[0], middle[1] + by[1]], crate::theme::ink(t::WARN)).thickness(2.0).build();
         }
         text(ui, &dl, middle[0] + space::ICON + 4.0, middle[1] + 2.0, WORDS, 200.0, t::DIM, self.middle);
 
         let ats: Vec<[f32; 2]> = self.places.iter().map(|p| view.screen(p.at)).collect();
         for pair in ats.windows(2) {
-            dl.add_line(pair[0], pair[1], t::ACCENT).thickness(2.0).build();
+            dl.add_line(pair[0], pair[1], crate::theme::ink(t::ACCENT)).thickness(2.0).build();
         }
         let ahead = |at: [f32; 2], faces: f32, long: f32| [at[0] + faces.cos() * long, at[1] - faces.sin() * long];
         for (i, (p, at)) in self.places.iter().zip(&ats).enumerate() {
@@ -279,14 +279,14 @@ impl Sweep<'_> {
                 (_, _, true) => t::ACCENT_HOVER,
                 _ => t::ACCENT,
             };
-            dl.add_line(*at, ahead(*at, p.faces, FACES), ink).thickness(if picked { 2.0 } else { 1.0 }).build();
-            dl.add_circle(*at, if picked { PICKED } else { DOT }, ink).filled(true).build();
+            dl.add_line(*at, ahead(*at, p.faces, FACES), crate::theme::ink(ink)).thickness(if picked { 2.0 } else { 1.0 }).build();
+            dl.add_circle(*at, if picked { PICKED } else { DOT }, crate::theme::ink(ink)).filled(true).build();
             text(ui, &dl, at[0] + 7.0, at[1] - 16.0, WORDS, 40.0, if picked { t::TEXT } else { t::DIM }, &i.to_string());
         }
         if let Some(now) = self.now {
             let at = view.screen(now.at);
-            dl.add_line(at, ahead(at, now.faces, NOW_FACES), t::OK).thickness(2.0).build();
-            dl.add_circle(at, DOT, t::OK).build();
+            dl.add_line(at, ahead(at, now.faces, NOW_FACES), crate::theme::ink(t::OK)).thickness(2.0).build();
+            dl.add_circle(at, DOT, crate::theme::ink(t::OK)).build();
         }
         text(ui, &dl, a[0] + space::EDGE, a[1], size::ROW, b[0] - a[0] - 2.0 * space::EDGE, t::DIM, self.ways);
         line(&dl, a, b, t::LINE);

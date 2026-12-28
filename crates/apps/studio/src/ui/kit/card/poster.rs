@@ -3,7 +3,7 @@ use std::f32::consts::PI;
 
 use dear_imgui_rs::Ui;
 
-use crate::theme::{self, ACCENT, DIM, Paint, ink, rgb, white};
+use crate::theme::{self, Paint, value_ink, white};
 use crate::ui::kit::icon::font_size;
 
 /// A designed poster's tones: `lit` at its top, `deep` at its foot, and
@@ -15,26 +15,14 @@ pub struct Poster {
     pub ink: [f32; 4],
 }
 
-/// One tone a game and mode: cool for a campaign, warm for multiplayer,
-/// each game its own hue; slate for anything else.
-pub const POSTER_H2_CAMPAIGN: Poster = Poster { lit: rgb(48, 80, 124), deep: rgb(15, 22, 35), ink: ACCENT };
-pub const POSTER_H2_MULTIPLAYER: Poster =
-    Poster { lit: rgb(120, 86, 46), deep: rgb(34, 24, 15), ink: rgb(228, 191, 153) };
-pub const POSTER_H1_CAMPAIGN: Poster = Poster { lit: rgb(40, 94, 84), deep: rgb(13, 30, 28), ink: rgb(130, 208, 199) };
-pub const POSTER_H1_MULTIPLAYER: Poster =
-    Poster { lit: rgb(88, 94, 50), deep: rgb(26, 28, 15), ink: rgb(206, 210, 146) };
-pub const POSTER_H3_CAMPAIGN: Poster = Poster { lit: rgb(78, 62, 122), deep: rgb(23, 19, 38), ink: rgb(195, 173, 235) };
-pub const POSTER_H3_MULTIPLAYER: Poster =
-    Poster { lit: rgb(116, 58, 78), deep: rgb(34, 17, 24), ink: rgb(236, 170, 188) };
-pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23, 28), ink: DIM };
-
 /// The tone of a level's poster: its game (`halo1`, `halo2`, `halo3`: the
-/// level catalog's tab keys) and mode; [`POSTER_OTHER`] for a shared map,
+/// level catalogue's tab keys) and mode. Use `POSTER_OTHER` for a shared map,
 /// a package or any other game. Every surface that shows a level with no
 /// picture draws [`poster`] in this tone: the Games page and
 /// the Open level picker's cards (`crate::ui::kit::card::level::map_card`).
 #[cfg(feature = "native")]
 pub fn poster_of(game: &str, mode: level_sources::Mode) -> Poster {
+    use crate::ui::kit::tokens::poster::*;
     use level_sources::Mode;
     match (game, mode) {
         (_, Mode::Shared) => POSTER_OTHER,
@@ -57,30 +45,30 @@ pub fn poster_of(game: &str, mode: level_sources::Mode) -> Poster {
 pub(crate) fn poster(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], p: Poster, glyph: &str, round_top: f32) {
     let (w, h) = (b[0] - a[0], b[1] - a[1]);
     if round_top > 0.0 {
-        dl.add_rect(a, [b[0], a[1] + round_top * 2.0], ink(p.lit)).rounding(round_top).filled(true).build();
+        dl.add_rect(a, [b[0], a[1] + round_top * 2.0], value_ink(p.lit)).rounding(round_top).filled(true).build();
     }
     let top = [a[0], a[1] + round_top];
-    dl.add_gradient(top, b, [ink(p.lit), ink(p.lit), ink(p.deep), ink(p.deep)]);
-    dl.add_gradient(top, b, [ink(white(0.08)), ink(white(0.0)), ink(white(0.0)), ink(white(0.0))]);
+    dl.add_gradient(top, b, [value_ink(p.lit), value_ink(p.lit), value_ink(p.deep), value_ink(p.deep)]);
+    dl.add_gradient(top, b, [value_ink(white(0.08)), value_ink(white(0.0)), value_ink(white(0.0)), value_ink(white(0.0))]);
     let _clip = dl.clip(a, b);
     // The ring: a wide arc rising from below the foot, as a horizon.
     let r = w.max(h) * 0.9;
     let centre = [b[0] - w * 0.1, b[1] + r * 0.55];
-    let ring = theme::look_colour(p.ink);
-    dl.add_arc(centre, r, PI, 2.0 * PI, theme::value_ink(theme::faded(ring, 0.30)), 2.0);
-    dl.add_arc(centre, r * 0.94, PI, 2.0 * PI, theme::value_ink(theme::faded(ring, 0.12)), 1.0);
+    let ring = p.ink;
+    dl.add_arc(centre, r, PI, 2.0 * PI, value_ink(theme::faded(ring, 0.30)), 2.0);
+    dl.add_arc(centre, r * 0.94, PI, 2.0 * PI, value_ink(theme::faded(ring, 0.12)), 1.0);
     if !glyph.is_empty() {
         let size = (h * 0.42).clamp(24.0, 120.0).round();
         let _icon = font_size(ui, size);
         let gw = ui.calc_text_size(glyph)[0];
         let inset = (h * 0.1).clamp(8.0, 24.0);
-        dl.add_text([(b[0] - inset - gw).round(), (a[1] + inset).round()], theme::value_ink(theme::faded(ring, 0.26)), glyph);
+        dl.add_text([(b[0] - inset - gw).round(), (a[1] + inset).round()], value_ink(theme::faded(ring, 0.26)), glyph);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::ui::kit::tokens::poster::*;
 
     #[test]
     fn every_poster_keeps_its_name_readable() {

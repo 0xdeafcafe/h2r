@@ -34,7 +34,7 @@ const GRIP_H: f32 = 12.0;
 const NUMBER_W: f32 = 20.0;
 const FRAME: f32 = 1.0;
 const FOOT_H: f32 = 28.0;
-const GRIP_INK: [f32; 4] = [95.0 / 255.0, 95.0 / 255.0, 100.0 / 255.0, 1.0];
+const GRIP_INK: [f32; 4] = t::GRIP_INK;
 
 /// What a list has picked and shows, kept by the page that shows it.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -295,7 +295,7 @@ fn loupe(ui: &Ui, up: &Up, c: Option<Colour>, display: [f32; 2]) {
         line(&dl, [left, top], [left + side, top + side], t::LINE);
         let middle = [left + (ACROSS / 2) as f32 * EACH, top + (ACROSS / 2) as f32 * EACH];
         line(&dl, [middle[0] - 2.0, middle[1] - 2.0], [middle[0] + EACH + 2.0, middle[1] + EACH + 2.0], t::BLACK);
-        line(&dl, [middle[0] - 1.0, middle[1] - 1.0], [middle[0] + EACH + 1.0, middle[1] + EACH + 1.0], [1.0; 4]);
+        line(&dl, [middle[0] - 1.0, middle[1] - 1.0], [middle[0] + EACH + 1.0, middle[1] + EACH + 1.0], t::MARK);
         let foot = top + side + space::icon();
         text(ui, &dl, left, foot, size::row(), wide, t::TEXT, &words);
         text(ui, &dl, left, foot + size::row(), size::row(), wide, t::DIM, &from);

@@ -24,7 +24,7 @@ use super::kept::Kept;
 use super::made::{self, Built, Own};
 use super::restart::{self, MapRecord, Session as RestoreSession};
 use super::start::{Ask, Disc, Lay};
-use crate::theme::icon;
+use crate::theme::{self, Theme, icon};
 use crate::ui::kit::{self, icon::Icon, menu::{self, MenuRow}, tips::Bound};
 
 /// The most Studio holds for one map's tags: the bytes the disc worker's
@@ -1090,14 +1090,28 @@ impl WebStudio {
     }
 
     fn menu_bar(&mut self, ui: &Ui) {
-        menu::viewport_bar(ui, "web-menu", &["&File", "&Edit", "&Window", "&Tools", "&Help"], |ui, head| {
+        menu::viewport_bar(ui, "web-menu", &["&File", "&Edit", "&View", "&Window", "&Tools", "&Help"], |ui, head| {
             match head {
                 0 => self.file_menu(ui),
                 1 => self.edit_menu(ui),
-                2 => self.editor.window_menu(ui),
-                3 => self.tools_menu(ui),
-                4 => self.help_menu(ui),
+                2 => self.view_menu(ui),
+                3 => self.editor.window_menu(ui),
+                4 => self.tools_menu(ui),
+                5 => self.help_menu(ui),
                 _ => {}
+            }
+        });
+    }
+
+    fn view_menu(&mut self, ui: &Ui) {
+        menu::sub_with_icon(ui, "theme", "Theme", "Choose the colours of ick", None, Some(Icon::Settings), || {
+            for theme in Theme::ALL {
+                let (id, name, tip) = theme.command();
+                if MenuRow::new(id, name).does(tip).radio(theme::choice() == theme).show(ui)
+                    && let Err(why) = theme::choose(theme)
+                {
+                    self.say(Tone::Bad, format!("The theme was not kept: {why}"));
+                }
             }
         });
     }

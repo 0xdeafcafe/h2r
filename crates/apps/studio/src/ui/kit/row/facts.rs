@@ -90,8 +90,8 @@ pub(crate) fn grid(ui: &Ui, cells: &[(&str, String, Option<String>)]) {
         let room = FACT_W - label_w - gap;
         let shown = crate::ui::kit::overlay::fit_text(ui, value, room);
         let dl = theme::paint();
-        dl.add_text(at, theme::DIM, label);
-        dl.add_text([at[0] + label_w, at[1]], theme::TEXT, &shown);
+        dl.add_text(at, crate::theme::ink(theme::DIM), label);
+        dl.add_text([at[0] + label_w, at[1]], crate::theme::ink(theme::TEXT), &shown);
         drop(dl);
         if ui.is_mouse_hovering_rect(at, [at[0] + FACT_W, at[1] + line]) {
             match (tip, shown != *value) {

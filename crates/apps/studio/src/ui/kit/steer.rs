@@ -384,7 +384,7 @@ impl Rig<'_> {
             let face = if hot == Some(Part::Body) { t::ACCENT } else { t::GLASS };
             fill(&dl, body.min, body.max, face);
             let inset = (BODY - size::ICON) * 0.5;
-            icon::draw(ui, self.icon, body.min.map(|v| v + inset));
+            icon::on_face(ui, self.icon, body.min.map(|v| v + inset), size::ICON, 1.0, hot == Some(Part::Body));
             body.ring(ui, &dl, false);
         }
     }
@@ -441,7 +441,7 @@ pub(crate) fn sight(ui: &Ui, id: &str, tip: Tip<'_>, picture: Option<TextureId>,
     let dl = theme::paint();
     fill(&dl, on.min, on.max, t::WELL);
     if let Some(picture) = picture {
-        ui.get_window_draw_list().add_image(picture, on.min, on.max, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
+        ui.get_window_draw_list().add_image(picture, on.min, on.max, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
     }
     super::touch::line(&dl, on.min, on.max, on.ease(t::ACCENT, t::LINK, t::LINK));
     let w = (ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD).min(size[0]);

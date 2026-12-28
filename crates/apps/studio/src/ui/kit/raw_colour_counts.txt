@@ -1,0 +1,13 @@
+# Four-channel arrays that hold data. No allowance for chrome.
+1 fields/colour.rs # scratch space for a tag's four input channels
+1 fields/fx.rs # preview's random inputs
+1 fields/view_as_ui.rs # tag colour being edited
+1 ui/kit/colour/stops.rs # a gradient's initial colour value
+2 ui/kit/page/colours.rs # sample gradient values
+1 ui/screens/cinematic/stage.rs # the film's white subtitles over its own dark backing
+1 ui/screens/effect/lines.rs # preview's random inputs
+1 ui/screens/material/form.rs # four shader arguments
+1 ui/screens/picture/colour.rs # compares the painted pixel with zero
+1 ui/screens/picture/glows.rs # fixed black edge of the two-tone cursor over the authored glow ramp
+2 ui/screens/picture/hand.rs # starting brush colours
+1 ui/screens/rig/bench.rs # identity quaternion

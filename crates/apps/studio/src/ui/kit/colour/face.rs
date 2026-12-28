@@ -356,7 +356,7 @@ fn square(ui: &Ui, side: f32, hsv: &mut [f32; 3]) -> bool {
     // White to the hue across, then black over it from the top down: the
     // two washes multiply to the colour at every point.
     dl.add_rect_across(on.min, on.max, whole([1.0; 3]), whole(from_hsv([hsv[0], 1.0, 1.0])));
-    dl.add_rect_down(on.min, on.max, [0.0; 4], whole([0.0; 3]));
+    dl.add_rect_down(on.min, on.max, theme::FLAT_BUTTON, whole([0.0; 3]));
     line(&dl, on.min, on.max, t::FIELD_LINE);
     {
         let _in = dl.clip(on.min, on.max);

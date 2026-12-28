@@ -358,7 +358,7 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
         if let Some(frame) = &frame {
             for f in &frame.fades {
                 let [r, g, blue] = f.colour.map(|c| c as f32);
-                touch::fill(&dl, a, b, [r, g, blue, f.amount as f32]);
+                touch::fill_value(&dl, a, b, [r, g, blue, f.amount as f32]);
             }
         }
         if bars(app) {

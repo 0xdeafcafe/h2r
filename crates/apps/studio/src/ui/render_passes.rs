@@ -39,7 +39,7 @@ pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
         ui.separator();
     }
     if let Some(why) = play.render_passes.refusal.clone() {
-        let _c = ui.push_style_color(StyleColor::Text, theme::WARN);
+        let _c = ui.push_style_color(StyleColor::Text, theme::look_colour(theme::WARN));
         words::wrapped(ui, crate::plain::shown(&why));
     }
     let Some(answer) = play.render_passes.answer.clone() else {

@@ -199,7 +199,7 @@ impl Devices {
         }
         let held = self.watch.shot.as_ref().filter(|(of, ..)| whole && *of == live.device);
         let shown = held.and_then(|(_, _, p)| cx.studio.map_list.picture(cx.gpu, "devices:game", p));
-        fill(&crate::theme::paint(), [x, y], [x + room[0], y + room[1]], t::WELL);
+        fill(&crate::theme::paint(), [x, y], [x + room[0], y + room[1]], if shown.is_some() && !matches!(&live.view, View::None(_)) { crate::theme::STAGE } else { t::WELL });
         match (shown, &live.view) {
             (_, View::None(why)) => {
                 feedback::empty(ui, "device-no-picture", Icon::Picture, "No picture comes from it", why, None, room);

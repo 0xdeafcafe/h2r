@@ -109,7 +109,7 @@ impl Studio {
             SidePanel | DockSide if frame::full_width_editor(app) || self.shell.has(app, app.front_page()) => {
                 Some("The page in front has no side panel")
             }
-            FoldPanes | LockLayout => None,
+            FoldPanes | LockLayout | ColourTheme(_) => None,
             SidePanel | DockSide | ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
@@ -139,6 +139,7 @@ impl Studio {
             Assistant => app.frame.assistant.out,
             FoldPanes => self.shell.folded(),
             LockLayout => app.frame.panel.locked,
+            ColourTheme(theme) => crate::theme::shown_choice() == theme,
             SidePanel => !app.home_front() && app.frame.dock.side_open(),
             _ => false,
         }
@@ -232,6 +233,11 @@ impl Studio {
                 app.frame.dock.mirror_main();
             }
             ResetLayout => app.reset_layout(),
+            ColourTheme(theme) => {
+                if let Err(why) = crate::theme::choose(theme) {
+                    app.error(format!("The theme was not kept: {why}"));
+                }
+            }
         }
     }
 

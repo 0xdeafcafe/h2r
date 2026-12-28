@@ -50,7 +50,7 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
         }
     }
     if let Some((texture, uv0, uv1)) = card.picture {
-        let tint = theme::ink(theme::faded(theme::IMAGE, alpha));
+        let tint = theme::value_ink(theme::faded(theme::IMAGE, alpha));
         let dl = ui.get_window_draw_list();
         if theme::CONTAINER_R > 0.0 {
             dl.add_image_rounded(texture, a, b, uv0, uv1, tint, theme::CONTAINER_R, DrawFlags::ROUND_ALL);

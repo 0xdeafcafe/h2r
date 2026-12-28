@@ -20,7 +20,7 @@ const WIDTH: f32 = 1360.0;
 const NAME_WIDTH: f32 = 120.0;
 const SAMPLE: f32 = 176.0;
 const HEADER: f32 = 20.0;
-const LINE: [f32; 4] = theme::illustration_ink(0x2a2a2d);
+const LINE: [f32; 4] = t::SHEET_RULE;
 pub(super) const HEIGHT: f32 = 773.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -208,7 +208,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             well(ui, state, Boxed { tip, ..Boxed::default() }, "colour", "", false, |[x, y]| {
                 let dl = theme::paint();
                 let (a, b) = ([x + 5.0, y + 4.0], [x + 33.0, y + 16.0]);
-                fill(&dl, a, b, theme::faded(theme::illustration_ink(0xffd9a0), if state == Off { 0.4 } else { 1.0 }));
+                fill(&dl, a, b, theme::faded(t::SHEET_MARK, if state == Off { 0.4 } else { 1.0 }));
                 if state == Rest {
                     line(&dl, a, b, theme::black(0.4));
                 }
@@ -283,7 +283,7 @@ fn well<'a>(ui: &Ui, state: State, mut face: Boxed<'a>, id: &str, words: &'a str
         let label_x = left + 5.0;
         if selected {
             let span = ui.calc_text_size(words)[0];
-            fill(&dl, [label_x, top + 2.0], [label_x + span, top + h - 2.0], theme::illustration_ink(0x264f78));
+            fill(&dl, [label_x, top + 2.0], [label_x + span, top + h - 2.0], theme::FILTER_MARK);
         }
         let ink = if state == Off { t::DISABLED } else { t::TEXT };
         text(ui, &dl, label_x, top, h, w - 6.0, ink, words);

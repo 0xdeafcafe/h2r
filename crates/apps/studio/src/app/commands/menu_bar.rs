@@ -12,6 +12,7 @@ use super::catalogue::{self, Def, Run};
 use super::{BarEntry, BarTarget};
 use crate::api::{P, Reply, err};
 use crate::app::App;
+use crate::theme::Theme;
 
 /// A command the Studio window runs (`ui::menu_commands`): its id, label,
 /// key and place are its catalogue row's ([`catalogue::window`]).
@@ -66,6 +67,7 @@ pub(crate) enum WindowItem {
     Forward,
     FoldPanes,
     LockLayout,
+    ColourTheme(Theme),
     SidePanel,
     DockSide,
     ResetLayout,
@@ -122,6 +124,9 @@ impl WindowItem {
         Self::Forward,
         Self::FoldPanes,
         Self::LockLayout,
+        Self::ColourTheme(Theme::Dark),
+        Self::ColourTheme(Theme::Light),
+        Self::ColourTheme(Theme::System),
         Self::SidePanel,
         Self::DockSide,
         Self::ResetLayout,

@@ -54,7 +54,9 @@ macOS gives notifications to an app alone, by the bundle its program is in.
 ## Settings
 
 **Tools > Settings** (Cmd+,), a [tool page](frame.md#tool-pages) with the key
-`settings`. It has a switch per kind, all on to begin with, and says whether
+`settings`. **Appearance > Theme** selects Dark, Light or As the computer
+is set. [Colour](component-kit.md#colour) covers storage and the other
+ways to choose. Notifications has a switch per kind, all on to begin with, and says whether
 notifications can be seen here. Where the browser or the system has not been
 asked, **Allow notifications** asks: nothing else does in a browser.
 

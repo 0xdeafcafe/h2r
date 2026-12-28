@@ -203,7 +203,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
                 _ => theme::FAINT,
             };
             {
-                let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, colour);
+                let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::look_colour(colour));
                 words::wrapped(ui, words);
             }
             let said = match a {
@@ -220,7 +220,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
             }
         }
         if let Some(error) = &st.bands.error {
-            let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::ERROR);
+            let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::look_colour(theme::ERROR));
             words::wrapped(ui, error);
         }
         crate::ui::kit::bar::action_group(ui, |row| {

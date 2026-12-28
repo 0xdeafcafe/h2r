@@ -93,7 +93,7 @@ impl Moment<'_> {
             return;
         };
         let (from, to) = cover_uv(own, PICTURE, [0.5, 0.5]);
-        ui.get_window_draw_list().add_image(picture, a, b, from, to, theme::ink([1.0, 1.0, 1.0, bright]));
+        ui.get_window_draw_list().add_image(picture, a, b, from, to, theme::value_ink(theme::white(bright)));
         let badge = [a[0], b[1] - BADGE];
         fill(dl, badge, [a[0] + BADGE, b[1]], t::GLASS);
         let inset = (BADGE - BADGE_ICON) * 0.5;

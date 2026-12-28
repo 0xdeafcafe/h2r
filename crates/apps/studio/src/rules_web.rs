@@ -101,6 +101,7 @@ pub struct Child {
     view: Option<WebView>,
     inbox: Rc<RefCell<Inbox>>,
     booted: bool,
+    light: bool,
     placed: Option<[f64; 4]>,
     generation: u64,
     ready: bool,
@@ -286,6 +287,14 @@ impl Child {
             self.conceal(state, "page-error");
             return;
         }
+        let light = crate::theme::is_light();
+        if self.booted && self.light != light {
+            if let Err(why) = self.send(json!({"type":"theme","epoch":state.epoch,"light":light})) {
+                self.fail(state, why);
+                return;
+            }
+            self.light = light;
+        }
         let rect = match (bounds, obstruction) {
             (Some(rect), None) => rect,
             (_, reason) => {
@@ -407,7 +416,8 @@ impl Child {
         match message {
             Message::Boot {} if !self.booted => {
                 self.booted = true;
-                self.send(json!({"type":"attach","epoch":epoch,"text":state.text}))?;
+                self.light = crate::theme::is_light();
+                self.send(json!({"type":"attach","epoch":epoch,"text":state.text,"light":self.light}))?;
                 self.layout(epoch)?;
             }
             Message::Changed {

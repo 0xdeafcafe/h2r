@@ -217,12 +217,17 @@ pub(crate) fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
     ui.dummy([w, h]);
     let dl = theme::paint();
     dl.add_rect([x, y + 1.0], [x + w, y + h - 1.0], theme::ink(colour)).filled(true).build();
-    paint_mark(ui, &dl, mark, [x + crate::ui::kit::tokens::space::BADGE + size::ICON * 0.5, y + h * 0.5], size::ICON, theme::ink(theme::geo::BADGE_INK), false);
+    let label = if theme::is_light() && theme::look_colour(colour) != colour {
+        theme::PRIMARY_INK
+    } else {
+        theme::geo::BADGE_INK
+    };
+    paint_mark(ui, &dl, mark, [x + crate::ui::kit::tokens::space::BADGE + size::ICON * 0.5, y + h * 0.5], size::ICON, theme::ink(label), false);
     crate::ui::kit::words::caption_text(
         ui,
         &dl,
         [x + crate::ui::kit::tokens::space::BADGE + 16.0 + theme::TIGHT, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
-        theme::ink(theme::geo::BADGE_INK),
+        theme::ink(label),
         text,
     );
     record(Kind::Readout, text);
@@ -242,10 +247,10 @@ pub(crate) fn last_op_head(ui: &Ui, mark: Mark, title: &str, note: Option<&str>)
     let dl = theme::paint();
     paint_mark(ui, &dl, mark, [x + size::ICON * 0.5, y + line.max(size::ICON) * 0.5], size::ICON, theme::ink(t::DIM), false);
     ui.same_line_with_spacing(0.0, theme::TIGHT);
-    ui.text_colored(theme::TEXT, title);
+    crate::ui::kit::words::coloured(ui, theme::TEXT, title);
     record(Kind::Readout, title);
     if let Some(note) = note {
-        ui.text_colored(theme::WARN, note);
+        crate::ui::kit::words::coloured(ui, theme::WARN, note);
         record(Kind::Readout, note);
     }
 }

@@ -4,7 +4,8 @@ use std::cell::Cell;
 
 use dear_imgui_rs::sys;
 
-use crate::theme::{self, ACCENT, ANIM_POPUP, Paint, RULE, TOOLTIP_SWAP, black, rgb};
+use crate::theme::{self, ACCENT, ANIM_POPUP, Paint, RULE, TOOLTIP_SWAP, black};
+use crate::ui::kit::tokens as t;
 
 thread_local! {
     /// The window whose edge is in the accent this frame (0: none).
@@ -57,9 +58,9 @@ pub(crate) fn paint_edges() {
             let edge = if accent != 0 && (*w).ID == accent {
                 ACCENT
             } else if tip {
-                rgb(90, 90, 96)
+                t::TIP_EDGE
             } else if flags & sys::ImGuiWindowFlags_Modal != 0 {
-                rgb(85, 85, 90)
+                t::MODAL_EDGE
             } else {
                 RULE
             };
@@ -74,6 +75,7 @@ pub(crate) fn paint_edges() {
 /// the popup since its contents are already in this window's draw list.
 /// The falloff samples a 12 point CSS blur (sigma 6) at one point steps.
 fn popup_shadow(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2], opacity: f32) {
+    let opacity = if theme::is_light() { opacity * 0.5 } else { opacity };
     for step in -4..18 {
         let d = step as f32;
         // The shifted rectangle may start inside the window at the top.

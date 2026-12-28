@@ -20,7 +20,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::STATUS | m::METHODS | m::LOG
             // An assistant's way in, held to what an assistant may do.
             | m::TOOLS_LIST | m::TOOLS_CALL
-            | m::SHELL_MENUS | m::SHELL_DIALOGS
+            | m::SHELL_MENUS | m::SHELL_DIALOGS | m::SHELL_THEME
             // The bar's own Enter: a row of it would send the bar's text to itself.
             | m::SHELL_COMMAND
             | agent_proto::memory_forensics::HISTORY | agent_proto::memory_forensics::HEAP

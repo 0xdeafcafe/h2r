@@ -111,6 +111,11 @@ pub(crate) fn off_tip(ui: &Ui) {
     }
 }
 
+/// Check the scope without copying its tooltip for each painted label.
+pub(crate) fn active() -> bool {
+    OFF_WHY.with_borrow(|why| !why.is_empty())
+}
+
 /// The reason of the innermost open [`off`] scope, if any.
 pub fn off_now() -> Option<String> {
     OFF_WHY.with(|w| w.borrow().last().cloned())

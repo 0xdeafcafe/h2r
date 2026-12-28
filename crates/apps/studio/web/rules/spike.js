@@ -91,14 +91,24 @@ require(["vs/editor-CG9c2pE-", "vs/toggleHighContrast-CmI6H2gJ"], (monaco) => {
     }
   }
 
-  function attach(text) {
+  function appearance(light) {
+    document.documentElement.dataset.theme = light ? "light" : "dark";
+    return light ? "studio-rules-light" : "studio-rules";
+  }
+
+  function attach(text, light) {
+    monaco.editor.defineTheme("studio-rules-light", {
+      base: "vs", inherit: true, rules: [],
+      colors: { "editor.background": "#ffffff", "editor.foreground": "#101014",
+        "editor.selectionBackground": "#bddffc", "editorLineNumber.foreground": "#535660" },
+    });
     monaco.editor.defineTheme("studio-rules", {
       base: "vs-dark", inherit: true, rules: [],
       colors: { "editor.background": "#34312e", "editor.foreground": "#f0ebe3" },
     });
     model = monaco.editor.createModel(text, "plaintext", monaco.Uri.parse("inmemory://spike/sample.rules"));
     editor = monaco.editor.create(root, {
-      model, theme: "studio-rules", ariaLabel: "Disposable Rules script",
+      model, theme: appearance(light), ariaLabel: "Disposable Rules script",
       fontFamily: "Menlo, monospace", fontSize: 12, lineHeight: 16,
       minimap: { enabled: true }, folding: true, foldingStrategy: "indentation",
       wordWrap: "off", multiCursorModifier: "alt", multiCursorPaste: "spread",
@@ -138,11 +148,13 @@ require(["vs/editor-CG9c2pE-", "vs/toggleHighContrast-CmI6H2gJ"], (monaco) => {
     try {
       if (message.type === "attach" && !model) {
         epoch = message.epoch;
-        attach(message.text);
+        attach(message.text, message.light);
         return;
       }
       if (!editor || message.epoch !== epoch) return;
-      if (message.type === "layout") {
+      if (message.type === "theme") {
+        monaco.editor.setTheme(appearance(message.light));
+      } else if (message.type === "layout") {
         layoutRequest = message;
         layout();
       } else if (message.type === "command") {

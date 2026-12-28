@@ -252,7 +252,7 @@ impl Plot<'_> {
                 dl.add_circle(*at, DOT, theme::look_colour(if point.marked { t::GOLD } else { t::ACCENT })).filled(true).build();
             }
         }
-        for (i, ink) in [(under, theme::faded(theme::look_colour(t::TEXT), 0.35)), (picked, t::ON_SELECTED)] {
+        for (i, ink) in [(under, theme::faded(theme::look_colour(t::TEXT), 0.35)), (picked, t::TEXT)] {
             let Some(at) = i.and_then(|i| ats.get(i)) else { continue };
             fill(&dl, [at[0].round(), top], [at[0].round() + 1.0, foot], ink);
             dl.add_circle(*at, DOT + 2.0, theme::look_colour(ink)).thickness(1.5).build();

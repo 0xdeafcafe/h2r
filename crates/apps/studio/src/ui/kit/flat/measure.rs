@@ -84,7 +84,7 @@ pub(in crate::ui::kit) fn plate_width(ui: &Ui, words: &str) -> f32 {
 /// The plate a distance's `words` stand on, `wide` across from `at`. Over a
 /// flat picture and over a level it is the same.
 pub(in crate::ui::kit) fn distance_plate(ui: &Ui, dl: &Paint, at: [f32; 2], wide: f32, words: &str) {
-    fill(dl, at, [at[0] + wide, at[1] + PLATE], t::KEYFRAME);
+    crate::ui::kit::touch::fill_value(dl, at, [at[0] + wide, at[1] + PLATE], t::KEYFRAME);
     text(ui, dl, at[0] + PLATE_PAD, at[1], PLATE, wide, t::ON_LIGHT, words);
 }
 

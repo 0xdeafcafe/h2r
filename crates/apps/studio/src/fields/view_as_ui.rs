@@ -257,20 +257,20 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
             } else {
                 (v[0], v[1])
             };
-            dl.add_line([at[0] + pad, centre[1]], [end[0] - pad, centre[1]], theme::RULE).build();
-            dl.add_line([centre[0], at[1] + pad * 0.5], [centre[0], end[1] - pad * 0.5], theme::RULE).build();
+            dl.add_line([at[0] + pad, centre[1]], [end[0] - pad, centre[1]], theme::ink(theme::RULE_STRONG)).build();
+            dl.add_line([centre[0], at[1] + pad * 0.5], [centre[0], end[1] - pad * 0.5], theme::ink(theme::RULE_STRONG)).build();
             let top = x.abs().max(y.abs());
             if top > 1e-9 {
                 let s = reach / top;
                 let tip = [centre[0] + x * s, centre[1] - y * s];
-                dl.add_line(centre, tip, theme::TEXT).build();
+                dl.add_line(centre, tip, theme::ink(theme::TEXT)).build();
                 let (dx, dy) = (tip[0] - centre[0], tip[1] - centre[1]);
                 let len = (dx * dx + dy * dy).sqrt();
                 if len > 6.0 {
                     let (ux, uy) = (dx / len, dy / len);
                     for side in [-1.0f32, 1.0] {
                         let head = [tip[0] - ux * 8.0 - uy * 4.0 * side, tip[1] - uy * 8.0 + ux * 4.0 * side];
-                        dl.add_line(tip, head, theme::TEXT).build();
+                        dl.add_line(tip, head, theme::ink(theme::TEXT)).build();
                     }
                 }
             }
@@ -291,8 +291,8 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
             let s = ((size[0] - 2.0 * pad) / (hx - lx).max(1e-6)).min((size[1] - 2.0 * pad) / (hy - ly).max(1e-6));
             let origin = [at[0] + pad - lx * s, end[1] - pad + ly * s];
             let p = |x: f32, y: f32| [origin[0] + x * s, origin[1] - y * s];
-            dl.add_line(p(lx, 0.0), p(hx, 0.0), theme::RULE).build();
-            dl.add_line(p(0.0, ly), p(0.0, hy), theme::RULE).build();
+            dl.add_line(p(lx, 0.0), p(hx, 0.0), theme::ink(theme::RULE_STRONG)).build();
+            dl.add_line(p(0.0, ly), p(0.0, hy), theme::ink(theme::RULE_STRONG)).build();
             let (a, b) = (p(rx.0.min(rx.1), ry.0.min(ry.1)), p(rx.0.max(rx.1), ry.0.max(ry.1)));
             let (low, high) = ([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);
             touch::line(&paint, low, high, theme::TEXT);
@@ -306,12 +306,12 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
             for i in 0..steps {
                 let (t0, t1) = (i as f32 / steps as f32 * std::f32::consts::TAU, (i + 1) as f32 / steps as f32 * std::f32::consts::TAU);
                 let point = |t: f32| [centre[0] + reach * t.cos(), centre[1] - reach * t.sin()];
-                dl.add_line(point(t0), point(t1), theme::RULE).build();
+                dl.add_line(point(t0), point(t1), theme::ink(theme::RULE_STRONG)).build();
             }
             for (i, x) in v.iter().take(3).enumerate() {
                 let t = turn(*x);
                 let tip = [centre[0] + reach * t.cos(), centre[1] - reach * t.sin()];
-                dl.add_line(centre, tip, if i == 0 { theme::TEXT } else { theme::FAINT }).build();
+                dl.add_line(centre, tip, theme::ink(if i == 0 { theme::TEXT } else { theme::FAINT })).build();
             }
         }
     }

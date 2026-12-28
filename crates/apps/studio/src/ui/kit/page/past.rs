@@ -99,7 +99,7 @@ pub(super) fn draw(ui: &Ui, p: &mut Past) {
     });
     ui.dummy([1.0, space::EDGE]);
 
-    ui.text_colored(t::LABEL, "Before and after: drag the line, wheel or + and - to go nearer, 0 for all of it");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Before and after: drag the line, wheel or + and - to go nearer, 0 for all of it");
     let sheet = icon::shown();
     let bounds = |[left, top]: [f32; 2], [right, bottom]: [f32; 2]| [left, top, right, bottom];
     let ghosts = [Ghost { name: "Crate", was: bounds([0.1, 0.3], [0.2, 0.5]), is: bounds([0.6, 0.4], [0.7, 0.6]) }];
@@ -133,7 +133,7 @@ pub(super) fn draw(ui: &Ui, p: &mut Past) {
     lines(ui, "kit-lines", ["Before", "After"], &pairs, true, &mut p.open, [440.0, 180.0]);
     ui.dummy([1.0, space::EDGE]);
 
-    ui.text_colored(t::LABEL, "The strip of time: drag it, or Left and Right");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "The strip of time: drag it, or Left and Right");
     let tick = |n: usize| {
         let day = match n {
             0 => "Yesterday",

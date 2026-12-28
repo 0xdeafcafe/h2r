@@ -52,9 +52,9 @@ pub fn scrub_bar(ui: &Ui, id: &str, s: Scrub<'_>, width: f32) -> Option<f32> {
     let at = |v: f32| x + tw * if s.length > 0.0 { (v / s.length).clamp(0.0, 1.0) } else { 0.0 };
     let p = theme::paint();
     let r = theme::CONTROL_R;
-    p.add_rect([x0, y0], [x0 + w, y0 + SCRUB_H], theme::WELL).filled(true).rounding(r).build();
+    p.add_rect([x0, y0], [x0 + w, y0 + SCRUB_H], crate::theme::ink(theme::WELL)).filled(true).rounding(r).build();
     if let Some((a, b)) = s.range {
-        p.add_rect([at(a), y0 + 1.0], [at(b), y0 + SCRUB_H - 1.0], theme::SELECT_HOVER).filled(true).build();
+        p.add_rect([at(a), y0 + 1.0], [at(b), y0 + SCRUB_H - 1.0], theme::ink(if theme::is_light() { theme::FILTER_MARK } else { theme::SELECT_HOVER })).filled(true).build();
     }
     let mid = y0 + SCRUB_H * 0.5;
     if let Some(wave) = s.wave.filter(|w| !w.is_empty()) {
@@ -65,7 +65,7 @@ pub fn scrub_bar(ui: &Ui, id: &str, s: Scrub<'_>, width: f32) -> Option<f32> {
             let bx = x + i as f32 * 3.0 + 1.0;
             let played = bx <= at(s.position);
             let ink = if played { theme::DIM } else { theme::FAINT };
-            p.add_line([bx, mid - peak.max(0.5)], [bx, mid + peak.max(0.5)], theme::faded(ink, 0.8)).build();
+            p.add_line([bx, mid - peak.max(0.5)], [bx, mid + peak.max(0.5)], theme::ink(ink)).build();
         }
     } else if let Some(step) = s.ticks.filter(|t| *t > 0.0 && s.length > 0.0) {
         // A tick each `step`, fewer when they would crowd under 4 pt.
@@ -79,20 +79,20 @@ pub fn scrub_bar(ui: &Ui, id: &str, s: Scrub<'_>, width: f32) -> Option<f32> {
             let tall = n % 5 == 0;
             let tx = at(v).round() + 0.5;
             let top = if tall { y0 + 6.0 } else { y0 + 10.0 };
-            p.add_line([tx, top], [tx, y0 + SCRUB_H - 6.0], theme::faded(theme::FAINT, if tall { 0.7 } else { 0.4 })).build();
+            p.add_line([tx, top], [tx, y0 + SCRUB_H - 6.0], theme::ink(if tall { theme::TEXT } else { theme::DIM })).build();
             v += step;
             n += 1;
         }
     }
     for &m in s.marks {
         let mx = at(m).round() + 0.5;
-        p.add_line([mx, y0 + 2.0], [mx, y0 + SCRUB_H - 2.0], theme::ACCENT).build();
+        p.add_line([mx, y0 + 2.0], [mx, y0 + SCRUB_H - 2.0], crate::theme::ink(theme::ACCENT)).build();
     }
     let border = if hovered || held { theme::LINE_HOVER } else { theme::CONTROL_BORDER };
-    p.add_rect([x0 + 0.5, y0 + 0.5], [x0 + w - 0.5, y0 + SCRUB_H - 0.5], border).rounding(r).build();
+    p.add_rect([x0 + 0.5, y0 + 0.5], [x0 + w - 0.5, y0 + SCRUB_H - 0.5], theme::ink(border)).rounding(r).build();
     let hx = at(s.position).round() + 0.5;
-    p.add_line([hx, y0 + 2.0], [hx, y0 + SCRUB_H - 2.0], theme::TEXT).build();
-    p.add_circle([hx, y0 + 2.0 + GRAB * 0.5], GRAB * 0.5, theme::TEXT).filled(true).build();
+    p.add_line([hx, y0 + 2.0], [hx, y0 + SCRUB_H - 2.0], crate::theme::ink(theme::TEXT)).build();
+    p.add_circle([hx, y0 + 2.0 + GRAB * 0.5], GRAB * 0.5, crate::theme::ink(theme::TEXT)).filled(true).build();
     hit.ring(ui, &p, false);
     if s.length <= 0.0 || crate::ui::kit::touch::disabled::off_now().is_some() {
         return None;

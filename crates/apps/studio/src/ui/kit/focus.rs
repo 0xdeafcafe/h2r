@@ -234,7 +234,7 @@ pub(crate) fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
 
 /// A primary button needs the same contrast for page keys and native navigation.
 pub(crate) fn primary_key_ring(ui: &Ui) {
-    focus_ring_ink(ui, crate::theme::TEXT);
+    focus_ring_ink(ui, crate::theme::PRIMARY_INK);
 }
 
 /// Let go of the text box that has the keyboard, so the keys that follow

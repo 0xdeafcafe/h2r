@@ -89,6 +89,7 @@ impl Win {
         };
         surface.configure(&gpu.device, &config);
 
+        page::init_theme(window.theme() == Some(winit::window::Theme::Light));
         let (mut ctx, _fonts) = crate::context(None);
         let mut platform = WinitPlatform::new(&mut ctx).map_err(|e| err("platform", e))?;
         platform
@@ -117,6 +118,9 @@ impl Win {
     }
 
     fn interface(&mut self, clipboard: Option<Key>) -> Result<(), String> {
+        if crate::theme::refresh(self.ctx.style_mut()) {
+            page::show_theme();
+        }
         let ui = self.ctx.frame();
         if let Some(key) = clipboard {
             events::give_field_ownership(ui, key);
@@ -319,6 +323,10 @@ impl ApplicationHandler for Runner {
                 win.window.request_redraw();
             }
             WindowEvent::Focused(focused) => win.studio.front(focused),
+            WindowEvent::ThemeChanged(theme) => {
+                crate::theme::system_changed(theme == winit::window::Theme::Light);
+                win.window.request_redraw();
+            }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = win.draw() {
                     web_sys::console::error_1(&format!("{}: {e}", crate::brand::PRODUCT).into());

@@ -284,36 +284,17 @@ evidence and the cases that need hands-on checks.
 
 Commands use `kit::touch::paint_face` (`Face`, `Press`) and darken on press.
 Tag data wells keep the control fill and brighten their border through
-`kit::field::state::form_well`. A disabled control keeps its place at 50 % opacity,
-takes no hover and keeps the arrow cursor. Other controls show the hand.
+`kit::field::state::form_well`. Disabled controls keep their place and the arrow cursor.
+The [kit palette](component-kit.md#colour) provides separate disabled ink
+in Light. A reason stays readable even when its command is off.
 
-| Face | Rest | Hover | Held | Selected | Border |
-|---|---|---|---|---|---|
-| Bare (ghost command, tool, tab, menu) | none | the surface's hover (`#262E3A` on the canvas) | the surface's press (`#212833`) | `#2E2D55`, hover `#38366A`, held `#272649` | none |
-| Raised (secondary, danger, field button, combo) | `#303A49` and a 1 pt drop edge below | `#3A4658` | `#283140`, no drop edge | as rest | `#4D5B72`, `#6F8099` under the pointer, held or open |
-| Primary (one per pane, Medium white text) | `#6250E0` and the drop edge | `#6F5CEB` | `#5443C4` | as rest | `#9B8AFF` (the accent), `#AEA2FF` under the pointer |
-| Well (chip, filter chip) | `#303A49` | `#3A4658` | `#283140` | `#2E2D55`, hover `#38366A` | `#4D5B72`, `#6F8099` under the pointer |
-| Field in a kind editor (`theme::quiet_fields`) | `#303A49` | `#3A4658` | `#283140` | as rest | `#4D5B72`, `#6F8099` under the pointer |
-| Tag data well | `RAISED` | as rest | as rest | as rest | 1 pt `LINE_STRONG`, brightening to `LINE_HOVER` |
-| Checkbox | well, `#4D5B72` border | `#262E3A`, `#6F8099` border | `#212833` | tick on `#AAB4C3`, `#E8EDF4` under the pointer, `#8E9BAE` held | as rest |
-
-A bare control's hover and press follow the surface it is drawn on
-(`theme::Surface`: `fill`, `hover`, `press`, `stripe`), set once by the pane
-with `theme::surface(ui, Surface::X)`, a guard built like `density`; with
-no guard it is the canvas. Selection is the same on every surface.
-
-| Surface | Fill | Hover | Press | Stripe |
-|---|---|---|---|---|
-| Chrome | `#10141A` | `#1A2029` | `#151A22` | none |
-| Sidebar | `PANE` | `#364153` | `#303A49` | `FRONT_PANE` |
-| Canvas | `#1D232D` | `#262E3A` | `#212833` | `#232A35` |
-| Card | `#272F3B` | `#313B4A` | `#2C3542` | `#2B3340` |
-| Overlay | `FRONT_PANE` | `#364153` | `#303A49` | none |
-
-Keyboard focus is a 2 pt accent ring inside the hit area on any of them,
-in place of its border; a primary button's is `#E8EDF4`, as violet on
-violet would vanish. Text inputs and number fields keep the well and take
-the ring while editing.
+A bare control takes its hover and press from `theme::Surface`.
+The pane sets it with `theme::surface`. The default is the canvas.
+A row darkens under the pointer in both appearances. A picked row uses
+`SELECT`, `SELECT_HOVER` and `SELECT_PRESS` with white ink. A primary
+action uses `PRIMARY`, `PRIMARY_HOVER` and `PRIMARY_PRESS`.
+Fields keep a visible outline. A keyboard focus ring uses the link colour
+on neutral surfaces and white on blue. Inputs keep the ring while editing.
 
 A ring a page draws for a cursor of its own (the Games page's rows, Tag
 data's [row cursor](tag-editing.md#keys)) comes with a key press and goes

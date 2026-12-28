@@ -478,42 +478,18 @@ face and keep the bevel neutral.
 
 ## Colour
 
-Use four solid steel-blue surfaces from `theme.rs`. Keep colour for
-selection, the active tab and states such as unsaved, warning, error
-and live. Keep pane edges and title bands neutral.
+Use the [kit palette](component-kit.md#colour) in both appearances.
+Chrome, page, pane and raised control use `CHROME`, `CANVAS`, `PANE`
+and `RAISED`. The kit keeps their dimensions and 1 pt seams fixed.
+A hovered list row darkens. A selected row has white words on blue.
+An inactive selection keeps ordinary text. Use a white focus ring on blue
+and the link colour elsewhere.
 
-| Surface | Token | sRGB | Regions |
-|---|---|---|---|
-| Chrome | `CHROME` | `#10141A` | The rows over the page, the foot and the rails (`RAIL_BG`) |
-| Page | `CANVAS` | `#1D232D` | Document body and page behind the panes |
-| Pane | `PANE` | `#28313E` | Sidebar, outline, inspector, drawer and floating panels |
-| Control | `RAISED` | `#303A49` | Buttons and raised controls |
-
-The front pane, popovers and dialogs use `FRONT_PANE`, halfway between
-the pane and control faces. Give each pane and dialog a 1 pt
-bevel with `LINE_STRONG` along the top and left and `CHROME` along the
-bottom and right. Use a 1 pt hairline between regions, including below
-each bar and above the foot. The bevel follows the [corners](#corners).
-
-The [frame controls](frame-content.md#surfaces-and-controls) use the
-same layout at each density. Tag data uses 24 pt lined wells
-on a 28 pt pitch.
-
-| Means | Token | sRGB | Soft fill (16 % on the canvas) |
-|---|---|---|---|
-| Yours: selection, focus, the primary verb, an edited value, a link | `ACCENT`; `ACCENT_BRIGHT` for accent text on an overlay, a raised control or a selection | `#9B8AFF`; `#AEA2FF` | `ACCENT_SOFT` `#2F314F` |
-| The primary verb's face, a value bar's fill | `PRIMARY`, hover, press; its label `PRIMARY_INK` | `#6250E0`, `#6F5CEB`, `#5443C4`; `#FFFFFF` | |
-| Selection, on every surface | `SELECT`, hover, press; `FILTER_MARK` behind matched text | `#2E2D55`, `#38366A`, `#272649`; `#4D477E` | |
-| Working: progress, a spinner, training, generating, the agent, a job in flight | `ACTIVITY` | `#2DD4E8` | `ACTIVITY_SOFT` `#203F4B` |
-| Done, connected, kept, saved | `OK` | `#3DD68C` | `OK_SOFT` `#22403C` |
-| Needs attention, unsaved, over a limit | `WARN` | `#F5B942` | `WARN_SOFT` `#403B30` |
-| Failed, refused, destroys work | `ERROR` | `#FF6B5E` | `ERROR_SOFT` `#412F35` |
-| A neutral notice, read-only, a refusal that protects the owner | `INFO` | `#5AA9FF` | `INFO_SOFT` `#27384F` |
-| A destructive dialog's Enter target | `DANGER_FILL`, hover, press | `#C93B30`, `#CF4136`, `#A82F26` | |
-
-Text on a soft fill is `TEXT`; only its glyph or dot takes the state
-colour. Every state colour and the accent are 4.5:1 or more as text on the
-chrome, sidebar, canvas and card (`theme.rs` `palette_contrast`).
+Reserve the accent for active controls and focus. Use `TEXT` on a soft
+fill and the state colour for its mark. Light words need 4.5:1 against
+their ground, and meaningful lines and icons need 3:1. Decorative seams
+and shadows do not carry state. The pairs and their minimums are in
+`theme/palette.rs`. The tables below name source swatches in Dark.
 
 `game_markers::look::ui` holds the marker hues lifted for the UI: each
 lifted where it is under 4.5:1 on a card, with a soft fill for a kind chip
@@ -544,7 +520,7 @@ The Bytes view's eight roles have an ink each, 4.5:1 or more on the well;
 | reference | `BYTES_REFERENCE` | `#E6944D` |
 | block, data | `BYTES_POINTER` | `#D96679` |
 | data bytes | `BYTES_PAYLOAD` | `#7AB3BD` |
-| padding | `BYTES_PAD` | `#747C88` |
+| padding | `BYTES_PAD` | `#8C8C8C` |
 | unknown | `BYTES_UNKNOWN` | `#BFB859` |
 
 ## Motion

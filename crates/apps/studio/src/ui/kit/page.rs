@@ -325,11 +325,11 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
     ui.table_next_column();
     for state in State::ALL {
         ui.table_next_column();
-        ui.text_colored(t::DIM, state.title());
+        crate::ui::kit::words::coloured(ui, t::DIM, state.title());
     }
     rows(&|name, draw| {
         ui.table_next_column();
-        ui.text_colored(t::LABEL, name);
+        crate::ui::kit::words::coloured(ui, t::LABEL, name);
         for (n, state) in State::ALL.into_iter().enumerate() {
             ui.table_next_column();
             let _id = ui.push_id(&format!("{name}-{n}"));
@@ -346,7 +346,7 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
 fn heading(ui: &Ui, words: &str) {
     ui.dummy([1.0, space::edge()]);
     let _bold = crate::ui::kit::words::push_bold(ui);
-    ui.text_colored(t::TEXT, words);
+    crate::ui::kit::words::coloured(ui, t::TEXT, words);
 }
 
 /// Colours, text and icons.

@@ -169,7 +169,7 @@ pub(crate) fn current_line(ui: &Ui, text: &str, cursor: usize, left: [f32; 2], r
     let line = rules_edit::position_at(text, cursor).line as f32;
     let y = left[1] + line * lh;
     ui.get_window_draw_list()
-        .add_rect([left[0], y], [right, y + lh], theme::SCRIPT_LINE)
+        .add_rect([left[0], y], [right, y + lh], theme::ink(theme::SCRIPT_LINE))
         .filled(true)
         .build();
 }
@@ -192,7 +192,7 @@ pub(crate) fn line_numbers(
     let lines = source.split('\n').count().max(1);
     let list = ui.get_window_draw_list();
     let edge = left[0] + gutter - pad;
-    list.add_line([left[0] + gutter - 1.0, left[1] - pad], [left[0] + gutter - 1.0, left[1] + lines as f32 * lh + pad], theme::RULE)
+    list.add_line([left[0] + gutter - 1.0, left[1] - pad], [left[0] + gutter - 1.0, left[1] + lines as f32 * lh + pad], theme::ink(theme::RULE))
         .build();
     let top = ui.window_pos()[1];
     let bottom = top + ui.window_size()[1];
@@ -212,9 +212,9 @@ pub(crate) fn line_numbers(
         let y = left[1] + n as f32 * lh;
         let x = edge - ui.calc_text_size(&text)[0];
         let colour = if n == current { theme::TEXT } else { theme::FAINT };
-        list.add_text([x, y], colour, &text);
+        list.add_text([x, y], theme::ink(colour), &text);
         if let Some(s) = worst[n] {
-            list.add_circle([left[0] + pad, y + lh * 0.5], 2.5, theme::severity_colour(s))
+            list.add_circle([left[0] + pad, y + lh * 0.5], 2.5, theme::ink(theme::severity_colour(s)))
                 .filled(true)
                 .build();
         }
@@ -225,7 +225,7 @@ pub(crate) fn line_numbers(
 pub(crate) fn frame(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
     let rounding = ui.clone_style().frame_rounding();
     ui.get_window_draw_list()
-        .add_rect(min, max, theme::SCRIPT_FRAME)
+        .add_rect(min, max, theme::ink(theme::SCRIPT_FRAME))
         .rounding(rounding)
         .filled(true)
         .build();
@@ -248,7 +248,7 @@ pub(crate) fn highlight(ui: &Ui, text: &str, marks: &[Mark], origin: [f32; 2], l
         let x0 = origin[0] + ui.calc_text_size(&line[..m.start])[0];
         let x1 = origin[0] + ui.calc_text_size(&line[..m.end])[0];
         let y = origin[1] + m.line as f32 * lh;
-        list.add_rect([x0, y], [x1, y + lh], theme::SCRIPT_MARK)
+        list.add_rect([x0, y], [x1, y + lh], theme::ink(theme::SCRIPT_MARK))
             .filled(true)
             .build();
     }
@@ -260,7 +260,7 @@ pub(crate) fn paint(ui: &Ui, text: &str, spans: &[Span], origin: [f32; 2], lh: f
     let list = ui.get_window_draw_list();
     if spans.is_empty() {
         for (row, line) in text.split('\n').enumerate() {
-            list.add_text([origin[0], origin[1] + row as f32 * lh], theme::TEXT, line);
+            list.add_text([origin[0], origin[1] + row as f32 * lh], theme::ink(theme::TEXT), line);
         }
         return;
     }
@@ -280,7 +280,7 @@ pub(crate) fn paint(ui: &Ui, text: &str, spans: &[Span], origin: [f32; 2], lh: f
                 return;
             }
             let x = origin[0] + ui.calc_text_size(&line[..from])[0];
-            list.add_text([x, y], colour, &line[from..to]);
+            list.add_text([x, y], theme::ink(colour), &line[from..to]);
         };
         for s in runs {
             if s.start < at {
@@ -312,7 +312,7 @@ pub(crate) fn underline(ui: &Ui, text: &str, problems: &[(usize, usize, &str)], 
             x0 + ui.calc_text_size("M")[0]
         };
         let y = origin[1] + (line + 1.0) * lh - 1.0;
-        list.add_line([x0, y], [x1, y], theme::severity_colour(severity)).thickness(1.5).build();
+        list.add_line([x0, y], [x1, y], theme::ink(theme::severity_colour(severity))).thickness(1.5).build();
     }
 }
 
@@ -353,17 +353,17 @@ pub(crate) fn draw_notes(ui: &Ui, text: &str, notes: &[rules_edit::LineNote], or
         }
         let mut x = origin[0] + ui.calc_text_size(row)[0] + ui.calc_text_size(NOTE_GAP)[0];
         if !note.text.is_empty() {
-            list.add_text([x, y], theme::FAINT, &note.text);
+            list.add_text([x, y], theme::ink(theme::FAINT), &note.text);
             x += ui.calc_text_size(&note.text)[0];
         }
         for (i, (title, action)) in note.links.iter().enumerate() {
             if i > 0 || !note.text.is_empty() {
-                list.add_text([x, y], theme::FAINT, LINK_GAP);
+                list.add_text([x, y], theme::ink(theme::FAINT), LINK_GAP);
                 x += ui.calc_text_size(LINK_GAP)[0];
             }
             let w = ui.calc_text_size(title)[0];
             let over = over_window && mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + lh;
-            list.add_text([x, y], if over { theme::TEXT } else { theme::ACCENT }, title);
+            list.add_text([x, y], theme::ink(if over { theme::TEXT } else { theme::ACCENT_BRIGHT }), title);
             if over {
                 ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::Hand));
                 if ui.is_mouse_clicked(MouseButton::Left) {
@@ -489,7 +489,7 @@ pub(crate) fn doc_blocks(ui: &Ui, fonts: &Fonts, blocks: &[HoverBlock], width: f
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
         if b.code {
             let _font = ui.push_font(fonts.code);
-            ui.text_colored(theme::token_colour(::rules::ide::TokenKind::Function), &b.text);
+            crate::ui::kit::words::coloured(ui, theme::token_colour(::rules::ide::TokenKind::Function), &b.text);
         } else {
             ui.text(&b.text);
         }

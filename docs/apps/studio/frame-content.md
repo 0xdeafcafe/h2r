@@ -13,7 +13,7 @@ button expands into the free space between the menus and game status.
 Narrow windows keep the shortcut and shorten the status to **Game**.
 
 Long package names use up to 180 points. Hover for the full name.
-A violet selection fill distinguishes the active tool from hover. [Studio design standards](design-standards.md)
+A blue selection fill distinguishes the active tool from hover. [Studio design standards](design-standards.md)
 
 The frame follows the [four surfaces](design-standards.md#colour) in
 `theme.rs`. The menu bar, global bar, document strip and footer use
@@ -22,13 +22,14 @@ and the panes at the foot and `RAISED` for controls.
 
 | Detail | Treatment |
 |---|---|
-| Front pane, popup or dialog | `FRONT_PANE` mixes equal parts of `PANE` and `RAISED` |
+| Front pane, popup or dialog | `POPUP` from the [kit palette](component-kit.md#colour) |
 | Pane edge | 1 pt `LINE_STRONG` along the top and left, 1 pt `CHROME` along the bottom and right |
 | Between regions | A 1 pt hairline. Keep the splitter's hit area wider than its line |
 | Within a pane | `LINE_SOFT` for row and cell lines, `RULE` under a section title |
 | Controls | 1 pt `CONTROL_BORDER`, brightening to `CONTROL_BORDER_HOVER` |
 | Text | `TEXT` for values and `DIM` for labels. Use `DIM` for secondary text on front panes and controls and `FAINT` elsewhere |
-| Picture, hex, code and terminal backgrounds | `INPUT` (`WELL`) |
+| Code and terminal backgrounds | The chosen palette's wells and cards |
+| Picture and model surrounds | Dark in both appearances |
 
 | Size | Value |
 |---|---|

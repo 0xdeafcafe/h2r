@@ -153,7 +153,7 @@ pub(crate) fn land(ui: &Ui, a: [f32; 2], b: [f32; 2], takes: impl FnOnce(&Carrie
         return None;
     }
     let dl = theme::paint();
-    dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] - 1.0, b[1] - 1.0], t::ACCENT_HOVER).thickness(2.0).build();
+    dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] - 1.0, b[1] - 1.0], crate::theme::ink(t::ACCENT_HOVER)).thickness(2.0).build();
     ui.is_mouse_released(MouseButton::Left).then(taken).flatten()
 }
 
@@ -170,7 +170,7 @@ pub(crate) fn target_feedback(ui: &Ui, answer: &Result<String, String>) {
     };
     {
         let dl = ui.get_foreground_draw_list();
-        dl.add_rect(ui.item_rect_min(), ui.item_rect_max(), colour).thickness(2.0).build();
+        dl.add_rect(ui.item_rect_min(), ui.item_rect_max(), theme::ink(colour)).thickness(2.0).build();
     }
     ui.tooltip_text(words);
 }
@@ -326,7 +326,7 @@ fn card(ui: &Ui, carried: &Carried, said: Option<&Result<String, String>>, copie
     match carried.picture {
         Some(picture) => {
             fill(&dl, [x, y], [x + side, y + h], t::WELL);
-            ui.get_window_draw_list().add_image(picture, [x, y], [x + side, y + h], [0.0; 2], [1.0; 2], [1.0; 4]);
+            ui.get_window_draw_list().add_image(picture, [x, y], [x + side, y + h], [0.0; 2], [1.0; 2], theme::IMAGE);
             line(&dl, [x, y], [x + side, y + h], t::LINE);
         }
         None => icon::draw(ui, carried.icon, [x, mid(y, h, size::ICON)]),
@@ -338,11 +338,11 @@ fn card(ui: &Ui, carried: &Carried, said: Option<&Result<String, String>>, copie
     let top = mid(y, h, words_h);
     let _size = ui.push_font_with_size(None, 12.0);
     let name_y = crate::ui::kit::words::text_top(ui, top, NAME_H);
-    dl.add_text([left, name_y], t::TEXT, &carried.name);
+    dl.add_text([left, name_y], crate::theme::ink(t::TEXT), &carried.name);
     let mut w = ui.calc_text_size(&carried.name)[0];
     if carried.count > 1 {
         let more = format!("and {} more", carried.count - 1);
-        dl.add_text([left + w + 4.0, name_y], t::LINK, &more);
+        dl.add_text([left + w + 4.0, name_y], crate::theme::ink(t::LINK), &more);
         w += 4.0 + ui.calc_text_size(&more)[0];
     }
     if let Some(answer) = said {
@@ -351,7 +351,7 @@ fn card(ui: &Ui, carried: &Carried, said: Option<&Result<String, String>>, copie
             Err(why) => (why, t::ERROR),
         };
         let _caption = ui.push_font_with_size(None, 11.0);
-        dl.add_text([left, crate::ui::kit::words::text_top(ui, top + NAME_H, ANSWER_H)], ink, words);
+        dl.add_text([left, crate::ui::kit::words::text_top(ui, top + NAME_H, ANSWER_H)], crate::theme::ink(ink), words);
         w = w.max(ui.calc_text_size(words)[0]);
     }
     ui.dummy([side + CARD_GAP + w.ceil(), h]);

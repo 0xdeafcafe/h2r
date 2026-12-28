@@ -189,7 +189,7 @@ impl<'a> Button<'a> {
         let name = if name.is_empty() { "Button" } else { name };
         let (on, off) = {
             let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
-            let off = self.off.is_some() || ui.clone_style().alpha() < 1.0;
+            let off = super::touch::disabled::active() || ui.clone_style().alpha() < 1.0;
             let on = touch(ui, &item_label, [w, h], &Tip::new(name, self.does).key(self.key));
             (on, off)
         };
@@ -211,7 +211,7 @@ impl<'a> Button<'a> {
         let pad = self.inset();
         let mut x = on.min[0] + ((w - content) * 0.5).round().max(pad);
         if let Some(icon) = self.icon {
-            icon::draw_at(ui, icon, [x, mid(on.min[1], h, BUTTON_ICON)], BUTTON_ICON, if off { TOOL_OFF_ALPHA } else { 1.0 });
+            icon::on_face(ui, icon, [x, mid(on.min[1], h, BUTTON_ICON)], BUTTON_ICON, if off { TOOL_OFF_ALPHA } else { 1.0 }, ink == t::ON_SELECTED);
             x += BUTTON_ICON + space::icon();
         }
         if let Some((glyph, colour)) = self.glyph {
@@ -239,7 +239,7 @@ fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f3
         };
     }
     match (tone, on.held, on.hovered) {
-        (Tone::Plain, true, _) => flat(t::ACCENT, t::ACCENT, t::TEXT),
+        (Tone::Plain, true, _) => flat(t::ACCENT, t::ACCENT, t::ON_SELECTED),
         (Tone::Plain, _, true) => flat(t::BUTTON_HOVER, theme::CONTROL_BORDER_HOVER, t::TEXT),
         (Tone::Plain, _, _) => {
             let [top, bottom] = t::BUTTON_GRADIENT;
@@ -252,10 +252,10 @@ fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f3
             (top, bottom, t::PRIMARY_LINE, t::ON_SELECTED)
         }
         (Tone::Danger, _, _) => flat(theme::DANGER_FILL, t::DANGER_LINE, t::ON_SELECTED),
-        (Tone::Ghost, true, _) => flat(t::ACCENT_PRESS, theme::FLAT_BUTTON, t::TEXT),
+        (Tone::Ghost, true, _) => flat(t::ACCENT_PRESS, theme::FLAT_BUTTON, t::ON_SELECTED),
         (Tone::Ghost, _, true) => flat(t::FIELD_HOVER, theme::FLAT_BUTTON, t::TEXT),
         (Tone::Ghost, _, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::DIM),
-        (Tone::Link, true, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::ON_SELECTED),
+        (Tone::Link, true, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::TEXT),
         (Tone::Link, _, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::LINK),
     }
 }
@@ -443,7 +443,11 @@ impl<'a> Tool<'a> {
 
     pub(crate) fn answer(&self, ui: &Ui) -> Option<ToolHit> {
         self.answer_with(ui, &format!("##{}", self.id), |dl, at, size, off| {
-            icon::draw_tool_at(ui, dl, self.icon, at, size, off);
+            if !off && (self.on || self.accent) {
+                icon::on_face(ui, self.icon, at, size, 1.0, true);
+            } else {
+                icon::draw_tool_at(ui, dl, self.icon, at, size, off);
+            }
         })
     }
 
@@ -457,7 +461,7 @@ impl<'a> Tool<'a> {
         let tip = Tip::new(self.name, self.does).key(self.key);
         let (on, off) = {
             let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
-            let off = self.off.is_some() || ui.clone_style().alpha() < 1.0;
+            let off = super::touch::disabled::active() || ui.clone_style().alpha() < 1.0;
             (touch(ui, item_label, [self.side; 2], &tip), off)
         };
         if on.id == 0 {

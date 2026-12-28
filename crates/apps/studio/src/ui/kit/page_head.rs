@@ -108,11 +108,11 @@ fn page_head_with_body_padding<'ui>(
         let ascent = ui.current_baked_font().ascent();
         let y = (centre - line * 0.5).round();
         let glyph_w = ui.calc_text_size(glyph.0)[0];
-        dl.add_text([left, y], glyph.1, glyph.0);
+        dl.add_text([left, y], theme::ink(glyph.1), glyph.0);
         drawn.parts.push(("glyph".into(), y + line * 0.5));
         let x = left + glyph_w + space::icon();
         let shown = super::overlay::fit_text(ui, title, (room - glyph_w - space::icon()).max(1.0));
-        dl.add_text([x, y], t::TEXT, &shown);
+        dl.add_text([x, y], crate::theme::ink(t::TEXT), &shown);
         audit::record(Kind::Readout, title);
         drawn.parts.push(("title".into(), y + line * 0.5));
         drawn.baselines.push(("title".into(), y + ascent));
@@ -124,7 +124,7 @@ fn page_head_with_body_padding<'ui>(
         let y = (baseline - ascent).round();
         let shown = super::overlay::fit_text(ui, subtitle, (left + room - x).max(1.0));
         if shown != theme::ELLIPSIS {
-            dl.add_text([x, y], t::DIM, &shown);
+            dl.add_text([x, y], crate::theme::ink(t::DIM), &shown);
             audit::record(Kind::Readout, subtitle);
             drawn.baselines.push(("subtitle".into(), y + ascent));
         }
@@ -138,7 +138,7 @@ impl Band<'_> {
     pub(crate) fn end(self) {
         let ui = self.ui;
         let y = (self.top + band_h()).round() + 0.5;
-        theme::paint().add_line([self.left, y], [self.right, y], theme::LINE_STRONG).build();
+        theme::paint().add_line([self.left, y], [self.right, y], crate::theme::ink(theme::LINE_STRONG)).build();
         let gap = BODY_GAP - self.body_padding[1] - ui.clone_style().item_spacing()[1];
         ui.set_cursor_screen_pos([self.left - self.body_padding[0], y + 0.5 + gap]);
         ui.dummy([0.0, 0.0]);

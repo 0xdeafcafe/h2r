@@ -22,6 +22,7 @@ use crate::app::shell::Page;
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Doc};
+use crate::theme::Theme;
 use crate::ui::content_rows::Row;
 use crate::ui::kit::icon::Icon;
 use crate::ui::picture_actions;
@@ -113,6 +114,7 @@ pub(crate) const SUBMENUS: &[(Menu, &str)] = &[
     (Menu::File, "Export"),
     (Menu::View, "Snapping"),
     (Menu::View, "Layout"),
+    (Menu::View, "Theme"),
     (Menu::Game, "Game types"),
     (Menu::Game, "Start the game"),
     (Menu::Game, "Inspect"),
@@ -226,7 +228,7 @@ impl Def {
     /// Whether it turns something on and off, or picks one of a few: the
     /// command pane lists it as a setting, with which way it stands.
     pub fn switch(&self) -> bool {
-        matches!(self.group, "Write rules" | "Snapping" | "Switches" | "Start the game")
+        matches!(self.group, "Write rules" | "Snapping" | "Switches" | "Start the game" | "Theme")
             || matches!(self.id, "overlay" | "fold-panes" | "lock-layout" | "side-panel" | "local-axes")
     }
 
@@ -239,6 +241,11 @@ impl Def {
 
 const fn def(id: &'static str, menu: Menu, group: &'static str, icon: Option<Icon>, label: &'static str, explain: &'static str, run: Run) -> Def {
     Def { id, label, explain, icon, menu, group, key: Bind::None, run, when: always, shown: everyone }
+}
+
+const fn theme_item(theme: Theme) -> Def {
+    let (id, label, explain) = theme.command();
+    def(id, Menu::View, "Theme", None, label, explain, Run::Window(WindowItem::ColourTheme(theme)))
 }
 
 fn always(_: &App) -> Option<String> {
@@ -591,6 +598,10 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("side-panel", M::View, "Layout", Some(Icon::Split), "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
     def("dock-side", M::View, "Layout", Some(Icon::Split), "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
     def("reset-layout", M::View, "Layout", Some(Icon::Refresh), "Reset layout", "Put every pane back where it starts", R::Window(W::ResetLayout)),
+    // “Light” alone names the level tool, including in shell.menu.
+    theme_item(Theme::Dark),
+    theme_item(Theme::Light),
+    theme_item(Theme::System),
     // Level: which one is open and its own pages, then the World's tools
     // in the strip's order and groups, under the strip's names.
     def("maps", M::Level, "Level", Some(Icon::Level), "Scenarios", "Open a scenario, or close the open one", R::Row(Row::Maps)).key(K::Row("maps")),
@@ -684,7 +695,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("history", M::Tools, "", Some(Icon::Clock), "History", "See what changed and go back to an earlier step", R::Page("history")),
     def("git", M::Tools, "", Some(Icon::Folder), "Git", "Keep a project's folder in Git: commit, branch, look back", R::Page("git")),
     def("training", M::Tools, "Bots", Some(Icon::Bot), "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
-    def("settings", M::Tools, "Settings", Some(Icon::Settings), "Settings", "What ick tells you of when you look at something else", R::Page("settings")).key(K::Row("settings")),
+    def("settings", M::Tools, "Settings", Some(Icon::Settings), "Settings", "Choose a theme, notifications and assistant settings", R::Page("settings")).key(K::Row("settings")),
     def("kit", M::Tools, "Kit", Some(Icon::Building), "Component kit", "Every part of the window in every state", R::Page("kit")),
     // Window: the tabs, and the window itself.
     def("next-tab", M::Window, "Tabs", Some(Icon::Forward), "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).key(K::NextPage).when(tabs),
@@ -821,6 +832,7 @@ pub(crate) fn current(app: &App, d: &Def) -> bool {
     use crate::app::game_setup::game_content::KIND;
     let front = app.page_key(app.front_page());
     match (d.run, d.id) {
+        (Run::Window(WindowItem::ColourTheme(theme)), _) => crate::theme::choice() == theme,
         (Run::Tool(tool), _) => app.front_page() == Page::World && app.world_tool() == tool,
         // The level's own pages are keyed by the level.
         (_, "scripts") => app.front_page() == Page::Scripts,

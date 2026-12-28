@@ -57,11 +57,11 @@ pub fn field_row<R>(
 ) -> R {
     let place = FieldPlace::at(ui, label, unit, column);
     if place.stacked() {
-        let _ink = ui.push_style_color(StyleColor::Text, t::DIM);
+        let _ink = ui.push_style_color(StyleColor::Text, theme::look_colour(t::DIM));
         ui.text_wrapped(label);
     } else {
         ui.align_text_to_frame_padding();
-        ui.text_colored(t::DIM, label);
+        crate::ui::kit::words::coloured(ui, t::DIM, label);
     }
     let width = place.to_value(ui, unit);
     value(width)
@@ -112,7 +112,7 @@ impl FieldPlace {
             if !unit.is_empty() {
                 ui.set_cursor_screen_pos([x + self.column - gutter() - self.unit_w, y]);
                 ui.align_text_to_frame_padding();
-                ui.text_colored(t::DIM, unit);
+                crate::ui::kit::words::coloured(ui, t::DIM, unit);
             }
             ui.set_cursor_screen_pos([x + self.column, y]);
             return width;
@@ -121,7 +121,7 @@ impl FieldPlace {
             if self.label_w + unit_gap() + self.unit_w <= self.avail {
                 ui.same_line_with_spacing(0.0, unit_gap());
             }
-            ui.text_colored(t::DIM, unit);
+            crate::ui::kit::words::coloured(ui, t::DIM, unit);
         }
         // Under the label, from the row's start (past a lead the row has,
         // as the tag form's edited dot).
@@ -141,7 +141,7 @@ pub fn fact_row(ui: &Ui, label: &str, unit: &str, value: &str, column: f32, colo
         let [x, y] = ui.cursor_screen_pos();
         let line = ui.text_line_height();
         let pad = crate::ui::kit::tokens::density::space().frame_padding[1];
-        let ink = theme::faded(colour.unwrap_or(t::TEXT), ui.clone_style().alpha());
+        let ink = theme::ink(colour.unwrap_or(t::TEXT));
         {
             let dl = theme::paint();
             for (i, l) in lines.iter().enumerate() {

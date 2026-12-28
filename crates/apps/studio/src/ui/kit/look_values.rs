@@ -365,9 +365,9 @@ pub(crate) fn send(change: Edit) -> Result<u64, String> {
     })
 }
 
-pub(crate) fn colour(built: [f32; 4]) -> [f32; 4] {
+pub(crate) fn override_colour(built: [f32; 4]) -> Option<[f32; 4]> {
     SERVICE.with_borrow(|service| {
-        service.as_ref().and_then(|s| s.colours.get(&built.map(f32::to_bits))).copied().unwrap_or(built)
+        service.as_ref().and_then(|s| s.colours.get(&built.map(f32::to_bits))).copied()
     })
 }
 

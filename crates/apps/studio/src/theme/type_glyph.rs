@@ -7,7 +7,7 @@ use scenario_edit::{BlockKind, gameplay_view::family_of_block, marker_view::game
 pub type Glyph = (&'static str, [f32; 4]);
 
 fn opaque((shape, [r, g, b]): (&'static str, [f32; 3])) -> Glyph {
-    (shape, [r, g, b, 1.0])
+    (shape, super::palette::type_ink([r, g, b, 1.0]))
 }
 
 /// Ick art key for a tag class, shared by the tree, tab and references.

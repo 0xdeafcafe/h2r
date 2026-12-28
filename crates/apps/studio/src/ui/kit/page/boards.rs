@@ -494,21 +494,21 @@ impl Boards {
 }
 
 pub(super) fn draw(ui: &Ui, b: &mut Boards) {
-    ui.text_colored(t::LABEL, "Node graph: drag from a dot to join, drag nodes, wheel to zoom, F to fit");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Node graph: drag from a dot to join, drag nodes, wheel to zoom, F to fit");
     b.canvas(ui, [900.0, 300.0]);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Timeline: drag a bar, its ends or its corners, drag keys, Shift on the ruler sets what repeats");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Timeline: drag a bar, its ends or its corners, drag keys, Shift on the ruler sets what repeats");
     b.time(ui, [900.0, 200.0]);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Sound: drag over a waveform to pick a stretch, drag a name to move a bar");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Sound: drag over a waveform to pick a stretch, drag a name to move a bar");
     b.sound(ui, [900.0, 156.0]);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Day: drag the hours of a colour. Second picture: its button makes it the large one");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Day: drag the hours of a colour. Second picture: its button makes it the large one");
     b.day(ui, [676.0, 130.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
     b.inset(ui, [208.0, 130.0]);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip and plot: press a bar or a point, or Left and Right. Flat picture: wheel to zoom, Space and drag to move it");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip and plot: press a bar or a point, or Left and Right. Flat picture: wheel to zoom, Space and drag to move it");
     b.stage(ui, [316.0, 180.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
     ui.group(|| {
@@ -523,15 +523,15 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
         b.flat(ui, [368.0, 90.0]);
     });
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Controllers: press a button on the picture or its words. Gold waits for a press, a bar at the side was changed");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Controllers: press a button on the picture or its words. Gold waits for a press, a bar at the side was changed");
     b.pads(ui, 460.0);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Two pictures of one thing: drag the line between them. The pieces of a wrap: press one to pick it");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Two pictures of one thing: drag the line between them. The pieces of a wrap: press one to pick it");
     b.divided(ui, [316.0, 120.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
     ui.group(|| b.pieces(ui));
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Places round someone: drag one, or Shift and an arrow. The wheel, Up and Down go on through them");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Places round someone: drag one, or Shift and an arrow. The wheel, Up and Down go on through them");
     b.sweep(ui, [460.0, 180.0]);
 }
 

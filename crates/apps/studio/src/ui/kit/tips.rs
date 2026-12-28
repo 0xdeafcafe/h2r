@@ -430,8 +430,8 @@ pub(super) fn draw(ui: &Ui) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding([INSET; 2]));
     let _round = ui.push_style_var(StyleVar::WindowRounding(0.0));
     let _border = ui.push_style_var(StyleVar::PopupBorderSize(1.0));
-    let _edge = ui.push_style_color(StyleColor::Border, [0.0; 4]);
-    let _fill = ui.push_style_color(StyleColor::PopupBg, [0.0; 4]);
+    let _edge = ui.push_style_color(StyleColor::Border, theme::FLAT_BUTTON);
+    let _fill = ui.push_style_color(StyleColor::PopupBg, theme::FLAT_BUTTON);
     let mut wide = WIDTH;
     if let Some(([left, right], y)) = tip.beside {
         const GAP: f32 = 4.0;
@@ -460,8 +460,8 @@ const ROW: f32 = 16.0;
 const GAP: f32 = 8.0;
 
 fn surface(a: [f32; 2], b: [f32; 2]) {
-    let top = theme::faded(theme::rgb(0x42, 0x42, 0x48), 242.0 / 255.0);
-    let bottom = theme::faded(theme::rgb(0x2c, 0x2c, 0x30), 242.0 / 255.0);
+    let top = theme::faded(theme::ink(t::TIP_TOP), 242.0 / 255.0);
+    let bottom = theme::faded(theme::ink(t::TIP_BASE), 242.0 / 255.0);
     theme::paint().add_rect_down(a, b, top, bottom);
 }
 
@@ -474,7 +474,7 @@ fn face(ui: &Ui, name: &str, key: &str, does: &str, note: &str, why: &str, pictu
         let [w, h] = if screen { [width, width * 0.75] } else { [104.0, 66.0] };
         let a = ui.cursor_screen_pos();
         let b = [a[0] + w, a[1] + h];
-        ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], [1.0; 4]);
+        ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
         line(&theme::paint(), a, b, t::LINE);
         ui.dummy([w, h]);
         if !screen {
@@ -499,7 +499,7 @@ fn face(ui: &Ui, name: &str, key: &str, does: &str, note: &str, why: &str, pictu
             ui.same_line_with_spacing(0.0, GAP);
             key_plate(ui, key, key_w);
         }
-        for (words, ink) in [(does, theme::rgb(0xc4, 0xc4, 0xc4)), (note, t::DIM), (why, t::WARN)] {
+        for (words, ink) in [(does, t::TIP_LABEL), (note, t::DIM), (why, t::WARN)] {
             if !words.is_empty() {
                 words_row(ui, words, ink, width);
             }
@@ -511,7 +511,7 @@ fn words_row(ui: &Ui, words: &str, colour: [f32; 4], width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let [w, h] = ui.calc_text_size_with_opts(words, false, width);
     let at = [x, mid(y, ROW, ui.text_line_height())];
-    ui.get_window_draw_list().add_text_with_font(ui.current_font(), ui.current_font_size(), at, colour, words, width, None);
+    ui.get_window_draw_list().add_text_with_font(ui.current_font(), ui.current_font_size(), at, theme::ink(colour), words, width, None);
     ui.dummy([w, h + (ROW - ui.text_line_height()).max(0.0)]);
 }
 
@@ -533,7 +533,7 @@ pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
         let dl = theme::paint();
         bar::drop_shadow(a, b, 4.0, 12.0, 8.0 / 15.0, |a, b, ink| fill(&dl, a, b, ink));
         surface(a, b);
-        line(&dl, a, b, theme::rgb(0x5a, 0x5a, 0x60));
+        line(&dl, a, b, t::TIP_EDGE);
     });
 }
 

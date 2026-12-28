@@ -323,6 +323,27 @@ fn ini_path() -> PathBuf {
     content::store::default_data_root().join("h2studio.ini")
 }
 
+fn theme_file() -> PathBuf {
+    ini_path().with_extension("theme")
+}
+
+fn save_theme(theme: studio::theme::Theme) -> Result<(), String> {
+    let path = theme_file();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|why| why.to_string())?;
+    }
+    std::fs::write(path, theme.key()).map_err(|why| why.to_string())
+}
+
+fn window_theme() -> Option<winit::window::Theme> {
+    use studio::theme::Theme;
+    match studio::theme::choice() {
+        Theme::Dark => Some(winit::window::Theme::Dark),
+        Theme::Light => Some(winit::window::Theme::Light),
+        Theme::System => None,
+    }
+}
+
 fn main() -> Result<()> {
     // A start from ick.app's Dock tile goes through the app's script, and
     // comes back here.
@@ -411,6 +432,9 @@ fn run() -> Result<()> {
     app.scripts.doc_path = args.hs_doc.clone();
     // The field panel's, the workspace's and the frame's settings live in the layout's
     // file (`shutdown`).
+    let preferred = std::fs::read_to_string(theme_file()).ok()
+        .and_then(|s| studio::theme::Theme::parse(s.trim())).unwrap_or_default();
+    studio::theme::init_theme(preferred, false, save_theme);
     let ini = std::fs::read_to_string(ini_path()).unwrap_or_default();
     app.tag_fields = studio::fields::Settings::from_ini(&ini);
     app.workspace = studio::app::workspace::Workspace::from_ini(&ini);
@@ -889,6 +913,7 @@ struct Runner {
 }
 
 struct Win {
+    preference: studio::theme::Theme,
     // Drop the AppKit child before its parent window.
     #[cfg(all(target_os = "macos", feature = "rules-web"))]
     rules: rules_window::RulesWindow,
@@ -932,7 +957,9 @@ struct Win {
 impl Win {
     /// `shown`: at once, not after the splash.
     fn new(event_loop: &ActiveEventLoop, title: String, shown: bool, saved: &SavedWindow) -> Result<Self> {
-        let look = Window::default_attributes().with_title(&title).with_inner_size(LogicalSize::new(1600.0, 1000.0)).with_visible(shown);
+        let system = event_loop.system_theme() == Some(winit::window::Theme::Light);
+        studio::theme::init_theme(studio::theme::choice(), system, save_theme);
+        let look = Window::default_attributes().with_theme(window_theme()).with_title(&title).with_inner_size(LogicalSize::new(1600.0, 1000.0)).with_visible(shown);
         let look = saved.attributes(look, event_loop);
         // Studio draws the title row itself (`ui::shell::chrome`), with the
         // system's lights over it.
@@ -1002,6 +1029,7 @@ impl Win {
         Ok(Self {
             #[cfg(all(target_os = "macos", feature = "rules-web"))]
             rules: Default::default(),
+            preference: studio::theme::choice(),
             _census: census,
             window,
             instance,
@@ -1205,6 +1233,7 @@ impl Win {
         self.pads.hold(front || self.game.as_ref().is_some_and(|g| g.side.window.has_focus()), studio::pads::side(app));
         self.feed_pads(app, front)?;
         self.studio.take_menu_picks(app, main_ctx(&mut self.ctx)?.io_mut(), front);
+        studio::theme::refresh(main_ctx(&mut self.ctx)?.style_mut());
         self.platform
             .prepare_frame(main_ctx(&mut self.ctx)?, &self.window)
             .map_err(imgui_err)?;
@@ -1847,6 +1876,12 @@ impl ApplicationHandler for Runner {
                 win.resize(size.width, size.height);
                 win.window.request_redraw();
             }
+            WindowEvent::ThemeChanged(theme) if id == win.window.id() => {
+                if window_theme().is_none() {
+                    studio::theme::system_changed(theme == winit::window::Theme::Light);
+                    win.window.request_redraw();
+                }
+            }
             WindowEvent::Focused(focused) if id == win.window.id() => {
                 win.studio.play.play.window_focus(&self.app, focused);
                 self.app.notices.front(focused);
@@ -1874,6 +1909,18 @@ impl ApplicationHandler for Runner {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(win) = self.win.as_mut()
+            && win.preference != studio::theme::choice()
+        {
+            win.preference = studio::theme::choice();
+            win.studio.sync_native_theme();
+            win.window.set_theme(window_theme());
+            if window_theme().is_none() {
+                let system = event_loop.system_theme().or_else(|| win.window.theme());
+                studio::theme::system_changed(system == Some(winit::window::Theme::Light));
+            }
+            win.window.request_redraw();
+        }
         if self.finish_or_checkpoint(event_loop) {
             return;
         }

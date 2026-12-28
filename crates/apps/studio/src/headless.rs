@@ -209,6 +209,7 @@ impl Headless {
         build: impl FnOnce(&dear_imgui_rs::Ui, &mut Studio, &mut crate::api::Api, &mut Gpu<'_>),
     ) -> Result<()> {
         self.ctx.io_mut().set_display_size(self.size);
+        crate::theme::refresh(self.ctx.style_mut());
         let ui = self.ctx.frame();
         probe::begin();
         crate::ui::kit::audit::begin();

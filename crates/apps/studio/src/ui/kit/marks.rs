@@ -193,15 +193,15 @@ impl Over {
                 }
                 let mut round = diamond(self.at(from), self.at(to)).to_vec();
                 round.extend([round[0], round[1]]);
-                dl.add_polyline(round, theme::ink(ink(parent))).thickness(if last { LINE } else { EDGE }).build();
+                dl.add_polyline(round, theme::value_ink(ink(parent))).thickness(if last { LINE } else { EDGE }).build();
             }
         }
         for (n, joint) in joints.iter().enumerate() {
             let Some(at) = joint.at.map(|p| self.at(p)) else { continue };
             let knob = if picked == Some(n) { KNOB + 1.0 } else { KNOB };
             let inside = if joint.moved || picked == Some(n) { ink(n) } else { t::WELL };
-            dl.add_circle(at, knob, theme::ink(inside)).filled(true).build();
-            dl.add_circle(at, knob, theme::ink(ink(n))).filled(false).thickness(EDGE).build();
+            dl.add_circle(at, knob, theme::value_ink(inside)).filled(true).build();
+            dl.add_circle(at, knob, theme::value_ink(ink(n))).filled(false).thickness(EDGE).build();
         }
     }
 
@@ -255,7 +255,7 @@ impl Over {
             ([self.min[0], a[1]], [a[0], b[1]]),
             ([b[0], a[1]], [self.max[0], b[1]]),
         ] {
-            fill(&dl, from, to, t::LABEL_SHADE);
+            super::touch::fill_value(&dl, from, to, t::LABEL_SHADE);
         }
         let ink = theme::ink(if near { t::LINK } else { t::ACCENT });
         dl.add_rect(a, b, ink).thickness(EDGE).build();

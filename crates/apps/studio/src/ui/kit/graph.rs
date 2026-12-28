@@ -24,8 +24,8 @@ const SNAP: f32 = 8.0;
 /// A dot, half across, and the square that takes its press.
 const DOT: f32 = 5.0;
 const DOT_HIT: f32 = 20.0;
-const NODE_EDGE: [f32; 4] = [70.0 / 255.0, 70.0 / 255.0, 76.0 / 255.0, 1.0];
-const TITLE_TOP: [f32; 4] = [58.0 / 255.0, 58.0 / 255.0, 63.0 / 255.0, 1.0];
+const NODE_EDGE: [f32; 4] = t::NODE_EDGE;
+const TITLE_TOP: [f32; 4] = t::TITLE_TOP;
 #[inline(always)]
 fn port_inset() -> f32 {
     1.0 + t::space::edge()
@@ -1048,7 +1048,7 @@ impl Canvas<'_> {
             let picked = view.wire == Some(known);
             let near_node = view.picked.contains(&w.from.node) || view.picked.contains(&w.to.node);
             let dim = matches!(view.hand, Hand::Join { .. });
-            let colour = self.dot(w.from).map_or(t::LINE, |d| d.colour);
+            let colour = self.dot(w.from).map_or(t::DIM, |d| d.colour);
             let ink = if picked { t::LINK } else { theme::faded(colour, if dim { 0.3 } else { 1.0 }) };
             let wide = if picked || under == Some(known) || near_node { 2.5 } else { 1.5 };
             self.paint_line(dl, place, &curves, ink, wide, w.broken);
@@ -1116,7 +1116,7 @@ impl Canvas<'_> {
             let (p, q) = picture_at(n, a, z);
             fill(dl, p, q, ink(THUMB));
             match picture {
-                Some(tex) => ui.get_window_draw_list().add_image(tex, p, q, [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, faint])),
+                Some(tex) => ui.get_window_draw_list().add_image(tex, p, q, [0.0; 2], [1.0; 2], theme::value_ink(theme::white(faint))),
                 None => {
                     let side = 24.0 * z;
                     icon::draw_at(ui, Icon::Picture, [(p[0] + q[0] - side) * 0.5, (p[1] + q[1] - side) * 0.5], side, 0.5);
@@ -1173,7 +1173,7 @@ impl Canvas<'_> {
                 }
                 Now::Colour([r, g, blue]) => {
                     let (p, q) = ([x, c[1] - 4.0 * z], [x + (20.0 * z).min(room), c[1] + 4.0 * z]);
-                    fill(dl, p, q, [r, g, blue, faint]);
+                    super::touch::fill_value(dl, p, q, [r, g, blue, faint]);
                     if room > 2.0 && value.hovered {
                         line(dl, p, q, t::LINK);
                     }
@@ -1182,7 +1182,7 @@ impl Canvas<'_> {
         }
         if on.body.focused {
             let out = [[a[0] - 3.0, a[1] - 3.0], [b[0] + 3.0, b[1] + 3.0]];
-            dl.add_rect(out[0], out[1], theme::ink(t::ON_SELECTED)).thickness(1.0).build();
+            dl.add_rect(out[0], out[1], theme::ink(t::TEXT)).thickness(1.0).build();
         }
         if let Some(wrong) = n.wrong.filter(|_| words) {
             icon::draw_at(ui, Icon::Error, [a[0], b[1] + 4.0 * z], 16.0 * z, 1.0);

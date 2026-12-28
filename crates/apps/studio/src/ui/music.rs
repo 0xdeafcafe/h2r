@@ -312,7 +312,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
                 ui,
                 &dl,
                 [(at[0] + (h - tw) * 0.5).round(), (at[1] + (h - theme::CAPTION_SIZE) * 0.5).round()],
-                colour,
+                theme::ink(colour),
                 &text,
             );
         }
@@ -386,54 +386,54 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
     let dl = theme::paint();
     {
         let _clip = dl.clip(a, b);
-        dl.add_rect(a, b, theme::BG).rounding(theme::CONTAINER_R).filled(true).build();
+        dl.add_rect(a, b, theme::ink(theme::BG)).rounding(theme::CONTAINER_R).filled(true).build();
         let step = tick_step(length);
         let mut t = 0.0;
         while t <= length {
             let x = x_at(cx, width, length, t);
-            dl.add_line([x, lanes_y - 4.0], [x, lanes_y], theme::RULE_STRONG).build();
-            crate::ui::kit::words::caption_text(ui, &dl, [x + 3.0, y0 + 1.0], theme::DIM, &clock(t));
+            dl.add_line([x, lanes_y - 4.0], [x, lanes_y], theme::ink(theme::RULE_STRONG)).build();
+            crate::ui::kit::words::caption_text(ui, &dl, [x + 3.0, y0 + 1.0], theme::ink(theme::DIM), &clock(t));
             t += step;
         }
-        dl.add_line([cx, lanes_y], [b[0], lanes_y], theme::RULE).build();
+        dl.add_line([cx, lanes_y], [b[0], lanes_y], theme::ink(theme::RULE)).build();
         for lane in 1..lanes {
             let y = lanes_y + lane as f32 * lane_h;
-            dl.add_line([cx, y], [b[0], y], theme::RULE).build();
+            dl.add_line([cx, y], [b[0], y], theme::ink(theme::RULE)).build();
         }
         for sp in &s.spans {
             let (top_left, bottom_right) = span_rect(sp, cx, width, length, lanes_y, lane_h);
             let silent = matches!(s.sources.get(&(sp.track, sp.piece)), Some(Err(_)));
             let alt_piece = matches!(PIECES[sp.piece].name, "alt_trans_in" | "alt_loop" | "alt_trans_out" | "alt_out");
-            let colour = if silent {
+            let colour = theme::ink(if silent {
                 theme::RAISED
             } else if alt_piece {
                 theme::WARN
             } else {
                 theme::ACCENT
-            };
+            });
             // The fade's tail is lighter.
             let solid_end = sp.fade.map_or(bottom_right[0], |(at, _)| x_at(cx, width, length, at).clamp(top_left[0], bottom_right[0]));
             dl.add_rect(top_left, [solid_end, bottom_right[1]], colour).rounding(theme::CONTROL_R).filled(true).build();
             if solid_end < bottom_right[0] {
-                let mut light = colour;
-                light[3] = 0.4;
+                let light = theme::faded(colour, 0.4);
                 dl.add_rect([solid_end, top_left[1]], bottom_right, light).rounding(theme::CONTROL_R).filled(true).build();
             }
             if st.pick == Some((sp.track, sp.piece)) {
-                dl.add_rect(top_left, bottom_right, theme::TEXT).rounding(theme::CONTROL_R).thickness(2.0).build();
+                dl.add_rect(top_left, bottom_right, theme::ink(theme::TEXT)).rounding(theme::CONTROL_R).thickness(2.0).build();
             } else {
-                dl.add_rect(top_left, bottom_right, theme::RULE).rounding(theme::CONTROL_R).build();
+                dl.add_rect(top_left, bottom_right, theme::ink(theme::RULE)).rounding(theme::CONTROL_R).build();
             }
         }
         for (x, colour, mine) in [(Some(stop_x), theme::TEXT, Grab::Stop), (alt_x, theme::WARN, Grab::Alternate)] {
             let Some(x) = x else { continue };
+            let colour = theme::ink(colour);
             dl.add_line([x, y0], [x, y0 + height], colour).build();
             let r = if live == Some(mine) { 5.5 } else { 4.0 };
             dl.add_circle([x, y0 + RULER_H * 0.5], r, colour).filled(true).build();
         }
         if playing {
             let at = x_at(cx, width, length, state.position_ms as f64);
-            dl.add_rect([at, y0], [at + 1.0, y0 + height], theme::WIDGET_FOCUS).filled(true).build();
+            dl.add_rect([at, y0], [at + 1.0, y0 + height], theme::ink(theme::TEXT)).filled(true).build();
         }
     }
     crate::ui::kit::focus::nav_ring(ui);

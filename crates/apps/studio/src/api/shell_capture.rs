@@ -94,6 +94,19 @@ fn size(p: &P) -> Result<[f32; 2], RpcError> {
     }
 }
 
+fn preference(p: &P) -> Result<Option<crate::theme::Theme>, RpcError> {
+    p.opt_str("theme")?.map(|key| crate::theme::Theme::parse(key)
+        .ok_or_else(|| err(code::INVALID_PARAMS, "theme must be dark, light or system"))).transpose()
+}
+
+pub(super) fn theme(p: &P) -> Reply {
+    if let Some(theme) = preference(p)? {
+        crate::theme::choose(theme).map_err(|why| err(code::FAILED, why))?;
+    }
+    let choice = crate::theme::choice();
+    Ok(json!({"theme":choice.key(), "effective":if choice.light() { "light" } else { "dark" }}))
+}
+
 pub(super) fn call(
     app: &mut App,
     window: bool,
@@ -117,9 +130,14 @@ pub(super) fn call(
             None => return Err(err(code::INVALID_PARAMS, format!("menu must be one of {}", crate::ui::native_menu::menu_titles().join(", ")))),
         },
     };
+    let theme = preference(p)?;
     if window {
+        if theme.is_some() {
+            return Err(err(code::REFUSED, "Use shell.theme for a window, or capture in serve mode"));
+        }
         return ask_window(app, p);
     }
+    let _appearance = crate::theme::photograph(theme.unwrap_or_else(crate::theme::choice));
     let size = size(p)?;
     let scale = p.opt_f32("scale")?.unwrap_or(1.0);
     if ![1.0, 1.5, 2.0].contains(&scale) {

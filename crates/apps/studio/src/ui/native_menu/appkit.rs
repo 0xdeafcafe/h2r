@@ -284,6 +284,26 @@ fn build(menus: &[Menu]) -> Option<()> {
     Some(())
 }
 
+/// NSMenu inherits the application's appearance. Clear the override to
+/// let AppKit report subsequent changes to the computer's appearance.
+pub(super) fn appearance(choice: crate::theme::Theme) {
+    use crate::theme::Theme;
+    let (Some(app), Some(appearance)) = (class(c"NSApplication"), class(c"NSAppearance")) else { return };
+    // SAFETY: sync runs on the main thread. NSApplication accepts a
+    // nullable NSAppearance, retained for the duration of this call.
+    unsafe {
+        let app: Retained<AnyObject> = msg_send![app, sharedApplication];
+        let value: Option<Retained<AnyObject>> = match choice {
+            Theme::System => None,
+            Theme::Dark | Theme::Light => {
+                let name = NSString::from_str(if choice == Theme::Dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
+                msg_send![appearance, appearanceNamed: &*name]
+            }
+        };
+        let _: () = msg_send![&*app, setAppearance: value.as_deref()];
+    }
+}
+
 /// Set the items that changed since the last call.
 pub(super) fn sync(states: &[State], rules_front: bool) {
     INSTALLED.with(|cell| {

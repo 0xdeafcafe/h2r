@@ -246,7 +246,7 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR;
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let _surface = ui.push_style_color(StyleColor::WindowBg, theme::RAIL_BG);
+        let _surface = ui.push_style_color(StyleColor::WindowBg, theme::look_colour(theme::RAIL_BG));
         let (mut out, scroll) = pinned(ui.window("##side-rail"), list, flags)
             .build(|| {
                 let _face = crate::ui::kit::pane::window::face(ui);
@@ -338,7 +338,7 @@ impl Studio {
         let look = theme::Around::default()
             .pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, [0.0, 0.0])
             .pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowMinSize, [1.0, 1.0])
-            .colour(StyleColor::WindowBg, [0.0; 4]);
+            .colour(StyleColor::WindowBg, theme::FLAT_BUTTON);
         let name = format!("##dock-divider-{}", d.cut.id());
         // Appearing must not move keyboard focus to the resize handle.
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE | WindowFlags::NO_FOCUS_ON_APPEARING;

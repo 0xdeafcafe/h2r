@@ -47,6 +47,7 @@ const RAW: &[&str] = &[
 
 const COUNTS: &str = "src/ui/kit/raw_counts.txt";
 const THEME_COUNTS: &str = "src/ui/kit/legacy_theme_counts.txt";
+const COLOUR_COUNTS: &str = "src/ui/kit/raw_colour_counts.txt";
 
 /// Whether the file at `path` (from `src`) is a screen's: not the kit, the
 /// theme, the 3D view's overlays, or a test.
@@ -105,7 +106,7 @@ pub(super) fn may_only_fall(list: &str, what: &str, fix: &str, screen: fn(&str) 
                 return None;
             }
             let (n, name) = entry.split_once(' ').expect("a count, then a file");
-            if matches!(list, COUNTS | THEME_COUNTS) {
+            if matches!(list, COUNTS | THEME_COUNTS | COLOUR_COUNTS) {
                 assert!(!why.trim().is_empty(), "{list}: give a reason beside {name}");
             }
             Some((name.trim().to_owned(), (n.parse().expect("a count"), why.trim())))
@@ -201,4 +202,116 @@ fn drawing_helpers_are_owned_by_the_kit() {
         |path| path != "theme.rs" && path != "source_scan.rs" && !path.contains("test"),
         legacy_theme,
     );
+}
+
+/// Catch literal UI colours in the kit as well as in screens. An alpha
+/// expression is common when a thumbnail or a disabled row fades. Three
+/// fixed channels still identify the colour. Leave integer geometry
+/// alone unless all four bytes form an opaque pixel.
+fn colour_array(body: &str) -> bool {
+    fn channel(part: &str) -> bool {
+        let part = part.trim();
+        if let Some(hex) = part.strip_prefix("0x") {
+            return u8::from_str_radix(hex, 16).is_ok();
+        }
+        let (number, scale) = part.split_once('/').unwrap_or((part, "1"));
+        let float = |s: &str| s.trim().trim_end_matches("f32").replace('_', "").parse::<f32>().ok();
+        (part.contains('.') || part.contains("f32"))
+            && matches!((float(number), float(scale)), (Some(v), Some(d)) if d > 0.0 && (0.0..=d).contains(&v))
+    }
+
+    if let Some((v, n)) = body.split_once(';') {
+        return n.trim() == "4" && channel(v);
+    }
+    let body = body.trim_end().trim_end_matches(',');
+    let mut parts = body.split(',');
+    let Some(r) = parts.next() else { return false };
+    let Some(g) = parts.next() else { return false };
+    let Some(b) = parts.next() else { return false };
+    // A triple of floats is often a position, a triple of hex bytes a swatch.
+    let alpha = parts.next();
+    if parts.next().is_some() {
+        return false;
+    }
+    let byte = |v: &str| v.trim().trim_end_matches("u8").trim_end_matches('_').parse::<u8>().ok();
+    if alpha.and_then(byte) == Some(255) && [r, g, b].into_iter().all(|v| byte(v).is_some()) {
+        return true;
+    }
+    (alpha.is_some() || [r, g, b].iter().all(|v| v.trim().starts_with("0x"))) && [r, g, b].into_iter().all(channel)
+}
+
+fn raw_colours(text: &str) -> Vec<usize> {
+    let code = crate::source_scan::shipped(text);
+    let mut lines = Vec::new();
+    for (at, open) in code.match_indices(['(', '[']) {
+        let rest = &code[at + 1..];
+        let raw = if open == "[" {
+            // The innermost array supplies the channels. Keep the line
+            // of its opening bracket, even for a multiline literal.
+            rest.split_once([']', '[']).is_some_and(|(body, _)| colour_array(body))
+        } else {
+            let call = code[..at].trim_end();
+            let prefix = call.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+            let name = &call[prefix.len()..];
+            let checked = |arg: &str| {
+                let arg = arg.trim_start();
+                arg.starts_with("theme::look_colour(") || arg.starts_with("theme::FLAT_BUTTON") || arg.starts_with("HIDDEN_TEXT")
+            };
+            match name {
+                "rgb" | "rgba" | "illustration_ink" | "from_rgb" | "from_rgba_f32s" | "from_rgba_u8s"
+                | "from_rgb_f32s" | "from_rgb_u8s" => !prefix.ends_with('.'),
+                // Converting an entire bitmap is a content operation.
+                "from_rgba" => !prefix.ends_with("Canvas::") && !prefix.ends_with("Tip::"),
+                "push_style_color" | "set_color" => !rest.split_once(',').is_some_and(|(_, arg)| checked(arg)),
+                "text_colored" => !checked(rest),
+                _ => name.starts_with("igPushStyleColor"),
+            }
+        };
+        if raw {
+            lines.push(code[..at].matches('\n').count() + 1);
+        }
+    }
+    lines
+}
+
+#[test]
+fn the_kit_and_screens_share_one_palette() {
+    may_only_fall(
+        COLOUR_COUNTS,
+        "raw colours",
+        "name the colour in theme.rs or ui/kit/tokens.rs and draw through the kit",
+        |path| (screen(path) || path.starts_with("ui/kit/") && !path.contains("test")) && path != "ui/kit/tokens.rs",
+        raw_colours,
+    );
+}
+
+#[test]
+fn raw_colours_cover_faded_ink_and_imgui_bypasses() {
+    let text = r#"
+        let a = theme::rgb (22, 32, 54);
+        let b = [
+            0.2, 0.6_f32, 31.0 / 255.0, alpha,
+        ];
+        ui.text_colored(t::TEXT, "raw");
+        ui.push_style_color(StyleColor::Text, theme::WARN);
+        let white = [1.0; 4];
+        let c = theme::illustration_ink(0x123456);
+        let d = [0x11, 0x22, 0x33];
+        let e = [20u8, 40, 60, 255];
+        let f = ImColor32::from_rgba_u8s(20, 40, 60, 255);
+    "#;
+    assert_eq!(raw_colours(text), [2, 3, 6, 7, 8, 9, 10, 11, 12]);
+    let data = r#"
+        // theme::rgb(3, 4, 5)
+        let words = "[1.0; 4]";
+        let w = [40.0, 60.0, 80.0, 100.0];
+        let xyz = [0.0, 0.5, 1.0];
+        let slots = [0, 1, 2, 3];
+        Canvas::from_rgba(w, h, &pixels);
+        ui.push_style_color(StyleColor::Text, theme::look_colour(t::TEXT));
+        ui.text_colored(theme::look_colour(t::TEXT), "ok");
+        #[cfg(test)]
+mod tests { const WHITE: [f32; 4] = [1.0; 4]; }
+    "#;
+    assert!(raw_colours(data).is_empty());
 }
