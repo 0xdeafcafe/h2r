@@ -248,7 +248,7 @@ fn each_game_is_a_film_of_its_own_whose_start_is_at_tick_1() {
         assert_eq!(start.random, words);
         // It carries the map the observer named and the recording's stamp.
         assert_eq!(start.game.descriptor.map.name, "zanzibar");
-        assert_eq!(start.stamp.simulation_abi, "h2-sim/2");
+        assert_eq!(start.stamp.simulation_abi, crate::theater::compatibility::simulation_abi());
         assert!(start.game.started_ms > 0);
     }
 }

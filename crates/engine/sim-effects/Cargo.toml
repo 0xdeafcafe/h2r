@@ -12,6 +12,7 @@ doc = ["engine/sim-effects/effects-parts.md", "engine/sim-rewrite.md", "engine/w
 [dependencies]
 # The effect record's layout, its `record!` and the `Mem` the pool is read through.
 guest-layout = { path = "../../hooking/guest-layout" }
+pool-sizes.workspace = true
 # The slot pool, section kinds and the `World` the walk's row reaches.
 sim-world.workspace = true
 # The objects store the alive test reads.

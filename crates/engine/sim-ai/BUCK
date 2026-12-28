@@ -39,6 +39,7 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/pool-sizes:pool-sizes",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-game:sim-game",
         "//crates/engine/sim-objects:sim-objects",
@@ -62,6 +63,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/pool-sizes:pool-sizes",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-game:sim-game",
@@ -89,6 +91,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/pool-sizes:pool-sizes",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-game:sim-game",

@@ -239,7 +239,7 @@ CLI queries are
 [--host GAMERTAG]` and `h2 live q session ID`, with the usual JSON formats.
 
 A `coop` session may carry a `campaign` (`{level, campaign?, name?,
-fingerprint?, skull_strengths?, difficulty}`: the map file stem, an
+fingerprint?, skull_strengths?, pools?, difficulty}`: the map file stem, an
 imported campaign's key, the level's name as the game shows it, a hash
 of an imported level's content, how strong the host's skull set makes our
 skulls (`{fly_speed, gravity_scale, fall_safe, fall_damage_per_speed,

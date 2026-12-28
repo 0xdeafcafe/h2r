@@ -111,6 +111,7 @@ dependencies = [
  "map",
  "mem-watch",
  "pathfind",
+ "pool-sizes",
  "render-bridge",
  "runtime",
  "serde",
@@ -4452,6 +4453,7 @@ dependencies = [
  "logging",
  "map",
  "mopp",
+ "pool-sizes",
  "rules",
  "runtime",
  "sim-ai",
@@ -5264,6 +5266,7 @@ dependencies = [
  "perf",
  "png 0.18.1",
  "pogo",
+ "pool-sizes",
  "recomp",
  "render-bridge",
  "rules",
@@ -5549,6 +5552,7 @@ dependencies = [
  "map",
  "native-render",
  "png 0.18.1",
+ "pool-sizes",
  "recomp",
  "render-bridge",
  "runtime",
@@ -8556,6 +8560,7 @@ dependencies = [
  "guest-layout",
  "hooks",
  "input",
+ "pool-sizes",
  "runtime",
  "sim-world",
  "xapi",
@@ -10719,6 +10724,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pool-sizes"
+version = "0.1.0"
+dependencies = [
+ "guest-layout",
+ "map",
+ "zstd-any",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12666,6 +12680,7 @@ dependencies = [
  "ir",
  "lifted",
  "logging",
+ "pool-sizes",
  "runtime",
  "sim-collision",
  "sim-core",
@@ -12709,6 +12724,7 @@ dependencies = [
  "lifted",
  "logging",
  "map",
+ "pool-sizes",
  "recomp",
  "runtime",
  "sim-ai",
@@ -12783,6 +12799,7 @@ dependencies = [
  "guest-layout",
  "level-geo",
  "logging",
+ "pool-sizes",
  "sim-core",
  "sim-objects",
  "sim-world",
@@ -12822,6 +12839,7 @@ dependencies = [
  "guest-layout",
  "logging",
  "map",
+ "pool-sizes",
  "sim-collision",
  "sim-core",
  "sim-tags",

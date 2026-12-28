@@ -367,6 +367,11 @@ pub struct Campaign {
     /// as usual. Every console plays the host's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skull_strengths: Option<SkullStrengths>,
+    /// What the host's game can hold, as one number
+    /// (docs/engine/pool-sizes/pool-sizes.md): both consoles run the same
+    /// simulation, so a guest whose own number differs refuses the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pools: Option<u32>,
     /// 0 easy, 1 normal, 2 heroic, 3 legendary ([`DIFFICULTIES`]).
     pub difficulty: u8,
 }
@@ -1267,6 +1272,7 @@ mod tests {
             difficulty: 2,
             fingerprint: None,
             skull_strengths: None,
+            pools: None,
         };
         let mut n = NewSession {
             flags: COOP.into(),
@@ -1334,6 +1340,7 @@ mod tests {
             difficulty: 1,
             fingerprint: Some("00ab9f".into()),
             skull_strengths: None,
+            pools: None,
         };
         c.validate().unwrap();
         let wire = serde_json::to_value(&c).unwrap();
@@ -1363,6 +1370,7 @@ mod tests {
             difficulty: 1,
             fingerprint: None,
             skull_strengths: Some(strengths),
+            pools: None,
         };
         c.validate().unwrap();
         let wire = serde_json::to_value(&c).unwrap();
@@ -1390,6 +1398,7 @@ mod tests {
             difficulty: 1,
             fingerprint: None,
             skull_strengths: None,
+            pools: None,
         };
         let u = Update {
             campaign: Some(c.clone()),

@@ -132,19 +132,18 @@ header. The inner container retains its CRC, type versions and size limits.
 These checks detect corrupt or mismatched pairs without authenticating
 the source or establishing content compatibility.
 
-A pair carries the game-state block and the extension records only. Under
-`H2_AI_POOLS=wide` the AI arrays outside the block are not in it: the same
-named gap as any full restore ([AI arrays outside the
-block](#ai-arrays-outside-the-block)).
+A pair carries the game-state block and the extension records. The pools past
+the original's sizes are packed in the block before the pair hashes it
+([Pools outside the block](#pools-outside-the-block)).
 
-## AI arrays outside the block
+## Pools outside the block
 
-Under `H2_AI_POOLS=wide`, AI arrays past the block's room live outside it.
-The `ai-pools` feature keeps their copy with each slot a save writes and puts
-it back when a revert runs the state callbacks (return address `0x124099`).
-A full restore, and the load of a saved image at `0x1240b0`, drop the copies
-as a named gap: the file holds the block only
-([ai-pools.md](../engine/sim-ai/ai-pools.md#outside-the-block)).
+The pools past the original's sizes live outside the block. The
+`larger-pools` feature packs them into the block's unused bytes before a slot
+is written and reads them back at `GAME_STATE_FINISH_CALLBACKS`, for a revert,
+a full restore and the load of a saved image. A restore of a block that holds
+none, or another build's, fails and the log says why
+([pool-sizes.md](../engine/pool-sizes/pool-sizes.md#outside-the-block)).
 
 ## SaveMeta.xbx initial allocation
 

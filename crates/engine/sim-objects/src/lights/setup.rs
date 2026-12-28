@@ -21,7 +21,7 @@ use super::LightLimits;
 use crate::pool_setup::{self, Array, Place, PoolHost};
 
 /// `[0x4e030c]`, `"lights"` (`0x45323c`), `0x110` bytes, 350 in retail.
-pub const LIGHTS: Array = Array { global: 0x004e_030c, name: 0x0045_323c, size: super::STRIDE, retail: LightLimits::RETAIL.lights };
+pub const LIGHTS: Array = Array { pool: pool_sizes::Pool::Lights, global: 0x004e_030c, name: 0x0045_323c, size: super::STRIDE, retail: LightLimits::RETAIL.lights };
 
 /// The lights globals' pointer and their size.
 pub const GLOBALS: u32 = 0x0051_07e8;

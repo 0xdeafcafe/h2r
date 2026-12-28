@@ -261,7 +261,7 @@ fn counts_over_retail_go_outside_and_the_arena_keeps_retail_bytes() {
     let arrays = effect_arrays();
     let mut g = FakeGuest::new();
     g.map(STACK - 0x3000, 0x3800);
-    g.map(OUTSIDE, asked);
+    g.map(OUTSIDE, asked).map(outside::REGION.start, 0x1000);
     for (at, bytes) in world(ALLOCATE_ENTRY, 0, &arrays) {
         g.put(at, &bytes);
     }
@@ -288,6 +288,10 @@ fn counts_over_retail_go_outside_and_the_arena_keeps_retail_bytes() {
             assert_ne!(m.u32(*arena + layout::SIGNATURE).unwrap(), guest_layout::datum::SIGNATURE, "{pool:?}: the arena slot");
         }
     }
+    // Each is noted with the bytes the block keeps for it.
+    let noted: Vec<_> = outside::entries(m).iter().map(|e| (e.pool, e.at, e.idle)).collect();
+    let placed_at = |i: usize| (arrays[i].0.pool, fx_places.effects.iter().chain(&fx_places.particles).nth(i).unwrap().outside.unwrap(), arrays[i].1);
+    assert_eq!(noted, [placed_at(0), placed_at(3)]);
     // The particles' count over retail's.
     assert_eq!(m.u32(fx_places.particles[1].outside.unwrap() + layout::MAXIMUM_COUNT).unwrap(), 0x800);
 }

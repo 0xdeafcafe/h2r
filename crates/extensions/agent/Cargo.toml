@@ -32,6 +32,7 @@ sim-collision.workspace = true
 sim-collision-bridge.workspace = true
 # Typed guest views (src/sim/state.rs).
 guest-layout = { path = "../../hooking/guest-layout" }
+pool-sizes.workspace = true
 # The simulation's typed object views (src/sim/objects.rs, `sim.objects`).
 sim-state.workspace = true
 # The movement model, the named gaps and the stores' reports (src/probe/mod.rs, `probe.move`).

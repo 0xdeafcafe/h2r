@@ -423,7 +423,7 @@ person reading a process environment can tell what set them.
 | Switch | What |
 |---|---|
 | `H2_HEALTH_MODEL` | a registered health model's word (`halo1`, `halo2`): debug override of the health model chosen per map; another word is ignored with a warning naming the registered ones (`crates/extensions/game-core/src/health.rs`). |
-| `H2_AI_POOLS` | `wide`: make the AI's guest arrays at `Limits::WIDE`'s counts: in the game-state block while the measured room lasts (`engine::ai_pools::WIDE_ROOM`), outside it after, with their own checkpoint copies. A row neither can hold stays retail's, logged once as a gap. Unset (or anything else), the arrays are the game's (retail's, or a game's reservation) ([ai-pools.md](../engine/sim-ai/ai-pools.md)). |
+| `H2_POOLS` | `original`: every pool a game fills is made at the original's size, as the differential tests run. Unset (or anything else), at this build's (`pool_sizes::TABLE`). Machines that play together, and a film or a save, must have the same sizes ([pool-sizes.md](../engine/pool-sizes/pool-sizes.md)). |
 | `H2_BOT_AIM_MODEL` | `code` or `net`: the aim model for bots whose tuning names none; anything else keeps `code` (`crates/live/bots/src/tuning.rs`). |
 | `H2_PHANTOM_LOBBY` | `0`: phantom bots join only a running game and leave when it ends, not the lobby ([bots.md](../live/bots/bots.md)). |
 | `H2_ANIM_GRAPH_TRACE` | `1`: print each animation manager graph bind (`mgr+0x68`: the manager, graph, writer, owning object and whether it names a live `jmad`), and stop by name when a bad graph reaches the action lookup `1cc2f0` (`crates/engine/engine/src/sim_anim/manager/graph_trace.rs`, [animation-manager.md](../engine/sim-anim/animation-manager.md#graph-lookup)). |

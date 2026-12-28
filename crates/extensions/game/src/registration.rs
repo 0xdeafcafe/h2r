@@ -732,6 +732,11 @@ pub fn register_core_film(
     features
         .add(&crate::ai_pools::AiPools)
         .map_err(|e| anyhow::anyhow!("ai-pools: {e}"))?;
+    // Every pool past the original's size, carried with the game-state block
+    // (docs/engine/pool-sizes/pool-sizes.md).
+    features
+        .add(&crate::larger_pools::LargerPools)
+        .map_err(|e| anyhow::anyhow!("larger-pools: {e}"))?;
     features
         .add(&crate::order_areas::OrderAreas)
         .map_err(|e| anyhow::anyhow!("AI order areas: {e}"))?;

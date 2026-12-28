@@ -3,7 +3,7 @@
 //! (`sim_effects::setup::effects`, with `0x173de0`'s body in place of its
 //! tail jump), `0x173de0` (`sim_effects::setup::particles`) and `0xbffa0`
 //! (`sim_objects::lights::setup::initialize`). Each array is made at the
-//! count [`LIMITS`] gives it; the entries never run the lifted bodies.
+//! count [`Limits::at`] gives it; the entries never run the lifted bodies.
 //!
 //! | Callee | Here | Out |
 //! |---|---|---|
@@ -13,19 +13,17 @@
 //!
 //! The arena gives every array retail's bytes, whatever its count, so the
 //! game-state block keeps retail's layout and size checksum. An array over
-//! retail's count is laid out in one block of host-owned guest memory
-//! (`Builder::guest_alloc`, the hooks arena) outside the game-state block;
-//! with no room there every array stays at retail's count and a gap is
-//! logged once. Such an array is not in the block checkpoints, co-op joins
-//! and film start points carry (the doc's "Pool setup" says what that
-//! leaves).
+//! retail's count is laid out in `pool_sizes::outside::EFFECTS`, guest memory
+//! of our own, and noted there, so checkpoints, co-op joins and film start
+//! points carry it with the block (docs/engine/pool-sizes/pool-sizes.md,
+//! "Outside the block").
 
 use guest_layout::entry::{Cx, EntryError, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::game_state;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use hooks::Builder;
-use runtime::guest::Permissions;
+use pool_sizes::{Sizes, outside};
 use sim_effects::drops::{self, Pool};
 use sim_effects::particle::table::ParticleLimits;
 use sim_effects::setup::{self as fx, Places};
@@ -38,11 +36,6 @@ pub const LABEL_EFFECTS: &str = "pool setup: effects 175b50";
 pub const LABEL_PARTICLES: &str = "pool setup: particles 173de0";
 pub const LABEL_LIGHTS: &str = "pool setup: lights bffa0";
 
-/// The counts the game makes its effect, light and particle arrays at.
-/// Retail's keep every byte the lifted initialisers write; a count over
-/// retail's moves that array out of the game-state block.
-pub const LIMITS: Limits = Limits::RETAIL;
-
 /// One `Limits` per store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -53,6 +46,16 @@ pub struct Limits {
 
 impl Limits {
     pub const RETAIL: Self = Self { effects: EffectLimits::RETAIL, lights: LightLimits::RETAIL, particles: ParticleLimits::RETAIL };
+
+    /// What the running game makes at `sizes`. Retail's keep every byte the
+    /// lifted initialisers write; a count over retail's moves that array out
+    /// of the game-state block.
+    pub const fn at(sizes: Sizes) -> Self {
+        match sizes {
+            Sizes::Original => Self::RETAIL,
+            Sizes::Here => Self::RETAIL,
+        }
+    }
 }
 
 /// Bytes below the entry's `ESP` the allocator's guest call keeps clear: the
@@ -71,7 +74,7 @@ pub fn places(limits: Limits, alloc: impl FnOnce(u32) -> Option<u32>) -> (Places
     if total != 0 && base.is_none() {
         logging::warn_once!(
             target: "gap",
-            "pool setup: no room for {total:#x} bytes of guest memory outside the game-state block; the effect, light and particle arrays stay at retail's counts"
+            "pool setup: no room for {total:#x} bytes outside the game-state block; the effect, light and particle arrays stay at retail's counts"
         );
     }
     (Places::new(limits.effects, limits.particles, base), lights::place(limits.lights, base.map(|b| b + e + p)))
@@ -154,11 +157,7 @@ pub const TYPED: crate::typed_entries::TypedEntries =
     crate::typed_entries::TypedEntries { entries: &[], calls: &[lights::GUEST_CALLS], install };
 
 pub(crate) fn install(b: &mut Builder) {
-    let (fx_places, light) = places(LIMITS, |n| {
-        b.guest_alloc(n, Permissions::RW)
-            .inspect_err(|e| logging::warn!(target: "gap", "pool setup: {e}"))
-            .ok()
-    });
+    let (fx_places, light) = places(Limits::at(pool_sizes::sizes()), outside::room(outside::EFFECTS));
     let particles = fx_places.particles;
     b.raw()
         .implement_async(&points::EFFECTS_INITIALIZE, LABEL_EFFECTS, move |cx| -> EntryFuture { Box::pin(effects_entry(cx, fx_places)) })

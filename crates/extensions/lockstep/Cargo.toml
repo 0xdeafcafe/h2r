@@ -9,6 +9,7 @@ license.workspace = true
 runtime.workspace = true
 hooks = { path = "../../hooking/hooks", default-features = false }
 guest-layout = { path = "../../hooking/guest-layout" }
+pool-sizes.workspace = true
 # The extension records `hash_sim` folds into the arena hash.
 sim-world.workspace = true
 

@@ -402,10 +402,20 @@ is `null`.
 
 | Part | Read from | Answers |
 |---|---|---|
+| `sizes` | `pool_sizes::TABLE` and the pools outside the game-state block | what every pool can hold ([pool-sizes.md](../../engine/pool-sizes/pool-sizes.md)) |
 | `objects` | the objects array `[0x4e0300]`; the body heap `[0x4de2ec]`; `sim_objects::limits::LIMITS`; `object_callouts::collect_counts` | fill, heap, limits, collector counts, room for 4,096 |
 | `components` | the physics component array `[0x51e9b8]` (`0xa0` bytes, `0x1cec30`) | fill |
 | `havok` | the class pool `[0x479898]`; `engine::havok_pressure` | pages, bytes, level, pressure counts |
 | `cluster_lists` | `[0x4de2e0]`, `[0x4de2e4]`, `[0x4de2d4]`, `[0x4de2d8]` (`0x1cabc0`) | each list's fill, if it is a datum array |
+
+`sizes` has `rows`, one per pool in the table's order: `name`, `what` (plain
+words for the editor), `unit` (`things`, `bytes` or `pages`), `original`,
+`here`, `running` (this game's), `drawn` (only the picture depends on it),
+`held` (why it stays at the original's size, or `null`) and `outside`
+(`{header, bytes}` for a pool made outside the block, else `null`). Beside
+them are `original_sizes` (`H2_POOLS=original`), `fingerprint`, and
+`last_copy`, `{bytes, room, in_block}` for the last checkpoint, join or start
+point, `null` before one.
 
 An array (`objects`, `components`, each `cluster_lists` row) has `header`,
 `name`, `capacity`, `element_size`, `live`, `high_water`, `peak_live` and

@@ -949,6 +949,7 @@ impl Lobby {
             name: level.name.clone(),
             fingerprint: self.fingerprint_of(level),
             skull_strengths: strengths.as_ref().and_then(|f| f(&profiles)),
+            pools: Some(pool_sizes::fingerprint()),
             difficulty: played_on(level, d),
         })
     }
@@ -1272,6 +1273,12 @@ impl Lobby {
     /// Whether this console can play the advertised level: `Err` is the
     /// reason for the log and the line the lobby shows.
     fn check_join(&self, c: &Campaign) -> Result<(), (String, String)> {
+        if c.pools != Some(pool_sizes::fingerprint()) {
+            return Err((
+                "the host's game holds other pool sizes than this one: another build, or H2_POOLS=original on one side".into(),
+                "Cannot join: the host's game has other limits.\r\nRun the same build as the host, then rejoin.".into(),
+            ));
+        }
         let Some(key) = &c.campaign else {
             return Ok(());
         };

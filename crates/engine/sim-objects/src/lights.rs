@@ -30,7 +30,7 @@ use crate::table::{ImportError, ObjectTable};
 ///
 /// [`LightLimits::RETAIL`] is retail's initialiser `0xbffa0` (`mov ebx, 0x15e`
 /// at `0xbffc9`). The running game makes the guest array at
-/// `sim_bridge::sim_pool_setup::LIMITS` ([`setup`]); an imported table takes
+/// `sim_bridge::sim_pool_setup::Limits::at` ([`setup`]); an imported table takes
 /// its capacity from the guest's array header. [`LightTable::with_limits`] sizes a
 /// table Rust makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,9 +42,8 @@ pub struct LightLimits {
 impl LightLimits {
     /// Retail's array: 350.
     pub const RETAIL: Self = Self { lights: 0x15e };
-    /// Sixteen times retail's, for a table no guest array bounds. A handle
-    /// carries a 16-bit slot, so it may not pass `0x10000`.
-    pub const RAISED: Self = Self { lights: 0x15e0 };
+    /// This build's (`pool_sizes::TABLE`): sixteen times retail's.
+    pub const RAISED: Self = Self { lights: pool_sizes::Pool::Lights.here() };
 }
 
 impl Default for LightLimits {

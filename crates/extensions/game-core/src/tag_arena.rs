@@ -3,7 +3,8 @@
 //! Retail `0x0012b400` reserves the physical arena the tag cache loads
 //! into with two immediates: the high cursor `0x3145000` (`mov eax` at
 //! `0x0012b41d`) and the size `0x30e4000` (`push` at `0x0012b423`). Our
-//! runtime reserves [`map::arena::ARENA`], [`map::arena::GROWTH`] past
+//! runtime reserves [`map::arena::ARENA`], [`map::arena::GROWTH`] and the
+//! larger pools' memory ([`map::arena::POOLS`]) past
 //! retail's end, in a guest RAM grown by the same amount. Two patches move
 //! the game onto it:
 //!
@@ -12,7 +13,8 @@
 //!   grown arena, so the kernel maps and books every page of it.
 //! - `arena cursors`: an `after` on `0x0012b400` moves the high bound
 //!   (`0x004e6428`) and the depth-0 high cursor (`0x004e6440`) from
-//!   retail's end to the grown end, so the game carves down from there and
+//!   retail's end to the end of [`map::arena::TAGS`], short of the pools,
+//!   so the game carves down from there and
 //!   `0x12c1e0` hands the extra pages to the pool tag growth comes out of.
 //!
 //! Nothing else in the image names the arena's end or size: they occur
@@ -21,7 +23,7 @@
 
 use guest_layout::points;
 use hooks::{BuildError, Builder, Flow, Manifest};
-use map::arena::{ARENA, RETAIL_ARENA, cursors};
+use map::arena::{ARENA, RETAIL_ARENA, TAGS, cursors};
 
 pub const FEATURE: &str = "tag-arena";
 
@@ -78,7 +80,7 @@ pub fn grown_size(size: u32, address: u32) -> Option<u32> {
 
 /// Where a cursor word retail `0x0012b400` left should point.
 pub fn grown_cursor(value: u32) -> Option<u32> {
-    (value == RETAIL_ARENA.end).then_some(ARENA.end)
+    (value == RETAIL_ARENA.end).then_some(TAGS.end)
 }
 
 #[cfg(test)]
@@ -87,7 +89,7 @@ mod tests {
 
     #[test]
     fn only_the_retail_arena_request_and_cursors_are_patched() {
-        assert_eq!(grown_size(0x030e_4000, 0x0006_1000), Some(0x030e_4000 + map::arena::GROWTH));
+        assert_eq!(grown_size(0x030e_4000, 0x0006_1000), Some(0x030e_4000 + map::arena::GROWTH + map::arena::POOL_ROOM));
         assert_eq!(grown_size(0x030e_4000, u32::MAX), None);
         assert_eq!(grown_size(0x1000, 0x0006_1000), None);
         assert_eq!(grown_cursor(0x0314_5000), Some(0x0314_5000 + map::arena::GROWTH));

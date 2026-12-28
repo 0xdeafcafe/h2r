@@ -9,30 +9,30 @@
 //!
 //! Under the retail counts with no [`Reservation`] the plan is retail's and the feature installs
 //! no hook, so the block's layout and its size CRC (`[0x4e608c]`) are retail's. Growth in the
-//! block is spent from [`WIDE_ROOM`]; a row past it lives outside the block ([`outside`]), in
-//! memory the feature takes at build, with its own checkpoint copies. A row the block or the
-//! feature's arena cannot hold is refused: the feature logs the [`Refusal`] once as a gap, and the
+//! block is spent from [`WIDE_ROOM`]; a row past it lives outside the block, in
+//! `pool_sizes::outside::CHARACTERS`, and travels with the block as every larger pool does
+//! (`pool_sizes::outside`). A row neither can hold is refused: the feature logs the [`Refusal`] once as a gap, and the
 //! row stays at retail's size.
 //!
 //! The swarm spawners' block (`28d9aa`, `ecx = 5`, bumped inline at `28d968`) is not a datum
 //! array and stays five records.
 
-pub mod outside;
 pub mod squads;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use pool_sizes::outside::{Entry, note};
 pub use sim_ai::limits::Limits;
 
 pub use squads::bytes;
 
-/// The counts `H2_AI_POOLS` picks: `wide` is [`Limits::WIDE`], anything else the game's.
-pub fn limits(value: Option<&str>) -> Limits {
-    match value.map(str::trim) {
-        Some(v) if v.eq_ignore_ascii_case("wide") => Limits::WIDE,
-        _ => Limits::GAME,
+/// The AI's counts at `sizes`.
+pub fn limits(sizes: pool_sizes::Sizes) -> Limits {
+    match sizes {
+        pool_sizes::Sizes::Here => Limits::WIDE,
+        pool_sizes::Sizes::Original => Limits::GAME,
     }
 }
 
@@ -44,8 +44,7 @@ pub const BLOCK_TOP: u32 = 0x004e_6088;
 pub const BLOCK_SIZE: u32 = 0x003f_e000;
 
 /// The bytes the wide rows may add to the game-state block, all rows together: the free bytes a
-/// measuring run reads after the heaviest map's initialisation, less a margin (ai-pools.md,
-/// "Setting the table"). Until it is measured it is 0, and every row that grows lives outside the
+/// measuring run reads after the heaviest map's initialisation, less a margin. Until it is measured it is 0, and every row that grows lives outside the
 /// block.
 pub const WIDE_ROOM: u32 = 0;
 
@@ -86,6 +85,24 @@ impl Field {
             Field::CsRecords => l.cs_records,
             Field::Vocalisations => l.vocalisations,
         }
+    }
+
+    /// The pool's row in the table of sizes; `None` for one it does not list.
+    pub const fn sized(self) -> Option<pool_sizes::Pool> {
+        use pool_sizes::Pool as P;
+        Some(match self {
+            Field::Actors => P::Actors,
+            Field::Props => P::Props,
+            Field::PropRefs => P::PropRefs,
+            Field::Tracks => P::Tracks,
+            Field::Squads => P::Squads,
+            Field::SquadGroups => P::SquadGroups,
+            Field::CommandScripts => P::CommandScripts,
+            Field::Swarms => P::Swarms,
+            Field::Flocks => P::Flocks,
+            Field::Vocalisations => P::Vocalisations,
+            Field::Clumps | Field::Joints | Field::FiringSets | Field::CsRecords => return None,
+        })
     }
 }
 
@@ -383,8 +400,7 @@ impl Pools {
         }
     }
 
-    /// The arrays outside the block, `(address, bytes)` in table order: what a checkpoint and a
-    /// join carry ([`outside`]).
+    /// The arrays outside the block, `(address, bytes)` in table order.
     pub fn outside_spans(&self) -> Vec<(u32, u32)> {
         (0..POOLS.len()).filter(|&i| self.outside[i] != 0).map(|i| (self.outside[i], self.outside_bytes(i))).collect()
     }
@@ -444,7 +460,8 @@ impl Pools {
     /// `0x16b5f0`'s entry (`[esp]` the return address, `[esp+4]` the buffer, `ebx` the count,
     /// `esi` the maker's copy of the buffer): for a pool whose allocation grew, the count the
     /// header takes ([`Answer::Set`], into `ebx`); for an outside row, its memory, whose address
-    /// is written to `[esp+4]` here ([`Answer::Outside`]). The record ([`set_record`]'s address)
+    /// is written to `[esp+4]` here ([`Answer::Outside`]) and noted with the block's unused bytes
+    /// (`pool_sizes::outside::note`). The record ([`set_record`]'s address)
     /// is written when the squads or the groups are made.
     pub fn on_make(&self, m: &mut dyn GuestMemory, esp: u32, ebx: u32, esi: u32) -> Result<Answer, MemFault> {
         let from = m.u32(esp)?;
@@ -465,6 +482,10 @@ impl Pools {
             if row.tail_per_actor != 0 && squads::actors(m)?.is_none_or(|n| n > self.actors) {
                 return Ok(self.refuse(i, format!("the actor array is not the {} slots its outside rows were sized by", self.actors)));
             }
+            let Some(sized) = pool.field.sized() else {
+                return Ok(self.refuse(i, "the table of sizes has no row for it".into()));
+            };
+            note(m, Entry { pool: sized, at: self.outside[i], len: self.outside_bytes(i), idle: buffer, idle_len: pool.retail_bytes() })?;
             m.set_u32(esp + 4, self.outside[i])?;
             Answer::Outside(i, self.outside[i], row.count)
         } else {

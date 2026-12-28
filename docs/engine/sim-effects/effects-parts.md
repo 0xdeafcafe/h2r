@@ -132,12 +132,13 @@ The delete's salt check `0x177590` is Rust (`sim_effects::attachment::forget_eff
 
 ## Pool limits
 
-Each effect, light and particle store has a `Limits` value. `RETAIL` is
-the default; `RAISED` is the second named value. A table Rust makes is
+Each effect, light and particle store has a `Limits` value: `RETAIL`, and
+`RAISED`, this build's, from [the table of sizes](../pool-sizes/pool-sizes.md). A table Rust makes is
 sized from one of them. In the running game, the table that mirrors a
 guest array takes its capacity from that array's header, and the array
-is made by a Rust initialiser at the count `sim_bridge::sim_pool_setup::LIMITS`
-gives it ([Pool setup](#pool-setup)). `LIMITS` is `RETAIL` for every store.
+is made by a Rust initialiser at the count `sim_bridge::sim_pool_setup::Limits::at`
+gives it ([Pool setup](#pool-setup)): `RAISED` for every store, `RETAIL` with
+`H2_POOLS=original`.
 
 | Store | `Limits` | `RETAIL` | `RAISED` | Guest array, made by |
 |---|---|---|---|---|
@@ -153,9 +154,9 @@ What still bounds a count in the running game:
 
 | Pin | Where | What raising it takes |
 |---|---|---|
-| `LIMITS` | `sim_bridge::sim_pool_setup` | a larger value there; an array over retail's count moves out of the game-state block |
-| The game-state arena | `0x3fe000` bytes behind `0x4e6080`, saved whole by checkpoints, co-op joins and film start points. Its allocator `0x124700` never checks the bound, and how much of it is free after start-up is not measured | the arrays over retail's count live outside it; a checkpoint section of their own would carry them |
-| Room outside the block | the hooks arena (`hooks::arena`, 3,388 KiB shared by every feature): `RAISED` for every store needs about 6.3 MiB and does not fit | a moderate raise, or a larger reserved range |
+| The table's `here` | `pool_sizes::TABLE` | a larger number there; an array over retail's count lives outside the game-state block |
+| The game-state arena | `0x3fe000` bytes behind `0x4e6080`, saved whole by checkpoints, co-op joins and film start points. Its allocator `0x124700` never checks the bound, and how much of it is free after start-up is not measured | nothing: the arrays over retail's count live outside it and travel packed in its unused bytes |
+| Room outside the block | `pool_sizes::outside::EFFECTS`, 6.4 MiB; the table's counts take 6.3 | a larger `map::arena::POOL_ROOM`, which rebuilds the game image |
 | The header word `maximum_count` (`+0x20`) | `datum_new` `0x16b840`, which the lifted creators call: effect creation, the location maker `0x1785c0`, `LIGHT_CREATE` `0xc0350`, the system create `0x173fd0`, the particle birth `0x247950` and the emitter and location makers | nothing: the creators read the count from the header |
 | The handle's slot | 16 bits (`sim_world::Handle`; every lifted reader masks `and reg, 0FFFFh`) | no count past `0xffff` (`sim_objects::pool_setup::MAX_COUNT`): index `0xffff` under salt `0xffff` is the handle -1 |
 | The effect element's layout | 32 location heads at `+0x7c`, 16 owner pairs; read by offset in `0x178360`, `0x179fb0`, `0x178af0` | a wider element, with every lifted reader ported |
@@ -222,23 +223,17 @@ per array, in retail's order
 
 The arena always gives each array retail's bytes, so the game-state
 block's layout and its size checksum (`[0x4e608c]`) are retail's for any
-limits. An array whose count is over retail's is laid out in one block of
-host-owned guest memory taken at install (`Builder::guest_alloc`): the
-effect arrays' share first, then the particles', then the lights'. Its
-arena bytes stay unused. With no room for the block, every array stays at
-retail's count and a `gap` is logged once. `sim_effects::drops::made`
-records each array's count, which the refusal log names.
+limits. An array whose count is over retail's is laid out in
+`pool_sizes::outside::EFFECTS`: the effect arrays' share first, then the
+particles', then the lights'. Its arena bytes stay unused, and `make` notes
+them with the array so that every copy of the block carries it
+([pool-sizes.md](../pool-sizes/pool-sizes.md#outside-the-block)). With no
+room, every array stays at retail's count and a `gap` is logged once.
+`sim_effects::drops::made` records each array's count, which the refusal log
+names.
 
 With `RETAIL` limits nothing moves: every byte the entries write is the
-lifted functions'. With a larger count the arrays outside the block are
-left out of what the block carries:
-
-| Carried by the block | What an outside array does |
-|---|---|
-| a checkpoint and its revert | keeps the state it had before the revert; nothing in the save format changes |
-| a co-op join (`SIM_STATE_RECEIVED`) | the joiner keeps its own array |
-| a film start point | not captured |
-| the lockstep arena hash | not hashed |
+lifted functions'.
 
 A machine snapshot holds guest RAM, the outside block with it; its world
 sections decode only into tables of the capacity they were saved at.
@@ -263,7 +258,7 @@ sections decode only into tables of the capacity they were saved at.
 
 - `effect_safety_matches_lifted` and the policy's effects query (`game_seam::policy`) have not been compiled or run, and the flagged-node view-model case of `node_matrix` (`0x1664da`) is a gap with no differential.
 - The lifecycle and particle system kernels' differentials and the row's host have not been compiled or run: the lanes that wrote them could not run cargo or the image.
-- `sim_bridge::sim_pool_setup` and its tests have not been compiled or run. No test boots a game with a count over retail's: the lifted readers on outside arrays, the hooks arena's room and the checkpoint behaviour above are unexercised.
+- `sim_bridge::sim_pool_setup` and its tests have not been compiled or run. No game has booted with a count over retail's: the lifted readers on outside arrays are unexercised.
 - Not ported: the update `0x1792b0` with `0x179020` (`EFFECT_STEP_EMITTERS`: `0x155760`, `0x178eb0`, `0x178c80`), `0x179fb0` (`0x146320`, `0x17ae50` as its callee, `0x17aec0`, `0x0b7880`), `0x17a380`, the part switch `0x17a8a0` (a guest hook; `sim-bridge` is above `engine`) and `DECAL_CREATE` `0x17e670`, as typed systems over the store; the object function value `bab40` (its Rust evaluator, `sim_objects::functions::evaluator`, declines scripted overrides, imports a type level answers and curve kinds 9 and 10, and no fallback to the lifted code is allowed, so a total typed `bab40` with `0x10aac0`, `0x108d90` and `0x0ba8c0` is the work); the render-state record `0x3ddd0`, left a callout.
 
 - The effects and lights share three port rows in `sim-bridge/seam-ledger.toml`. The type updates under `objects_after_physics` and the delete in `pool_walk_4f5724` reach attachments. Lifted HaloScript builtins under `script_scheduler` can create effects. The callout rows count store access around individual callbacks.

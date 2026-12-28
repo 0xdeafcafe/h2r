@@ -29,7 +29,7 @@ use super::{DECALS, GROUPS};
 
 /// `"decals"` (`0x453b68`), `0x40` bytes, `0x400` records.
 pub(crate) const RECORDS: Array =
-    Array { global: DECALS, name: 0x0045_3b68, size: RECORD_SIZE as u32, retail: DecalLimits::RETAIL.records as u32 };
+    Array { pool: pool_sizes::Pool::Decals, global: DECALS, name: 0x0045_3b68, size: RECORD_SIZE as u32, retail: DecalLimits::RETAIL.records as u32 };
 
 /// `0x43890`, the vertex pool's maker.
 pub(crate) const POOL_MAKE: u32 = 0x0004_3890;

@@ -3041,6 +3041,7 @@ fn the_join_gate_refuses_a_coop_session_before_its_key_is_registered() {
         difficulty: 1,
         fingerprint: Some("aa01".into()),
         skull_strengths: None,
+        pools: None,
     };
     let other = Campaign { fingerprint: Some("bb02".into()), ..campaign.clone() };
     host.hle.set_coop(Some(other.clone()), None);
@@ -3127,6 +3128,7 @@ fn a_coop_lobby_advertises_its_campaign_and_the_invited_guest_reads_it() {
         difficulty: 2,
         fingerprint: None,
         skull_strengths: None,
+        pools: None,
     };
     host.hle.set_coop(Some(campaign.clone()), Some(vec![0, 4]));
     assert_eq!(host.hle.coop(), Some(campaign.clone()));

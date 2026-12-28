@@ -398,7 +398,7 @@ impl Session {
                 title_id,
                 xbe_sha256,
                 guest_image: Some(guest_image),
-                runtime_stamp: compatibility::SIMULATION_ABI.into(),
+                runtime_stamp: compatibility::simulation_abi().into(),
                 simulation_hooks: None,
                 epoch_100ns: epoch,
                 lease_id,

@@ -14,6 +14,7 @@
 //! | particle emitters | `0x51ec88` | `"particle_emitter"` `0x459e5c` | `0x4c` | `0x100` |
 //! | particle locations | `0x51ec8c` | `"particle_location"` `0x459e70` | `0x34` | `0x100` |
 
+use pool_sizes::Pool;
 use sim_objects::pool_setup::{self, Array, Place, PoolHost};
 
 use crate::particle::table::{self as ptable, ParticleLimits};
@@ -21,17 +22,17 @@ use crate::table::{self as etable, EffectLimits};
 
 /// The effects array and the effect locations, in `0x175b50`'s order.
 pub const EFFECT_ARRAYS: [Array; 2] = [
-    Array { global: etable::ARRAY, name: 0x0045_3b44, size: etable::STRIDE, retail: EffectLimits::RETAIL.effects },
-    Array { global: crate::event::LOCATIONS, name: 0x0045_3b34, size: 0x3c, retail: EffectLimits::RETAIL.locations },
+    Array { pool: Pool::Effects, global: etable::ARRAY, name: 0x0045_3b44, size: etable::STRIDE, retail: EffectLimits::RETAIL.effects },
+    Array { pool: Pool::EffectLocations, global: crate::event::LOCATIONS, name: 0x0045_3b34, size: 0x3c, retail: EffectLimits::RETAIL.locations },
 ];
 
 /// The particle arrays, in `0x173de0`'s order: systems, particles,
 /// emitters, locations.
 pub const PARTICLE_ARRAYS: [Array; 4] = [
-    Array { global: ptable::SYSTEMS, name: 0x0045_3b24, size: 0x54, retail: ParticleLimits::RETAIL.systems },
-    Array { global: ptable::PARTICLES, name: 0x0045_9e50, size: 0x40, retail: ParticleLimits::RETAIL.particles },
-    Array { global: ptable::EMITTERS, name: 0x0045_9e5c, size: 0x4c, retail: ParticleLimits::RETAIL.emitters },
-    Array { global: ptable::LOCATIONS, name: 0x0045_9e70, size: 0x34, retail: ParticleLimits::RETAIL.locations },
+    Array { pool: Pool::ParticleSystems, global: ptable::SYSTEMS, name: 0x0045_3b24, size: 0x54, retail: ParticleLimits::RETAIL.systems },
+    Array { pool: Pool::Particles, global: ptable::PARTICLES, name: 0x0045_9e50, size: 0x40, retail: ParticleLimits::RETAIL.particles },
+    Array { pool: Pool::ParticleEmitters, global: ptable::EMITTERS, name: 0x0045_9e5c, size: 0x4c, retail: ParticleLimits::RETAIL.emitters },
+    Array { pool: Pool::ParticleLocations, global: ptable::LOCATIONS, name: 0x0045_9e70, size: 0x34, retail: ParticleLimits::RETAIL.locations },
 ];
 
 /// The counts `limits` gives [`EFFECT_ARRAYS`].

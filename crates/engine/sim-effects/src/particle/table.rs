@@ -30,7 +30,7 @@ pub const LOCATIONS: u32 = 0x0051_ec8c;
 ///
 /// [`ParticleLimits::RETAIL`] is retail's initialiser `0x173de0` (`mov ebx`
 /// at `0x173e0e`, `0x173e47`, `0x173e80`, `0x173eb9`). The running game
-/// makes the guest arrays at `sim_bridge::sim_pool_setup::LIMITS`
+/// makes the guest arrays at `sim_bridge::sim_pool_setup::Limits::at`
 /// ([`crate::setup`]); an imported table takes each capacity from the
 /// guest's array header.
 /// [`ParticleTable::with_limits`] sizes a table Rust makes.
@@ -49,10 +49,14 @@ pub struct ParticleLimits {
 impl ParticleLimits {
     /// Retail's arrays.
     pub const RETAIL: Self = Self { particles: 0x400, emitters: 0x100, systems: 0x80, locations: 0x100 };
-    /// The Theater stepper's table ([`super::stepper::Stepper::new`]), which
-    /// no guest array bounds. A handle carries a 16-bit slot, so no count
-    /// may pass `0x10000`.
-    pub const RAISED: Self = Self { particles: 0x8000, emitters: 0x1000, systems: 0x1000, locations: 0x1000 };
+    /// This build's (`pool_sizes::TABLE`), and the Theater stepper's table
+    /// ([`super::stepper::Stepper::new`]) whatever the game runs at.
+    pub const RAISED: Self = Self {
+        particles: pool_sizes::Pool::Particles.here(),
+        emitters: pool_sizes::Pool::ParticleEmitters.here(),
+        systems: pool_sizes::Pool::ParticleSystems.here(),
+        locations: pool_sizes::Pool::ParticleLocations.here(),
+    };
 }
 
 impl Default for ParticleLimits {

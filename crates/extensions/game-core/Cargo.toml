@@ -18,6 +18,7 @@ rules = { workspace = true, optional = true }
 # The RULES record the rules runtime keeps in the SimExt blob.
 sim-world.workspace = true
 guest-layout = { path = "../../hooking/guest-layout" }
+pool-sizes.workspace = true
 # Build and load (docs/dev/crate-structure.md, S4).
 recomp = { path = "../../runtime/recomp" }
 # The native renderer's and the native simulation's guest halves

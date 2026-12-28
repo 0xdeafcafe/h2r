@@ -53,7 +53,7 @@ pub const DETAIL_PAGE: usize = 4096;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stamp {
     pub xbe_sha256: String,
-    /// `theater::compatibility::SIMULATION_ABI` at the recording.
+    /// `theater::compatibility::simulation_abi()` at the recording.
     pub simulation_abi: String,
     /// The guest image's contract digest, when the image has one.
     pub contract_sha256: Option<String>,

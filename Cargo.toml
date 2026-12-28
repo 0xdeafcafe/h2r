@@ -89,6 +89,7 @@ sim-core = { path = "crates/engine/sim-core" }
 game-registry = { path = "crates/engine/game-registry" }
 sim-effects = { path = "crates/engine/sim-effects" }
 hud-kit-core = { path = "crates/engine/hud-kit-core" }
+pool-sizes = { path = "crates/engine/pool-sizes" }
 sim-ai = { path = "crates/engine/sim-ai" }
 sim-anim = { path = "crates/engine/sim-anim" }
 sim-collision = { path = "crates/engine/sim-collision" }

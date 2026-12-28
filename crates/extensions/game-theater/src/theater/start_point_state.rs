@@ -69,24 +69,36 @@ fn read_arena(mem: &dyn GuestMemory) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The arena as a hash sees it, where it is, and that hash: the pools past
+/// the original's sizes in the place the arena keeps for them.
+fn seen(mem: &dyn GuestMemory, ext: &dyn ExtRecords) -> Result<(u32, Vec<u8>, u64)> {
+    let (base, _) = span(mem)?;
+    let mut arena = read_arena(mem)?;
+    pool_sizes::outside::as_seen(mem, base, &mut arena, true);
+    let hash = lockstep::hash_arena(&arena, ext.digest());
+    Ok((base, arena, hash))
+}
+
 /// The arena hash with the records folded in, as `lockstep::hash_sim` has
 /// it.
 pub fn current_hash(mem: &dyn GuestMemory, ext: &dyn ExtRecords) -> Result<u64> {
-    Ok(lockstep::hash_arena(&read_arena(mem)?, ext.digest()))
+    Ok(seen(mem, ext)?.2)
 }
 
 /// The state at the end of `tick`, as a start point. The caller reads at a
-/// tick boundary, so the arena is whole.
+/// tick boundary, so the arena is whole. The pools past the original's sizes
+/// go in the arena's unused bytes; an error when they are too full to.
 pub fn capture(
     mem: &dyn GuestMemory,
     ext: &dyn ExtRecords,
     tick: u32,
     ids: Vec<u8>,
 ) -> Result<StartPoint> {
-    let arena = read_arena(mem)?;
+    let (base, mut arena, arena_hash) = seen(mem, ext)?;
+    pool_sizes::outside::pack_copy(mem, base, &mut arena).map_err(anyhow::Error::msg)?;
     Ok(StartPoint {
         tick,
-        arena_hash: lockstep::hash_arena(&arena, ext.digest()),
+        arena_hash,
         ids,
         arena,
         ext: ext.save(),
@@ -108,11 +120,14 @@ pub fn load(
         "start point arena is {} bytes, this build's is {len}",
         point.arena.len()
     );
+    pool_sizes::outside::check(mem, base, &point.arena)
+        .map_err(|why| anyhow::anyhow!("this start point does not fit this game: {why}"))?;
     ext.load(&point.ext)
         .map_err(anyhow::Error::msg)
         .context("start point extension records are refused")?;
     mem.write(base, &point.arena)
         .map_err(|e| anyhow::anyhow!("the arena is unwritable at {:#x}", e.addr))?;
+    pool_sizes::outside::unpack(mem).map_err(anyhow::Error::msg)?;
     current_hash(mem, ext)
 }
 
@@ -161,6 +176,7 @@ pub mod fakes {
 mod tests {
     use super::fakes::*;
     use super::*;
+    use guest_layout::testing::FakeGuest;
 
     #[test]
     fn a_capture_loads_back_into_another_state_with_the_same_hash() {
@@ -214,6 +230,47 @@ mod tests {
         short.arena.pop();
         assert!(load(&mut target, &mut Ext::default(), &short).is_err());
         assert_eq!(current_hash(&target, &Ext::default()).unwrap(), before);
+    }
+
+    /// A game with 400 characters, past the original's 256.
+    fn crowd(m: &mut FakeGuest) -> guest_layout::datum::DatumArray {
+        use pool_sizes::outside::{CHARACTERS, Entry, REGION, note};
+        m.map(REGION.start, 0x1000).map(CHARACTERS.start, 0x4000).map(0x00d1_0000, 0x20);
+        m.put(0x00d1_0000, b"actor\0\0\0");
+        let array = guest_layout::datum::DatumArray::at(CHARACTERS.start);
+        array.initialize_contiguous(m, 0x00d1_0000, 512, 0x10, 0, 0).unwrap();
+        array.make_valid(m).unwrap();
+        for _ in 0..400 {
+            array.new_datum(m).unwrap().unwrap();
+        }
+        note(m, Entry { pool: pool_sizes::Pool::Actors, at: CHARACTERS.start, len: 0x4000, idle: ARENA + 0x2000, idle_len: 0x2000 }).unwrap();
+        array
+    }
+
+    fn split(seed: u8) -> FakeGuest {
+        let mut m = FakeGuest::new();
+        let flat = guest(seed);
+        m.put(POINTER, &ARENA.to_le_bytes()).put(ARENA, &flat.bytes(ARENA, arena_len()).unwrap());
+        m
+    }
+
+    #[test]
+    fn a_start_point_carries_the_larger_pools() {
+        let mut m = split(1);
+        let array = crowd(&mut m);
+        let point = capture(&m, &Ext::default(), 9, vec![]).unwrap();
+        array.delete_all(&mut m).unwrap();
+        assert_ne!(current_hash(&m, &Ext::default()).unwrap(), point.arena_hash);
+        let after = load(&mut m, &mut Ext::default(), &point).unwrap();
+        point.check_loaded(after).unwrap();
+        assert_eq!(array.header_field(&m, guest_layout::datum::layout::ACTIVE_COUNT).unwrap(), 400);
+
+        // One made with the original's sizes is refused, and nothing is written.
+        let old = capture(&split(2), &Ext::default(), 9, vec![]).unwrap();
+        let before = current_hash(&m, &Ext::default()).unwrap();
+        let why = load(&mut m, &mut Ext::default(), &old).unwrap_err().to_string();
+        assert!(why.contains("H2_POOLS=original"), "{why}");
+        assert_eq!(current_hash(&m, &Ext::default()).unwrap(), before);
     }
 
     #[test]
