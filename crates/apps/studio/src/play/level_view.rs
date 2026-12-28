@@ -488,7 +488,8 @@ impl Drop for Process {
 }
 
 /// The renderer's program: beside Studio's own (the file a link resolves to
-/// first, as `launch::find_h2` looks), then beside the `h2` in use.
+/// first, as `launch::find_h2` looks), then beside the `h2` in use. A test
+/// program sits in `deps`, a folder below both.
 pub fn find_beside(exe: Option<&Path>, h2: Option<&Path>) -> Option<PathBuf> {
     let name = format!("{}{}", ::level_view::BIN, std::env::consts::EXE_SUFFIX);
     [exe, h2]
@@ -496,7 +497,11 @@ pub fn find_beside(exe: Option<&Path>, h2: Option<&Path>) -> Option<PathBuf> {
         .flatten()
         .flat_map(|p| [std::fs::canonicalize(p).ok(), Some(p.to_owned())])
         .flatten()
-        .filter_map(|p| Some(p.parent()?.join(&name)))
+        .filter_map(|p| {
+            let dir = p.parent()?;
+            let dir = if dir.file_name().is_some_and(|n| n == "deps") { dir.parent()? } else { dir };
+            Some(dir.join(&name))
+        })
         .find(|p| p.is_file())
 }
 
