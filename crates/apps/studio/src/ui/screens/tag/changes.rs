@@ -20,6 +20,7 @@ use crate::app::tag_changes::{Counts, Record, SaveReceipt, State};
 use crate::app::tag_doc::TagDoc;
 use crate::app::{Action, App, TagAction, edit_lines};
 use crate::fields::row as field_row;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Change;
@@ -27,7 +28,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{Row, legend};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at, mid};
+use crate::ui::kit::touch::{Touch, end_at};
 use crate::ui::shell::Cx;
 use crate::ui::tags::{changes as account, class, go_to, go_to_tag};
 
@@ -337,7 +338,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
     crate::ui::tags::receipt::in_changes(cx);
     let ui = cx.ui;
     let [w, h] = cx.room;
-    let [x, y] = ui.cursor_screen_pos();
+    let y = ui.cursor_screen_pos()[1];
     let st = &mut cx.studio.tags;
     let mine = account::records(cx.app, &mut st.changes, Some(id), true).to_vec();
     let view = &mut st.changes_view;
@@ -353,14 +354,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
     let only = view.only;
     let shown: Vec<&Line> = all.iter().zip(&made.records).filter(|(_, r)| only.is_none_or(|o| o.keeps(&r.state))).map(|(l, _)| l).collect();
 
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
     tools(ui, cx.app, view, id, &mine, &shown, &counts, cx.actions);
-    let mut top = y + size::PANE_TOOLS;
-    end_at(ui, [x, top]);
     if view.copied.is_some() {
         copied(ui, cx.app, view, w);
-        top = ui.cursor_screen_pos()[1];
     }
+    let top = ui.cursor_screen_pos()[1];
     if shown.is_empty() {
         let (words, hint) = match (made.records.is_empty(), view.all) {
             (true, false) => ("Nothing is changed", "What you change in the tag is listed here"),
@@ -370,10 +368,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
         feedback::empty(ui, "tag-changes-none", Icon::Undo, words, hint, None, [w, (y + h - top).max(1.0)]);
     } else {
         let level = cx.app.shown_map_name().map(str::to_owned);
-        let foot = if level.is_some() { 2.0 } else { 1.0 } * size::ROW + space::ICON;
-        let room = [w, (y + h - top - foot).max(size::ROW)];
+        let foot = if level.is_some() { 2.0 } else { 1.0 } * size::row();
+        let room = [w, (y + h - top - foot).max(size::row())];
         rows(ui, cx.app, view, &shown, room, cx.focused, cx.actions);
-        end_at(ui, [x, top + room[1] + space::ICON]);
         legend(ui, Change::Everywhere, "Changed for every level");
         if let Some(level) = level {
             legend(ui, Change::Level, &format!("Changed for {level} only"));
@@ -385,16 +382,18 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
 
 fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2], focused: bool, actions: &mut Vec<Action>) {
     let items = tree(shown, &view.shut);
+    let room = [room[0], room[1].min(items.len() as f32 * size::row())];
     let mut fold = None;
     let (mut back, mut turned, mut levels) = (None, None, None);
     crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-changes-rows", room, || {
-        for i in ListClipper::new(items.len()).items_height(size::ROW).begin(ui).iter() {
+        for i in ListClipper::new(items.len()).items_height(size::row()).begin(ui).iter() {
             match &items[i] {
                 Item::Tag(tag, n) => {
                     let doc = app.shown_tags();
                     let Some(t) = doc.tag(*tag) else { continue };
                     let name = tag_api::display_name(doc, *tag);
                     let open = !view.shut.contains(tag);
+                    let _bold = crate::ui::kit::words::push_bold(ui);
                     let hit = Row::new(&format!("tag-changes-{:08x}", tag.0), &name)
                         .icon(class::icon(t.group))
                         .note(&n.to_string())
@@ -466,47 +465,53 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record], sh
         Some(l) if l.back.is_none() => Some("Undo takes this one back, or its package does"),
         Some(_) => None,
     };
-    crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
-        if row.item(size::TOOL, |ui| Tool::new("tag-changes-back", Icon::Undo, "Put it back", "Takes the picked change back").off(off).show(ui))
-            && let Some(line) = picked
-        {
-            put_back(app, line, actions);
-        }
-        let words = format!("Put in {}", app.package_name(&app.write_target_name()));
-        let put = Tool::new("tag-changes-put", Icon::Package, &words, "Saves this tag's changes there, and no other tag's");
-        if row.item(size::TOOL, |ui| put.off(app.put_refusal(id)).show(ui)) {
-            app.put_in_package(id);
-        }
-        let from = holders(mine);
-        let off = from.is_empty().then_some("No package holds a change of this tag");
-        if row.item(size::TOOL, |ui| Tool::new("tag-changes-copy", Icon::Copy, "Copy to another package", "Writes this tag's saved changes there as well").off(off).show(ui)) {
-            menu::open_below(ui, COPY, false);
-        }
-        if let Some(_list) = menu::popup(ui, COPY) {
-            copy_rows(ui, app, view, id, &from);
-        }
-        let on = view.all || view.only.is_some();
-        if row.item(size::TOOL, |ui| Tool::new("tag-changes-filter", Icon::Filter, "Show", "Lists this tag's changes or every tag's, and which of them").on(on).show(ui)) {
-            menu::open_below(ui, FILTER, false);
-        }
-        if let Some(_list) = menu::popup(ui, FILTER) {
-            if MenuRow::new("tag-changes-this", "This tag").does("Lists what is changed in the tag in front").radio(!view.all).show(ui) {
-                view.all = false;
+    bar::pane_tools(ui, ui.content_region_avail()[0], size::TOOL, |end| match end {
+        bar::End::Left => {
+            if Tool::new("tag-changes-back", Icon::Undo, "Put it back", "Takes the picked change back").off(off).show(ui)
+                && let Some(line) = picked
+            {
+                put_back(app, line, actions);
             }
-            if MenuRow::new("tag-changes-every", "Every changed tag").does("Lists what is changed in any tag of the level").radio(view.all).show(ui) {
-                view.all = true;
+            bar::next(ui);
+            let from = holders(mine);
+            let off = from.is_empty().then_some("No package holds a change of this tag");
+            if Tool::new("tag-changes-copy", Icon::Copy, "Copy to another package", "Writes this tag's saved changes there as well").off(off).show(ui) {
+                menu::open_below(ui, COPY, false);
             }
-            menu::rule(ui);
-            if MenuRow::new("tag-changes-any", "Every change").does("Saved or not").radio(view.only.is_none()).show(ui) {
-                view.only = None;
+            if let Some(_list) = menu::popup(ui, COPY) {
+                copy_rows(ui, app, view, id, &from);
             }
-            for (n, only) in Only::ALL.into_iter().enumerate() {
-                let (words, does) = only.words();
-                let count = only.count(counts);
-                let none = (count == 0).then_some("There are none");
-                let shown = if count == 0 { words.to_owned() } else { format!("{words}, {count}") };
-                if MenuRow::new(&format!("tag-changes-only-{n}"), &shown).does(does).radio(view.only == Some(only)).off(none).show(ui) {
-                    view.only = Some(only);
+        }
+        bar::End::Right => {
+            let on = view.all || view.only.is_some();
+            if Tool::new("tag-changes-filter", Icon::Filter, "Show", "Lists this tag's changes or every tag's, and which of them").on(on).show(ui) {
+                menu::open_below(ui, FILTER, false);
+            }
+            if let Some(_list) = menu::popup(ui, FILTER) {
+                if MenuRow::new("tag-changes-this", "This tag").does("Lists what is changed in the tag in front").radio(!view.all).show(ui) {
+                    view.all = false;
+                }
+                if MenuRow::new("tag-changes-every", "Every changed tag").does("Lists what is changed in any tag of the level").radio(view.all).show(ui) {
+                    view.all = true;
+                }
+                menu::rule(ui);
+                if MenuRow::new("tag-changes-any", "Every change").does("Saved or not").radio(view.only.is_none()).show(ui) {
+                    view.only = None;
+                }
+                for (n, only) in Only::ALL.into_iter().enumerate() {
+                    let (words, does) = only.words();
+                    let count = only.count(counts);
+                    let none = (count == 0).then_some("There are none");
+                    let shown = if count == 0 { words.to_owned() } else { format!("{words}, {count}") };
+                    if MenuRow::new(&format!("tag-changes-only-{n}"), &shown).does(does).radio(view.only == Some(only)).off(none).show(ui) {
+                        view.only = Some(only);
+                    }
+                }
+                menu::rule(ui);
+                let words = format!("Put in {}", app.package_name(&app.write_target_name()));
+                if MenuRow::from_label(&format!("{words}##tag-changes-put")).icon(Icon::Package)
+                    .does("Saves this tag's changes there, and no other tag's").off(app.put_refusal(id)).show(ui) {
+                    app.put_in_package(id);
                 }
             }
         }

@@ -24,13 +24,14 @@ use crate::app::tag_doc::TagDoc;
 use crate::app::{Action, App, Doc, tag_api, tag_tree};
 use crate::fields::row::kind_name;
 use crate::ui::interact;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::end_at;
 use crate::ui::library::{editor_lens, group_code, grouped};
 use crate::ui::shell::Cx;
 use crate::ui::tags::{TagsUi, class, disc, preview};
@@ -363,15 +364,19 @@ fn joined(fields: &[String]) -> String {
 /// it is in and shows the level. Pressed again, the frames go.
 fn outline(cx: &mut Cx<'_, '_>, tag: TagId) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::BUTTON)]);
     let on = cx.app.outlined.is_some_and(|o| o.tag == tag);
     let (words, does) = if on {
         ("Stop outlining in the level", "Takes the frames off its placements")
     } else {
         ("Outline in the level", "Frames every placement of it in the level's picture, and shows the level")
     };
-    if Button::new("tag-links-outline", words, does).icon(Icon::Level).tone(Tone::Link).show(ui) {
+    let mut picked = false;
+    bar::pane_tools(ui, cx.room[0], 0.0, |end| {
+        if end == bar::End::Left {
+            picked = bar::centred(ui, size::BUTTON, || Button::new("tag-links-outline", words, does).icon(Icon::Level).tone(Tone::Link).show(ui));
+        }
+    });
+    if picked {
         if on {
             cx.app.stop_outlines();
         } else if cx.app.outline_uses(tag) == 0 {
@@ -381,7 +386,6 @@ fn outline(cx: &mut Cx<'_, '_>, tag: TagId) {
             cx.app.error(why);
         }
     }
-    end_at(ui, [x, y + size::PANE_TOOLS]);
 }
 
 /// The pane of `side`, of the tag at `key`.
@@ -416,10 +420,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &Tag
     let lines = tree(&all, &links.shut, &links.whole);
     let (mut fold, mut rest, mut did) = (None, None, None);
     crate::ui::kit::row::Rows::default().scroll(ui, &format!("##tag-{}-rows", side.id()), room, || {
-        for i in ListClipper::new(lines.len()).items_height(size::ROW).begin(ui).iter() {
+        for i in ListClipper::new(lines.len()).items_height(size::row()).begin(ui).iter() {
             match &lines[i] {
                 Line::Group(g) => {
                     let open = !g.items.is_empty() && !links.shut.contains(&g.id);
+                    let _bold = crate::ui::kit::words::push_bold(ui);
                     let hit = Row::new(&format!("tag-links-{}", g.id), &g.words)
                         .icon(g.icon)
                         .note(&grouped(g.count))

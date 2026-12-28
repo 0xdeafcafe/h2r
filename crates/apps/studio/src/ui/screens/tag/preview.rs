@@ -32,7 +32,7 @@ use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
+use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::lit_by;
 use crate::ui::shell::Cx;
 use crate::ui::tags::{class, go_to_tag, preview as peek};
@@ -104,6 +104,22 @@ fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str
     out
 }
 
+/// Keep the indices used by the agent and the running trial. The trial for
+/// this tag comes first. Leaving a vehicle to fire a weapon is in Settings.
+fn strip(tabs: &[(Tab, (&str, &str))], group: FourCC, selected: usize) -> Vec<usize> {
+    let mut order: Vec<_> = (0..tabs.len()).collect();
+    if matches!(&group.0, b"vehi" | b"weap") {
+        order.retain(|&i| &group.0 != b"vehi" || tabs[i].0 != Tab::Try(Kind::Fire) || i == selected);
+        order.sort_by_key(|&i| match tabs[i].0 {
+            Tab::Try(Kind::Drive | Kind::Fire) => 0,
+            Tab::Look => 1,
+            Tab::Try(Kind::Damage) => 2,
+            Tab::Materials => 3,
+        });
+    }
+    order
+}
+
 /// The pane's own state.
 #[derive(Default)]
 pub(super) struct Preview {
@@ -142,7 +158,6 @@ impl Preview {
 pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     let ui = cx.ui;
     let [w, h] = cx.room;
-    let [x, y] = ui.cursor_screen_pos();
     let Some(what) = shows(t.group) else { return };
     if st.of != Some(t.id) {
         st.effect.free(cx.gpu);
@@ -171,39 +186,71 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
             cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
         }
     }
-    let words: Vec<_> = tabs.iter().map(|(_, words)| *words).collect();
     st.tab = st.tab.min(tabs.len() - 1);
     let trial = matches!(tabs[st.tab].0, Tab::Try(_));
-    let end = [x + w - space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)];
-    let tools_w = if trial {
-        ui.set_cursor_screen_pos([end[0] - size::TOOL, end[1]]);
-        let name = if st.expanded { "Back to the pane" } else { "Expand trial" };
-        if Tool::new("expand-trial", Icon::Fit, name, "Swap the trial and the tag fields without stopping the game")
-            .switch(st.expanded).off((super::view_of(cx.app) != Some(super::View::Form)).then_some("Open Tag data first")).show(ui) {
-            st.expanded = !st.expanded;
+    let order = strip(&tabs, t.group, st.tab);
+    let words: Vec<_> = order.iter().map(|&i| tabs[i].1).collect();
+    let ids: Vec<_> = order.iter().map(|i| format!("tag-preview-tab-{i}")).collect();
+    let on = order.iter().position(|&i| i == st.tab).unwrap_or_default();
+    let tools_w = if what == Shows::Model { 2.0 } else { 1.0 } * size::TOOL;
+    let available = (w - tools_w - 2.0 * space::ICON).max(1.0);
+    let mut picked = None;
+    bar::pane_tools(ui, w, tools_w, |end| match end {
+        bar::End::Left => {
+            if tabs::strip_width(ui, &words) <= available {
+                let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+                picked = tabs::named(ui, "tag-preview-tab", &ids, &words, on).map(|n| order[n]);
+            } else {
+                let tip = Tip::new("Preview", "Choose what the preview shows");
+                Combo::new("tag-preview-tab", tip, words[on].0, available).bar().list(ui, || {
+                    for (&i, id) in order.iter().zip(&ids) {
+                        let (name, does) = tabs[i].1;
+                        if MenuRow::from_label(&format!("{name}###{id}")).does(does).radio(i == st.tab).show(ui) {
+                            picked = Some(i);
+                        }
+                    }
+                });
+            }
         }
-        size::TOOL + 2.0 * space::ICON
-    } else if tabs::strip_width(ui, &words) + 4.0 * size::TOOL > w && &t.group.0 == b"vehi" {
-        0.0
-    } else { tools(cx, t.id, what, end) };
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    ui.with_clip_rect([x, y], [x + w - tools_w, y + size::PANE_TOOLS], true, || {
-        if let Some(n) = tabs::strip_tabs(ui, "tag-preview-tab", &words, st.tab) {
-            if n != st.tab {
-                let from = match tabs[st.tab].0 { Tab::Try(k) => Some(k), _ => None };
-                let to = match tabs[n].0 { Tab::Try(k) => Some(k), _ => None };
-                st.trial.switch(cx.app, t.id, from, to);
-                st.expanded &= to.is_some();
-                st.tab = n;
+        bar::End::Right => {
+            if trial {
+                let name = if st.expanded { "Back to the pane" } else { "Expand trial" };
+                if Tool::new("expand-trial", Icon::Fit, name, "Swap the trial and the tag fields without stopping the game")
+                    .switch(st.expanded).off((super::view_of(cx.app) != Some(super::View::Form)).then_some("Open Tag data first")).show(ui) {
+                    st.expanded = !st.expanded;
+                }
+            } else if what == Shows::Model {
+                light(cx);
+            } else {
+                tools(cx, t.id, what);
             }
             if what == Shows::Model {
-                // What Damage did to the model is not how it looks.
-                cx.app.model_view.state_for(t.id).show_damage = tabs[n].0 == Tab::Try(Kind::Damage);
+                bar::next(ui);
+                Settings::popup(ui, "tag-preview-settings", || {
+                    model_options(cx, t.id);
+                    tools(cx, t.id, what);
+                    if let Some((i, (_, (name, does)))) = tabs.iter().enumerate().find(|(i, _)| !order.contains(i)) {
+                        if MenuRow::from_label(&format!("{name}###tag-preview-tab-{i}")).does(does).show(ui) {
+                            picked = Some(i);
+                        }
+                    }
+                });
             }
         }
     });
+    if let Some(n) = picked {
+        if n != st.tab {
+            let from = match tabs[st.tab].0 { Tab::Try(k) => Some(k), _ => None };
+            let to = match tabs[n].0 { Tab::Try(k) => Some(k), _ => None };
+            st.trial.switch(cx.app, t.id, from, to);
+            st.expanded &= to.is_some();
+            st.tab = n;
+        }
+        if what == Shows::Model {
+            cx.app.model_view.state_for(t.id).show_damage = tabs[n].0 == Tab::Try(Kind::Damage);
+        }
+    }
     let tab = tabs[st.tab].0;
-    end_at(ui, [x, y + size::PANE_TOOLS]);
     let room = [w, (h - size::PANE_TOOLS).max(1.0)];
     let name = tag_tree::leaf(&t.name).to_owned();
     if !st.loaded(ui, &key, &name, room) {
@@ -247,19 +294,17 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     }
 }
 
-/// The tools at the right of the tabs, up to `end`. How wide they are.
-fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows, end: [f32; 2]) -> f32 {
+fn light(cx: &mut Cx<'_, '_>) {
+    let lit = cx.app.lit();
+    if Tool::new("tag-preview-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(cx.ui) {
+        cx.actions.push(App::light_action(!lit));
+    }
+}
+
+fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows) {
     let ui = cx.ui;
-    let count = if what == Shows::Model { 3.0 } else { 1.0 };
-    let width = count * size::TOOL;
-    ui.set_cursor_screen_pos([end[0] - width, end[1]]);
     bar::action_group_spaced(ui, 0.0, |row| {
         if what == Shows::Model {
-            let lit = cx.app.lit();
-            if row.item(size::TOOL, |ui| Tool::new("tag-preview-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(ui)) {
-                cx.actions.push(App::light_action(!lit));
-            }
-
             if row.item(size::TOOL, |ui| Tool::new("tag-preview-fit", Icon::Fit, "See it whole", "Looks at the model from where it started").show(ui)) {
                 cx.app.model_view.state_for(id).orbit = Default::default();
             }
@@ -276,7 +321,6 @@ fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows, end: [f32; 2]) -> f32 {
             }
         }
     });
-    width + 2.0 * space::ICON
 }
 
 /// A variant's name in the list.
@@ -289,10 +333,10 @@ fn variant_name(setup: &Setup, n: usize) -> String {
 }
 
 /// The variant shown and the parts picked over it.
-fn setup_row(ui: &Ui, app: &mut App, id: TagId, setup: &Setup, rows: Settings) -> bool {
+fn setup_row(ui: &Ui, app: &mut App, id: TagId, setup: &Setup, rows: Settings) {
     let parts: Vec<_> = setup.regions.iter().filter(|r| r.permutations.len() > 1).collect();
     if setup.variants.len() < 2 && parts.is_empty() {
-        return false;
+        return;
     }
     let picked = setup.regions.iter().any(|r| r.overridden);
     let mut part_edit = None;
@@ -348,12 +392,33 @@ fn setup_row(ui: &Ui, app: &mut App, id: TagId, setup: &Setup, rows: Settings) -
     {
         app.error(why);
     }
-    true
 }
 
 fn model_settings(ui: &Ui, tools: bool) -> Settings {
     let rows = Settings::new(ui, &MODEL_SETTINGS);
     if tools { rows.with_tools() } else { rows }
+}
+
+fn model_options(cx: &mut Cx<'_, '_>, id: TagId) {
+    let ui = cx.ui;
+    cx.app.model_view.state_for(id);
+    let Ok(setup) = cx.app.model_setup(id) else { return };
+    let swing = cx.studio.tags.model.swing();
+    let rows = model_settings(ui, setup.variants.len() > 1 || swing.is_some());
+    rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "tag-preview-backdrop", width));
+    rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "tag-preview-lit-from", width, Bound::None, false));
+    rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "tag-preview-brightness", width));
+    setup_row(ui, cx.app, id, &setup, rows);
+    if let Some(swing) = swing {
+        let running = cx.app.object_clock.runs();
+        let mut toggled = false;
+        rows.show_with(ui, "Time", |width| lit_by::time_field(cx, "tag-preview-time", width, swing), || {
+            toggled = lit_by::run_button(ui, "tag-preview-runs", running, Bound::None);
+        });
+        if toggled {
+            cx.app.object_clock.run(!running);
+        }
+    }
 }
 
 pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
@@ -366,25 +431,8 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
             return;
         }
     };
-    let swing = cx.studio.tags.model.swing();
-    let rows = model_settings(ui, setup.variants.len() > 1 || swing.is_some());
-    rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "tag-preview-backdrop", width));
-    rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "tag-preview-lit-from", width, Bound::None, false));
-    rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "tag-preview-brightness", width));
-    let setup_shown = setup_row(ui, cx.app, id, &setup, rows);
-    if let Some(swing) = swing {
-        let running = cx.app.object_clock.runs();
-        let mut toggled = false;
-        rows.show_with(ui, "Time", |width| lit_by::time_field(cx, "tag-preview-time", width, swing), || {
-            toggled = lit_by::run_button(ui, "tag-preview-runs", running, Bound::None);
-        });
-        if toggled {
-            cx.app.object_clock.run(!running);
-        }
-    }
-    let row = Settings::height(3 + usize::from(setup_shown) + usize::from(swing.is_some()));
     let [x, y] = ui.cursor_screen_pos();
-    let room = [w, (h - row).max(1.0)];
+    let room = [w, h];
     let studio = &mut *cx.studio;
     let look = model_view::look(ui, cx.app, (id, &setup), cx.gpu, &mut studio.map_list, &mut studio.tags.model, room);
     let (picture, words) = match &look {
@@ -587,6 +635,16 @@ mod tests {
             drop(padding);
             let _ = context.render_legacy();
         }
+    }
+
+    #[test]
+    fn trials_lead_the_strip_without_renumbering_tabs() {
+        let vehicle = FourCC(*b"vehi");
+        let tabs = tabs_of(Shows::Model, vehicle);
+        assert_eq!(strip(&tabs, vehicle, 0), [2, 0, 3, 1]);
+        assert!(strip(&tabs, vehicle, 4).contains(&4));
+        let weapon = FourCC(*b"weap");
+        assert_eq!(strip(&tabs_of(Shows::Model, weapon), weapon, 0), [2, 0, 1]);
     }
 
     #[test]

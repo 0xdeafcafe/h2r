@@ -85,7 +85,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
     let gap = space::icon();
     let switch = if narrow { NARROW_VIEWS_W } else { tabs::switch_width(ui, &words) };
     let find_w = if narrow { NARROW_FIND_W } else { FIND_W.min(width * 0.2) };
-    let reach_w = if narrow { NARROW_REACH_W } else { REACH_W.min(width * 0.2) };
+    let compact = view == View::Bytes || !cx.studio.tags.panel.settings.search.is_empty();
+    let reach_w = if narrow { NARROW_REACH_W } else { (if compact { 128.0 } else { REACH_W }).min(width * 0.2) };
     let searchable = matches!(view, View::Form | View::Bytes);
     let mut tools = switch + gap + size::TOOL;
     if id.is_some() {
