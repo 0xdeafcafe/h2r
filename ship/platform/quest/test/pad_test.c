@@ -392,6 +392,7 @@ static void menu_aim(void) {
     f = AIM();
     CHECK(f.point.valid && !f.point.down);
     pad.rt = 0;
+    hand.aim_p[1] = 0;
     pad.ly = 1;
     f = AIM();
     CHECK(!f.point.valid);
