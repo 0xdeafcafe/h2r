@@ -10,7 +10,6 @@ import {
 } from "../src/lib/statsHome";
 import { DASHBOARD_EXIT, HOME_CRUMB, STATS_HOME, statsNav } from "../src/stats/modes";
 import { StatsFold, archive } from "../mock/stats";
-import { STATS_NAME } from "../src/brand";
 import { STATS_ROOT } from "../src/routes";
 
 const P = (xuid: string, o: Partial<PlayerRow> = {}): PlayerRow => ({
