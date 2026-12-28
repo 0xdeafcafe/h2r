@@ -370,22 +370,9 @@ pub struct Whisper {
     next: u64,
 }
 
-/// `samples` at `rate` as 16 kHz mono, by linear interpolation.
+/// `samples` at `rate` as mono at `to` Hz.
 pub fn resample(samples: &[i16], rate: u32, to: u32) -> Vec<i16> {
-    if rate == to || samples.is_empty() {
-        return samples.to_vec();
-    }
-    let n = (samples.len() as f64 * f64::from(to) / f64::from(rate)).round() as usize;
-    let step = f64::from(rate) / f64::from(to);
-    (0..n)
-        .map(|i| {
-            let at = i as f64 * step;
-            let a = (at as usize).min(samples.len() - 1);
-            let b = (a + 1).min(samples.len() - 1);
-            let f = at - a as f64;
-            (f64::from(samples[a]) * (1.0 - f) + f64::from(samples[b]) * f).round() as i16
-        })
-        .collect()
+    super::dataset::resample(samples, rate, to)
 }
 
 impl Whisper {

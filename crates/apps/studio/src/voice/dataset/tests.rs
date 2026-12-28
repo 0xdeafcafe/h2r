@@ -125,7 +125,19 @@ fn resampling_keeps_the_pitch_and_the_length() {
         .collect();
     let out = resample(&high, 44_100, RATE);
     let peak = out[1000..].iter().map(|s| s.unsigned_abs()).max().unwrap();
-    assert!(peak < 2_500, "{peak}");
+    assert!(peak < 50, "{peak}");
+    // The top of the speech stays: 10 kHz of a 32 kHz line keeps its level.
+    let top: Vec<i16> = (0..32_000u32)
+        .map(|i| {
+            ((2.0 * std::f64::consts::PI * 10_000.0 * f64::from(i) / 32_000.0).sin() * 10_000.0)
+                as i16
+        })
+        .collect();
+    let out = resample(&top, 32_000, RATE);
+    let mid = &out[2_000..22_000];
+    let power = mid.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>() / mid.len() as f64;
+    let level = (power * 2.0).sqrt();
+    assert!((level - 10_000.0).abs() < 560.0, "{level}");
     assert_eq!(resample(&tone, 44_100, 44_100), tone);
     assert_eq!(downmix(&[100, 300, -50, 50], 2), vec![200, 0]);
 }
