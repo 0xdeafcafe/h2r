@@ -464,6 +464,7 @@ impl PlayUi {
     pub(super) fn session_menu(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool, anchor: [f32; 2]) {
         let clicked = clicked || std::mem::take(&mut self.open_link_menu);
         self.link_popup(ui, app, view, clicked, anchor);
+        self.lab_dialog(ui, app, view);
         const ASK: &str = "Playtest";
         let mut want = app.pairing.prompt.is_some();
         Dialog::new(ASK).show(ui, &mut want, |d| {
@@ -611,7 +612,7 @@ impl PlayUi {
             }
             _ => {}
         }
-        self.game_pairing(ui, app, view);
+        self.game_pairing(ui, view);
 
         for note in view.notes.iter() {
             words::wrapped(ui, &note.line);

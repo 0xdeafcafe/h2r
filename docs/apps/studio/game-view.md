@@ -71,9 +71,10 @@ click (`ui::play::lab`).
 ### Pair over lab
 
 **Pair over lab** pairs the one session with a game on a paired lab Mac, for
-working on VR without running the game here (`ui::play::lab`). It is in the
-bar's game link menu. The VR page uses that same session.
-Nothing is paired until **Pair** is clicked.
+working on VR without running the game here (`ui::play::lab`).
+**Pair over lab…** in the game link menu opens the form. The VR page uses
+the same session. **Pair** connects to the game. **Cancel** or Escape closes
+the form and clears the opt-in for player controls.
 
 | Field | Contents |
 |---|---|
