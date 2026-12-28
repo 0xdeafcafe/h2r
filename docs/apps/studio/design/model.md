@@ -531,7 +531,7 @@ package, and the row says so. What is made of the file and its limits are in
 where the starting choices were (`ui/screens/model/build.rs`, `app/model_build.rs`).
 A piece is a part of a game model with its pictures, or an outline drawn on the
 ground and pulled up. It is for a thing you made, as a file is. The browser
-card says why it is disabled. Extract reads the pieces in `h2studio`.
+card says why it is disabled. In the browser **Take a piece** is off, as Extract reads the parts of the game's models, and boxes and drawn outlines work the same.
 
 | In Properties | Does |
 |---|---|

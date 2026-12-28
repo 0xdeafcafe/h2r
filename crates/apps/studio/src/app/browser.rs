@@ -185,6 +185,7 @@ pub mod material;
 pub(crate) mod mesh_model;
 pub mod mesh_tool;
 pub mod mixes;
+pub(crate) mod model_build;
 pub mod model_damage;
 pub mod model_view;
 pub mod modeling;

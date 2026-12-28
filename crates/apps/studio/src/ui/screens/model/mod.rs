@@ -16,7 +16,6 @@ pub(super) mod source;
 
 mod blank;
 mod bring;
-#[cfg_attr(not(feature = "native"), path = "no_build.rs")]
 pub(super) mod build;
 mod bumps;
 mod clips;

@@ -11,15 +11,8 @@ use ::structure_import::{Material, Mesh, Picture, Triangle};
 use super::{Read, materials, sections_of, sets};
 use crate::app::App;
 use crate::app::extract::Options;
+use crate::app::model_build::Parts;
 
-/// The parts of one model.
-#[derive(Clone, Debug)]
-pub(crate) struct Parts {
-    /// A mesh a region that draws something, called what the region is.
-    pub meshes: Vec<Arc<Mesh>>,
-    /// What [`Triangle::material`] counts in.
-    pub materials: Arc<Vec<Material>>,
-}
 
 /// The parts of the model of `tag`, as its usual look has them.
 pub(crate) fn parts(app: &App, tag: TagId) -> Result<Parts, String> {

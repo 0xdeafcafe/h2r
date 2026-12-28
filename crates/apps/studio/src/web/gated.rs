@@ -49,9 +49,9 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
     },
     Gated {
-        name: "A model put together of pieces",
-        why: "the pieces are read by Extract, which writes files on the computer",
-        instead: "Bring in a model takes one from a file, and a thing can start from one in the game",
+        name: "Parts of the game's own models in a model you put together",
+        why: "Extract reads them, and it is not made for the page yet",
+        instead: "Build it here puts boxes and outlines you draw together, and a thing can start from a whole model in the game",
     },
     Gated {
         name: "New baked light in a level",
@@ -65,7 +65,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Other clouds for a level the game gives some",
-        why: "a level has one set of clouds, and those are in the game's own package, which h2studio changes",
+        why: "the game turns a package off that adds clouds to a level that has some, and the page draws those levels' painted clouds in their place, so a change would not show",
         instead: "the World shows them. Any other level takes clouds of its own, and Build in the Skybox makes the level with them",
     },
     Gated {
