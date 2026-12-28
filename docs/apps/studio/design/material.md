@@ -93,9 +93,11 @@ A dot's colour is its kind, and an empty dot has nothing joined to it.
 | Middle drag, wheel | Pans, zooms on the pointer |
 | Hover | What it does. On a dot, its value now |
 
-**Show only this** puts one node's result on the model. **⇧A** opens the node
-list at the pointer, by group with a search. The Nodes pane also offers
-Add, Duplicate, Delete, Group and Put in order. Tab goes from node to node
+**Show only this** puts one node's result on the model. **⇧A** focuses
+Search nodes. In Graph, the Nodes pane lists the kinds to add, grouped by
+purpose. A click adds one clear of the existing nodes and selects it. In
+Form the list picks existing nodes. The Nodes pane also offers Add,
+Duplicate, Delete, Group and Put in order. Tab goes from node to node
 along the lines, arrows move the picked ones, **F** fits what is picked.
 
 With a Pulse selected, **Surface** keeps Cover and Both sides within reach.

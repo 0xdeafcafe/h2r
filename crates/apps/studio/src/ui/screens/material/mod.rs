@@ -416,7 +416,7 @@ impl Screen for Material {
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
-        (place == Place::Left).then_some("library")
+        (place == Place::Left).then_some(if self.preview_above_graph { "nodes" } else { "library" })
     }
 
     fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
@@ -600,7 +600,20 @@ mod tests {
         assert!(h.scene.find("pane-material-preview>###material-stage").is_ok());
         assert!(h.scene.find("screen-material>###material-stage").is_err());
 
-        let picked = graph(&app).nodes[0].id.0;
+        app.frame.panes.edit("material").show("nodes", Place::Left);
+        frames(&mut h, &mut app, 2);
+        let before = graph(&app);
+        click(&mut h, &mut app, "pane-material-nodes>###graph-add-Tint");
+        let added = graph(&app);
+        assert_eq!(added.node(before.next_id()).unwrap().kind, Kind::Tint);
+        assert_eq!(added.wires, before.wires);
+        assert!(app.shader_graphs.step(id, false).unwrap());
+        assert_eq!(graph(&app), before);
+        frames(&mut h, &mut app, 2);
+
+        // In Form the list navigates the existing nodes. Graph offers kinds to add.
+        click(&mut h, &mut app, "tools-material>###material-view-1");
+        let picked = graph(&app).nodes[1].id.0;
         let inventory = format!("pane-material-nodes>###graph-node-{picked}");
         app.frame.panes.edit("material").show("nodes", Place::Left);
         frames(&mut h, &mut app, 2);
@@ -612,7 +625,6 @@ mod tests {
         for part in ["tools-material>##material-add", "###material-stage", "pane-material-properties>###node-name-name"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
-        click(&mut h, &mut app, "tools-material>###material-view-1");
         let surface = graph(&app).surface().unwrap().id;
         let row = format!("screen-material>###material-form-{}", surface.0);
         assert!(h.scene.find(&row).is_ok(), "{row}");

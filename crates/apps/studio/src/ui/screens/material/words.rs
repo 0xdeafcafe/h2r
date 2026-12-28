@@ -14,18 +14,17 @@ use crate::ui::kit::tokens::wire;
 pub(super) const BITM: FourCC = FourCC(*b"bitm");
 
 /// The list of nodes to add, by what they are for.
-pub(super) const GROUPS: [&str; 7] = ["Pictures", "Values", "Colour", "Light", "Where on a picture", "Numbers", "The object"];
+pub(super) const GROUPS: [&str; 6] = ["Pictures", "Colour", "Shape and light", "Movement", "Numbers", "The object"];
 
 /// Which of [`GROUPS`] a kind is in.
 pub(super) fn group(kind: &Kind) -> usize {
     match kind {
         Kind::Texture { .. } | Kind::Normal { .. } | Kind::Detail { .. } => 0,
-        Kind::Colour | Kind::Number => 1,
-        Kind::Tint | Kind::Mask | Kind::Combine { .. } | Kind::Split => 2,
-        Kind::Surface | Kind::Glow | Kind::Fresnel | Kind::Reflection | Kind::MixNormals => 3,
-        Kind::Scroll | Kind::Distort => 4,
-        Kind::Pulse { .. } | Kind::Noise | Kind::Lines | Kind::Range | Kind::Sum { .. } | Kind::Time => 5,
-        Kind::Damage | Kind::TeamColour { .. } | Kind::Object { .. } => 6,
+        Kind::Colour | Kind::Tint | Kind::Glow | Kind::Mask | Kind::Combine { .. } | Kind::Split => 1,
+        Kind::Surface | Kind::Fresnel | Kind::Reflection | Kind::MixNormals => 2,
+        Kind::Scroll | Kind::Distort | Kind::Pulse { .. } | Kind::Noise | Kind::Lines | Kind::Time => 3,
+        Kind::Number | Kind::Range | Kind::Sum { .. } => 4,
+        Kind::Damage | Kind::TeamColour { .. } | Kind::Object { .. } => 5,
     }
 }
 
