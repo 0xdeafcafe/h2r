@@ -596,7 +596,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
     }
 
     if let Some((number, p)) = picked.filter(|(_, p)| s.contains(*p, [0.0; 2])) {
-        let text = number.to_string();
+        let text = format!("Point {number} of {}", desk.path_tool.doc.recipe.points.len());
         let size = [badge::width(ui, &text), tokens::size::BADGE];
         let candidates = [
             [p[0] + 9.0, p[1] - size[1] * 0.5],

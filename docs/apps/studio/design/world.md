@@ -41,7 +41,8 @@ or `world.tool {"menu":"show"}`. Middle click opens the selection menu at
 the pointer. Add uses the ground hit there. A middle drag still pans.
 Shift+N and Shift+O open the same precision controls.
 
-On desktop, Place includes Launcher even with no piece in hand. Select
+On desktop, Place includes Launcher even with no piece in hand. With one
+in hand it is there for a selected thing that pushes. Select
 a lift or pad, aim at a landing place, choose Up or Forward and set an
 apex or let the editor choose it. Aim writes the direction and impulse.
 Changes to shared physics affect the other copies. The map and the

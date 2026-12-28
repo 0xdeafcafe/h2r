@@ -142,7 +142,10 @@ impl Lay {
                 room(cx, kind);
             }
         }
-        if cx.app.session.selected().is_some() {
+        // With a piece in hand only what throws has it: a lift or a pad.
+        if let Some((block, index)) = cx.app.session.selected()
+            && cx.app.launcher_info(block, index).is_ok_and(|info| info.phantom().is_some())
+        {
             place_tools::launcher(ui, cx.app, &mut self.launcher_open);
         }
     }
