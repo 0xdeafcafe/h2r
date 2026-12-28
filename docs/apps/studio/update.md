@@ -11,7 +11,7 @@ Switch: none.
 | Studio in a standard Cargo target | The path to the Cargo executable | Cargo has released the profile lock, the published executable matches the completed Studio unit, and the executable's headers and file ranges fit |
 | Installed Studio | The executable at the running path | Its identity changes and the executable's headers and file ranges fit |
 | The game | The `h2` that Studio started | Its identity changes and remains stable through the next poll |
-| A setting that needs a restart | A reason Studio has recorded | The reason is shown until Studio restarts |
+| A setting that needs a restart | A reason Studio has recorded | **Restart ick** is shown, with the reason, until Studio restarts |
 
 **Restart when built** in Settings is on by default for dev builds. A
 completed Cargo Studio unit prompts an automatic restart. Studio puts

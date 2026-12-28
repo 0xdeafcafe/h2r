@@ -1548,16 +1548,19 @@ impl Paint {
     /// Text in the current font at its current size.
     pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
         let text = text.as_ref();
-        let begin = text.as_ptr().cast::<std::ffi::c_char>();
         let ink = u32_colour(colour);
         let before = crate::paint_probe::vertices(self);
+        self.put_text(at, ink, text);
+        if before.is_some() && crate::paint_probe::vertices(self) > before {
+            crate::paint_probe::drawn_text(self, at, text, ink);
+        }
+    }
+    fn put_text(&self, at: [f32; 2], ink: u32, text: &str) {
+        let begin = text.as_ptr().cast::<std::ffi::c_char>();
         // SAFETY: draws on the frame's live draw list; the text is read
         // between its begin and end pointers only, during the call.
         unsafe {
             dear_imgui_rs::sys::ImDrawList_AddText_Vec2(self.0, v2(at), ink, begin, begin.add(text.len()));
-        }
-        if before.is_some() && crate::paint_probe::vertices(self) > before {
-            crate::paint_probe::drawn_text(self, at, text, ink);
         }
     }
     /// Text that reads downwards, turned a quarter to the right, its middle
@@ -1567,19 +1570,28 @@ impl Paint {
         let middle = middle.map(f32::round);
         let at = [middle[0] - (size[0] * 0.5).round(), middle[1] - (size[1] * 0.5).round()];
         let end = [at[0] + size[0].max(size[1]) + 1.0, at[1] + size[0].max(size[1]) + 1.0];
+        let text = text.as_ref();
+        let ink = u32_colour(colour);
+        let before = crate::paint_probe::vertices(self);
         // SAFETY: the frame's live draw list. The text is drawn where it is
         // not cut, and the corners it added are turned about its middle.
         unsafe {
             let dl = self.0;
             dear_imgui_rs::sys::ImDrawList_PushClipRect(dl, v2([at[0] - 1.0, at[1] - end[0] + at[0]]), v2(end), false);
             let from = (*dl).VtxBuffer.Size.max(0) as usize;
-            self.add_text(at, colour, text);
+            self.put_text(at, ink, text);
             let to = (*dl).VtxBuffer.Size.max(0) as usize;
             for k in from..to {
                 let v = &mut (*(*dl).VtxBuffer.Data.add(k)).pos;
                 (v.x, v.y) = (middle[0] - (v.y - middle[1]), middle[1] + (v.x - middle[0]));
             }
             dear_imgui_rs::sys::ImDrawList_PopClipRect(dl);
+        }
+        // Recorded as it reads on the screen: its width is its height.
+        if before.is_some() && crate::paint_probe::vertices(self) > before {
+            let [w, h] = [size[1] * 0.5, size[0] * 0.5];
+            let area = [middle[0] - w, middle[1] - h, middle[0] + w, middle[1] + h];
+            crate::paint_probe::text_run(self, area, text, ink);
         }
     }
     /// A rectangle filled from `left` at its left edge to `right` at its

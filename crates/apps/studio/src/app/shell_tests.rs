@@ -674,6 +674,13 @@ fn every_undo_button_runs_undo_doc() {
                     "Training's Undo must step its setup history");
                 continue;
             }
+            // History's newest step: the page asks, and History takes the
+            // level's last step back (only the newest is on).
+            if line.contains("\"Undo it\"") {
+                assert!(rest.contains("back = restore") && include_str!("past/act.rs").contains("Some(_) if self.map_step(true)"),
+                    "History's Undo it must step the level's history");
+                continue;
+            }
             let local = [
                 ("\"recordings-undo\"", "if undo && let Err(why) = cx.app.profiler.undo_recording()"),
                 ("\"device-undo-team\"", "&& let Some(before) = previous.pop()"),

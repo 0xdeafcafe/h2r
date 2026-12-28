@@ -20,7 +20,7 @@ fn studio_update_reports_what_the_bar_shows() {
     assert_eq!(v["restart_needed"][0], "the redraw mode", "{v}");
     let items = v["items"].as_array().unwrap();
     assert_eq!(items[0]["restart"], "studio", "{v}");
-    assert_eq!(items[0]["label"], "Restart needed", "{v}");
+    assert_eq!(items[0]["label"], "Restart ick", "{v}");
     assert_eq!(items[1]["restart"], "game", "{v}");
     assert_eq!(items[1]["label"], "Game out of date · Restart game", "{v}");
 }

@@ -22,7 +22,7 @@ const LIST: MethodDef = def(
     m::CINEMATIC_LIST,
     "The open map's cutscenes (the scripts whose own source takes the camera or frames a cinematic), each with its length in ticks, how many waits and branches could not be timed, and the camera points, titles and cutscene flags it names; and the map's camera points (as edited), cutscene flags and titles. Without the scripts (no executable) the cutscenes are absent and unavailable says why; the points still read",
     "{}",
-    r#"{"cinematics":"[{name,kind,ticks,open,events,camera_points,titles,flags}]","unavailable?":"string","unread?":"[{name,why}]","camera_points":"[{index,name,position,orientation:[yaw,pitch,roll],edited}]","flags":"[{index,name,position,facing}]","titles":"[{index,name_id,ticks}]","selected":"string|null","point":"integer|null","playhead":"integer","look_through":"boolean","note?":"string","authored":"[{name,title,ticks,saved}] (package cinematics, listed with the cutscenes too)","authored_issue?":"string"}"#,
+    r#"{"cinematics":"[{name,kind,ticks,open,events,camera_points,titles,flags}]","unavailable?":"string","unread?":"[{name,why}]","camera_points":"[{index,name,position,orientation:[yaw,pitch,roll],edited}]","flags":"[{index,name,position,facing}]","titles":"[{index,name_id,ticks}]","selected":"string|null","point":"integer|null","playhead":"integer","look_through":"boolean","note?":"string","authored":"[{name,title,ticks,saved,package}] (package cinematics, listed with the cutscenes too)","authored_issue?":"string"}"#,
     "{}",
 );
 
@@ -216,7 +216,10 @@ fn list(app: &mut App) -> Reply {
         .authored
         .docs
         .iter()
-        .map(|d| json!({"name": d.script, "title": d.title, "ticks": d.ticks(), "saved": !tool.authored.unsaved(d)}))
+        .map(|d| {
+            let package = tool.authored.homes.get(&d.script.to_ascii_lowercase());
+            json!({"name": d.script, "title": d.title, "ticks": d.ticks(), "saved": !tool.authored.unsaved(d), "package": package})
+        })
         .collect();
     if let Some(why) = &tool.authored.issue {
         out["authored_issue"] = json!(why);
