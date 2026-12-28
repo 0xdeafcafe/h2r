@@ -30,10 +30,10 @@ use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App, PlaylistEdit, PlaylistPlace};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::card::{self, CARD, Card};
+use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{Row, group};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -315,31 +315,16 @@ impl Playlists {
 
     /// The page with nothing open: where playlists can come from.
     fn closed(&mut self, cx: &mut Cx<'_, '_>) {
+        let labels = Origin::ALL.map(|from| format!("playlist-from-{}", from.says().0));
+        let cards: Vec<_> = Origin::ALL.into_iter().zip(&labels).map(|(from, id)| {
+            let (_, words, note, does, icon) = from.says();
+            Card { id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) }
+        }).collect();
+        let head = ("playlist-closed", Icon::Playlist, "Choose a starting point", "Set which levels and game types appear in matchmaking.");
         let ui = cx.ui;
-        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        dock.cut(Edge::Top, Len::Part { share: 0.35, least: 0.0, most: size::SCREEN_STRIP[1] })
-            .draw(ui, |head| {
-                feedback::empty(ui, "playlist-closed", Icon::Playlist, "Choose a starting point",
-                    "Set which levels and game types appear in matchmaking.", None, head.size());
-            });
-        let body = dock.rest().pad(Pad::all(space::WORD));
-        let full = Origin::ALL.len() as f32 * (CARD[0] + space::WORD) - space::WORD;
-        body.stick(Stick::Top, [full, body.height()]).scroll(ui, "##playlist-origins", |column| {
-            column.put(|width| layout::tiles(ui, width, CARD, space::WORD, Origin::ALL.len(), |n, cell| {
-                let from = Origin::ALL[n];
-                let (id, words, note, does, icon) = from.says();
-                let id = format!("playlist-from-{id}");
-                let card = Card { id: &id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) };
-                let hit = if cell.width() >= CARD[0] {
-                    cell.stick(Stick::Top, CARD).draw(ui, |_| card.show(ui))
-                } else {
-                    cell.draw(ui, |cell| card.choice(ui, cell.width()))
-                };
-                if hit.is_some_and(|on| on.clicked) {
-                    from.go(cx);
-                }
-            }));
-        });
+        if let Some(n) = super::setup::origin_cards(ui, Area::here(ui, cx.room), head, &cards) {
+            Origin::ALL[n].go(cx);
+        }
     }
 
     /// The levels to add, while their list is open. It stays open, so that
