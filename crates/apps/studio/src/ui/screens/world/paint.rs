@@ -483,7 +483,7 @@ impl Hand for Paint {
         }
         if matches!(tool.coat, CoatTool::Brush | CoatTool::Eraser) {
             bar::gap(ui);
-            land::bristles(cx, Some("Flow"), true);
+            land::bristles(cx, size::PAINT_BRUSH, Some("Flow"), true);
         }
         bar::gap(ui);
         switch_brush(cx, false);

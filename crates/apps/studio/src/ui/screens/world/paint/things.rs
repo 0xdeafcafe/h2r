@@ -99,7 +99,7 @@ pub(super) fn options(cx: &mut Cx<'_, '_>) {
     bar::gap(ui);
     bar::word(ui, "Size");
     let tip = Tip::new("Size", "How far the brush reaches from its middle");
-    let reach = Number::new("paint-size", tip, size::COMBO_MIN).ends([0.25, 25.0]).step(0.05, 1).unit("units");
+    let reach = Number::new("paint-size", tip, size::PAINT_BRUSH[0]).ends([0.25, 25.0]).step(0.05, 1).unit("units");
     bar::centred(ui, size::FIELD, || reach.show(ui, &mut cx.app.place_tools.scatter.brush.radius));
 }
 
