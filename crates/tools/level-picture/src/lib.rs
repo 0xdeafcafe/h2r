@@ -111,7 +111,9 @@ pub struct Drawn {
 /// The renderer that draws a level, kept from frame to frame.
 #[derive(Default)]
 pub struct LevelPicture {
-    renderer: Option<Renderer>,
+    /// Large, and moved about with the picture: a picture is handed from the
+    /// thread that makes it to the one that shows it.
+    renderer: Option<Box<Renderer>>,
     other: [Option<Box<LevelPicture>>; 2],
     mixer: bsp_mix::Mixer,
     pools: Option<bsps::Pools>,
@@ -150,7 +152,7 @@ impl LevelPicture {
 
     fn renderer(&mut self, ctx: &gfx::GfxContext, size: (u32, u32)) -> &mut Renderer {
         self.renderer
-            .get_or_insert_with(|| Renderer::with_options(ctx.clone(), size, RenderOptions::default()))
+            .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), size, RenderOptions::default())))
     }
 
     /// Another level is drawn next: nothing of the last one is kept.

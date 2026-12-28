@@ -36,6 +36,10 @@ pub(super) struct Easel {
     pub opaque: Opaque,
 }
 
+// The thread's calls hand it on by value, many copies of it in a build that is
+// not optimised, and all of them have to fit in the thread's 2 MB of stack.
+const _: () = assert!(size_of::<Easel>() < 8 << 10);
+
 impl Easel {
     fn new(ctx: &gfx::GfxContext) -> Self {
         let started = Instant::now();
