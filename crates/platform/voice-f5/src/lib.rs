@@ -2,6 +2,7 @@
 //! The bundle is supplied by the caller. Nothing is fetched at runtime.
 pub mod alike;
 pub mod audio;
+pub mod differ;
 mod dit;
 mod layers;
 pub mod measure;
@@ -17,7 +18,7 @@ use burn::tensor::{Tensor, TensorData, backend::Backend};
 use dit::{Dit, Rope};
 use layers::Weights;
 use safetensors::SafeTensors;
-use std::{collections::HashMap, fs, path::Path};
+use std::{collections::HashMap, fs, ops::Range, path::Path};
 use vocos::Vocos;
 
 /// Re-decode saved frame-major mels directly through Vocos. This returns
@@ -112,10 +113,7 @@ fn spaced(text: &str) -> String {
             }
         }
         let piece = &rest[..end];
-        let open = out
-            .chars()
-            .last()
-            .is_some_and(|c| !" :'\"‘’“”".contains(c));
+        let open = out.chars().last().is_some_and(|c| !" :'\"‘’“”".contains(c));
         if one != Kind::Alone && piece.len() > 1 && open {
             out.push(' ');
         }
@@ -260,23 +258,81 @@ impl<B: Backend> Model<B> {
         ensure!(n <= 3072, "sequence too long ({n} frames)");
         let mut m = audio::mel(&input);
         m.resize(n * 100, 0.);
-        let tensor =
-            |v: Vec<f32>| Tensor::<B, 3>::from_data(TensorData::new(v, [1, n, 100]), &self.device);
-        let cond = tensor(m);
+        let cond = self.frames(m);
+        let x = self.flow(cond.clone(), &ids, steps, seed, initial)?;
+        // F5 puts the reference's frames back, then cuts at floor(samples/hop).
+        let out = Tensor::cat(
+            vec![cond.narrow(1, raw, 1), x.narrow(1, cond_len, n - cond_len)],
+            1,
+        );
+        self.heard(out, gain)
+    }
+
+    /// A line with the part between two times said again, as F5's
+    /// `speech_edit.py` does it: the rest of the line is what it copies, the
+    /// words are those of the whole line, and the length stays.
+    pub fn fill(&self, line: &[f32], words: &str, hole: Range<f32>, seed: u64) -> Result<Speech> {
+        ensure!(
+            (512..=24_000 * 30).contains(&line.len()) && !words.trim().is_empty(),
+            "expected a line of up to 30 s and its words"
+        );
+        let (input, gain) = level(line)?;
+        let mut m = audio::mel(&input);
+        let n = m.len() / 100;
+        let at = |s: f32| ((s * 24_000. / 256.).round() as usize).min(n);
+        let (from, to) = (at(hole.start), at(hole.end));
+        ensure!(from < to, "nothing to fill between {hole:?} s");
+        m[from * 100..to * 100].fill(0.);
+        let ids = self.vocab.encode(words.trim())?;
+        ensure!(ids.len() < n, "more words than frames");
+        let cond = self.frames(m);
+        let x = self.flow(cond.clone(), &ids, 32, seed, None)?;
+        let mut parts = vec![x.narrow(1, from, to - from)];
+        if from > 0 {
+            parts.insert(0, cond.clone().narrow(1, 0, from));
+        }
+        if to < n {
+            parts.push(cond.narrow(1, to, n - to));
+        }
+        self.heard(Tensor::cat(parts, 1), gain)
+    }
+
+    /// Sound to a mel and back through Vocos, as a reference is given to the
+    /// network: what is lost here no teaching brings back.
+    pub fn again(&self, line: &[f32]) -> Result<Speech> {
+        let (input, gain) = level(line)?;
+        self.heard(self.frames(audio::mel(&input)), gain)
+    }
+
+    fn frames(&self, mel: Vec<f32>) -> Tensor<B, 3> {
+        let n = mel.len() / 100;
+        Tensor::from_data(TensorData::new(mel, [1, n, 100]), &self.device)
+    }
+
+    /// From noise to a mel, along `cond` and the words, with a guidance of 2.
+    fn flow(
+        &self,
+        cond: Tensor<B, 3>,
+        ids: &[i32],
+        steps: usize,
+        seed: u64,
+        initial: Option<&[f32]>,
+    ) -> Result<Tensor<B, 3>> {
+        let n = cond.dims()[1];
         let text = Tensor::cat(
             vec![
-                self.dit.text_features(&ids, n, false),
-                self.dit.text_features(&ids, n, true),
+                self.dit.text_features(ids, n, false),
+                self.dit.text_features(ids, n, true),
             ],
             0,
         );
-        let padded = Tensor::cat(vec![cond.clone(), cond.clone().zeros_like()], 0);
+        let padded = Tensor::cat(vec![cond.clone(), cond.zeros_like()], 0);
         let rope = Rope::new(n, &self.device);
         let mut x = if let Some(start) = initial {
             ensure!(start.len() == n * 100, "expected {} noise values", n * 100);
-            tensor(start.to_vec())
+            self.frames(start.to_vec())
         } else {
-            tensor(noise::normal(seed, n * 100))
+            self.frames(noise::normal(seed, n * 100))
         };
         for ts in schedule(steps).windows(2) {
             let v = self.dit.forward(
@@ -290,11 +346,11 @@ impl<B: Backend> Model<B> {
             let velocity = pred.clone() + (pred - v.narrow(0, 1, 1)) * 2.;
             x = x + velocity * (ts[1] - ts[0]);
         }
-        // F5 puts the reference's frames back, then cuts at floor(samples/hop).
-        let out = Tensor::cat(
-            vec![cond.narrow(1, raw, 1), x.narrow(1, cond_len, n - cond_len)],
-            1,
-        );
+        Ok(x)
+    }
+
+    /// A mel as it sounds, with the gain its reference was given taken off.
+    fn heard(&self, out: Tensor<B, 3>, gain: f32) -> Result<Speech> {
         let mel = out
             .clone()
             .into_data()

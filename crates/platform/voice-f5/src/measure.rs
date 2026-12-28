@@ -72,9 +72,9 @@ fn low_end(samples: &[f32]) -> f32 {
     (10. * (low / all).log10()) as f32
 }
 
-/// The middle pitch: the first strong peak of the autocorrelation of each
-/// 40 ms, at 4 kHz, from 100 to 400 Hz.
-fn pitch(samples: &[f32]) -> f32 {
+/// The pitch every 20 ms: the first strong peak of the autocorrelation of
+/// 40 ms, at 4 kHz, from 100 to 400 Hz. 0 where there is none.
+pub(crate) fn pitches(samples: &[f32]) -> Vec<f32> {
     const DOWN: usize = 6;
     let x: Vec<f32> = samples
         .windows(2 * DOWN)
@@ -86,6 +86,7 @@ fn pitch(samples: &[f32]) -> f32 {
     for at in x.windows(span + long + 1).step_by(80) {
         let here: f32 = at[..span].iter().map(|v| v * v).sum();
         if here / (span as f32) < 1e-4 {
+            found.push(0.);
             continue;
         }
         let r: Vec<f32> = (0..=long)
@@ -98,20 +99,28 @@ fn pitch(samples: &[f32]) -> f32 {
             .collect();
         let best = r[short..=long].iter().copied().fold(0., f32::max);
         if best < 0.6 {
+            found.push(0.);
             continue;
         }
         let peak =
             (short + 1..long).find(|&i| r[i] > 0.9 * best && r[i] >= r[i - 1] && r[i] >= r[i + 1]);
-        if let Some(i) = peak {
+        found.push(peak.map_or(0., |i| {
             let bend = r[i - 1] - 2. * r[i] + r[i + 1];
             let off = if bend < 0. {
                 0.5 * (r[i - 1] - r[i + 1]) / bend
             } else {
                 0.
             };
-            found.push(RATE / DOWN as f32 / (i as f32 + off));
-        }
+            RATE / DOWN as f32 / (i as f32 + off)
+        }));
     }
+    found
+}
+
+/// The middle pitch of what is voiced. 0 when nothing is.
+fn pitch(samples: &[f32]) -> f32 {
+    let mut found = pitches(samples);
+    found.retain(|hz| *hz > 0.);
     found.sort_by(f32::total_cmp);
     found.get(found.len() / 2).copied().unwrap_or(0.)
 }
