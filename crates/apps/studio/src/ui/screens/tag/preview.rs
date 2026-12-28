@@ -33,7 +33,7 @@ use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::touch::{scroll, still};
 use crate::ui::screens::lit_by;
 use crate::ui::shell::Cx;
 use crate::ui::tags::{class, go_to_tag, preview as peek};
@@ -435,6 +435,60 @@ fn model_options(cx: &mut Cx<'_, '_>, id: TagId) {
     }
 }
 
+/// A turret can be part of the mesh or an object carried by a variant.
+/// Pick an existing appearance for the preview. Only Model edits a fitting.
+fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, inset: Area) {
+    if inset.height() < size::TOOL * 2.0 + space::GROUP || inset.width() < size::FORM_INLINE_MIN {
+        return;
+    }
+    let is_turret = |name: &str| name.to_ascii_lowercase().contains("turret");
+    let mut choices = Vec::new();
+    let on = if let Some(part) = setup.regions.iter().find(|r| is_turret(&r.name) && !r.permutations.is_empty()) {
+        for name in &part.permutations {
+            choices.push((name.as_str(), SetupEdit::Pick { region: part.name.clone(), permutation: Some(name.clone()) }));
+        }
+        let current = part.picked.as_ref().and_then(|p| part.permutations.iter().position(|v| v == p));
+        choices.push(("Hidden", SetupEdit::Pick { region: part.name.clone(), permutation: None }));
+        current.unwrap_or(choices.len() - 1)
+    } else if let Some(point) = setup.fitting_points().into_iter().find(|p| is_turret(p)) {
+        let Some(current) = setup.variant.and_then(|n| setup.variants.get(n)) else { return };
+        let mut objects = Vec::new();
+        for (n, variant) in setup.variants.iter().enumerate() {
+            let object = variant.fitted(point).and_then(|f| f.object.as_deref());
+            if !objects.contains(&object) {
+                objects.push(object);
+                choices.push((object.map_or("None", crate::ui::screens::model::parts::short), SetupEdit::Select(Some(n))));
+            }
+        }
+        let worn = current.fitted(point).and_then(|f| f.object.as_deref());
+        objects.iter().position(|o| *o == worn).unwrap_or_default()
+    } else {
+        return;
+    };
+    let ui = cx.ui;
+    let labels: Vec<_> = choices.iter().map(|(name, _)| *name).collect();
+    let panel = inset.stick(Stick::TopLeft, [size::LEVEL_CARD, size::TOOL]);
+    let mut picked = None;
+    panel.draw(ui, |area| {
+        still(ui, "##tag-turret-controls", area.size(), || {
+            bar::glass(ui, area.size());
+            let mut line = Dock::new(ui, area.pad(Pad::sides(space::icon(), 0.0)));
+            line.left(Len::Is(ui.calc_text_size("Turret")[0].ceil() + space::WORD), |_| bar::word(ui, "Turret"));
+            line.fill(|cell| {
+                let tip = Tip::new("Turret", "Preview this part or the look that carries it");
+                picked = Combo::new("tag-preview-turret", tip, labels[on], cell.width()).bar()
+                    .off((labels.len() == 1).then_some("This model has one turret"))
+                    .choose(ui, &labels, on);
+            });
+        });
+    });
+    if let Some(n) = picked.filter(|&n| n != on)
+        && let Err(why) = cx.app.model_setup_edit(id, choices.swap_remove(n).1)
+    {
+        cx.app.error(why);
+    }
+}
+
 pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
     let ui = cx.ui;
     cx.app.model_view.state_for(id);
@@ -468,6 +522,9 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
         let name = setup.variant.filter(|_| !setup.variants.is_empty()).map_or_else(|| "The model".to_owned(), |n| variant_name(&setup, n));
         let facts = look.said.clone().unwrap_or_else(|| format!("{} triangles", crate::ui::kit::words::thousands(look.triangles)));
         let inset = area.pad(Pad::all(space::WORD));
+        if setup.target.group.0 == *b"vehi" {
+            turret(cx, id, &setup, inset);
+        }
         let caption = inset.stick(Stick::BottomLeft, [inset.width(), size::TOOL]);
         caption.draw(ui, |caption| {
             let ([left, _], [_, bottom]) = caption.corners();

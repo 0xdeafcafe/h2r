@@ -359,31 +359,45 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
         dock.top(size::row() + size::button() + space::GROUP, |receipt| copied(ui, cx.app, view, receipt));
     }
     dock.fill(|body| {
-        if shown.is_empty() {
-            let (words, hint) = match (made.records.is_empty(), view.all) {
-                (true, false) => ("Nothing is changed", "What you change in the tag is listed here"),
-                (true, true) => ("No tag is changed", "What you change in a tag is listed here"),
-                (false, _) => ("Nothing of that kind", "The funnel lists every change again"),
-            };
-            feedback::empty(ui, "tag-changes-none", Icon::Undo, words, hint, None, body.size());
-        } else {
-            let level = cx.app.shown_map_name().map(str::to_owned);
-            let mut list = Dock::new(ui, body);
-            let legend_rows = 1 + usize::from(level.is_some());
-            list.cut(Edge::Bottom, Len::Is(legend_rows as f32 * size::row()));
-            let rows_room = list.rest().size();
-            layout::column_wide(ui, body.width(), |column| {
-                if rows_room[1] >= size::row() {
-                    column.put(|_| rows(ui, cx.app, view, &shown, rows_room, cx.focused, cx.actions));
-                }
-                if body.height() >= legend_rows as f32 * size::row() {
-                    column.band(size::row(), |_| legend(ui, Change::Everywhere, "Changed for every level"));
-                    if let Some(level) = level {
-                        column.band(size::row(), |_| legend(ui, Change::Level, &format!("Changed for {level} only")));
-                    }
-                }
-            });
+        let level = cx.app.shown_map_name().map(str::to_owned);
+        let legend_height = if level.is_some() { size::row() * 2.0 } else { size::row() };
+        let mut list = Dock::new(ui, body);
+        let show_key = body.height() >= legend_height + size::row() * 2.0;
+        if show_key {
+            list.cut(Edge::Bottom, Len::Is(legend_height));
         }
+        let room = list.rest();
+        layout::column_wide(ui, body.width(), |column| {
+            if shown.is_empty() {
+                let clear = made.records.is_empty();
+                let words = match (clear, view.all) {
+                    (true, false) => "No changes in this tag",
+                    (true, true) => "No changes in this level",
+                    (false, _) => "No matches. Choose Every change in Show.",
+                };
+                if clear && !view.all && room.height() >= size::row() * 2.0 && let Some(tag) = cx.app.shown_tags().tag(id) {
+                    let icon = class::icon(tag.group);
+                    let name = tag_api::display_name(cx.app.shown_tags(), id);
+                    column.band(size::row(), |_| {
+                        let _bold = crate::ui::kit::words::push_bold(ui);
+                        let hit = Row::new("tag-changes-none", &name).icon(icon)
+                            .list().note("0").does("Go to the tag").show(ui);
+                        if hit.clicked || hit.opened {
+                            go_to_tag(cx.app, id, cx.actions);
+                        }
+                    });
+                }
+                column.band(size::row(), |_| crate::ui::kit::row::group(ui, words));
+            } else if room.height() >= size::row() {
+                column.put(|_| rows(ui, cx.app, view, &shown, room.size(), cx.focused, cx.actions));
+            }
+            if show_key {
+                column.band(size::row(), |_| legend(ui, Change::Everywhere, "Changed for every level"));
+                if let Some(level) = level {
+                    column.band(size::row(), |_| legend(ui, Change::Level, &format!("Changed for {level} only")));
+                }
+            }
+        });
     });
     view.made = Some((made, all));
     levels::draw(ui, cx.app, &mut view.levels);

@@ -186,6 +186,13 @@ pane or changing a variant refits the view until you move the camera. Press
 On a vehicle the tabs read **Drive**, **Look**, **Damage**, **Materials**.
 On a weapon they read **Fire**, **Look**, **Materials**. In the vehicle's
 **Preview settings**, **Fire** leaves the vehicle to try a weapon.
+If the model has a turret region or a turret fitting, **Turret** over the
+picture previews its parts or the variants that carry them. It leaves the
+tag unchanged. The readout at the foot describes the displayed model.
+
+**Changes** groups edits by tag and shows the scope key below the rows.
+An unchanged tag shows its name and a zero count. A filter with no matches
+offers directions back to **Every change**.
 
 **Preview settings** holds the model's lighting, **See it whole** and
 **Show in the game**. Names and controls each share one column. **Parts** sits beside **Variant** when there are
