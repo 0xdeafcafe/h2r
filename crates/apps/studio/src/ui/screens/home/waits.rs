@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::disc::Disc;
-use super::parts::{BORDER, GAP, LINE};
+use super::parts::{BORDER, GAP, LINE, good_to_know};
 use crate::api::checks::Severity;
 use crate::app::activity::Task;
 use crate::app::content_sources::source_id;
@@ -278,22 +278,6 @@ fn more(cx: &Cx<'_, '_>, column: &mut Column<'_>, id: &str, words: &str, does: &
     column.inset(Pad::sides(INSET, space::ICON), |inner| {
         inner.put(|_| Button::new(id, words, does).tone(Tone::Link).show(ui))
     })
-}
-
-/// The things worth knowing before there is a disc.
-fn good_to_know(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, facts: &[&str]) {
-    column.put(|w| start::section_note(ui, "Good to know", "", w));
-    column.inset(Pad { top: space::EDGE, ..Pad::sides(INSET, 0.0) }, |inner| {
-        for fact in facts {
-            for line in words::wrap_lines(ui, fact, inner.width()) {
-                inner.band(LINE, |area| {
-                    let ([x, y], _) = area.corners();
-                    text(ui, &theme::paint(), x, y, LINE, area.width(), t::LABEL, &line);
-                });
-            }
-            inner.space(space::WORD);
-        }
-    });
 }
 
 /// What this version has that the last had not.
