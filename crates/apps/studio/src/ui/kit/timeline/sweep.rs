@@ -56,8 +56,8 @@ impl Span {
     }
 
     /// A sound editor with the tall ruler and a draggable names rail.
-    pub(crate) fn sweeping_ruler(names: f32) -> Self {
-        Self { sweeps: true, ..Self::editor_ruler(names) }
+    pub(crate) fn sweeping_ruler() -> Self {
+        Self { sweeps: true, ..Self::editor_ruler(SOUND_NAMES) }
     }
 
     /// The times at both edges of the lane of a timeline `wide` points wide

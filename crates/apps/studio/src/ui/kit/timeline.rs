@@ -1644,7 +1644,7 @@ mod tests {
         assert_eq!(Span::sweeping().names, 160.0);
         let editor = Span::editor_ruler(size::EFFECT_TRACK_NAMES);
         assert_eq!((editor.names_home, editor.ruler_height(), editor.track_height(&Track::default())), (240.0, 24.0, 20.0));
-        let sound = Span::sweeping_ruler(160.0);
+        let sound = Span::sweeping_ruler();
         assert_eq!((sound.names_home, sound.ruler_height(), sound.sweeps), (160.0, 24.0, true));
         let film = Span::film();
         assert_eq!((film.names, film.ruler_height(), film.track_height(&Track::default())), (126.0, 24.0, 24.0));
