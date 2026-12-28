@@ -37,7 +37,7 @@ fn ui_screen_new_writes_a_screen_of_the_package_that_draws() {
     assert_eq!(made["screen"], "bench.menu");
     assert_eq!(made["item_added"], true);
     let file = checkout.join("content/ui/screens/bench.menu.yaml");
-    assert_eq!(made["path"], file.display().to_string());
+    assert_eq!(Path::new(made["path"].as_str().unwrap()), file);
     assert!(std::fs::read_to_string(&file).unwrap().contains("floating:"));
     // The package lists it in its screens item, once.
     let manifest = Manifest::from_toml(&std::fs::read_to_string(checkout.join("content/ui/package.toml")).unwrap()).unwrap();
@@ -114,7 +114,7 @@ fn an_arrow_row_is_found_and_made_a_picker() {
     let fixed = call(&mut api, &mut app, m::UI_RULE_FIX, json!({"rule": "arrows", "screen": UI_EDIT_SCREEN, "row": "row.0"}));
     assert_eq!(fixed["changed"], json!(["row.0"]));
     let file = checkout.join("content/ui/screens").join(format!("{UI_EDIT_SCREEN}.yaml"));
-    assert_eq!(fixed["path"], file.display().to_string());
+    assert_eq!(Path::new(fixed["path"].as_str().unwrap()), file);
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("kind: pick") && !text.contains("kind: value"), "{text}");
     // The file is what the check reads now: nothing cycles, and the fix

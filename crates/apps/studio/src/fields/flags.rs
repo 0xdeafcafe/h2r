@@ -82,6 +82,8 @@ impl Cx<'_, '_> {
 
     fn write_flags(&mut self, r: &Row, bytes: u8, value: u64) {
         let bytes = value.to_le_bytes()[..usize::from(bytes)].to_vec();
+        // Escape puts a change made with the keys back.
+        self.st.cursor.step(self.doc, self.tag, r.address, &bytes);
         self.actions.push(super::write_action(self.tag, r.address, bytes, &r.field.name));
         self.actions.push(Action::Tag(TagAction::Seal));
     }

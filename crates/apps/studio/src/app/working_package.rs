@@ -37,6 +37,7 @@ pub enum EditChoice {
 pub struct Picker {
     /// The name typed for **New package...**: kept when Create fails.
     pub new_name: String,
+    pub selected: Option<String>,
     /// Why the last choice did not set the target, said under the name
     /// until the name changes.
     pub error: Option<String>,
@@ -181,7 +182,7 @@ impl App {
                 self.sync_edit_lines();
             }
             Err(e) => {
-                self.edits.picker = Some(Picker { new_name: typed, error: Some(e.to_string()), focus: true });
+                self.edits.picker = Some(Picker { new_name: typed, error: Some(e.to_string()), focus: true, selected: None });
                 self.error(e.to_string());
             }
         }

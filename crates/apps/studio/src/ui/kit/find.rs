@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use dear_imgui_rs::{Key, MouseButton, Ui, WindowFlags, WindowHoveredFlags, sys};
+use dear_imgui_rs::{Key, MouseButton, Ui, WindowHoveredFlags, sys};
 
 use super::field::Search;
 use super::icon::{self, Icon};
@@ -230,7 +230,7 @@ impl Go {
     }
 
     /// What it is called for `f`, if `f` takes it.
-    fn words(self, f: &Found) -> Option<String> {
+    pub(crate) fn words(self, f: &Found) -> Option<String> {
         match self {
             Go::Open if !f.verb.is_empty() => Some(f.verb.into()),
             Go::Open => Some(
@@ -254,7 +254,7 @@ impl Go {
 
     /// Why it is off for `f`: what stops a result being opened does not
     /// stop its path being copied.
-    fn off(self, f: &Found) -> Option<&str> {
+    pub(crate) fn off(self, f: &Found) -> Option<&str> {
         f.off.as_deref().filter(|_| matches!(self, Go::Open | Go::Beside))
     }
 
@@ -329,8 +329,6 @@ const FOOT_H: f32 = 26.0;
 const FEW: usize = 3;
 /// The rows Page Up and Page Down move in a list of one group.
 const PAGE: i32 = 12;
-/// How far down the window it stands.
-const TOP: f32 = 80.0;
 
 /// A line of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -404,46 +402,6 @@ fn paged(lines: &[Line], at: usize, down: bool) -> usize {
     let here = starts.iter().rposition(|s| *s <= at).unwrap_or(0);
     let next = if down { (here + 1) % starts.len() } else { (here + starts.len() - 1) % starts.len() };
     starts[next].min(last)
-}
-
-/// The window of the command pane, over the page near its top, with the
-/// page dimmed. `size` is cut to the window; a height of 0 fits what `body`
-/// draws. Whether it is open.
-pub(crate) fn window(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) -> bool {
-    let [x, y] = ui.main_viewport().work_pos();
-    let [w, h] = ui.main_viewport().work_size();
-    let top = TOP.min(h * 0.1).round();
-    let size = [size[0].min(w - 2.0 * space::WORD), size[1].min(h - top - space::WORD)];
-    // SAFETY: plain next-window requests on the UI thread, read by the
-    // modal begun next (condition 1 is Always).
-    unsafe {
-        sys::igSetNextWindowPos(sys::ImVec2 { x: (x + w * 0.5).round(), y: y + top }, 1, sys::ImVec2 { x: 0.5, y: 0.0 });
-        sys::igSetNextWindowSize(sys::ImVec2 { x: size[0], y: size[1] }, 1);
-    }
-    let still = WindowFlags::NO_TITLE_BAR | WindowFlags::NO_RESIZE | WindowFlags::NO_MOVE | WindowFlags::NO_SAVED_SETTINGS;
-    super::focus::before_popup(ui, id);
-    theme::push_flat_window();
-    let modal = ui.begin_modal_popup_config(id).flags(still | WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).begin();
-    // Inside it when it is open, so what it opens has the plain style.
-    theme::pop_vars(3);
-    if modal.is_none() {
-        return false;
-    }
-    theme::accent_edge();
-    body();
-    true
-}
-
-/// The bar over a page the command pane turns to: what it is about.
-pub(crate) fn title(ui: &Ui, icon: Icon, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
-    let dl = theme::paint();
-    fill(&dl, [x, y], [x + w, y + HEAD_H], t::WINDOW);
-    icon::draw(ui, icon, [x + 10.0, y + 10.0]);
-    let _bold = crate::ui::kit::words::push_bold(ui);
-    text(ui, &dl, x + 34.0, y, HEAD_H, w - 44.0, t::TEXT, words);
-    end_at(ui, [x, y + HEAD_H]);
 }
 
 /// Keep `keys` from moving the keyboard's ring while the search has them.
@@ -520,7 +478,8 @@ impl CommandPane {
         self.on = order.get(at).copied().unwrap_or_default();
         let mut go = None;
         let top = y + HEAD_H + TABS_H;
-        let body = (room[1] - HEAD_H - TABS_H - FOOT_H).max(size::row());
+        let foot = if self.shown_only { FOOT_H } else { 0.0 };
+        let body = (room[1] - HEAD_H - TABS_H - foot).max(size::row());
         let list_w = LIST_W.min((room[0] * 0.65).round());
         ui.set_cursor_screen_pos([x + 1.0, top]);
         let mut opens = None;
@@ -567,8 +526,10 @@ impl CommandPane {
             // other result's in the list to come.
             self.on = On::First;
         }
-        self.foot(ui, &dl, [x, b[1] - FOOT_H], room[0]);
-        line(&dl, [x, y], b, t::ACCENT);
+        if self.shown_only {
+            self.foot(ui, &dl, [x, b[1] - FOOT_H], room[0]);
+            line(&dl, [x, y], b, t::ACCENT);
+        }
         end_at(ui, [x, b[1]]);
         go
     }
@@ -585,14 +546,14 @@ impl CommandPane {
             1 => "1 match".to_owned(),
             n => format!("{} matches", crate::ui::kit::words::thousands(n)),
         };
-        let mut left = x + space::edge();
+        let mut left = x;
         let mut hint = "Search everything, or ask the agent".to_owned();
         if !self.within.is_empty() {
             let name = if self.users { format!("Uses {} \u{203a}", self.within) } else { format!("{} \u{203a}", self.within) };
             left += text(ui, &dl, left, y, HEAD_H, wide * 0.4, t::LINK, &name) + space::edge();
             hint = if self.users { "Search the tags that use it" } else { "Search its fields" }.to_owned();
         }
-        ui.set_cursor_screen_pos([left, mid(y, HEAD_H, size::SEARCH)]);
+        ui.set_cursor_screen_pos([left, mid(y, HEAD_H, super::dialog::field_height(size::SEARCH))]);
         let tip = Tip::new("Search everything", "Finds anything with a name and goes there or runs it").key(Bound::Own("Cmd+K"));
         let live = crate::ui::kit::touch::posed().is_none() && !self.shown_only;
         if live && ui.is_window_appearing() {
@@ -601,7 +562,7 @@ impl CommandPane {
         if live && self.wants {
             ui.set_keyboard_focus_here();
         }
-        let search = Search { id: "command-pane-search", tip, hint: &hint, width: x + wide - space::edge() - left, count: &words };
+        let search = Search { id: "command-pane-search", tip, hint: &hint, width: x + wide - left, count: &words };
         // Inside a tag it is another box: one that is being typed in keeps
         // its own words, and would put the last ones back over these.
         let inside = (!self.within.is_empty()).then(|| ui.push_id("inside"));

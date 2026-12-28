@@ -81,6 +81,12 @@ impl Panel {
             app.choose_level_tab(tab);
             return;
         }
+        match self.id {
+            "packages" => return app.open_working_package(),
+            "patches" => return app.open_game_edits(),
+            "review" => return app.open_review_history(),
+            _ => {}
+        }
         if let Some(drawer) = crate::app::frame::Drawer::parse(self.id) {
             app.frame.drawer = Some(drawer);
             app.command_panel = None;
@@ -118,7 +124,6 @@ impl Panel {
                 let dest = match self.id {
                     "browser" => Scope::Disc,
                     "vr-poses" => Scope::Disc,
-                    "packages" => Scope::Package,
                     "live-vr-poses" => Scope::Level,
                     "game" => Scope::Level,
                     "viewport" | "inspector" if !matches!(scope, Scope::Level | Scope::Disc) => {
@@ -127,7 +132,7 @@ impl Panel {
                     _ => scope,
                 };
                 app.set_scope(dest);
-                panel_id(dest, if self.id == "packages" { "browser" } else { self.id })
+                panel_id(dest, self.id)
             }
         };
         app.command_panel = Some(window);
@@ -165,12 +170,12 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("viewport", "Viewport", Shared),
     Panel::new("inspector", "Inspector", Shared),
     Panel::new("game", "Game", Shared),
-    Panel::new("patches", "Changes", Shared),
+    Panel::new("patches", "Edits for the game", Shared),
     Panel::new("jobs", "Output", Shared),
     Panel::new("imports", "Games", Shared),
     Panel::new("console", "Console", Shared),
     Panel::new("problems", "Problems", Shared),
-    Panel::new("review", "Review", Shared),
+    Panel::new("review", "Waiting for you", Shared),
     Panel::new("assistant", "Assistant", Shared),
     Panel::new("project-home", "Levels", Location::Scope(Scope::Project)),
     Panel::new("outliner", "Scene outliner", Editor(Surface::Scene)),

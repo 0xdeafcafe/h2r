@@ -1,4 +1,4 @@
-//! What the local packages hold, as the package chip and the Changes page
+//! What the local packages hold, as the package chip and the package page
 //! count it (docs/apps/studio/frame.md, "Saves to"): each local
 //! package's display name, its changes (each patch and each item no patch
 //! lowers to), whether it is on, its last release, and when it was last

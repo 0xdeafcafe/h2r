@@ -6,10 +6,10 @@
 
 use dear_imgui_rs::Ui;
 
-use crate::app::object_light::{BRIGHTNESS, DEFAULT_BRIGHTNESS};
+use crate::app::object_light::{BRIGHTNESS, Brightness};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::field::{Combo, Number, with_button};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::app::pose_background::Backdrop;
@@ -20,7 +20,7 @@ use crate::ui::shell::Cx;
 const FROM_W: f32 = 112.0;
 /// How wide the light tools are with Brightness in the list.
 pub(super) const LIGHT_TOOLS_W: f32 = size::TOOL + bar::NEXT + FROM_W;
-const BRIGHTNESS_W: f32 = 76.0;
+const BRIGHTNESS_W: f32 = 100.0;
 pub(super) const LIGHT_TOOLS_WIDE: f32 = LIGHT_TOOLS_W + bar::NEXT + BRIGHTNESS_W;
 const TIME_W: f32 = 84.0;
 pub(super) const BACKDROP_W: f32 = 82.0;
@@ -136,11 +136,21 @@ fn light_list(cx: &mut Cx<'_, '_>, id: &str, width: f32, key: Bound, bar: bool, 
 }
 
 pub(super) fn brightness(cx: &mut Cx<'_, '_>, id: &str, width: f32) {
-    let mut value = cx.app.preview_light.brightness;
+    let mode = cx.app.preview_light.brightness;
+    let mut value = mode.resolve(cx.app.preview_auto_brightness);
     let off = (!cx.app.lit()).then_some("The light is off");
-    let tip = Tip::new("Brightness", "Scale the light that reaches the object")
-        .note("Double-click to reset to 100%");
-    if Number::new(id, tip, width).step(1.0, 0).unit("%").ends(BRIGHTNESS).usual(DEFAULT_BRIGHTNESS).off(off).show(cx.ui, &mut value) && off.is_none() {
-        cx.app.preview_light.brightness = value.round();
+    let tip = Tip::new("Brightness", "Drag or type to set the brightness by hand");
+    let auto_id = format!("{id}-auto");
+    let auto = Button::new(&auto_id, "Auto", "Set brightness from the object's materials")
+        .beside_field().off(off).tone(if mode == Brightness::Auto { Tone::Primary } else { Tone::Plain });
+    let (changed, reset) = with_button(cx.ui, width, auto, |width| {
+        Number::new(id, tip, width).step(1.0, 0).unit("%").ends(BRIGHTNESS).off(off).show(cx.ui, &mut value)
+    });
+    if off.is_none() {
+        if reset {
+            cx.app.preview_light.brightness = Brightness::Auto;
+        } else if changed {
+            cx.app.preview_light.brightness = Brightness::Manual(value.round());
+        }
     }
 }

@@ -180,6 +180,7 @@ pub use app::App;
 #[used]
 #[cfg_attr(target_vendor = "apple", unsafe(link_section = "__DATA,__mod_init_func"))]
 #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+#[cfg_attr(windows, unsafe(link_section = ".CRT$XCU"))]
 static REGISTER_LEAF_SCREENS_FOR_TESTS: extern "C" fn() = {
     extern "C" fn register() {
         boot::registration::register_screens();

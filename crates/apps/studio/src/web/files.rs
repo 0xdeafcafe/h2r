@@ -18,6 +18,13 @@ use hostfs::{Fs, MemFs, Overlay};
 /// The folder of what the tools write: their packages.
 pub const DATA: &str = "/data";
 
+/// The names shared with the host are rooted under `/data` and use slashes.
+pub(super) fn data_file(path: &str) -> bool {
+    path.strip_prefix(DATA)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(workspace::h2pkg::safe_path)
+}
+
 /// Studio's file system with at most one map open in it.
 pub struct Files {
     /// What the tools write, kept from one map to the next.
