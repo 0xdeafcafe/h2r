@@ -98,9 +98,12 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
     let mut view = std::mem::take(&mut studio.light_view);
     view.read(app);
     let current = app.light_bake_map(None);
-    if let Some((map, area)) = app.light_bake.dialog.inspect.take() {
+    if let Some((map, area, sheet)) = app.light_bake.dialog.inspect.take() {
         view.inspect = Some(map);
-        view.selected = view.rooms.iter().find(|r| Some(r.area) == area).map(|r| r.target);
+        view.selected = view.rooms.iter().find(|r| Some(r.area) == area && sheet.is_none_or(|n| r.sheet == Some(n)))
+            .map(|r| r.target);
+        view.light = false;
+        view.list = view.selected.is_some();
     }
     let queue = &app.light_bake.queue;
     let active = queue.running().map(|i| queue.items[i].map.as_str());
@@ -162,18 +165,18 @@ fn form(ui: &Ui, app: &mut App, view: &mut View) -> bool {
     let sweep = &mut view.sweep;
     app.light_queue_count_current();
     let current = app.light_bake_map(None);
-    let scope = app.light_bake.dialog.scope;
     let query = app.light_bake.dialog.query.trim().to_lowercase();
-    let sections = if scope == Scope::Maps { app.light_queue_sections(&query) } else { Vec::new() };
-    let all = if scope == Scope::All { app.light_queue_all_maps() } else { Vec::new() };
     let queued = app.light_bake.queue.active() || app.light_bake_running();
     let custom = app.light_bake_custom_map().is_some();
     let d = &mut app.light_bake.dialog;
-
     crate::ui::kit::words::section(ui, "Levels");
     if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &SCOPE_LABELS, &["Bakes the level that is open", "Bakes the maps you pick below", "Bakes every map made here"], "lq-scope", d.scope as usize) {
         d.scope = [Scope::Current, Scope::Maps, Scope::All][i];
     }
+    let scope = d.scope;
+    let sections = if scope == Scope::Maps { app.light_queue_sections(&query) } else { Vec::new() };
+    let all = if scope == Scope::All { app.light_queue_all_maps() } else { Vec::new() };
+    let d = &mut app.light_bake.dialog;
     if d.scope != Scope::Maps {
         *sweep = None;
     }
@@ -196,16 +199,12 @@ fn form(ui: &Ui, app: &mut App, view: &mut View) -> bool {
 
     words::muted(ui, TIER_DOES[d.tier]);
     kit::form::section(ui, "lq-options", "Options", MEMORY_LABELS[d.memory], &mut view.options, || {
-    crate::ui::kit::button::flip_setting(ui, "Skip maps already up to date", "lq-skip", &mut d.skip_up_to_date);
-    tips::says(ui,
-        "On keeps BSPs already baked at this tier or higher; off bakes this tier again",
-    );
-    crate::ui::kit::words::section(ui, "Memory");
-    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &MEMORY_LABELS, &MEMORY_DOES, "lq-memory", d.memory) {
-        d.memory = i;
-    }
-
-
+        kit::button::flip_setting(ui, "Skip levels already up to date", "lq-skip", &mut d.skip_up_to_date);
+        tips::says(ui, "Keeps areas already baked at this quality or higher");
+        words::section(ui, "Memory");
+        if let Some(i) = kit::tabs::segmented_tips(ui, &MEMORY_LABELS, &MEMORY_DOES, "lq-memory", d.memory) {
+            d.memory = i;
+        }
     });
     let plan = if scope == Scope::Current && current.is_some() && !custom {
         Err("Only custom levels can be baked. Select one made in Studio".to_owned())
@@ -430,9 +429,19 @@ fn level(ui: &Ui, studio: &mut Studio, app: &mut App, gpu: &mut Gpu<'_>, map: &s
         studio.play.prepare_world(app);
         studio.play.size_world(ui,app);
         let shown = studio.take_world_picture(app);
+        // The World's draft view can be selected independently. This page
+        // still needs the renderer and its camera for projected rooms.
+        let mut rendered = shown.level;
+        if !rendered && !shown.engine {
+            let now = std::time::Instant::now();
+            if let Some(picture) = app.pairing.level_view.place(now) {
+                picture.poll(now);
+            }
+            rendered = app.pairing.level_view.shows(app.session.world_rev());
+        }
         let source = if shown.engine {
             app.pairing.picture.as_ref().map(|p| (p,&mut studio.play.game_view,app.pairing.view.drawn()))
-        } else if shown.level && app.pairing.level_view.by_camera() {
+        } else if rendered && app.pairing.level_view.by_camera() {
             let pose = crate::play::camera::Pose::of(app.session.camera(),size[0]/size[1]);
             app.pairing.level_view.picture().map(|p| (p,&mut studio.play.level_view,pose))
         } else { None };
@@ -497,7 +506,7 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
     } else if here { "Waiting for the level picture" } else { "Open this level to see its rooms" };
     let stage = kit::stage::Stage {
         id:"lq-scene", icon:Icon::Light, picture:picture.map(|p| p.0.0),
-        tip:tips::Tip::new("Lightmaps","Click a room or use the arrow keys to select it"), words:empty, busy:false,
+        tip:tips::Tip::new("Lightmaps","Click a room or use the arrow keys to select it"), words:if picture.is_some() { "" } else { empty }, busy:false,
     };
     let [x,y] = ui.cursor_screen_pos();
     let hit = if let Some(((_,dims),camera)) = picture {

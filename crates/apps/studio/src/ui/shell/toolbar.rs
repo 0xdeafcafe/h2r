@@ -153,8 +153,7 @@ impl Studio {
         self.command(ui, app, "forward", Icon::Forward, actions);
     }
 
-    /// New (its kinds behind it), Open with the levels under it, Save and
-    /// Save all. `under` is the toolbar's lower edge.
+    /// New with its shortcuts, Open with Recent, Save and Save all.
     fn files(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let d = catalogue::get("new-map");
         let hit = Tool::new("bar-new", Icon::New, d.label, d.explain).key(bound(d)).more().answer(ui);

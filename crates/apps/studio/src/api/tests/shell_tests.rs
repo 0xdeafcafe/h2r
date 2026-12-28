@@ -476,7 +476,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "LIVE ACCOUNT"}));
     assert!(acct["result"].is_object(), "{acct}");
     // A window item needs the window.
-    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New scenario..."})).unwrap_err();
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New..."})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
 }
 
@@ -610,13 +610,19 @@ fn shell_dialogs_open_and_close_each_dialog() {
     call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "new-map", "fields": {"name": "Hill", "starter": "empty"}}));
     let form = app.dialogs.new_map.clone().unwrap();
     assert_eq!((form.title.as_str(), form.template), ("Hill", "empty"));
-    // The window's popups need the window.
-    let refused = api.call(&mut app, m::SHELL_DIALOG, json!({"id": "scenarios"})).unwrap_err();
-    assert_eq!(refused.code, code::REFUSED);
+    // Open can be drawn in shell.capture with the query in place.
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "new-map", "open":false}));
+    let open = json!({"id":"scenarios","fields":{"query":"zanzibar"}});
+    assert_eq!(call(&mut api, &mut app, m::SHELL_DIALOG, open)["open"], true);
+    assert_eq!(app.dialogs.open_query.as_deref(), Some("zanzibar"));
+    let invalid = json!({"id":"scenarios","fields":{"query":false}});
+    assert_eq!(code_of(api.call(&mut app, m::SHELL_DIALOG, invalid)), code::INVALID_PARAMS);
+    assert_eq!(app.dialogs.open_query.as_deref(), Some("zanzibar"));
     let mut windowed = Api::new();
     windowed.window = true;
     assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "open-package"}))["open"], true);
-    // About is ick's own window, drawn by the window like Open package.
+    assert!(!app.dialog_open("scenarios"));
+    // About needs the native window.
     assert_eq!(api.call(&mut app, m::SHELL_DIALOG, json!({"id": "about"})).unwrap_err().code, code::REFUSED);
     assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "about"}))["open"], true);
     assert!(app.dialog_open("about"));
@@ -922,6 +928,18 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
     let maps = api.call(&mut app, m::SHELL_MENU, json!({"item": "maps"})).unwrap_err();
     assert_eq!(maps.code, code::REFUSED);
+}
+
+#[test]
+fn the_console_takes_a_draft_without_a_game_or_a_terminal_command() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":"console","query":"(object_"}));
+    assert_eq!(app.dialogs.game_query.as_deref(), Some("(object_"));
+    for params in [json!({"panel":"jobs","query":"x"}), json!({"panel":"console","query":"a\nb"})] {
+        assert_eq!(code_of(api.call(&mut app, m::SHELL_PANEL, params)), code::INVALID_PARAMS);
+    }
+    assert_eq!(app.dialogs.game_query.as_deref(), Some("(object_"));
 }
 
 #[test]

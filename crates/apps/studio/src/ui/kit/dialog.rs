@@ -282,20 +282,18 @@ impl Body<'_> {
         let gap = size::dialog_column();
         let height = (self.bounds.body_max - 2.0 * size::dialog_inset()).clamp(130.0,336.0);
         let mut selected = current.min(choices.len().saturating_sub(1));
-        if !ui.is_any_item_active() && !ui.is_any_item_focused() {
-            selected = self.step(selected, choices.len());
-        }
+        let mut in_list = !ui.is_any_item_active() && !ui.is_any_item_focused();
         super::touch::scroll(ui,&format!("##{id}-choices"),[left,height],|| {
             super::touch::tight(ui,|| {
                 for (i,&(name,icon,does)) in choices.iter().enumerate() {
                     let hit = Row::new(&format!("{id}-kind-{i}"),name).icon(icon).list()
                         .selected(i==current,true).does(does).show(ui);
-                    if hit.clicked || hit.opened || hit.at.focused && (ui.is_key_pressed(Key::DownArrow) || ui.is_key_pressed(Key::UpArrow)) {
-                        selected = i;
-                    }
+                    in_list |= hit.at.focused;
+                    if hit.clicked || hit.opened { selected = i; }
                 }
             });
         });
+        if in_list { selected = self.step(selected, choices.len()); }
         ui.set_cursor_screen_pos([x+left+gap,y]);
         super::touch::scroll(ui,&format!("##{id}-form-{selected}"),[(width-left-gap).max(1.0),height],|| draw(selected));
         end_at(ui,[x,y+height+space::edge()]);

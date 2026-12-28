@@ -402,7 +402,7 @@ that bakes several maps one after another. It opens from the Light tool's
 |---|---|
 | Current, Selected, All custom | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all or a selection box acts on. |
 | Draft, Standard, Final | the tier, as for **Bake** |
-| Skip maps already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
+| Skip levels already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
 | Low, Balanced, High | the memory profile (`--memory`) |
 | Summary line | `12 maps, 31 BSPs, about 4 min`: the BSPs counted at 6 s each. A BSP count is read only for the open map; another map counts `ASSUMED_BSPS` (2), so the line is "about" |
 | **Generate**, **Cancel** | start the queue, or close the page |
@@ -422,7 +422,9 @@ waiting rooms are hatched. These are projected convex outlines. With
 only the level's catalogue picture there is no camera to project against.
 
 **Light only** and **Output** use a small ambient mip from each group
-of finished sheets. A saved bundle can supply the picture when there
+of finished sheets. **Show in Lightmaps** on a partial picture selects the
+first room using that sheet in the open level. A saved bundle can supply
+the picture when there
 is no partial one. **In game** opens the connected level in the World.
 
 The queue lists each level and its state. Overall progress weights each

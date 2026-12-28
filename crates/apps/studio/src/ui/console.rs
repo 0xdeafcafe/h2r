@@ -161,8 +161,11 @@ impl ConsoleUi {
     /// then what it shows. `focused`: its pane has the keyboard.
     pub(super) fn console(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, [w, h]: [f32; 2], focused: bool) {
         self.shell_focused = false;
+        let draft = app.dialogs.game_query.take();
+        if draft.is_some() { self.view = View::Game; }
         let on = self.view as usize;
         if self.view == View::Game { self.game.sync(app); }
+        if let Some(text) = draft { self.game.draft(text); }
         let right = if matches!(self.view, View::Game | View::Log) { events::TOOLS_W } else { 0.0 };
         bar::pane_tools(ui, w, right, |end| match end {
             End::Left => {
@@ -174,6 +177,7 @@ impl ConsoleUi {
                 }
                 let Some(to) = to else { return };
                 self.view = VIEWS[to].0;
+                if self.view == View::Game && to != on { self.game.sync(app); }
                 // The arrows go past the terminal; a click or Return goes in.
                 if self.view == View::Terminal && (to == on || ui.is_mouse_released(MouseButton::Left)) {
                     self.terminal.take_keys();
@@ -215,7 +219,7 @@ mod tests {
     #[test]
     fn a_job_picked_is_the_one_shown() {
         let mut console = ConsoleUi::default();
-        assert_eq!(console.view, View::Log);
+        assert_eq!(console.view, View::Game);
         console.select_job(7, Some(41));
         assert_eq!((console.selected, console.reveal), (Some(7), Some(41)));
     }

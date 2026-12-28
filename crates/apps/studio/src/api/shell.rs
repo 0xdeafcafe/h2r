@@ -283,6 +283,12 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
+            if let Some(query) = p.opt_str("query")? {
+                if id != "console" || query.len() > 4096 || query.chars().any(char::is_control) {
+                    return Err(err(code::INVALID_PARAMS, "query takes one line of at most 4096 bytes for the console panel"));
+                }
+                app.dialogs.game_query = Some(query.to_owned());
+            }
             let id = if id == "log" { "console" } else { id };
             // The Library is a pane: it shows and takes the search, and the
             // page in front stays. The scenario names set its scope too.

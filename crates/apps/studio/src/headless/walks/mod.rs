@@ -58,8 +58,9 @@ impl Run {
         let mut w = Walk { run: self, h, app, faults: Vec::new(), last: None };
         w.step("disc", |w| {
             w.input(Step::Wait(5))?;
+            w.click(OPEN)?;
             crate::probe::want(vec!["##here-source-path".into()]);
-            let opened = w.click(OPEN);
+            let opened = w.click("###open-browse");
             crate::probe::want(Vec::new());
             opened?;
             w.click("##here-source-path")?;
@@ -186,6 +187,7 @@ impl Walk<'_> {
             w.click(OPEN)?;
             w.input(Step::Type(name.into()))?;
             w.click(&format!("###here-h2-{name}"))?;
+            w.click("###open-selection-ok")?;
             w.until("level", |w| w.app.loading().is_none() && w.app.session.map_name() == Some(name))?;
             w.settled()
         });

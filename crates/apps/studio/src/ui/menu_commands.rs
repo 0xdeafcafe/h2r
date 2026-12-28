@@ -152,7 +152,7 @@ impl Studio {
                 let _ = app.dialog_set("about", true, &serde_json::Value::Null, true);
             }
             NewMap => {
-                app.dialogs.new_map = Some(Default::default());
+                app.dialogs.new_map.get_or_insert_default();
             }
             NewAsset => app.new_asset.form.open = true,
             OpenSource => self.level_picker.ask(0),

@@ -368,7 +368,7 @@ pub struct Section {
 #[derive(Clone, Debug)]
 pub struct Dialog {
     /// Area requested by the selected Output step, independent of the next bake.
-    pub inspect: Option<(String, Option<u16>)>,
+    pub inspect: Option<(String, Option<u16>, Option<usize>)>,
     pub open: bool,
     /// Show the setup form even though a queue was run (New bake).
     pub setup: bool,
@@ -463,7 +463,8 @@ impl App {
     /// maps that open, the way the level picker sections them, `query`
     /// (lower case) narrowing.
     pub fn light_queue_sections(&self, query: &str) -> Vec<Section> {
-        let custom: BTreeSet<String> = self.light_bake_custom_maps().iter().map(|m| m.to_ascii_lowercase()).collect();
+        let custom: BTreeMap<_, _> = self.light_bake_custom_maps().into_iter()
+            .map(|m| (m.to_ascii_lowercase(), m)).collect();
         let catalog = self.level_catalog(query);
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
@@ -472,18 +473,20 @@ impl App {
                 let maps: Vec<(String, String)> = group
                     .entries
                     .iter()
-                    .filter(|e| matches!(e.what, What::Open(_)) && !e.stem.is_empty())
-                    .filter(|e| custom.contains(&level_packs::lightmap_recipe::bare_map(&e.stem).to_ascii_lowercase()))
-                    .filter(|e| seen.insert(e.stem.to_ascii_lowercase()))
-                    .map(|e| (e.stem.clone(), e.title.clone()))
+                    .filter(|e| matches!(e.what, What::Open(_) | What::Package(_)) && !e.stem.is_empty())
+                    .filter_map(|e| {
+                        let key = level_packs::lightmap_recipe::bare_map(&e.stem).to_ascii_lowercase();
+                        let name = custom.get(&key)?;
+                        seen.insert(key).then(|| (name.clone(), e.title.clone()))
+                    })
                     .collect();
                 if !maps.is_empty() {
                     out.push(Section { label: format!("{} \u{b7} {}", tab.label, group.label), maps });
                 }
             }
         }
-        let maps: Vec<_> = custom.difference(&seen).filter(|m| m.contains(query))
-            .map(|m| (m.clone(), m.clone())).collect();
+        let maps: Vec<_> = custom.into_iter().filter(|(key, _)| !seen.contains(key) && key.contains(query))
+            .map(|(_, m)| (m.clone(), m)).collect();
         if !maps.is_empty() { out.push(Section { label: "Custom levels".into(), maps }); }
         out
     }
@@ -533,6 +536,7 @@ impl App {
         }
         let counts = self.light_bake.dialog.counts.clone();
         self.light_bake.queue = Queue::new(&plan, |m| counts.get(m).copied());
+        self.light_bake.dialog.setup = false;
         self.light_queue_tick();
         Ok(plan.maps.len())
     }

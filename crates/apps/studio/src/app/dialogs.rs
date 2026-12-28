@@ -3,7 +3,7 @@
 //! "Dialogs"). The window's buttons and `shell.dialog` run the same
 //! switches, so an agent sees what a click sees. A dialog whose state the
 //! app holds (New map, Games, New tag) is switched here at once; a popup
-//! only the window draws (the Scenarios picker, Open package, About) is
+//! only the window draws (About) is
 //! queued for its next frame, and the window reports what it shows. A tool
 //! (New picture, Make,
 //! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
@@ -29,7 +29,7 @@ pub struct DialogInfo {
 pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command pane", about: "Search commands and destinations without running a result", window: false },
-    DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
+    DialogInfo { id: "new-map", label: "New scenario", about: "New with Level selected. Choose a starter, name and game types", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: paint one, bring one in or have one made, and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Games", about: "The Games page: every disc and folder of maps, its conversion, what failed and what was left out", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
@@ -41,8 +41,8 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "settings", label: "Settings", about: "The Settings page: which kinds of long job a notification tells of", window: false },
     DialogInfo { id: "kit", label: "Component kit", about: "The component kit page: every part of the window in every state", window: false },
     DialogInfo { id: "generate-lightmaps", label: "Generate lightmaps", about: "The Generate lightmaps page: bake maps one after another and follow the queue", window: false },
-    DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
-    DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
+    DialogInfo { id: "scenarios", label: "Scenarios", about: "Open levels, tags, packages and recent levels", window: false },
+    DialogInfo { id: "open-package", label: "Open package", about: "Open with Packages selected", window: false },
     DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
 ];
 
@@ -54,6 +54,8 @@ pub struct Dialogs {
     pub command_query: Option<String>,
     pub open_path: Option<std::path::PathBuf>,
     pub open_query: Option<String>,
+    /// A draft for the Game prompt. Never submitted by a panel request.
+    pub game_query: Option<String>,
     pub new_map: Option<NewMapForm>,
     pub(crate) level_draft: Option<NewMapForm>,
     pub(crate) tag_draft: Option<super::assets::NewTagDraft>,
@@ -171,6 +173,8 @@ impl App {
                         .filter(|s| !s.contains('\0') && fields.as_object().is_some_and(|o| o.len() == 1))
                         .ok_or_else(|| DialogError::Invalid("Open takes a text query".into()))?
                 };
+                let other = if info.id == "scenarios" { "open-package" } else { "scenarios" };
+                self.dialogs.queue(other, false);
                 self.dialogs.open_query = Some(query.to_owned());
                 self.dialogs.queue(info.id,true);
             }
@@ -304,10 +308,11 @@ mod tests {
     }
 
     #[test]
-    fn a_popup_of_the_window_is_refused_without_one_and_queued_with_one() {
+    fn open_can_be_queued_for_a_capture_without_a_window() {
         let mut app = App::new();
-        assert!(matches!(app.dialog_set("scenarios", true, &Value::Null, false), Err(DialogError::Refused(_))));
-        app.dialog_set("scenarios", true, &Value::Null, true).ok().unwrap();
+        app.dialog_set("scenarios", true, &json!({"query":"yard"}), false).ok().unwrap();
+        assert_eq!(app.dialogs.open_query.as_deref(), Some("yard"));
+        assert!(!app.dialog_open("open-package"));
         assert!(app.dialog_open("scenarios"));
         assert_eq!(app.dialogs.take_want("scenarios"), Some(true));
         assert_eq!(app.dialogs.take_want("scenarios"), None);

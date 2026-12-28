@@ -52,22 +52,53 @@ struct Prompt {
     end: usize,
     replace: Option<String>,
     dismissed: bool,
+    wrap_call: bool,
+    /// The call enclosing the caret, while entering its arguments.
+    signature: Option<usize>,
 }
 
 impl Prompt {
     fn find(&mut self, text: &str, pos: usize) {
         self.matches.clear();
+        self.signature = None;
         let Some(before) = text.get(..pos) else { return };
+        // A quoted parenthesis belongs to the argument, not the call.
+        let mut stack = Vec::new();
+        let mut quoted = false;
+        let mut escape = false;
+        for (i, ch) in before.char_indices() {
+            if escape {
+                escape = false;
+            } else if quoted && ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                quoted = !quoted;
+            } else if !quoted && ch == '(' {
+                stack.push(i + 1);
+            } else if !quoted && ch == ')' {
+                stack.pop();
+            }
+        }
+        if self.dismissed || self.recall.is_some() { return; }
+        if let Some(start) = stack.pop() {
+            let call = before[start..].trim_start();
+            if let Some(end) = call.find(char::is_whitespace) {
+                self.signature = self.names.iter().position(|f| f["call"].is_string()
+                    && f["name"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&call[..end])));
+            }
+        }
+        if quoted { return; }
         let boundary = |c: char| c.is_whitespace() || c == '(' || c == ')';
         let word = before.rsplit(boundary).next().unwrap_or_default();
         self.start = pos - word.len();
         self.end = text[pos..].find(boundary).map_or(text.len(), |n| pos+n);
         let function = text[..self.start].trim_end().ends_with('(');
-        if self.dismissed || self.recall.is_some() || (!function && word.is_empty()) { return; }
+        self.wrap_call = !function && text[..self.start].trim().is_empty();
+        if !function && word.is_empty() { return; }
         let prefix = word.to_lowercase();
         self.matches.extend(self.names.iter().enumerate().filter_map(|(i,f)| {
             let name = f["name"].as_str()?;
-            (function == f["call"].is_string() && name.to_lowercase().starts_with(&prefix)).then_some(i)
+            ((self.wrap_call || function == f["call"].is_string()) && name.to_lowercase().starts_with(&prefix)).then_some(i)
         }));
         self.selected = self.selected.min(self.matches.len().saturating_sub(1));
     }
@@ -76,6 +107,7 @@ impl Prompt {
         text.get(self.start..self.end)?;
         let f = &self.names[*self.matches.get(n)?];
         let mut name = f["name"].as_str()?.to_owned();
+        if self.wrap_call && f["call"].is_string() { name.insert(0, '('); }
         if self.end == text.len() && f["call"].is_string() {
             if f["own_arguments"] == true || f["parameters"].as_array().is_some_and(|p| !p.is_empty()) {
                 name.push(' ');
@@ -170,6 +202,16 @@ fn request(endpoint: Endpoint, expression: Option<String>) -> Receiver<Result<Va
 }
 
 impl Game {
+    pub(super) fn draft(&mut self, text: String) {
+        self.prompt.dismissed = false;
+        self.prompt.recall = None;
+        self.prompt.selected = 0;
+        self.prompt.find(&text, text.len());
+        self.prompt.replace = Some(text.clone());
+        self.text = text;
+        self.focus = true;
+    }
+
     pub(super) fn level(&self) -> &str {
         if self.level.is_empty() { "No game running" } else { &self.level }
     }
@@ -205,6 +247,7 @@ impl Game {
                             }
                         }
                         self.prompt.names.sort_by(|a,b| a["name"].as_str().cmp(&b["name"].as_str()));
+                        self.prompt.find(&self.text, self.text.len());
                         if self.prompt.names.is_empty() { self.unavailable = Some("This level supplied no command names".into()); }
                     }
                     Err(why) => self.unavailable = Some(why),
@@ -259,7 +302,8 @@ impl Game {
         send |= field.with_callback(ui, &mut self.text, Edit(&mut self.prompt), Callback::ALWAYS | Callback::COMPLETION | Callback::HISTORY | Callback::EDIT);
         let typing = ui.is_item_active();
         if typing && !self.prompt.matches.is_empty() { keys::hold_tab(); }
-        if ui.is_key_pressed(Key::Escape) && !self.prompt.matches.is_empty() {
+        if ui.is_key_pressed(Key::Escape) && (!self.prompt.matches.is_empty() || self.prompt.signature.is_some()) {
+            self.prompt.signature = None;
             self.prompt.dismissed = true;
             self.prompt.matches.clear();
             self.text = previous;
@@ -273,6 +317,7 @@ impl Game {
             self.lines.push(Line { command: text.clone(), words: format!("> {text}"), ink: t::TEXT });
             self.prompt.history.push(text.clone());
             self.prompt.recall = None;
+            self.prompt.signature = None;
             self.prompt.matches.clear();
             self.pending = Some(request(endpoint, Some(text)));
             self.focus = true;
@@ -302,10 +347,10 @@ impl Game {
             }
         });
         if clear { self.clear(); }
-        if reason.is_none() && !self.prompt.matches.is_empty() {
+        if reason.is_none() && let Some(signature) = self.prompt.matches.get(self.prompt.selected).copied().or(self.prompt.signature) {
             let p = &mut self.prompt;
             let start = p.selected.saturating_sub(2);
-            let count = (p.matches.len() - start).min(3);
+            let count = p.matches.len().saturating_sub(start).min(3);
             let height = (size::ROW * count as f32 + 44.0).min(room);
             let width = w.min(360.0);
             ui.set_cursor_screen_pos([x + (w-width)*0.4, y+body-height]);
@@ -320,7 +365,7 @@ impl Game {
                         self.focus = true;
                     }
                 }
-                let f = &p.names[p.matches[p.selected]];
+                let f = &p.names[signature];
                 let signature = f["call"].as_str().or_else(|| f["name"].as_str()).unwrap_or_default();
                 words::body(ui, signature);
                 if let Some(usage) = f["usage"].as_str() { words::muted(ui, usage); }
@@ -337,6 +382,11 @@ mod tests {
     fn completing_a_nested_call_preserves_the_arguments_and_history_draft() {
         let mut p = Prompt::default();
         p.names.push(json!({"name":"measure","call":"(measure <real>)","parameters":["real"]}));
+        p.find("me", 2);
+        assert_eq!(p.complete(0, "me").unwrap().0, "(measure ");
+        let nested = "(measure (x \"(\") ";
+        p.find(nested, nested.len());
+        assert_eq!(p.signature, Some(0));
         p.find("(me (x))",3);
         assert_eq!(p.complete(0,"(me (x))").unwrap().0,"(measure (x))");
         p.matches.clear();

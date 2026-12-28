@@ -1322,7 +1322,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_PANEL,
         "Focus a dock panel and show its scope. The panel id is listed by the command pane. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
-        r#"{"panel":"string"}"#,
+        r#"{"panel":"string","query?":"console only, a Game draft without running it"}"#,
         r#"{"panel":"string","scope":"string"}"#,
         r#"{"panel":"outliner"}"#,
     ),
@@ -1356,7 +1356,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. Open (scenarios or open-package) accepts a search query and can be drawn by shell.capture. About needs a window. New (new-map) takes a name, kind, starter and replacement choice. map.new runs the build",
         r#"{"id":"string from shell.dialogs","open?":"boolean (default true)","fields?":"{name?,kind?,starter?,replace?} for new-map, {query?} for command-bar, scenarios or open-package, or {tag:group:path,copy?:boolean,text?:string,count?:boolean} for bring (preview only)"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,

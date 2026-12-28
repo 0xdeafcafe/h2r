@@ -538,7 +538,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(key("F6"), X::Global, "Pause or resume the game"),
     panel(shift("F6"), X::Global, "Resume the game with your character at the camera"),
-    panel(cmd("R"), X::Global, "Run a console command"),
+    panel(cmd("R"), X::Global, "Open Run a job in Output"),
     // A level.
     shell(alt("Left"), X::Scene, C::NavBack, "Back"),
     shell(alt("Right"), X::Scene, C::NavForward, "Forward"),

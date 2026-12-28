@@ -184,7 +184,7 @@ fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut
 /// `taken` is the map that has the name, while it is not to be replaced.
 fn build_reason(title: &str, valid: bool, taken: Option<&str>, refusal: Option<&str>) -> Option<String> {
     if title.trim().is_empty() {
-        Some("Enter a scenario name".into())
+        Some("Enter a level name".into())
     } else if !valid {
         Some("Start with a letter and use up to 31 letters, digits, spaces, underscores or hyphens".into())
     } else if let Some(map) = taken {
@@ -215,32 +215,32 @@ fn choices(d: &Body<'_>, route: usize, rows: &[(String, String)], picked: &mut O
     *picked = rows.get(at).map(|p| p.0.clone()).filter(|s| !s.is_empty());
 }
 
-fn other(d: &Body<'_>, app: &App, form: &mut NewMapForm) -> Option<String> {
+fn other(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm) -> Option<String> {
     match form.route {
-        1 => d.note("Make a camera track here. For other tag types use the desktop editor."),
-        2 => d.note("Choose a picture to paint, bring in or make in the picture editor."),
-        3 => d.note("Start an empty mix and add sounds in the sound editor."),
+        1 => words::wrapped(ui, "Make a camera track here. For other tag types use the desktop editor."),
+        2 => words::wrapped(ui, "Choose a picture to paint, bring in or make in the picture editor."),
+        3 => words::wrapped(ui, "Start an empty mix and add sounds in the sound editor."),
         4 => {
             let voices = app.new_voices();
             if voices.is_empty() {
                 return Some("Open a voice on the desktop to make a line".into());
             }
-            d.note("Choose a voice for the new line");
+            words::wrapped(ui, "Choose a voice for the new line");
             choices(d, 4, &voices, &mut form.voice);
         }
         5 => {
             let mut rows = vec![(String::new(), "Blank script".to_owned())];
             rows.extend(rules_edit::starters().into_iter().map(|(name, _)| (name.clone(), name)));
-            d.note("Start from");
+            words::wrapped(ui, "Start from");
             choices(d, 5, &rows, &mut form.rules);
         }
         6 => match app.loaded_map() {
-            Some(name) => d.note(format!("Set up shots on {name}")),
+            Some(name) => words::wrapped(ui, format!("Set up shots on {name}")),
             None => return Some("Open a level to set up its shots".into()),
         },
         7 => {
             d.input("Name", "new-package-name", Tip::new("Name", "The name of the local package"), "Canyon night", &mut form.package, None);
-            d.note("New changes will go to this package.");
+            words::wrapped(ui, "New changes will go to this package.");
             return working_package::new_package(&form.package, &app.known_packages()).refusal();
         }
         _ => unreachable!(),
@@ -308,7 +308,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
                 } else if route == 1 && App::TAG_FORM {
                     transfer = true;
                 } else {
-                    reason = other(d, app, &mut form);
+                    reason = other(ui, d, app, &mut form);
                 }
                 if let Some(why) = &reason { d.error(why); }
             });
@@ -359,7 +359,7 @@ mod tests {
     fn a_blank_name_explains_the_required_field_before_the_missing_base() {
         let missing = Some("Open the source first.");
         for title in ["", "  "] {
-            assert_eq!(build_reason(title, false, None, missing).as_deref(), Some("Enter a scenario name"));
+            assert_eq!(build_reason(title, false, None, missing).as_deref(), Some("Enter a level name"));
         }
         assert!(build_reason("123", false, None, None).unwrap().starts_with("Start with a letter"));
         assert_eq!(build_reason("Hill", true, None, missing).as_deref(), Some("Open the source first"));

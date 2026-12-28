@@ -374,7 +374,7 @@ impl ConsoleUi {
         let shown = map.as_deref().and_then(|map| preview(app, id, map, &self.log.lines, gpu, pictures));
         let [x,y] = ui.cursor_screen_pos();
         let mut width = w;
-        if let Some((picture, title, area)) = shown.filter(|_| w >= 460.0) {
+        if let Some((picture, title, area, sheet)) = shown.filter(|_| w >= 460.0) {
             let column = if self.enlarged { w } else { (w * 0.32).min(310.0) };
             width -= column + space::EDGE;
             let width = column;
@@ -393,7 +393,7 @@ impl ConsoleUi {
             }
             ui.set_cursor_screen_pos([x + w - width, y + size[1]]);
             if Button::new("output-show-bake", "Show in Lightmaps", &title).tone(crate::ui::kit::button::Tone::Link).show(ui) {
-                app.light_bake.dialog.inspect = map.clone().map(|m| (m, area));
+                app.light_bake.dialog.inspect = map.clone().map(|m| (m, area, sheet));
                 app.open_tool_page(crate::app::shell::LinkPage::GenerateLightmaps);
             }
             if width == w { return; }
@@ -427,24 +427,24 @@ impl ConsoleUi {
     }
 }
 
-fn preview(app: &mut App, id: u64, map: &str, lines: &[Value], gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<(Shown, String, Option<u16>)> {
+fn preview(app: &mut App, id: u64, map: &str, lines: &[Value], gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<(Shown, String, Option<u16>, Option<usize>)> {
     let area = lines.iter().rev().find_map(|l| l["step"]["area"].as_u64()).and_then(|v| v.try_into().ok());
     if let Some(page) = app.jobs.bake_pages(id).rev().find(|p| p.picture.is_some())
         && let Some(pic) = &page.picture
         && let Some(tex) = pictures.picture(gpu, "output-light", pic) {
         return Some(((tex,[pic.width, pic.height]),
-            format!("{map}, area {}, sheet {} of {}", page.area+1, page.done, page.total), Some(page.area)));
+            format!("{map}, area {}, sheet {} of {}", page.area+1, page.done, page.total), Some(page.area), Some(page.index)));
     }
     let latest = lines.iter().rev().find(|l| l["step"]["preview"] == true);
     if let Some(bsp) = latest.and_then(|l| l["step"]["area"].as_u64())
         && let Some(b) = app.lightmaps_on_disk(map).into_iter().find(|b| u64::from(b.bsp) == bsp)
         && let Some(pic) = app.lightmaps_view.thumb(&b.bundle)
         && let Some(tex) = pictures.picture(gpu, "output-light", &pic) {
-        return Some(((tex,[pic.width, pic.height]),format!("{map}, baked light for area {}", bsp+1), Some(b.bsp)));
+        return Some(((tex,[pic.width, pic.height]),format!("{map}, baked light for area {}", bsp+1), Some(b.bsp), None));
     }
     let catalog = app.level_catalog("");
     let pic = catalog.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries)
         .find(|e| e.stem.eq_ignore_ascii_case(map) && e.picture.is_some())?.picture?;
     let tex = pictures.picture(gpu, "output-level", pic)?;
-    Some(((tex,[pic.width,pic.height]), format!("{map}, level picture"), area))
+    Some(((tex,[pic.width,pic.height]), format!("{map}, level picture"), area, None))
 }

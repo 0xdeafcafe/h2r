@@ -604,7 +604,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
     let (button, _) = h.scene.find(opener).unwrap();
 
-    // The grouped list opens below the bar.
+    // Open shows the level list and the selected preview side by side.
     let row_ids = |h: &Headless| -> Vec<String> {
         let mut rows: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###here-h")).collect();
         rows.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
@@ -626,7 +626,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     let rows_window = h.scene.items.iter().find(|i| i.label.contains("###here-h")).expect("a row").window.clone();
     let picker = h.scene.windows.iter().find(|w| w.name == rows_window).expect("the picker").clone();
     assert!(picker.rect[1] >= button[3], "the list opens under the control");
-    assert!(picker.rect[3] <= 900.0 && picker.rect[2] - picker.rect[0] >= 400.0, "{:?}", picker.rect);
+    assert!(picker.rect[3] <= 900.0 && picker.rect[2] - picker.rect[0] >= 300.0, "{:?}", picker.rect);
     for i in h.scene.items.iter().filter(|i| i.label.contains("###here-h")) {
         assert!(i.rect[3] - i.rect[1] >= 20.0, "{}: row height {:?}", i.label, i.rect);
         // Rows past the picker's height scroll; none starts above it.
@@ -641,7 +641,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     assert!(found.is_empty(), "{found:#?}");
 
     // Package: every row shows, none over another.
-    // The first click outside the picker only closes it.
+    h.step(&mut app, &Step::Click("###open-selection-cancel".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Wait(2)).unwrap();
     for _ in 0..2 {
         if h.scene.items.iter().any(|i| i.label.contains("All packages")) {
             break;

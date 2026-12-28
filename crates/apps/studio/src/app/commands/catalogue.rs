@@ -998,9 +998,10 @@ mod tests {
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games"]);
-        // Every kind `make.kinds` lists is made from New.
+        assert_eq!(group(Menu::File, "Materials").unwrap(), ["blockout-materials", "concept-look"]);
+        // New has the creation shortcuts.
         let new = group(Menu::File, "New").unwrap();
-        for id in ["new-like", "new-picture-references", "new-code", "new-sound-file", "new-model-file", "new-effect", "new-tag", "blockout-materials", "concept-look"] {
+        for id in ["new-like", "new-picture-references", "new-code", "new-sound-file", "new-model-file", "new-effect", "new-tag"] {
             assert!(new.contains(&id), "{id}");
         }
         assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "level-colours", "level-picture", "forge", "block-out"]);
