@@ -552,7 +552,7 @@ impl App {
     /// A map that cannot start fails and the queue goes on. Called each
     /// frame and by the queue's API.
     pub fn light_queue_tick(&mut self) {
-        if !self.light_bake.queue.active() {
+        if crate::api::tour_state::baking() || !self.light_bake.queue.active() {
             return;
         }
         self.poll_jobs();

@@ -176,6 +176,7 @@ pub(super) struct Pose {
     game: Game,
     memory: Option<Memory>,
     history: bool,
+    baking: bool,
     home_session: Option<home::Session>,
     home_disc: Option<home::Disc>,
     upscale: bool,
@@ -301,6 +302,7 @@ impl StandIns {
                 pose.memory = request.memory;
             }
             pose.history = self.history.is_some();
+            pose.baking = matches!(self.dialog, Some(dialogs::Dialog::Baking));
             if let Some(disc) = request.home_disc {
                 pose.home_disc = Some(disc);
             }
@@ -451,7 +453,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
@@ -510,7 +512,7 @@ fn dirty_world(app: &mut App) -> Result<(), agent_proto::RpcError> {
 }
 
 thread_local! {
-    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, history: false, home_session: None, home_disc: None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
+    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, history: false, baking: false, home_session: None, home_disc: None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
 }
 
 struct Restore(Pose);
@@ -528,6 +530,14 @@ pub(super) fn expected_activity(reason: &str) -> bool {
     (pose.upscale && matches!(reason, "larger-pictures" | "upscale"))
         || (pose.game == Game::Drive && reason == "tag trial picture")
         || (pose.making && reason == "maker-picture")
+}
+
+pub(crate) fn home_reading() -> bool {
+    matches!(CAPTURE.get().home_disc, Some(home::Disc::Reading))
+}
+
+pub(crate) fn baking() -> bool {
+    CAPTURE.get().baking
 }
 
 pub(crate) fn home_disc_refusal() -> Option<(&'static str, &'static str)> {
@@ -609,12 +619,16 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
     if game == Game::Playing {
         app.pairing.play_state = PlayState::Playing;
     }
-    let extraction = matches!(pose.home_disc, Some(home::Disc::Reading)).then(|| {
+    let baking = pose.baking.then(|| std::mem::replace(&mut app.light_bake.queue, dialogs::bake_queue()));
+    let extraction = home_reading().then(|| {
         let reading = crate::app::workspace::Workspace::tour_reading(app.data_root());
         std::mem::replace(&mut app.workspace, reading)
     });
     let home = pose.home_session.map(|session| home::show(app, session));
     let result = draw(app);
+    if let Some(queue) = baking {
+        app.light_bake.queue = queue;
+    }
     if let Some(workspace) = extraction {
         app.workspace = workspace;
     }

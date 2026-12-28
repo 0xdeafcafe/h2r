@@ -81,7 +81,7 @@ impl Disc {
     /// and says itself when its disc is gone.
     pub(super) fn shows(&self, app: &App, found: &ContentSummary) -> bool {
         let none = found.nothing_opens() && !app.session.is_open() && app.continue_check().is_none();
-        self.asked || self.reading.is_some() || none || app.workspace.extraction().is_some()
+        self.asked || self.reading.is_some() || none || crate::api::tour_state::home_reading()
     }
 
     /// Whether this is the first disc there ever was: nothing else on the
