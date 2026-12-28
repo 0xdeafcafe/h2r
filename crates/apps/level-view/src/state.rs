@@ -1100,6 +1100,7 @@ mod tests {
                 file: sky.clone(),
             }),
             water: Some(water.clone()),
+            weather: None,
         };
         std::fs::write(&water, pool(1)).unwrap();
         assert!(
