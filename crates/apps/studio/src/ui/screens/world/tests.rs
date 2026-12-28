@@ -526,9 +526,9 @@ fn a_blank_level_name_can_be_corrected_in_properties() {
         frames(h, app, 3);
         let before = app.picture_facts().unwrap().name;
         press(h, app, "pane-world-properties>##level-name-field");
-        h.hold(Key::ModCtrl, true);
+        h.hold_command(true);
         h.step(app, &Step::Key(Key::A, 1)).unwrap();
-        h.hold(Key::ModCtrl, false);
+        h.hold_command(false);
         h.step(app, &Step::Key(Key::Backspace, 1)).unwrap();
         h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
         frames(h, app, 3);

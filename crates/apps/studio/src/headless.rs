@@ -495,6 +495,14 @@ impl Headless {
         self.ctx.io_mut().add_key_event(key, down);
     }
 
+    /// Hold what a text box takes its shortcuts with, or let it go: Command
+    /// on a Mac, whose boxes do not take Ctrl+A, and Ctrl elsewhere.
+    #[cfg(test)]
+    pub(crate) fn hold_command(&mut self, down: bool) {
+        let key = if cfg!(target_os = "macos") { dear_imgui_rs::Key::ModSuper } else { dear_imgui_rs::Key::ModCtrl };
+        self.hold(key, down);
+    }
+
     /// Pick the menu item `id` as the system's menu does, with its key or
     /// with a click, for the next frame.
     #[cfg(test)]

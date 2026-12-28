@@ -66,6 +66,16 @@ pub(super) fn on(app: &mut App, id: &str) {
     app.devices.picked = Some(id.to_owned());
 }
 
+/// The window of the devices at the left.
+const LIST: &str = "##devices-list";
+
+/// Presses the row of `id`, which a short window has under its fold.
+fn pick(h: &mut Headless, app: &mut App, id: &str) {
+    let row = format!("###device-{id}");
+    h.into_sight(app, LIST, &row);
+    h.step(app, &click(&row)).unwrap();
+}
+
 /// Scrolls the document until `label` is in it, and presses it.
 pub(super) fn press(h: &mut Headless, app: &mut App, label: &str) {
     let own = h.scene.find("win:##device-setup").is_ok();
@@ -161,7 +171,7 @@ fn the_running_game_has_transport_above_the_log_and_contents_alongside() {
         // It scrolls with the files, under the last of them.
         let files = h.scene.items.iter().filter(|i| i.label.contains("###device-item-"));
         let end = files.map(|i| i.rect[3]).fold(f32::MIN, f32::max);
-        let ([_, play, _, _], _) = h.scene.find("win:##device-contents>###device-play").unwrap();
+        let ([_, play, _, _], _) = h.scene.find("##device-contents>###device-play").unwrap();
         assert!(play >= end, "Next start stays below the files: {play}, and they end at {end}");
         h.capture(app, 2).unwrap();
         h.step(app, &click("##device-pause")).unwrap();
@@ -258,7 +268,7 @@ fn a_save_that_is_only_there_is_asked_about_before_it_goes() {
 fn details_has_what_is_sent_who_signs_and_the_commands() {
     for (id, there) in [("tv", "device-team"), ("quest", "device-discs"), ("xbox", "device-xbox-keys")] {
         state(&format!("details-{id}"), stand_in::board, |h, app, asked| {
-            h.step(app, &click(&format!("###device-{id}"))).unwrap();
+            pick(h, app, id);
             h.step(app, &Step::Key(Key::D, 1)).unwrap();
             h.capture(app, 3).unwrap();
             assert!(has(h, "device-discs"), "the folder the discs are in");
@@ -402,6 +412,7 @@ fn missing_tools_are_said_with_what_gets_them() {
     };
     state("no-tools", board, |h, app, asked| {
         h.capture(app, 1).unwrap();
+        h.into_sight(app, LIST, "###device-blind-apple-tv");
         h.step(app, &click("###device-blind-apple-tv")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::SetUp { kind: Kind::AppleTv }));
     });
@@ -460,10 +471,17 @@ fn a_device_that_is_not_ready_says_what_is_next() {
         assert_eq!(asked.borrow().last(), Some(&Ask::SetUp { kind: Kind::Phone }));
         h.capture(app, 3).unwrap();
         assert!(has(h, "###device-phone") && !has(h, "win:##setup-checks"), "it is set up on its own page");
-        assert!(has(h, "device-need-"), "with what is next in it");
+        assert!(has(h, "##device-front>###device-setup-leave"), "with its steps under its name");
+        // What the phone asks is waited for; the next thing done here has its button.
+        let set_up = app.devices.board.set_up.as_mut().unwrap();
+        for (_, met) in set_up.needs.iter_mut().take_while(|(need, _)| *need != Need::Signing) {
+            *met = Met::Yes("Done".into());
+        }
+        h.capture(app, 3).unwrap();
+        assert!(has(h, "##device-front>###device-need-act"), "with what is next in it");
         app.devices.board.set_up = None;
         for id in ["pad", "xbox"] {
-            h.step(app, &click(&format!("###device-{id}"))).unwrap();
+            pick(h, app, id);
             h.capture(app, 2).unwrap();
             let before = asked.borrow().len();
             h.step(app, &click("###device-play")).unwrap();
