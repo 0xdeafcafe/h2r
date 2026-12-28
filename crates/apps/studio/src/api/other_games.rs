@@ -5,7 +5,6 @@
 //! `bring: true`.
 
 use h1_store::key::Game;
-use ::workspace::edits::key_text;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -33,19 +32,11 @@ const TAKE: MethodDef = def(
     r#"{"game":"halo1","id":"tag:vehi:halo1\\vehicles\\warthog\\warthog"}"#,
 );
 
-const PHYSICS: MethodDef = def(
-    m::OTHER_GAMES_PHYSICS,
-    "Whose physics a vehicle of another game runs on the open level: its own game's (`own`) or Halo 2's (`halo2`), as the Halo 2 vehicle `as` of its type, scaled to its own mass, wheels and points. With no `set` it only answers. The level's package keeps the choice with the take that brings the vehicle: at once when the package has the take, else with the next Save (`said`). A map holds one of each vehicle, so it is the same for every one placed. REFUSED for a thing with one physics: a turret, a Halo 2 or Halo 3 vehicle (they run Halo 2's as they are), one the open map holds itself, and while the game's things are being read (other_games.list says)",
-    r#"{"id":"string (other_games.list's)","set?":"own|halo2"}"#,
-    r#"{"physics":"own|halo2","as":"string (vehi:path)","said":"string|null"}"#,
-    r#"{"id":"tag:vehi:halo1\\vehicles\\warthog\\warthog","set":"halo2"}"#,
-);
-
 pub struct OtherGamesApi;
 
 impl Provider for OtherGamesApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, TAKE, PHYSICS]
+        vec![LIST, TAKE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -53,7 +44,6 @@ impl Provider for OtherGamesApi {
         match method {
             m::OTHER_GAMES_LIST => Some(list(app, &p)),
             m::OTHER_GAMES_TAKE => Some(take(app, &p)),
-            m::OTHER_GAMES_PHYSICS => Some(physics(app, &p)),
             _ => None,
         }
     }
@@ -128,24 +118,6 @@ fn list(app: &mut App, p: &P) -> Reply {
         "converting": converting.map(|c| json!({"source": c.source, "done": c.done, "total": c.total, "line": c.line})),
         "wanted": app.other_games.wanted(game),
     }))
-}
-
-fn physics(app: &mut App, p: &P) -> Reply {
-    let id = p.str("id")?;
-    let halo2 = match p.opt_str("set")? {
-        None => None,
-        Some("own") => Some(false),
-        Some("halo2") => Some(true),
-        Some(other) => return Err(invalid(format!("set: own or halo2, not {other}"))),
-    };
-    let none = || refused(format!("{id} has one physics here, and no other to choose"));
-    app.physics_of(id).ok_or_else(none)?;
-    let said = match halo2 {
-        Some(on) => app.set_physics(id, on).map_err(refused)?,
-        None => None,
-    };
-    let now = app.physics_of(id).ok_or_else(none)?;
-    Ok(json!({"physics": if now.on { "halo2" } else { "own" }, "as": key_text(&now.halo2), "said": said}))
 }
 
 fn take(app: &mut App, p: &P) -> Reply {

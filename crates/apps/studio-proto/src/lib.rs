@@ -1164,7 +1164,6 @@ pub mod method {
     // docs/apps/studio/other-games.md).
     pub const OTHER_GAMES_LIST: &str = "other_games.list";
     pub const OTHER_GAMES_TAKE: &str = "other_games.take";
-    pub const OTHER_GAMES_PHYSICS: &str = "other_games.physics";
     // What the game lists the open level by (api/level_picture.rs;
     // docs/apps/studio/design/level-picture.md).
     pub const LEVEL_PICTURE_GET: &str = "level.picture.get";

@@ -39,7 +39,6 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::layout::{self, Area, Len, Stick};
 #[cfg(feature = "native")]
-use crate::ui::screens::world::other_games;
 use crate::ui::screens::world::{items, land, links, parts};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
@@ -786,7 +785,7 @@ fn head(app: &App, scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, 
 }
 
 pub(super) struct Placed {
-    open: [bool; 8],
+    open: [bool; 7],
     pub(super) find: String,
     item_find: String,
     links_open: bool,
@@ -797,7 +796,7 @@ pub(super) struct Placed {
 
 impl Default for Placed {
     fn default() -> Self {
-        let mut open = [true; 8];
+        let mut open = [true; 7];
         open[3] = false;
         Self { open, find: String::new(), item_find: String::new(), links_open: true, appears: Draft::default(), steps: Steps::default() }
     }
@@ -849,7 +848,7 @@ impl Placed {
         let mut asked = Asked::default();
         let room = cx.room;
         let mut edited = false;
-        let listed = if multiplayer(cx.app) && self.open[7] { cx.app.game_types_by_kind() } else { Vec::new() };
+        let listed = if multiplayer(cx.app) && self.open[6] { cx.app.game_types_by_kind() } else { Vec::new() };
         Area::here(ui, room).scroll(ui, "##world-properties-placed", |col| col.put(|_| {
             let app = &*cx.app;
             let Some(scenario) = app.session.scenario() else { return };
@@ -861,20 +860,6 @@ impl Placed {
             edited = !asked.edits.is_empty() || !asked.actions.is_empty();
             if self.find.trim().is_empty() && let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
                 edited |= area::draw(cx, *index, &mut self.open[4]);
-            }
-            // One vehicle of another game, or several of it.
-            #[cfg(feature = "native")]
-            let brought = {
-                let of = |&(kind, index): &(BlockKind, usize)| cx.app.session.scenario()?.object_tag(kind, index).map(|t| t.id);
-                let first = of(&all[0]);
-                first.filter(|_| all.iter().all(|one| of(one) == first)).and_then(|tag| cx.app.brought_piece(tag))
-            };
-            #[cfg(feature = "native")]
-            if let Some(id) = brought.filter(|id| self.find.trim().is_empty() && cx.app.physics_of(id).is_some()) {
-                form::band(ui, "placed-physics", "How it moves", "", &mut self.open[6]);
-                if self.open[6] {
-                    other_games::physics(cx, &id);
-                }
             }
         }));
         if let Some(name) = asked.rename
@@ -1002,7 +987,7 @@ impl Placed {
                 }
             }
             if multiplayer && ["appears in", "game types"].iter().any(|words| words.contains(query.as_str())) && fields.iter().any(|f| f.name == SLOTS[0]) {
-                found |= sheet.games(&mut self.open[7]);
+                found |= sheet.games(&mut self.open[6]);
             }
             if !found {
                 land::say(ui, crate::ui::kit::feedback::Level::Info, "No matching field. Clear the search to see all properties.");
@@ -1056,7 +1041,7 @@ impl Placed {
             }
         }
         let slots = more.iter().any(|f| f.name == SLOTS[0]);
-        let raw_slots = multiplayer && slots && !sheet.games(&mut self.open[7]);
+        let raw_slots = multiplayer && slots && !sheet.games(&mut self.open[6]);
         #[cfg(feature = "native")]
         self.in_the_game(ui, sheet.app, named, &mut sheet.asked.put_back);
         let rest: Vec<_> = if named { fields } else { more.into_iter().filter(|f| raw_slots || !SLOTS.contains(&f.name)).collect() };
@@ -1203,7 +1188,7 @@ mod tests {
     fn advanced_fields_start_folded_and_appears_in_is_open() {
         let placed = Placed::default();
         assert!(!placed.open[3]);
-        assert!(placed.open[7]);
+        assert!(placed.open[6]);
     }
 
     #[test]

@@ -71,9 +71,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set the sandbox ID (Map native, an installed preset or a mixed ID) and multiplayer loadout for this level in Play and Playtest. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), when the game starts (game_start: auto, when something needs it, gone again after minutes unused, the default, game.need lists the needs; background, at rest behind the level's picture as soon as a level opens, so Play drops in at once; play, when Play is asked for; never; live_world is its background as a switch), whether auto also gets it ready early when the machine is quiet and has room (warm_up, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it).",
-        r#"{"sandbox?":"native|halo1|halo2|halo3|installed ID|mix:…","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","game_start?":"auto|background|play|never","warm_up?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
-        r#"{"sandbox":"string","sandbox_sources":"[{id,label,campaign_player,multiplayer_player,axes}]","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","game_start":"auto|background|play|never","warm_up":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
+        "Read or set the sandbox ID (Map native, an installed preset or a mixed ID) and multiplayer loadout for this level in Play and Playtest. `physics` is the one game whose physics moves everything in the match (players, AI, vehicles, grenades, loose objects), `native` for the level's own. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), when the game starts (game_start: auto, when something needs it, gone again after minutes unused, the default, game.need lists the needs; background, at rest behind the level's picture as soon as a level opens, so Play drops in at once; play, when Play is asked for; never; live_world is its background as a switch), whether auto also gets it ready early when the machine is quiet and has room (warm_up, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it).",
+        r#"{"sandbox?":"native|halo1|halo2|halo3|installed ID|mix:…","physics?":"native|halo1|halo2|halo3","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","game_start?":"auto|background|play|never","warm_up?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
+        r#"{"sandbox":"string","physics":"string","sandbox_sources":"[{id,label,campaign_player,multiplayer_player,axes}]","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","game_start":"auto|background|play|never","warm_up":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,
     ),
     def(
@@ -416,7 +416,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if p.0.get("sandbox").is_some() {
                 setup::check_sources(app, &selected.sandbox).map_err(|why| err(code::INVALID_PARAMS, why))?;
             }
-            if p.0.get("sandbox").is_some() || p.0.get("loadout").is_some() {
+            if ["sandbox", "physics", "loadout"].iter().any(|field| p.0.get(*field).is_some()) {
                 if app.pairing.play_state == crate::play::warm::PlayState::Playing
                     && !app.pairing.held
                     && selected != current
@@ -461,6 +461,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(json!({
                 "spawn": name,
                 "sandbox": selected.sandbox.id(),
+                "physics": selected.sandbox.physics(),
                 "sandbox_sources": setup::sources(app).into_iter().map(|source| json!({
                     "id": source.id,
                     "label": setup::source_label(&source.id),

@@ -2979,7 +2979,6 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         // Nor a converted thing to take
                         // (api/tests/other_games_tests.rs takes them).
                         | m::OTHER_GAMES_TAKE
-                        | m::OTHER_GAMES_PHYSICS
                         // The invented map is in no list of a main menu and
                         // no package (api/tests/level_picture_tests.rs).
                         | m::LEVEL_PICTURE_GET
@@ -3334,7 +3333,8 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     assert_eq!(settings["loadout"]["primary"], Value::Null);
     assert!(settings["loadout_choices"]["primary"].as_array().is_some_and(|list| !list.is_empty()));
     let mut existing = settings.clone();
-    for field in ["sandbox", "sandbox_sources", "loadout", "loadout_choices"] {
+    assert_eq!(settings["physics"], "native");
+    for field in ["sandbox", "physics", "sandbox_sources", "loadout", "loadout_choices"] {
         existing.as_object_mut().unwrap().remove(field);
     }
     assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "warm_up":true, "game_audio":false}));
