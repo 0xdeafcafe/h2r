@@ -15,7 +15,7 @@ use crate::app::frame::columns::{Groups, index_groups};
 use crate::app::graph::{Address, DEFAULT_LIMIT, Index};
 use crate::app::places::{self, Place};
 
-mod thing;
+mod object;
 
 const COLUMN: MethodDef = def(
     m::NODE_COLUMN,
@@ -61,14 +61,14 @@ pub struct Bench;
 
 impl Provider for Bench {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![COLUMN, LIBRARY, thing::METHOD, LIVE, TIMELINE, ENGINE_LIVE, super::bench_compare::COMPARE]
+        vec![COLUMN, LIBRARY, object::METHOD, LIVE, TIMELINE, ENGINE_LIVE, super::bench_compare::COMPARE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         match method {
             m::NODE_COLUMN => Some(column(app, &p)),
-            m::LIBRARY_THING => Some(thing::read(app, &p)),
+            m::LIBRARY_OBJECT => Some(object::read(app, &p)),
             m::LIBRARY_LIST => Some(library(app, &p)),
             m::BENCH_LIVE => Some(live(app, &p)),
             m::BENCH_TIMELINE => Some(timeline(app, &p)),

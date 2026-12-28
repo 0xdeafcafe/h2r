@@ -400,9 +400,9 @@ that bakes several maps one after another. It opens from the Light tool's
 
 | Control | Does |
 |---|---|
-| Current map, Maps..., All custom maps | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all or a selection box acts on. |
+| Current, Selected, All custom | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all or a selection box acts on. |
 | Draft, Standard, Final | the tier, as for **Bake** |
-| Skip maps already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
+| Skip levels already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
 | Low, Balanced, High | the memory profile (`--memory`) |
 | Summary line | `12 maps, 31 BSPs, about 4 min`: the BSPs counted at 6 s each. A BSP count is read only for the open map; another map counts `ASSUMED_BSPS` (2), so the line is "about" |
 | **Generate**, **Cancel** | start the queue, or close the page |
@@ -413,14 +413,26 @@ Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps
                             └─> the next map starts when that job ended (a failed map does not stop the rest)
 ```
 
-Once started the dialog shows the queue: a bar per map (`queued`, a
-percent while it runs, `baked`, `up to date` when every BSP was kept,
-`failed` with its error as the tooltip, `cancelled`) and one for the whole
-queue, weighted by each map's BSPs. A map's percent is the BSPs ended of
-those expected, or the verb's own `progress` line when it prints one.
-**Cancel queue** stops the running map's job and drops the maps waiting. **Cancel** on a running bake of a queue does the same, and every Cancel holds the background bake: nothing starts again until a bake is asked for or `lighting.bake.auto {enabled: true}`.
-**Close** leaves the queue running: the Output pane shows each
-`bake-lightmaps` job. **New bake** returns to the form once the queue ended.
+The **Lightmaps** page pairs the level view with the bake form. Click a
+room or use the arrow keys on the picture. **Frame room** centres it.
+Each room is a structure cluster. Its sheet follows the baker's sorted
+bitmap and palette pairs, including instances. Rooms on one sheet finish
+together. The selected outline is blue, finished outlines are green and
+waiting rooms are hatched. These are projected convex outlines. With
+only the level's catalogue picture there is no camera to project against.
+
+**Light only** and **Output** use a small ambient mip from each group
+of finished sheets. **Show in Lightmaps** on a partial picture selects the
+first room using that sheet in the open level. A saved bundle can supply
+the picture when there
+is no partial one. **In game** opens the connected level in the World.
+
+The queue lists each level and its state. Overall progress weights each
+level by its area count. A running area contributes its own progress or
+the fraction of finished sheets. **Stop queue** stops the current job
+and clears waiting levels. Closing the page leaves the queue running.
+**Show in Output** opens the selected job and **New bake** returns to
+the form when the queue ends.
 
 One queue and one bake run at a time. Each map that bakes sends the
 paired game `lighting.reload` as **Bake** does. The background bake

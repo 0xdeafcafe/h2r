@@ -1,4 +1,4 @@
-//! `review.*` and the Review panel's commands (docs/apps/studio/agent-api/agent-api.md,
+//! `review.*` and History's commands (docs/apps/studio/agent-api/agent-api.md,
 //! "Reviews"): items added, listed, opened and given a verdict, a wait
 //! parked by the socket, a generated picture queued by `image.generate`'s
 //! `review`, and the list saved with the project or the workspace. The
@@ -314,8 +314,8 @@ fn opening_an_item_selects_it_and_shows_its_target() {
     let (screen, state) = first_screen();
     assert_eq!(app.tool, ToolKind::UiScreens);
     assert_eq!(app.ui_screens.pick, Some(Pick::Native { screen, state }));
-    assert_eq!(app.reviews.selected, Some(screen_item));
-    assert!(std::mem::take(&mut app.reviews.focus), "the panel comes forward");
+    assert_eq!(app.past.page.picked, Some(format!("review:{screen_item}")));
+    assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::History));
     // The screen is drawn there, the picture ui.render writes.
     assert!(app.ui_screens.shot().is_some());
     // An image item: its bitmap's image in the Textures tool.
@@ -332,7 +332,15 @@ fn opening_an_item_selects_it_and_shows_its_target() {
     assert_eq!(app.tool, ToolKind::Textures);
     assert_eq!(app.textures.selected, Some(floor));
     assert_eq!(app.textures.image, 0);
-    assert_eq!(app.reviews.selected, Some(picture));
+    assert_eq!(app.past.page.picked, Some(format!("review:{picture}")));
+    assert_eq!(code_of(api.call(&mut app, m::REVIEW_GET, json!({"id":picture, "details":true}))), code::INVALID_PARAMS);
+    app.past.page.saves_open = true;
+    for details in [true, false] {
+        let opened = call(&mut api, &mut app, m::REVIEW_GET, json!({"id":picture, "open":true, "details":details}));
+        assert_eq!(opened["state"], "pending");
+        assert_eq!(app.past.page.review_details, Some(details));
+        assert!(!app.past.page.saves_open);
+    }
     // A tag the open map does not hold is named, and nothing else moves.
     let tag = call(
         &mut api,

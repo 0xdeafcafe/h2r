@@ -1,18 +1,18 @@
 # Larger pictures from your disc
 
 Status: Built in desktop Studio. Some game passes need the [renderer patch](#patch-for-the-remaining-draws). Disc and device checks are open.
-Code: `crates/apps/studio/src/upscale.rs`, `crates/apps/studio/src/api/upscale.rs`, `crates/tools/texture-upscale`, `crates/platform/texture-pack`, `crates/extensions/game-render/src/upscale.rs`.
-Tests: `texture_upscale::disc::tests`, `texture_upscale::filter::tests`, `texture_upscale::model::tests`, `texture_upscale::work::tests`, `texture_pack::tests`, `studio::api::upscale::tests`, `studio::app::bitmap_preview::upscale::tests`.
+Code: `crates/apps/studio/src/upscale.rs`, `crates/apps/studio/src/upscale_work.rs`, `crates/apps/studio/src/ui/screens/picture/upscale.rs`, `crates/apps/studio/src/ui/kit/compare/sizes.rs`, `crates/apps/studio/src/api/upscale.rs`, `crates/tools/texture-upscale`, `crates/platform/texture-pack`, `crates/extensions/game-render/src/upscale.rs`.
+Tests: `studio::upscale::tests`, `studio::upscale::work::tests`, `studio::ui::screens::picture::tests`, `texture_upscale::disc::tests`, `texture_upscale::filter::tests`, `texture_upscale::model::tests`, `texture_upscale::work::tests`, `texture_pack::tests`, `studio::api::upscale::tests`, `studio::app::bitmap_preview::upscale::tests`.
 Switch: none.
 
 ```text
-Library > Larger pictures                 Picture > Upscale
-[ ] Use larger pictures                   [Flat | Model] [ ] Leave out
-[2x | 4x] [Sharpen | Model]               +-------------+-------------+
-Colour, Cut-outs, Bumps, Masks            |             |             |
-HUD, Font pictures, Menus                 |    Disc     |    Pack     |
-[Check space and time]                    |             |             |
-[Build pack] or [Stop]                    +-------------+-------------+
+Settings > Pictures                     Picture > Upscale
+[ ] Use larger pictures                 [Flat | Model] [One size | Compare] [Fit] [Loupe]
+[2× | 4×] [Sharpen | Model]             +-----------+-----------+-----------+  Queue
+Colour, Cut-outs, Bumps, Masks          | Original  |    2×     |    4×     |  Progress, space
+HUD, Font pictures, Menus               |           |           |           |  [Stop] [Pack settings]
+[Check space and time]                  |           |           |           |  Filter the queue
+[Build pack]                            +-----------+-----------+-----------+  Pictures on this disc
 ```
 
 Open the disc in desktop Studio. Start with **2x**, **Sharpen**, **Colour**
@@ -22,17 +22,37 @@ level on the card. [Space and memory](upscale-render.md#space-and-memory)
 gives the assumptions and the cost of 4x. The check makes no download.
 **Build pack** uses the checked disc and choices. **Stop** takes effect at an
 image, mip or model tile boundary. Check again and build to carry on.
+A new check during a build prices a separate proposal. A matching check
+can queue one pack behind the current build. Only one pack writes at a
+time. Studio checks available space again when the next build starts on
+systems that report it. Stop cancels the queued start and keeps completed
+pictures. A failed build also leaves the next pack unstarted.
 The switch and exclusions take effect on the next level load. The browser
 explains that this needs the desktop app.
 
 In [Picture](picture.md), choose a frame or cube side and open **Upscale**.
-Drag the line or focus it and use Left and Right. Plus and minus zoom,
-zero fits. Flat uses the selected channel. Model uses the same subject,
-camera and Studio shading on both sides. Choose the subject in Preview.
-The comparison reads the original level bitmap and a matching built frame
-even with the switch off. It leaves painting and the editable layers alone.
-**Leave out** applies to all frames of that path in every level. Clearing
-it restores an indexed picture. Build again if the last build omits it.
+Drag either divider or tab to it and use Left and Right. Move the
+pointer or use the arrow keys on the picture to inspect one spot in
+all three sizes under the loupe. Plus and minus zoom, zero fits.
+**One size** shows one choice across the whole view. Flat uses the
+selected channel. Model uses the same subject, camera and lighting at
+each size. Choose the subject in Preview.
+
+Studio reads the original level bitmap and checks each replacement
+against the original pixel hash, even when the display switch is off.
+A 4× pack supplies the 2× sample from its first smaller level when it
+has one. Missing sizes show **Waiting**. The comparison uploads only
+tiles visible in a strip or in the loupe. It leaves the paint layers alone.
+
+The Queue lists the frames from the disc check, including the picture
+being made and any left out. Search by picture or level. Click a frame
+from the open level or press Return to compare it. Open the corresponding
+level first for pictures on another map. The context menu offers Open,
+Leave out or Include again, and a fresh check for skipped or interrupted
+work. **Leave out** applies to all frames of that path in every level.
+Undo in Queue restores the previous inclusion choice.
+Clearing it restores an indexed picture. Build again if the last build
+omits it. **Pack settings** opens Settings at Pictures.
 
 ## Local model
 
@@ -118,13 +138,16 @@ a busy worker or a request that needs a finished check give `REFUSED`.
 | Method | Input and result |
 |---|---|
 | `upscale.estimate` | Optional `scale` (2 or 4), `network` (boolean) and `kinds` (non-empty array of `colour`, `cutout`, `normal`, `mask`, `hud`, `font`, `menu`). Omitted fields use the defaults above. Starts a scan. |
-| `upscale.start` | Empty object. Requires `ready` and the checked disc. Starts a build. |
+| `upscale.start` | Empty object. Requires `ready` and the checked disc. Starts a build or queues one behind the running build. |
 | `upscale.stop` | Empty object. Requests cancellation. |
 | `upscale.status` | Empty object. Returns the same job state as the other job and selection calls. |
 | `upscale.enable` | Boolean `enabled`. Saves the switch locally. |
 | `upscale.exclude` | Bitmap path `tag` with optional `bitm:` prefix and boolean `exclude`. Invalidates the estimate. |
-| `upscale.compare` | `view` is `flat`, `model` or `off`. Optional `line` from 0.02 to 0.98 defaults to 0.5. Returns `view`, `line` and two pixel sizes (800 by 600 for the model check), or null sizes when off. |
+| `upscale.compare` | `view` is `flat`, `model` or `off`. Optional `line` positions the first divider from 0.02 to 0.98, default one third. The view reserves room for the second divider. `ready: true` opens a completed frame of the open level from this job. `zoom` (1 to 32, relative to Fit) resets the comparison and loupe at that magnification. Returns `view`, `line` and the original, 2× and 4× sizes (800 by 600 for the model check), with null for a missing size or for the whole list when off. |
 
+The active job keeps its own `active_settings`. A separate `proposal`
+has its own phase, settings, progress, report and error. `queued` says
+whether it starts on successful completion of the active build.
 State includes `enabled`, `excluded`, `settings`, `ready`, `error` and `phase`
 (`idle`, `checking`, `estimated`, `building`, `done`, `stopped` or `failed`).
 `progress` reports the map, tag and counts visited, written, reused and
@@ -159,7 +182,7 @@ both comparisons locally.
 ```sh
 h2 studio upscale.status '{}'
 h2 studio upscale.enable '{"enabled":true}'
-h2 studio upscale.compare '{"view":"flat","line":0.5}'
+h2 studio upscale.compare '{"view":"flat","ready":true,"zoom":1.5}'
 h2 studio shell.capture '{}'
 h2 studio upscale.compare '{"view":"model","line":0.5}'
 h2 studio shell.capture '{}'

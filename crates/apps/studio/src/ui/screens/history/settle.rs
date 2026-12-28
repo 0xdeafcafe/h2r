@@ -81,10 +81,10 @@ impl History {
         let go = Button::new("history-settle", go, does).tone(Tone::Primary);
         ui.set_cursor_screen_pos([x, mid(foot, foot_height, size::dialog_button_height())]);
         bar::action_group_spaced(ui, space::word(), |row| {
-            if row.show(go.off((left > 0).then_some(wait.as_str())).dialog(ui)) {
+            if row.show(go.off((left > 0).then_some(wait.as_str())).wide(ui)) {
                 self.asks.push(Ask::Settle(key()));
             }
-            if row.show(Button::new("history-unsettle", "Cancel", "Leaves everything as it is").key(Bound::Own("Esc")).dialog(ui)) {
+            if row.show(Button::new("history-unsettle", "Cancel", "Leaves everything as it is").key(Bound::Own("Esc")).wide(ui)) {
                 cx.app.past.page.choosing = false;
             }
         });

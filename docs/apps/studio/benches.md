@@ -10,7 +10,7 @@ Switch: none.
 | 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | Menus and HUD (`ui/screens/menus/`) to find one, its Design view (`ui/screens/hud/`) to change it | the game on that screen |
 | 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematic screen (`ui/screens/cinematic/`), Recordings | the level through the shot's camera |
 | 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/screens/world/physics/shapes.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
-| 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Lips screen (`ui/screens/lips/`, [lips.md](lips.md)), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
+| 5 | [Lip sync](#5-lip-sync) | `S`, the Lips view | `snd!`, `udlg` | the Lips screen (`ui/screens/lips/`, [lips.md](lips.md)), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
 | 6 | [Effect](#6-effect) | `F`, Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | the field panel's groups, the curve and colour editors | the effect where the level fires it |
 | 7 | [Light](#7-light) | `L`, the Light and the Sky tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
 
@@ -20,21 +20,32 @@ Mockups use invented names, counts and values.
 
 ```text
 +----------------------------+-----------------------------------------------------------------+
-| HERE                       | BENCH  header: type, name, reach, origin, the edit strip        |
-| the level, in the game:    |        lenses: its own, then Tag data, Bytes, Live, Changes     |
-| the same asset where the   +--------------------------------------------+--------------------+
+| HERE                       | BENCH  path > entry   [Edits apply to]   [View|Form|Bytes] […]  |
+| the level, in the game:    +--------------------------------------------+--------------------+
+| the same asset where the   |                                            |                    |
 | level uses it              | STAGE  the asset alone                     | RAIL  its parts,   |
 |                            |        Draft | Game | Diff                 | then the picked    |
 | -------------------------- | STRIP  time or states; CHECKS              | part's fields      |
 | what the game holds for    | COST   what it costs the game              | LINKS              |
-| it (the Live rows)         |                                            |                    |
+| it (Running game, Objects) |                                            |                    |
 +----------------------------+--------------------------------------------+--------------------+
 ```
+
+A tag has one [document bar](design/tags.md#the-bar). The main toolbar
+owns **Save**, **Saves to**, Back and Forward. The foot reports the
+last save and opens Changes. On desktop, select the game status for
+**Running game → Objects** filtered to this tag.
+
+A level structure (`sbsp`) opens on **Structure** (`ui/bsp_summary.rs`).
+It lists clusters, instances, faces and bounds in world units. **Edit
+geometry** opens the matching structure in World Geometry. If the level
+has no match, several matches or only shared clusters, the view explains
+why it cannot pick a writable structure. **Frame level** fits the level.
 
 | Rule | Holds for every bench |
 |---|---|
 | One copy | the bench edits the tag document or the package's source file. A view that cannot model a tag shows why and the fields ([live-editors.md](live-editors.md)) |
-| An edit is a patch | every control ends in `patches.add` (`set`, `block`, `raw`, `new`, [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches)) or in a source file of the write target. The edit strip names the package and the maps before the first edit. Undo removes the patch |
+| An edit is a patch | every control ends in `patches.add` (`set`, `block`, `raw`, `new`, [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches)) or in a source file of the write target. **Saves to** names the package and **Edits apply to** sets the maps for the next edit. Undo removes the patch |
 | No save | no bench writes a map: `hud.save_as`, the retail arm of `ui.save` and the sound's map patch go. A source file is written as it is edited |
 | Class | Field, Raw, Shape or Host decides the delivery (`app::live::route`); the patch row reads `live` or `reload` |
 | Compare | the stage draws Draft (Studio's render), Game (the capture `game.preview` took) or Diff. Where they differ the game is right |
@@ -76,13 +87,13 @@ the page [Menus and HUD](design/hud-ui.md), which is the page as built.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
-| HERE example v  >  [U] HUD trooper                                    WRITES TO my-hud                   |
+| HERE example v  >  [U] HUD trooper                                     SAVES TO my-hud                   |
 +------------------------+--------------------------------------------------------+------------------------+
-| WORLD  (o) Game        | [U] HUD  trooper (nhdt)    12 maps    disc             | WIDGETS                |
-| the game's frame, the  | EDITS GO TO [my-hud v] [Every map v]  12 of 12         | v bitmap               |
-| HUD drawn at the       | [HUD]  Tag data  Bytes  Live  Changes                  |     shield_meter       |
-| bench's state          | (o) Draft ( ) Game ( ) Diff   Full | Split 2 | Split 4 |     tracker_rim        |
-|                        | +------------ 640 x 480, the HUD frame ------------+   | v text                 |
+| WORLD  (o) Game        | trooper   [In every map v]     [HUD | Form | Bytes] …  | WIDGETS                |
+| the game's frame, the  | (o) Draft ( ) Game ( ) Diff   Full | Split 2 | Split 4 | v bitmap               |
+| HUD drawn at the       | +------------ 640 x 480, the HUD frame ------------+   |     shield_meter       |
+| bench's state          | |                                                  |   |     tracker_rim        |
+|                        | |                                                  |   | v text                 |
 | [Send state]           | | [shield =======   ]                  [ ammo 36 ] |   |     ammo_count         |
 | [Capture]              | |                        +                         |   | v kit (ours)           |
 | ---------------------- | | (tracker)   [arm bar ====  ]        [ grenades ] |   |     arm_bar  = meter   |
@@ -144,13 +155,13 @@ ours open on [Menus and HUD](design/hud-ui.md).
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
-| HERE Repository  >  [U] SCREEN video_settings                             WRITES TO ui                   |
+| HERE Repository  >  [U] SCREEN video_settings                              SAVES TO ui                   |
 +------------------------+--------------------------------------------------------+------------------------+
-| WORLD  (o) Game        | [U] SCREEN  video_settings    ui package    ours       | WIDGETS                |
-| the game on this       | EDITS GO TO [ui v]    global: the menu's maps          | v pane 0               |
-| screen, opened by      | [Screen]  Tag data  Bytes  Live  Changes               |     title              |
-| ui.open                | (o) Draft ( ) Game ( ) Diff          state [pick...]   |   v list, 3 rows       |
-|                        | +--------------------------------------------------+   |       Resolution       |
+| WORLD  (o) Game        | video_settings  [In every map v] [Screen|Form|Bytes] … | WIDGETS                |
+| the game on this       | (o) Draft ( ) Game ( ) Diff          state [pick...]   | v pane 0               |
+| screen, opened by      | +--------------------------------------------------+   |     title              |
+| ui.open                | |                                                  |   |   v list, 3 rows       |
+|                        | |                                                  |   |       Resolution       |
 | PAD (A) (B) (X) (Y)    | |  VIDEO                                           |   |       Field of view    |
 |     d-pad   start      | |  > Resolution              1440p                 |   |       Shadows          |
 | a press goes to the    | |    Field of view           90          [picture] |   |     legend             |
@@ -217,13 +228,13 @@ boards, kept in the package.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
-| HERE example v  >  [C] CUTSCENE intro                                WRITES TO my-cine                   |
+| HERE example v  >  [C] CUTSCENE intro                                 SAVES TO my-cine                   |
 +------------------------+--------------------------------------------------------+------------------------+
-| WORLD  (o) Game        | [C] CUTSCENE  intro    level-local: example            | TRACKS                 |
-| through the shot's     | EDITS GO TO [my-cine v]    This level only             |   Camera               |
-| camera; on Stage,      | [Plan] Stage Timeline Light Record   Tag data  Changes |   Units, recordings    |
-| top-down: points with  | SHOTS                                 2 of 3 boarded   |   Animation            |
-| their frusta, flags,   | +----------+  +----------+  +----------+               |   Dialogue             |
+| WORLD  (o) Game        | intro [This level v] [Plan|Stage|Timeline|Light|Record]| TRACKS                 |
+| through the shot's     | SHOTS                                 2 of 3 boarded   |   Camera               |
+| camera; on Stage,      | +----------+  +----------+  +----------+               |   Units, recordings    |
+| top-down: points with  | |          |  |          |  |          |               |   Animation            |
+| their frusta, flags,   | |          |  |          |  |          |               |   Dialogue             |
 | unit paths             | | board    |  | capture  |  | no board |               |   Titles, fades        |
 |                        | |   010    |  |   020    |  |   030    |               |   Light                |
 | [Look through]         | +----------+  +----------+  +----------+               |   Script               |
@@ -293,12 +304,12 @@ bodies and the first-person grip, on the model the graph poses.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
-| HERE example v  >  [P] bipeds #3  >  [A] MOTION trooper              WRITES TO my-anims                  |
+| HERE example v  >  [P] bipeds #3  >  [A] MOTION trooper               SAVES TO my-anims                  |
 +------------------------+--------------------------------------------------------+------------------------+
-| WORLD  (o) Game        | [A] MOTION  trooper (jmad)    9 maps    disc           | CLIP  [pick...]        |
-| the object in the      | EDITS GO TO [my-anims v] [This level: example v]       | combat > rifle > idle  |
-| level, held on the     | [Animate] Rig Grip    Tag data  Bytes  Live  Changes   | over   [pick base]     |
-| bench's frame          | +--------------------------------------------------+   | ---------------------- |
+| WORLD  (o) Game        | trooper   [This map v]  [Animate|Rig|Grip|Form|Bytes] …| CLIP  [pick...]        |
+| the object in the      | +--------------------------------------------------+   | combat > rifle > idle  |
+| level, held on the     | |                                                  |   | over   [pick base]     |
+| bench's frame          | |                                                  |   | ---------------------- |
 |                        | |   the posed model: bones, markers, ground;       |   | NODE r_forearm         |
 | [Spawn here]           | |   on Rig, the picked node's weights as heat      |   | rot    12, -4, 0       |
 | [Scrub in game]        | +--------------------------------------------------+   | key    smooth          |
@@ -387,21 +398,21 @@ plays the clip; **Scrub in game** holds the object on the bench's frame
 
 Halo 2 keeps the mouth in the sound: one jaw byte per 30 Hz tick, blended onto the
 speaker's `talk` overlay ([rich-editors.md](rich-editors.md), "Sounds and facial
-animation"). So this bench is the **Mouth** lens of a sound, with the lines of one
+animation"). This bench is the **Lips** view of a sound, with the lines of one
 speaker beside it.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
-| HERE example v  >  [C] intro  >  [S] SOUND hello_01                 WRITES TO my-lines                   |
+| HERE example v  >  [C] intro  >  [S] SOUND hello_01                  SAVES TO my-lines                   |
 +------------------------+--------------------------------------------------------+------------------------+
-| WORLD  (o) Game        | [S] SOUND  hello_01 (snd!)    3 maps    disc           | LINES  [pick who...]   |
-| the speaker in the     | EDITS GO TO [my-lines v] [Every map v]  3 of 3         |   hello_01   edited    |
-| level, the camera on   | Wave  [Mouth]  Tag data  Bytes  Live  Changes          |   hello_02   ok        |
-| the head, saying the   | text   "Hello there, trooper."     [pick subtitle]     |   warn_01    no curve  |
-| line                   | wave   ~~^^~~~^^^~~~~-----~~~^^~~------       1.9 s    |   warn_02    check     |
-|                        | words  | hello | there |     | trooper |               | ---------------------- |
-| [Say in game]          | mouth  __/^^\__/^^^\_________/^\/^^\____    57 ticks   | PERMUTATIONS           |
-| ---------------------- |        draw on the track  [From the sound] [Align]     |   0  1.9 s  57 ticks   |
+| WORLD  (o) Game        | hello_01   [In every map v] [Wave|Lips|Form|Bytes] …   | LINES  [pick who...]   |
+| the speaker in the     | text   "Hello there, trooper."     [pick subtitle]     |   hello_01   edited    |
+| level, the camera on   | wave   ~~^^~~~^^^~~~~-----~~~^^~~------       1.9 s    |   hello_02   ok        |
+| the head, saying the   | words  | hello | there |     | trooper |               |   warn_01    no curve  |
+| line                   | mouth  __/^^\__/^^^\_________/^\/^^\____    57 ticks   |   warn_02    check     |
+|                        |        draw on the track  [From the sound] [Align]     | ---------------------- |
+| [Say in game]          |        0 s                1 s                  1.9 s   | PERMUTATIONS           |
+| ---------------------- |        |------------------|----------------------|     |   0  1.9 s  57 ticks   |
 | IN THE GAME            | +----------------------+  Preview on [pick biped]      |   1  2.1 s  63 ticks   |
 | bipeds #3 speaking     | | the face: the talk   |  onset 0.4   release 0.2      | ---------------------- |
 | jaw 0.42 at tick 31    | | overlay at the       |  (o) Draft ( ) Game ( ) Diff  | [Line from text...]    |
@@ -441,7 +452,7 @@ weights over the drawn curve.
 
 | Slice | What | Proof |
 |---|---|---|
-| L1 | Mouth is a lens of the Sound bench: the track, the face, the biped picker. A redraw is a `raw` patch | the `sound_mouth` tests on the patch: one stroke, one patch; drawing the file's values back removes it |
+| L1 | The Lips view of the Sound bench shows the track, the face, the biped picker. A redraw is a `raw` patch | the `sound_mouth` tests on the patch: one stroke, one patch; drawing the file's values back removes it |
 | L2 | The lines: `dialogue.list` for a `udlg` and for a cutscene's dialogue track, with each line's state | an invented `udlg`: its rows and states |
 | L3 | Onset and release in the face preview | a step curve eases at the invented unit's weights |
 | L4 | `sound.mouth.check` and Align | invented audio (silence, tone, silence): the check flags the open jaw, Align closes it |
@@ -457,12 +468,12 @@ an effect; `effect.play` is the first thing this bench needs.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
-| HERE example v  >  [P] scenery #4  >  [F] EFFECT spark_burst           WRITES TO my-fx                   |
+| HERE example v  >  [P] scenery #4  >  [F] EFFECT spark_burst            SAVES TO my-fx                   |
 +------------------------+--------------------------------------------------------+------------------------+
-| WORLD  (o) Game        | [F] EFFECT  spark_burst (effe)    14 maps    disc      | PARTS                  |
-| the effect where the   | EDITS GO TO [my-fx v] [Every map v]  14 of 14          | v event 0, at 0 s      |
-| level fires it: a      | [Effect]  Tag data  Bytes  Live  Changes               |     sound              |
-| placement's marker, a  | +--------------------------------------------------+   |     decal  scorch      |
+| WORLD  (o) Game        | [Play] [Fired from v] [Show] [lamp] [Timeline|Form]    | PARTS                  |
+| the effect where the   | +--------------------------------------------------+   | v event 0, at 0 s      |
+| level fires it: a      | |                                                  |   |     sound              |
+| placement's marker, a  | |                                                  |   |     decal  scorch      |
 | material hit, a script | |   the game's picture of the effect on the stage  |   |   v particles          |
 |                        | |   pad: a private camera, orbit and zoom          |   |       sparks           |
 | [Fire here]            | +--------------------------------------------------+   |       smoke            |
@@ -557,7 +568,7 @@ pages when a source moves. The manual job and queue take priority.
 
 | # | Question | Proposed |
 |---|---|---|
-| 1 | Is lip sync a type of its own? | No: the Mouth lens of a sound, where the data is |
+| 1 | Is lip sync a type of its own? | No: the Lips view of a sound, where the data is |
 | 2 | Do UI edits become `patches.yaml` ops? | No: retail-edit and screen YAML stay the stored form, listed as rows in Patches |
 | 3 | How does a HUD state reach the game? | Held inputs on the HUD only (`hud.inputs.set`, own game); never by changing the sim |
 | 4 | Does a package carry baked lightmap pages? | No: the recipe. Pages derive from disc geometry, so each machine bakes its own |

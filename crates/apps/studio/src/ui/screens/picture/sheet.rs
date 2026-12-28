@@ -857,9 +857,9 @@ fn drag_marks(drag: &Drag, hand: &Hand, straight: bool, hit: &EaselHit, marks: &
     match drag {
         Drag::Line { from } => {
             let to = if straight && hand.hold == Hold::Line { level(*from, hit.at) } else { hit.at };
-            marks.push(Mark::Line { from: *from, to, ink: ink(hand.colour()) });
+            marks.push(Mark::Stroke { from: *from, to, ink: ink(hand.colour()) });
         }
-        Drag::Blend { from } => marks.push(Mark::Line { from: *from, to: hit.at, ink: ink(hand.colour()) }),
+        Drag::Blend { from } => marks.push(Mark::Stroke { from: *from, to: hit.at, ink: ink(hand.colour()) }),
         _ => {}
     }
 }

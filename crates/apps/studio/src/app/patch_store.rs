@@ -52,7 +52,7 @@ pub struct PatchState {
     /// until its map is reloaded: a toggle, or a write that is `reload`.
     /// Cleared by [`App::map_reloaded`].
     pub waiting: BTreeMap<(String, String), &'static str>,
-    /// The edit strip's "New from this" or "Bring into", asked and not yet
+    /// The dialog's "New from this" or "Bring into", asked and not yet
     /// written ([`bring`]).
     pub bring: Option<bring::BringOpen>,
     /// An archive read and waiting for **Import** (`app::package_stack`).
@@ -68,6 +68,13 @@ pub struct PatchState {
 }
 
 impl PatchState {
+    /// The menu and shell.dialog start with the same proposed path.
+    pub(crate) fn ask_bring(&mut self, tag: &str, copy: bool, text: Option<&str>) {
+        let path = tag.split_once(':').map_or(tag, |(_, path)| path);
+        let text = text.map(str::to_owned).unwrap_or_else(|| if copy { format!("{path}_copy") } else { String::new() });
+        self.bring = Some(bring::BringOpen::new(tag, copy, text));
+    }
+
     /// The tree changed: the classes are read again.
     pub fn forget(&mut self) {
         #[cfg(feature = "native")]
@@ -150,7 +157,7 @@ pub fn tree_guard(
     }
 }
 
-/// Where a patch stands for the Changes page and the picker.
+/// Where a patch stands for the package page and the picker.
 pub fn resolution_json(patch: &Patch, r: &Resolution) -> Value {
     json!({
         "applies": r.applying().len(),
@@ -423,7 +430,14 @@ impl App {
         if pkg == SCRATCH {
             package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
-        package_doc::put_patches(&data, pkg, list, &lowered).map_err(|e| e.to_string())?;
+        let from_disc = if let Some(from) = &note.moved_from {
+            let (loaded, dir) = package_doc::loaded_local(&data, from).map_err(|e| e.to_string())?;
+            loaded.package.manifest.package.built_from_disc
+                || hostfs::read(dir.join(patches::FILE)).is_ok_and(|bytes| content::disc_mark::holds(&bytes))
+        } else {
+            false
+        };
+        package_doc::put_patches_from(&data, pkg, list, &lowered, from_disc).map_err(|e| e.to_string())?;
         self.packages_changed();
         self.note_waiting(pkg, &before, list);
         let mut rows = ::workspace::journal::diff_patches(&before, list);
@@ -626,15 +640,7 @@ impl App {
             .collect())
     }
 
-    /// The write target's patches as the window draws them, read again only
-    /// when a package was written since.
-    pub fn patch_view(&mut self) -> PatchView {
-        let pkg = self.patch_package(None);
-        self.patch_view_of(&pkg)
-    }
-
-    /// Package `pkg`'s patches as [`Self::patch_view`] reads them, for the
-    /// Changes page's package list (`ui/screens/changes`): read again only
+    /// Package `pkg`'s patches for its page; read again only
     /// when a package was written since or another package is asked for.
     pub fn patch_view_of(&mut self, pkg: &str) -> PatchView {
         let pkg = pkg.to_owned();

@@ -5,7 +5,7 @@
 //! the owner does.
 //!
 //! ```text
-//!   tools      Conversations   the name      New   Connections
+//!   tools      Conversations   New   the name      Connections   Settings
 //!   said.rs    what was said and done, asks.rs the questions
 //!   say.rs     what waits, the labels, the box, Send or Stop
 //! ```
@@ -43,7 +43,7 @@ use crate::ui::Studio;
 use crate::viewport::Gpu;
 
 /// How wide it starts.
-const WIDE: f32 = 360.0;
+const WIDE: f32 = 396.0;
 const LARGE: &str = "Picture###assistant-large";
 
 /// The pictures of the conversation shown, read off the window's thread.
@@ -179,29 +179,35 @@ impl Assistant {
             None => "Conversations".to_owned(),
         };
         let right = 2.0 * size::TOOL + bar::NEXT + space::ICON;
-        let room = (cx.room[0] - right - size::TOOL - 4.0 * space::ICON).max(1.0);
+        let room = (cx.room[0] - right - 2.0 * size::TOOL - 2.0 * bar::NEXT - 4.0 * space::ICON).max(1.0);
         let words = crate::ui::kit::words::fit(ui, &name, room);
         bar::pane_tools(ui, cx.room[0], right, |end| match end {
             End::Left => {
                 let back = cx.app.assistant.connect || shown.is_some();
                 let does = "Lists the conversations about what is open";
-                if Tool::new("assistant-list", if back { Icon::Back } else { Icon::List }, "Conversations", does).on(!back).show(ui) {
+                if Tool::new("assistant-list", Icon::List, "Conversations", does).on(!back).show(ui) {
                     cx.app.assistant.connect = false;
                     cx.app.assistant.shown = None;
                 }
                 bar::next(ui);
-                bar::said(ui, &words);
-            }
-            End::Right => {
                 if Tool::new("assistant-new", Icon::New, "New conversation", "Begins one about what is open").show(ui) {
                     cx.app.assistant.connect = false;
                     cx.app.assistant_new();
                     self.say.take();
                 }
                 bar::next(ui);
-                let does = "Who answers: your own Claude or Codex, signed in or with a key";
+                bar::said(ui, &words);
+            }
+            End::Right => {
+                let does = "Choose how Claude or Codex connects";
                 if Tool::new("assistant-connect", Icon::Link, "Connections", does).on(cx.app.assistant.connect).show(ui) {
                     cx.app.assistant.connect ^= true;
+                }
+                bar::next(ui);
+                if Tool::new("assistant-settings", Icon::Settings, "Settings", "Open Settings to change permissions, skills and tools").show(ui)
+                    && cx.app.open_page("settings").is_err()
+                {
+                    self.wrong = "Settings could not open".to_owned();
                 }
             }
         });
@@ -220,7 +226,7 @@ impl Assistant {
         if rows.is_empty() {
             let (words, hint) = match cx.app.assistant.loading() {
                 true => ("Reading the conversations", ""),
-                false => ("Ask about what is open, or say what to change", "It works on the open draft, and you can undo it"),
+                false => ("Ask about what is open, or say what to change", ""),
             };
             feedback::empty(ui, "assistant-none", Icon::Chat, words, hint, None, room);
             return;
@@ -292,17 +298,17 @@ impl Assistant {
         let Some(path) = self.large.clone() else { return };
         let shown = self.pictures.on(cx.studio, cx.gpu, &path);
         let lost = self.pictures.lost(&path);
-        let [w, h] = ui.main_viewport().work_size();
-        let most = [(w * 0.9).max(180.0), (h * 0.9).max(180.0)];
         let mut want = true;
-        crate::ui::kit::dialog::dialog(ui, LARGE, &mut want, [320.0, 200.0], most, || {
-            let room = [ui.content_region_avail()[0], (most[1] - 80.0).max(1.0)];
-            match shown {
-                Some(shown) => talk::large(ui, shown, [(shown.1[0] as f32).min(most[0] - 40.0), room[1]]),
-                None if lost => feedback::message(ui, feedback::Level::Warning, "The picture is not there any more", room[0]),
-                None => ui.dummy([320.0, 200.0]),
-            }
-            false
+        crate::ui::kit::dialog::Dialog::new(LARGE).preview().show(ui, &mut want, |d| {
+            d.body(|| {
+                let room = [d.width(), d.preview_height()];
+                match shown {
+                    Some(shown) => talk::large(ui, shown, room),
+                    None if lost => feedback::message(ui, feedback::Level::Warning, "The picture is not there any more", room[0]),
+                    None => ui.dummy(room),
+                }
+            });
+            d.dismiss()
         });
         if !want {
             self.large = None;

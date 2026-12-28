@@ -112,6 +112,58 @@ impl Provider for Strings {
 }
 
 impl App {
+    /// Resolve the same ID and links as the String pane before asking it
+    /// to reveal the row. Invalid names and use numbers leave it alone.
+    pub(crate) fn menus_show_string(&mut self, string: Option<&str>, query: Option<&str>, usage: Option<usize>) -> Result<(), String> {
+        let map = open_name(self).ok_or("Open a level to see its strings")?.to_owned();
+        let language = self.menus.language.code();
+        let current = &self.menus.typed.dock;
+        let query = query.unwrap_or(&current.query).to_owned();
+        let wanted = string.or_else(|| (current.map == map).then_some(current.id.as_deref()).flatten());
+        let (id, name) = if let Some(wanted) = wanted {
+            let key = overrides::parse_id(wanted).map(overrides::id_text).unwrap_or_else(|_| wanted.to_owned());
+            let params = json!({"query":key, "language":language, "limit": MAX_LIMIT});
+            let rows = list(self, &P(&params)).map_err(|why| why.message)?;
+            let row = rows["strings"].as_array().into_iter().flatten()
+                .find(|row| row["id"] == key || row["name"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(wanted)))
+                .ok_or("No such string in this level and language")?;
+            (row["id"].as_str().map(str::to_owned), row["name"].as_str().map(str::to_owned))
+        } else {
+            (None, None)
+        };
+        let uses = id.as_deref().map(|id| self.menus_string_uses(&map, id)).unwrap_or_default();
+        if usage.is_some_and(|n| n >= uses.len()) {
+            return Err("Choose a use listed for this string".into());
+        }
+        self.menus_go(crate::app::menus::View::Screens)?;
+        self.menus.typed.dock = crate::app::menus::texts::Dock {
+            map, id, name, query, language: language.to_owned(), uses, showing: None, reveal: true, rev: self.tags.rev(),
+        };
+        if let Some(n) = usage {
+            self.menus_preview_string(n)?;
+        }
+        self.menus.strings = Some(true);
+        Ok(())
+    }
+
+    pub(crate) fn menus_string_state(&self) -> Value {
+        use crate::app::pieces::Front;
+        let dock = &self.menus.typed.dock;
+        if Some(dock.map.as_str()) != open_name(self) {
+            return Value::Null;
+        }
+        let uses = dock.uses.iter().filter_map(|usage| {
+            let screen = match &usage.front {
+                Front::Hud(tag) => format!("hud:{tag}"),
+                Front::Menu(tag) => format!("menu:{tag}"),
+                _ => return None,
+            };
+            Some(json!({"screen":screen, "piece":usage.piece, "state":usage.state}))
+        }).collect::<Vec<_>>();
+        json!({"map":dock.map, "id":dock.id, "name":dock.name, "query":dock.query,
+               "language":dock.language, "use":dock.showing, "uses":uses})
+    }
+
     pub(crate) fn strings_source_revision(&self) -> (u64, u64) {
         (0, 0)
     }

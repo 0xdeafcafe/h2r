@@ -57,6 +57,19 @@ pub(crate) struct Property<'a> {
 }
 
 impl Property<'_> {
+    /// The name is already in the first column. It and the bare tick in
+    /// the second column operate the same switch, including from the keyboard.
+    pub(crate) fn tick(&self, ui: &Ui, on: &mut bool) -> bool {
+        let before = *on;
+        let hit = self.show(ui, |_, _| {
+            super::button::tick(ui, self.id, &self.tip, on, self.off);
+        });
+        if self.off.is_none() && (hit.selected || hit.edit) {
+            *on = !before;
+        }
+        before != *on
+    }
+
     /// The mark of a changed value: a bar at the row's far left, `h` tall.
     fn bar(&self, x: f32, y: f32, h: f32) {
         let ink = match self.change {
@@ -661,8 +674,13 @@ impl Head<'_> {
     /// menu, a drop), `tools` in the last [`Head::tools_w`] points of the
     /// header, `body` under it while it is open.
     pub(crate) fn show(&self, ui: &Ui, open: &mut bool, on_head: impl FnOnce(&Touch), tools: impl FnOnce(), body: impl FnOnce()) {
-        let Head { id, words, note, tools_w, .. } = *self;
-        section_with(ui, self, [id, words, note], open, tools_w, on_head, tools, body);
+        section_with(ui, self, None, open, on_head, tools, body);
+    }
+
+    /// The entry belongs to the same section. Its name stays in the path
+    /// without adding a second fold or another level of indentation.
+    pub(super) fn list(&self, ui: &Ui, entry: &str, open: &mut bool, on_head: impl FnOnce(&Touch), tools: impl FnOnce(), body: impl FnOnce()) {
+        section_with(ui, self, Some(entry), open, on_head, tools, body);
     }
 }
 
@@ -670,27 +688,43 @@ impl Head<'_> {
 fn section_with(
     ui: &Ui,
     head: &Head<'_>,
-    [id, words, note]: [&str; 3],
+    entry: Option<&str>,
     open: &mut bool,
-    tools_w: f32,
     on_head: impl FnOnce(&Touch),
     tools: impl FnOnce(),
     body: impl FnOnce(),
 ) {
     let [x, y] = ui.cursor_screen_pos();
+    let Head { id, words, note, tools_w, .. } = *head;
+    let empty = entry == Some("");
     let deep = depth();
-    let w = section_width(ui);
+    let w = if entry.is_some() { ui.content_region_avail()[0].max(1.0) } else { section_width(ui) };
     let outer = || FORMS.with(|f| f.borrow().sections.iter().rev().find(|s| s.depth < deep).map(|s| s.ink));
     let ink = head.ink.unwrap_or_else(|| rail_in(outer()));
     let dl = theme::paint();
-    let tip = Tip::new(words, "Folds and opens the section").key(Bound::Focused("Space"));
+    let tip = if empty {
+        Tip::new(words, "This list has no entries")
+    } else {
+        Tip::new(words, "Folds and opens the section").key(Bound::Focused("Space")).note(note)
+    };
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BLOCK], &tip));
     section_face(&dl, [x, y], [x + w, y + size::BLOCK], &on);
     fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], ink);
-    let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::edge();
-    text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
+    if empty {
+        let _font = super::words::push_bold(ui);
+        text(ui, &dl, x + LEAD, y, size::BLOCK, on.max[0] - x - LEAD, t::TEXT, words);
+    } else {
+        let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::edge();
+        if entry.is_none() {
+            text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
+        }
+    }
     finish(ui, &dl, [x, y], [x + w, y + size::BLOCK], on.focused || head.here, false);
-    folded(ui, &on, open);
+    if empty {
+        *open = false;
+    } else {
+        folded(ui, &on, open);
+    }
     on_head(&on);
     if tools_w > 0.0 {
         ui.set_cursor_screen_pos([x + w - tools_w, mid(y, size::BLOCK, size::field())]);
@@ -699,7 +733,11 @@ fn section_with(
     end_at(ui, [x, y + size::BLOCK + 2.0]);
     let at = FORMS.with(|f| {
         let mut f = f.borrow_mut();
-        f.sections.push(Section { words: words.to_owned(), depth: deep, ink, top: y, foot: y + size::BLOCK, at: y - ui.window_pos()[1] + ui.scroll_y() });
+        let words = match entry {
+            Some(name) if !name.is_empty() => format!("{words}  ›  {name}"),
+            _ => words.to_owned(),
+        };
+        f.sections.push(Section { words, depth: deep, ink, top: y, foot: y + size::BLOCK, at: y - ui.window_pos()[1] + ui.scroll_y() });
         f.sections.len() - 1
     });
     if *open {
@@ -710,6 +748,9 @@ fn section_with(
         FORMS.with(|f| f.borrow_mut().depth = deep);
         let foot = ui.cursor_screen_pos()[1];
         fill(&dl, [x, y + size::BLOCK], [x + RAIL_W, foot], ink);
+        if entry.is_some() {
+            super::touch::line(&dl, [x, y], [x + w, foot], t::FIELD_LINE);
+        }
         FORMS.with(|f| {
             if let Some(s) = f.borrow_mut().sections.get_mut(at) {
                 s.foot = foot;

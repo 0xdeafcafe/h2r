@@ -46,10 +46,17 @@ whatever opened it.
 
 ## The map
 
+The legend has a strip of its own below the canvas. A screen's name comes
+from the same table in the tree, the map and Properties. The main menu lists
+Campaign once, in its original row, with the destination from the active
+package. The original route stays in the source graph for inspection.
+
 - An area is a frame round its screens. Areas lie from left to right by how
   many presses they are from the start of the game, and so do the screens in
-  one. The map starts with Start, Main menu and Nothing opens these open and
-  every other area folded into one node.
+  one. The map starts with Main menu open. A selection unfolds its own area,
+  arranges its neighbours around it and lights the links in and out. **Show
+  buttons** expands a distant screen. **Show all routes** reveals the other
+  outcomes of a conditional press. The Animation drawer stays closed in Flow.
 - A double press on a folded area unfolds it, and one on a frame's title folds
   it. **Unfold** opens the whole map.
 - **Nothing opens these** holds the screens no start, press or moment of the
@@ -69,6 +76,14 @@ whatever opened it.
 | See what is picked, or the whole map | F |
 | Go to a screen by name, in any area | Type in the search, then Return for each next one |
 | See what a link is | Click its line, or its dot |
+
+Choosing a button in Properties keeps its source selected. The row shows
+the press and leads to its evidence, condition and destination preview.
+Use the arrow, **Go where it goes** or the destination picture to follow it.
+For an editable game link, the package and when the change applies are below.
+Use `menus.set` with `view` set to `flow`, the menu's `screen` and the
+`button` from `flow.graph` to inspect a branch directly. The second row
+of Settings is `row.1`. A null button clears the inspection.
 
 ## The ways between two screens
 

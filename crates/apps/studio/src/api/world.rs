@@ -47,9 +47,9 @@ const MOVE: MethodDef = def(
 
 const TOOL: MethodDef = def(
     m::WORLD_TOOL,
-    "The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
-    r#"{"tool?":"string","piece?":"string","structure?":"boolean"}"#,
-    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]"}"#,
+    "Taking Camera also lists the level cameras. camera picks a level camera index, through looks through it, frame_picture opens the level picture frame. With menu, open Perspective or Show on the next World bar. The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
+    r#"{"tool?":"string","piece?":"string","structure?":"boolean","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean"}"#,
+    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null"}"#,
     r#"{"tool":"move"}"#,
 );
 
@@ -484,6 +484,12 @@ fn save(
 
 /// `world.tool`: the tool in hand, taken as the strip takes it.
 fn tool(app: &mut App, p: &P) -> Reply {
+    let menu = match p.opt_str("menu")? {
+        Some("perspective") => Some(world_tool::WorldViewMenu::Perspective),
+        Some("show") => Some(world_tool::WorldViewMenu::Show),
+        None => None,
+        Some(_) => return Err(err(code::INVALID_PARAMS, "Choose perspective or show")),
+    };
     let tools = crate::ui::world_tools();
     let refused = |why: String| err(code::REFUSED, why);
     let asked = p
@@ -508,18 +514,58 @@ fn tool(app: &mut App, p: &P) -> Reply {
             return Err(err(code::INVALID_PARAMS, format!("piece is tag:<class>:<path> or kind:<block>, not {piece:?}")));
         }
     }
+    let inspect = p.opt_str("inspect")?;
+    if let Some(key) = inspect {
+        if asked.is_some_and(|tool| tool != WorldTool::Place) || piece.is_some() {
+            return Err(err(code::INVALID_PARAMS, "Inspect a structure with Place and no other piece"));
+        }
+        let pack = app.structure_shelf().map_err(refused)?.ok_or_else(|| err(code::NO_DOCUMENT, "Build the structure pack from your disc first"))?;
+        if pack.index.get(key).is_none() {
+            return Err(err(code::INVALID_PARAMS, "Choose a key from structure.pack"));
+        }
+    }
     let structure = p.has("structure").then(|| p.bool("structure")).transpose()?;
-    if let Some(tool) = asked.or(piece.is_some().then_some(WorldTool::Place)) {
+    let camera = p.opt_usize("camera")?;
+    let through = p.has("through").then(|| p.bool("through")).transpose()?;
+    let frame = p.has("frame_picture") && p.bool("frame_picture")?;
+    if camera.is_some() || through.is_some() || frame {
+        if asked.is_some_and(|t| t != WorldTool::Camera) || piece.is_some() || inspect.is_some() || frame && through == Some(false) {
+            return Err(err(code::INVALID_PARAMS, "Choose Camera alone. Framing looks through the selected camera."));
+        }
+        let pick = camera.or_else(|| app.level_camera().map(|(i, _)| i))
+            .ok_or_else(|| err(code::REFUSED, "Pick a level camera first"))?;
+        if frame && let Some(why) = app.picture_off() {
+            return Err(err(code::REFUSED, why));
+        }
+        app.pick_level_camera(pick, frame || through.unwrap_or(false)).map_err(refused)?;
+        if frame {
+            app.frame_picture(true).map_err(refused)?;
+        }
+    } else if let Some(tool) = asked.or((piece.is_some() || inspect.is_some()).then_some(WorldTool::Place)) {
         app.take_world_tool(tool).map_err(refused)?;
     }
     if piece.is_some() {
         app.world.piece = piece;
     }
+    if let Some(key) = inspect {
+        app.structure_shelf.picked = Some(key.to_owned());
+    }
     if let Some(on) = structure {
         app.work_on_structure(on).map_err(refused)?;
     }
+    if menu.is_some() {
+        app.world.view_menu = menu;
+    }
     let tools: Vec<Value> = tools.into_iter().map(|t| json!({"id": t.id(), "key": t.key(), "off": app.world_tool_off(t)})).collect();
-    Ok(json!({"tool": app.world_tool().id(), "piece": app.world.piece, "structure": app.world.structure, "tools": tools}))
+    let mut result = json!({"tool": app.world_tool().id(), "piece": app.world.piece, "structure": app.world.structure, "tools": tools});
+    if app.world_tool() == WorldTool::Camera {
+        let known = app.follow_level_cameras();
+        result["cameras"] = Value::Array(known.own.iter().map(|c| json!({"index": c.index, "name": c.name, "opens": c.opens})).collect());
+        result["camera"] = json!(app.cinematics.point);
+        result["through"] = json!(app.world.through);
+        result["warning"] = json!(known.unsure.or(known.unread.as_deref()));
+    }
+    Ok(result)
 }
 
 /// `world.lighting`: the session's lighting choice, applied by

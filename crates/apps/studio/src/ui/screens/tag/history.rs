@@ -169,7 +169,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
         ui.set_cursor_screen_pos([x + w - all_w - space::ICON, mid(y, size::PANE_TOOLS, size::BUTTON)]);
         if all.show(ui) {
             #[cfg(feature = "native")]
-            cx.actions.push(Action::OpenPage(crate::app::shell::LinkPage::History.key().into()));
+            cx.actions.push(Action::Go(crate::app::shell::Dest::Key(crate::app::shell::LinkPage::History.key().into())));
             #[cfg(not(feature = "native"))]
             app.open_tool_page(crate::app::shell::LinkPage::History);
         }

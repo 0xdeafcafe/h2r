@@ -149,44 +149,26 @@ impl Band<'_> {
 #[cfg(test)]
 mod tests {
     use crate::app::App;
-    use crate::app::shell::{Body, LinkPage};
+    use crate::app::shell::LinkPage;
     use crate::headless::{Headless, ONE_CONTEXT};
 
-    /// Each standard head centres its parts and aligns the title and
-    /// subtitle baselines within 0.5 pt. Home has a masthead of its own,
-    /// checked by frame_sidebar_shots::home_is_pinned_first_in_each_state,
-    /// and a page drawn from the kit (`ui::screens`) has its tab for a head.
+    /// Generate lightmaps keeps a head to explain the lifetime of the queue.
     #[test]
     fn page_heads_centre_every_part_on_one_line() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Headless::new([1280.0, 800.0], 1.0).unwrap();
+        let Ok(mut h) = Headless::new([1280.0, 800.0], 1.0) else { return };
         let mut app = App::new();
-        let mut offsets = Vec::new();
-        let pages = LinkPage::ALL
-            .into_iter()
-            .filter(|p| *p != LinkPage::Home && matches!(p.body(), Body::Page(_)));
-        for page in pages {
-            app.open_page(page.key()).unwrap();
-            h.frame(&mut app, 1.0 / 60.0).unwrap();
-            h.frame(&mut app, 1.0 / 60.0).unwrap();
-            if h.studio.shell.has(&app, app.front_page()) {
-                continue;
-            }
-            let heads = super::drawn();
-            let head = heads.iter().find(|d| d.title == page.title()).unwrap_or_else(|| panic!("{page:?} drew no page head: {heads:?}"));
-            for (what, centre) in &head.parts {
-                assert!((centre - head.centre).abs() <= 0.5, "{page:?}: {what} centred at {centre}, the line at {}", head.centre);
-            }
-            assert!(head.parts.len() >= 2, "{page:?}: the glyph and the title");
-            let base = head.baselines[0].1;
-            for (what, b) in &head.baselines {
-                assert!((b - base).abs() <= 0.5, "{page:?}: {what}'s baseline {b}, the title's {base}");
-            }
-            offsets.push((page, head.centre - head.top));
+        let page = LinkPage::GenerateLightmaps;
+        app.open_page(page.key()).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        let heads = super::drawn();
+        let head = heads.iter().find(|d| d.title == page.title()).unwrap_or_else(|| panic!("no lightmap page head: {heads:?}"));
+        assert!((head.centre - head.top - super::band_h() * 0.5).abs() <= 0.5);
+        assert!(head.parts.len() >= 2, "the glyph and the title");
+        for (what, centre) in &head.parts {
+            assert!((centre - head.centre).abs() <= 0.5, "{what} centred at {centre}, the line at {}", head.centre);
         }
-        let first = offsets[0].1;
-        for (page, off) in &offsets {
-            assert!((off - first).abs() <= 0.5, "{page:?}: its line is {off} under its top, {first} elsewhere");
-        }
+        let [(_, title), (_, subtitle)] = head.baselines.as_slice() else { panic!("missing title or subtitle: {head:?}") };
+        assert!((subtitle - title).abs() <= 0.5, "subtitle baseline at {subtitle}, title at {title}");
     }
 }

@@ -76,6 +76,13 @@ impl Tree {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
         let room = cx.room;
+        let picked = f.piece().filter(|p| self.at.as_ref() != Some(&p.id));
+        if let Some(piece) = picked {
+            self.folded.remove(&piece.sort);
+            if !fits(piece, &self.typed) {
+                self.typed.clear();
+            }
+        }
         search(ui, "hud-find", Tip::new("Search the pieces", "Shows only the pieces with these words"), "Search the pieces", &mut self.typed, room[0]);
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x, y + space::ICON]);
@@ -88,7 +95,7 @@ impl Tree {
         let h = (room[1] - head - space::ICON).max(size::ROW);
         scroll(ui, "##hud-pieces", [room[0], h], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let go = f.piece().is_some_and(|p| self.at.as_ref() != Some(&p.id));
+            let go = picked.is_some();
             let mut shown = 0;
             let stack = if layers { cx.app.menus_stack(&f.front) } else { None };
             if let Some(stack) = &stack {

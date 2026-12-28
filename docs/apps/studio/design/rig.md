@@ -8,13 +8,13 @@ Tests: `ui::screens::rig`, `app::rig::bones`, `app::rig::matching`, `api::tests:
 Switch: none.
 
 ```text
- [Pose|Bones|Match] | snap mirror hold                       Show | Preview settings | light
+ [Pose|Bones|Match] | Snap Mirror Hold Save picture     Show | Preview settings | Light
 +--+------------------------------------------------+  +--------------+
 |to|                                                |  | l_upperarm   |
 |ol|   the character, his bones over him,           |  |  place, hold |
 |s |   rings on the picked one                      |  |  hands, face |
 |  |                                                |  +--------------+
-|  | l_upperarm  at rest                            |  | Poses        |
+|  | l_upperarm  at rest                            |  | Light, scene |
 +--+------------------------------------------------+  +--------------+
 ```
 
@@ -25,7 +25,7 @@ clip is open. **Moved** and **Keyed** show only those.
 |---|---|
 | A joint | 12 across, 20 to hit |
 | Turn rings | 96 across, whatever the zoom |
-| Poses | 216 high |
+| Poses | 166 high |
 | Match, its table | 604 wide and sized by its edge, the picture takes the rest and at least 240 |
 
 ## Pose
@@ -33,17 +33,16 @@ clip is open. **Moved** and **Keyed** show only those.
 | Gesture | Does |
 |---|---|
 | Hover a bone | Names it and lights it in the tree |
-| Click, box, ⇧ click | Picks |
-| Drag a ring | Turns on that axis. ⌘ snaps to 5 degrees, ⇧ is finer |
+| Click | Picks |
+| Drag a ring | Turns on that axis. ⌘ snaps to 5 degrees |
 | Drag a joint | With **Hold** on, a hand or foot goes there and the limb follows |
 | ⌥ drag | The other side does the same |
-| Double click a bone | Picks it and everything below |
+| Double click a bone | Frame the bone |
 | Right click | Back to rest, copy, paste, paste to the other side, lock, look at |
-| Drop a weapon on a hand | He holds it |
-| Drop a pose on him | He takes it. ⌥ drop only for the picked bones |
+| Drop a pose on him | Apply all matching bones |
 
-**Hands** curls each hand as one. **Face** has the jaw, brows, blink and where
-he looks, for characters whose skeleton has a face.
+**Hands** uses the bones present on the open skeleton. **Face** has jaw,
+brows and gaze controls where the character supports them.
 
 | Pose | Does |
 |---|---|
@@ -52,8 +51,9 @@ he looks, for characters whose skeleton has a face.
 | Add | Keeps this one, named |
 | Save as a clip | One frame, ready for [Animation](animation.md) |
 
-The bones, the views and the way to the **Light and background** pane are in
-**Show**. **Preview settings** holds **Backdrop**, **Lit by** and **Turn about**.
+**Show** holds the bone overlay, views and a link to **Light and background**.
+The **Pose** bench puts light and background choices below the hands.
+**Preview settings** chooses whether the handles follow the bone or the scene.
 How a pose is kept, mirrored, lit and drawn is in
 [pose-studio.md](../pose-studio.md).
 
@@ -63,10 +63,9 @@ How a pose is kept, mirrored, lit and drawn is in
 |---|---|
 | **Look**, the character's variant | the pose's picture takes none |
 | **Size** | the pose has no scale of its own |
-| **Hands**, **Blinks**, **Bends to** | nothing finds the fingers or the lids, or limits a joint |
+| Whole-hand curls, blinks and joint stops | no confirmed finger axes and limits or eyelid mapping |
 | A weapon in his hand | the picture draws the character alone |
 | Several bones picked, and a box | the app keeps one |
-| A pose tried on by pointing at it, or dropped on him | |
 | A finer ring with Shift | the gizmo has one speed |
 | **Changes**, **Used by**, **History** | the document is a pose, not a tag |
 

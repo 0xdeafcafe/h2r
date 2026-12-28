@@ -407,42 +407,59 @@ scripts/zword decompile 0x12000
 
 ## CI
 
-Every push to `master` runs [CI](../../../.github/workflows/ci.yml).
-The repository, feature and wasm32 checks run alongside the Buck rules
-and Linux checks. CI calls Pages and Studio for matching changes
-(`scripts/ci/paths.sh`).
+[CI](../../../.github/workflows/ci.yml) checks each push to `master`.
+It checks patch whitespace, the lock file, routing, crate layers, the
+crate table and docs in [preflight](../../../.github/workflows/preflight.yml).
+Feature matching and the [browser checks](../../../.github/actions/wasm/action.yml)
+follow. A push also checks [Buck rules](../../dev/buck.md#ci) and
+[Linux](../../../.github/workflows/linux.yml). `scripts/ci/paths.sh` selects
+Pages and [Studio](../../dev/build-speed.md#5-the-gate).
 
-Pull requests also run the workspace's tests
-and the Buck build, which run on a six-hour schedule and by dispatch.
-The [Studio jobs](../../dev/build-speed.md#5-the-gate) share one test
-build on master. Pull requests always run them: the workspace's tests leave Studio's crates out.
-Only master writes the build caches; a branch reads them, so branches cannot
-push each other's out of the repository's 10 GB.
-Individual workflows remain available for manual dispatch.
+Live uses `Linux / ubuntu-latest` from a master push, even when its docs
+fail. Only `Pages / build` from that same push can supply the browser
+modules. Both jobs remain eligible on a push if another check fails.
+See [deploy from CI](../../live/live-worker/live-worker-deploy.md#deploy-from-ci).
 
-A newer push never cancels a running job. Each long job has one run going and
-one waiting per branch, and a newer push takes the waiting place, so a burst of
-pushes checks the first and the last. GitHub shows the ones passed over as
-cancelled. `repo checks` and the path selection run on every push.
+On pull requests, manual runs and scheduled runs, [type checks, test
+builds and device builds](../../dev/ci.md#what-runs-together) start
+together after preflight. Each suite uses its own [plan](../../dev/build-speed.md#4-the-test-ledger).
+A failed compiler stops the work that depends on it. A failed test
+part reports names and messages immediately while the other parts finish.
 
-The workflows: [buck.yml](../../../.github/workflows/buck.yml)
-(`//crates/apps/cli:h2` through Buck2, and `go -C scripts/buck run . update --check`,
-[buck.md](../../dev/buck.md#ci)), [ios.yml](../../../.github/workflows/ios.yml)
-([ios.md](../h2host/ios.md#ci)), [xbox.yml](../../../.github/workflows/xbox.yml)
-([xbox.md](../uwp-host/xbox.md#building)) and
-[windows.yml](../../../.github/workflows/windows.yml)
-([windows.md](../app/windows.md#windows-ci)); [ci.yml](../../../.github/workflows/ci.yml)
-covers the repo checks and the tests (ten Linux runners; a Mac for `MAC_PACKAGES`, the crates that need a GPU or Apple's tools), and
-[linux.yml](../../../.github/workflows/linux.yml) the Linux desktop host. Every Rust job runs the compiler `rust-toolchain.toml` pins, installed
-by rustup (`scripts/ci/install-rust.sh`, on every runner) and named in
-`RUSTUP_TOOLCHAIN`, and prints `rustc -V`. Linux, Pages and the
-Live deploy's build jobs compile through sccache, the others with no
-rustc wrapper ([build-speed.md](../../dev/build-speed.md#ci)). No workflow touches the disc,
-so none builds the game module: the iOS and Xbox jobs stop at the runtime.
+The 00:40 UTC run checks every package. The other three schedules skip a
+master commit with successful scheduled or manual CI. A push alone
+cannot satisfy that check. Missing run history means the checks run.
+Dispatch CI with `all: true` before landing a large batch. Pull requests
+always run every suite and never save passes.
 
-Jobs that need the Git LFS files pull them through `.github/actions/lfs`,
-which caches them by object id; the Windows jobs share
-`.github/actions/windows-toolchain` (Rust, MSVC, LLVM 22).
+Device workflows also accept manual dispatch. The separate
+[XBE check](../../dev/xbe-ci.md) runs on its own schedule and by dispatch.
+It never receives pull request code. The other workflows need no disc.
+
+### Check a branch
+
+[Branch check](../../../.github/workflows/check.yml) accepts a manual
+dispatch or a workflow call. Give it a stable `name` and comma-separated
+`packages`. Use `-` to run only the optional checks. A newer run replaces
+an older one on that ref. For a trusted full commit SHA dispatched from
+master, the name identifies the lane instead. Only the repository owner
+can dispatch. Use a ref containing these workflows and xtask commands.
+Never use the master dispatch to run untrusted code.
+
+| Input | Effect |
+|---|---|
+| `commit` | Full trusted SHA to check from master. Empty uses the selected ref |
+| `parts` | 1 runs directly. 2 to 32 share an archive |
+| `filter` | One nextest filterset. A filtered run neither claims nor records a package pass |
+| `errors` | Comma-separated packages to type-check with tests and all errors, plus the slim Studio web build |
+| `wasm` | Run the same browser checks as CI |
+| `docs` | Run package doctests in the builder. Preflight checks changed documentation independently |
+| `all` | Ignore previous passes for the named packages |
+
+The plan lists packages to run, the run IDs of matching passes and
+packages outside the selection. An empty plan succeeds without building
+tests. The branch can contain an ordinary merge commit. No workflow
+file needs rewriting.
 
 ## Tests
 

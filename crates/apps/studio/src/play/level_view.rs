@@ -488,7 +488,8 @@ impl Drop for Process {
 }
 
 /// The renderer's program: beside Studio's own (the file a link resolves to
-/// first, as `launch::find_h2` looks), then beside the `h2` in use.
+/// first, as `launch::find_h2` looks), then beside the `h2` in use. A test
+/// program sits in `deps`, a folder below both.
 pub fn find_beside(exe: Option<&Path>, h2: Option<&Path>) -> Option<PathBuf> {
     let name = format!("{}{}", ::level_view::BIN, std::env::consts::EXE_SUFFIX);
     [exe, h2]
@@ -496,7 +497,11 @@ pub fn find_beside(exe: Option<&Path>, h2: Option<&Path>) -> Option<PathBuf> {
         .flatten()
         .flat_map(|p| [std::fs::canonicalize(p).ok(), Some(p.to_owned())])
         .flatten()
-        .filter_map(|p| Some(p.parent()?.join(&name)))
+        .filter_map(|p| {
+            let dir = p.parent()?;
+            let dir = if dir.file_name().is_some_and(|n| n == "deps") { dir.parent()? } else { dir };
+            Some(dir.join(&name))
+        })
         .find(|p| p.is_file())
 }
 
@@ -1229,7 +1234,7 @@ impl Play {
         }
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         // The running game has the creatures of its own copy.
-        let by_game = self.picture_shown(app) && !self.upkeep.renderer_stays() && !app.run_takes_the_world();
+        let by_game = self.picture_shown(app) && !app.areas.rendered.needs_drawing() && !self.upkeep.renderer_stays() && !app.run_takes_the_world();
         view.run_seen = !by_game;
         app.creatures.drawn = !by_game && view.shows(app.session.world_rev());
         // Where the game draws the World, the plants are as its last build

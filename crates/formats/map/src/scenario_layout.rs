@@ -313,6 +313,7 @@ const OBJECT: &[FieldDef] = &[
         true,
         "V: 0 means 1 (live-art.md); C",
     ),
+    f("origin bsp", 0x2c, I16, Plain, true, "C: structure of origin, -1 for all"),
 ];
 
 /// A device placement's own fields, after the common head. A group index
@@ -343,6 +344,7 @@ const MACHINE: &[FieldDef] = &[
     OBJECT[3],
     OBJECT[4],
     OBJECT[5],
+    OBJECT[6],
     POWER_GROUP,
     POSITION_GROUP,
     DEVICE_FLAGS,
@@ -356,6 +358,7 @@ const CONTROL: &[FieldDef] = &[
     OBJECT[3],
     OBJECT[4],
     OBJECT[5],
+    OBJECT[6],
     POWER_GROUP,
     POSITION_GROUP,
     DEVICE_FLAGS,
@@ -372,6 +375,7 @@ const SOUND: &[FieldDef] = &[
     OBJECT[3],
     OBJECT[4],
     OBJECT[5],
+    OBJECT[6],
     f("volume type", 0x34, U32, Plain, true, "E: 0x0018cbc0; 0 sphere, 1 vertical cylinder"),
     f("height", 0x38, F32, Plain, true, "E: 0x00127e20; a cylinder's"),
     f("minimum distance", 0x3c, F32, Plain, true, "E: 0x0018cbc0; used above 0"),
@@ -540,6 +544,7 @@ pub static BLOCKS: &[BlockDef] = &[
             ),
             f("facing", 0x0c, F32, Facing, true, "E: 0x0023cee1"),
             f("team", 0x10, I16, Plain, true, "V: small values; C"),
+            f("bsp index", 0x12, I16, Plain, true, "C: player start structure"),
             f(
                 "player type",
                 0x2c,

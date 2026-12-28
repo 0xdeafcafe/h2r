@@ -26,6 +26,19 @@ fn the_devices_are_listed_by_their_own_names_with_what_they_do() {
 }
 
 #[test]
+fn inspecting_a_device_leaves_play_where_it_was() {
+    let t = Temp::new("device-inspect");
+    let (mut app, mut api) = (app(&t), Api::new());
+    let asked = setup(&mut app);
+    call(&mut api, &mut app, m::DEVICE_TARGET, json!({"device":"phone"}));
+    let before = asked.borrow().len();
+    call(&mut api, &mut app, m::DEVICE_TARGET, json!({"device":"tv","view":"performance"}));
+    assert_eq!(app.devices.target_name(), Some("Sam's iPhone"));
+    assert_eq!(app.devices.performance.as_deref(), Some("tv"));
+    assert_eq!(asked.borrow().len(), before);
+}
+
+#[test]
 fn play_goes_where_it_is_told_and_says_why_it_cannot() {
     let t = Temp::new("devices-play");
     let (mut app, mut api) = (app(&t), Api::new());

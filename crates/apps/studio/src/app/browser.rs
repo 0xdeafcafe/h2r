@@ -109,6 +109,7 @@ pub mod game_setup {
     pub mod campaign;
     pub mod firefight;
     pub mod game_content;
+    pub mod objects;
     pub mod game_type;
     mod map_mode;
     mod one_open;
@@ -118,6 +119,7 @@ pub mod game_setup {
     pub mod steps;
     pub mod variant_doc;
     pub use super::campaign_levels::LevelsFrom;
+    pub(crate) use super::campaign_levels::MatchView;
     pub use super::map_setup::Saved;
     pub use super::rules_edit::Resolve;
     pub use super::script_page::{GameSetup, SetupAction};
@@ -137,6 +139,7 @@ pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
 pub mod font_edit;
+pub mod controls;
 pub mod level_fog;
 pub mod looks;
 pub mod mist_places;
@@ -208,6 +211,7 @@ pub mod package_doc {
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};
     pub use map_patch::{kept_map_patches, put_map_patch};
+    pub(super) use patches_file::put_patches_from;
     pub use patches_file::{put_patches, read_patches};
     pub(super) use read::edits_of;
     pub use read::{check, check_with, list, read, read_with};
@@ -260,13 +264,12 @@ pub mod rays;
 pub mod recordings;
 pub mod rig;
 /// The structures of the level.
-pub mod rendered_bsp {
-    mod list;
-    pub(crate) use list::inside;
-    pub use list::ScenarioBsp;
-}
+pub mod rendered_bsp;
 pub mod rules_edit;
 pub mod script_edit;
+pub(crate) mod script_live;
+#[path = "browser/script_sample.rs"]
+pub(crate) mod script_sample;
 pub mod scripts;
 pub mod shader;
 pub mod shader_edit;
@@ -404,6 +407,8 @@ pub mod links;
 mod materials;
 #[path = "browser/object_picture.rs"]
 pub(crate) mod object_picture;
+#[path = "object_pictures/browser.rs"]
+pub(crate) mod object_pictures;
 #[path = "browser/packages.rs"]
 pub(crate) mod packages;
 #[path = "browser/sky_parts.rs"]
@@ -433,8 +438,6 @@ pub(crate) mod script_files;
 pub(crate) mod screen_kit;
 #[path = "browser/side_reads.rs"]
 pub mod side_reads;
-#[path = "browser/structures.rs"]
-mod structures;
 #[path = "browser/tables.rs"]
 mod tables;
 #[path = "browser/ui_page.rs"]
@@ -543,7 +546,7 @@ pub enum Action {
     GameSetup(game_setup::SetupAction),
     /// Build a new map from a starter (`starter_map::TEMPLATES`).
     /// `replace` is never on here: a page has room for one map of each name.
-    NewMap { title: String, kind: starter_map::Kind, template: &'static str, replace: bool },
+    NewMap { title: String, kind: starter_map::Kind, template: &'static str, modes: Option<Vec<starter_map::Mode>>, replace: bool },
     SaveRules,
     /// Open other playlists.
     OpenPlaylists(PlaylistsFrom),
@@ -558,6 +561,8 @@ pub enum Action {
     OpenFont(String),
     /// Give the visitor the open font as it is.
     SaveFont,
+    /// Save the cursors, headset pointer settings and button sets together.
+    SaveControls,
     /// The picker of a game type, for a playlist's entries.
     PickGameType,
     RefreshPickerVariants,
@@ -737,7 +742,6 @@ pub struct App {
     pub cinematics: CinematicsTool,
     pub cinematic_drafts: cinematic_drafts::Drafts,
     pub(crate) piece_models: piece_models::PieceModels,
-    structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
     /// How far its objects are.
@@ -759,6 +763,7 @@ pub struct App {
     pub hopper_preset: Option<usize>,
     playlists: playlists::Held,
     pub font_edit: font_edit::FontEdit,
+    pub controls: controls::Desk,
     pub string_drafts: string_drafts::StringDrafts,
     #[cfg(feature = "web-screens")]
     pub ui_screens: ui_screens::UiScreens,
@@ -838,6 +843,7 @@ pub struct App {
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
     pub preview_light: object_light::PreviewLight,
+    pub(crate) preview_auto_brightness: f32,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
@@ -869,7 +875,8 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The tags of every map of the disc.
     pub(crate) every_map: every_map::EveryMap,
-    pub(crate) things: graph::things::Cache,
+    pub(crate) objects: graph::objects::Cache,
+    pub(crate) object_thumbnails: object_pictures::ObjectPictures,
     /// The maps the visitor built, and the one that is being built.
     pub(crate) made_maps: made_maps::MadeMaps,
     pub dialogs: made_maps::Dialogs,
@@ -889,7 +896,7 @@ pub struct App {
     /// The package saves go to, as read last.
     edit_target_seen: working_package::Seen,
     pub(crate) patch_state: patch_store::PatchState,
-    /// What the Changes page shows and has picked.
+    /// What the package page shows and has picked.
     pub(crate) changes_page: changes_view::ChangesPage,
     /// Everything that was done, and what the History page shows of it.
     pub past: past::Past,
@@ -927,7 +934,6 @@ impl App {
             env_tab: Default::default(),
             encounters: Default::default(),
             creatures: Default::default(),
-            structures: Default::default(),
             level_art: Default::default(),
             level_objects: Default::default(),
             level_scenery: Default::default(),
@@ -944,6 +950,7 @@ impl App {
             hopper_preset: None,
             playlists: Default::default(),
             font_edit: Default::default(),
+            controls: controls::Desk::default(),
             string_drafts: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
@@ -966,7 +973,8 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             every_map: Default::default(),
-            things: Default::default(),
+            objects: Default::default(),
+            object_thumbnails: Default::default(),
             made_maps: Default::default(),
             package_levels: Default::default(),
             xbox: Default::default(),
@@ -999,6 +1007,7 @@ impl App {
             art_reads: Default::default(),
             object_clock: Default::default(),
             preview_light: Default::default(),
+            preview_auto_brightness: object_light::DEFAULT_BRIGHTNESS,
             disc_waits: Default::default(),
             model_view: Default::default(),
             preview_level: Default::default(),
@@ -1078,6 +1087,9 @@ impl App {
         }
         if self.strings_in_front() {
             return (self.can_step_strings(true), self.can_step_strings(false));
+        }
+        if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) {
+            return (self.controls.can_undo(false), self.controls.can_undo(true));
         }
         if self.fonts_in_front() {
             return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
@@ -1361,6 +1373,11 @@ impl App {
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
             Action::Undo | Action::Redo if self.strings_in_front() => self.step_strings(action == Action::Undo),
             Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) => {
+                if let Err(why) = self.controls_undo(action == Action::Redo) {
+                    self.error(why);
+                }
+            }
             Action::Undo | Action::Redo if self.rig_in_front() => self.step_rig(action == Action::Undo),
             Action::Undo | Action::Redo if self.track_in_front().is_some() => {
                 if self.track_in_front() == self.camera_track_opened() {
@@ -1516,7 +1533,7 @@ impl App {
             Action::Creature(action) => self.run_creature(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
-            Action::NewMap { title, kind, template, .. } => self.run_new_map(&title, kind, template),
+            Action::NewMap { title, kind, template, modes, .. } => self.run_new_map(&title, kind, template, modes),
             Action::SaveRules => self.save_rules(),
             Action::OpenPlaylists(from) => self.playlists_from(from),
             Action::EditPlaylist(edit) => self.edit_playlist(edit),
@@ -1525,6 +1542,11 @@ impl App {
             Action::DownloadPlaylists => self.download_playlists(),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SaveControls => {
+                if let Err(why) = self.controls_save() {
+                    self.error(why);
+                }
+            }
             Action::PickGameType => self.pick_game_type(),
             Action::RefreshPickerVariants => self.playlist_choices_again(),
             Action::Script(action) => self.run_script(action),

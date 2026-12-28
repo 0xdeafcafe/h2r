@@ -305,7 +305,7 @@ impl App {
             self.encounters.gesture = None;
         }
         if self.session.encounters().is_none() {
-            return Err(Refusal::Refused("open a scenario to edit its encounters".into()));
+            return Err(Refusal::Refused("open a level to edit its encounters".into()));
         }
         let made = match action {
             EncounterAction::Select(target) => {
@@ -462,6 +462,7 @@ impl App {
     /// Select, and what a click adds follows what is selected.
     fn encounter_pick(&mut self, target: Option<Target>) {
         self.encounters.selected = target;
+        self.note_encounter_pick();
         self.encounters.placing = self.encounters.placing.map(|p| p.after(target));
     }
 
@@ -606,7 +607,7 @@ impl App {
     /// ground round it (Scatter's points, [`fill_region`]), as one step.
     /// Answers where they landed in the zone.
     fn encounter_fill(&mut self, zone: usize, area: usize) -> Result<Vec<usize>, Refusal> {
-        let state = self.session.encounters().ok_or_else(|| Refusal::Refused("no scenario is open".into()))?;
+        let state = self.session.encounters().ok_or_else(|| Refusal::Refused("no level is open".into()))?;
         let z = state.now.zone(zone)?;
         if area >= z.areas.len() {
             return Err(Refusal::Params(format!("zone {zone} has no area {area}")));
@@ -680,7 +681,8 @@ impl App {
             .now
             .zones
             .get(zone)
-            .and_then(|z| scenario_edit::encounters::audit::zone_bsp(&z.raw));
+            .and_then(|z| scenario_edit::encounters::audit::zone_bsp(&z.raw))
+            .or(self.session.current_bsp());
         let step = (fill.spacing / 2.0).max(scenario_edit::nav_view::MIN_STEP);
         let candidates: Vec<Vec3> = nav.floor_points(center, radius, height, step, bsp).into_iter().map(|(p, _)| p).collect();
         let picked = scenario_edit::nav_view::pick_spaced(

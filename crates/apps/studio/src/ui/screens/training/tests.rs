@@ -38,7 +38,7 @@ fn page(test: impl FnOnce(&mut Headless, &mut App, &Arc<Mutex<Vec<String>>>)) {
     let dir = tempfile::tempdir().unwrap();
     let (fake, log) = Fake::new();
     let mut app = with(dir.path(), fake);
-    app.dispatch(Action::OpenPage("training".into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key("training".into())));
     frames(&mut h, &mut app, 4);
     test(&mut h, &mut app, &log);
 }
@@ -94,10 +94,66 @@ fn the_steps_are_gone_along_and_one_is_kept() {
         assert!(h.scene.items.iter().any(|i| i.label.contains("training-numbers")), "the step's numbers");
 
         press(h, app, &format!("{TOOLS}##training-save"));
-        assert!(h.scene.find("###training-save-ok").is_ok(), "it asks for a name");
+        assert!(h.scene.find("pane-training-values>###training-save-ok").is_ok(), "Keep is inline in Numbers");
+        assert_eq!(app.training.step, Some(3));
+        assert!(app.training.models().is_empty(), "opening Name must not save");
         press(h, app, "###training-save-ok");
         assert_eq!(app.training.models().len(), 1);
         assert_eq!(app.training.models()[0].step, 3, "the newest step's");
+        let row = format!("###training-model-{}", app.training.models()[0].id);
+        assert!(h.scene.find(&row).is_ok());
+        press(h, app, &format!("{TOOLS}##training-undo"));
+        assert!(app.training.models().is_empty());
+        assert!(h.scene.find(&row).is_err());
+    });
+}
+
+#[test]
+fn the_bot_picker_keeps_the_chosen_opponent_until_play() {
+    page(|h, app, _| {
+        app.training_start().unwrap();
+        play_out(app);
+        app.training_save(Some(1), "Copper").unwrap();
+        app.training_save(Some(2), "Silver").unwrap();
+        frames(h, app, 4);
+        press(h, app, "###training-second-player-value");
+        press(h, app, "###training-pick-0");
+        press(h, app, "###training-choose-bot-ok");
+        assert!(app.training.versus.is_none());
+        assert!(h.scene.find("###training-choose-bot-ok").is_err());
+        let easy = Player::of(Skill::Easy);
+        assert!(h.scene.find(&format!("{}###training-second-player-value", easy.name)).is_ok());
+        press(h, app, "###training-versus-play");
+        assert_eq!(app.training.versus.as_ref().unwrap().b.name, easy.name);
+    });
+}
+
+#[test]
+fn changing_step_does_not_change_the_players_in_a_test() {
+    page(|h, app, _| {
+        app.training_start().unwrap();
+        app.training.gate = Gate::Free;
+        let now = turns(app, Instant::now(), 90);
+        app.training_save(Some(1), "Copper").unwrap();
+        frames(h, app, 4);
+        press(h, app, "###training-step-2");
+        press(h, app, &format!("{TOOLS}##training-compare"));
+        assert!(app.training.versus.is_none());
+        press(h, app, "###training-versus-play");
+        let open = app.training.open.as_ref().unwrap();
+        let v = app.training.versus.as_ref().unwrap();
+        assert!(v.includes(&open.id, 2));
+        assert_eq!(v.a.params, open.run.steps[1].params);
+        assert_eq!(v.b.name, "Copper");
+        press(h, app, "###training-step-3");
+        app.training.gate = Gate::Free;
+        turns(app, now, 60);
+        frames(h, app, 4);
+        assert_eq!(app.training.step, Some(3));
+        assert_eq!(app.training.versus.as_ref().unwrap().state, State::Done);
+        for id in ["Step 2###training-versus-0", "Copper###training-versus-1", "###training-trace-0"] {
+            assert!(h.scene.find(id).is_ok(), "{id}");
+        }
     });
 }
 

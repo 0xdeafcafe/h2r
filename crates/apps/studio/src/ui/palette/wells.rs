@@ -17,7 +17,7 @@ use crate::app::App;
 use crate::app::assets::AssetId;
 use crate::app::graph::Address;
 use crate::app::map_pack::Picture;
-use crate::app::thing_pictures::{Stands, seen_by_its_model};
+use crate::app::object_pictures::{Stands, seen_by_its_model};
 use crate::app::{kinds, tag_api};
 use crate::fields::fx::FxUi;
 use crate::ui::kit::icon;

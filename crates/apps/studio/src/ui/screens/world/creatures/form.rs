@@ -2,7 +2,7 @@
 //! the picked flock is of, how many there are, where they stay, come from
 //! and go, and its numbers to type. With none picked, what the next one is.
 
-use ::content::creatures_doc::{Flock, MANNERS, N, Rule, Sink, Source};
+use ::content::creatures_doc::{Flock, MANNERS, MOST_CREATURES, N, Rule, Sink, Source};
 use dear_imgui_rs::{Key, Ui};
 
 use super::behaviour::{self, Sheet};
@@ -18,7 +18,7 @@ use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Row, Table};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
@@ -157,7 +157,7 @@ impl Form {
             if let Some(id) = self.creature(cx, &flock.creature) {
                 act(cx, set(Change::Creature(id)));
             }
-            if self.band(ui, "flock-many", "How many", "", || {}) {
+            if self.band(ui, "flock-many", "Population", "", || {}) {
                 many(cx, &flock, &drag);
             }
             let mut again = false;
@@ -172,6 +172,9 @@ impl Form {
             }
             self.sources(cx, f, &flock, pick, &drag);
             self.sinks(cx, f, &flock, pick, &drag);
+            if std::mem::take(&mut sheet.reveal_controls) {
+                self.folded.retain(|id| *id != "flock-does");
+            }
             if self.band(ui, "flock-does", "What they do", flock.manner().map_or("their own way", |m| m.name), || {}) {
                 rules(cx, &flock, sheet, &set, &drag);
             }
@@ -258,16 +261,21 @@ pub(super) fn look(cx: &mut Cx<'_, '_>, creature: &str) {
     parts::open_tag(cx, path, Some(*b"crea"));
 }
 
+fn population(ui: &Ui, [least, most]: [i16; 2]) -> Option<[i16; 2]> {
+    let count = |id, tip, value, limit| {
+        let ask = Ask { id, tip, step: (0.1, 0), ends: Some([0.0, f32::from(limit)]), unit: "" };
+        ask.show(ui, f32::from(value)).map(|v| v.round() as i16)
+    };
+    let cap = Tip::new("Maximum", "Sets how many creatures the flock can have at once");
+    let stored = Tip::new("Stored minimum", "This value is saved with the flock and has no confirmed effect in the game");
+    let cap = count("flock-most", cap, most, MOST_CREATURES).map(|v| [least.min(v), v]);
+    let stored = count("flock-least", stored, least, most.clamp(0, MOST_CREATURES)).map(|v| [v, most]);
+    cap.or(stored)
+}
+
 fn many(cx: &mut Cx<'_, '_>, flock: &Flock, drag: &dyn Fn(Change) -> Do) {
     let ui = cx.ui;
-    let [least, most] = flock.count;
-    let count = |id: &str, name: &str, does: &str, value: i16| {
-        let ask = Ask { id, tip: Tip::new(name, does), step: (0.1, 0), ends: Some([0.0, 40.0]), unit: "" };
-        ask.show(ui, f32::from(value)).map(|v| v.round().clamp(0.0, f32::from(::content::creatures_doc::MOST_CREATURES)) as i16)
-    };
-    let to = count("flock-most", "At most", "How many there are when all have come", most).map(|v| [least.min(v), v]);
-    let to = to.or(count("flock-least", "At least", "The game keeps this number and was not seen to use it", least).map(|v| [v, most.max(v)]));
-    if let Some(to) = to {
+    if let Some(to) = population(ui, flock.count) {
         act(cx, drag(Change::Count(to)));
     }
     for n in [N::Rate, N::SizeLow, N::SizeHigh] {
@@ -404,31 +412,55 @@ fn rules(cx: &mut Cx<'_, '_>, flock: &Flock, sheet: &mut Sheet, set: &dyn Fn(Cha
             act(cx, set(Change::Manner(manner)));
         }
     });
-    for rule in Rule::ALL {
-        let id = format!("flock-rule-{}", rule.id());
-        if let Some(on) = check(ui, &id, Tip::new(rule.name(), rule.does()), flock.has(rule)) {
-            if on {
-                sheet.pick(rule);
+    rule_ticks(ui, flock, |rule, on| {
+        if on {
+            sheet.pick(rule);
+        }
+        act(cx, set(Change::Rule(rule, on)));
+    });
+    if let Some((title, numbers)) = sheet.inspected(flock) {
+        menu::group(ui, title);
+        for n in numbers {
+            if let Some(v) = number(ui, flock, n) {
+                act(cx, drag(Change::Number(n, v)));
             }
-            act(cx, set(Change::Rule(rule, on)));
         }
     }
-    // What is picked in the graph has its numbers here, to type.
-    let picked = sheet.picked();
-    let of: Vec<N> = match picked.map(behaviour::numbers_of).filter(|of| !of.is_empty()) {
-        Some(of) => of,
-        None => vec![N::Throttle, N::MaxThrottle, N::TurnsOver],
-    };
-    menu::group(ui, picked.and_then(behaviour::title).unwrap_or("Speed"));
-    for n in of {
-        if let Some(v) = number(ui, flock, n) {
-            act(cx, drag(Change::Number(n, v)));
-        }
-    }
+    speed(ui, flock, &mut sheet.speed_open, |change| act(cx, drag(change)));
     let mut show = false;
     land::acts(ui, |_| show = Button::new("flock-graph", "Show the graph", "Brings the graph of what they do in front").icon(Icon::Graph).show(ui));
     if show {
         cx.show_pane("behaviour");
+    }
+}
+
+fn rule_ticks(ui: &Ui, flock: &Flock, mut edit: impl FnMut(Rule, bool)) {
+    let widest = Rule::ALL.iter().map(|r| ui.calc_text_size(r.name())[0]).fold(0.0, f32::max);
+    let width = ui.content_region_avail()[0];
+    let cell = widest + size::CHECK + space::tab() + 2.0 * space::edge();
+    let columns = if width >= 2.0 * cell { 2 } else { 1 };
+    let Some(table) = Table::plain(ui, "flock-rules", columns, [width, 0.0]) else { return };
+    for pair in Rule::ALL.chunks(columns) {
+        table.row(size::ROW);
+        for &rule in pair {
+            table.next_cell();
+            let id = format!("flock-rule-{}", rule.id());
+            let mut on = flock.has(rule);
+            if button::check(ui, &id, &Tip::new(rule.name(), rule.does()), &mut on, false, None) {
+                edit(rule, on);
+            }
+        }
+    }
+}
+
+fn speed(ui: &Ui, flock: &Flock, open: &mut bool, mut edit: impl FnMut(Change)) {
+    form::band(ui, "flock-speed", "Speed", "", open);
+    if *open {
+        for n in [N::Throttle, N::MaxThrottle] {
+            if let Some(v) = number(ui, flock, n) {
+                edit(Change::Number(n, v));
+            }
+        }
     }
 }
 
@@ -441,4 +473,74 @@ fn game(cx: &mut Cx<'_, '_>, flock: &Flock, set: &dyn Fn(Change) -> Do) {
     let n = cx.app.session.flocks().iter().filter(|f| f.bsp == flock.bsp).count();
     let most = ::content::creatures_doc::MOST;
     land::say(ui, if n > most { Level::Error } else { Level::Info }, &format!("{n} of the {most} flocks the game runs in one structure"));
+}
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    use dear_imgui_rs::Condition;
+
+    use super::*;
+    use crate::headless::{Headless, ONE_CONTEXT};
+
+    fn draw(h: &mut Headless, flock: &mut Flock, open: &mut bool) {
+        h.draw(|ui| {
+            ui.window("Flock controls")
+                .position([24.0, 24.0], Condition::Always)
+                .size([304.0, 400.0], Condition::Always)
+                .build(|| {
+                    if let Some(count) = population(ui, flock.count) {
+                        flock.count = count;
+                    }
+                    let mut toggled = None;
+                    rule_ticks(ui, flock, |rule, on| toggled = Some((rule, on)));
+                    if let Some((rule, on)) = toggled {
+                        flock.rule(rule, on);
+                    }
+                    speed(ui, flock, open, |_| {});
+                });
+        }).unwrap();
+    }
+
+    fn click(h: &mut Headless, flock: &mut Flock, open: &mut bool, id: &str) {
+        let (_, at) = h.scene.find(id).unwrap();
+        for down in [false, true, false] {
+            h.mouse(at, down);
+            draw(h, flock, open);
+        }
+    }
+
+    #[test]
+    fn the_rule_tick_edits_the_flock_and_speed_opens_both_fields() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else { return };
+        let mut flock = Flock::default();
+        flock.rule(Rule::Middle, false);
+        let mut open = false;
+        draw(&mut h, &mut flock, &mut open);
+        click(&mut h, &mut flock, &mut open, "###flock-rule-middle");
+        assert!(flock.has(Rule::Middle));
+        assert!(h.scene.find("##flock-max_throttle-press").is_err());
+        click(&mut h, &mut flock, &mut open, "###flock-speed");
+        assert!(open);
+        assert!(h.scene.find("##flock-throttle-press").is_ok());
+        assert!(h.scene.find("##flock-max_throttle-press").is_ok());
+        assert!(h.scene.find("##flock-turns_over-press").is_err());
+    }
+
+    #[test]
+    fn typing_a_stored_minimum_does_not_raise_the_population_cap() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else { return };
+        let mut flock = Flock { count: [2, 12], ..Flock::default() };
+        let mut open = false;
+        draw(&mut h, &mut flock, &mut open);
+        click(&mut h, &mut flock, &mut open, "##flock-least-press");
+        h.type_text("20");
+        draw(&mut h, &mut flock, &mut open);
+        h.hold(Key::Enter, true);
+        draw(&mut h, &mut flock, &mut open);
+        h.hold(Key::Enter, false);
+        draw(&mut h, &mut flock, &mut open);
+        assert_eq!(flock.count, [12, 12]);
+    }
 }

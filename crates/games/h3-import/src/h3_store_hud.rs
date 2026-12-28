@@ -103,6 +103,16 @@ fn half_id(p: &hud::Piece) -> Option<String> {
     Some(format!("{}:{}:{:08x}:{:08x}:{}", half.word(), p.offset.0, p.registration[0].to_bits(), p.scale[0].to_bits(), p.flags & 1))
 }
 
+/// Keep replaceable pictures distinct from other widgets that use the same
+/// source sprite and tint.
+fn tint_variant(role: hud::Role, tint: &hud::Tint) -> String {
+    let mut name = hud::tint_name(tint);
+    if role == hud::Role::WeaponPicture {
+        name.push_str("_weapon_picture");
+    }
+    name
+}
+
 /// Puts the map's HUDs, as the import's step: failures are named errors of
 /// the report, never a stop.
 pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport, variants: &mut BTreeMap<TagKey, String>, digits: Result<&h3_assets::ramp::DigitSheet, &str>) {
@@ -198,9 +208,12 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 step.ramps.add(&o);
                 ramps.insert((bitmap.0, p.sequence, legacy), (rkey, h));
             }
-            // One baked sprite a sprite and colour set (`hud::tinted`).
+            // Bake one image for each sprite and colour set, with a separate
+            // image when a weapon picture shares the same source.
             let mut untinted = Vec::new();
-            for p in plan.pieces.iter().filter(|p| p.role == hud::Role::Static) {
+            for p in plan.pieces.iter().filter(|p| {
+                matches!(p.role, hud::Role::Static | hud::Role::WeaponPicture)
+            }) {
                 let Some(bitmap) = p.bitmap else { continue };
                 let t = match hud::tint(p, &palette) {
                     Ok(t) => t,
@@ -209,7 +222,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                         continue;
                     }
                 };
-                let tname = hud::tint_name(&t);
+                let tname = tint_variant(p.role, &t);
                 let half = half_id(p);
                 let done = match &half {
                     Some(id) => halves.contains_key(&(bitmap.0, p.sequence, tname.clone(), id.clone())),
@@ -325,9 +338,10 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     glows.get(&(p.bitmap?.0, p.sequence)).cloned()
                 } else {
                     let t = hud::tint(p, &palette).ok()?;
+                    let variant = tint_variant(p.role, &t);
                     match half_id(p) {
-                        Some(id) => halves.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t), id)).cloned(),
-                        None => tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned(),
+                        Some(id) => halves.get(&(p.bitmap?.0, p.sequence, variant, id)).cloned(),
+                        None => tints.get(&(p.bitmap?.0, p.sequence, variant)).cloned(),
                     }
                 }
             })
@@ -372,6 +386,14 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
 mod tests {
     use super::*;
     use h3_assets::ramp::Shader;
+
+    #[test]
+    fn a_weapon_picture_with_the_same_sprite_and_tint_has_its_own_bitmap_key() {
+        let tint = hud::Tint { crosshair: false, colours: [[0.5; 3]; 4], sa: 0.0 };
+        let ordinary = tint_variant(hud::Role::Static, &tint);
+        assert_eq!(ordinary, hud::tint_name(&tint));
+        assert_eq!(tint_variant(hud::Role::WeaponPicture, &tint), format!("{ordinary}_weapon_picture"));
+    }
 
     #[test]
     fn both_score_rows_keep_a_backing_at_zero_without_changing_the_arming_meter() {

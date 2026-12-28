@@ -156,6 +156,10 @@ impl VrTuning {
             ("menu.width_m", self.menu.width_m),
             ("menu.ray_width_m", self.menu.ray_width_m),
             ("menu.dot_m", self.menu.dot_m),
+            ("menu.cursor_deg", self.menu.cursor_deg),
+            ("menu.fast_dps", self.menu.fast_dps),
+            ("menu.resume_deg", self.menu.resume_deg),
+            ("menu.stick_threshold", self.menu.stick_threshold),
             ("menu.trigger_press", self.menu.trigger_press),
             ("menu.follow_delay_s", self.menu.follow_delay_s),
             ("menu.follow_glide_s", self.menu.follow_glide_s),
@@ -263,6 +267,14 @@ impl VrTuning {
         }
         if f.view_deg > 180.0 {
             return Err(format!("middle_finger.view_deg must be at most 180, not {}", f.view_deg));
+        }
+        for (name, value) in [("smooth_ms", self.menu.smooth_ms), ("press_hold_ms", self.menu.press_hold_ms)] {
+            if !(0.0..=1000.0).contains(&value) {
+                return Err(format!("menu.{name} must be in 0..1000"));
+            }
+        }
+        if self.menu.cursor_deg >= 180.0 || self.menu.resume_deg >= 90.0 || self.menu.stick_threshold > 1.0 {
+            return Err("menu.cursor_deg must be below 180, resume_deg below 90 and stick_threshold at most 1".into());
         }
         if !self.menu.drop_m.is_finite() {
             return Err(format!("menu.drop_m must be a number, not {}", self.menu.drop_m));
@@ -464,8 +476,18 @@ pub struct Menu {
     pub dominant_left: bool,
     /// The laser's thickness, metres.
     pub ray_width_m: f32,
-    /// The dot at the laser's hit, its diameter in metres.
+    /// Fallback disc diameter in metres for clients without cursor art.
     pub dot_m: f32,
+    /// Apparent diameter of the cursor motif at the panel.
+    pub cursor_deg: f32,
+    /// Time constant at rest, and angular speed at which smoothing stops.
+    pub smooth_ms: f32,
+    pub fast_dps: f32,
+    /// Maximum freeze during a partial squeeze, before a full press.
+    pub press_hold_ms: f32,
+    /// Hand travel to reclaim hover from the left stick, and its dead zone.
+    pub resume_deg: f32,
+    pub stick_threshold: f32,
     /// The trigger value that clicks, and the one it releases at.
     pub trigger_press: f32,
     pub trigger_release: f32,
@@ -493,6 +515,12 @@ impl Default for Menu {
             dominant_left: false,
             ray_width_m: 0.004,
             dot_m: 0.025,
+            cursor_deg: 0.8,
+            smooth_ms: 40.0,
+            fast_dps: 60.0,
+            press_hold_ms: 90.0,
+            resume_deg: 0.65,
+            stick_threshold: 0.35,
             trigger_press: 0.6,
             trigger_release: 0.4,
             follow_delay_s: 1.5,
@@ -1322,7 +1350,16 @@ pub fn reset() {
 mod tests {
     use super::*;
 
-    /// The shipped values, as the constants they replaced held them.
+    #[test]
+    fn menu_pointer_tuning_accepts_instant_tracking_and_rejects_bad_limits() {
+        let t = VrTuning::parse("menu: {smooth_ms: 0, press_hold_ms: 0, cursor_deg: 1.2}").unwrap();
+        assert_eq!(t.menu.cursor_deg, 1.2);
+        for bad in ["smooth_ms: -1", "fast_dps: 0", "cursor_deg: 180", "press_hold_ms: .nan",
+                    "resume_deg: 0", "stick_threshold: 2"] {
+            assert!(VrTuning::parse(&format!("menu: {{{bad}}}")).is_err(), "{bad}");
+        }
+    }
+
     #[test]
     fn the_stream_is_ten_bit_by_default_and_the_tuning_turns_it_off() {
         assert!(Stream::default().ten_bit);

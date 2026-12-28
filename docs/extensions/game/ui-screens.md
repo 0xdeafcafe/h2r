@@ -507,10 +507,12 @@ d-pad bits and writes A and B to the pad's pressure array. It reads the pointer
 (`input::pointer`: a frame position, a moved flag, button edges, wheel
 notches) and publishes `menu_up`, true while a screen takes the pad.
 
-In Quest, aim either controller at the floating menu and pull its
-trigger. The visible ray keeps control until it leaves the panel or the
-other hand clicks. The cursor is drawn into both eyes at the same spot.
-[Quest pose and menu input](vr-head-look.md#immersive-pose)
+On Quest the [VR menu panel](vr-menu-panel.md) takes a single controller.
+A stationary hand acquires a new target as soon as it appears. Small
+movements inside that target leave a focus walk alone. Stick navigation
+suspends pointing. A press retains its own point until the pad reads it.
+The Quest draws the species and pressed variants of the centred dot in
+both eyes. The display renderer omits its arrow while the panel owns input.
 
 ```
 pointer -> hit(frame pos) -> widget under it
@@ -520,7 +522,7 @@ pointer -> hit(frame pos) -> widget under it
 
 | Input | Pad |
 |---|---|
-| Hover, pointer moved | d-pad steps until the focus is the widget: up or down between rows of one list, the larger axis between the rest. One step is a press and a release, so a step is one `0x24c1c5` focus step. The focus is left alone while the pointer rests. |
+| Mouse movement or a new hand target | d-pad steps until the focus is the widget: up or down between rows of one list, the larger axis between the rest. One step is a press and a release, so a step is one `0x24c1c5` focus step. The focus is left alone while the pointer rests. |
 | Primary press | Walk to the hovered widget, allowing 500 ms per step, then hold A for two reads. A screen change ends the pulse immediately. |
 | Secondary press | B. |
 | Wheel notch | One up or down step; the hover walk stops until the pointer moves. |
@@ -528,16 +530,22 @@ pointer -> hit(frame pos) -> widget under it
 A walk ends when a step leaves the focus where it was (a list's edge, a
 widget the d-pad cannot reach) or after 48 steps. A new screen drops it.
 
-`hit` names the owner and the widget under a point: the same owner
-`ui.audit` reports (a dialog wins over the menu beneath; none while the
-screen's transition bits, `+0x42 & 3`, are set), then the last enabled
-candidate in the tree whose rectangle holds the point.
+`hit` picks the last enabled candidate covering the point on the settled
+receiver. The shared modal windows 0 to 3, including the keyboard, take
+priority over a personal menu. The `ui.audit` token still requires one
+unambiguous receiver. A pending screen or transition blocks dispatch.
+An occupied channel keeps Pause on the panel through a transition.
 
 | Candidate | Rule |
 |---|---|
 | Row | Type 2, enabled, `+0x70` bound, child of a type 1 list; `row` is the datum index. |
 | Button | Type 3, enabled; `row` is `+0xf8`. |
 | Tab strip | Type 5; only its selected child (`+0x70`) is searched. |
+
+The main menu and Xbox Live move the labels independently of the row
+containers (`custom_games::repitch`). The first enabled text child with
+area supplies the hit rectangle on those lists and for empty containers.
+The list and bound datum index identify the row even if it changes widget.
 
 A rectangle is the widget header (`+0x20`, moved by the animated offset at
 `+0x58`) in canvas units, read by `scene_extract::ui::widget_rect`. The
@@ -564,7 +572,15 @@ characters, so a switch never moves the click point; the dots' is
 
 ### The cursor
 
-While `menu_up` is true and the active pointer has a position, the display
+[Studio cursor sets](../../apps/studio/design/controls.md) override the
+built-in pictures per character. The last enabled assignment wins.
+`game-core/src/pointer_cursor/package.rs` fits Rest and Pressed into the
+existing 128 px source, aligning the authored hot spot with (8, 8). The
+renderer caches the four variants on first use. Relaunch after changing
+art. A private game capture omits the desktop pointer, so check it in the
+game window. The [headset](vr-menu-panel.md) receives a centred pair.
+
+On desktop, while `menu_up` is true and the active pointer has a position, the display
 renderer draws one cursor quad over the frame's last view
 (`native_render::cursor`, appended after the frame's ops in
 `Renderer::draw`). It goes through the overlay stage's `OverlayGpu` as a
@@ -576,7 +592,7 @@ source (`render_glue::install_game`), so a private capture carries none.
 |---|---|
 | Size | 32 px on the 640x480 canvas, scaled by `min(w / 640, h / 480)` of the target |
 | Hot spot | (8, 8) of the 128 px source, on the pointer |
-| Art | `content/ui/art/cursor-{human,covenant}[-pressed].png`; pressed while the primary button is held |
+| Default art | `content/ui/art/cursor-{human,covenant}[-pressed].png`; pressed while the primary button is held |
 | Species | The model byte of controller 0's profile appearance block (`live_telemetry::layout::APPEARANCE_MODEL`, read by `pointer_cursor::note_species` at each pad read): Elite (1) takes covenant, anything else human |
 
 A missing or unreadable file is one `logging::gap!` and the cursor draws
@@ -623,8 +639,17 @@ package drops cached images for missing files and keeps unsaved edits.
 
 ### Font ids
 
-A text block's font index (`+0xa`, read at `0x2537d7`; flag
-bit 3 forces 1) becomes the widget's font id. Every text measure and draw
+A text block's font index (`+0xa`, read at `0x2537d7`) becomes the
+widget's font id. For a pane caption with flag bit 3, `Disc::block_face`
+uses font 1, no shadow and the shared scale at `wigl +0x4c`
+([`0x253765`, `0x22d04c`](../../engine/native-render/ui/native-menus-overlay.md)).
+The widget carries that scale as `caption_scale`. Wrapping, the baseline
+test, drawing and overflow checks apply it to font metrics. The rectangle
+stays in UI units. The Settings sample in
+`content/ui/retail-samples/settings.yaml` draws its two row labels from
+the screen's string table and focuses the row for the active pane.
+
+Every text measure and draw
 maps an id through the 11-entry table at `0x4e28f4` (`0x1407d8`,
 `0x122540`) to a slot (`0x1224c0`, under 10, stride `0x1d0` from
 `0x4e2920`), and the font init (`0x121fc0`) fills those slots line by line

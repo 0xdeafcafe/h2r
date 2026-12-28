@@ -978,6 +978,18 @@ impl ScreenDoc {
             return err("settings.host".into(), format!("{:?} is not one of {SETTINGS_HOSTS:?}", st.host));
         }
         let menu = st.host == "menu";
+        if let Some(w) = self.widget("caption") {
+            let (Some(c), Some(text), Some([x, y]), Some([width, height])) = (&w.component, &w.text, w.at, w.size) else {
+                return err("widgets.caption".into(), "A caption needs a text style, words, position and size".into());
+            };
+            if !menu || !c.starts_with("text.") || w.art.is_some() || !slots_of(text).is_ok_and(|slots| slots.is_empty()) {
+                return err("widgets.caption".into(), "A menu caption contains plain text in a text style".into());
+            }
+            design.text_style(c)?;
+            if width == 0 || height == 0 || width > 640 || height > 480 || x.checked_add(width as i16).is_none() || y.checked_sub(height as i16).is_none() {
+                return err("widgets.caption.size".into(), "Give the caption a positive size up to 640 by 480".into());
+            }
+        }
         match (&st.icon, menu) {
             (Some(i), true) => {
                 if let Err(what) = crate::ui_kit::dialog::icon::check(i) {

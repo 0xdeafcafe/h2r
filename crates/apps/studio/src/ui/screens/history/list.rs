@@ -1,19 +1,21 @@
-//! The list at the left: a search, three filters, then what waits, what is
+//! The list at the left: search and filters, then what waits, what is
 //! not saved and the days. Only the rows in sight are drawn, and only their
 //! pictures are asked for.
 
 use dear_imgui_rs::Ui;
 
+use super::rows::Rows;
 use super::shown::{taken_back, taken_in};
 use super::{FIND_KEY, History, hour, icon, keep, opens, undo, upload};
 use crate::app::dates::date_line;
+use crate::app::frame::plural;
 use crate::app::past::rows::Row;
 use crate::app::past::{Ask, Entry, Filter, Kind, Stands, Who};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::moment::{HEAD, MOMENT, Moment, POINT, SITTING, head, point, sitting};
+use crate::ui::kit::moment::{HEAD, MOMENT, Moment, POINT, SITTING, day_head, head, point, sitting};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{Touch, end_at, scroll};
@@ -32,11 +34,11 @@ pub(super) struct List {
 
 impl List {
     /// The rows are others by now: finds where each stands.
-    pub(super) fn stand(&mut self, rows: &[Row]) {
+    pub(super) fn stand(&mut self, rows: &Rows) {
         self.tops.clear();
         self.tops.push(0.0);
         let mut at = 0.0;
-        self.tops.extend(rows.iter().map(|row| {
+        self.tops.extend(rows.visible().map(|row| {
             at += height(row);
             at
         }));
@@ -63,12 +65,10 @@ fn height(row: &Row) -> f32 {
 
 /// Who did it, when, and how much, in one line.
 fn about(entry: &Entry) -> String {
-    let more = match entry.stands {
-        Stands::Undone => ", undone".to_owned(),
-        _ if entry.edits > 1 => format!(", {} edits", entry.edits),
-        _ => String::new(),
-    };
-    format!("{}, {}{more}", entry.who_words(), hour(entry.at))
+    let time = if entry.at == 0 { "Time unknown".into() } else { hour(entry.at) };
+    let edits = plural(entry.edits, "edit", "edits");
+    let state = if entry.stands == Stands::Undone { ", undone" } else { "" };
+    format!("{time} · {edits} · {}{state}", entry.who_words())
 }
 
 impl History {
@@ -80,7 +80,7 @@ impl History {
         let top = ui.cursor_screen_pos()[1];
         ui.set_cursor_screen_pos([x, top]);
         let room = [width, (y + cx.room[1] - top).max(1.0)];
-        if self.rows.is_empty() {
+        if self.rows.visible().len() == 0 {
             let find = cx.app.past.page.filter.find.clone();
             let words = if find.is_empty() { "Nothing like that was done".to_owned() } else { format!("Nothing has \u{201c}{find}\u{201d} in it") };
             let all = Some(("Show everything", "Empties the search and the filters"));
@@ -126,7 +126,21 @@ impl History {
         if let Some(n) = Combo::new("history-package", tip, packages[on], each).choose(ui, &packages, on) {
             filter.package = (n > 0).then(|| packages[n].to_owned());
         }
-        end_at(ui, [x, y + size::FIELD + space::EDGE]);
+        let under = y + size::FIELD + space::EDGE;
+        #[cfg(feature = "native")]
+        {
+            use crate::app::review::State;
+            ui.set_cursor_screen_pos([x + space::EDGE, under]);
+            let choices: Vec<&str> = ["Every entry", "All proposals"].into_iter().chain(State::ALL.iter().map(|s| s.label())).collect();
+            let on = filter.review.and_then(|state| State::ALL.iter().position(|&s| s == state)).map_or(usize::from(filter.reviews_only), |n| n + 2);
+            let tip = Tip::new("Review state", "Lists proposals with this verdict");
+            if let Some(n) = Combo::new("history-review-state", tip, choices[on], inner).choose(ui, &choices, on) {
+                filter.reviews_only = n > 0;
+                filter.review = n.checked_sub(2).map(|n| State::ALL[n]);
+            }
+        }
+        let extra = if cfg!(feature = "native") { size::FIELD + space::EDGE } else { 0.0 };
+        end_at(ui, [x, under + extra]);
     }
 
     fn draw_rows(&mut self, cx: &mut Cx<'_, '_>) {
@@ -137,22 +151,33 @@ impl History {
         let picked = cx.app.past.page.picked.as_deref().and_then(|key| self.book.place(key));
         let sought = cx.app.past.page.sought;
         let to_show = std::mem::replace(&mut self.list.sought, sought) != sought;
+        if to_show && picked.is_some_and(|entry| self.rows.reveal(entry)) {
+            self.list.stand(&self.rows);
+        }
         // Entries later than what is looked at stand faint.
         let then = cx.app.past.page.then.as_ref().and_then(|key| self.book.entry(key)).map(|e| e.at);
         let book = self.book.clone();
-        if to_show && let Some(n) = self.rows.iter().position(|row| picked.is_some() && row.entry() == picked) {
-            bring(ui, y + self.list.tops[n], height(&self.rows[n]), sight);
+        if to_show && let Some(n) = self.rows.visible().position(|row| picked.is_some() && row.entry() == picked) {
+            bring(ui, y + self.list.tops[n], height(&self.rows.get(n).0), sight);
         }
         let mut wants = Vec::new();
+        let mut toggled = None;
         for n in self.list.sight(sight.map(|at| at - y)) {
-            let row = &self.rows[n];
+            let (row, day) = self.rows.get(n);
             let on = picked.is_some() && row.entry() == picked;
             ui.set_cursor_screen_pos([x, y + self.list.tops[n]]);
             match row {
-                Row::Head { words, count } => {
-                    let asks = matches!(self.rows.get(n + 1), Some(Row::Entry(e)) if book.entries()[*e].stands == Stands::Waiting);
-                    head(ui, words, *count, asks.then_some(t::LINK), width);
-                }
+                Row::Head { words, count } => match day {
+                    Some(day) => {
+                        if day_head(ui, &day.id(), words, *count, self.rows.is_open(*day), width) {
+                            toggled = Some(*day);
+                        }
+                    }
+                    None => {
+                        let waits = matches!(&self.rows.get(n + 1).0, Row::Entry(e) if book.entries()[*e].stands == Stands::Waiting);
+                        head(ui, words, *count, waits.then_some(t::LINK), width);
+                    }
+                },
                 Row::Sitting(words) => sitting(ui, words, width),
                 Row::Entry(e) => {
                     let entry = &book.entries()[*e];
@@ -162,7 +187,7 @@ impl History {
                     }
                     let picture = small.and_then(|art| upload(&mut self.pictures, cx.gpu, &entry.key, &art));
                     let note = about(entry);
-                    let full = format!("{}. {}", entry.package, date_line(entry.at));
+                    let full = format!("{note}. {}. {}", entry.package, date_line(entry.at));
                     let moment = Moment {
                         id: &format!("history-{}", entry.key),
                         tip: Tip::new(&entry.words, "Shows what it changed").note(&full),
@@ -193,6 +218,12 @@ impl History {
         }
         cx.app.past_small(&wants);
         end_at(ui, [x, y + self.list.tops.last().copied().unwrap_or(0.0) + space::EDGE]);
+        if let Some(day) = toggled {
+            // Only rows below the heading change their offsets. Leave the child
+            // at its current scroll position, subject to its new extent.
+            self.rows.toggle(day);
+            self.list.stand(&self.rows);
+        }
     }
 }
 
@@ -239,23 +270,4 @@ fn answers(ui: &Ui, entry: &Entry, on: &Touch, asks: &mut Vec<Ask>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn of_twenty_thousand_rows_only_those_in_sight_are_drawn() {
-        let mut rows: Vec<Row> = (0..20_000).map(Row::Entry).collect();
-        rows.insert(0, Row::Head { words: "Today".into(), count: 20_000 });
-        let mut list = List::default();
-        list.stand(&rows);
-        let room = 10.0 * MOMENT;
-        for scrolled in [0.0, 3.0 * MOMENT, 9_000.0 * MOMENT, 19_990.0 * MOMENT] {
-            let shown = list.sight([scrolled, scrolled + room]);
-            assert!(shown.len() <= 14, "{} rows at {scrolled}", shown.len());
-            assert!(list.tops[shown.start] <= scrolled && list.tops[shown.end] >= (scrolled + room).min(list.tops[rows.len()]), "{shown:?} at {scrolled}");
-        }
-        assert_eq!(list.sight([0.0, room]).start, 0);
-        list.stand(&[]);
-        assert!(list.sight([0.0, room]).is_empty());
-    }
-}
+mod tests;

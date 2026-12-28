@@ -27,6 +27,8 @@ use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
 
+mod nearby;
+
 /// The narrowest a picture stands, and the room between two.
 const LEAST: f32 = 196.0;
 const GAP: f32 = 12.0;
@@ -45,6 +47,7 @@ const SORTS: &str = "The order they stand in";
 
 #[derive(Default)]
 pub(super) struct Gallery {
+    nearby: nearby::Nearby,
     /// The heads and what stands under each, as of this frame.
     groups: Vec<(String, Vec<Key>)>,
     /// The heads that are folded.
@@ -62,6 +65,10 @@ pub(super) struct Gallery {
 }
 
 impl Gallery {
+    pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>, open: Option<&Thing>) -> Option<Ask> {
+        self.nearby.draw(cx, open, &mut self.go)
+    }
+
     /// Read the list as the page has it now.
     pub(super) fn read(&mut self, app: &App) {
         let now = now_ms();

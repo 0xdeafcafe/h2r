@@ -60,6 +60,20 @@ fn a_day_with_the_ground_before_and_after() {
 }
 
 #[test]
+fn the_comparison_switch_keeps_the_entry_and_its_values() {
+    state("day-beside", || sample::day("hill"), &["###history-compare", "###history-when", "###history-undo"], |h, app| {
+        click(h, app, "##history-way-1");
+        assert_eq!(app.past.page.way, Way::Beside);
+        assert_eq!(app.past.page.picked.as_deref(), Some("hill"));
+        assert!(h.scene.find("###history-value-0").is_ok());
+        h.step(app, &Step::Key(dear_imgui_rs::Key::Key1, 1)).unwrap();
+        h.frames(app, 2).unwrap();
+        assert_eq!(app.past.page.way, Way::Line);
+        assert!(h.scene.find("###history-compare").is_ok());
+    });
+}
+
+#[test]
 fn a_model_before_and_after() {
     shot("model", || sample::day("rifle"), &["###history-compare", "###history-undo"]);
 }

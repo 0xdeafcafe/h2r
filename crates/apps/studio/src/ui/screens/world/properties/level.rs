@@ -12,14 +12,12 @@ use super::{Cx, fact, shown};
 #[cfg(feature = "native")]
 use crate::app::Action;
 use crate::app::MapFacts;
-#[cfg(feature = "native")]
-use crate::app::bsp_areas::AreaAction;
 use crate::theme;
 use crate::ui::kit::button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Limit, TagField, TagHit};
 #[cfg(feature = "native")]
-use crate::ui::kit::field::{Combo, TextField};
+use crate::ui::kit::field::TextField;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::Draft;
@@ -84,10 +82,6 @@ impl LevelSide {
             && band(ui, shut, "level-limits", "Limits", "")
         {
             limits(cx, facts);
-        }
-        #[cfg(feature = "native")]
-        if cx.app.scenario_bsps().len() > 1 && band(ui, shut, "level-parts", "Parts", "") {
-            drawn(cx);
         }
         if band(ui, shut, "level-more", "What is in it", "") {
             holds(cx);
@@ -230,40 +224,6 @@ fn limits(cx: &mut Cx<'_, '_>, facts: &MapFacts) {
     row("level-xbox", Tip::new("On an Xbox", "The same weapons and vehicles, as many as the original game holds. A level with more does not run there"), now, xbox);
 }
 
-/// Which part of a level of several the game draws.
-#[cfg(feature = "native")]
-fn drawn(cx: &mut Cx<'_, '_>) {
-    let ui = cx.ui;
-    let list = cx.app.scenario_bsps();
-    let tip = Tip::new("Parts", "What the level is cut into. The game holds one at a time");
-    shown(ui, "level-bsps", tip, &list.len().to_string());
-    let r = &cx.app.areas.rendered;
-    let says = r.status_line();
-    let off = r.refusal().map(|why| format!("The game cannot change it: {why}"));
-    let on = r.shown().and_then(|i| list.iter().position(|b| b.index == i));
-    let words: Vec<&str> = list.iter().map(|b| b.name.as_str()).collect();
-    let is = match (r.switch.is_some(), on) {
-        (true, _) => "Loading",
-        (false, Some(n)) => words[n],
-        (false, None) => "Every part",
-    };
-    let mut follow = r.follow;
-    let mut picked = None;
-    let tip = Tip::new("The game draws", "Which part of the level the running game holds and draws").note(&says);
-    land::property(ui, "level-drawn", tip, None, |w| {
-        picked = Combo::new("level-drawn", tip, is, w).off(off.as_deref()).choose(ui, &words, on.unwrap_or(usize::MAX));
-    });
-    if let Some(n) = picked {
-        cx.actions.push(Action::Area(AreaAction::Render(list[n].index)));
-    }
-    let tip = Tip::new("Follow the camera", "While the game is held, it draws the part the camera goes into");
-    land::property(ui, "level-follow", tip, None, |_| {
-        if button::toggle(ui, "level-follow", &tip, &mut follow, false, None) {
-            cx.actions.push(Action::Area(AreaAction::Follow(follow)));
-        }
-    });
-}
-
 /// What is counted in it.
 fn holds(cx: &mut Cx<'_, '_>) {
     const NO_SHAPE: &str = "The level's shape has not been read yet";
@@ -306,7 +266,7 @@ fn file(cx: &mut Cx<'_, '_>, facts: Option<&MapFacts>) {
     shown(ui, "level-file-name", Tip::new("Map", "What the game's own files call the level"), &facts.name);
     shown(ui, "level-file-size", Tip::new("Size", "How big the map file says it is"), &size);
     shown(ui, "level-file-sum", Tip::new("Checksum", "The number the map file carries to say it is whole"), &sum);
-    let tip = Tip::new("Scenario", "The tag that everything placed in the level is in").note(&path);
+    let tip = Tip::new("Level tag", "Holds everything placed in the level").note(&path);
     let mut open = false;
     land::property(ui, "level-scenario", tip, None, |width| {
         let field = TagField {
@@ -319,7 +279,7 @@ fn file(cx: &mut Cx<'_, '_>, facts: Option<&MapFacts>) {
             takes: &[],
             width,
             change: Change::None,
-            off: Some("A level has one scenario, its own"),
+            off: Some("This tag belongs to the level"),
         };
         open = field.show(ui) == Some(TagHit::Open);
     });

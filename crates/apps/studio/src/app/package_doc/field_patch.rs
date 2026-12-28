@@ -88,10 +88,7 @@ pub(crate) fn put_field_patch(
             text.as_bytes(),
         )?;
         (
-            path.strip_prefix(&dir)
-                .expect("package source")
-                .to_string_lossy()
-                .into_owned(),
+            hostfs::slash_path(path.strip_prefix(&dir).expect("package source")),
             index,
         )
     };

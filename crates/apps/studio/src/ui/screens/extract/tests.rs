@@ -68,7 +68,7 @@ fn a_tag_is_picked_and_written_and_its_files_are_listed() {
     page("extract-run", |h, app, sound, t| {
         app.extract.out = t.0.join("out").display().to_string();
         assert!(has(h, &format!("{DOC}###extract-no-pick")));
-        assert!(has(h, &format!("{OPTIONS_AT}###extract-obj")), "with nothing picked every kind has its options");
+        assert!(!has(h, &format!("{OPTIONS_AT}###extract-obj")), "kind options appear with the first pick");
         press(h, app, &format!("{TAGS_AT}###extract-tag-{:x}", sound.0));
         assert_eq!(app.extract.picked, [sound]);
         assert!(has(h, &format!("{OPTIONS_AT}###extract-flac")));
@@ -84,6 +84,12 @@ fn a_tag_is_picked_and_written_and_its_files_are_listed() {
         assert_eq!(app.extract.last[0].error, None);
         assert!(app.extract.last[0].files.iter().all(|f| f.is_file()));
         assert!(has(h, &format!("{DOC}###extract-line-0")), "the page went to what was written");
+        app.extract.out = t.0.join("next").display().to_string();
+        frames(h, app, 2);
+        assert_eq!(app.extract_result_root(), Some(t.0.join("out").as_path()));
+        assert!(has(h, &format!("{DOC}###extract-written-root")));
+        assert!(has(h, &format!("{DOC}###extract-file-0-0")));
+        assert!(!t.0.join("next").exists());
         press(h, app, &format!("{TOOLS_AT}###extract-view-0"));
         press(h, app, &format!("{DOC}##extract-line-0-trail"));
         assert!(app.extract.picked.is_empty(), "let go from the list of what is picked");

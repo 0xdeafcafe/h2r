@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{TableColumnWidth, Ui};
 use serde_json::Value;
 
 use super::{Does, GO, TAG, instead, lacks, old, say};
@@ -11,13 +11,14 @@ use crate::app::App;
 use crate::play::engine::live::{Live, Selected, State, Which, bytes, span};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::live;
 use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::parts::{button, fact, opens, words_in};
+use crate::ui::kit::{bar, live, row, tabs, words};
+use crate::ui::screens::parts::facts::fact;
+use crate::ui::screens::parts::{button, leaf, opens, words_in};
 use crate::ui::screens::world::TEAMS;
 use crate::ui::shell::Cx;
 
@@ -40,6 +41,14 @@ fn words_of(name: &str) -> String {
     name.strip_suffix("_bytes").unwrap_or(name).replace(['_', '.'], " ")
 }
 
+fn title(name: &str) -> String {
+    let mut label = words_of(name);
+    if let Some(first) = label.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    label
+}
+
 /// How far something is, on a line under its words.
 fn along(ui: &Ui, part: f32) {
     let [x, y] = ui.cursor_screen_pos();
@@ -51,7 +60,7 @@ fn along(ui: &Ui, part: f32) {
 
 /// What [`along`] takes, in points.
 const ALONG: f32 = 3.0 * space::ICON;
-/// Players a list has room for at the least.
+/// Players shown before their list scrolls.
 const PLAYERS: usize = 4;
 
 /// That little of something is left.
@@ -79,6 +88,69 @@ fn pressing(live: &Live, now: Instant) -> Vec<(Level, String)> {
     out
 }
 
+const MEMORY: [(&str, &str); 3] = [
+    ("Process", "Memory held by the game and its parts"),
+    ("Data arrays", "How many places the game has filled in each array"),
+    ("On the GPU", "Memory and counts reported by the renderer"),
+];
+
+fn process(ui: &Ui, live: &Live) {
+    let Some(m) = &live.objects.memory else {
+        words_in(ui, "The game has not reported its memory use");
+        return;
+    };
+    let v = &m.value;
+    fact(ui, "running-held", "In use", "What the whole process holds", &bytes(v.footprint));
+    if let Some((part, _)) = v.fraction().filter(|(_, what)| *what != "peak") {
+        along(ui, part);
+    }
+    fact(ui, "running-peak", "Peak", "The most the process has held", &bytes(v.peak));
+    given(ui, "soft", "Soft limit", "The game tries to keep below this", (v.soft > 0).then(|| bytes(v.soft)));
+    given(ui, "hard", "Hard limit", "The most the process may hold", (v.hard > 0).then(|| bytes(v.hard)));
+    if let Some(g) = v.growth_per_min {
+        let sign = if g < 0.0 { "-" } else { "+" };
+        fact(ui, "running-growth", "Per minute", "Change in memory use", &format!("{sign}{}", bytes(g.abs() as u64)));
+    }
+    given(ui, "watched", "Watched for", "How long memory has been measured", v.uptime_ms.map(span));
+    for (name, value) in &v.probes {
+        fact(ui, &format!("running-probe-{name}"), &title(name), name, &census(name, *value));
+    }
+}
+
+fn pools(ui: &Ui, live: &Live) {
+    let arrays = live.objects.pools.as_ref().map(|p| p.value.as_slice()).unwrap_or_default();
+    if !arrays.iter().any(|a| a.used.is_some() || a.capacity.is_some()) {
+        words_in(ui, "The game has not reported any data arrays");
+        return;
+    }
+    let width = ui.content_region_avail()[0];
+    let Some(table) = row::Table::data(ui, "##running-arrays", 4, [0.0; 2]) else { return };
+    table.column("Data array", Some(TableColumnWidth::Fixed((width * 0.3).clamp(72.0, 176.0))));
+    for title in ["Used", "Capacity"] {
+        table.column(title, Some(TableColumnWidth::Fixed((width * 0.18).clamp(52.0, 88.0))));
+    }
+    table.column("Share in use", Some(TableColumnWidth::Stretch(1.0)));
+    table.head(&[1, 2]);
+    for pool in arrays.iter().filter(|a| a.used.is_some() || a.capacity.is_some()) {
+        table.row(size::row());
+        table.next_cell();
+        words::body(ui, title(&pool.name));
+        for n in [pool.used, pool.capacity] {
+            table.next_cell();
+            if let Some(n) = n {
+                row::cell_right(ui, &n.to_string());
+            }
+        }
+        table.next_cell();
+        if let Some(part) = pool.fraction() {
+            let [x, y] = ui.cursor_screen_pos();
+            let top = y + (size::row() - 8.0) * 0.5;
+            let right = x + ui.content_region_avail()[0].max(1.0);
+            feedback::progress_at(ui, [x, top], [right, top + 8.0], Some(part));
+        }
+    }
+}
+
 /// One field of an object, on one line.
 fn field(v: &Value) -> String {
     match v {
@@ -90,6 +162,111 @@ fn field(v: &Value) -> String {
             .join(", "),
         other => other.to_string(),
     }
+}
+
+/// The last good answer for one selection, including the load that gave it.
+/// A game may reuse an ID on the very next load of the same level.
+struct Reading {
+    session: Option<u64>,
+    map: Option<String>,
+    loads: Option<u64>,
+    id: String,
+    at: Instant,
+    fields: Value,
+}
+
+impl Reading {
+    fn belongs_to(&self, live: &Live, id: &str) -> bool {
+        let session = live.session.as_ref();
+        self.session == live.session_key()
+            && self.id == id
+            && self.map.as_deref() == session.and_then(|s| s.map.as_deref())
+            && self.loads == session.and_then(|s| s.loads)
+    }
+
+    /// The disc model is a picture of the tag, never a camera in the game.
+    /// The worker resolves just this key. An older request completing while
+    /// the person arrows through the list cannot replace the current one.
+    fn picture(&self, cx: &mut Cx<'_, '_>) {
+        use crate::app::object_pictures::Stands;
+
+        let Some(map) = self.map.as_deref().filter(|s| !s.is_empty()) else { return };
+        let Some(key) = model_tag(&self.fields) else { return };
+        let image = match cx.app.tag_picture(&key, true, |_| vec![leaf(map).to_owned()]) {
+            Stands::Ready(image) => image,
+            Stands::Coming(small) => {
+                crate::perf::keep_drawing("Object tag preview");
+                let Some(image) = small else { return };
+                image
+            }
+            Stands::Never => return,
+        };
+        let Some(texture) = cx.studio.map_list.picture(cx.gpu, "running-tag", &image) else { return };
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let width = ui.content_region_avail()[0].max(1.0);
+        let height = (width * 0.52).min(168.0);
+        icon::fitted(ui, texture, [image.width as f32, image.height as f32], [width, height]);
+        end_at(ui, [x, y + height]);
+        words_in(ui, "Tag preview from the disc");
+    }
+}
+
+/// A tag datum on its own does not identify a model on another level.
+fn model_tag(v: &Value) -> Option<tags::repo::TagKey> {
+    use agent_proto::Kind;
+
+    let path = v["tag_name"].as_str().filter(|s| !s.is_empty())?;
+    let group = match Kind::parse(v["kind"].as_str()?)? {
+        Kind::Player | Kind::Actor | Kind::Body => b"bipd",
+        Kind::Weapon => b"weap",
+        Kind::Vehicle => b"vehi",
+        Kind::Scenery => b"scen",
+        Kind::Projectile => b"proj",
+        Kind::Machine => b"mach",
+        Kind::Equipment => b"eqip",
+        Kind::Control => b"ctrl",
+        Kind::Crate => b"bloc",
+        Kind::Creature => b"crea",
+    };
+    Some(tags::repo::TagKey::new(map::FourCC(*group), path))
+}
+
+/// Keep structured observations, such as a vehicle's drive and a player's
+/// physics, readable without putting a JSON document into a value cell.
+fn object_field(ui: &Ui, name: &str, value: &Value) {
+    match value {
+        Value::Null => return,
+        Value::Object(fields) => {
+            for (key, part) in fields {
+                object_field(ui, &format!("{name}.{key}"), part);
+            }
+            return;
+        }
+        Value::Array(values) if values.is_empty() || values.len() > 4 || !values.iter().all(Value::is_number) => {
+            for (n, part) in values.iter().enumerate() {
+                object_field(ui, &format!("{name}.{}", n + 1), part);
+            }
+            return;
+        }
+        _ => {}
+    }
+    let label = match name {
+        "pos" => "Position".to_owned(),
+        "position" => "Device position".to_owned(),
+        "tag" => "Tag ID".to_owned(),
+        "tag_name" => "Tag".to_owned(),
+        _ => title(name),
+    };
+    let whole = match value {
+        Value::Bool(true) => "Yes".to_owned(),
+        Value::Bool(false) => "No".to_owned(),
+        Value::String(s) if name == "kind" => title(s),
+        _ => field(value),
+    };
+    let shown = if name == "tag_name" { leaf(&whole) } else { &whole };
+    let tip = if name == "tag_name" { whole.as_str() } else { "From the last object reading" };
+    fact(ui, &format!("object-{name}"), &label, tip, shown);
 }
 
 /// The picked object's line before it is read. It says "Reading" only
@@ -131,16 +308,14 @@ pub(super) struct Side {
     process: bool,
     code: bool,
     players: bool,
-    used: bool,
-    arrays: bool,
-    gpu: bool,
-    probes: bool,
+    memory_view: usize,
+    last: Option<Reading>,
 }
 
 impl Default for Side {
     fn default() -> Self {
         Self {
-            cost: true,
+            cost: false,
             apart: false,
             setup: false,
             squad: 0,
@@ -149,12 +324,10 @@ impl Default for Side {
             projectile: 0,
             level: true,
             process: true,
-            code: true,
+            code: false,
             players: true,
-            used: true,
-            arrays: true,
-            gpu: true,
-            probes: false,
+            memory_view: 1,
+            last: None,
         }
     }
 }
@@ -337,19 +510,20 @@ impl Side {
         said.extend(gate.answered.filter(|_| !gate.loading).and_then(|at| old(at, now)).map(|words| (Level::Warning, words)));
         let room = live::above(ui, "running-session-said", &said, cx.room);
         scroll(ui, "##running-session", room, || {
-            self.cost(ui, cx.app, now);
-            self.apart(ui, cx.app);
-            if opens(ui, "running-level", "Level", s.map.as_deref().unwrap_or(""), &mut self.level) {
-                given(ui, "map", "Level", "The level the game has loaded", s.map.as_deref());
-                given(ui, "mode", "Mode", "Campaign, multiplayer or the menus", s.mode.as_deref());
-                let phase = s.phase.as_deref().map(|p| if s.paused == Some(true) { format!("{p}, paused") } else { p.to_owned() });
+            if opens(ui, "running-level", "Level", "", &mut self.level) {
+                given(ui, "map", "Name", "The level the game has loaded", s.map.as_deref().map(leaf));
+                given(ui, "mode", "Mode", "Campaign, multiplayer or the menus", s.mode.as_deref().map(title));
+                let phase = s.phase.as_deref().map(|p| {
+                    let name = if p == "gameplay" { "Playing".to_owned() } else { title(p) };
+                    if s.paused == Some(true) { format!("{name}, paused") } else { name }
+                });
                 given(ui, "phase", "Phase", "What the game is doing", phase);
                 given(ui, "tick", "Tick", "Ticks simulated since it started, 30 a second", s.tick);
                 given(ui, "since", "On this level", "How long the level has run", s.map_ticks.map(|t| span(t * 1000 / 30)));
                 given(ui, "loads", "Loads ended", "Levels loaded since it started", s.loads);
                 live::room(ui, "##running-loading", size::PROPERTY + ALONG, || {
                     if let Some((stage, part)) = &s.load {
-                        let value = format!("{stage}, {:.0}%", part * 100.0);
+                        let value = format!("{}, {:.0}%", title(stage), part * 100.0);
                         given(ui, "load", "Loading", "The level that is on its way", Some(value));
                         along(ui, *part as f32);
                     }
@@ -357,10 +531,10 @@ impl Side {
             }
             if opens(ui, "running-process", "Process", "", &mut self.process) {
                 if let Some((origin, endpoint)) = &at {
-                    let does = "Whether Studio started it or connected to it, and where it answers";
-                    given(ui, "at", "Game", does, Some(format!("{origin}, at {endpoint}")));
+                    let does = format!("Where this game answers: {endpoint}");
+                    given(ui, "at", "Game", &does, Some(title(origin)));
                 }
-                given(ui, "pid", "Process id", "The number this Mac knows it by", s.pid);
+                given(ui, "pid", "Process ID", "The number this Mac knows it by", s.pid);
                 let window = s.windowed.map(|w| if w { "Yes" } else { "None: it draws no picture here" });
                 given(ui, "window", "Window", "Whether it has one of its own", window);
                 given(ui, "uptime", "Up for", "How long it has run", s.uptime_ms.map(span));
@@ -369,13 +543,12 @@ impl Side {
                 given(ui, "present", "Frames shown", "Since it started", s.present);
                 given(ui, "protocol", "Protocol", "The version of the agent API it speaks", s.protocol);
             }
-            if opens(ui, "running-code", "Game code", s.tier.as_deref().unwrap_or(""), &mut self.code) {
+            if opens(ui, "running-code", "Game code", "", &mut self.code) {
                 if s.code_read {
                     given(ui, "tier", "Tier", "How its code was built: clang is the one players run", s.tier.as_deref());
                     given(ui, "build", "Build", "The build's own stamp", s.build.as_deref());
                     let does = "The build that takes over once it is ready, for a game started on a quicker one";
-                    let under_way = s.background.as_deref().unwrap_or("None under way");
-                    given(ui, "background", "Full-speed build", does, Some(under_way));
+                    given(ui, "background", "Full-speed build", does, s.background.as_deref().map(title));
                 } else {
                     words_in(ui, UNSAID);
                 }
@@ -384,7 +557,7 @@ impl Side {
             if opens(ui, "running-players", "Players", &count, &mut self.players) {
                 let none = if s.players.is_some() { "No one plays" } else { "They are read once the level has loaded" };
                 let names = s.players.as_deref().unwrap_or_default();
-                live::list(ui, "##running-players-now", live::rest(ui, PLAYERS), names.len(), none, || {
+                live::list(ui, "##running-players-now", names.len().clamp(1, PLAYERS), names.len(), none, || {
                     for (n, name) in names.iter().enumerate() {
                         crate::ui::kit::row::Row::new(&format!("running-player-{n}"), name)
                             .list()
@@ -394,6 +567,8 @@ impl Side {
                     }
                 });
             }
+            self.cost(ui, cx.app, now);
+            self.apart(ui, cx.app);
         });
         None
     }
@@ -413,89 +588,71 @@ impl Side {
             say(ui, "running-no-memory", &it, false, cx.room);
             return None;
         }
-        let mut said = lacks(cx.app, Which::Rendering, now);
         let live = &cx.app.pairing.engine_live;
+        let view = &mut self.memory_view;
+        let [w, h] = cx.room;
+        let summary = live.objects.memory.as_ref().filter(|_| *view != 0).map(|p| {
+            format!("In use  {}     Peak  {}", bytes(p.value.footprint), bytes(p.value.peak))
+        });
+        let width = tabs::switch_width(ui, &MEMORY);
+        let right = summary.as_deref().filter(|s| width + ui.calc_text_size(s)[0] + 4.0 * space::EDGE <= w);
+        bar::pane_tools(ui, w, right.map_or(0.0, |s| ui.calc_text_size(s)[0]), |end| match end {
+            bar::End::Left => {
+                let pick = if width + 2.0 * space::EDGE <= w {
+                    tabs::switch(ui, "running-memory-view", &MEMORY, *view)
+                } else {
+                    let tip = Tip::new("Memory", "Choose which figures to show");
+                    let room = (w - 2.0 * space::EDGE).max(1.0);
+                    Combo::new("running-memory-view", tip, MEMORY[*view].0, room)
+                        .choose(ui, &MEMORY.map(|(title, _)| title), *view)
+                };
+                if let Some(n) = pick {
+                    *view = n;
+                }
+            }
+            bar::End::Right => {
+                if let Some(summary) = right {
+                    bar::said(ui, summary);
+                }
+            }
+        });
+        let mut said = if *view == 2 { lacks(cx.app, Which::Rendering, now) } else { Vec::new() };
         said.extend(pressing(live, now));
-        let room = live::above(ui, "running-memory-said", &said, cx.room);
-        scroll(ui, "##running-memory", room, || {
-            let memory = live.objects.memory.as_ref();
-            let held = memory.map_or_else(String::new, |m| bytes(m.value.footprint));
-            if opens(ui, "running-used", "Process", &held, &mut self.used) {
-                match memory {
-                    None => words_in(ui, "The game does not say what it holds"),
-                    Some(m) => {
-                        let v = &m.value;
-                        let of = v.fraction().map(|(part, what)| {
-                            let limit = match what {
-                                "soft limit" => v.soft,
-                                "hard limit" => v.hard,
-                                _ => v.peak,
-                            };
-                            (part, format!("{} of {}, its {what}", bytes(v.footprint), bytes(limit)))
-                        });
-                        let value = of.as_ref().map_or_else(|| bytes(v.footprint), |(_, words)| words.clone());
-                        fact(ui, "running-held", "In use", "What the whole process holds, and the most it may", &value);
-                        if let Some((part, _)) = of {
-                            along(ui, part);
-                        }
-                        fact(ui, "running-peak", "At most", "The most it has held", &bytes(v.peak));
-                        if let Some(g) = v.growth_per_min {
-                            let sign = if g < 0.0 { "-" } else { "+" };
-                            fact(
-                                ui,
-                                "running-growth",
-                                "A minute",
-                                "How fast it grows",
-                                &format!("{sign}{}", bytes(g.abs() as u64)),
-                            );
-                        }
-                        if let Some(u) = v.uptime_ms {
-                            fact(
-                                ui,
-                                "running-watched",
-                                "Watched for",
-                                "How long its memory has been measured",
-                                &span(u),
-                            );
-                        }
-                    }
-                }
-            }
-            if opens(ui, "running-arrays", "Data arrays", "", &mut self.arrays) {
-                match live.objects.pools.as_ref() {
-                    None => words_in(ui, "The game does not say how full its arrays are"),
-                    Some(p) => {
-                        for pool in &p.value {
-                            let used = pool.used.map_or_else(|| "not made".to_owned(), |u| u.to_string());
-                            let value = pool.capacity.map_or_else(|| used.clone(), |c| format!("{used} of {c}"));
-                            let does = "How many are in use, of the most the game can have";
-                            fact(ui, &format!("running-array-{}", pool.name), &words_of(&pool.name), does, &value);
-                            if let Some(part) = pool.fraction() {
-                                along(ui, part);
-                            }
-                        }
-                    }
-                }
-            }
-            let gpu = live.rendering.as_deref().unwrap_or_default();
-            if opens(ui, "running-gpu", "On the GPU", "", &mut self.gpu) {
+        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+        let room = if said.is_empty() { room } else { live::above(ui, "running-memory-said", &said, room) };
+        let id = format!("##running-memory-{view}");
+        scroll(ui, &id, room, || match *view {
+            0 => process(ui, live),
+            1 => pools(ui, live),
+            _ => {
+                let gpu = live.rendering.as_deref().unwrap_or_default();
                 if gpu.is_empty() {
-                    words_in(ui, "The game named nothing it holds there");
+                    words_in(ui, "The game has not reported any GPU figures");
                 }
                 for (name, value) in gpu {
-                    fact(ui, &format!("running-gpu-{name}"), &words_of(name), name, &census(name, *value));
-                }
-            }
-            if let Some(m) = memory.filter(|m| !m.value.probes.is_empty()) {
-                let probes = &m.value.probes;
-                if opens(ui, "running-probes", "Counts of its parts", &probes.len().to_string(), &mut self.probes) {
-                    for (name, value) in probes {
-                        fact(ui, &format!("running-probe-{name}"), &words_of(name), name, &census(name, *value));
-                    }
+                    fact(ui, &format!("running-gpu-{name}"), &title(name), name, &census(name, *value));
                 }
             }
         });
         None
+    }
+
+    fn remember(&mut self, live: &Live, id: &str) -> Option<&Reading> {
+        let reading = live.objects.selected.as_ref()?;
+        if let Selected::Object(fields) = &reading.value
+            && self.last.as_ref().is_none_or(|last| last.at != reading.at || last.id != id)
+            && fields["id"].as_str().is_none_or(|got| got == id)
+        {
+            self.last = Some(Reading {
+                session: live.session_key(),
+                map: live.session.as_ref().and_then(|s| s.map.clone()),
+                loads: live.session.as_ref().and_then(|s| s.loads),
+                id: id.to_owned(),
+                at: reading.at,
+                fields: fields.clone(),
+            });
+        }
+        self.last.as_ref().filter(|last| last.belongs_to(live, id))
     }
 
     /// The Properties of the object that is picked. It stays picked through
@@ -504,6 +661,7 @@ impl Side {
         let ui = cx.ui;
         let live = &cx.app.pairing.engine_live;
         let Some(id) = live.query.selected.clone() else {
+            self.last = None;
             feedback::empty(
                 ui,
                 "running-no-object",
@@ -517,39 +675,45 @@ impl Side {
         };
         let mut asked = None;
         let read = live.objects.selected.as_ref();
+        let gone = read.is_some_and(|p| matches!(p.value, Selected::Gone));
+        let last = self.remember(live, &id);
         let mut said = Vec::new();
-        match read {
-            None => said.push((Level::Info, unread(live).to_owned())),
-            Some(p) => {
-                if matches!(p.value, Selected::Gone) {
-                    said.push((Level::Warning, "It has left the level, or another took its place".to_owned()));
-                }
-                said.extend(old(p.at, Instant::now()).filter(|_| !live.hold).map(|words| (Level::Warning, words)));
-            }
+        if gone {
+            let when = last.map(|r| format!(" Last read {} s ago.", r.at.elapsed().as_secs())).unwrap_or_default();
+            said.push((Level::Warning, format!("This object has left the level.{when}")));
+        } else if let Some(last) = last {
+            said.extend(old(last.at, Instant::now()).filter(|_| !live.hold).map(|words| (Level::Warning, words)));
+        } else {
+            said.push((Level::Info, unread(live).to_owned()));
         }
         let room = live::above(ui, "running-object-said", &said, cx.room);
-        scroll(ui, "##running-object", room, || {
-            fact(ui, "object-id", "Id", "What the agent API calls it", &id);
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let off = gone.then_some("This object has left the level");
+        bar::action_group_spaced(ui, space::ICON, |row| {
             let acts = [
-                Button::new("object-go", "Go to it", GO).icon(Icon::Target).key(Bound::Own("J")),
-                Button::new("object-tag", "Open its tag", TAG).icon(Icon::Crate).key(Bound::Own("T")),
-                Button::new("object-leave", "Let it go", "Its values are no longer read from the game")
-                    .key(Bound::Own("Esc")),
+                (Button::new("object-go", "Go to it", GO).icon(Icon::Target).key(Bound::Own("J")).off(off), Does::Go { tag: false }),
+                (Button::new("object-tag", "Open its tag", TAG).icon(Icon::Crate).key(Bound::Own("T")).off(off), Does::Go { tag: true }),
+                (Button::new("object-copy", "Copy ID", "Copies the object ID").icon(Icon::Copy).key(Bound::Own("C")), Does::Copy),
+                (Button::new("object-leave", "Let it go", "Stops reading this object").key(Bound::Own("Esc")), Does::Leave),
             ];
-            for (act, does) in acts.into_iter().zip([Does::Go { tag: false }, Does::Go { tag: true }, Does::Leave]) {
-                if button(ui, act) {
+            for (button, does) in acts {
+                if row.show(button) {
                     asked = Some(does);
                 }
             }
-            let [x, y] = ui.cursor_screen_pos();
-            end_at(ui, [x, y + size::ROW * 0.5]);
-            // Another kind of object has other fields, so nothing is under
-            // them.
-            if let Some(Selected::Object(object)) = read.map(|p| &p.value) {
-                for (name, value) in object.as_object().into_iter().flatten().filter(|(k, _)| k.as_str() != "id") {
-                    let value = field(value);
-                    let does = if value.len() > 24 { value.as_str() } else { "As the game holds it now" };
-                    fact(ui, &format!("object-{name}"), &words_of(name), does, &value);
+        });
+        let bottom = ui.item_rect_max()[1] + space::ICON;
+        end_at(ui, [x, bottom]);
+        let room = [room[0], (room[1] - (bottom - y)).max(1.0)];
+        scroll(ui, "##running-object", room, || {
+            if let Some(last) = last {
+                last.picture(cx);
+            }
+            fact(ui, "object-id", "ID", "Which object the game was asked for", &id);
+            if let Some(fields) = last.and_then(|r| r.fields.as_object()) {
+                for (name, value) in fields.iter().filter(|(k, _)| k.as_str() != "id") {
+                    object_field(ui, name, value);
                 }
             }
         });
@@ -562,7 +726,63 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::play::engine::live::{Answer, Job};
+    use super::super::tests::{filled, frames, press};
+    use crate::app::shell::LinkPage;
+    use crate::play::engine::live::{Answer, Job, Part};
+
+    #[test]
+    fn memory_switches_keep_the_same_readings_and_show_one_set_at_a_time() {
+        filled("running-memory", LinkPage::Objects, |h, app| {
+            let process = "pane-running-memory>###running-held";
+            let gpu = "pane-running-memory>###running-gpu-pipelines";
+            let arrays = &app.pairing.engine_live.objects.pools.as_ref().unwrap().value;
+            assert_eq!(arrays.iter().map(|p| p.fraction()).collect::<Vec<_>>(), [None, Some(0.5), None]);
+            assert!(h.scene.find(process).is_err() && h.scene.find(gpu).is_err());
+            press(h, app, "pane-running-memory>###running-memory-view-0");
+            assert_eq!(app.pairing.engine_live.objects.memory.as_ref().unwrap().value.footprint, 3_400_000);
+            assert!(h.scene.find(process).is_ok() && h.scene.find(gpu).is_err());
+            press(h, app, "pane-running-memory>###running-memory-view-2");
+            assert!(app.pairing.engine_live.rendering.as_ref().unwrap().iter().any(|(k, n)| k == "pipelines" && *n == 40.0));
+            assert!(h.scene.find(gpu).is_ok() && h.scene.find(process).is_err());
+            press(h, app, "pane-running-memory>###running-memory-view-1");
+            assert!(h.scene.find(process).is_err() && h.scene.find(gpu).is_err());
+            assert!(h.scene.find("win:##running-memory-1").is_ok());
+        });
+    }
+
+    #[test]
+    fn a_departed_object_keeps_only_its_own_fields_until_the_level_changes() {
+        filled("running-gone", LinkPage::Objects, |h, app| {
+            press(h, app, "screen-running>###running-object-weapon.e0000002");
+            let id = "weapon.e0000002";
+            assert_eq!(app.pairing.engine_live.query.selected.as_deref(), Some(id));
+            let field = "pane-running-properties>###object-team";
+            let missing = "pane-running-properties>###object-pos";
+            let fields = json!({"id": id, "team": 1, "pos": null});
+            app.pairing.engine_live.objects.selected = Some(Part { value: Selected::Object(fields), at: Instant::now() });
+            frames(h, app, 2);
+            assert!(h.scene.find(field).is_ok() && h.scene.find(missing).is_err());
+            app.pairing.engine_live.objects.selected = Some(Part { value: Selected::Gone, at: Instant::now() });
+            frames(h, app, 2);
+            assert!(h.scene.find(field).is_ok());
+            app.pairing.engine_live.session.as_mut().unwrap().loads = Some(2);
+            frames(h, app, 2);
+            assert!(h.scene.find(field).is_err());
+            press(h, app, "pane-running-properties>###object-leave");
+            assert!(app.pairing.engine_live.query.selected.is_none());
+            assert!(h.scene.find("pane-running-properties>###object-go").is_err());
+        });
+    }
+
+    #[test]
+    fn the_picture_is_only_for_a_named_object_tag() {
+        let v = json!({"kind": "vehicle", "tag_name": "vehicles\\warthog"});
+        let tag = model_tag(&v).unwrap();
+        assert_eq!(tag.group.0, *b"vehi");
+        assert_eq!(tag.path, "vehicles\\warthog");
+        assert!(model_tag(&json!({"kind": "vehicle", "tag": "12345678"})).is_none());
+        assert!(model_tag(&json!({"tag_name": "vehicles\\warthog"})).is_none());
+    }
 
     /// Held, an object that is picked is still read, and its line says
     /// "Reading" only while that read is asked or under way: one that

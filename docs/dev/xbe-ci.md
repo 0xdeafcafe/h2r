@@ -4,8 +4,9 @@ Status: Built. It skips until the repo has the R2 key secrets.
 Code: `.github/workflows/xbe.yml`, `scripts/ci/fetch-xbe.sh`, `scripts/ci/xbe-boot.sh`. Tests: the workflow is the test.
 Switch: none (`XBE_BOOT_PRESENTS`, the script's present limit, default 2000).
 
-The generated C is checked every six hours on `master`'s head and on
-manual dispatch, from the retail `default.xbe` alone: no ISO, no maps, no fonts. The job
+The check runs on demand and every six hours on `master`. The schedule
+skips a commit with a successful XBE run. The job uses only the retail
+`default.xbe`, without an ISO, maps or fonts. It
 emits the C, builds the clang module, runs emit's disc tests and boots
 the module with no DVD to a fixed present. The one rule: nothing derived
 from the XBE leaves the runner. No C, object, image or guest log goes into
@@ -25,8 +26,8 @@ flowchart LR
 
 | Step | What it proves |
 |---|---|
+| `cargo build --profile play -p cli --bin h2` | the public CLI builds with sccache, which stops before the XBE download |
 | `fetch-xbe.sh` | the file is the retail XBE (SHA-256 `03215919…935d`) |
-| `cargo build --profile play -p cli --bin h2` | the CLI builds; rust-cache keeps the Rust targets, never the image |
 | `cargo xtask test --disc -p emit --no-ledger` | emit's tests, then its ignored tier with `H2_XBE`: the lifted entry compiled and checked against the interpreter, the differentials |
 | `xbe-boot.sh` | the whole image's C compiles at `-O0`, links, registers every entry and runs guest code with no DVD until `H2_BOOT_STOP_AT_PRESENT` |
 

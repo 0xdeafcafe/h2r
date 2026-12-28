@@ -163,7 +163,7 @@ fn fitting(app: &App) -> (&'static str, &'static [&'static str]) {
         Page::Doc(Doc::Voice) => ("voice", CONTENT),
         Page::Doc(Doc::Rules | Doc::GameContent) => ("game-types", RULES),
         Page::Doc(Doc::Hud | Doc::Ui) => ("hud", CONTENT),
-        Page::Doc(Doc::Package) | Page::Link(LinkPage::Packages) => ("packages", &[]),
+        Page::Doc(Doc::Package) => ("packages", &[]),
         Page::Link(LinkPage::NewPicture | LinkPage::Make) => ("picture", PICTURE),
         Page::Link(LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler) => ("playing", GAME),
         _ => ("", &[]),
@@ -444,9 +444,27 @@ pub struct Server {
 /// Names that mean something else to Claude, to Codex or to Studio.
 const TAKEN: [&str; 6] = [super::MCP, "workspace", "computer-use", "claude-in-chrome", "claude-preview", "claude-browser"];
 
+const USE_KEYS: &str = "Put the key under Keys and remove it from the command or link. ick saves the command or link in your settings.";
+
+/// Values of named credentials go through the masked key fields. Match
+/// the usual header, option and environment spellings, including camel case.
+fn credential(name: &str) -> bool {
+    let lower = name.trim_start_matches('-').to_ascii_lowercase().replace('_', "-");
+    let last = lower.rsplit('-').next().unwrap_or_default();
+    matches!(last, "key" | "apikey" | "token" | "accesstoken" | "authorization" | "password" | "secret" | "bearer" | "auth")
+}
+
+fn key_argument(arg: &str) -> bool {
+    arg.split_whitespace().any(|word| {
+        let name = word.split(['=', ':']).next().unwrap_or_default();
+        ((word.starts_with('-') || name != word) && credential(name))
+            || word.eq_ignore_ascii_case("bearer")
+            || word.starts_with("sk-")
+    })
+}
+
 impl Server {
-    /// The server that `line`, a command or a link, is.
-    pub fn of(name: &str, line: &str) -> Result<Self, String> {
+    pub(crate) fn checked_name(name: &str) -> Result<&str, String> {
         let name = name.trim();
         if name.is_empty() || name.len() > 32 || plain(name) != name {
             return Err("A name has small letters, numbers and dashes".to_owned());
@@ -454,6 +472,12 @@ impl Server {
         if TAKEN.contains(&name) {
             return Err(format!("{name} is a name of ick's or of the assistant's own"));
         }
+        Ok(name)
+    }
+
+    /// The server that `line`, a command or a link, is.
+    pub fn of(name: &str, line: &str) -> Result<Self, String> {
+        let name = Self::checked_name(name)?;
         let line = line.trim();
         let runs = if line.contains("://") {
             let near = ["http://localhost", "http://127.0.0.1", "http://[::1]"];
@@ -461,8 +485,18 @@ impl Server {
             if !line.starts_with("https://") && !here {
                 return Err("A link has to begin with https://".to_owned());
             }
-            if line.contains(char::is_whitespace) || line[8..].split('/').next().is_some_and(|host| host.contains('@')) {
+            if line.contains(char::is_whitespace) {
                 return Err("That is not a link to a server".to_owned());
+            }
+            // Parse locally, with the same URL parser the request uses. This
+            // also recognises a key name written with percent escapes.
+            let request = ureq::get(line);
+            let parsed = request.request_url().map_err(|_| "That is not a link to a server")?;
+            let url = parsed.as_url();
+            if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some()
+                || url.query_pairs().any(|(name, value)| credential(&name) || value.starts_with("sk-"))
+            {
+                return Err(USE_KEYS.to_owned());
             }
             Runs::Link { url: line.to_owned() }
         } else {
@@ -471,7 +505,11 @@ impl Server {
             if program.contains('=') {
                 return Err("Put what is before the command, NAME=value, under Keys".to_owned());
             }
-            Runs::Command { program, args: words.collect() }
+            let args: Vec<_> = words.collect();
+            if args.iter().any(|arg| key_argument(arg)) {
+                return Err(USE_KEYS.to_owned());
+            }
+            Runs::Command { program, args }
         };
         Ok(Self { name: name.to_owned(), runs, ..Self::default() })
     }
@@ -906,6 +944,19 @@ mod tests {
             assert!(Server::of(name, line).is_err(), "{name} {line}");
         }
         assert!(Server::of("near", "http://localhost:3000/mcp").is_ok());
+    }
+
+    #[test]
+    fn a_server_needs_its_keys_in_the_separate_fields() {
+        for line in [
+            "npx notes --api-key private", "notes --token=private", "notes NOTES_KEY=private",
+            "notes --header 'Authorization: Bearer private'", "notes -H 'X-Api-Key: private'",
+            "https://owner:private@example.com/", "https://example.com/mcp?api%5Fkey=private",
+            "https://example.com/mcp?group=notes&accessToken=private",
+        ] {
+            assert_eq!(Server::of("notes", line).unwrap_err(), USE_KEYS);
+        }
+        assert!(Server::of("notes", "https://example.com/mcp?group=notes").is_ok());
     }
 
     #[test]

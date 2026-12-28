@@ -54,6 +54,26 @@ fn world_of(size: [f32; 2], name: &str, test: impl FnOnce(&mut Headless, &mut Ap
 }
 
 #[test]
+fn the_game_pane_lasts_one_round_and_changes_eyes_without_changing_the_tool() {
+    use crate::play::{camera::Mode, warm::PlayState};
+    world("world-round-drawer", |h, app| {
+        let tool = app.world_tool();
+        let player = "pane-world-game>###view-play-player";
+        assert!(h.scene.find(player).is_err());
+        app.pairing.play_state = PlayState::Playing;
+        frames(h, app, 5);
+        press(h, app, player);
+        assert_eq!(app.pairing.view.mode(), Mode::Player);
+        press(h, app, "pane-world-game>###view-play-editor");
+        assert_eq!(app.pairing.view.mode(), Mode::Editor);
+        assert_eq!(app.world_tool(), tool);
+        app.pairing.play_state = PlayState::Warm;
+        frames(h, app, 4);
+        assert!(h.scene.find(player).is_err());
+    });
+}
+
+#[test]
 fn a_level_opens_with_its_tools_its_options_and_its_panes() {
     world("world-parts", |h, _app| {
         for part in [
@@ -910,6 +930,31 @@ fn several_say_where_they_differ_and_a_typed_value_goes_to_them_all() {
 }
 
 #[test]
+fn the_named_trigger_jumps_to_the_event_that_uses_it() {
+    use crate::app::events::EventAction;
+    use ::rules::events::{Action as Does, Audience, Event, Trigger, Who};
+    world("world-volume-event", |h, app| {
+        let map = app.data_root().join("yard.map");
+        std::fs::create_dir_all(app.data_root()).unwrap();
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_named_volumes()).unwrap();
+        app.dispatch(Action::OpenSource(map));
+        frames(h, app, 4);
+        app.event_apply(EventAction::Start).unwrap();
+        let event = Event::new("arrival", Trigger::Enters { area: "yard".into(), who: Who::Players },
+            vec![Does::Message { to: Audience::All, text: "Welcome".into() }]);
+        app.event_apply(EventAction::Add { name: None, event: Some(Box::new(event)) }).unwrap();
+        app.event_apply(EventAction::Select(None)).unwrap();
+        let index = app.session.volumes().unwrap().triggers.iter().position(|v| v.name.as_deref() == Some("yard")).unwrap();
+        app.dispatch(Action::SelectVolume(Some(index)));
+        frames(h, app, 3);
+        press(h, app, &format!("{PROPERTIES}>###volume-event-0"));
+        assert_eq!(app.events.selected, Some(0));
+        assert_eq!(app.world_tool(), WorldTool::Event);
+        assert!(h.scene.find("pane-world-event>###event-area").is_ok());
+    });
+}
+
+#[test]
 fn a_volume_is_worked_on_in_the_same_pane() {
     world("world-volume", |h, app| {
         let map = app.data_root().join("volumes.map");
@@ -928,6 +973,15 @@ fn a_volume_is_worked_on_in_the_same_pane() {
         type_in(h, app, "##volume-size-2", "3");
         let now = size(app);
         assert!((now[2] - 3.0).abs() < 1e-3 && (now[0] - was[0]).abs() < 1e-3, "{now:?}");
+        press(h, app, &format!("{PROPERTIES}>###volume-edit-faces"));
+        type_in(h, app, "##volume-distance", "0.5");
+        press(h, app, &format!("{PROPERTIES}>###volume-move-face"));
+        let after = size(app);
+        assert!((after.iter().sum::<f32>() - now.iter().sum::<f32>() - 0.5).abs() < 1e-3);
+        app.dispatch(Action::Undo);
+        frames(h, app, 3);
+        assert_eq!(size(app), now);
+        assert!(h.scene.find(&format!("{PROPERTIES}>###volume-keep-opposite")).is_ok());
     });
 }
 
@@ -1016,7 +1070,14 @@ fn a_path_is_placed_changed_and_taken_out_from_its_pane() {
         press(h, app, &format!("{PATH}>###path-place"));
         assert!(app.path_tool.placed().is_empty(), "there is nothing to place yet");
         app.path_tool.push_point([0.0, 0.0, 0.0]);
+        app.desk_mut().path_settle();
         app.path_tool.push_point([6.0, 0.0, 0.0]);
+        app.desk_mut().path_settle();
+        frames(h, app, 3);
+        app.dispatch(Action::Undo);
+        assert_eq!(app.path_tool.doc.recipe.points.len(), 1);
+        app.dispatch(Action::Redo);
+        assert_eq!(app.path_tool.doc.recipe.points.len(), 2);
         app.path_tool.point = Some(0);
         frames(h, app, 3);
         assert!(h.scene.find(&format!("{PATH}>###path-point-split")).is_ok());
@@ -1024,6 +1085,10 @@ fn a_path_is_placed_changed_and_taken_out_from_its_pane() {
         assert_eq!(app.path_tool.placed().len(), 1);
         let placed = weapons(app);
         assert!(placed > before);
+        press(h, app, "tools-world>##path-new");
+        assert!(app.path_tool.id.is_none());
+        press(h, app, "pane-world-level>###path-row-path-1");
+        assert_eq!(app.path_tool.id.as_deref(), Some("path-1"));
         // Upright is one step of Undo, and is written at once.
         press(h, app, &format!("{PATH}>###path-align"));
         press(h, app, "###menu-path-align-1");
@@ -1053,6 +1118,34 @@ fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
         assert!(at[3] - at[1] >= crate::ui::kit::card::PICTURE_ROW - 1.0, "with room for its picture");
         press(h, app, &card);
         assert_eq!(app.world.piece.as_deref(), Some("tag:scen:objects\\test\\rock"));
+    });
+}
+
+#[test]
+fn inspecting_a_structure_before_drop_does_not_change_the_map() {
+    use structure_pack::{Index, Recipes, pack::{FOLDER, Row, Summary}};
+    world("structure-inspect", |h, app| {
+        let recipe = Recipes::built_in().unwrap().structures.remove(0);
+        let key = recipe.key.clone();
+        let summary = Summary {
+            recipe, from: "Yard".into(), size: [1.0; 3], triangles: 12, objects: 0,
+            holes_closed: 0, holes_left: 2, joints: 0, rims: 0, solid_faces: 6, ladders: 0,
+            open: 0.0, open_objects: 0, things: vec![], parted: 0, missing: vec![],
+        };
+        let dir = app.data_root().join(FOLDER);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut index = Index::default();
+        index.structures.push(Row { summary, pictures: vec![] });
+        level_read::pack::finish(&dir, &index).unwrap();
+        press(h, app, "strip-world>##place");
+        press(h, app, "pane-world-library>###structures");
+        press(h, app, &format!("pane-world-library>###structures-{key}"));
+        assert_eq!(app.structure_shelf.picked.as_ref(), Some(&key));
+        assert!(app.session.stood().is_empty());
+        assert!(h.scene.find("pane-world-properties>###stand-source").is_ok());
+        press(h, app, "pane-world-properties>###close-source");
+        assert!(app.structure_shelf.picked.is_none());
+        assert!(h.scene.find("pane-world-properties>###stand-source").is_err());
     });
 }
 

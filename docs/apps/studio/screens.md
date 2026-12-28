@@ -1,7 +1,9 @@
 # Studio screens
 
-Status: Partly built. The trait, its panes and the screens in `all()` are in;
-pages without a screen still draw their old panels.
+Every page uses the shell's docks and document. The last registrations
+in `ui/screens/mod.rs` cover Structure, source items, Forge and documents
+without their own screen (`ui/frame/docking.rs`).
+
 Code: `crates/apps/studio/src/ui/shell/` (`Screen`, `Studio::screen`), screens in
 `crates/apps/studio/src/ui/screens/`.
 Switch: none.
@@ -52,7 +54,7 @@ inside: never a window, a pane's title, a tab, a splitter or a bar.
 | `page` | the page in front |
 | `app`, `actions` | the app, and the commands to run after the frame. A change to a document is an `Action`, so it is one undo step |
 | `gpu` | for pictures and 3D views |
-| `studio` | state the old panels keep on the window |
+| `studio` | state shared across the window |
 | `show_pane(id)` | brings one of the screen's panes in front |
 
 The window's title, menus, toolbar (Back, Save, Undo, Play), document tabs and
@@ -144,7 +146,7 @@ Properties (`world/properties.rs`) is about what is selected:
 | a piece picked in the picture | what it is, its material as a tag field, and its buttons |
 | placements, one or several | their shared fields, where they stand, when they come back, their game types and what the running game says of them ([editor-scenario.md](editor-scenario.md#properties)) |
 | a trigger volume | its box, and what uses it |
-| a nav face, the sky, a live object, a tag; a mesh being edited | the old inspector |
+| a picked face or pixel | the hit in the Inspect pane beside the picture |
 
 ## Rules and limits
 

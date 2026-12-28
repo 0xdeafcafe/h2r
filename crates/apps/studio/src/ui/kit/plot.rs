@@ -8,7 +8,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::chart::Step;
 use super::tips::{Bound, Tip};
-use super::tokens::{self as t, space};
+use super::tokens::{self as t, size, space};
 use super::touch::{Touch, fill, line, text, touch};
 use crate::theme::{self, Paint};
 
@@ -26,6 +26,44 @@ const DOT: f32 = 4.0;
 const SMALL: f32 = 2.0;
 /// Points nearer to each other than this have no dot of their own.
 const APART: f32 = 14.0;
+
+/// Key for the plot's line, band and secondary dots, sized for a tools bar.
+pub(crate) struct Legend<'a> {
+    pub line: &'a str,
+    pub band: Option<&'a str>,
+    pub others: Option<&'a str>,
+}
+
+impl Legend<'_> {
+    fn entries(&self) -> impl Iterator<Item = (&str, [f32; 4])> {
+        [
+            Some((self.line, t::ACCENT)),
+            self.band.map(|name| (name, theme::faded(theme::look_colour(t::ACCENT), 0.4))),
+            self.others.map(|name| (name, t::DIM)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    pub(crate) fn width(&self, ui: &Ui) -> f32 {
+        self.entries().map(|(name, _)| size::ICON + ui.calc_text_size(name)[0].ceil() + space::word()).sum()
+    }
+
+    pub(crate) fn show(&self, ui: &Ui) {
+        let [start, y] = ui.cursor_screen_pos();
+        let dl = theme::paint();
+        let mut x = start;
+        let mid = y + size::TOOL * 0.5;
+        for (name, colour) in self.entries() {
+            fill(&dl, [x + DOT, mid - DOT], [x + 3.0 * DOT, mid + DOT], colour);
+            x += size::ICON;
+            let w = ui.calc_text_size(name)[0].ceil();
+            text(ui, &dl, x, y, size::TOOL, w + 1.0, t::LABEL, name);
+            x += w + space::word();
+        }
+        ui.dummy([x - start, size::TOOL]);
+    }
+}
 
 /// The drawing area of a plot. Sample coordinates run from 0 to 1 from
 /// left to right and bottom to top.
@@ -187,6 +225,16 @@ pub(super) fn stepped(count: usize, picked: Option<usize>, step: Step) -> Option
 impl Plot<'_> {
     /// Draw it `size` big. `picked` is the point picked.
     pub(crate) fn show(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>) -> PlotHit {
+        self.draw(ui, size, picked, false)
+    }
+
+    /// Number each step below its dot and label the selection. Dense plots
+    /// retain just the two end labels and the selected value.
+    pub(crate) fn show_steps(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>) -> PlotHit {
+        self.draw(ui, size, picked, true)
+    }
+
+    fn draw(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>, steps: bool) -> PlotHit {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + size[0], y + size[1]]);
         let scale = Scale::new(self, [x + VALUES, y + AIR], [b[0] - AIR, (b[1] - FOOT).max(y + AIR + 1.0)]);
@@ -196,7 +244,7 @@ impl Plot<'_> {
         let mut hit = PlotHit { at: on, ..PlotHit::default() };
         if crate::ui::kit::touch::posed().is_none() {
             if on.held && ui.is_mouse_down(MouseButton::Left) {
-                hit.picked = under.filter(|i| Some(*i) != picked);
+                hit.picked = under.filter(|i| Some(*i) != picked || (steps && on.pressed));
             }
             for (key, by) in [(Key::LeftArrow, Step::By(-1)), (Key::RightArrow, Step::By(1)), (Key::Home, Step::First), (Key::End, Step::Last)] {
                 if on.key(ui, key) {
@@ -204,12 +252,15 @@ impl Plot<'_> {
                 }
             }
         }
-        self.paint(ui, &scale, a, b, picked, under.filter(|_| on.hovered));
+        let selected = if steps { hit.picked.or(picked) } else { picked };
+        let label = selected.filter(|_| steps).map(self.said);
+        self.paint(ui, &scale, a, b, selected, under.filter(|_| on.hovered), label.as_deref());
         on.ring(ui, &theme::paint(), false);
         hit
     }
 
-    fn paint(&self, ui: &Ui, scale: &Scale, a: [f32; 2], b: [f32; 2], picked: Option<usize>, under: Option<usize>) {
+    #[allow(clippy::too_many_arguments)]
+    fn paint(&self, ui: &Ui, scale: &Scale, a: [f32; 2], b: [f32; 2], picked: Option<usize>, under: Option<usize>, label: Option<&str>) {
         let dl = theme::paint();
         fill(&dl, a, b, t::WELL);
         let (left, right, top, foot) = (scale.a[0], scale.b[0], scale.a[1], scale.b[1]);
@@ -258,9 +309,27 @@ impl Plot<'_> {
             dl.add_circle(*at, DOT + 2.0, theme::look_colour(ink)).thickness(1.5).build();
         }
         let y = foot + (b[1] - foot - WORDS) * 0.5;
-        text(ui, &dl, left, y, WORDS, (right - left) * 0.5, t::DIM, self.feet[0]);
-        let wide = ui.calc_text_size(self.feet[1])[0];
-        text(ui, &dl, right - wide, y, WORDS, wide + 1.0, t::DIM, self.feet[1]);
+        let numbered = label.is_some() && ats.windows(2).all(|pair| pair[1][0] - pair[0][0] >= size::TOOL);
+        if numbered {
+            for (i, at) in ats.iter().enumerate() {
+                let words = self.points[i].x.to_string();
+                let w = ui.calc_text_size(&words)[0].ceil();
+                let ink = if Some(i) == picked { t::TEXT } else { t::DIM };
+                text(ui, &dl, (at[0] - w * 0.5).min(b[0] - w), y, WORDS, w + 1.0, ink, &words);
+            }
+        } else {
+            text(ui, &dl, left, y, WORDS, (right - left) * 0.5, t::DIM, self.feet[0]);
+            let wide = ui.calc_text_size(self.feet[1])[0];
+            text(ui, &dl, right - wide, y, WORDS, wide + 1.0, t::DIM, self.feet[1]);
+        }
+        if let (Some(label), Some(at)) = (label, picked.and_then(|i| ats.get(i))) {
+            let w = ui.calc_text_size(label)[0].ceil() + 2.0 * space::word();
+            let x = if at[0] + AIR + w <= right { at[0] + AIR } else { at[0] - AIR - w };
+            if !label.is_empty() && x >= left && top + size::row() <= foot {
+                fill(&dl, [x, top], [x + w, top + size::row()], t::SELECTED);
+                text(ui, &dl, x + space::word(), top, size::row(), w - space::word(), t::ON_SELECTED, label);
+            }
+        }
         line(&dl, a, b, t::LINE);
     }
 }

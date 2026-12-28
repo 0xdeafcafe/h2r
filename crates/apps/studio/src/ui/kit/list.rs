@@ -1,9 +1,7 @@
-//! A tag block as a list of its entries: a header whose tools work on
-//! every picked row, the first six rows, then **Show all 312** with a
-//! search and a box that goes to a number. Shown in full it scrolls in its
-//! own frame and draws only the rows in sight. Everything done to entries
-//! is done alike by the pointer, the keys and the right-click menu
-//! (docs/apps/studio/component-kit.md, "Lists of entries").
+//! Tag lists pick an entry in their title. The HUD's Pieces pane keeps
+//! its rows on the page. Both use the same selection, drag and commands.
+mod title;
+pub(crate) use title::Title;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -53,6 +51,9 @@ pub(crate) struct Picked {
     number: String,
     /// An entry to bring into sight.
     go: Option<usize>,
+    side: title::Side,
+    search: title::Matches,
+    preview: Option<usize>,
     sweep: Option<Drag<(usize, usize, BTreeSet<usize>)>>,
 }
 
@@ -248,6 +249,8 @@ pub(crate) struct BlockList<'a> {
     /// The tag form gives the list focus when `keyed` is false and handles
     /// clipboard, duplicate and Backspace itself.
     pub form_keys: bool,
+    /// The page records the source of a drag for other compatible lists.
+    pub carry: Option<&'a dyn Fn(usize)>,
     /// Runs with the header's part the last item: its menu, a drop.
     pub head: Option<&'a dyn Fn(&Touch)>,
     /// More rows in the menu of entry `.0`, after the list's own.
@@ -256,12 +259,11 @@ pub(crate) struct BlockList<'a> {
 
 impl<'a> BlockList<'a> {
     pub(crate) fn new(id: &'a str, words: &'a str, count: usize, entry: &'a dyn Fn(usize) -> Entry) -> Self {
-        Self { id, words, count, entry, rev: 0, paste_off: None, grow_off: None, off: None, note: "", here: [false; 2], keyed: false, form_keys: false, head: None, menu: None }
+        Self { id, words, count, entry, rev: 0, paste_off: None, grow_off: None, off: None, note: "", here: [false; 2], keyed: false, form_keys: false, carry: None, head: None, menu: None }
     }
 
-    /// Draw the block as a section of the form: its header with the tools,
-    /// its rows, then `body` with the fields of the entry picked.
-    pub(crate) fn show(&self, ui: &Ui, picked: &mut Picked, open: &mut bool, body: impl FnOnce()) -> Option<ListHit> {
+    /// A page whose main content is the rows themselves.
+    pub(crate) fn show_rows(&self, ui: &Ui, picked: &mut Picked, open: &mut bool, body: impl FnOnce()) -> Option<ListHit> {
         picked.fit(self.count);
         let some = picked.all.len();
         let words = if some > 1 { format!("{some} picked") } else { String::new() };
@@ -511,26 +513,35 @@ impl<'a> BlockList<'a> {
         let does = if found.is_none() { "Drag to select entries. Drag a grip to move them." } else { "Drag to select matching entries." };
         let tip = Tip::new(name, self.off.unwrap_or(does)).note(&entry.facts);
         let on = tight(ui, || touch(ui, &label(name, &id), [w, size::row()], &tip));
-        let is = picked.all.contains(&n);
+        let is = picked.preview.map_or_else(|| picked.all.contains(&n), |at| at == n || (picked.all.len() > 1 && picked.all.contains(&n)));
         let lit = row_lit(&on, is, focused);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, row_fill(&on, is, focused));
+        if picked.side.visible && n == picked.on {
+            fill(&dl, on.min, [x + 3.0, on.max[1]], if lit { t::ON_SELECTED } else { t::ACCENT });
+        }
         let grip = x + space::icon();
         let top = mid(y, size::row(), GRIP_H);
-        let grip_ink = if self.off.is_some() { theme::faded(GRIP_INK, super::row::DISABLED_ICON) } else { GRIP_INK };
-        super::pane::grip(&dl, [grip, top], [grip + GRIP_W, top + GRIP_H], grip_ink);
+        let grip_ink = if lit { t::ON_SELECTED } else if self.off.is_some() { theme::faded(GRIP_INK, super::row::DISABLED_ICON) } else { GRIP_INK };
+        if !picked.side.visible || on.hovered || on.held {
+            super::pane::grip(&dl, [grip, top], [grip + GRIP_W, top + GRIP_H], grip_ink);
+        }
         let number = grip + GRIP_W + space::icon();
-        let number_words = crate::ui::kit::words::fit(ui, &n.to_string(), NUMBER_W);
+        let column = NUMBER_W.max(ui.calc_text_size(self.count.saturating_sub(1).to_string())[0]);
+        let number_words = n.to_string();
         let number_w = ui.calc_text_size(&number_words)[0];
         let number_ink = if lit { t::ON_SELECTED } else { t::DIM };
-        text(ui, &dl, number + NUMBER_W - number_w, y, size::row(), number_w + 1.0, number_ink, &number_words);
-        let left = number + NUMBER_W + space::WORD + space::icon();
+        text(ui, &dl, number + column - number_w, y, size::row(), number_w + 1.0, number_ink, &number_words);
+        let left = number + column + space::WORD + space::icon();
         let end = on.max[0] - space::edge();
         let facts = crate::ui::kit::words::fit(ui, &entry.facts, ((end - left) * 0.5).max(0.0));
         let facts_w = ui.calc_text_size(&facts)[0];
         let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
         let name_ink = if lit { t::ON_SELECTED } else if entry.name.is_empty() { t::DIM } else { t::TEXT };
-        text(ui, &dl, left, y, size::row(), end - left - facts_w - space::icon(), name_ink, name);
+        {
+            let _bold = (picked.side.visible && n == picked.on).then(|| super::words::push_bold(ui));
+            text(ui, &dl, left, y, size::row(), end - left - facts_w - space::icon(), name_ink, name);
+        }
         text(ui, &dl, end - facts_w, y, size::row(), facts_w + 1.0, note_ink, &facts);
         on.ring(ui, &dl, lit);
         self.pressed(ui, picked, n, &on, name, found, swept)
@@ -555,20 +566,30 @@ impl<'a> BlockList<'a> {
             hit = Some(ListHit::Picked);
         }
         if self.off.is_none() && found.is_none() && picked.sweep.is_none() && !swept {
-            drag::carry(ui, on, || Carried {
-                what: Cargo::Entry { of: self.id.to_owned(), key: n.to_string() },
-                name: name.to_owned(),
-                icon: Icon::Copy,
-                picture: None,
-                count: if picked.all.contains(&n) { picked.all.len() } else { 1 },
+            drag::carry(ui, on, || {
+                if let Some(carry) = self.carry {
+                    carry(n);
+                }
+                Carried {
+                    what: Cargo::Entry { of: self.id.to_owned(), key: n.to_string() },
+                    name: name.to_owned(),
+                    icon: Icon::Copy,
+                    picture: None,
+                    count: if picked.all.contains(&n) { picked.all.len() } else { 1 },
+                }
             });
         }
         if let Some(_menu) = menu::context(ui, &format!("{}-{n}", self.id), on) {
-            hit = self.commands(ui, picked, found).or(hit);
-            if let Some(more) = self.menu {
-                menu::rule(ui);
-                more(n);
-            }
+            hit = self.menu_at(ui, picked, found, n).or(hit);
+        }
+        hit
+    }
+
+    fn menu_at(&self, ui: &Ui, picked: &mut Picked, found: Option<&[usize]>, n: usize) -> Option<ListHit> {
+        let hit = self.commands(ui, picked, found);
+        if let Some(more) = self.menu {
+            menu::rule(ui);
+            more(n);
         }
         hit
     }
@@ -579,7 +600,8 @@ impl<'a> BlockList<'a> {
             if n == COPY || n == DELETE {
                 menu::rule(ui);
             }
-            let row = MenuRow::new(words, words).does(does).icon(*icon).key(Bound::Own(*keys)).off(self.why(n, found));
+            let keys = if self.form_keys && n == ADD { "+" } else { *keys };
+            let row = MenuRow::new(words, words).does(does).icon(*icon).key(Bound::Own(keys)).off(self.why(n, found));
             if (if n == DELETE { row.danger() } else { row }).show(ui) {
                 hit = Some(answer(n, picked, self.count, found));
             }

@@ -24,7 +24,7 @@ use crate::app::panel_state::Fix;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 use crate::ui::interact;
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
@@ -84,6 +84,7 @@ enum Does {
     Cancel,
     Choose,
     Reveal,
+    RevealDestination,
 }
 
 /// Why nothing can be written now.
@@ -162,7 +163,17 @@ impl Extract {
                     app.extract.out = dir.display().to_string();
                 }
             }
-            Does::Reveal => {
+            Does::Reveal | Does::RevealDestination => {
+                if does == Does::Reveal && self.view == View::Written
+                    && let Some(root) = app.extract_result_root().map(PathBuf::from)
+                {
+                    if root.is_dir() {
+                        reveal(app, root);
+                    } else {
+                        app.info("The folder from this run is no longer available");
+                    }
+                    return;
+                }
                 let out = app.extract_out();
                 match std::fs::create_dir_all(&out) {
                     Ok(()) => reveal(app, out),
@@ -197,17 +208,12 @@ impl Screen for Extract {
         }
     }
 
-    fn note(&self, app: &App, id: &str) -> Option<String> {
-        let n = app.extract.picked.len();
-        (id == TAGS && n > 0).then(|| format!("{n} picked"))
-    }
-
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.list.read(cx.app);
         self.keys(cx);
         if id == TAGS {
             let find = std::mem::take(&mut self.find);
-            self.list.draw(cx, find);
+            self.list.draw(cx, find, self.view);
         } else if let Some(does) = self.options.draw(cx, &self.list) {
             self.run(cx, does);
         }
@@ -219,13 +225,22 @@ impl Screen for Extract {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         self.list.read(cx.app);
+        if let Some(tags) = cx.app.extract.show_written.take() {
+            cx.app.extract.picked = tags.into_iter().filter(|tag| self.list.get(*tag).is_some()).collect();
+            self.view = View::Written;
+        }
         let ui = cx.ui;
         let mut asked = None;
         bar::tools(ui, "extract-more", cx.room[0], 0.0, |end, _| {
             if end == bar::End::Right {
                 return;
             }
-            if let Some(n) = tabs::switch(ui, "extract-view", &VIEWS, self.view as usize) {
+            let run = cx.app.extract.job.as_ref().map_or(&cx.app.extract.last, |job| &job.results);
+            let files: usize = run.iter().map(|row| row.files.len()).sum();
+            let picked = format!("Picked {}", cx.app.extract.picked.len());
+            let written = format!("Written {files}");
+            let views = [(picked.as_str(), VIEWS[0].1), (written.as_str(), VIEWS[1].1)];
+            if let Some(n) = tabs::switch(ui, "extract-view", &views, self.view as usize) {
                 asked = Some(Does::View([View::Picked, View::Written][n]));
             }
             bar::gap(ui);
@@ -245,26 +260,13 @@ impl Screen for Extract {
             }
             bar::gap(ui);
             let none = self.list.shown().is_empty().then_some("No tag is shown");
-            if Tool::new("extract-all", Icon::Done, "Pick what is shown", ALL).key(Bound::Own("A")).off(none).show(ui) {
+            if Button::new("extract-all", "Pick shown", ALL).icon(Icon::Done).key(Bound::Own("A")).off(none).show(ui) {
                 asked = Some(Does::All);
             }
             bar::next(ui);
             let none = cx.app.extract.picked.is_empty().then_some("Nothing is picked");
-            if Tool::new("extract-none", Icon::Remove, "Pick nothing", NONE).key(Bound::Own("X")).off(none).show(ui) {
+            if Button::new("extract-none", "Clear", NONE).icon(Icon::Remove).key(Bound::Own("X")).off(none).show(ui) {
                 asked = Some(Does::Nothing);
-            }
-            bar::gap(ui);
-            let none = (!cx.studio.dialogs).then_some(NO_DIALOGS);
-            if Tool::new("extract-choose", Icon::Folder, "Choose the folder", CHOOSE)
-                .key(Bound::Own("O"))
-                .off(none)
-                .show(ui)
-            {
-                asked = Some(Does::Choose);
-            }
-            bar::next(ui);
-            if Tool::new("extract-reveal", Icon::FolderOpen, "Show the folder", REVEAL).key(Bound::Own("R")).show(ui) {
-                asked = Some(Does::Reveal);
             }
         });
         if let Some(does) = asked {
@@ -285,8 +287,12 @@ impl Screen for Extract {
         }
         if self.list.all().is_empty() {
             let act = Some(("Choose a level", "Goes to Home, which lists the levels"));
-            let hint = "Open one, or browse a map in the Library: its sounds, models and pictures list here";
-            if feedback::empty(ui, "extract-no-map", Icon::Package, "No map is open", hint, act, cx.room) {
+            let (title, hint) = if cx.app.shown_map_name().is_some() {
+                ("Nothing to extract", "This level has no tags that Extract can write. Choose another level.")
+            } else {
+                ("No level is open", "Open a level or browse one in the Library to list its sounds, models and pictures.")
+            };
+            if feedback::empty(ui, "extract-no-map", Icon::Package, title, hint, act, cx.room) {
                 cx.studio.run_fix(ui, cx.app, Fix::ShowLevels, cx.actions);
             }
             return;
@@ -322,7 +328,9 @@ impl Screen for Extract {
                 acts: true,
             });
         }
-        let hint = if n == 0 {
+        let hint = if self.list.all().is_empty() {
+            "Choose a level in Picked to see its tags."
+        } else if n == 0 {
             "Press a tag to pick it, Shift for all up to it. F finds, K shows one kind."
         } else {
             "E writes them, X lets go of them. Properties has the folder and the options."

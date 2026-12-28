@@ -8,7 +8,7 @@ use crate::script::{Button as Mouse, Step};
 
 const TOOLS: &str = "tools-game-type>";
 const LIST: &str = "pane-game-type-presets>";
-const PAGE: &str = "screen-game-type>";
+const PAGE: &str = "pane-game-type-options>";
 const PRO: &str = "\npreset \"Pro\" {\n    about \"Fifty kills.\"\n    score_limit = 50\n}\n";
 
 fn step(h: &mut Headless, app: &mut App, step: Step) {
@@ -49,11 +49,11 @@ fn score(app: &mut App) -> Line {
 }
 
 #[test]
-fn a_changed_value_is_marked_and_its_words_put_the_game_types_own_back() {
+fn a_changed_value_is_marked_and_the_mark_puts_the_game_types_own_back() {
     lens(|h, app| {
         let line = score(app);
         assert!(line.changed() && pro_says(app, "score_limit = 50"));
-        press(h, app, &format!("{PAGE}###{}-was", line.id));
+        press(h, app, &format!("{PAGE}##{}-mark", line.id));
         assert!(!pro_says(app, "score_limit"), "the line is gone from the script");
         assert!(app.presets_step(true));
         assert!(pro_says(app, "score_limit = 50"), "Undo brings it back");
@@ -82,12 +82,40 @@ fn the_list_picks_and_the_bar_adds_and_deletes() {
         press(h, app, &format!("{LIST}###preset-{first}"));
         assert_eq!(app.game_setup.presets.selected.as_ref(), Some(&first));
         let count = app.presets_listed().len();
-        press(h, app, &format!("{TOOLS}##preset-duplicate"));
+        press(h, app, &format!("{LIST}##preset-duplicate"));
         assert_eq!(app.presets_listed().len(), count + 1);
-        press(h, app, &format!("{TOOLS}##preset-delete"));
+        press(h, app, &format!("{LIST}##preset-delete"));
         assert_eq!(app.presets_listed().len(), count);
         assert!(app.presets_step(true), "Undo brings it back");
         assert_eq!(app.presets_listed().len(), count + 1);
+    });
+}
+
+#[test]
+fn filtering_presets_and_options_keeps_the_pick_and_edits_the_visible_value() {
+    lens(|h, app| {
+        let first = app.presets_listed()[0].name.clone();
+        press(h, app, &format!("{LIST}###preset-{first}"));
+        press(h, app, &format!("{LIST}##preset-find"));
+        step(h, app, Step::Type("fifty kills".into()));
+        assert!(h.scene.find(&format!("{LIST}###preset-{first}")).is_err());
+        assert_eq!(app.game_setup.presets.selected.as_ref(), Some(&first));
+        press(h, app, &format!("{LIST}###preset-Pro"));
+        assert_eq!(app.game_setup.presets.selected.as_deref(), Some("Pro"));
+
+        let line = score(app);
+        press(h, app, &format!("{PAGE}##preset-option-find"));
+        step(h, app, Step::Type(line.name.clone()));
+        assert!(h.scene.find(&format!("{PAGE}###preset-name-name")).is_err());
+        let field = format!("{PAGE}###{}-name", line.id);
+        assert!(h.scene.find(&field).is_ok());
+        press(h, app, &format!("{PAGE}##{}-mark", line.id));
+        assert!(!pro_says(app, "score_limit"));
+        assert!(h.scene.find(&field).is_ok());
+        assert!(app.presets_step(true));
+        h.frames(app, 3).unwrap();
+        assert_eq!(score(app).value, 50);
+        assert!(h.scene.find(&field).is_ok());
     });
 }
 

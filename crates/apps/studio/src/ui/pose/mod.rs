@@ -72,6 +72,9 @@ struct PictureKey {
     weight: u32,
 }
 
+type FinishPicture = Box<dyn FnMut(&mut App) -> bool>;
+type SavePicture = fn(&mut PoseUi, &mut App, &mut Gpu<'_>, Drawn) -> Result<bool, String>;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Drawn {
     key: PictureKey,
@@ -95,6 +98,9 @@ pub struct PoseUi {
     stage: Option<Stage>,
     picture: Option<(PictureKey, Result<FacePose, AnimError>)>,
     drawn: Option<Drawn>,
+    /// The window's renderer supplies export when it supports readback and a save picker.
+    save_picture: Option<SavePicture>,
+    finish_picture: Option<FinishPicture>,
     /// Where the camera is: easing toward `app.pose.view`.
     shown: Option<View>,
     /// The Lighting card's Save as field, while it is open.
@@ -135,8 +141,6 @@ pub struct PoseUi {
 /// (`app::pose_backdrop_gpu`), opaque, registered with the UI renderer.
 #[cfg(feature = "native")]
 struct GameTarget {
-    /// Read back by the tests (`PoseUi::game_picture`).
-    #[cfg_attr(not(test), allow(dead_code))]
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     id: ExternalTextureId,
@@ -177,6 +181,13 @@ impl PoseUi {
 
     /// Who is in front this frame: the first time, one is picked.
     pub(super) fn who(&mut self, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Who {
+        if let Some(finish) = &mut self.finish_picture {
+            if finish(app) {
+                self.finish_picture = None;
+            } else {
+                crate::perf::keep_drawing("pose-picture-save");
+            }
+        }
         self.row_pictures.trim(gpu, pictures);
         app.pose_goes_on();
         if app.pose.character.is_none() && !self.chose && !app.pose_comes() {
@@ -275,7 +286,7 @@ pub(super) fn choose(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut M
     crate::ui::kit::pane::section_card::card_filling(ui, "##pose-choose-card", crate::ui::kit::pane::section_card::CardHead::new("Choose a character"), || {
         let width = ui.content_region_avail()[0];
         crate::ui::kit::field::Search::new("pose-body-search", FIND, width).show(ui, &mut query, &mut false).0;
-        picked = catalog_list(ui, app, &query, 0.0, "pose-body", gpu, pictures, &mut st.row_pictures);
+        picked = catalog_list(ui, app, &query, None, "pose-body", gpu, pictures, &mut st.row_pictures);
     });
     app.pose.characters.query = query;
     if let Some((map, object)) = picked {
@@ -320,4 +331,3 @@ fn first_pick(app: &mut App) -> bool {
         None => false,
     }
 }
-

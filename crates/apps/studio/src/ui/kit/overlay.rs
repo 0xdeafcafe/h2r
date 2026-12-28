@@ -13,6 +13,22 @@ thread_local! {
     static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
+/// A read-only position label beside a projected handle. Hide it when
+/// off the picture or under another recorded label.
+pub(crate) fn offset_label(ui: &Ui, at: [f32; 2], origin: [f32; 2], size: [f32; 2], words: &str) {
+    let [w, h] = ui.calc_text_size(words);
+    let [x, y] = [at[0] + 14.0, at[1] + 14.0];
+    if x < origin[0] || y < origin[1] || x + w > origin[0] + size[0] || y + h > origin[1] + size[1] { return; }
+    if overlay_texts().iter().any(|note| {
+        let [l, t, r, b] = note.rect;
+        x < r && x + w > l && y < b && y + h > t
+    }) { return; }
+    let ink = theme::paint();
+    ink.add_text([x + 1.0, y + 1.0], theme::ink(super::tokens::OVERLAY_TEXT_SHADOW), words);
+    ink.add_text([x, y], theme::ink(super::tokens::MARK), words);
+    record_overlay(words, [x, y], [w, h]);
+}
+
 /// Starts recording this frame's text.
 pub(super) fn begin() {
     OVERLAY.with(|d| *d.borrow_mut() = Some(Vec::new()));
@@ -123,4 +139,43 @@ pub(crate) fn card_keep_out(ui: &Ui) -> Option<[f32; 4]> {
 /// A card stands there this frame.
 pub(super) fn keep_out(ui: &Ui, rect: [f32; 4]) {
     CARD.with(|c| c.set(Some((ui.frame_count(), rect))));
+}
+
+/// A clipped projected region. Hatching follows the actual convex outline
+/// and is bounded by the stage even when a vertex is near the eye.
+pub(crate) fn region(ui: &Ui, at: &super::touch::Touch, hull: &[[f32; 2]],
+    ink: [f32; 4], selected: bool, waiting: bool, name: Option<(&str, [f32; 2])>) {
+    if hull.len() < 3 { return; }
+    let dl = theme::paint();
+    let _clip = dl.clip(at.min, at.max);
+    let edges = || hull.iter().zip(hull.iter().cycle().skip(1));
+    for (&a, &b) in edges() {
+        dl.add_line(a, b, theme::ink(ink)).thickness(if selected { 2.5 } else { 1.0 }).build();
+    }
+    if waiting {
+        let mut d = at.min[0] + at.min[1];
+        while d < at.max[0] + at.max[1] {
+            let mut first = None;
+            for (&a, &b) in edges() {
+                let (l,r) = (a[0]+a[1], b[0]+b[1]);
+                if (l < d) == (r < d) { continue; }
+                let x = a[0] + (b[0]-a[0]) * ((d-l)/(r-l));
+                if let Some(p) = first {
+                    super::touch::line(&dl, p, [x,d-x], [ink[0],ink[1],ink[2],0.24]);
+                    break;
+                }
+                first = Some([x,d-x]);
+            }
+            d += 14.0;
+        }
+    }
+    if let Some((words,[x,y])) = name {
+        let width = ui.calc_text_size(words)[0] + 10.0;
+        let h = ui.text_line_height() + 6.0;
+        let x = x - width * 0.5;
+        if x >= at.min[0] && y >= at.min[1] && x+width < at.max[0] && y+h < at.max[1] {
+            super::touch::fill(&dl, [x,y], [x+width,y+h], super::tokens::PANE);
+            super::touch::text(ui, &dl, x+5.0, y, h, width-10.0, ink, words);
+        }
+    }
 }

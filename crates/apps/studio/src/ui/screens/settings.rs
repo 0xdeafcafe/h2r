@@ -10,12 +10,17 @@ use crate::app::shell::{LinkPage, Page};
 use crate::theme::{self, Theme};
 use crate::ui::kit::button::{Button, toggle};
 use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::Shown;
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::tabs;
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
-use crate::ui::shell::{Bars, Cell, Cx, Pane, Screen, Status};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+mod sections;
+use sections::{Part, Sections};
 
 #[cfg(feature = "native")]
 mod assistant;
@@ -23,7 +28,9 @@ mod assistant;
 const ASK: (&str, &str) = ("Allow notifications", "Asks this browser, or the system, to let ick show them");
 
 pub(super) struct Settings {
-    appearance: bool,
+    sections: Sections,
+    general: bool,
+    pictures: bool,
     notices: bool,
     #[cfg(feature = "native")]
     assistant: assistant::Assistant,
@@ -32,7 +39,9 @@ pub(super) struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            appearance: true,
+            sections: Sections::default(),
+            general: true,
+            pictures: true,
             notices: true,
             #[cfg(feature = "native")]
             assistant: Default::default(),
@@ -93,16 +102,19 @@ fn notice(ui: &Ui, app: &App, kind: Kind) -> Option<bool> {
 #[cfg(feature = "native")]
 fn in_a_copy(ui: &Ui, app: &mut App) {
     use crate::app::assistants::WorksIn;
-    let tip = Tip::new(
-        "Work in a copy",
-        "An AI edits a copy of your level, not the one you have open. What it made comes to Review as one set, with each field you have changed since, and only your Accept brings it in",
-    )
-    .note("Off, its edits are made in the open level, unsaved, and Undo takes them back");
-    if let Some(on) = switch(ui, "settings-assistant-copy", tip, app.assistants.works_in() == WorksIn::Copy)
-        && let Err(why) = app.assistants.set_works_in(if on { WorksIn::Copy } else { WorksIn::Live })
-    {
-        app.error(format!("The setting was not kept: {why}"));
-    }
+    use crate::ui::kit::button::check;
+    let tip = Tip::new("Changes", "Where assistants make level edits");
+    let mut on = app.assistants.works_in() == WorksIn::Copy;
+    let off = app.agent_edits.open().is_some().then_some("Finish the open Agent request before changing the scope");
+    Property { id: "settings-assistant-copy", tip, ..Property::default() }.form(ui, |_, _| {
+        let tip = Tip::new("Work in a copy", "Bring the changes to Review as one set. Only Accept puts them in your level")
+            .note("Off, edits go to the open draft and Undo takes them back");
+        if check(ui, "settings-assistant-copy-on", &tip, &mut on, false, off)
+            && let Err(why) = app.assistants.set_works_in(if on { WorksIn::Copy } else { WorksIn::Live })
+        {
+            app.error(format!("The setting was not kept: {why}"));
+        }
+    });
 }
 
 impl Screen for Settings {
@@ -115,7 +127,11 @@ impl Screen for Settings {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        Vec::new()
+        vec![Pane::new("settings-sections", "Sections", Icon::Settings, Place::Left)]
+    }
+
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        self.sections.pane(cx);
     }
 
     fn bars(&self, _app: &App) -> Bars {
@@ -129,19 +145,39 @@ impl Screen for Settings {
         }
         let mut turned = None;
         form::form(ui, "settings", || {
-            form::section(ui, "settings-appearance", "Appearance", "", &mut self.appearance, || appearance(ui, cx.app));
+            self.general |= self.sections.mark(ui, Part::General) || self.sections.aims_at(Part::Appearance);
+            form::section(ui, "settings-general", "General", "", &mut self.general, || {
+                #[cfg(feature = "native")]
+                if let Some(on) = switch(
+                    ui,
+                    "settings-restart-when-built",
+                    Tip::new(
+                        "Restart when built",
+                        "Open a completed Studio build automatically. Waits while you drag, type or have a dialog open",
+                    ),
+                    cx.app.update.restart_when_built(),
+                ) && let Err(why) = cx.app.update.set_restart_when_built(on) {
+                    cx.app.error(format!("The setting was not kept: {why}"));
+                }
+                self.sections.mark(ui, Part::Appearance);
+                appearance(ui, cx.app);
+                let tip = Tip::new("Appearance", "Change Reduce Motion in your system's accessibility settings");
+                let motion = if host_shell::look().reduced_motion { "Reduced motion" } else { "Full motion" };
+                Property { id: "settings-look", tip, fixed: true, ..Property::default() }.form(ui, |w, _| {
+                    Shown::new("settings-motion", tip, motion, w).show(ui);
+                });
+            });
             #[cfg(feature = "native")]
-            if let Some(on) = switch(
-                ui,
-                "settings-restart-when-built",
-                Tip::new(
-                    "Restart when built",
-                    "Open a completed Studio build automatically. Waits while you drag, type or have a dialog open",
-                ),
-                cx.app.update.restart_when_built(),
-            ) && let Err(why) = cx.app.update.set_restart_when_built(on) {
-                cx.app.error(format!("The setting was not kept: {why}"));
+            self.assistant.draw(cx, &mut self.sections, &mut self.pictures);
+            if !cx.app.upscale.desktop() {
+                self.sections.mark(ui, Part::Assistant);
+                feedback::explain(ui, Level::Info, "Assistant needs the desktop app.", ui.content_region_avail()[0]);
+                self.pictures |= self.sections.mark(ui, Part::Pictures);
+                form::section(ui, "settings-pictures", "Pictures", "", &mut self.pictures, || {
+                    crate::upscale::panel(ui, cx.app, ui.content_region_avail()[0]);
+                });
             }
+            self.notices |= self.sections.mark(ui, Part::Notices);
             form::section(ui, "settings-notices", "Notifications", "", &mut self.notices, || {
                 stands(ui, cx.app);
                 for kind in KINDS {
@@ -150,9 +186,7 @@ impl Screen for Settings {
                     }
                 }
             });
-            // A page in a browser has no assistant.
-            #[cfg(feature = "native")]
-            self.assistant.draw(cx);
+            self.sections.finish(ui);
         });
         if let Some((kind, on)) = turned
             && let Err(why) = cx.app.notices.set(kind, on)
@@ -165,7 +199,7 @@ impl Screen for Settings {
         let on = KINDS.iter().filter(|kind| app.notices.is_on(**kind)).count();
         let words = format!("{on} of {} on", KINDS.len());
         Status {
-            hint: "A setting acts at once, and is kept for the next time".into(),
+            hint: self.sections.hint().into(),
             cells: vec![Cell { id: "notices", words, does: "How many kinds of job are told of when they end", acts: false }],
         }
     }
@@ -217,6 +251,8 @@ mod tests {
         app.open_page("settings").unwrap();
         let frames = |h: &mut Headless, app: &mut App| (0..3).for_each(|_| h.frame(app, 1.0 / 60.0).unwrap());
         frames(&mut h, &mut app);
+        h.step(&mut app, &Step::Click("##settings-section-notices".into(), Press::Left)).unwrap();
+        frames(&mut h, &mut app);
         for kind in Kind::ALL {
             assert!(h.scene.find(&format!("##settings-notice-{}-on", kind.key())).is_ok(), "{kind:?} has no switch");
             assert!(app.notices.is_on(kind), "{kind:?} is on to begin with");
@@ -228,6 +264,8 @@ mod tests {
             assert!(app.notices.is_on(Kind::Build), "the others stay as they were");
         }
         use crate::app::assistants::WorksIn;
+        h.step(&mut app, &Step::Click("##settings-section-assistant".into(), Press::Left)).unwrap();
+        frames(&mut h, &mut app);
         for to in [WorksIn::Copy, WorksIn::Live] {
             h.step(&mut app, &Step::Click("##settings-assistant-copy-on".into(), Press::Left)).unwrap();
             frames(&mut h, &mut app);

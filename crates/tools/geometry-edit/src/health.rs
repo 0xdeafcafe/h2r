@@ -116,6 +116,12 @@ impl GeometrySession {
         seal_added(&now, &was)
     }
 
+    /// Room cost in the same units as the fullest-room check.
+    pub fn room_corners(&self, target: Target) -> Option<Fill> {
+        let (_, _, export) = self.classify(self.find(target)?);
+        Some(Fill { used: export.positions.len().max(export.triangles.len() * 3), most: SECTION_MAX })
+    }
+
     /// How structure `tag` stands, over its open areas. It exports every
     /// changed area, so a caller keeps the answer until the session's
     /// revision moves.
@@ -129,10 +135,7 @@ impl GeometrySession {
         };
         let fullest = rooms
             .iter()
-            .filter_map(|t| {
-                let (_, _, export) = self.classify(self.find(*t)?);
-                Some((export.positions.len().max(export.triangles.len() * 3), *t))
-            })
+            .filter_map(|t| Some((self.room_corners(*t)?.used, *t)))
             .max_by_key(|(n, _)| *n);
         Health {
             seal,

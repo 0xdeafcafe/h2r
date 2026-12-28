@@ -29,7 +29,7 @@ impl Provider for JobApi {
             ),
             def(
                 m::DEVICE_SIGNING,
-                "The Android debug key this Mac signs Quest APKs with, `~/.android/debug.keystore`. A headset keeps an app's data only for updates signed with the key that installed it, so a machine that updates an app another machine installed needs that machine's key first. `status` says whether the key is a usable debug key and gives the SHA-256 of its certificate, the digest `apksigner verify --print-certs` prints for an APK. `export` (copy this Mac's key to a file outside Git) and `import` (make a keystore file this Mac's key) are checked and put to the owner as a `device_key` review item: nothing moves until the owner accepts it in the Review panel, `review.wait {id}` reads the verdict, and no key material is ever returned",
+                "The Android debug key this Mac signs Quest APKs with, `~/.android/debug.keystore`. A headset keeps an app's data only for updates signed with the key that installed it, so a machine that updates an app another machine installed needs that machine's key first. `status` says whether the key is a usable debug key and gives the SHA-256 of its certificate, the digest `apksigner verify --print-certs` prints for an APK. `export` (copy this Mac's key to a file in a private folder) and `import` (make a keystore file this Mac's key) are checked and put to the owner as a `device_key` review item: nothing moves until the owner accepts it in History, `review.wait {id}` reads the verdict, and no key material is ever returned",
                 r#"{"op":"status|export|import","path?":"for export or import: the keystore file's absolute path"}"#,
                 r#"{"op":"status|export|import","path":"the keystore file's path","state?":"for status: missing|present|unusable; for export or import: pending","fingerprint":"lowercase hex SHA-256 of the certificate|null","from":"YYYY-MM-DD|null","until":"YYYY-MM-DD|null","why?":"for status: what is wrong with an unusable file|null","review?":"for export or import: the review item's id","item?":"for export or import: the review item","next?":"for export or import: what to tell the owner","done?":"true when an import finds the file is this Mac's key already"}"#,
                 r#"{"op":"status"}"#,
@@ -139,7 +139,7 @@ fn devices(app: &mut App, p: &P<'_>) -> Reply {
 }
 
 /// The Android debug key on this Mac. An export or an import is checked
-/// and put to the owner: only the Review panel's Accept moves the key.
+/// and put to the owner: only History's Accept moves the key.
 fn android_signing(app: &mut App, p: &P<'_>) -> Reply {
     use crate::app::review::{Kind, Target};
     use crate::device_build::android_key::{self, Ask, KeyOp, State};
@@ -239,7 +239,7 @@ fn android_signing(app: &mut App, p: &P<'_>) -> Reply {
         "until": certificate.until,
         "item": app.review_json(app.reviews.get(id).expect("just added")),
         "next": format!(
-            "Nothing moves until the owner accepts review {id} in the Review panel. \
+            "Nothing moves until the owner accepts review {id} in History. \
              review.wait reads the verdict, then device.signing status shows the key."
         ),
     }))

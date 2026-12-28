@@ -77,7 +77,7 @@ fn it_opens_on_what_it_changes_and_a_card_shows_before_and_after() {
         press(h, app, &tag, Button::Left);
         let picked: Vec<String> = app.changes_page.picked().iter().map(RowKey::word).collect();
         assert_eq!(picked, ["p-0001", "p-0002"], "a thing is all that changes it");
-        assert!(h.scene.find("pane-package-compare>###history-value-0").is_ok(), "its values stand under it");
+        assert!(h.scene.find("###history-value-0").is_ok(), "its values stand under it");
         assert!(h.scene.find("pane-package-about>##package-name").is_err(), "the pane is of what is picked");
         press(h, app, &script, Button::Left);
         assert_eq!(app.changes_page.picked().len(), 1);
@@ -89,11 +89,30 @@ fn it_opens_on_what_it_changes_and_a_card_shows_before_and_after() {
 }
 
 #[test]
+fn the_kind_filter_applies_to_the_pictures_and_the_table() {
+    changed("package-filter", |h, app| {
+        let script = card(app, "item:rules/slayer_pro.rules");
+        let tag = card(app, "p-0001");
+        press(h, app, &script, Button::Left);
+        press(h, app, "##changes-kind-1", Button::Left);
+        assert!(h.scene.find(&script).is_ok());
+        assert!(h.scene.find(&tag).is_err());
+        key(h, app, Key::L);
+        assert!(app.changes_page.list);
+        assert_eq!(app.changes_page.lead(), Some(&RowKey::parse("item:rules/slayer_pro.rules")));
+        assert!(h.scene.find("changes-table>##changes-row-item:rules/slayer_pro.rules").is_ok());
+        assert!(h.scene.find("changes-table>##changes-row-p-0001-0").is_err());
+        press(h, app, "##changes-kind-0", Button::Left);
+        assert!(h.scene.find("changes-table>##changes-row-p-0001-0").is_ok());
+    });
+}
+
+#[test]
 fn one_value_goes_back_to_the_games_own_and_its_change_with_it() {
     changed("package-value-back", |h, app| {
         let tag = card(app, "p-0001");
         press(h, app, &tag, Button::Left);
-        press(h, app, "pane-package-compare>###history-value-0", Button::Left);
+        press(h, app, "###history-value-0", Button::Left);
         let left = app.patches_read(SCRATCH).unwrap();
         assert_eq!(left.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["p-0002"]);
         assert_eq!(app.changes_page.picked().len(), 1, "what is left of it is still the one in front");
@@ -141,12 +160,73 @@ fn another_package_and_its_history_are_a_press_away() {
 }
 
 #[test]
+fn a_package_starts_its_own_repository_from_about() {
+    page("package-repository", |h, app| {
+        let root = app.data_root().join(::workspace::PACKAGES_DIR).join("mine");
+        press(h, app, "##package-keep-in-git", Button::Left);
+        assert!(h.scene.find("win:###package-repository").is_ok());
+        press(h, app, "##versions-start", Button::Left);
+        assert_eq!(app.history.root, Some(root.canonicalize().unwrap()));
+        assert!(root.join(".git").is_dir());
+        assert_eq!(app.front_page(), Page::Doc(Doc::Package));
+        assert!(h.scene.find("##versions-stage-all").is_ok());
+    });
+}
+
+#[test]
+fn a_box_puts_the_two_package_files_in_the_next_commit_and_takes_them_out() {
+    use crate::api::history_command;
+    use std::process::Command;
+
+    page("package-repository-box", |h, app| {
+        let root = app.data_root().join(::workspace::PACKAGES_DIR).join("mine");
+        press(h, app, "##package-keep-in-git", Button::Left);
+        press(h, app, "##versions-start", Button::Left);
+        for (name, value) in [("user.name", "Test Author"), ("user.email", "test@example.com")] {
+            assert!(Command::new("git").current_dir(&root).args(["config", name, value]).status().unwrap().success());
+        }
+        history_command(app, studio_proto::method::HISTORY_STAGE, json!({}));
+        history_command(app, studio_proto::method::HISTORY_COMMIT, json!({"message": "Start"}));
+        std::fs::write(root.join("new.yaml"), "a: 1\n").unwrap();
+        std::fs::write(root.join("notes.yaml"), "b: 2\n").unwrap();
+        history_command(app, studio_proto::method::HISTORY_STATUS, json!({}));
+        frames(h, app, 3);
+
+        let sides = |app: &App| {
+            let status = app.history.status.as_ref().unwrap();
+            let staged = status.entries.iter().filter(|e| e.staged.is_some()).count();
+            let working = status.entries.iter().filter(|e| e.unstaged.is_some()).count();
+            (staged, working)
+        };
+        let box_files = |h: &mut Headless, app: &mut App, side: &str| {
+            let first = h.scene.find(&format!("###versions-{side}-new.yaml")).unwrap().1;
+            let last = h.scene.find(&format!("###versions-{side}-notes.yaml")).unwrap().1;
+            for (at, down) in [(first, false), (first, true), (last, true), (last, false)] {
+                h.mouse(at, down);
+                frames(h, app, 2);
+            }
+        };
+        assert_eq!(sides(app), (0, 2));
+        box_files(h, app, "working");
+        key(h, app, Key::Escape);
+        assert!(h.scene.find("win:###package-repository").is_ok(), "Escape clears the box selection first");
+        assert_eq!(sides(app), (0, 2));
+        box_files(h, app, "working");
+        key(h, app, Key::S);
+        assert_eq!(sides(app), (2, 0));
+        box_files(h, app, "staged");
+        key(h, app, Key::S);
+        assert_eq!(sides(app), (0, 2));
+    });
+}
+
+#[test]
 fn the_page_has_its_tools_its_cards_and_its_panes() {
     page("package-parts", |h, app| {
         for part in [
             "win:screen-package",
             "win:pane-package-about",
-            "tools-package>##package-share-open",
+            "tools-package>##changes-view-3",
             "tools-package>##package-send",
             "screen-package>###package-item-0",
             "pane-package-about>##package-name",
@@ -154,9 +234,30 @@ fn the_page_has_its_tools_its_cards_and_its_panes() {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         assert!(has_keys(app));
-        press(h, app, "tools-package>##package-share-open", Button::Left);
+        press(h, app, "tools-package>##changes-view-3", Button::Left);
+        assert_eq!(app.changes_page.view, View::Sharing);
+        assert!(h.scene.find("win:pane-package-share-items").is_ok());
         assert!(h.scene.find("pane-package-sharing>###package-share").is_ok(), "Share shows what goes, and sends nothing");
         assert!(!app.live_account.busy());
+    });
+}
+
+#[test]
+fn the_listing_edits_the_title_without_sharing_or_renaming_the_package_id() {
+    page("package-listing-title", |h, app| {
+        press(h, app, "##changes-view-3", Button::Left);
+        assert!(h.scene.find("##share-file-0").is_ok());
+        h.step(app, &Step::Click("##package-name".into(), Button::Double)).unwrap();
+        h.step(app, &Step::Type("Harbour".into())).unwrap();
+        key(h, app, Key::Enter);
+        assert_eq!(app.package_document.name(), Some("Harbour"));
+        assert_eq!(app.package_document.id(), Some("mine"));
+        assert!(!app.live_account.busy());
+        assert!(h.scene.find("##package-listing-picture-menu").is_ok());
+        press(h, app, "##changes-view-2", Button::Left);
+        assert_eq!(app.changes_page.view, View::Files);
+        assert!(h.scene.find("###package-item-0").is_ok());
+        assert!(h.scene.find("##share-file-0").is_err());
     });
 }
 
@@ -178,7 +279,7 @@ fn newer_words_have_a_button_that_sends_them_and_is_gone_after() {
     page("package-words", |h, app| {
         app.live_account = crate::app::live_account::tests::admin();
         app.share_now("mine").unwrap();
-        press(h, app, "tools-package>##package-share-open", Button::Left);
+        press(h, app, "tools-package>##changes-view-3", Button::Left);
         wait(h, app, SHARE);
         assert!(h.scene.find(UPDATE).is_err(), "nothing is newer");
 
@@ -296,6 +397,9 @@ fn what_an_ai_noted_is_read_put_right_and_taken_away() {
         assert_eq!(app.assistants.notes("mine")[0].by, By::Owner);
         press(h, app, "pane-package-ai-notes>##package-note-1-out", Button::Left);
         assert_eq!(app.assistants.notes("mine").len(), 1);
+        press(h, app, "pane-package-ai-notes>##package-note-undo", Button::Left);
+        assert_eq!(app.assistants.notes("mine").len(), 2);
+        assert!(h.scene.find("pane-package-ai-notes>##package-note-1").is_ok());
         let files = app.data_root().join("packages/mine");
         let kept = walk(&files).into_iter().filter(|file| std::fs::read_to_string(file).is_ok_and(|text| text.contains("never day")));
         assert_eq!(kept.count(), 0, "no package holds a note");

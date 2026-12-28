@@ -203,3 +203,45 @@ fn both_names_of_the_switch_fit_and_are_read_back() {
     assert!(app.set_plays_as(PlayAs::Xbox).unwrap_err().contains("Open a level"));
     assert_eq!(app.plays_as(), PlayAs::This);
 }
+
+#[test]
+fn export_targets_share_a_window_and_a_refusal_opens_problems() {
+    use crate::app::frame::Drawer;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1100.0, 760.0], 1.0) else { return };
+    let t = Temp::with("xbox-targets", &fixture_retail());
+    let mut app = t.open();
+    with_an_item(&t, &app);
+    let out = t.data().join(app.xbox_save_name());
+    app.ask_game_export();
+    h.frames(&mut app, 4).unwrap();
+    assert!(app.xbox.this_game && h.scene.find("###xbox-problems").is_err());
+    let xbox = Step::Click("###export-target-1".into(), Button::Left);
+    h.step(&mut app, &xbox).unwrap();
+    app.wait_xbox();
+    h.frames(&mut app, 4).unwrap();
+    assert!(done(&app).bytes.is_some() && h.scene.find("###xbox-left_out").is_ok());
+    h.step(&mut app, &Step::Click("###export-target-0".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.xbox.this_game && done(&app).bytes.is_none());
+    assert!(h.scene.find("###xbox-left_out").is_err());
+
+    h.step(&mut app, &xbox).unwrap();
+    app.wait_xbox();
+    // Give this small fixture a stopping finding without allocating an oversized level.
+    let made = app.xbox.last.as_mut().unwrap().made.as_mut().unwrap();
+    made.bytes = None;
+    made.check.rows.push(::workspace::xbox::Row {
+        fate: Fate::Stops, what: "Tag memory".into(), why: "too large".into(), place: Place::Map,
+    });
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.find("###xbox-stops").is_ok());
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(!app.xbox.asks && app.xbox_watched());
+    assert_eq!(app.frame.drawer, Some(Drawer::Problems));
+    assert!(!out.exists());
+}

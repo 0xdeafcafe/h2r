@@ -39,13 +39,13 @@ impl Window {
 }
 
 /// The widest a window of a sheet is.
-const MOST: u32 = 2400;
+pub(crate) const MOST: u32 = 2400;
 
 /// Clear pixels between the cells.
 pub const GAP: u32 = 32;
 
-/// How wide a row of windows gets before the next one starts another.
-const ROW: u32 = 2200;
+/// Leave a line under each row for window names, even at one eighth size.
+const ROW_GAP: u32 = 160;
 
 /// What of a widget's anchor and flags holds it on a window that is not
 /// 4:3: its corner, or for a converted widget the middle its flags name
@@ -116,30 +116,37 @@ impl Cell {
 }
 
 /// Where each cell of a sheet of `windows` in `modes` goes, and how large
-/// the sheet is. With more than one mode every window is a row: one player at
-/// the left, two over four beside it. With one they stand side by side, as
-/// many to a row as fit.
+/// the sheet is. A HUD has one row per window and a column per player count.
+/// Menus and other single-mode sheets pair the windows across a common gap.
 pub fn cells(windows: &[Window], modes: &[Mode]) -> (Vec<Cell>, [u32; 2]) {
-    let mut out = Vec::new();
-    let (mut x, mut y) = (0, 0);
-    for (n, window) in windows.iter().enumerate() {
-        let [w, h] = window.size;
-        if modes.len() > 1 {
-            for mode in modes {
-                let at = match mode {
-                    Mode::Full => [0, y],
-                    Mode::Half => [w + GAP, y],
-                    Mode::Quarter => [w + GAP, y + h / 2 + GAP],
-                };
-                out.push(Cell::new(n, *window, *mode, at));
-            }
-            y += h + 2 * GAP;
-        } else {
-            if x > 0 && x + w > ROW {
-                (x, y) = (0, y + h + GAP);
-            }
-            out.push(Cell::new(n, *window, modes.first().copied().unwrap_or(Mode::Full), [x, y]));
-            x += w + GAP;
+    let modes = if modes.is_empty() { &[Mode::Full][..] } else { modes };
+    let paired = modes.len() == 1;
+    let across = if paired { 2 } else { modes.len() };
+    let mut out = Vec::with_capacity(windows.len() * modes.len());
+    let mut widths = vec![0; across];
+    let mut height = 0;
+    for (n, &window) in windows.iter().enumerate() {
+        for &mode in modes {
+            let cell = Cell::new(n, window, mode, [0, 0]);
+            let col = out.len() % across;
+            widths[col] = widths[col].max(cell.size[0]);
+            height = height.max(cell.size[1]);
+            out.push(cell);
+        }
+    }
+    for (row, cells) in out.chunks_mut(across).enumerate() {
+        let mut x = 0;
+        let single = paired && cells.len() == 1 && row > 0;
+        for (col, (cell, &width)) in cells.iter_mut().zip(&widths).enumerate() {
+            let spare = width - cell.size[0];
+            let inset = match (paired, single, col) {
+                (false, ..) => spare / 2,
+                (_, true, _) => (spare + GAP + widths[1]) / 2,
+                (_, _, 0) => spare,
+                _ => 0,
+            };
+            cell.at = [x + inset, row as u32 * (height + ROW_GAP) + height - cell.size[1]];
+            x += width + GAP;
         }
     }
     let far = |i: usize| out.iter().map(|c| c.at[i] + c.size[i]).max().unwrap_or(0);
@@ -396,6 +403,27 @@ mod tests {
         assert_eq!(pixel(&bare, 2, 10 + 240, 100), RED);
         assert_eq!(pixel(&bare, 2, 240, 100), BLUE);
         assert_eq!(pixel(&bare, 2, 239, 100), Canvas::behind(239, 100));
+    }
+
+    #[test]
+    fn each_window_has_an_even_row_and_each_player_count_a_column() {
+        let mut windows = WINDOWS.to_vec();
+        windows.push(Window::of("Phone", [2556, 1179]));
+        let (grid, _) = cells(&windows, &Mode::ALL);
+        let twice_centre = |c: &Cell| 2 * c.at[0] + c.size[0];
+        for (row, group) in grid.chunks_exact(Mode::ALL.len()).enumerate() {
+            for (col, cell) in group.iter().enumerate() {
+                assert_eq!((cell.window, cell.mode), (row, Mode::ALL[col]));
+                assert!(twice_centre(cell).abs_diff(twice_centre(&grid[col])) <= 1);
+                assert_eq!(cell.at[1] + cell.size[1], H + row as u32 * (H + ROW_GAP));
+            }
+        }
+        let (menus, _) = cells(&windows, &[Mode::Full]);
+        assert_eq!(menus[1].at[0], menus[3].at[0]);
+        for pair in menus.chunks_exact(2) {
+            assert_eq!(pair[0].at[1], pair[1].at[1]);
+            assert_eq!(pair[0].at[0] + pair[0].size[0] + GAP, pair[1].at[0]);
+        }
     }
 
     #[test]

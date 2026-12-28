@@ -968,6 +968,19 @@ zero-tick frame before mounting the simulation.
 
 ### Bots
 
+World opens **Game** beside the picture when a round starts
+(`ui/screens/world/mod.rs`, `ui/play.rs`). Click the Spartan picture to
+play. Escape gives back a borrowed unit first, then releases the keys.
+Choose Free cam to edit. The player and controller rows belong to Game.
+The Game pane closes when the round ends. The browser has no running host.
+
+**When you stop** describes the current game. With **Keep level open**,
+a game that supports unmounting can keep a figure of the player and
+weapon until Play. A game with only pause stays paused. Turning the
+setting off closes the game on Stop. The level document stays open.
+Save keeps edits to the document. Playing a round adds no placements.
+`play/figure.rs` reads the player before the simulation unmounts.
+
 `h2 play --editor --bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]`
 starts the editor-mode game with N Clankers (1 to 15, Normal by default).
 Each is a phantom peer ([bots.md](../../live/bots/bots.md#1-decision)), so the game
@@ -988,9 +1001,19 @@ flowchart LR
 | Lobby | `editor_bots::host::EditorHost` follows the System Link browser's Create Game path (`host_lobby::retail::Machine::seated`): the level's map, its `--game-variant` record or retail's Slayer, room for 16 |
 | Bots | `editor_bots::Seater`: names from the host's roster draw, personality from the name's hash, skill from the difficulty; host-made xuids apart from the Clankers page's |
 | Player | controller 0, signed in before Create (`editor_bots::profile`) with the profile UI's own calls: its last profile, else the first saved profile in the data dir, else a new saved profile named "Studio". The session seats it beside the bots, the round starts with one local player and N phantoms, and the Player camera and Studio's input drive it |
-| Later | `bots.add` and `bots.remove` change a running game's bots ([agent-api-sim.md](../../extensions/agent/agent-api-sim.md#seating-bots)) |
+| During a round | `bots.add` and `bots.remove` change a running game's bots ([agent-api-sim.md](../../extensions/agent/agent-api-sim.md#seating-bots)) |
 
-The toolbar's **Played as** list and the Game panel's **Bots** section pick the
+**Changes during play** separates the host's journal from pending edits.
+The unsaved count opens Changes. The two view switches affect Studio.
+Reload level checks the host's reload or relaunch route, session permissions
+and any operations in progress. Reloading ends the current round.
+
+**Bots in this round** reads `bots.stats` from the host. Add requests
+one new bot and Remove names one seat. The pane reads the host again
+after a change. A refused request leaves the next start alone.
+See `play/roster.rs` and `ui/play/roster.rs`.
+
+The toolbar's **Played as** list and the Game pane's **Next start** section pick the
 count (None, 1 to 15) and the difficulty, each from a list, and
 `game.start {bots, bot_difficulty}` sets the same choice (`Play::bots`).
 Every later start passes it (`Launch::bots`) until it is changed, a Forge
@@ -1052,16 +1075,15 @@ first (`game.disconnect`, `game.stop`).
 
 ### The picture's size
 
-Neither picture is ever stretched or boxed: each fills the World pane at
-its pixels (its points times the display scale) with square pixels. A
-game frame of another shape (the one on show while the game resizes)
-fills the pane with its centre cut to the pane's aspect
-(`play::pane_size::cover`); no bars and no frame are drawn round it.
+Both pictures use square pixels. While the pane changes shape, Studio
+fits the whole Spartan frame inside it so that the HUD stays visible.
+Free cam fills the pane with a centre crop until the new frame arrives
+(`ui::game_view::picture_layout`).
 
 | Picture | Drawn at | Lens |
 |---|---|---|
 | Studio's frame | the pane's pixels, every frame (`viewport::target_px`) | the editor's vertical lens kept, wider panes show more at the sides (`level_frame::fit_aspect`) |
-| The game's frame (Play) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one fills the pane cropped | the game is Hor+ at 4:3 and wider (the same vertical lens), and keeps the horizontal lens in a narrower pane (`canvas_fit::Lens::for_window`); `Pose::of` sends the lens that draws the viewport's vertical field at the frame's aspect |
+| The game's frame (Play) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); during resize the Spartan picture fits inside the pane | the game is Hor+ at 4:3 and wider (the same vertical lens), and keeps the horizontal lens in a narrower pane (`canvas_fit::Lens::for_window`); `Pose::of` sends the lens that draws the viewport's vertical field at the frame's aspect |
 
 Studio measures below the toolbar and above the footer for both launch
 and resize. The game takes the initial size in physical pixels. If the

@@ -14,7 +14,7 @@ use scenario_edit::volumes::Frame;
 use super::encounters::{Refusal, fresh_name};
 use super::interact::asset_tag;
 use super::tag_tree::leaf;
-use super::{App, rendered_bsp};
+use super::App;
 use crate::viewport::desk::Desk;
 
 pub mod file;
@@ -124,6 +124,8 @@ pub struct CreaturesTool {
     pub on: bool,
     /// The preview moves while the tool is in hand. Else it stands.
     pub moving: bool,
+    /// Draw one example flight for the selected flock.
+    pub show_flight: bool,
     pub life: life::Life,
     /// The picture draws the creatures: a mark stands only for one whose
     /// model the open map has not got.
@@ -145,6 +147,7 @@ impl Default for CreaturesTool {
             manner: None,
             on: false,
             moving: true,
+            show_flight: false,
             life: life::Life::default(),
             drawn: false,
             copied: None,
@@ -271,6 +274,12 @@ fn room(mut area: Frame, flies: bool) -> (Frame, Vec3, f32) {
 }
 
 impl CreaturesTool {
+    /// Clear the flight trails and restart the preview from its usual seeds.
+    /// The play or pause switch keeps its current state.
+    pub fn restart(&mut self) {
+        self.life.restart();
+    }
+
     pub fn in_gesture(&self) -> bool {
         self.gesture.is_some()
     }
@@ -417,9 +426,7 @@ impl App {
 
     /// The structure `at` is in, 0 where none says so.
     fn structure_at(&mut self, at: Vec3) -> i16 {
-        let list = self.scenario_bsps();
-        let held = list.iter().find(|b| b.bounds.is_some_and(|b| rendered_bsp::inside(b, at)));
-        held.and_then(|b| i16::try_from(b.index).ok()).unwrap_or(0)
+        self.bsp_at(at).and_then(|i| i16::try_from(i).ok()).unwrap_or(0)
     }
 
     /// Run `action`. Answers what it made or selected, if anything.
@@ -437,7 +444,10 @@ impl App {
                 return Ok(None);
             }
             CreatureAction::Moving(on) => {
-                self.creatures.moving = *on;
+                if self.creatures.moving != *on {
+                    self.creatures.moving = *on;
+                    self.creatures.life.reset_clock();
+                }
                 return Ok(None);
             }
             CreatureAction::EndGesture => {
@@ -504,11 +514,13 @@ impl App {
             CreatureAction::Area { flock, frame, .. } => {
                 here(self, Pick::Flock(flock))?;
                 self.session.flock_area(flock, &frame, merge)?;
+                self.creatures.life.clear_flight(flock);
                 Some(Pick::Flock(flock))
             }
             CreatureAction::Change { flock, change, .. } => {
                 here(self, Pick::Flock(flock))?;
                 self.creature_change(flock, change, merge)?;
+                self.creatures.life.clear_flight(flock);
                 return Ok(self.creatures.selected);
             }
             CreatureAction::Remove(pick) => {

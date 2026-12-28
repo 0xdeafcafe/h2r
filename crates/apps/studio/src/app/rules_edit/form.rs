@@ -120,7 +120,7 @@ impl RulesEditor {
         Ok(())
     }
 
-    fn form_write(&mut self, text: String, run: String) {
+    pub(super) fn form_write(&mut self, text: String, run: String) {
         if text == self.text {
             return;
         }

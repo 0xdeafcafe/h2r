@@ -253,13 +253,18 @@ impl Boxed<'_> {
 /// The text of a [`Boxed`], `width` wide. Whether Return stored it: the
 /// page reads the item for every other way out.
 pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32) -> bool {
+    typed_at_end(ui, id, value, hint, width, &mut false)
+}
+
+/// The boxed text field, with a pending request to move the caret to the end.
+pub(super) fn typed_at_end(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32, end: &mut bool) -> bool {
     let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
     let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(if disabled { t::DISABLED } else { t::TEXT }));
     let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if disabled { t::DISABLED } else { t::DIM }));
     let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::field())]));
     ui.set_next_item_width(width);
-    ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true)
-        .callback(CaretAt(&mut 0)).callback_flags(InputTextCallback::ALWAYS).build()
+    ui.input_text(id, value).auto_select_all(!*end).hint(hint).enter_returns_true(true)
+        .callback(CaretEnd(end)).callback_flags(InputTextCallback::ALWAYS).build()
 }
 
 fn frame_pad(ui: &Ui, height: f32) -> f32 {
@@ -356,9 +361,20 @@ impl<'a> Combo<'a> {
         self
     }
 
+    pub(super) fn item_label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
     fn face(&self, ui: &Ui) -> Touch {
+        self.face_with(ui, "")
+    }
+
+    /// A secondary fact yields to the current choice when space runs out.
+    pub(super) fn face_with(&self, ui: &Ui, fact: &str) -> Touch {
         let _off = field_off(ui, self.off);
-        let h = if self.cell { size::row() } else { size::field() };
+        let h = if self.cell { size::row() } else { super::dialog::field_height(size::field()) };
+        super::dialog::first_field(ui, !self.cell && !self.bar && super::touch::disabled::off_now().is_none());
         let default_label = label(self.shown, self.id);
         let part = || touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &self.tip);
         let on = if self.bar { super::bar::centred(ui, h, part) } else { part() };
@@ -378,7 +394,15 @@ impl<'a> Combo<'a> {
         }
         let arrow = on.max[0] - VALUE_PAD - TRAIL_ICON;
         let ink = if well.disabled { t::DISABLED } else { self.ink };
-        text(ui, &dl, x, on.min[1], h, arrow - x - space::icon(), ink, self.shown);
+        let mut right = arrow - space::icon();
+        if !fact.is_empty() {
+            let width = ui.calc_text_size(fact)[0];
+            if x + ui.calc_text_size(self.shown)[0] + space::edge() + width <= right {
+                text(ui, &dl, right - width, on.min[1], h, width + 1.0, t::DIM, fact);
+                right -= width + space::edge();
+            }
+        }
+        text(ui, &dl, x, on.min[1], h, right - x, ink, self.shown);
         if arrow >= on.min[0] {
             icon::draw_at(ui, Icon::Down, [arrow, mid(on.min[1], h, TRAIL_ICON)], TRAIL_ICON, alpha);
         }
@@ -470,14 +494,14 @@ impl<'a> Combo<'a> {
     /// The open list of many choices, those with the words typed. Return
     /// picks the first.
     fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
-        let _list = menu::popup(ui, list)?;
         let w = self.width.max(200.0);
-        let mut typed = TYPED.take().unwrap_or_default();
-        let opening = ui.is_window_appearing();
-        if opening {
-            ui.set_keyboard_focus_here();
+        if !ui.is_popup_open(list) {
+            return None;
         }
-        search(ui, &format!("{}-find", self.id), Tip::new("Find a choice", "Shows only the choices with these words"), "Find a choice", &mut typed, w);
+        let mut typed = TYPED.take().unwrap_or_default();
+        let tip = Tip::new("Find a choice", "Shows only the choices with these words");
+        let _list = search_popup(ui, list, self.id, tip, &mut typed, w)?;
+        let opening = ui.is_window_appearing();
         let enter = !opening && (footer.is_none() || ui.is_item_active())
             && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
         let hits: Vec<usize> =
@@ -509,6 +533,18 @@ impl<'a> Combo<'a> {
     }
 }
 
+/// The same anchored, focused search above ordinary choices and virtual rows.
+pub(super) fn search_popup<'ui>(
+    ui: &'ui Ui, list: &str, id: &str, tip: Tip<'_>, typed: &mut String, width: f32,
+) -> Option<super::popup_anchor::AnchoredPopup<'ui>> {
+    let popup = menu::popup(ui, list)?;
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    search(ui, &format!("{id}-find"), tip, tip.name, typed, width);
+    Some(popup)
+}
+
 /// A line of text.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TextField<'a> {
@@ -534,6 +570,12 @@ impl<'a> TextField<'a> {
         self
     }
 
+    /// Select the old name when the field takes the keyboard.
+    pub(crate) fn select_all(mut self) -> Self {
+        self.select_all = true;
+        self
+    }
+
     pub(crate) fn change(mut self, change: Change) -> Self {
         self.change = change;
         self
@@ -547,11 +589,6 @@ impl<'a> TextField<'a> {
     /// Report Return instead of reporting each edit.
     pub(crate) fn on_return(mut self) -> Self {
         self.enter = true;
-        self
-    }
-
-    pub(crate) fn select_all(mut self) -> Self {
-        self.select_all = true;
         self
     }
 
@@ -571,22 +608,29 @@ impl<'a> TextField<'a> {
 
     /// Move the caret to the end once when the caller requests it.
     pub(crate) fn show_at_end(&self, ui: &Ui, value: &mut String, end: &mut bool) -> bool {
+        self.with_callback(ui, value, CaretEnd(end), InputTextCallback::ALWAYS)
+    }
+
+    /// Keep completion, history and caret edits in the active input buffer.
+    pub(crate) fn with_callback(&self, ui: &Ui, value: &mut String, handler: impl InputTextCallbackHandler, flags: InputTextCallback) -> bool {
+        let height = super::dialog::field_height(size::field());
+        super::dialog::first_field(ui, self.off.is_none());
         let _off = field_off(ui, self.off);
-        if left_out(ui, [self.width, size::field()]).is_some() {
+        if left_out(ui, [self.width, height]).is_some() {
             return false;
         }
         let a = ui.cursor_screen_pos();
-        let b = [a[0] + self.width, a[1] + size::field()];
+        let b = [a[0] + self.width, a[1] + height];
         let dl = theme::paint();
         let well = Well::at(ui, a, b);
         fill(&dl, a, b, well.face());
         let _words = ui.push_style_color(StyleColor::Text, theme::look_colour(well.input_ink()));
         let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
-        let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::field())]));
+        let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, height)]));
         ui.set_next_item_width(self.width.max(1.0));
         let changed = bare(|| ui.input_text(format!("##{}", self.id), value)
             .hint(self.hint).password(self.secret).enter_returns_true(self.enter).auto_select_all(self.select_all)
-            .callback(CaretEnd(end)).callback_flags(InputTextCallback::ALWAYS).build());
+            .callback(handler).callback_flags(flags).build());
         tips::offer(ui, &self.tip, a, b);
         well.finish(ui, &dl, a, b, FieldBorder::Value(self.change), item_focused(ui));
         changed
@@ -611,7 +655,7 @@ pub(crate) fn input_i32(ui: &Ui, label: &str, tip: Tip<'_>, value: &mut i32, wid
 
 /// Whether Return was pressed in the one-line field just drawn, which lets
 /// go of the keys with it: a dialog's foot takes it as its own
-/// ([`menu::dialog_foot_typed`]).
+/// (the dialog's main action).
 pub(crate) fn returned(ui: &Ui) -> bool {
     ui.is_item_deactivated() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
 }
@@ -619,6 +663,23 @@ pub(crate) fn returned(ui: &Ui) -> bool {
 /// A box for more than one line of text. Whether the text changed.
 pub(crate) fn area(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2]) -> bool {
     area_at(ui, id, tip, value, size, &mut 0)
+}
+
+/// Keep the example out of the editable value, the clipboard and Undo.
+pub(crate) fn area_hint(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, room: [f32; 2], hint: &str) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let changed = area(ui, id, tip, value, room);
+    if value.is_empty() && !ui.is_item_active() && ui.is_item_visible() {
+        let width = room[0] - 2.0 * VALUE_PAD;
+        let h = ui.text_line_height();
+        let dl = theme::paint();
+        for (i, line) in super::words::wrap_lines(ui, hint, width).iter().enumerate() {
+            let top = VALUE_PAD + i as f32 * h;
+            if top + h > room[1] { break }
+            text(ui, &dl, x + VALUE_PAD, y + top, h, width, t::DIM, line);
+        }
+    }
+    changed
 }
 
 /// [`area`] that keeps where its caret is, in bytes from the start, for a
@@ -730,12 +791,13 @@ impl<'a> Search<'a> {
     }
 
     pub(crate) fn input(&self, ui: &Ui, value: &mut String, caret: &mut bool, focus: bool, flags: dear_imgui_rs::InputTextFlags) -> (bool, bool) {
+        let height = super::dialog::field_height(size::SEARCH);
         let width = self.width.max(1.0);
-        if left_out(ui, [width, size::SEARCH]).is_some() {
+        if left_out(ui, [width, height]).is_some() {
             return (false, false);
         }
         let a = ui.cursor_screen_pos();
-        let b = [a[0] + width, a[1] + size::SEARCH];
+        let b = [a[0] + width, a[1] + height];
         let dl = theme::paint();
         let well = Well::at(ui, a, b);
         fill(&dl, a, b, well.face());
@@ -747,8 +809,9 @@ impl<'a> Search<'a> {
         // The text box has its own right padding. The clear target starts
         // two points before the glyph and leaves the outer border free.
         let input_w = if count { count_x - a[0] } else { action_x - a[0] };
-        let requested = (SEEK.replace(false) || focus) && !well.disabled;
-        if requested {
+        let first = super::dialog::first_field(ui, !well.disabled);
+        let requested = (SEEK.replace(false) || focus || first) && !well.disabled;
+        if requested && !first {
             ui.set_keyboard_focus_here();
         }
         let id = theme::hidden(self.id).into_owned();
@@ -757,7 +820,7 @@ impl<'a> Search<'a> {
         let mut changed = {
             let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(ink));
             let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
-            let _pad = ui.push_style_var(StyleVar::FramePadding([search_pad(), frame_pad(ui, size::SEARCH)]));
+            let _pad = ui.push_style_var(StyleVar::FramePadding([search_pad(), frame_pad(ui, height)]));
             ui.set_next_item_width(input_w.max(1.0));
             bare(|| ui.input_text(&id, value).hint(self.hint).flags(flags)
                 .callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build())
@@ -771,18 +834,18 @@ impl<'a> Search<'a> {
         }
         tips::offer(ui, &self.tip, a, b);
         if count {
-            text(ui, &dl, count_x, a[1], size::SEARCH, count_w + 1.0, t::DIM, self.count);
+            text(ui, &dl, count_x, a[1], height, count_w + 1.0, t::DIM, self.count);
         }
         let mut action_focus = false;
         crate::ui::kit::popup_anchor::keep_last_item(|| {
             if icon_x >= a[0] {
                 if value.is_empty() || well.disabled {
                     icon::draw_at(ui, if value.is_empty() { Icon::Search } else { Icon::Close },
-                        [icon_x, mid(a[1], size::SEARCH, TRAIL_ICON)], TRAIL_ICON, if well.disabled { 0.35 } else { 1.0 });
+                        [icon_x, mid(a[1], height, TRAIL_ICON)], TRAIL_ICON, if well.disabled { 0.35 } else { 1.0 });
                 } else {
                     ui.set_cursor_screen_pos([action_x, a[1]]);
                     let clear = Tip::new("Clear", "Empties the search").key(Bound::Focused("Esc"));
-                    let on = field_action(ui, &format!("{}-clear", self.id), Icon::Close, clear, size::SEARCH, None);
+                    let on = field_action(ui, &format!("{}-clear", self.id), Icon::Close, clear, height, None);
                     action_focus = on.focused;
                     if on.clicked {
                         value.clear();
@@ -791,7 +854,7 @@ impl<'a> Search<'a> {
                 }
             }
             ui.set_cursor_screen_pos(a);
-            ui.dummy([width, size::SEARCH]);
+            ui.dummy([width, height]);
         });
         well.finish(ui, &dl, a, b, FieldBorder::Search, focused || action_focus);
         (changed, active)
@@ -800,6 +863,17 @@ impl<'a> Search<'a> {
 
 /// What a field says that stands for several things with values of their own.
 pub(crate) const DIFFER: &str = "differ";
+
+/// A field and its associated button, together filling the form column.
+pub(crate) fn with_button<T>(ui: &Ui, width: f32, button: Button<'_>, field: impl FnOnce(f32) -> T) -> (T, bool) {
+    let button_width = button.measured_width(ui);
+    let field_width = (width - button_width - super::bar::NEXT).max(1.0);
+    ui.group(|| {
+        let value = field(field_width);
+        ui.same_line_with_spacing(0.0, super::bar::NEXT);
+        (value, button.show(ui))
+    })
+}
 
 /// A number. A press dragged sideways scrubs it (Shift a tenth, Option
 /// ten times), a click types it or a sum, Up and Down step it. Its unit
@@ -874,6 +948,12 @@ impl<'a> Number<'a> {
     }
 
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
+        self.show_meter(ui, value, self.ends)
+    }
+
+    /// Scale the fill independently of the allowed values. For example, a
+    /// magazine's capacity can change while its loaded count stays editable.
+    pub(crate) fn show_meter(&self, ui: &Ui, value: &mut f32, scale: Option<[f32; 2]>) -> bool {
         if left_out(ui, [self.width, size::field()]).is_some() {
             return false;
         }
@@ -883,7 +963,7 @@ impl<'a> Number<'a> {
         let dl = theme::paint();
         let well = Well::at(ui, [x, y], max);
         fill(&dl, [x, y], max, well.face());
-        if let Some([lo, hi]) = self.ends.filter(|_| !well.disabled && !self.differs) {
+        if let Some([lo, hi]) = scale.filter(|_| !well.disabled && !self.differs) {
             range_fill(&dl, [x, y], max, crate::ui::kit::number::bar_fraction(*value, lo, hi));
         }
         // A hair off the first one's own, so that typing that very number is

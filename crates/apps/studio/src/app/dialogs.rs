@@ -3,9 +3,9 @@
 //! "Dialogs"). The window's buttons and `shell.dialog` run the same
 //! switches, so an agent sees what a click sees. A dialog whose state the
 //! app holds (New map, Games, New tag) is switched here at once; a popup
-//! only the window draws (the Scenarios picker, Open package, About) is
+//! only the window draws (About) is
 //! queued for its next frame, and the window reports what it shows. A tool
-//! (New picture, Make, Versions,
+//! (New picture, Make,
 //! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
 //! its tab ([`App::open_tool_page`]).
 
@@ -29,20 +29,21 @@ pub struct DialogInfo {
 pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command pane", about: "Search commands and destinations without running a result", window: false },
-    DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
+    DialogInfo { id: "new-map", label: "New", about: "New with Level selected. Choose a starter, name and game types", window: false },
+    DialogInfo { id: "export-level", label: "Export level", about: "Choose this game or check the original Xbox file without saving", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: paint one, bring one in or have one made, and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Games", about: "The Games page: every disc and folder of maps, its conversion, what failed and what was left out", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
+    DialogInfo { id: "bring", label: "Bring into", about: "Preview a tag from another level or copy it to a new path", window: false },
     // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
     DialogInfo { id: "make", label: "Make", about: "The Make page: pictures like one of the game's, and pictures and sounds from code", window: false },
-    DialogInfo { id: "git", label: "Git", about: "The Git page: a project's folder in Git, its commits, branches and restores", window: false },
     DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
     DialogInfo { id: "training", label: "Bots and training", about: "The Bots and training page: clankers trained over rounds, test matches, and the superbounce search", window: false },
     DialogInfo { id: "settings", label: "Settings", about: "Choose a theme, notifications and assistant settings", window: false },
     DialogInfo { id: "kit", label: "Component kit", about: "The component kit page: every part of the window in every state", window: false },
     DialogInfo { id: "generate-lightmaps", label: "Generate lightmaps", about: "The Generate lightmaps page: bake maps one after another and follow the queue", window: false },
-    DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
-    DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
+    DialogInfo { id: "scenarios", label: "Open", about: "Open levels, tags, packages and recent levels", window: false },
+    DialogInfo { id: "open-package", label: "Open package", about: "Open with Packages selected", window: false },
     DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
 ];
 
@@ -52,8 +53,14 @@ pub const DIALOGS: &[DialogInfo] = &[
 pub struct Dialogs {
     /// The command pane's first text.
     pub command_query: Option<String>,
+    pub open_path: Option<std::path::PathBuf>,
+    pub open_query: Option<String>,
+    /// A draft for the Game prompt. Never submitted by a panel request.
+    pub game_query: Option<String>,
     pub new_map: Option<NewMapForm>,
-    /// The build running was asked for by the dialog (or File > New scenario):
+    pub(crate) level_draft: Option<NewMapForm>,
+    pub(crate) tag_draft: Option<super::assets::NewTagDraft>,
+    /// The build running was asked for by the dialog (or File > New):
     /// the new map opens in block-out ([`App::land_new_map`]).
     pub land: bool,
     /// Popups the window draws: `(id, open)`, in the order asked.
@@ -114,8 +121,11 @@ impl App {
     pub fn dialog_open(&self, id: &str) -> bool {
         match id {
             "new-map" => self.dialogs.new_map.is_some(),
+            "export-level" => self.xbox.asks,
             "imports" => self.imports_visible(),
+            "git" => self.link_page_open(super::shell::LinkPage::History),
             "new-tag" => self.edits.new_tag.is_some(),
+            "bring" => self.patch_state.bring.is_some(),
             _ if tool_page(id).is_some() => tool_page(id).is_some_and(|page| self.link_page_open(page)),
             _ => self.dialogs.wanted(id).unwrap_or_else(|| self.dialogs.shown.contains(&id)),
         }
@@ -133,19 +143,67 @@ impl App {
     /// New map dialog (`name`, `kind`, `starter`). `window` is whether a
     /// Studio window draws. The dialog's id is answered.
     pub fn dialog_set(&mut self, id: &str, open: bool, fields: &Value, window: bool) -> Result<&'static str, DialogError> {
-        let info = DIALOGS.iter().find(|d| d.id == id || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
+        if id.eq_ignore_ascii_case("git") {
+            if !fields.is_null() {
+                return Err(DialogError::Invalid("This page takes no fields".into()));
+            }
+            let page = super::shell::LinkPage::History;
+            if open {
+                self.open_tool_page(page);
+            } else {
+                self.close_tool_page(page);
+            }
+            return Ok("git");
+        }
+        let info = DIALOGS.iter().find(|d| d.id.eq_ignore_ascii_case(id) || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();
             DialogError::Unknown(format!("no dialog {id:?}: the dialogs are {}", ids.join(", ")))
         })?;
-        if !fields.is_null() && !matches!(info.id, "new-map" | "command-bar") {
+        if !fields.is_null() && !matches!(info.id, "new-map" | "export-level" | "command-bar" | "bring" | "scenarios" | "open-package") {
             return Err(DialogError::Invalid(format!("the {} dialog takes no fields", info.label)));
         }
         if info.window && !window {
             return Err(DialogError::Refused(format!("{} is drawn by the ick window", info.label)));
         }
         match (info.id, open) {
+            ("export-level", _) => {
+                let target = match fields {
+                    Value::Null => "this",
+                    Value::Object(map) if map.is_empty() => "this",
+                    Value::Object(map) if map.len() == 1 => map.get("target").and_then(Value::as_str).unwrap_or(""),
+                    _ => "",
+                };
+                if !matches!(target, "this" | "xbox") {
+                    return Err(DialogError::Invalid("Export level takes only target, either this or xbox".into()));
+                }
+                if !open {
+                    if self.xbox.asks {
+                        self.leave_xbox_export();
+                    }
+                } else if target == "xbox" {
+                    if let Some(why) = self.xbox_export_off() {
+                        return Err(DialogError::Refused(why.into()));
+                    }
+                    self.ask_xbox_export();
+                } else if self.session.is_open() {
+                    self.ask_game_export();
+                } else {
+                    return Err(DialogError::Refused("Open a level first".into()));
+                }
+            }
             ("play-setup", true) if self.session.map_name().is_none() => {
                 return Err(DialogError::Refused("Open a map first".into()));
+            }
+            ("scenarios" | "open-package", true) => {
+                let query = if fields.is_null() { "" } else {
+                    fields.get("query").and_then(Value::as_str)
+                        .filter(|s| !s.contains('\0') && fields.as_object().is_some_and(|o| o.len() == 1))
+                        .ok_or_else(|| DialogError::Invalid("Open takes a text query".into()))?
+                };
+                let other = if info.id == "scenarios" { "open-package" } else { "scenarios" };
+                self.dialogs.queue(other, false);
+                self.dialogs.open_query = Some(query.to_owned());
+                self.dialogs.queue(info.id,true);
             }
             ("command-bar", _) => {
                 let mut query = String::new();
@@ -162,12 +220,36 @@ impl App {
                 self.dialogs.queue(info.id, open);
             }
             ("new-map", true) => {
-                let mut form = self.dialogs.new_map.take().unwrap_or_default();
+                let mut form = self.dialogs.new_map.clone().unwrap_or_default();
                 form.built = false;
+                form.route = 0;
                 preset_new_map(&mut form, fields)?;
                 self.dialogs.new_map = Some(form);
             }
-            ("new-map", false) => self.dialogs.new_map = None,
+            ("new-map", false) => {
+                self.dialogs.new_map = None;
+                self.forget_new_drafts();
+            }
+            ("bring", false) => self.patch_state.bring = None,
+            ("bring", true) => {
+                let values = fields.as_object().ok_or_else(|| DialogError::Invalid("bring needs fields.tag".into()))?;
+                for (key, value) in values {
+                    let valid = match key.as_str() {
+                        "tag" | "text" => value.as_str().is_some_and(|s| !s.chars().any(char::is_control)),
+                        "copy" | "count" => value.is_boolean(),
+                        _ => false,
+                    };
+                    if !valid {
+                        return Err(DialogError::Invalid("bring takes tag and text as strings, copy and count as booleans".into()));
+                    }
+                }
+                let tag = fields["tag"].as_str().ok_or_else(|| DialogError::Invalid("bring needs fields.tag".into()))?;
+                ::workspace::edits::parse_key(tag).map_err(DialogError::Invalid)?;
+                self.patch_state.ask_bring(tag, fields["copy"] == true, fields["text"].as_str());
+                if fields["count"] == true {
+                    self.bring_count();
+                }
+            }
             ("imports", _) => self.imports_show(open, None),
             (id, open) if tool_page(id).is_some() => match tool_page(id) {
                 Some(page) if open => self.open_tool_page(page),
@@ -206,13 +288,14 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
             "name" => (form.title, form.there) = (text.to_owned(), Default::default()),
             "kind" => form.kind = Kind::parse(text).map_err(|e| DialogError::Invalid(e.to_string()))?,
             "starter" => {
+                form.modes = None;
                 form.template = starter_map::TEMPLATES
                     .iter()
                     .map(|(name, _)| *name)
                     .find(|name| *name == text)
                     .ok_or_else(|| DialogError::Invalid(format!("no starter {text:?} (map.templates lists them)")))?;
             }
-            other => return Err(DialogError::Invalid(format!("the New scenario dialog takes name, kind, starter and replace, not {other}"))),
+            other => return Err(DialogError::Invalid(format!("the New dialog takes name, kind, starter and replace, not {other}"))),
         }
     }
     Ok(())
@@ -230,7 +313,7 @@ mod tests {
         let form = app.dialogs.new_map.clone().unwrap();
         assert_eq!((form.title.as_str(), form.template, form.kind), ("Hill", "empty", Kind::Campaign));
         assert!(app.dialog_open("new-map"));
-        app.dialog_set("New scenario", false, &Value::Null, false).ok().unwrap();
+        app.dialog_set("New", false, &Value::Null, false).ok().unwrap();
         assert!(!app.dialog_open("new-map"));
     }
 
@@ -252,10 +335,11 @@ mod tests {
     }
 
     #[test]
-    fn a_popup_of_the_window_is_refused_without_one_and_queued_with_one() {
+    fn open_can_be_queued_for_a_capture_without_a_window() {
         let mut app = App::new();
-        assert!(matches!(app.dialog_set("scenarios", true, &Value::Null, false), Err(DialogError::Refused(_))));
-        app.dialog_set("scenarios", true, &Value::Null, true).ok().unwrap();
+        app.dialog_set("scenarios", true, &json!({"query":"yard"}), false).ok().unwrap();
+        assert_eq!(app.dialogs.open_query.as_deref(), Some("yard"));
+        assert!(!app.dialog_open("open-package"));
         assert!(app.dialog_open("scenarios"));
         assert_eq!(app.dialogs.take_want("scenarios"), Some(true));
         assert_eq!(app.dialogs.take_want("scenarios"), None);

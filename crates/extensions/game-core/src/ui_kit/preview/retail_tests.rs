@@ -8,6 +8,7 @@ use crate::ui_kit::view::{Backing, Kind, View};
 
 const LOBBY: &str = r"ui\screens\game_shell\pregame_lobby\pregame_lobby";
 const SETUP: &str = r"ui\screens\game_shell\pregame_lobby\squad_settings_dialog";
+const SETTINGS: &str = r"ui\screens\game_shell\settings_screen\settings";
 
 fn disc() -> Option<Disc> {
     let iso = std::env::var_os("H2_DISC")
@@ -113,6 +114,65 @@ fn the_lobby_is_drawn_one_pane_in_its_sample_state() {
     write(&shots[0], "retail-lobby-pane-0.png");
     write(&shots[1], "retail-lobby-pane-1.png");
     write(&shots[2], "retail-lobby-pane-2.png");
+}
+
+#[test]
+fn settings_samples_use_the_two_disc_strings_and_focus_the_active_pane() {
+    let sample = retail_sample::for_screen(SETTINGS).unwrap().unwrap();
+    for pane in 0..2 {
+        let list = &sample.panes[&pane].lists[&0];
+        assert_eq!(list.focus, pane);
+        assert_eq!(list.rows.len(), 2);
+        assert_eq!(list.rows[0].string.as_deref(), Some("settings_player_profile"));
+        assert_eq!(list.rows[1].string.as_deref(), Some("settings_variant"));
+    }
+}
+
+#[test]
+fn settings_draws_the_disc_rows_and_seven_scaled_captions_without_false_overruns() {
+    let Some(d) = disc() else { return };
+    let r = pick(SETTINGS, 0);
+    let v = d.retail_view(&r, &RetailPlaces::new()).unwrap();
+    let faults = d.faults(&v, true);
+    assert!(faults.is_empty(), "{faults:?}");
+    let row = v.widget("row.0.0").unwrap();
+    assert_eq!(row.text(), Some("Player Profiles"));
+    assert_eq!(v.widget("row.0.1").unwrap().text(), Some("Game Variants"));
+    assert!(row.alpha > v.widget("row.0.1").unwrap().alpha);
+    assert!(matches!(v.widget("text.0").unwrap().kind, Kind::Text { caption_scale: None, .. }));
+    let inks = super::inspect::inks(&d.broken(&v), &d);
+    let mut edits = RetailEdits::default();
+    let told = d.retail_told(&r, &edits).unwrap();
+    for i in 1..=7 {
+        let id = format!("text.{i}");
+        let widget = v.widget(&id).unwrap();
+        let Kind::Text { font, caption_scale, .. } = &widget.kind else { panic!("{id}") };
+        assert_eq!((*font, *caption_scale), (1, Some(d.shared.text_parameter)));
+        let [x, y, width, height] = widget.pixels().map(|n| n as f32);
+        let [left, top, right, bottom] = inks[&id];
+        assert!(left >= x && top >= y && right <= x + width + 1.0 && bottom <= y + height, "{id}");
+        edits.texts.insert(told.iter().find(|t| t.piece == id).unwrap().id, String::new());
+    }
+    let full = d.render_retail(&r).unwrap();
+    write(&full, "retail-settings.png");
+    let blank = d.render_retail_edited(&r, &edits).unwrap();
+    let changed = |a: &Canvas, b: &Canvas, [x, y, w, h]: [i32; 4]| {
+        (y..y + h).any(|py| (x..x + w).any(|px| {
+            let i = (py as usize * a.width as usize + px as usize) * 4;
+            a.rgba[i..i + 4] != b.rgba[i..i + 4]
+        }))
+    };
+    for i in 1..=7 {
+        assert!(changed(&full, &blank, v.widget(&format!("text.{i}")).unwrap().pixels()), "text.{i}");
+    }
+    let mut typed = RetailEdits::default();
+    typed.texts.insert(told.iter().find(|t| t.piece == row.id).unwrap().id, "Draft".into());
+    let draft = d.retail_view_edited(&r, &typed).unwrap();
+    assert_eq!(draft.widget(&row.id).unwrap().text(), Some("Draft"));
+    assert!(changed(&full, &d.render_retail_edited(&r, &typed).unwrap(), row.pixels()));
+    typed.texts.insert(told.iter().find(|t| t.piece == "text.1").unwrap().id, "Long text ".repeat(100));
+    let longer = d.retail_view_edited(&r, &typed).unwrap();
+    assert!(d.faults(&longer, true).iter().any(|f| f.piece == "text.1" && f.past[1] > 0));
 }
 
 /// Game Setup's rows are the game's code's: the sample's rows are drawn
@@ -451,7 +511,7 @@ fn a_named_sample_variant_draws_its_own_rows() {
     // All seven rows read in the disc's table, ours between Quick
     // Options and Co-Op.
     let parts = d.retail_parts(SETUP).unwrap();
-    let (table, name, named) = parts.strings();
+    let (table, name, named) = parts.strings(None);
     let state = retail_sample::State {
         sample: retail_sample::for_screen_variant(SETUP, "switch-to").unwrap(),
         pane: 0,

@@ -25,10 +25,21 @@ use super::files::{Res, Sides, Wrote, known, loaded_local, put_files, root};
 use super::load_set::enable;
 use super::patches_file::read_patches;
 
+/// The package's files that carry the disc mark in their bytes.
+pub(in crate::app) fn marked_files(loaded: &Loaded) -> impl Iterator<Item = &str> {
+    loaded.files.iter().filter_map(|(name, bytes)| disc_mark::holds(bytes).then_some(name.as_str()))
+}
+
 /// The local package `id` and its folder, when it may be sent: no file a
 /// package may not hold, nothing the store holds where there is one, every
 /// named file inside the folder.
 pub(in crate::app) fn exportable(data: &Path, store: Option<&Path>, id: &str) -> Res<(Loaded, PathBuf)> {
+    let (loaded, dir) = export_sources(data, store, id)?;
+    export_patches(&dir)?;
+    Ok((loaded, dir))
+}
+
+fn export_sources(data: &Path, store: Option<&Path>, id: &str) -> Res<(Loaded, PathBuf)> {
     if !valid_slug(id) {
         return Err(Params(format!("invalid package id {id:?}")));
     }
@@ -58,23 +69,29 @@ pub(in crate::app) fn exportable(data: &Path, store: Option<&Path>, id: &str) ->
 /// patch list and the files the manifest names. `store` is the root of the
 /// tag store, where there is one.
 pub fn pack(data: &Path, store: Option<&Path>, id: &str) -> Res<Vec<u8>> {
-    let (loaded, dir) = exportable(data, store, id)?;
-    let mut files: BTreeMap<String, Vec<u8>> = loaded.files.clone();
+    let (loaded, dir) = export_sources(data, store, id)?;
+    let mut files = loaded.files;
     files.insert(
         MANIFEST_FILE.to_owned(),
         loaded.package.manifest.to_toml().into_bytes(),
     );
     files.insert(LOCK_FILE.to_owned(), loaded.package.lock.to_toml().into_bytes());
+    if let Some(bytes) = export_patches(&dir)? {
+        files.insert(patches::FILE.to_owned(), bytes);
+    }
+    h2pkg::pack(&files).map_err(Refused)
+}
+
+fn export_patches(dir: &Path) -> Res<Option<Vec<u8>>> {
     match fs::read(dir.join(patches::FILE)) {
         Ok(bytes) if !bytes.is_empty() => {
             disc_mark::check(patches::FILE, &bytes, Way::Export).map_err(|e| Refused(e.to_string()))?;
-            files.insert(patches::FILE.to_owned(), bytes);
+            Ok(Some(bytes))
         }
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(Failed(format!("{}: {e}", patches::FILE))),
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Failed(format!("{}: {e}", patches::FILE))),
     }
-    h2pkg::pack(&files).map_err(Refused)
 }
 
 /// An archive that read: what it is, before it is written anywhere.
@@ -167,7 +184,7 @@ fn holds(dir: &Path) -> std::io::Result<BTreeMap<String, Vec<u8>>> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> std::io::Result<()> {
         for e in fs::read_dir(dir)? {
             let path = e?.path();
-            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            let rel = hostfs::slash_path(path.strip_prefix(root).unwrap_or(&path));
             if path.fs_is_dir() {
                 if rel != journal::BLOBS && rel != ".git" {
                     walk(root, &path, out)?;

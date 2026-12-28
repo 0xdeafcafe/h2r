@@ -119,6 +119,8 @@ pub(crate) trait Stage {
     /// Places the armed item at `hit`, and keeps it armed for `repeat`.
     fn forge_place(&mut self, _hit: Option<Vec3>, _repeat: bool) {}
     fn forge_disarm(&mut self) {}
+    fn forge_dragging(&self) -> bool { false }
+    fn forge_drop(&mut self, _ui: &Ui, _bounds: [[f32; 2]; 2], _hit: Option<Vec3>) -> bool { false }
 
     /// The asset of the camera track open in its editor.
     fn camera_track_opened(&self) -> Option<String> {

@@ -221,7 +221,7 @@ no menu bar of its own: the menus are the system's
   Quit, Restart, another map, Close scenario and Open ask one list of
   every edit they would drop: dirty tools, string drafts, the
   environment, variants, scripts and other drafts,
-  with Review per row, then Cancel, Discard and Save all (Enter)
+  with Review per row, then Save all (Return), Discard and Cancel
   ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit").
 
 Shortcuts include Cmd/Ctrl+O to open, Cmd/Ctrl+S to save, Shift+Cmd/Ctrl+S
@@ -440,8 +440,8 @@ and its `Hud*` actions, `ui/screens/hud/` draws it
 The developer's page is [modeling.md](../../tools/mesh-edit/modeling.md), with the targets and
 the save in [modeling-targets.md](../../tools/mesh-edit/modeling-targets.md). `app/modeling.rs`
 (`Modeling`, `ModelAction`) holds the geometry session over the open map
-and hands its writes to the map's save; `ui/modeling.rs` draws the map
-inspector's Modeling section; `api/geometry.rs` is `geometry.*` and
+and hands its writes to the map’s save. World Geometry uses
+`ui/modeling.rs` for focused part properties. `api/geometry.rs` serves `geometry.*` and
 `mesh.*`. The viewport redraws open structure targets through
 `Viewport::set_native_section`. A model section in edit mode is
 worked on in the Model screen's Shape bench

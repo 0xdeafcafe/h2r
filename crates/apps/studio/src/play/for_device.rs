@@ -46,7 +46,7 @@ impl Play {
         app.read_play_package();
         // The copy is no game's here: what waits for that one is not told by it.
         let had = app.fog.in_play.clone();
-        let made = Self::make_copy(app, &disc, dir, variant.as_deref(), setup.sandbox, None);
+        let made = Self::make_copy(app, &disc, dir, variant.as_deref(), &setup.sandbox, None);
         app.fog.in_play = had;
         let (level, from_store) = made?;
         let copy = (!from_store).then(|| launch::launch_copy(dir, &level));

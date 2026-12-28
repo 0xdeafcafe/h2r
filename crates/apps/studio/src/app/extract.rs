@@ -97,7 +97,7 @@ impl Kind {
             Kind::Bitmap => "Bitmaps",
             Kind::Structure => "Structures",
             Kind::Strings => "Strings",
-            Kind::Scenario => "Scenarios",
+            Kind::Scenario => "Levels",
         }
     }
 }
@@ -418,6 +418,10 @@ pub struct Extract {
     pub job: Option<Job>,
     /// The last run's rows, kept until the next starts.
     pub last: Vec<Written>,
+    /// The output folder for the rows in `last`.
+    last_root: Option<PathBuf>,
+    /// An API run asked to open Written after the tag list changes maps.
+    pub show_written: Option<Vec<TagId>>,
     /// The page's name lists as typed (comma-separated; empty is all):
     /// variants, regions, permutations and clips, parsed into
     /// [`Options`] by [`names`].
@@ -427,6 +431,11 @@ pub struct Extract {
 }
 
 impl Extract {
+    fn remember_run(&mut self, out: PathBuf, rows: Vec<Written>) {
+        self.last_root = Some(out);
+        self.last = rows;
+    }
+
     /// Has the options as the typed name lists say. The clips count only
     /// while animations are written.
     pub fn read_lists(&mut self) {
@@ -542,6 +551,11 @@ impl App {
         if typed.is_empty() { self.extract_default_out() } else { PathBuf::from(typed) }
     }
 
+    /// The output folder of the running job or the most recent run.
+    pub fn extract_result_root(&self) -> Option<&Path> {
+        self.extract.job.as_ref().map(|job| job.out.as_path()).or(self.extract.last_root.as_deref())
+    }
+
     /// What `item` would write under `out` with `options`, read from the
     /// tag (its permutations, variants, bitmaps), writing nothing.
     pub fn extract_plan_item(&mut self, item: &Item, out: &Path, options: &Options) -> Planned {
@@ -626,6 +640,7 @@ impl App {
         }
         let n = queue.len();
         self.extract.last.clear();
+        self.extract.last_root = None;
         self.extract.note = None;
         self.extract.job =
             Some(Job { out, options, queue, next: 0, results: Vec::new(), started: Instant::now(), away: None });
@@ -636,7 +651,7 @@ impl App {
     /// The structure worker only produces bytes. It never writes to the destination.
     pub(crate) fn cancel_extract(&mut self) {
         if let Some(job) = self.extract.job.take() {
-            self.extract.last = job.results;
+            self.extract.remember_run(job.out, job.results);
             self.info("Extraction cancelled. Finished tags are kept");
         }
     }
@@ -658,7 +673,7 @@ impl App {
                 job.out.display(),
                 if failed > 0 { format!(", {failed} failed") } else { String::new() }
             ));
-            self.extract.last = job.results;
+            self.extract.remember_run(job.out, job.results);
             return;
         };
         let (out, options) = (job.out.clone(), job.options.clone());
@@ -676,16 +691,21 @@ impl App {
         }
     }
 
-    /// Run `items` into `out` at once (`extract.run`), the rows written.
+    /// Run `items` into `out` at once (`extract.run`). Keep the rows and
+    /// their output folder, and return the rows written.
     pub fn extract_now(&mut self, items: &[Item], out: &Path, options: &Options) -> Vec<Written> {
         let stays = self.extract_stays(items);
-        items
+        let written: Vec<_> = items
             .iter()
             .map(|i| match &stays {
                 Some(why) if i.kind.is_geometry() => write_out(i, Err(why.clone())),
                 _ => self.extract_item(i, out, options),
             })
-            .collect()
+            .collect();
+        if !written.is_empty() {
+            self.extract.remember_run(out.to_path_buf(), written.clone());
+        }
+        written
     }
 
     /// Why the geometry in `items` is not written, when it has any: the map

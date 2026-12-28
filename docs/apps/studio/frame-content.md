@@ -33,11 +33,12 @@ and the panes at the foot and `RAISED` for controls.
 
 | Size | Value |
 |---|---|
-| Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
+| Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head and dialog title SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | Heights are 26 comfortable, 24 on Tag data and 22 compact (`theme::control_h`, `theme::row_h`). With a gap the pitches are 30, 28 and 26 respectively. Flush lists use the row height. The global bar is 32 high (`BAR`), the viewport strip and bench head rows 34 (`STRIP_H`). Bar ends have 12 pt of padding |
 | Radius | Use the [corner roles](#corner-roles) in `theme.rs` |
-| Heads | Pages, panels and dialogs share a 56 pt head and a 12 pt left inset |
+| Heads | Pages and panels have a 56 pt head and a 12 pt left inset |
+| [Dialogs](component-kit.md#dialog-commands) | 480 pt wide or 760 with a preview, fitted to the window. A 32 pt head with Close and a 48 pt foot stay in place. The body scrolls between them. The title, lead and controls start 16 pt in. The main action comes first and Cancel last |
 | Cards | 8 pt apart (`CARD_GAP`). A single rule separates the 30 pt head (26 compact) from the body. The body has 12 × 8 pt padding |
 | [Spacing](design-standards.md#spacing) | Items and cells [8, 4], inner spacing [4, 4], windows and popups [12, 8], indent 16, section gap 8, toolbar and raised command sides 8 |
 | Tag data | Section insets [8, 8]. Element tables add 4 pt above and below a 24 pt control for a 32 pt pitch |
@@ -93,7 +94,7 @@ Every surface takes its radius from one role constant in `theme.rs`, in points:
 |---|---|---:|---|
 | Control | `CONTROL_R`, `FRAME_R`, `FORM_R`, `CHECK_R`, `CHILD_R`, `GRAB_R` | 3 | Buttons, tabs, checks, native and Tag data wells, child wells, slider grabs |
 | Full-width row | `ROW_R` | 3 | Tree, list and pane rows |
-| Container | `CONTAINER_R`, `CARD_R`, `POPUP_R`, `PANE_R` | 4 | Cards, pictures, Home tiles, menus, popups, dialogs, toasts, panes |
+| Container | `CONTAINER_R`, `CARD_R`, `POPUP_R`, `PANE_R` | 4 | Cards, pictures, Home tiles, menus, popups, toasts, panes |
 | Tooltip | `TOOLTIP_R` | 4 | Native and painted tooltips |
 | Pill | `BADGE_R`, `SCROLLBAR_R`, `pill_r` | Half height | Chips, badges, meters, progress bars, scrollbars |
 
@@ -105,7 +106,7 @@ allowing for the inset of the picture. Keep the 1 pt bevel around the pane and p
 
 ### The panes at the foot
 
-Five panes are the window's own (`ui/shell/window_panes.rs`): they dock under
+Three panes are the window's own (`ui/shell/window_panes.rs`): they dock under
 the document of every page, one in front and the rest its tabs, each with its
 count after its name. Put away, their names are words at the window's edge,
 and a press slides one out over the page ([Docking](frame.md#docking)).
@@ -121,12 +122,17 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 | Console | the views **Log**, **Terminal** and **Director**; for the Log, **Debug** and one Copy at the right | the app log's lines, a terminal, or the [Director](director.md)'s run |
 | Problems | errors, warnings and notes as switches with their counts, the source, a search, **Check** | findings as rows, a repeated one folded under one row with its occurrences; what a row is about at its end as a link, **Copy**, **Copy path** and **Show in Finder** in its menu |
 | Output | **Run a job…**, and for the picked job **Stop**, one Copy and **Log file** | the work running in Studio under **Running in ick**, then the jobs; the picked one's output beside them |
-| Changes | **Send**, **Reload the map**, **Respawn**, how many edits wait; at the right the unsaved edits, a link to the [Changes page](design/changes.md) | the game and its settings, what the game already holds, the edits waiting for it by what sending them does, each conflict with **Take the game's value** and **Overwrite** |
-| Review | the state, with counts; **Accept** and **Discard** for the open item | items as rows; the open item beside them, its note, its picture and the words that go back to the agent |
 
 **Original Xbox** beside **Check** keeps the check for the original console
 on ([xbox-export.md](xbox-export.md)); its rows are listed whatever the
 switches say while it is the source picked.
+
+A level check tests player starts against the structure and instance collision.
+Pick a blocked start to frame it. **Move it out** looks for nearby ground clear
+of collision, other starts and placed object bounds, moves it as one undo
+step and checks again. **Show both** selects scenery with a shared script
+name. **Show the gap** frames a disconnected area from the level readiness
+report. See `app/problems/level.rs`.
 
 Problems groups what repeats by source, check and severity. Expand
 a group to open an individual location. The totals and
@@ -181,21 +187,21 @@ type is named from one table (`app/kinds.rs`
 `GROUP_WORDS`, through `kinds::group_label`), after normalising the stored
 group code to lower case, so `bipd`, `BIPD` and `bipd ` are one Biped folder.
 
-[**By thing**](design/tags.md#by-thing) groups tags by their owners and
-the parts they play. A filter keeps a thing visible when one of its
+[**Objects**](design/tags.md#objects) groups tags by their owners and
+the parts they play. A filter keeps an object visible when one of its
 parts matches. The owner is a heading alone if its own tag is filtered
-out. `ui/library/things.rs` draws the rows from `app/graph/things.rs`.
+out. `ui/library/objects.rs` draws the rows from `app/graph/objects.rs`.
 
 Search words match a tag's name, its full path or its type (`ui/library.rs`
 `ranked`). It reads the group code in any case (`BIPD`), the type word
 (`Biped`) and Guerilla's file extension (`.biped`), as well as pasted paths
 (`path.vehicle`, `tag:vehi:path`), and ignores `halo 2`/`h2`. While words are typed, the
-menu offers **By thing**, **As a list** and **In folders**. The last two
+Tags menu offers **As a list** and **In folders**. Both
 use `TagsHome::search_tree` (the API's `results`). The list is the default.
 
 | Arranged | While words are typed |
 |---|---|
-| By thing | Matching things come first, then the ranked tag matches. Open a thing to see its parts |
+| Objects | Branches open to show matching objects and parts. Clearing the search restores the previous folds |
 | In folders | The tree keeps only the matching tags and counts them against the tags searched. Every folder on a match's path opens. A folder stays shut if you close it, until the search changes. Clearing the search restores the open folders (`ui/tag_tree.rs` `Folds`) |
 | As a list | A flat ranked list (By class gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its folder at the right, cut from its start. Up and Down move the selection from the search too, Enter opens it, and **Go to the open tag** opens its folders in the tree |
 
@@ -355,6 +361,7 @@ everything (`ui/palette.rs`, the kit's
 
 ```
 +---------------------------------------------------------------+
+| Command pane                                               ×   |
 | (search) warthog                                   34 matches |
 | Everything  Tags #  In this level @  Fields :  Commands >  .. |
 +---------------------------------------+-----------------------+
@@ -370,7 +377,7 @@ everything (`ui/palette.rs`, the kit's
 |                                       | ⇥   Search inside it  |
 |                                       | ⌘U  List what uses it |
 +---------------------------------------+-----------------------+
-| ↑↓ move   ⇥ go inside   esc closes      ⌘K or ⌘P from anywhere |
+| 34 results                                   [Open] [Cancel] |
 +---------------------------------------------------------------+
 ```
 
@@ -428,25 +435,26 @@ The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 `pkg (maps)` (`frame::Edited`). A change made from the repository applies to
 every map that has the tag; one made from a level, to that level, marked with a leading dot.
 
-A package's patches are rows of [the Changes page](design/changes.md). A tag's
+A package's patches are rows of [its page](design/package.md#what-it-changes). A tag's
 Changes pane has each patch as the change it makes, and turns it on and off
 ([tag-fields.md](tag-fields.md#changes)). The patch model is in
 [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).
 
 ## The package stack
 
-The toolbar's **Saves to** box (`ui/package_bar.rs`) and the Changes page carry the package part of the frame:
+The toolbar's **Saves to** box (`ui/package_bar.rs`) and the package page carry the package part of the frame:
 
 | Control | Does |
 |---|---|
-| **Saves to**: the working package every save goes to (its tooltip adds its ID, its changes and the unsaved edits; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages...** (the Changes page, `[K]`), **New package...**, **Save to** and **Open Changes** ([frame.md](frame.md#saves-to)) |
-| The Changes page | the link page for `pkg:` addresses ([design/changes.md](design/changes.md)): the packages at the left in the order they load, with **New** and **Import** (reads a `.h2pkg`), and the shown one's **Changes**, **History** and **Levels** |
+| **Saves to**: the working package every save goes to (its tooltip adds its ID, its changes and the unsaved edits; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages...**, **New package...**, **Save to** and **Open package** ([frame.md](frame.md#saves-to)) |
+| The package's page | Packages at the left in load order, with **New** and **Import**. The centre shows what this package changes and what it is made of. **Its history** opens History for the package. |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
+| **Where saves go** and **Move to a package** | **New package…** is the first row. Selecting it turns that row into the name field. Move filters the other packages by name. A double click on an existing package chooses it |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 
 A toggle rebuilds only the maps the package's patches reach
 (`App::changed_package`). `package.stack`, `package.move`,
 `package.import.check` and `package.import` do the same without the window;
 see [agent-api-workspace.md](agent-api/agent-api-workspace.md#packages).
-The state is `app/package_stack.rs`; a patch toggle made on the Changes
+The state is `app/package_stack.rs`; a patch toggle made on the package's
 page waits the same way (`App::patches_write`).

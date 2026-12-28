@@ -41,17 +41,20 @@ pub fn open(path: &Path) -> Result<(String, Clip), String> {
 }
 
 impl App {
-    /// A drop on the Make page is a reference. It never starts generation.
+    /// A drop replaces the file preview or adds a reference to the visible draft.
     #[cfg(feature = "native")]
     pub(crate) fn make_picture_drop(&mut self, path: &Path) -> bool {
         use crate::app::shell::{LinkPage, Page};
-        use crate::asset_maker::{View, references::Role};
+        use crate::asset_maker::{Route, references::Role};
 
-        if self.front_page() != Page::Link(LinkPage::Make)
-            || self.maker.ui.view != View::Like
-            || self.maker.ui.picture.is_none()
-            || !is_picture(path)
-        {
+        if self.front_page() != Page::Link(LinkPage::Make) || !is_picture(path) {
+            return false;
+        }
+        if self.maker.ui.route == Route::File {
+            self.maker.ui.said = self.stage_picture(path).err().map(Err);
+            return true;
+        }
+        if self.maker.ui.route != Route::References || self.maker.ui.picture.is_none() {
             return false;
         }
         self.maker.ui.said = self.make_picture_add_file(path, Role::Style).err().map(Err);
@@ -76,7 +79,13 @@ impl App {
     /// A file dropped on the window goes to the picture in front, when it is
     /// one and there is one. Answers whether it did.
     pub fn picture_drop(&mut self, path: &Path) -> bool {
-        let takes = self.pixels.takes_files() && is_picture(path);
+        if !is_picture(path) {
+            return false;
+        }
+        if self.controls_drop_file(path) {
+            return true;
+        }
+        let takes = self.pixels.takes_files();
         if takes {
             self.pixels.dropped.push(path.to_path_buf());
         }

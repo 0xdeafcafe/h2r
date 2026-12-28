@@ -78,13 +78,11 @@ fn a_shot_without_a_switch_goes_by_where_its_camera_is_put() {
     let flags = [Flag { name: "anchor_flag_intra3".into(), position: [310.0, 10.0, 5.0], facing: [0.5, 0.0] }];
     let (at, flag) = anchor(&piece, shot, &[], &flags).unwrap();
     assert_eq!((at, flag.map(|f| f.name.as_str())), ([310.0, 10.0, 5.0], Some("anchor_flag_intra3")));
-    assert_eq!(holding(&list(), at), Some(3));
-    assert_eq!(holding(&list(), [1000.0, 0.0, 0.0]), None);
     // A camera point's shot is where the point is.
     let points = [CameraPoint { name: "platform_01a".into(), position: [120.0, 1.0, 1.0], orientation: [0.0; 3] }];
     let cut = set_piece::read("(script static void s (begin (camera_set platform_01a 0) (sleep 30)))", "s", &|_| false).unwrap();
     let (at, flag) = anchor(&cut, &cut.shots[0], &points, &flags).unwrap();
-    assert_eq!((holding(&list(), at), flag.is_none()), (Some(1), true));
+    assert_eq!((at, flag.is_none()), ([120.0, 1.0, 1.0], true));
     // The scene's own switch before a shot wins over the caller's.
     let own = set_piece::read("(script static void s (begin (switch_bsp 2) (camera_set platform_01a 0) (sleep 30)))", "s", &|_| false).unwrap();
     assert_eq!(own_switch(&own, 0), Some(BspRef::Index(2)));

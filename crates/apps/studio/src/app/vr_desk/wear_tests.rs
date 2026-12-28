@@ -78,7 +78,7 @@ fn the_stick_turns_for_as_long_as_it_is_held() {
 }
 
 #[test]
-fn walking_goes_where_the_head_looks_or_the_hand_points_and_stays_on_the_floor() {
+fn walking_and_its_guide_follow_the_head_even_with_an_old_hand_profile() {
     let t = Tuning::default();
     let ahead = Sticks { ahead: 1.0, ..Sticks::default() };
     let mut w = stood();
@@ -89,12 +89,15 @@ fn walking_goes_where_the_head_looks_or_the_hand_points_and_stays_on_the_floor()
     let gone = sub(w.feet.unwrap(), [10.0, 20.0, 5.0]);
     assert!(gone[0].abs() < 1e-3 && (gone[1] - WALKS).abs() < 1e-3, "{gone:?}");
 
-    let by_hand = dial("walk_by").unwrap().put(&t, 1.0).unwrap();
+    let mut by_hand = t;
+    by_hand.hand_aim.walk_by = workspace::vr_tuning::WalkBy::Hand;
     let mut w = stood();
     w.look(-PI / 2.0, 0.0);
+    let [start, end] = w.way(&by_hand).unwrap();
+    assert!((end[0] - start[0]).abs() < 1e-5 && end[1] > start[1]);
     w.step(&by_hand, ahead, DT, |_| Some(4.9));
     let feet = w.feet.unwrap();
-    assert!(feet[0] > 10.0 && (feet[1] - 20.0).abs() < 1e-5 && feet[2] == 4.9);
+    assert!((feet[0] - 10.0).abs() < 1e-5 && feet[1] > 20.0 && feet[2] == 4.9);
     w.step(&t, ahead, DT, |_| None);
     assert_eq!(w.feet, Some(feet), "with no floor ahead it stays");
 }

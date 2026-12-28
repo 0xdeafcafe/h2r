@@ -1,38 +1,22 @@
-//! The World's dock (docs/apps/studio/frame.md, "The World's dock"): the
-//! fixed regions of a page with no screen of its own, and the panels each
-//! one holds. The window's own panes at the foot are named here too
-//! ([`Region::Drawer`]), and so is the Library ([`Region::Library`]), but
-//! `ui::shell` places them, on every page alike.
-//!
-//! ```text
-//! +----------------------------+-+--------------+
-//! | main: World                ||| side:        |
-//! |                            ||| Inspector    |
-//! |                            ||| or a tool    |
-//! +----------------------------+-+--------------+
-//! ```
-//!
-//! A panel's region is fixed ([`Panel::region`]): nothing floats, nothing
-//! is dragged from one region to another, and there are no layout presets.
-//! What changes is the side panel's edge (left or right), whether it is
-//! hidden, and where the dividers sit. [`Dock::place`] turns that into
-//! rectangles (`ui::frame::docking`); `layout.set`, View → Layout and Panels, and a
-//! drag of a divider all change the same [`Dock`], and the session keeps it
-//! ([`Dock::snapshot`], [`Dock::restore`]).
+//! Panel names, regions and saved window settings for the layout API.
+//! The live panes and their positions are in [`super::panes`]. The shell
+//! arranges them for every document, including a read-only reference.
+//! Window lists the page's actual panes. The compatibility panel IDs here
+//! remain available to `layout.get` and saved sessions.
 use serde_json::{Value, json};
 
 use super::frame::Drawer;
 use super::level_tab::LevelTab;
 
-/// One panel of the window: a place its own content draws.
+/// A named panel in the layout API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Panel {
     /// The level's viewport (the Scenario home).
     World,
     /// The Library, a pane beside the page.
     Library,
-    /// The editor of what is in front: a tag's, a placement's, a package's.
-    Bench,
+    /// The inspector ID in saved layouts.
+    Inspector,
     Outliner,
     Environment,
     Lighting,
@@ -46,16 +30,13 @@ pub enum Panel {
     Console,
     Problems,
     Jobs,
-    Patches,
-    /// The work agents left for the owner's verdict.
-    Review,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 18] = [
+    pub const ALL: [Panel; 16] = [
         Panel::World,
         Panel::Library,
-        Panel::Bench,
+        Panel::Inspector,
         Panel::Outliner,
         Panel::Environment,
         Panel::Lighting,
@@ -69,21 +50,17 @@ impl Panel {
         Panel::Console,
         Panel::Problems,
         Panel::Jobs,
-        Panel::Patches,
-        Panel::Review,
     ];
 
-    /// The id `layout.get` and View → Panels use.
+    /// The id `layout.get` uses.
     pub fn id(self) -> &'static str {
         match self {
             Panel::World => "world",
             Panel::Library => "library",
-            Panel::Bench => "inspector",
+            Panel::Inspector => "inspector",
             Panel::Console => "console",
             Panel::Problems => "problems",
             Panel::Jobs => "jobs",
-            Panel::Patches => "patches",
-            Panel::Review => "review",
             other => other.tool().map_or("", LevelTab::id),
         }
     }
@@ -92,12 +69,10 @@ impl Panel {
         match self {
             Panel::World => "World",
             Panel::Library => "Library",
-            Panel::Bench => "Inspector",
+            Panel::Inspector => "Inspector",
             Panel::Console => "Console",
             Panel::Problems => "Problems",
             Panel::Jobs => "Output",
-            Panel::Patches => "Changes",
-            Panel::Review => "Review",
             other => other.tool().map_or("", LevelTab::label),
         }
     }
@@ -105,7 +80,7 @@ impl Panel {
     pub fn parse(id: &str) -> Option<Panel> {
         let id = id.trim().to_ascii_lowercase();
         Self::ALL.into_iter().find(|p| p.id() == id).or(match id.as_str() {
-            "bench" | "properties" => Some(Panel::Bench),
+            "bench" | "properties" => Some(Panel::Inspector),
             "scenario-tags" | "scenario tags" | "map-tags" | "tags-home" | "repository" | "tags" => Some(Panel::Library),
             "scenario" | "viewport" => Some(Panel::World),
             _ => None,
@@ -134,7 +109,7 @@ impl Panel {
         match self {
             Panel::World => Region::Main,
             Panel::Library => Region::Library,
-            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => Region::Drawer,
+            Panel::Console | Panel::Problems | Panel::Jobs => Region::Drawer,
             _ => Region::Side,
         }
     }
@@ -147,18 +122,12 @@ impl Panel {
         !matches!(self.region(), Region::Main | Region::Library)
     }
 
-    pub fn of_tool(tab: LevelTab) -> Panel {
-        Self::ALL.into_iter().find(|p| p.tool() == Some(tab)).unwrap_or(Panel::Outliner)
-    }
-
     /// The window's own pane this panel is.
     pub fn drawer(self) -> Option<Drawer> {
         match self {
             Panel::Console => Some(Drawer::Console),
             Panel::Problems => Some(Drawer::Problems),
             Panel::Jobs => Some(Drawer::Jobs),
-            Panel::Patches => Some(Drawer::Patches),
-            Panel::Review => Some(Drawer::Review),
             _ => None,
         }
     }
@@ -168,8 +137,6 @@ impl Panel {
             Drawer::Console => Panel::Console,
             Drawer::Problems => Panel::Problems,
             Drawer::Jobs => Panel::Jobs,
-            Drawer::Patches => Panel::Patches,
-            Drawer::Review => Panel::Review,
         }
     }
 }
@@ -181,7 +148,7 @@ pub enum Region {
     Library,
     /// The page in front: the World.
     Main,
-    /// The Inspector, or a World tool with the rail of their icons.
+    /// Inspector and level-tool IDs of saved layouts.
     Side,
     /// The window's own panes at the foot, which `ui::shell` places.
     Drawer,
@@ -190,7 +157,7 @@ pub enum Region {
 const LIBRARY: [Panel; 1] = [Panel::Library];
 const MAIN: [Panel; 1] = [Panel::World];
 const SIDE: [Panel; 11] = [
-    Panel::Bench,
+    Panel::Inspector,
     Panel::Outliner,
     Panel::Environment,
     Panel::Lighting,
@@ -202,7 +169,7 @@ const SIDE: [Panel; 11] = [
     Panel::Scripts,
     Panel::Cinematics,
 ];
-const DRAWERS: [Panel; 5] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Patches, Panel::Review];
+const DRAWERS: [Panel; 3] = [Panel::Console, Panel::Problems, Panel::Jobs];
 
 impl Region {
     pub const ALL: [Region; 4] = [Region::Library, Region::Main, Region::Side, Region::Drawer];
@@ -216,7 +183,7 @@ impl Region {
         }
     }
 
-    /// The panels the region holds, in the rail's and the menu's order.
+    /// The panel IDs of a region in layout order.
     pub fn panels(self) -> &'static [Panel] {
         match self {
             Region::Library => &LIBRARY,
@@ -267,72 +234,14 @@ impl Side {
     }
 }
 
-/// The divider, upright.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cut {
-    /// Between the main region and the side panel.
-    Side,
-}
-
-impl Cut {
-    pub fn id(self) -> &'static str {
-        match self {
-            Cut::Side => "side",
-        }
-    }
-}
-
-/// The gap between two regions: the hairline of the frame's rule fill.
-pub const GAP: f32 = 1.0;
-/// The least a region keeps when a divider is dragged, points.
-pub const SIDE_MIN: f32 = 120.0;
-/// The hit width of a divider, points.
-pub const DIVIDER_W: f32 = 7.0;
-
-/// A region as the last [`Dock::place`] gave it room.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Leaf {
-    pub region: Region,
-    pub rect: Area,
-    /// The region's panels that can show now, in rail order.
-    pub panels: Vec<Panel>,
-    pub active: Panel,
-}
-
-/// A divider between two regions, as the last [`Dock::place`] cut it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Divider {
-    pub cut: Cut,
-    /// The rectangle the two regions share.
-    pub parent: Area,
-    /// The hit area, centred on the gap.
-    pub rect: Area,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Placed {
-    pub leaves: Vec<Leaf>,
-    pub dividers: Vec<Divider>,
-}
-
-/// One workspace's layout: where the side panel sits, whether it shows,
-/// and its width when a drag pinned it.
+/// Settings round-tripped by layout.get, layout.set and saved sessions.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dock {
     pub side: Side,
-    /// The side panel is hidden (reversible: View → Layout's and Panels' rows,
-    /// `layout.set {side_open}`, or choosing a World tool).
+    /// The saved side_open setting from layout.set.
     pub side_hidden: bool,
-    /// The side panel's width a divider drag pinned, points; `None`
-    /// follows the window (`app::bench_share`).
+    /// The saved side_width setting from layout.set.
     pub side_width: Option<f32>,
-}
-
-/// A size between `least` and what leaves `least` for the other side of
-/// `total`, rounded.
-fn bounded(size: f32, total: f32) -> f32 {
-    let least = SIDE_MIN.min(total * 0.4).max(1.0);
-    size.clamp(least, (total - least).max(least)).round()
 }
 
 impl Dock {
@@ -349,68 +258,17 @@ impl Dock {
         };
     }
 
-    /// The side panel's width set by hand: a drag, or `layout.set
-    /// {side_width}`. Kept finite and positive; [`Dock::place`] bounds it.
+    /// Save a finite, positive width supplied through layout.set.
     pub fn set_side_width(&mut self, points: f32) {
         if points.is_finite() && points > 0.0 {
             self.side_width = Some(points.round());
         }
     }
 
-    /// The side panel's width follows the window again (`chain.layout
-    /// {here}`, the backtick key, a double click on the divider).
+    /// Clear the saved width.
     pub fn follow_window(&mut self) {
         self.side_width = None;
     }
-
-    /// The regions' rectangles in `area`. `vis` says which panels have
-    /// something to draw now (a region with none takes no room); `front`
-    /// names the panel each region wants in front; `main_share` is the main
-    /// region's share of the width while the side panel follows the window.
-    pub fn place(
-        &self,
-        area: Area,
-        vis: &dyn Fn(Panel) -> bool,
-        front: &dyn Fn(Region) -> Option<Panel>,
-        main_share: f32,
-    ) -> Placed {
-        let region = |region: Region| -> Option<(Vec<Panel>, Panel)> {
-            if region == Region::Side && self.side_hidden {
-                return None;
-            }
-            let panels: Vec<Panel> = region.panels().iter().copied().filter(|p| vis(*p)).collect();
-            let want = front(region).filter(|p| panels.contains(p));
-            let active = want.or_else(|| panels.first().copied())?;
-            Some((panels, active))
-        };
-        let (main, side) = (region(Region::Main), region(Region::Side));
-        let mut out = Placed::default();
-        let top = area;
-        match (main, side) {
-            (Some((mp, ma)), Some((sp, sa))) => {
-                let total = top.w - GAP;
-                let w = bounded(self.side_width.unwrap_or(total * (1.0 - main_share)), total);
-                let main_w = total - w;
-                let (main_x, side_x, cut_x) = match self.side {
-                    Side::Right => (top.x, top.x + main_w + GAP, top.x + main_w),
-                    Side::Left => (top.x + w + GAP, top.x, top.x + w),
-                };
-                out.dividers.push(Divider {
-                    cut: Cut::Side,
-                    parent: top,
-                    rect: Area::new(cut_x + GAP * 0.5 - DIVIDER_W * 0.5, top.y, DIVIDER_W, top.h),
-                });
-                out.leaves.push(Leaf { region: Region::Main, rect: Area::new(main_x, top.y, main_w, top.h), panels: mp, active: ma });
-                out.leaves.push(Leaf { region: Region::Side, rect: Area::new(side_x, top.y, w, top.h), panels: sp, active: sa });
-            }
-            (Some((panels, active)), None) => out.leaves.push(Leaf { region: Region::Main, rect: top, panels, active }),
-            (None, Some((panels, active))) => out.leaves.push(Leaf { region: Region::Side, rect: top, panels, active }),
-            (None, None) => {}
-        }
-        out
-    }
-
-    // --- keeping ---
 
     pub fn snapshot(&self) -> Value {
         json!({
@@ -436,8 +294,7 @@ impl Dock {
 }
 
 impl super::App {
-    /// No level is open to show: the page has no viewport, and what it
-    /// shows draws in the Bench.
+    /// The repository workspace has no level.
     pub fn on_repository(&self) -> bool {
         !(self.session.is_open() || self.session.reference().is_some() || self.loaded_halo1().is_some())
     }
@@ -467,44 +324,77 @@ impl super::App {
         self.frame.world_beside = None;
         super::bench_share::reset(self);
     }
-
-    /// A View → Panels row. A side panel shows the side panel (a tool also
-    /// becomes the World's tool), or hides it when it is already showing
-    /// that panel; one of the window's own docks at the foot, or is put
-    /// away. The main region's panels do not hide.
-    pub fn toggle_panel(&mut self, panel: Panel) {
-        match panel.region() {
-            Region::Library => {
-                if self.library_open() {
-                    self.close_library();
-                } else {
-                    self.open_library();
-                }
-            }
-            Region::Main => {}
-            Region::Side => {
-                let picks_tool = panel.tool().is_some_and(|tab| self.level_tab() != Some(tab));
-                let dock = &mut self.frame.dock;
-                if dock.side_hidden || picks_tool {
-                    dock.side_hidden = false;
-                    if let Some(tab) = panel.tool() {
-                        self.choose_level_tab(tab);
-                    }
-                } else {
-                    dock.side_hidden = true;
-                }
-            }
-            Region::Drawer => {
-                if self.panel_open(panel) {
-                    self.frame.drawer = None;
-                } else {
-                    self.frame.drawer = panel.drawer();
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
-#[path = "dock_tests.rs"]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panel_ids_read_back() {
+        for p in Panel::ALL {
+            assert_eq!(Panel::parse(p.id()), Some(p), "{}", p.label());
+            assert!(!p.label().is_empty());
+        }
+        assert_eq!(Panel::parse("Outliner"), Some(Panel::Outliner));
+        assert_eq!(Panel::parse("nope"), None);
+    }
+
+    #[test]
+    fn every_panel_sits_in_one_region() {
+        let mut all: Vec<Panel> = Region::ALL.into_iter().flat_map(|r| r.panels().iter().copied()).collect();
+        all.sort();
+        assert_eq!(all, Panel::ALL.to_vec());
+        for r in Region::ALL {
+            assert!(r.panels().iter().all(|p| p.region() == r), "{}", r.id());
+        }
+        assert_eq!(Panel::Inspector.region(), Region::Side);
+        assert_eq!(Panel::Library.region(), Region::Library, "the Library has a region of its own");
+        assert_eq!(Panel::parse("imports"), None, "the conversions are on the Games page, not in a panel");
+    }
+
+    #[test]
+    fn the_main_region_never_hides() {
+        assert!(!Panel::World.closable() && !Panel::Library.closable());
+        assert!(Panel::Inspector.closable() && Panel::Outliner.closable() && Panel::Console.closable());
+    }
+
+    #[test]
+    fn a_saved_layout_restores_as_it_was() {
+        let dock = Dock { side: Side::Left, side_hidden: true, side_width: Some(410.0) };
+        assert_eq!(Dock::restore(&dock.snapshot()), dock);
+        assert_eq!(Dock::restore(&Dock::default().snapshot()), Dock::default());
+    }
+
+    #[test]
+    fn a_layout_kept_before_the_regions_were_fixed_gives_the_default() {
+        // A tree of splits with a floating panel, as the session kept it.
+        let old = json!({
+            "root": {
+                "axis": "down", "ratio": 0.64, "auto": "drawer", "pinned": false,
+                "a": {"axis": "across", "ratio": 0.3, "auto": null, "pinned": true,
+                      "a": {"tabs": ["library", "world"], "active": "library"},
+                      "b": {"tabs": ["inspector", "outliner"], "active": "inspector"}},
+                "b": {"tabs": ["imports"], "active": "imports"}
+            },
+            "floats": [{"panel": "geometry", "rect": [30.0, 40.0, 320.0, 480.0]}],
+            "closed": ["console", "world"]
+        });
+        assert_eq!(Dock::restore(&old), Dock::default());
+        for junk in [json!(null), json!(7), json!({"side": "middle"}), json!({"side": 3})] {
+            assert_eq!(Dock::restore(&junk), Dock::default(), "{junk}");
+        }
+        let bad_width = Dock::restore(&json!({"side": "left", "side_width": -4.0}));
+        assert_eq!(bad_width, Dock { side: Side::Left, ..Dock::default() });
+    }
+
+    /// Each of the window's own panes is a panel too, for `layout.set` and
+    /// `shell.panel`.
+    #[test]
+    fn every_pane_at_the_foot_is_a_panel() {
+        for d in Drawer::ALL {
+            assert_eq!(Panel::of_drawer(d).region(), Region::Drawer);
+            assert_eq!(Panel::of_drawer(d).drawer(), Some(d));
+        }
+    }
+}

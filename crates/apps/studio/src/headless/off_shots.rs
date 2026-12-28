@@ -29,7 +29,7 @@ fn an_off_menu_row_and_tool_show_why_on_hover() {
     h.step(&mut app, &Step::Click("##menu-row>###menus-head-3".into(), Button::Left)).unwrap();
     for (id, name) in [("forge", "off-level-forge"), ("lightmaps", "off-level-lightmaps")] {
         let why = crate::app::commands::catalogue::off(&app, crate::app::commands::catalogue::find(id).unwrap());
-        assert_eq!(why.as_deref(), Some("Open a scenario first"), "{id}");
+        assert_eq!(why.as_deref(), Some("Open a level first"), "{id}");
         h.step(&mut app, &Step::Hover(format!("###menu-{id}"))).unwrap();
         h.screenshot(&mut app, 4, &dir.join(format!("{name}.png"))).unwrap();
         assert!(tooltips(&h) > 0, "{name}: the off row shows no tooltip");

@@ -22,7 +22,6 @@ Switch: none.
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
 | [Captures](captures.md) | The films, screenshots and clips that were made, a film on its timeline |
-| [Changes](changes.md) | What each package changes, its history and the levels it reaches |
 | [Profiler](profiler.md), [VR](vr.md) | How long the running game's frames take, and what a headset gets of them |
 | [Running game](running-game.md) | What is alive in the running game, its passes, its session and its memory |
 | [Package](package.md) | What a package changes in the game, before and after, the levels it reaches, what it is made of, its words, and sharing it |
@@ -81,10 +80,10 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Script | A level's scripts | Script, Events | Scripts tab |
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
+| [Cursors and buttons](controls.md) | A package’s pointer pictures and controller sets | Screen, Headset, Buttons | Cursor sets, Button sets, Properties |
 | [Text](strings.md) | The words of a level, a string table | Strings, Map labels | Strings, map notes |
-| Package | A package | Contents; Changes, History, Levels | Package, Changes, Patches |
+| Package | A package | What it changes, Levels, What it is made of | Package |
 | [History](history.md) | Everything that was done | | |
-| [Git](../project-history.md#the-git-page) | A project's folder in Git | | |
 | [Make](../asset-makers.md#the-make-page) | A picture to be like, or a script that makes one or a sound | Like another, From code | Asset makers |
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
@@ -106,14 +105,14 @@ Tools for whoever builds ick.
 | Pane | Side | Holds | Takes in |
 |---|---|---|---|
 | Level | Left | The open level as a tree | Outliner, level tools' lists |
-| Library | Left | Pieces and tags of every level | Tag Explorer, Map tags, Repository tree, palettes, Art bible cards |
+| Library | Left | Pieces, Objects and Tags | Tag Explorer, Map tags, Repository tree, palettes, Art bible cards |
 | Package | Left | What the package in hand holds, and every change not in it yet | Package chip's list, Patches, Game sync |
 | Properties | Right | What is selected; the tool in hand | Inspector, tool panels, Lighting, Environment, Encounters forms |
 | Preview | Right | The tag in the running game | Tag preview, preview session, aside |
 | Changes, Used by, Uses, History | Right | About the open tag | Tag's Changes, Links, checkpoints |
 | Problems | Bottom | Every check and build error | Problems, `anim.check`, map checks |
 | Output | Bottom | Jobs and what they print | Jobs, activity, logs |
-| Review | Bottom | Work waiting for a verdict | Review, concepts, look proposals, plan |
+| Edits for the game | Below Running game | Waiting and sent edits, game settings | Send, reload, respawn, resolve conflicts |
 | Console | Bottom | A shell, and the game's own console | Terminal |
 | Assistant | Right | Your own Claude or Codex | Ask Agent, Ask AI |
 | Timeline | Bottom | Tracks of what is open | Cinematic, clip, effect and sound timelines |
@@ -191,9 +190,11 @@ and the file of the same name.
 | Game content | built: `screens/game_content/` |
 | Skulls, Campaigns | built: `screens/setup/` |
 | Screen | built: `screens/hud/`, `screens/fonts/` |
+| Cursors and buttons | built: `screens/controls/` |
 | Menus and HUD | built: `screens/menus/`, `screens/ui_flow/` |
 | Text | built: `screens/strings/` |
-| Package | `screens/package/`, `screens/changes/`, `screens/versions/`, `patches.rs` |
+| Package | `screens/package/`, including `screens/package/repository/` |
+| History | `screens/history/` and saved entries in `screens/changes/saves.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `training/`; the Director is still `console/director.rs` |
 | Devices | `screens/devices/` |

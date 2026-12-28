@@ -139,7 +139,7 @@ the machine that made it.
 | `change.rename {id, name, package?}` | a new name |
 | `change.revert {id, package?}` | the revert, answered as the new change. With `value` in place of `id`, one value of a patch is the game's own again |
 | `change.rows`, `change.move` | a package's rows, and moving some to another package |
-| `change.page` | what a package's page and the Changes page show: what it changes (`things`), its history (`entries`) and the save that is open (`entry`) |
+| `change.page` | what the package page and Saved entries in History show: what it changes (`things`), its saves (`entries`) and the save that is open (`entry`) |
 | `tag.save` | gains `change: {package, id, name}` |
 
 `package` defaults to the package new changes join (the edit target, else

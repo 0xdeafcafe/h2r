@@ -892,6 +892,7 @@ impl Open {
 
 /// A variant's things as the API answers them.
 pub fn doc_json(asset: &str, map: &str, file: &str, doc: &ForgeDoc) -> Value {
+    let games = forge_doc::object_games(&doc.ops);
     let rows: Vec<Value> = things(doc)
         .iter()
         .map(|t| {
@@ -902,6 +903,9 @@ pub fn doc_json(asset: &str, map: &str, file: &str, doc: &ForgeDoc) -> Value {
                 "removed": t.removed,
                 "item": t.item().map(|tag| format!("tag:{}:{}", tag.group, tag.path)),
                 "piece": t.piece,
+                "games": forge_doc::OBJECT_BLOCKS.contains(&t.block).then(|| {
+                    games.get(&t.target.identity()).copied().unwrap_or(forge_doc::games::GameSet::ALL)
+                }),
                 "notes": t.notes,
                 "fields": t.fields.iter().map(|(name, value)| json!({
                     "field": name,

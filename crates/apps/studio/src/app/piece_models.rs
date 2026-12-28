@@ -1,7 +1,7 @@
 //! The model of a piece before it is in the level
 //! (docs/apps/studio/editor-scenario.md, "The ghost"): what `viewport::ghost`
 //! draws for the one in hand, and for a thing of another map once it is
-//! placed. Its picture is [`super::thing_pictures`]'s.
+//! placed. Its picture is [`super::object_pictures`]'s.
 //!
 //! A piece is a tag (`tag:<group>:<path>`), read from a map of the disc that
 //! has it, from the open level's, or for a thing of Halo 1 or Halo 3 from a

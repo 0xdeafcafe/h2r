@@ -74,7 +74,7 @@ pub(super) struct Things {
 
 impl Default for Things {
     fn default() -> Self {
-        Self { open: [true; 3], palette: Some(0), find: String::new(), all: false, words: false, listed: None, unread: None }
+        Self { open: [true; 3], palette: Some(0), find: String::new(), all: false, words: true, listed: None, unread: None }
     }
 }
 
@@ -142,6 +142,14 @@ fn thing(catalogue: &Catalogue, entry: &Entry, held: &HashSet<(FourCC, &str)>, r
 }
 
 impl Things {
+    pub(super) fn plants(&mut self) {
+        self.palette = Palette::ALL.iter().position(|p| *p == Palette::Plants);
+        self.find.clear();
+        self.all = false;
+        self.open[1] = true;
+        self.open[2] = false;
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut asked: Option<(String, bool)> = None;
@@ -226,7 +234,7 @@ impl Things {
             } else {
                 ui.set_cursor_screen_pos([x + space::EDGE + (n % ACROSS) as f32 * (w + GAP), y + GAP + (n / ACROSS) as f32 * (SMALL[1] + GAP)]);
                 // Only what is on screen is drawn off the disc.
-                let picture = if ui.is_rect_visible([w, SMALL[1]]) { cx.app.thing_picture(&thing.id) } else { None };
+                let picture = if ui.is_rect_visible([w, SMALL[1]]) { cx.app.object_picture(&thing.id) } else { None };
                 let picture = texture(cx, &thing.id, picture);
                 let tip = Tip::new(&thing.name, &thing.does);
                 Card { id: &thing.id, tip, note: &thing.from, picture, icon: thing.icon, selected: on, off }.small(ui, w, "").clicked
@@ -375,6 +383,41 @@ fn lie(ui: &Ui, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plant_brush_keeps_the_layer_and_hiding_is_one_edit() {
+        use crate::app::shell_tests::{Temp, level_app};
+        use crate::app::terrain::sheet::Recipe;
+        use crate::app::world_tool::WorldTool;
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::script::{Button as Mouse, Step};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let t = Temp::new("paint-layer-plant");
+        let mut app = level_app(&t.0);
+        app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: vec![], pools: vec![] }).unwrap();
+        for _ in 0..200 { app.desk_mut().terrain_tick(); }
+        app.coat_add("starter/grass").unwrap();
+        app.coat_add("starter/rock").unwrap();
+        app.open_world().unwrap();
+        app.take_world_tool(WorldTool::Paint).unwrap();
+        app.paint_hold(Some(false)).unwrap();
+        let mut h = Headless::new([1440., 1000.], 1.).unwrap();
+        h.frames(&mut app, 4).unwrap();
+        h.step(&mut app, &Step::Click("##paint-layer-1-eye".into(), Mouse::Left)).unwrap();
+        assert!(!app.coat().unwrap().materials[1].shown);
+        app.desk_mut().terrain_undo_redo(true);
+        assert!(app.coat().unwrap().materials[1].shown);
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Click("###paint-layer-0".into(), Mouse::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("###paint-repeat-field").is_ok());
+        h.step(&mut app, &Step::Click("###paint-plant-brush".into(), Mouse::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(app.paints_things());
+        assert_eq!(app.terrain.layer, 0);
+        assert!(h.scene.find("###paint-picked").is_ok());
+    }
 
     #[test]
     fn a_thing_of_another_level_can_be_picked() {

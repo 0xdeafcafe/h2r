@@ -21,8 +21,9 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Shown, Vector};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::screens::cinematic::{at_rest, went};
@@ -31,7 +32,11 @@ use crate::viewport::GizmoOp;
 
 const PANE: &str = "cameras";
 const PICK: &str = "Pick a camera first";
-const THROUGH: &str = "Stop looking through it first";
+const THROUGH: &str = "Stop looking through the camera first";
+const HERE_WORDS: &str = "Put it where I look from";
+const HERE_DOES: &str = "Moves the picked camera to where the level is seen from now";
+const PICTURE_WORDS: &str = "Take the level's picture";
+const PICTURE_DOES: &str = "Looks through this camera and frames the picture shown in the map list";
 const MOVES: &str = "The view and the camera move as one: fly, or drag with the middle button. Every move is one step of Undo";
 
 pub(super) struct Camera {
@@ -41,9 +46,9 @@ pub(super) struct Camera {
     /// map it is of.
     free: Option<(Option<String>, View)>,
     /// The view this frame's picture was given: the picked camera's.
-    aimed: Option<View>,
+    aimed: Option<(usize, View)>,
     /// The view while it is moved: the camera follows it a frame behind.
-    held: Option<View>,
+    held: Option<(usize, View)>,
     list_open: bool,
     picked_open: bool,
 }
@@ -75,24 +80,28 @@ impl Camera {
         if let Some((map, view)) = self.free.take()
             && map.as_deref() == cx.app.session.map_name()
         {
-            *cx.app.session.camera_mut() = view;
+            let fov_y = cx.app.session.camera().fov_y;
+            *cx.app.session.camera_mut() = View { fov_y, ..view };
             cx.studio.viewport.camera.reset();
         }
     }
 
     /// Put the picture behind the picked camera, keeping the view it had.
-    fn aim(&mut self, cx: &mut Cx<'_, '_>) -> Option<View> {
-        let (_, point) = cx.app.level_camera().filter(|_| cx.app.world.through)?;
+    fn aim(&mut self, cx: &mut Cx<'_, '_>) -> Option<(usize, View)> {
+        let (index, point) = cx.app.level_camera().filter(|_| cx.app.world.through)?;
         let now = *cx.app.session.camera();
-        let view = match self.held {
-            Some(view) => view,
-            // The map holds no lens for it: the World's own stays.
-            None => View { fov_y: now.fov_y, ..camera_at(point.position, point.orientation)? },
-        };
         let map = cx.app.session.map_name().map(str::to_owned);
         if self.free.as_ref().is_none_or(|(of, _)| *of != map) {
             self.free = Some((map, now));
+            self.held = None;
         }
+        self.held = self.held.filter(|(held, _)| *held == index);
+        let pose = match self.held {
+            Some((_, view)) => view,
+            None => camera_at(point.position, point.orientation)?,
+        };
+        // The World's preview lens applies even while the pose is held.
+        let view = View { fov_y: now.fov_y, ..pose };
         if now != view {
             *cx.app.session.camera_mut() = view;
             // At once: a change from elsewhere is glided to otherwise.
@@ -100,16 +109,16 @@ impl Camera {
                 cx.studio.viewport.camera.reset();
             }
         }
-        Some(view)
+        Some((index, view))
     }
 
     /// The camera goes where the view was moved to. One drag, or one flight
     /// with the keys, is one step of Undo.
-    fn steer(&mut self, cx: &mut Cx<'_, '_>, aimed: &View) {
+    fn steer(&mut self, cx: &mut Cx<'_, '_>, index: usize, aimed: &View) {
         let now = *cx.app.session.camera();
-        let Some((index, point)) = cx.app.level_camera() else { return };
+        let Some((_, point)) = cx.app.level_camera().filter(|(picked, _)| *picked == index && cx.app.world.through) else { return };
         if went(aimed, &now) {
-            self.held = Some(now);
+            self.held = Some((index, now));
             let orientation = turned(&now, point.orientation[2]);
             cx.actions.push(act(CinematicAction::Gesture { index, position: now.eye(), orientation }));
             crate::perf::keep_drawing("level camera");
@@ -125,28 +134,30 @@ impl Camera {
         if !self.list_open {
             return;
         }
-        if let Some(why) = self.known.unsure {
-            land::say(ui, Level::Info, why);
-        }
-        let picked = cx.app.cinematics.point;
         for camera in &self.known.own {
-            let id = format!("camera-{}", camera.index);
-            let does = if camera.opens { "The level is seen from here when it is opened. A double click looks through it" } else { "A double click looks through it" };
+            let index = camera.index;
+            let id = format!("camera-{index}");
+            let does = "Double-click or press Enter to look through this camera. Right-click or press the menu key for actions";
             let note = if camera.opens { "Opens here" } else { "" };
-            let hit = Row::new(&id, &camera.name).list().icon(Icon::Camera).note(note).selected(picked == Some(camera.index), cx.focused).does(does).show(ui);
-            if hit.clicked || hit.opened {
-                if picked != Some(camera.index) {
-                    cx.app.dispatch(act(CinematicAction::SelectPoint(Some(camera.index))));
-                }
-                if hit.opened {
-                    cx.app.look_through_camera(true);
-                }
+            let picked = cx.app.cinematics.point == Some(index);
+            let hit = Row::new(&id, &camera.name).list().icon(Icon::Camera).note(note)
+                .selected(picked, cx.focused).does(does).show(ui);
+            let asks_menu = hit.at.asks_menu(ui);
+            if !picked && (hit.clicked || hit.opened || asks_menu) {
+                cx.app.dispatch(act(CinematicAction::SelectPoint(Some(index))));
+            }
+            if hit.opened {
+                cx.app.look_through_camera(true);
+            }
+            if let Some(_menu) = menu::context_at(ui, &id, hit.at.rect(), asks_menu) {
+                camera_menu(cx, index);
             }
         }
         if self.known.cinematic > 0 {
-            let words = format!("{} of its cinematics", count(self.known.cinematic));
-            let does = "Their shots are taken from these, so they are moved on the Cinematics page. Opens it";
-            if Row::new("cameras-cinematic", &words).list().icon(Icon::Film).dim(true).does(does).show(ui).clicked {
+            let words = cinematic_count(self.known.cinematic);
+            let does = "Open Cinematics to work with the cameras used by its shots";
+            let hit = Row::new("cameras-cinematic", &words).list().icon(Icon::Film).dim(true).does(does).show(ui);
+            if hit.clicked || hit.opened {
                 cinematics(cx);
             }
         }
@@ -185,27 +196,87 @@ impl Camera {
             let orientation = if turned_to { degrees.map(f32::to_radians) } else { point.orientation };
             cx.actions.push(act(CinematicAction::Gesture { index, position, orientation }));
         }
-        let through = cx.app.world.through;
         land::acts(ui, |w| {
-            let (words, does) = if through { ("Stop looking through it", "Gives the level back the view it had") } else { ("Look through it", MOVES) };
+            let through = cx.app.world.through;
+            let (words, does) = look_words(through);
             if Button::new("camera-look", words, does).icon(Icon::Show).width(w).show(ui) {
                 cx.app.look_through_camera(!through);
             }
         });
+        lens(cx);
         land::acts(ui, |w| {
-            let does = "Moves the camera to where the level is seen from now";
-            if Button::new("camera-here", "Put it where I look from", does).icon(Icon::Target).width(w).off(through.then_some(THROUGH)).show(ui) {
+            if Button::new("camera-here", HERE_WORDS, HERE_DOES).icon(Icon::Target).width(w)
+                .off(cx.app.world.through.then_some(THROUGH)).show(ui)
+            {
                 here(cx, index);
             }
         });
-        #[cfg(feature = "native")]
+        if cx.app.map_picture.framing() {
+            super::level_picture::framing_controls(cx, None, "camera-picture");
+            return;
+        }
         land::acts(ui, |w| {
-            let does = "Looks through it with the frame of the level's picture up. Enter takes the picture";
-            if Button::new("camera-picture", "Take the level's picture", does).icon(Icon::Picture).width(w).show(ui) {
-                cx.app.look_through_camera(true);
-                cx.actions.push(Action::LevelPicture);
+            if Button::new("camera-picture", PICTURE_WORDS, PICTURE_DOES).icon(Icon::Picture)
+                .width(w).off(cx.app.picture_off()).show(ui)
+            {
+                frame_picture(cx);
             }
         });
+    }
+}
+
+fn lens(cx: &mut Cx<'_, '_>) {
+    use crate::camera::{DEFAULT_FOV, MAX_FOV, MIN_FOV};
+
+    let tip = Tip::new("Lens (Preview only)", "Field of view in degrees across a 4:3 view. The level camera stores its name, position and turn")
+        .key(Bound::Own("Enter"));
+    let mut fov = cx.app.camera_fov();
+    if land::number(cx.ui, "camera-lens", tip, DEFAULT_FOV, &mut fov, |field| {
+        field.ends([MIN_FOV, MAX_FOV]).step(0.5, 1).usual(DEFAULT_FOV).unit("°")
+    }) {
+        cx.actions.push(Action::SetCameraFov(fov));
+    }
+}
+
+fn look_words(through: bool) -> (&'static str, &'static str) {
+    if through {
+        ("Stop looking through it", "Gives the level back the view it had")
+    } else {
+        ("Look through it", MOVES)
+    }
+}
+
+fn cinematic_count(n: usize) -> String {
+    format!("{n} in Cinematics")
+}
+
+fn camera_menu(cx: &mut Cx<'_, '_>, index: usize) {
+    let ui = cx.ui;
+    let picked = cx.app.cinematics.point == Some(index);
+    let through = cx.app.world.through;
+    let off = (!picked).then_some(PICK);
+    let (words, does) = look_words(through);
+    if MenuRow::new("camera-look", words).does(does).icon(Icon::Show).off(off).show(ui) {
+        cx.app.look_through_camera(!through);
+    }
+    if MenuRow::new("camera-here", HERE_WORDS).does(HERE_DOES).icon(Icon::Target)
+        .off(off.or(cx.app.world.through.then_some(THROUGH))).show(ui)
+    {
+        here(cx, index);
+    }
+    let framing = cx.app.map_picture.framing().then_some("The frame is already open");
+    if MenuRow::new("camera-picture", PICTURE_WORDS).does(PICTURE_DOES).icon(Icon::Picture)
+        .off(off.or(framing).or_else(|| cx.app.picture_off())).show(ui)
+    {
+        frame_picture(cx);
+    }
+}
+
+/// Frame from the Camera pane without bringing the Level Picture pane forward.
+fn frame_picture(cx: &mut Cx<'_, '_>) {
+    match cx.app.frame_picture(true) {
+        Ok(()) => cx.app.look_through_camera(true),
+        Err(why) => cx.app.info(why),
     }
 }
 
@@ -218,6 +289,9 @@ fn cinematics(cx: &mut Cx<'_, '_>) {
 
 /// Camera `index` goes to where the level is seen from.
 fn here(cx: &mut Cx<'_, '_>, index: usize) {
+    if cx.app.world.through {
+        return;
+    }
     let view = cx.app.session.camera();
     let (position, orientation) = (view.eye(), turned(view, 0.0));
     cx.actions.push(act(CinematicAction::PointSet { index, position: Some(position), orientation: Some(orientation) }));
@@ -258,8 +332,7 @@ impl Hand for Camera {
             cx.app.look_through_camera(!through);
         }
         bar::next(ui);
-        let does = "Moves the picked camera to where the level is seen from now";
-        if Tool::new("camera-to-view", Icon::Target, "Put it where I look from", does).off(off).show(ui)
+        if Tool::new("camera-to-view", Icon::Target, HERE_WORDS, HERE_DOES).off(off).show(ui)
             && let Some((index, _)) = cx.app.level_camera()
         {
             here(cx, index);
@@ -277,16 +350,25 @@ impl Hand for Camera {
             return;
         }
         if self.known.own.is_empty() {
-            let (hint, page) = match self.known.cinematic {
-                0 => ("ick moves the cameras a level has, and adds none".to_owned(), None),
-                n => (format!("It has {} of its cinematics", count(n)), Some(("Open Cinematics", "Goes to the page that has them"))),
+            let (mut hint, page) = match self.known.cinematic {
+                0 => (String::new(), None),
+                n => (cinematic_count(n), Some(("Open Cinematics", "Open the cameras used in the level's cinematics"))),
             };
+            if let Some(why) = self.known.unsure {
+                if !hint.is_empty() {
+                    hint.push('\n');
+                }
+                hint.push_str(why);
+            }
             if feedback::empty(ui, "cameras-none", Icon::Camera, "The level has no camera of its own", &hint, page, room) {
                 cinematics(cx);
             }
             return;
         }
         scroll(ui, "##level-cameras", room, || {
+            if let Some(why) = self.known.unsure {
+                land::say(ui, Level::Warning, why);
+            }
             self.list(cx);
             self.picked(cx);
         });
@@ -301,7 +383,9 @@ impl Hand for Camera {
     }
 
     fn status(&self, app: &App) -> Status {
-        let hint = if self.known.own.is_empty() {
+        let hint = if self.known.unread.is_some() {
+            "The level's cameras are unavailable."
+        } else if self.known.own.is_empty() {
             "This level has no camera of its own."
         } else if app.world.through {
             "Hold the right button and fly to move the camera. Esc stops looking through it."
@@ -367,8 +451,8 @@ impl Hand for Camera {
         let input = &mut cx.studio.viewport.tools.camera;
         (input.on, input.through) = (false, false);
         cx.app.cinematics.in_shot = false;
-        if let Some(aimed) = self.aimed.take() {
-            self.steer(cx, &aimed);
+        if let Some((index, aimed)) = self.aimed.take() {
+            self.steer(cx, index, &aimed);
         }
     }
 }

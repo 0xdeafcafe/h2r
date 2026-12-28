@@ -93,7 +93,8 @@ impl Session {
     /// The nearest navigation thing a ray meets among the layers `shown`
     /// accepts, and how far along the ray.
     pub fn nav_hit(&self, ray: &Ray, shown: impl Fn(LayerId) -> bool) -> Option<(f32, NavPick)> {
-        nav_view::pick(
+        nav_view::pick_in(
+            self.current_bsp,
             self.pathfinding(),
             self.bot_nav().map(|b| b.as_ref()),
             ray,
@@ -108,7 +109,8 @@ impl Session {
         within: f32,
         shown: impl Fn(LayerId) -> bool,
     ) -> Option<(f32, NavPick)> {
-        nav_view::at_point(
+        nav_view::at_point_in(
+            self.current_bsp,
             self.pathfinding(),
             self.bot_nav().map(|b| b.as_ref()),
             p,
@@ -380,11 +382,13 @@ impl Session {
     }
 
     /// Where a firing position at `at` in zone `zone` stands on the
-    /// pathfinding: the zone's BSP first, then any.
+    /// pathfinding: the structure at the point, then the zone's.
     pub fn locate_firing_position(&self, zone: usize, at: Vec3) -> Option<nav_view::OnSector> {
         let nav = self.pathfinding()?;
         let raw = &self.encounters()?.now.zones.get(zone)?.raw;
-        crate::encounters::audit::locate_position(nav, raw, at)
+        let owner = self.collision()?.locate(at, self.current_bsp).map(|p| p.bsp)
+            .or_else(|| crate::encounters::audit::zone_bsp(raw));
+        nav.locate(at, owner)
     }
 
     /// Bind every firing position (of `zone`, or of every zone) to the

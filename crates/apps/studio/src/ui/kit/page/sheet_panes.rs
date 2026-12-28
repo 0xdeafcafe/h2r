@@ -5,6 +5,7 @@ use dear_imgui_rs::Ui;
 use super::super::{
     bar::{self, End},
     button::{Button, Tone, Tool},
+    dialog::{Dialog, Foot},
     card::Shot,
     field::{self, Boxed, Change, Combo, Number, TagField, TextField},
     form::{self, Property},
@@ -15,7 +16,7 @@ use super::super::{
     tabs,
     tips::{Bound, Tip},
     tokens::{self as t, size, space},
-    touch::{end_at, fill, line, passed_by, still, text, tight, wash},
+    touch::{end_at, fill, line, passed_by, still, text},
 };
 use crate::{theme::{self, Fonts}, ui::kit::touch::Pose};
 
@@ -111,14 +112,14 @@ fn properties(ui: &Ui, [x, y]: [f32; 2]) {
 fn property_fields(ui: &Ui) {
     let property = |id, name, does, change| Property { id, tip: Tip::new(name, does), change, ..Property::default() };
     let name = property("sheet-lamp-name", "Name", "Names the light", Change::None);
-    gap(ui, space::FIELD);
+    ui.dummy([0.0, space::FIELD]);
     Property { fixed: true, ..name }.show(ui, |w, _| {
         TextField::new(name.id, name.tip, "", w).show(ui, &mut "stair_lamp".into());
     });
-    gap(ui, space::FIELD);
+    ui.dummy([0.0, space::FIELD]);
 
     form::band_with(ui, "sheet-light", "Light", "", &mut true, 0.0, || {});
-    gap(ui, space::FIELD);
+    ui.dummy([0.0, space::FIELD]);
     let colour = property("sheet-colour", "Colour", "Tints the light", Change::None);
     colour.show(ui, |w, _| {
         Boxed { tip: colour.tip, width: w, ..Boxed::default() }.show(ui, |w| {
@@ -158,17 +159,17 @@ fn property_fields(ui: &Ui) {
         }
         .show(ui);
     });
-    gap(ui, space::FIELD);
+    ui.dummy([0.0, space::FIELD]);
 
     form::band_with(ui, "sheet-when", "When it shines", "", &mut true, 0.0, || {});
-    gap(ui, space::FIELD);
+    ui.dummy([0.0, space::FIELD]);
     for (id, name, words) in [("sheet-flicker", "Flicker", "Steady"), ("sheet-on", "On", "Always")] {
         let field = property(id, name, "Sets when the light shines", Change::None);
         field.show(ui, |w, _| {
             Combo::new(id, field.tip, words, w).list(ui, || {});
         });
     }
-    gap(ui, space::FIELD);
+    ui.dummy([0.0, space::FIELD]);
     // The properties window clips this section at the bottom of the specimen.
     form::band_with(ui, "sheet-used-by", "Used by", "6 places", &mut false, 0.0, || {});
 }
@@ -246,11 +247,6 @@ fn prose(ui: &Ui, [x, mut y]: [f32; 2], width: f32, paragraphs: &[(&str, &str)])
     }
 }
 
-fn gap(ui: &Ui, height: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + height]);
-}
-
 fn flush(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
     let padding = theme::Around::default().pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, [0.0; 2]);
     still(ui, id, size, || {
@@ -268,19 +264,11 @@ fn surface(at: [f32; 2], size: [f32; 2], ground: [f32; 4], edge: [f32; 4]) {
 
 const MENU_WIDTH: f32 = 264.0;
 const PICKER_WIDTH: f32 = 296.0;
-const DIALOG_WIDTH: f32 = 360.0;
 const MENU_HEIGHT: f32 = 2.0 * 3.0 + 6.0 * size::MENU_ROW + 2.0 * 7.0;
 #[inline(always)]
 fn picker_height() -> f32 {
     2.0 + size::SEARCH + 2.0 * 4.0 + 10.0 * size::row()
 }
-const DIALOG_INSET: f32 = 16.0;
-const DIALOG_LIST_GAP: f32 = 12.0;
-#[inline(always)]
-fn dialog_height() -> f32 {
-    2.0 + size::TITLE + 2.0 * DIALOG_INSET + LINE + 2.0 * (DIALOG_LIST_GAP + size::row()) + size::dialog_button_height()
-}
-
 pub(super) fn popups(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
     let _regular = ui.push_font(fonts.regular);
     let _still = passed_by(ui);
@@ -292,7 +280,7 @@ pub(super) fn popups(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
     sample_dialog(ui, [dialog_x, at[1]]);
     prose(
         ui,
-        [dialog_x + DIALOG_WIDTH + GAP, at[1]],
+        [dialog_x + size::modal_width() + GAP, at[1]],
         280.0,
         &[
             (
@@ -301,7 +289,7 @@ pub(super) fn popups(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             ),
             (
                 "",
-                "A dialog is only for a question that stops the work. It has a title, one sentence, what it is about and two or three buttons, each a verb. Return presses the blue one, Esc the last.",
+                "Only the middle of a dialog scrolls. Return runs the main action. Escape and Close cancel it.",
             ),
         ],
     );
@@ -352,40 +340,19 @@ fn sample_picker(ui: &Ui, [x, y]: [f32; 2]) {
     });
 }
 
-fn sample_dialog(ui: &Ui, [x, y]: [f32; 2]) {
-    let edge = t::MODAL_EDGE;
-    popup_surface([x, y], [DIALOG_WIDTH, dialog_height()], edge);
-
-    let left = x + 1.0 + DIALOG_INSET;
-    let right = x + DIALOG_WIDTH - 1.0 - DIALOG_INSET;
-    let title_y = y + 1.0;
-    let dl = theme::paint();
-    wash(&dl, [x + 1.0, title_y], [x + DIALOG_WIDTH - 1.0, title_y + size::TITLE], t::WINDOW);
-    text(ui, &dl, left, title_y, size::TITLE, right - left, t::LABEL, "Close lake_temple");
-    ui.set_cursor_screen_pos([x + DIALOG_WIDTH - 23.0, title_y + (size::TITLE - size::field()) * 0.5]);
-    Tool::new("sheet-close", Icon::Close, "Close", "Dismisses the dialog").side(size::field()).show(ui);
-
-    let body_y = title_y + size::TITLE + DIALOG_INSET;
-    text(ui, &dl, left, body_y, LINE, right - left, t::TEXT, "3 changes are not in a package.");
-    let rows_y = body_y + LINE + DIALOG_LIST_GAP;
-    ui.set_cursor_screen_pos([left, rows_y]);
-    flush(ui, "sheet-unsaved-rows", [right - left, 2.0 * size::row()], || {
-        Row::new("sheet-unsaved-level", "lake_temple").icon(Icon::Level).note("2").show(ui);
-        Row::new("sheet-unsaved-tag", "warthog.vehicle").icon(Icon::Vehicle).note("1").show(ui);
-    });
-
-    let buttons_y = rows_y + 2.0 * size::row() + DIALOG_LIST_GAP;
-    let save = Button::new("sheet-save", "Save", "Saves the changes").tone(Tone::Primary).key(Bound::Own("Return")).dialog(ui);
-    let discard = Button::new("sheet-discard", "Don’t save", "Closes and discards the changes").dialog(ui);
-    let cancel = Button::new("sheet-cancel", "Cancel", "Keeps the level open").key(Bound::Own("Esc")).dialog(ui);
-    let widths = [save, discard, cancel].map(|button| button.natural(ui));
-    let mut button_x = right - widths.iter().sum::<f32>() - 2.0 * space::edge();
-    tight(ui, || {
-        for (button, width) in [save, discard, cancel].into_iter().zip(widths) {
-            ui.set_cursor_screen_pos([button_x, buttons_y]);
-            button.show(ui);
-            button_x += width + space::edge();
-        }
+fn sample_dialog(ui: &Ui, at: [f32; 2]) {
+    let h = size::dialog_title() + space::icon() + size::dialog_line_h() + size::dialog_column()
+        + 2.0 * size::dialog_row() + 4.0 * size::dialog_border() + size::dialog_inset() + size::dialog_footer();
+    Dialog::new("Close lake_temple###sheet-dialog").close_id("sheet-close").lead("Save changes to *lake_temple* before closing?").specimen(ui, at, h, |d| {
+        d.body(|| d.list("sheet-unsaved-rows", 2, false, || {
+            d.pick(Row::new("sheet-unsaved-level", "lake_temple").icon(Icon::Level).note("2"), false);
+            d.pick(Row::new("sheet-unsaved-tag", "warthog.vehicle").icon(Icon::Vehicle).note("1"), false);
+        }));
+        let save = Button::new("sheet-save", "Save", "Saves the changes").tone(Tone::Primary);
+        let discard = Button::new("sheet-discard", "Don’t save", "Closes and discards the changes").tone(Tone::Danger);
+        let cancel = Button::new("sheet-cancel", "Cancel", "Keeps the level open");
+        d.note("3 changes");
+        d.buttons(&[(Foot::Does, save), (Foot::Other, discard), (Foot::Leaves, cancel)]);
     });
 }
 

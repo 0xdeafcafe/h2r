@@ -55,16 +55,6 @@ pub(crate) const THUMB_PICTURE: f32 = super::LAYER_PICTURE;
 /// A picture row across the width left at the cursor. The trailing tool
 /// has its own pointer and keyboard target.
 pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
-    let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0].max(1.0);
-    let edge = space::edge();
-    let chip_pad = space::icon();
-    let b = [x + width, y + THUMB_ROW_H];
-    let trailing = r
-        .trailing
-        .filter(|_| width > size::TOOL + 2.0 * edge);
-    let trail_x = b[0] - edge - size::TOOL;
-    let hit_w = trailing.map_or(width, |_| trail_x - x);
     let tip = Tip::new(
         if r.title.is_empty() { "Picture" } else { r.title },
         if r.selected {
@@ -75,8 +65,24 @@ pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
     )
     .note(r.meta)
     .key(Bound::Focused("Return"));
+    thumb_row_with(ui, id, r, &tip).0
+}
+
+/// A picture row that also offers a context menu. Return the row touch,
+/// independent of a trailing action, so the caller can anchor its menu.
+pub(crate) fn thumb_row_with(
+    ui: &Ui, id: &str, r: ThumbRow<'_>, tip: &Tip<'_>,
+) -> (ThumbHit, crate::ui::kit::touch::Touch) {
+    let [x, y] = ui.cursor_screen_pos();
+    let width = ui.content_region_avail()[0].max(1.0);
+    let edge = space::edge();
+    let chip_pad = space::icon();
+    let b = [x + width, y + THUMB_ROW_H];
+    let trailing = r.trailing.filter(|_| width > size::TOOL + 2.0 * edge);
+    let trail_x = b[0] - edge - size::TOOL;
+    let hit_w = trailing.map_or(width, |_| trail_x - x);
     let on = tight(ui, || {
-        touch(ui, &label(r.title, id), [hit_w, THUMB_ROW_H], &tip)
+        touch(ui, &label(r.title, id), [hit_w, THUMB_ROW_H], tip)
     });
     let dl = theme::paint();
     let face = if r.selected {
@@ -157,5 +163,5 @@ pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
         end_at(ui, [x, b[1]]);
     }
     hit.row &= !hit.trailing;
-    hit
+    (hit, on)
 }

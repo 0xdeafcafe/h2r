@@ -6,20 +6,23 @@ use std::collections::BTreeMap;
 
 use crate::layout::Mode;
 
-/// Halo 2's grenade types, in its order.
+/// Grenade slots in the order used by the HUD.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Grenade {
     #[default]
     Frag,
     Plasma,
+    Spike,
+    Firebomb,
 }
 
 /// What the HUD is drawn at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HudState {
     pub mode: Mode,
-    /// 0..1 each.
+    /// Shield levels, above 1 while an overshield is active.
     pub shield: f32,
+    /// 0..1.
     pub body: f32,
     pub grenade: Grenade,
     pub frags: u8,
@@ -32,14 +35,15 @@ pub struct HudState {
     /// 0..1 left.
     pub battery: f32,
     pub zoomed: bool,
+    /// Seconds left in a timed round, when supplied for the preview.
+    pub clock_seconds: Option<u16>,
     /// Gate widgets by their state flags (off: every widget is drawn).
     pub gate: bool,
     /// The gate's four state words (A, B, C, D: the gate's arguments, E
     /// `0x13a58a`..`0x13a5a2`), before [`HudState::masks`] adds what the
     /// state above is known to set.
     pub words: [u16; 4],
-    /// Input values set by hand, by input index (for inputs whose source
-    /// is not known).
+    /// Input overrides, by input index. The converted inputs use the same map.
     pub inputs: BTreeMap<u8, f32>,
 }
 
@@ -58,12 +62,30 @@ impl Default for HudState {
             heat: 0.0,
             battery: 1.0,
             zoomed: false,
+            clock_seconds: None,
             gate: false,
             words: [0; 4],
             inputs: BTreeMap::new(),
         }
     }
 }
+
+/// The weapon whose widgets this preview renders. Halo 2 uses word C.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u16)]
+pub enum WeaponPass {
+    Primary = 1,
+    OffHand = 2,
+    Backpack = 4,
+}
+
+const SPIKE_COUNT: u8 = 0x28;
+const FIREBOMB_COUNT: u8 = 0x29;
+const CHARGE: u8 = 0x2a;
+const SIGHT_STAGES: u16 = 0x80 | 0x100;
+const WEAPON_PASSES: u16 = 1 | 2 | 4;
+const CLOCK_AVAILABLE: u16 = 0x40;
+const CLOCK_UNAVAILABLE: u16 = 0x80;
 
 /// Where an input's value comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +94,7 @@ pub enum Source {
     Known(&'static str),
     /// Set by hand in the state panel.
     Manual,
-    /// Not known: the preview uses 1.
+    /// No dedicated control. A sample value may be overridden by hand.
     Unknown,
 }
 
@@ -93,7 +115,114 @@ pub fn input_name(n: u8) -> Option<&'static str> {
     })
 }
 
+/// Includes the converted HUD inputs in addition to the retail preview inputs.
+pub fn preview_input_name(n: u8) -> Option<&'static str> {
+    match n {
+        SPIKE_COUNT => Some("spike grenades"),
+        FIREBOMB_COUNT => Some("firebomb grenades"),
+        CHARGE => Some("weapon charge"),
+        _ => input_name(n),
+    }
+}
+
 impl HudState {
+    /// Third grenade count (input `0x28`).
+    pub fn spikes(&self) -> f32 {
+        self.input(SPIKE_COUNT).0
+    }
+
+    pub fn set_spikes(&mut self, count: u8) {
+        self.inputs.insert(SPIKE_COUNT, f32::from(count));
+    }
+
+    /// Fourth grenade count (input `0x29`).
+    pub fn firebombs(&self) -> f32 {
+        self.input(FIREBOMB_COUNT).0
+    }
+
+    pub fn set_firebombs(&mut self, count: u8) {
+        self.inputs.insert(FIREBOMB_COUNT, f32::from(count));
+    }
+
+    /// Weapon charge (input `0x2a`), from 0 to 1.
+    pub fn charge(&self) -> f32 {
+        self.input(CHARGE).0
+    }
+
+    pub fn set_charge(&mut self, charge: f32) {
+        self.inputs.insert(CHARGE, charge);
+    }
+
+    /// Additional full shield levels.
+    pub fn extra_shield(&self) -> f32 {
+        (self.shield - 1.0).max(0.0)
+    }
+
+    /// An overshield stands above a full normal shield. Zero clears it.
+    pub fn set_extra_shield(&mut self, extra: f32) {
+        self.shield = if extra > 0.0 { 1.0 + extra } else { self.shield.min(1.0) };
+    }
+
+    /// 0 is unzoomed, 1 and 2 are the two sight stages. A legacy zoomed
+    /// state or a raw mask with several stages can leave this unspecified.
+    pub fn sight_stage(&self) -> Option<u8> {
+        match (self.zoomed, self.words[0] & SIGHT_STAGES) {
+            (false, 0) => Some(0),
+            (true, 0x80) => Some(1),
+            (true, 0x100) => Some(2),
+            _ => None,
+        }
+    }
+
+    /// Sets the sight stage (0 to 2). Returns false for an invalid stage.
+    pub fn set_sight_stage(&mut self, stage: u8) -> bool {
+        let bit = match stage {
+            0 => 0,
+            1 => 0x80,
+            2 => 0x100,
+            _ => return false,
+        };
+        self.zoomed = stage != 0;
+        self.words[0] = (self.words[0] & !SIGHT_STAGES) | bit;
+        true
+    }
+
+    pub fn weapon_pass(&self) -> Option<WeaponPass> {
+        match self.words[2] & WEAPON_PASSES {
+            1 => Some(WeaponPass::Primary),
+            2 => Some(WeaponPass::OffHand),
+            4 => Some(WeaponPass::Backpack),
+            _ => None,
+        }
+    }
+
+    /// Changes only the weapon pass bits in word C.
+    pub fn set_weapon_pass(&mut self, pass: Option<WeaponPass>) {
+        self.words[2] = (self.words[2] & !WEAPON_PASSES) | pass.map_or(0, |p| p as u16);
+    }
+
+    /// The scoreboard timer text for a round with a supplied countdown.
+    pub fn clock_text(&self) -> Option<String> {
+        self.clock_seconds.map(|s| {
+            let mins = s / 60;
+            let secs = s % 60;
+            if mins == 0 {
+                format!(" :{secs:02}")
+            } else {
+                format!("{mins}:{secs:02}")
+            }
+        })
+    }
+
+    /// Studio opens on a player with a shield and a working motion sensor.
+    /// Word A bit 0 is always set by `walk::state_words`. Coagulation's
+    /// player HUD tests 0x1000 for both shield layers, 0x0800 for the
+    /// sensor and 0x0400 for binoculars. Keep these conditions editable.
+    /// The ungated default remains available to layout and inventory tools.
+    pub fn playing() -> Self {
+        Self { gate: true, words: [0x1801, 0, 0, 0], ..Self::default() }
+    }
+
     /// Input `n`'s value (E `0x13ad48`) and where it came from.
     pub fn input(&self, n: u8) -> (f32, Source) {
         if let Some(v) = self.inputs.get(&n) {
@@ -106,31 +235,74 @@ impl HudState {
             17 => self.body,
             20 => f32::from(self.frags),
             21 => f32::from(self.plasmas),
+            SPIKE_COUNT | FIREBOMB_COUNT | CHARGE => 0.0,
             0x31 => self.heat,
             0x36 => f32::from(self.rounds_loaded) / f32::from(self.magazine.max(1)),
             0x38 => self.battery,
+            // A still at the start of the HUD clock. The pulse uses the
+            // same clock while the shield is low (walk::inputs, 0x16).
+            2 | 0x12 | 0x35 | 0x37 => return (0.0, Source::Unknown),
+            0x16 => return (if self.shield < 0.2 { self.input(2).0 } else { 0.0 }, Source::Unknown),
+            0x30 => return (f32::from(self.rounds_loaded), Source::Unknown),
+            0x32 => return (self.battery * 100.0, Source::Unknown),
+            0x33 => return (f32::from(self.rounds_reserve), Source::Unknown),
             _ => return (1.0, Source::Unknown),
         };
-        (v, Source::Known(input_name(n).unwrap_or("")))
+        (v, Source::Known(preview_input_name(n).unwrap_or("")))
     }
 
-    /// The gate's four words: [`HudState::words`] with the bits the state
-    /// sets. Word A: `0x04` the frag grenade selected, `0x08` the plasma
-    /// grenade (V: retail `ui\hud\masterchief`'s grenade widgets and
-    /// counts show on exactly these); `0x40` not zoomed (V: the retail
-    /// scope masks hide on it and show only zoomed; its meaning is read
-    /// from them, not from the code that sets it).
+    /// Keep the gate's empty slot and first zoom defaults across all
+    /// four grenade slots. A converted highlight needs a positive count.
     pub fn masks(&self) -> [u16; 4] {
         let mut w = self.words;
         w[0] &= !(0x04 | 0x08 | 0x40);
-        w[0] |= match self.grenade {
-            Grenade::Frag => 0x04,
-            Grenade::Plasma => 0x08,
-        };
+        let empty = self.frags == 0 && self.plasmas == 0 && self.spikes() <= 0.0 && self.firebombs() <= 0.0;
+        if self.gate && (empty || w[0] & 2 != 0) {
+            w[0] |= 2;
+        } else {
+            w[0] |= match self.grenade {
+                Grenade::Frag => 0x04,
+                Grenade::Plasma => 0x08,
+                Grenade::Spike if self.spikes() > 0.0 => 0x4000,
+                Grenade::Firebomb if self.firebombs() > 0.0 => 0x8000,
+                Grenade::Spike | Grenade::Firebomb => 0,
+            };
+        }
         if !self.zoomed {
             w[0] |= 0x40;
+        } else if self.gate && w[0] & 0x100 == 0 {
+            w[0] |= 0x80;
+        }
+        // The retail shield widget uses the same show bit for every layer.
+        if self.input(16).0 > 1.0 {
+            w[0] |= 0x1000;
+        }
+        if self.clock_seconds.is_some() {
+            w[3] = (w[3] & !CLOCK_UNAVAILABLE) | CLOCK_AVAILABLE;
         }
         w
+    }
+
+    /// The selected weapon's slot and thresholds apply only to the
+    /// weapon definition, never to the player HUD drawn with it.
+    pub(crate) fn visible(&self, state: &[u8], mut words: [u16; 4], weapon: bool) -> bool {
+        if !self.gate {
+            return true;
+        }
+        let record = weapon.then(|| {
+            if words[2] & 7 == 0 {
+                words[2] |= 1;
+            }
+            if self.battery <= 0.0 || (self.magazine != 0 && self.rounds_loaded == 0 && self.rounds_reserve == 0) {
+                words[2] |= 0x80;
+            }
+            GateRecord {
+                at_10: 1.0 - self.battery,
+                at_06: self.rounds_loaded as i16,
+                at_08: self.rounds_reserve as i16,
+            }
+        });
+        shown_as_engine(state, words, record)
     }
 }
 
@@ -141,9 +313,9 @@ impl HudState {
 /// `0x10`, `0x20` from the weapon's state, `0x13ac8f`..`0x13acd3`; the
 /// preview takes word C as given.)
 pub fn shown(state: &[u8], words: [u16; 4]) -> bool {
-    let w = |i: usize| u16::from_le_bytes([state[2 * i], state[2 * i + 1]]);
-    let any = |base: usize| (0..4).any(|i| w(base + i) & words[i] != 0);
-    any(0) && !any(4)
+    use hud_kit_core::walk;
+    let [a, b, c, d] = words;
+    walk::gate(state, &walk::Words { a, b, c, d, weapon: None }, &[])
 }
 
 /// The record the engine hands its gate in ECX (`0x13a050` writes it for
@@ -195,6 +367,56 @@ pub fn shown_as_engine(state: &[u8], words: [u16; 4], record: Option<GateRecord>
 mod tests {
     use super::*;
 
+    #[test]
+    fn playing_selects_one_grenade_and_tracker_and_keeps_binoculars_separate_from_zoom() {
+        // Word A pairs in Coagulation's ui\hud\masterchief, in bitmap order.
+        let visible = |st: &HudState| {
+            let pairs: [(u16, u16); 8] = [
+                (4, 0x062a), (8, 0x0626), (2, 0x062c),
+                (0x1000, 0x0580), (0x1000, 0x0580), (0x0800, 0x0580),
+                (0x0400, 0), (1, 0x0d80),
+            ];
+            let mut active = Vec::new();
+            for (i, (show, hide)) in pairs.into_iter().enumerate() {
+                let mut state = [0; 20];
+                state[..2].copy_from_slice(&show.to_le_bytes());
+                state[8..10].copy_from_slice(&hide.to_le_bytes());
+                if st.visible(&state, st.masks(), false) {
+                    active.push(i);
+                }
+            }
+            active
+        };
+        let mut st = HudState::playing();
+        assert_eq!(visible(&st), [0, 3, 4, 5]);
+        st.grenade = Grenade::Plasma;
+        assert_eq!(visible(&st), [1, 3, 4, 5]);
+        st.frags = 0;
+        st.plasmas = 0;
+        assert_eq!(visible(&st), [2, 3, 4, 5]);
+        st.words[0] &= !0x0800;
+        assert_eq!(visible(&st), [2, 3, 4, 7]);
+        st.zoomed = true;
+        assert_eq!(visible(&st), [2]);
+        st.words[0] |= 0x0400;
+        assert_eq!(visible(&st), [6]);
+        st.gate = false;
+        assert_eq!(visible(&st).len(), 8);
+    }
+
+    #[test]
+    fn each_weapons_gate_uses_its_own_ammo_threshold() {
+        let mut state = [0; 20];
+        state[4] = 0x10;
+        state[0x11] = 5;
+        let mut st = HudState::playing();
+        st.rounds_loaded = 5;
+        assert!(!st.visible(&state, st.masks(), true));
+        st.rounds_loaded = 4;
+        assert!(st.visible(&state, st.masks(), true));
+        assert!(!st.visible(&state, st.masks(), false));
+    }
+
     /// Word C's threshold bits follow the widget's bytes against the
     /// record (E `0x13ac8f`..`0x13acd3`); without a record it is as given.
     #[test]
@@ -241,6 +463,70 @@ mod tests {
         assert!(shown(&scope, s.masks()), "zoomed");
         // Nothing to show on: hidden.
         assert!(!shown(&[0; 20], s.masks()));
+    }
+
+    #[test]
+    fn converted_grenade_highlights_follow_the_selection_and_count() {
+        let mut s = HudState::default();
+        let gate = |bit: u16| {
+            let mut state = [0; 20];
+            state[..2].copy_from_slice(&bit.to_le_bytes());
+            state
+        };
+        let spike = gate(0x4000);
+        let firebomb = gate(0x8000);
+        s.grenade = Grenade::Spike;
+        assert!(!shown(&spike, s.masks()));
+        assert!(!shown(&gate(0x04), s.masks()));
+        s.set_spikes(3);
+        s.set_firebombs(2);
+        assert_eq!(s.input(0x28).0, 3.0);
+        assert_eq!(s.input(0x29).0, 2.0);
+        assert!(shown(&spike, s.masks()));
+        assert!(!shown(&firebomb, s.masks()));
+        s.grenade = Grenade::Firebomb;
+        assert!(!shown(&spike, s.masks()));
+        assert!(shown(&firebomb, s.masks()));
+    }
+
+    #[test]
+    fn playing_keeps_converted_slots_visible_when_the_first_two_are_empty() {
+        let mut st = HudState { frags: 0, plasmas: 0, grenade: Grenade::Spike, ..HudState::playing() };
+        assert_eq!(st.masks()[0] & 0x4002, 2);
+        st.set_spikes(1);
+        assert_eq!(st.masks()[0] & 0x4002, 0x4000);
+        st.zoomed = true;
+        assert_eq!(st.masks()[0] & 0x1c0, 0x80);
+    }
+
+    #[test]
+    fn sight_pass_shield_and_clock_keep_unrelated_gate_bits() {
+        let mut s = HudState { words: [0x10, 0x20, 0x38, 0x90], ..HudState::default() };
+        for (stage, bit) in [(0, 0x40), (1, 0x80), (2, 0x100)] {
+            assert!(s.set_sight_stage(stage));
+            assert_eq!(s.sight_stage(), Some(stage));
+            assert_eq!(s.masks()[0], bit | 0x14);
+        }
+        assert!(!s.set_sight_stage(3));
+        assert_eq!(s.sight_stage(), Some(2));
+        for (pass, bit) in [(WeaponPass::Primary, 1), (WeaponPass::OffHand, 2), (WeaponPass::Backpack, 4)] {
+            s.set_weapon_pass(Some(pass));
+            assert_eq!(s.weapon_pass(), Some(pass));
+            assert_eq!(s.masks()[2], 0x38 | bit);
+        }
+        s.set_weapon_pass(None);
+        s.set_charge(0.625);
+        s.set_extra_shield(0.5);
+        assert_eq!(s.input(0x2a).0, 0.625);
+        assert_eq!(s.input(16).0, 1.5);
+        s.clock_seconds = Some(125);
+        assert_eq!(s.clock_text().as_deref(), Some("2:05"));
+        assert_eq!(s.masks(), [0x1114, 0x20, 0x38, 0x50]);
+        s.clock_seconds = Some(9);
+        assert_eq!(s.clock_text().as_deref(), Some(" :09"));
+        s.clock_seconds = None;
+        s.set_extra_shield(0.0);
+        assert_eq!(s.masks(), [0x114, 0x20, 0x38, 0x90]);
     }
 
     #[test]

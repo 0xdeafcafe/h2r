@@ -195,7 +195,7 @@ pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
         b"hlmt" | b"mode" => rich("model", "Model", "model"),
         b"shad" => rich("shader", "Shader", "shader"),
         b"jmad" => kind("animation", "Animation"),
-        b"scnr" | b"sbsp" => kind("scenario", "Scenario"),
+        b"scnr" | b"sbsp" => kind("scenario", "Level"),
         b"weap" => KindTab { views: &[("model", "Overview"), ("vr", "VR poses")], ..thing("weapon", "Weapon") },
         b"vehi" => thing("vehicle", "Vehicle"),
         b"bipd" => thing("biped", "Biped"),
@@ -373,8 +373,8 @@ impl Scope {
     /// (docs/apps/studio/tag-editing.md, "The tag sheet").
     pub fn label(&self) -> &'static str {
         match self {
-            Scope::Level(_) => "This scenario",
-            Scope::Everywhere => "All scenarios",
+            Scope::Level(_) => "This level",
+            Scope::Everywhere => "All levels",
         }
     }
 
@@ -745,9 +745,52 @@ pub struct TagsHome {
     /// Under their classes rather than their folders.
     pub by_type: bool,
     /// An owner and its parts, with other owners shown as links.
-    pub by_thing: bool,
+    pub objects: bool,
+    /// Most recently opened first. Keep addresses so changing level or
+    /// rebuilding the index cannot point at a different object.
+    pub recent_objects: Vec<String>,
+    /// Reveal this object once its parts have been read. Never restored.
+    pub show_object: Option<String>,
     /// Search results as the folder tree rather than a flat list.
     pub search_tree: bool,
+}
+
+impl TagsHome {
+    pub(crate) fn remember_object(&mut self, address: &str) {
+        self.recent_objects.retain(|a| a != address);
+        self.recent_objects.insert(0, address.to_owned());
+        self.recent_objects.truncate(5);
+    }
+
+    pub(crate) fn snapshot(&self) -> Value {
+        json!({
+            "maps": self.maps,
+            "shared": self.shared,
+            "objects": self.objects,
+            "recent_objects": self.recent_objects,
+            "by_type": self.by_type,
+            "search_tree": self.search_tree,
+        })
+    }
+
+    pub(crate) fn restore(value: &Value) -> Self {
+        let mut home = Self {
+            maps: value["maps"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+            shared: value["shared"] == true,
+            objects: value["objects"] == true,
+            by_type: value["by_type"] == true,
+            search_tree: value["search_tree"] == true,
+            ..Self::default()
+        };
+        if let Some(recent) = value["recent_objects"].as_array() {
+            for address in recent.iter().take(5).rev().filter_map(Value::as_str) {
+                if matches!(Address::parse(address), Ok(Address::Tag { map: None, part: None, .. })) {
+                    home.remember_object(address);
+                }
+            }
+        }
+        home
+    }
 }
 
 /// The dragged widths of the frame's side panels, points; `None` follows
@@ -902,21 +945,16 @@ pub enum Drawer {
     Problems,
     /// Studio tasks and their saved output.
     Jobs,
-    Patches,
-    /// The work agents left for the owner's verdict (`ui/review.rs`).
-    Review,
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 5] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Review];
+    pub const ALL: [Drawer; 3] = [Drawer::Console, Drawer::Problems, Drawer::Jobs];
 
     pub fn id(self) -> &'static str {
         match self {
             Drawer::Console => "console",
             Drawer::Problems => "problems",
             Drawer::Jobs => "jobs",
-            Drawer::Patches => "patches",
-            Drawer::Review => "review",
         }
     }
 
@@ -925,8 +963,6 @@ impl Drawer {
             Drawer::Console => "Console",
             Drawer::Problems => "Problems",
             Drawer::Jobs => "Output",
-            Drawer::Patches => "Changes",
-            Drawer::Review => "Review",
         }
     }
 

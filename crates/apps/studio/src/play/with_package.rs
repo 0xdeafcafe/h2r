@@ -262,7 +262,7 @@ impl Play {
         let dir = tempfile::Builder::new().prefix("with-").tempdir_in(&root).map_err(at)?;
         // The copy is no game's yet: Pending goes by the one the game has.
         let had = app.fog.in_play.clone();
-        let made = Self::make_copy(app, &disc, dir.path(), variant.as_deref(), setup.sandbox, ready.take());
+        let made = Self::make_copy(app, &disc, dir.path(), variant.as_deref(), &setup.sandbox, ready.take());
         app.fog.in_play = had;
         let (level, from_store) = made?;
         if from_store {
@@ -487,7 +487,7 @@ impl Play {
         };
         // What was saved in this very frame counts.
         app.read_play_package();
-        if !app.pairing.held || !self.package_due(app) {
+        if !app.pairing.held || self.sandbox_changed(app) || !self.package_due(app) {
             return Some(r);
         }
         if app.pairing.play_state == PlayState::Idle && self.has_method(MAP_RELOAD) {
@@ -583,7 +583,7 @@ pub(super) fn cannot(with: &With, level: &str, why: &str) -> String {
 }
 
 /// `at`, or where the camera is, looking the way it looks.
-fn walk_place(app: &App, at: Option<super::Vec3>) -> Destination {
+pub(super) fn walk_place(app: &App, at: Option<super::Vec3>) -> Destination {
     let camera = app.session.camera();
     let pos = at.unwrap_or_else(|| camera.eye());
     match agent_proto::sim::yaw_pitch(camera.forward().map(f64::from)) {

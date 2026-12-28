@@ -4,12 +4,11 @@
 //! Words go to the package once they are typed, when the field is left or
 //! Return is pressed, and Escape leaves them as they were.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{InputTextMultilineFlags, Ui};
 use serde_json::{Value, json};
 
 use super::items::Pictures;
 use super::command;
-#[cfg(feature = "native")]
 use crate::app::Action;
 use crate::app::package_doc::method as m;
 use crate::app::patch_store::SCRATCH;
@@ -17,16 +16,20 @@ use crate::app::patch_store::SCRATCH;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{TextField, area};
+use crate::ui::kit::field::{self, Boxed, TextField};
 use crate::ui::kit::form::{Property, band};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{thumbnail, words_in};
 use crate::ui::shell::Cx;
 
+mod listing;
+
 /// A line of the package's words.
+#[derive(Clone, Copy)]
 struct Line {
     /// What `package.set` calls it.
     path: &'static str,
@@ -85,9 +88,20 @@ struct Typed {
     active: bool,
 }
 
-pub(super) struct About {
+#[derive(Default)]
+struct Fields {
     typed: Vec<Typed>,
-    naming: Option<crate::ui::kit::rename::Draft<(String, String)>>,
+    naming: Option<Draft<(String, String)>>,
+}
+
+pub(super) struct About {
+    fields: Fields,
+    listing_fields: Fields,
+    listing_picture: Option<listing::PictureTarget>,
+    listing_preview: bool,
+    listing_credit: bool,
+    #[cfg(feature = "native")]
+    pub(super) repository: Option<String>,
     words: bool,
     credit: bool,
     changes: bool,
@@ -95,7 +109,18 @@ pub(super) struct About {
 
 impl Default for About {
     fn default() -> Self {
-        Self { typed: Vec::new(), naming: None, words: true, credit: true, changes: true }
+        Self {
+            fields: Fields::default(),
+            listing_fields: Fields::default(),
+            listing_picture: None,
+            listing_preview: true,
+            listing_credit: false,
+            #[cfg(feature = "native")]
+            repository: None,
+            words: true,
+            credit: true,
+            changes: true,
+        }
     }
 }
 
@@ -119,7 +144,10 @@ fn pick(cx: &mut Cx<'_, '_>, id: &str) {
 /// The browser's picker answers in a later frame.
 #[cfg(not(feature = "native"))]
 fn picked(cx: &mut Cx<'_, '_>, id: &str) {
-    if cx.app.picture_is_here(&crate::app::packages::picture_for(id)) {
+    if cx.app.picture_is_here(&crate::app::packages::picture_for(id))
+        && !cx.actions.iter().any(|action| matches!(action, Action::PackageCommand { method, params }
+            if *method == m::PACKAGE_PICTURE && params["id"] == id && params["picked"] == true))
+    {
         command(cx, m::PACKAGE_PICTURE, json!({"id": id, "picked": true}));
     }
 }
@@ -137,6 +165,42 @@ fn views_off(_cx: &Cx<'_, '_>) -> [Option<&'static str>; 2] {
 }
 
 impl About {
+    pub(super) fn listing(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, read: &Value) {
+        let ui = cx.ui;
+        let id = read["id"].as_str().unwrap_or_default();
+        let off = (read["editable"] != true).then_some("It comes with the game");
+        let focus_title = super::share::take_listing_focus(cx.app);
+        self.listing_preview |= focus_title;
+        self.listing_picture = None;
+        scroll(ui, "##package-listing", cx.room, || {
+            band(ui, "package-listing-preview", "What players will see", "", &mut self.listing_preview);
+            if !self.listing_preview {
+                return;
+            }
+            self.listing_picture = listing::picture(cx, pictures, read);
+            let fields = &mut self.listing_fields;
+            let name_off = off.or((id == SCRATCH).then_some("Unsorted keeps its name"));
+            fields.name(cx, read, id, "Title", name_off, focus_title);
+            fields.line(ui, read, id, &Line { rows: 3, ..WORDS[0] }, off, true);
+            for line in &CREDIT[..2] {
+                fields.line(ui, read, id, line, off, true);
+            }
+            band(ui, "package-listing-credit", "More about this release", "", &mut self.listing_credit);
+            if self.listing_credit {
+                for line in &CREDIT[2..] {
+                    fields.line(ui, read, id, line, off, true);
+                }
+            }
+        });
+        self.listing_fields.settle(cx, read);
+    }
+
+    /// The host asks only while Sharing is the active document view.
+    /// `point` is the drop position in ImGui points for this window.
+    pub(super) fn listing_picture_at(&self, read: &Value, point: [f32; 2]) -> Option<&str> {
+        self.listing_picture.as_ref()?.at(read, point)
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, read: &Value) {
         let ui = cx.ui;
         let built_in = (read["editable"] != true).then_some("It comes with the game");
@@ -144,12 +208,22 @@ impl About {
         scroll(ui, "##package-about", cx.room, || {
             self.picture(cx, pictures, read);
             marks(ui, read);
+            #[cfg(feature = "native")]
+            if read["editable"] == true
+                && id != SCRATCH
+                && let Some(dir) = read["dir"].as_str()
+            {
+                let off = (read["from_disc"] == true).then_some("Built from your disc. Its files stay here");
+                if Button::new("package-keep-in-git", "Keep in Git…", "Opens the package folder and its versions").off(off).show(ui) {
+                    self.repository = Some(dir.to_owned());
+                }
+            }
             band(ui, "package-words", "Words", "", &mut self.words);
             if self.words {
                 let kept = built_in.or((id == SCRATCH).then_some("Unsorted keeps its name"));
-                self.name(cx, read, id, kept);
+                self.fields.name(cx, read, id, NAME.name, kept, false);
                 for line in &WORDS {
-                    self.line(ui, read, id, line, built_in);
+                    self.fields.line(ui, read, id, line, built_in, false);
                 }
                 let fixed = Property { id: "package-id", tip: Tip::new("ID", "What other packages and the game call it. It never changes"), fixed: true, ..Property::default() };
                 fixed.show(ui, |_, _| crate::ui::kit::bar::said(ui, id));
@@ -157,27 +231,37 @@ impl About {
             band(ui, "package-credit", "Who made it", "", &mut self.credit);
             if self.credit {
                 for line in &CREDIT {
-                    self.line(ui, read, id, line, built_in);
+                    self.fields.line(ui, read, id, line, built_in, false);
                 }
             }
             changes(cx, read, &mut self.changes);
+            #[cfg(feature = "native")]
+            if let Some(dir) = read["dir"].as_str()
+                && Button::new("package-show-folder", "Show its folder", "Shows its files outside Studio").show(ui)
+            {
+                cx.actions.push(Action::RevealPath(dir.to_owned()));
+            }
+            if read["editable"] == true
+                && Button::new("package-saved-entries", "Saved entries", "Lists each save, who made it and what it changed").show(ui)
+            {
+                cx.app.open_package_saves(id);
+            }
         });
-        self.settle(cx, read);
+        self.fields.settle(cx, read);
     }
+}
 
-    fn name(&mut self, cx: &mut Cx<'_, '_>, read: &Value, id: &str, off: Option<&str>) {
-        use crate::ui::kit::rename::{self, Draft};
-
+impl Fields {
+    fn name(&mut self, cx: &mut Cx<'_, '_>, read: &Value, id: &str, label: &str, off: Option<&str>, focus: bool) {
         let ui = cx.ui;
         let old = shown(read, NAME.path);
         let key = (id.to_owned(), old.clone());
-        let tip = Tip::new(NAME.name, NAME.does);
+        let tip = Tip::new(label, NAME.does).note("Return keeps it. Escape puts it back");
         let property = Property { id: "package-name", tip, fixed: true, ..Property::default() };
         property.show(ui, |w, _| {
-            let field = TextField::new("package-name", tip, NAME.hint, w).off(off);
             if off.is_some() {
                 let mut name = old;
-                field.show(ui, &mut name);
+                TextField::new("package-name", tip, NAME.hint, w).off(off).show(ui, &mut name);
                 self.naming = None;
                 return;
             }
@@ -185,7 +269,11 @@ impl About {
                 self.naming = Some(Draft::new(key, &old).unfocused());
             }
             let draft = self.naming.as_mut().expect("package name is visible");
-            if draft.show_checked(ui, field, |name| cx.app.rename_package_document(name)).is_some() {
+            if focus {
+                draft.focus();
+            }
+            let field = Boxed { tip, width: w, ..Boxed::default() };
+            if draft.boxed_checked(ui, "##package-name", field, NAME.hint, |name| cx.app.rename_package_document(name)).is_some() {
                 self.naming = None;
             } else if rename::focused(ui) {
                 draft.focus();
@@ -196,7 +284,10 @@ impl About {
     /// Leaving one field commits it even when the next is already active.
     fn settle(&mut self, cx: &mut Cx<'_, '_>, read: &Value) {
         self.typed.retain_mut(|t| {
-            if read["id"] != t.package.as_str() || std::mem::take(&mut t.active) {
+            if read["id"] != t.package.as_str() || read["editable"] != true {
+                return false;
+            }
+            if std::mem::take(&mut t.active) {
                 return true;
             }
             if let Some(value) = wrote(read, t.path, &t.words) {
@@ -207,36 +298,45 @@ impl About {
     }
 
     /// `off` is why it can't be typed in.
-    fn line(&mut self, ui: &Ui, read: &Value, id: &str, line: &Line, off: Option<&str>) {
+    fn line(&mut self, ui: &Ui, read: &Value, id: &str, line: &Line, off: Option<&str>, keep_on_return: bool) {
         let draft = self.typed.iter().position(|t| t.path == line.path && t.package == id);
         let mut words = draft.map_or_else(|| shown(read, line.path), |i| self.typed[i].words.clone());
-        let (tip, key) = (Tip::new(line.name, line.does), format!("package-{}", line.path.replace('.', "-")));
+        let tip = Tip::new(line.name, line.does);
+        let tip = if keep_on_return { tip.note("Return keeps it. Escape puts it back") } else { tip };
+        let key = format!("package-{}", line.path.replace('.', "-"));
         let (mut changed, mut active, mut cancel) = (false, false, false);
         Property { id: &key, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
             changed = if line.rows > 1 && off.is_none() {
-                area(ui, &key, tip, &mut words, [w, line.rows as f32 * size::ROW])
+                let flags = if keep_on_return {
+                    InputTextMultilineFlags::CTRL_ENTER_FOR_NEW_LINE | InputTextMultilineFlags::WORD_WRAP
+                } else {
+                    InputTextMultilineFlags::empty()
+                };
+                field::area_flags(ui, &key, tip, &mut words, [w, line.rows as f32 * size::row()], flags)
             } else {
                 TextField::new(&key, tip, line.hint, w).off(off).show(ui, &mut words)
             };
-            active = ui.is_item_active();
+            active = ui.is_item_active() && !field::returned(ui);
             cancel = crate::ui::interact::cancelled_edit(ui);
         });
         if let Some(i) = draft {
             self.typed.swap_remove(i);
         }
-        if !cancel && (changed || draft.is_some()) {
+        if off.is_none() && !cancel && (changed || draft.is_some()) {
             self.typed.push(Typed { package: id.to_owned(), path: line.path, words, active });
         }
     }
+}
 
+impl About {
     fn picture(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, read: &Value) {
         let ui = cx.ui;
         let (dir, image) = (read["dir"].as_str(), read["package"]["image"].as_str());
         let picture = dir.zip(image).and_then(|(dir, image)| pictures.file(cx, dir, image));
         let local = read["editable"] == true;
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
+        let w = ui.content_region_avail()[0] - 2.0 * space::edge();
+        ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
         let tip = Tip::new("Picture", "What players see it by. A press picks another").note(image.unwrap_or_default());
         let (id, sides) = picture.map_or((None, [1, 1]), |(p, s)| (Some(p), s));
         if thumbnail(ui, "package-picture", &tip, id, sides, [w, PICTURE_H]) {
@@ -246,29 +346,35 @@ impl About {
                 cx.app.info("It comes with the game, so its picture stays as it is");
             }
         }
-        let id = read["id"].as_str().unwrap_or_default();
-        #[cfg(not(feature = "native"))]
-        picked(cx, id);
-        if let Some(_list) = menu::popup(ui, PICTURE) {
-            let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
-            if MenuRow::new("package-picture-file", "From a file\u{2026}").does("A PNG or JPEG of up to 512 KB").off(no_dialogs).show(ui) {
-                pick(cx, id);
-            }
-            let [no_view, no_level] = views_off(cx);
-            if MenuRow::new("package-picture-view", "What the view shows").does("The open level as the World's view has it now").off(no_view).show(ui) {
-                command(cx, m::PACKAGE_PICTURE, json!({"id": id, "view": true}));
-            }
-            if MenuRow::new("package-picture-level", "The open level's picture\u{2026}").does("Frames the one the game lists the level by, in the World").off(no_level).show(ui) {
-                #[cfg(feature = "native")]
-                cx.actions.push(Action::LevelPicture);
-            }
-            menu::rule(ui);
-            let none = image.is_none().then_some("It has no picture");
-            if MenuRow::new("package-picture-none", "No picture").does("Takes the picture off").off(none).show(ui) {
-                command(cx, m::PACKAGE_PICTURE, json!({"id": id, "clear": true}));
-            }
+        picture_menu(cx, read);
+        end_at(ui, [x, y + PICTURE_H + 2.0 * space::edge()]);
+    }
+}
+
+fn picture_menu(cx: &mut Cx<'_, '_>, read: &Value) {
+    let ui = cx.ui;
+    let id = read["id"].as_str().unwrap_or_default();
+    let image = read["package"]["image"].as_str();
+    #[cfg(not(feature = "native"))]
+    picked(cx, id);
+    if let Some(_list) = menu::popup(ui, PICTURE) {
+        let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
+        if MenuRow::new("package-picture-file", "From a file\u{2026}").does("A PNG or JPEG of up to 512 KB").off(no_dialogs).show(ui) {
+            pick(cx, id);
         }
-        end_at(ui, [x, y + PICTURE_H + 2.0 * space::EDGE]);
+        let [no_view, no_level] = views_off(cx);
+        if MenuRow::new("package-picture-view", "What the view shows").does("The open level as the World's view has it now").off(no_view).show(ui) {
+            command(cx, m::PACKAGE_PICTURE, json!({"id": id, "view": true}));
+        }
+        if MenuRow::new("package-picture-level", "The open level's picture\u{2026}").does("Frames the one the game lists the level by, in the World").off(no_level).show(ui) {
+            #[cfg(feature = "native")]
+            cx.actions.push(Action::LevelPicture);
+        }
+        menu::rule(ui);
+        let none = image.is_none().then_some("It has no picture");
+        if MenuRow::new("package-picture-none", "No picture").does("Takes the picture off").off(none).show(ui) {
+            command(cx, m::PACKAGE_PICTURE, json!({"id": id, "clear": true}));
+        }
     }
 }
 
@@ -290,10 +396,10 @@ fn marks(ui: &Ui, read: &Value) {
     }
     for (level, words) in said {
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let w = ui.content_region_avail()[0] - 2.0 * space::edge();
+        ui.set_cursor_screen_pos([x + space::edge(), y]);
         feedback::explain(ui, level, &words, w);
-        end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
+        end_at(ui, [x, ui.cursor_screen_pos()[1] + space::icon()]);
     }
 }
 
@@ -314,7 +420,7 @@ fn changes(cx: &mut Cx<'_, '_>, read: &Value, open: &mut bool) {
     };
     words_in(ui, &words);
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y]);
+    ui.set_cursor_screen_pos([x + space::edge(), y]);
     if Button::new("package-changes-open", "Its history", "Everything that was done to it, in History, and the way to undo each").show(ui) {
         cx.app.changes_past(id);
     }
@@ -323,6 +429,78 @@ fn changes(cx: &mut Cx<'_, '_>, read: &Value, open: &mut bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharing_fields_keep_edits_on_return_or_focus_loss_and_cancel_on_escape() {
+        use dear_imgui_rs::Key;
+
+        use crate::app::changes_view::View;
+        use crate::app::package_share::tests::{EDIT_ITEM, package};
+        use crate::app::{Action, App};
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::play::testing::Temp;
+        use crate::script::{Button, Step};
+
+        const TITLE: &str = "##package-listing>##package-name";
+        const DESCRIPTION: &str = "##package-listing>##package-description";
+        const RELEASE: &str = "##package-listing>##package-credit-release";
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+        let temp = Temp::new("package-listing-words");
+        let data = temp.0.join("data");
+        package(&data, "", EDIT_ITEM);
+        let mut app = App::new();
+        app.set_data_root(data);
+        app.dispatch(Action::OpenAsset { asset: "package:mine".into(), map: None });
+        h.frames(&mut app, 4).unwrap();
+        app.changes_page.view = View::Sharing;
+        h.frames(&mut app, 3).unwrap();
+
+        h.step(&mut app, &Step::Click(TITLE.into(), Button::Double)).unwrap();
+        h.step(&mut app, &Step::Type("Harbour".into())).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.package_document.name(), Some("Mine"));
+        h.step(&mut app, &Step::Click(DESCRIPTION.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.package_document.name(), Some("Harbour"));
+        assert_eq!(app.package_document.id(), Some("mine"));
+
+        h.step(&mut app, &Step::Type("Race around the harbour.".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        let read = app.package_document.read.as_ref().unwrap();
+        assert_eq!(shown(read, "description"), "Race around the harbour.");
+
+        h.step(&mut app, &Step::Click(RELEASE.into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Type("1.2".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        let read = app.package_document.read.as_ref().unwrap();
+        assert_eq!(shown(read, "credit.release"), "");
+        assert!(h.scene.find(TITLE).is_ok());
+        assert!(h.scene.find(RELEASE).is_ok());
+    }
+
+    #[test]
+    fn listing_picture_target_is_visible_and_belongs_to_the_editable_package() {
+        use crate::ui::kit::popup_anchor::Rect;
+
+        let about = About {
+            listing_picture: Some(listing::PictureTarget {
+                package: "mine".into(),
+                rect: Rect { min: [12.0, 40.0], max: [240.0, 180.0] },
+            }),
+            ..About::default()
+        };
+        let read = json!({"id": "mine", "editable": true});
+        assert_eq!(about.listing_picture_at(&read, [80.0, 50.0]), Some("mine"));
+        assert_eq!(about.listing_picture_at(&read, [80.0, 180.0]), None);
+        assert_eq!(about.listing_picture_at(&read, [11.0, 65.0]), None);
+        for other in [json!({"id": "other", "editable": true}), json!({"id": "mine", "editable": false})] {
+            assert_eq!(about.listing_picture_at(&other, [80.0, 50.0]), None);
+        }
+        assert_eq!(About::default().listing_picture_at(&read, [80.0, 50.0]), None);
+    }
 
     #[test]
     fn only_words_that_changed_are_written() {

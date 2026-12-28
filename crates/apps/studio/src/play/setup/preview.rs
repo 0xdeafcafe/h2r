@@ -12,7 +12,9 @@
 //!
 //! | The level under the sandbox ([`Serves`]) | Edits | The launch |
 //! |---|---|---|
-//! | `native`; a Halo 2 level in `halo2`; a store level in its own game's | any | the copy, edits included |
+//! | `native` | any | the copy, edits included |
+//! | explicit own sandbox | clean store original | build with fitted HUD pictures |
+//! | explicit own sandbox | edited or foreign | the copy, edits included |
 //! | a map the store lacks, in `halo2` | any | the copy (a Halo 2 map) |
 //! | a map the store lacks, in another game's | | refused |
 //! | not a campaign or multiplayer level | | refused |
@@ -28,7 +30,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use workspace::level_sandbox::{NATIVE, SandboxLevels, Serves};
+use workspace::level_sandbox::{SandboxLevels, Serves};
+
+use super::Sandbox;
 
 /// What the launch plays.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,21 +108,11 @@ pub(super) fn omitted_edits(app: &crate::App) -> Option<String> {
     changes.said()
 }
 
-/// The sandbox's name in the editor's words.
-fn label(id: &str) -> &'static str {
-    match id {
-        "halo1" => "Halo 1",
-        "halo2" => "Halo 2",
-        "halo3" => "Halo 3",
-        _ => "map native",
-    }
-}
-
-fn plan(level: &str, id: &str, serves: &Serves, unstored: &Unstored) -> Result<Plan, String> {
-    let name = label(id);
+fn plan(level: &str, sandbox: &Sandbox, serves: &Serves, unstored: &Unstored) -> Result<Plan, String> {
+    let name = sandbox.label();
     match serves {
         Serves::Own | Serves::Built { native: true, .. } => Ok(Plan::Copy),
-        Serves::NotInStore if id == "halo2" => Ok(Plan::Copy),
+        Serves::NotInStore if *sandbox == Sandbox::Halo2 => Ok(Plan::Copy),
         Serves::NotInStore => Err(format!(
             "{level} is not a level of the tag store, so the game cannot build it in the {name} sandbox \
              and would play it in its own. Extract the disc into the store (h2 tags extract) or play it in Map native."
@@ -137,55 +131,58 @@ fn plan(level: &str, id: &str, serves: &Serves, unstored: &Unstored) -> Result<P
     }
 }
 
-/// The game's level builds over the store at `data`, as the game boots them
-/// (`boot::store_status::level_serve`): the key index `h2 import` stored
-/// and the baked package set's sandboxes.
-fn store_levels(data: &Path, name: &str) -> Result<SandboxLevels, String> {
+/// The game's level builds over the store at `data`, using the enabled
+/// package set and the optional tag index written by import.
+pub(super) fn with_levels<T>(
+    app: &crate::App,
+    data: &Path,
+    read: impl FnOnce(&SandboxLevels) -> Result<T, String>,
+) -> Result<T, String> {
     let store = content::store::tags_root(data);
     if !store.is_dir() {
-        return Err(format!(
-            "The {name} sandbox is built from the tag store, and there is none at {}. Import the games (h2 import) or play in Map native.",
-            store.display()
-        ));
+        return Err("Import the games to install sandbox sources in the tag store".into());
     }
-    let index = boot::finish_stamp::read_levels_index(data).ok_or_else(|| {
-        format!(
-            "The tag store at {} has no key index, so the game would serve every level in its own sandbox. Run h2 import again or play in Map native.",
-            store.display()
-        )
-    })?;
-    let keys = workspace::sandbox::keys_from_lines(&index);
-    let (packages, _) = boot::packages::baked();
-    let (levels, _) = SandboxLevels::for_set_keys(store, workspace::level::images_dir(data), packages, &keys)?;
-    Ok(levels)
-}
-
-// Keep only the last resolved store. Re-read the level itself each time.
-// An import replaces the index, invalidating the resolved sandbox choices.
-struct CachedStore {
-    path: PathBuf,
-    stamp: (SystemTime, u64),
-    levels: SandboxLevels,
-}
-
-fn serves(data: &Path, level: &str, sandbox: &str) -> Result<Serves, String> {
+    let packages = if app.data_root() == data {
+        app.package_set()
+    } else {
+        std::sync::Arc::new(crate::app::package_set::read_set(data))
+    };
     thread_local! {
         static STORE: RefCell<Option<CachedStore>> = const { RefCell::new(None) };
     }
     let path = boot::finish_stamp::levels_index_path(data);
     let stamp = std::fs::metadata(&path).ok()
         .and_then(|m| Some((m.modified().ok()?, m.len())));
-    STORE.with_borrow_mut(|store| {
-        if let Some(cached) = store.as_ref()
-            && cached.path == path && Some(cached.stamp) == stamp
+    let key = stamp.zip(packages.content_hash);
+    STORE.with_borrow_mut(|cache| {
+        if let Some(cached) = cache.as_ref()
+            && cached.path == path && Some(cached.key) == key
         {
-            return cached.levels.serves(level, sandbox);
+            return read(&cached.levels);
         }
-        let levels = store_levels(data, label(sandbox))?;
-        let answer = levels.serves(level, sandbox);
-        *store = stamp.map(|stamp| CachedStore { path, stamp, levels });
+        let loaded: Vec<_> = packages.on.iter().map(|p| p.loaded.clone()).collect();
+        let images = workspace::level::images_dir(data);
+        let (levels, _) = if let Some(index) = boot::finish_stamp::read_levels_index(data) {
+            let keys = workspace::sandbox::keys_from_lines(&index);
+            SandboxLevels::for_set_keys(store, images, loaded, &keys)?
+        } else {
+            SandboxLevels::for_set(store, images, loaded)?
+        };
+        let answer = read(&levels);
+        *cache = key.map(|key| CachedStore { path, key, levels });
         answer
     })
+}
+
+struct CachedStore {
+    path: PathBuf,
+    key: ((SystemTime, u64), content_hash::Sha256),
+    levels: SandboxLevels,
+}
+
+fn serves(app: &crate::App, data: &Path, level: &str, sandbox: &Sandbox) -> Result<Serves, String> {
+    with_levels(app, data, |levels| levels.serves(level, sandbox.id()))
+        .map_err(|why| format!("{level} cannot play in {}: {why}", sandbox.label()))
 }
 
 /// The header checksum of the map `stem` in the disc at `disc`: an XISO
@@ -244,24 +241,46 @@ fn stock_source(session: &scenario_edit::Session, disc: &Path, data: &Path, leve
 /// True means let the child open its sandboxed level through the store.
 /// Building happens in the game so the UI thread never assembles a level.
 pub fn from_store(
-    session: &scenario_edit::Session,
+    app: &crate::App,
     disc: &Path,
     data: &Path,
     level: &str,
-    sandbox: &str,
+    sandbox: &Sandbox,
 ) -> Result<bool, String> {
-    if sandbox == NATIVE {
+    if *sandbox == Sandbox::Native {
         return Ok(false);
     }
-    let name = label(sandbox);
-    let serves = serves(data, level, sandbox)
-        .map_err(|why| format!("{level} cannot play in the {name} sandbox: {why}"))?;
-    let mut unstored = Unstored::of(session);
-    // Only a store build drops the file; reading the disc is for it alone.
+    let serves = serves(app, data, level, sandbox)?;
+    let mut unstored = Unstored::of(&app.session);
+    // Even the map's own explicit HUD needs the fitter, for instance on
+    // a blank pistol panel. Keep an editor copy whenever it has its own data.
+    if matches!(serves, Serves::Built { native: true, .. })
+        && omitted_edits(app).is_none()
+        && stock_source(&app.session, disc, data, level)
+    {
+        return Ok(true);
+    }
+    // Only a store build drops the file. Check its source in that case.
     if matches!(serves, Serves::Built { native: false, .. }) {
-        unstored.foreign = !stock_source(session, disc, data, level);
+        unstored.foreign = !stock_source(&app.session, disc, data, level);
     }
     Ok(plan(level, sandbox, &serves, &unstored)? == Plan::Built)
+}
+
+/// A package preview plays its exact build. A store substitution would
+/// discard those bytes, so it is only valid when the copy already fits.
+pub fn check_package(
+    app: &crate::App,
+    data: &Path,
+    level: &str,
+    sandbox: &Sandbox,
+) -> Result<(), String> {
+    if *sandbox == Sandbox::Native {
+        return Ok(());
+    }
+    let serves = serves(app, data, level, sandbox)?;
+    let unstored = Unstored { package: Some("preview".into()), ..Unstored::default() };
+    plan(level, sandbox, &serves, &unstored).map(drop)
 }
 
 #[cfg(test)]
@@ -285,16 +304,16 @@ mod tests {
             ..Default::default()
         };
         for edits in [&clean, &dirty] {
-            assert_eq!(plan("ascension", "halo2", &Serves::Own, edits), Ok(Plan::Copy));
-            assert_eq!(plan("halo3_guardian", "halo3", &built(true), edits), Ok(Plan::Copy));
-            assert_eq!(plan("made", "halo2", &Serves::NotInStore, edits), Ok(Plan::Copy));
+            assert_eq!(plan("ascension", &Sandbox::Halo2, &Serves::Own, edits), Ok(Plan::Copy));
+            assert_eq!(plan("halo3_guardian", &Sandbox::Halo3, &built(true), edits), Ok(Plan::Copy));
+            assert_eq!(plan("made", &Sandbox::Halo2, &Serves::NotInStore, edits), Ok(Plan::Copy));
         }
     }
 
     #[test]
     fn another_games_sandbox_builds_a_clean_map_and_refuses_each_edit_by_name() {
         assert_eq!(
-            plan("ascension", "halo1", &built(false), &Unstored::default()),
+            plan("ascension", &Sandbox::Halo1, &built(false), &Unstored::default()),
             Ok(Plan::Built)
         );
         let cases = [
@@ -328,7 +347,7 @@ mod tests {
             ),
         ];
         for (edits, said) in cases {
-            let why = plan("ascension", "halo1", &built(false), &edits).unwrap_err();
+            let why = plan("ascension", &Sandbox::Halo1, &built(false), &edits).unwrap_err();
             assert!(
                 why.contains(said) && why.contains("Halo 1") && why.contains("Map native"),
                 "{why}"
@@ -338,12 +357,12 @@ mod tests {
 
     #[test]
     fn a_sandbox_the_game_would_not_apply_is_refused() {
-        let why = plan("made", "halo3", &Serves::NotInStore, &Unstored::default()).unwrap_err();
+        let why = plan("made", &Sandbox::Halo3, &Serves::NotInStore, &Unstored::default()).unwrap_err();
         assert!(
             why.contains("not a level of the tag store") && why.contains("Halo 3"),
             "{why}"
         );
-        let why = plan("mainmenu", "halo1", &Serves::NotALevel, &Unstored::default()).unwrap_err();
+        let why = plan("mainmenu", &Sandbox::Halo1, &Serves::NotALevel, &Unstored::default()).unwrap_err();
         assert!(why.contains("campaign or multiplayer"), "{why}");
     }
 
@@ -369,15 +388,29 @@ mod tests {
         assert!(!new_map(false, false));
         let built = Serves::Built { stem: "riverworld".into(), target: "halo3".into(), native: false };
         let clean = Unstored { derived: new_map(true, true), ..Default::default() };
-        assert_eq!(plan("halo3_riverworld", "halo3", &built, &clean), Ok(Plan::Built));
+        assert_eq!(plan("halo3_riverworld", &Sandbox::Halo3, &built, &clean), Ok(Plan::Built));
     }
 
     #[test]
     fn native_needs_no_store_and_a_foreign_sandbox_does() {
-        let (t, s) = session("preview-prepare");
-        assert!(!from_store(&s, &t.0, &t.0, "example", "native").unwrap());
-        let why = from_store(&s, &t.0, &t.0, "example", "halo1").unwrap_err();
+        let (t, session) = session("preview-prepare");
+        let mut app = crate::App::new();
+        app.session = session;
+        assert!(!from_store(&app, &t.0, &t.0, "example", &Sandbox::Native).unwrap());
+        let why = from_store(&app, &t.0, &t.0, "example", &Sandbox::Halo1).unwrap_err();
         assert!(why.contains("tag store") && why.contains("Halo 1"), "{why}");
+    }
+
+    #[test]
+    fn a_mix_uses_the_store_only_when_the_active_mode_needs_a_different_image() {
+        let mut mix = vfs::level_map::Mix::uniform("native");
+        mix.campaign_overrides.weapons = Some("halo1".into());
+        let sandbox = Sandbox::from_mix(&mix).unwrap();
+        let clean = Unstored::default();
+        assert_eq!(plan("ascension", &sandbox, &built(true), &clean), Ok(Plan::Copy));
+        assert_eq!(plan("outskirts", &sandbox, &built(false), &clean), Ok(Plan::Built));
+        let package = Unstored { package: Some("example".into()), ..Unstored::default() };
+        assert!(plan("outskirts", &sandbox, &built(false), &package).unwrap_err().contains("example"));
     }
 
     #[test]
@@ -386,13 +419,13 @@ mod tests {
             foreign: true,
             ..Default::default()
         };
-        let why = plan("ascension", "halo1", &built(false), &foreign).unwrap_err();
+        let why = plan("ascension", &Sandbox::Halo1, &built(false), &foreign).unwrap_err();
         assert!(
             why.contains("not the disc's copy") && why.contains("Map native"),
             "{why}"
         );
         // The copy plays where it is the sandbox, whatever the file is.
-        assert_eq!(plan("ascension", "halo2", &Serves::Own, &foreign), Ok(Plan::Copy));
+        assert_eq!(plan("ascension", &Sandbox::Halo2, &Serves::Own, &foreign), Ok(Plan::Copy));
     }
 
     #[test]

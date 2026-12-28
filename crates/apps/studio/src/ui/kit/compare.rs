@@ -3,6 +3,7 @@
 //! pixels of both are told apart. A sound is two waves ([`waves`]) and a
 //! text two columns ([`text`]).
 
+pub(crate) mod sizes;
 pub(crate) mod text;
 pub(crate) mod waves;
 
@@ -178,13 +179,13 @@ impl Compare<'_> {
         let mouse = ui.io().mouse_pos();
         let under = corners[usize::from(self.way == Way::Beside && mouse[0] >= corners[1][0])];
         let lies = Lies::new(own, self.pixels, under, each, sight);
-        self.steer(ui, &on, &lies, each, sight);
+        Self::steer(ui, &on, &lies, each, sight, Some(self.way));
         let lies = corners.map(|corner| {
             let own = self.pictures.map(|p| p.map_or(own, |p| p.1));
             own.map(|own| Lies::new(own, self.pixels, corner, each, sight))
         });
 
-        fill(&theme::paint(), on.min, on.max, t::DOCUMENT);
+        fill(&theme::paint(), on.min, on.max, theme::VIEWPORT_BG);
         match self.way {
             Way::Line => self.over_one(ui, &on, lies[0], sight),
             Way::Beside => {
@@ -210,7 +211,7 @@ impl Compare<'_> {
     }
 
     /// The wheel, a pinch, `+`, `-`, `0`, and a drag.
-    fn steer(&self, ui: &Ui, on: &Touch, lies: &Lies, room: [f32; 2], sight: &mut Sight) {
+    fn steer(ui: &Ui, on: &Touch, lies: &Lies, room: [f32; 2], sight: &mut Sight, way: Option<Way>) {
         if crate::ui::kit::touch::posed().is_some() || crate::ui::kit::touch::disabled::off_now().is_some() {
             return;
         }
@@ -239,13 +240,13 @@ impl Compare<'_> {
             if sight.is_near() {
                 ui.set_mouse_cursor(Some(MouseCursor::Hand));
                 sight.mid = [0, 1].map(|i| sight.mid[i] - io.mouse_delta()[i] / wide[i]);
-            } else if self.way == Way::Line && !middle {
+            } else if way == Some(Way::Line) && !middle {
                 let [a, b] = lies.seen(on.min, on.max);
                 sight.line = Over::new(a, [b[0] - a[0], b[1] - a[1]]).along(io.mouse_pos());
             }
         }
         for (key, by) in [(Key::LeftArrow, [-1.0, 0.0]), (Key::RightArrow, [1.0, 0.0]), (Key::UpArrow, [0.0, -1.0]), (Key::DownArrow, [0.0, 1.0])] {
-            if sight.is_near() && on.key(ui, key) {
+            if way.is_some() && sight.is_near() && on.key(ui, key) {
                 let wide = [0, 1].map(|i| (lies.b[i] - lies.a[i]).max(1.0));
                 sight.mid = [0, 1].map(|i| sight.mid[i] + by[i] * room[i] * 0.1 / wide[i]);
             }
@@ -314,7 +315,7 @@ impl Compare<'_> {
         let whole = Over::new(lies.a, [lies.b[0] - lies.a[0], lies.b[1] - lies.a[1]]);
         let mouse = lies.part(ui.io().mouse_pos());
         for ghost in self.ghosts {
-            for (on, [left, top, right, foot], ink, dashed) in [(which[0], ghost.was, t::KEYFRAME, true), (which[1], ghost.is, t::LINK, false)] {
+            for (on, [left, top, right, foot], ink, dashed) in [(which[0], ghost.was, t::STAGE_GOLD, true), (which[1], ghost.is, t::STAGE_LINK, false)] {
                 if on {
                     let round = [[left, top], [right, top], [right, foot], [left, foot], [left, top]];
                     for side in round.windows(2) {
@@ -359,7 +360,8 @@ pub(crate) fn wipe(ui: &Ui, label: &str, at: &mut Option<f32>, width: f32, befor
     super::icon::part(ui, after.0, [x, y], [x + width, y + height], [0.0; 2], [1.0; 2]);
     super::icon::part(ui, before.0, [x, y], [split, y + height], [0.0; 2], [share, 1.0]);
     let dl = theme::paint();
-    dl.add_line([split, y], [split, y + height], theme::ink(t::TEXT)).build();
+    dl.add_line([split, y], [split, y + height], theme::ink(t::MARK_EDGE)).thickness(3.0).build();
+    dl.add_line([split, y], [split, y + height], theme::ink(t::MARK)).build();
     on.ring(ui, &dl, false);
     ui.text_disabled("Before");
     ui.same_line();

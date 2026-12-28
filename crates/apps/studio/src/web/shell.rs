@@ -10,7 +10,8 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{MouseButton, Ui};
+use crate::app::shortcuts::Command as Shortcut;
 use h2_web::on_demand::{self, DiscBytes};
 use h2_web::ranges::{Ranges, SentMap};
 use h2_web::scenario::{self, Session};
@@ -1060,32 +1061,30 @@ impl WebStudio {
 
     /// The keys of the menu bar. The rest are the pages'.
     fn shortcuts(&mut self, ui: &Ui) {
-        let io = ui.io();
-        let command = io.key_ctrl() || io.key_super();
-        if !command {
-            return;
-        }
-        let shift = io.key_shift();
-        #[cfg(not(any(feature = "native", test)))]
-        let typing = crate::ui::interact::text_active(ui);
-        #[cfg(any(feature = "native", test))]
-        let typing = io.want_text_input();
-        // With Shift it finds a name of the script in front.
-        if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
-            self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
-        }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() && !self.editor.save_font() && !self.editor.save_pose() && !self.editor.save_strings() {
-            self.save_map();
-        }
-        // A text field keeps its own undo while it has the keyboard.
-        if typing {
-            return;
-        }
-        if ui.is_key_pressed(Key::Z) {
-            if shift { self.editor.redo() } else { self.editor.undo() }
-        }
-        if ui.is_key_pressed(Key::Y) {
-            self.editor.redo();
+        use crate::app::shortcuts::{self, Command, Context};
+        use crate::ui::interact;
+        let typing = interact::text_active(ui);
+        for chord in interact::pressed(ui) {
+            let Some(command) = shortcuts::resolve(interact::context(), chord) else { continue };
+            if typing && !chord.cmd { continue }
+            if shortcuts::resolve(Context::Global, chord) != Some(command) { continue }
+            match command {
+                Command::OpenSource => self.editor.open_dialog(),
+                Command::Row("new-map") => self.editor.new_map(),
+                Command::Row("maps") if !self.editor.script_in_front() => self.requests.push(Request::PickFolder),
+                Command::Save => {
+                    if !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound()
+                        && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup()
+                        && !self.editor.save_playlists() && !self.editor.save_controls() && !self.editor.save_font() && !self.editor.save_pose()
+                        && !self.editor.save_strings()
+                    {
+                        self.save_map();
+                    }
+                }
+                Command::Undo if !typing => self.editor.undo(),
+                Command::Redo if !typing => self.editor.redo(),
+                _ => {}
+            }
         }
     }
 
@@ -1118,19 +1117,19 @@ impl WebStudio {
 
     fn file_menu(&mut self, ui: &Ui) {
         let no_map = self.file().is_none().then_some("Open a map first");
-        if MenuRow::new("Open disc image...", "Open disc image...").icon(Icon::Disc).key(Bound::Own("Ctrl+O")).show(ui) {
-            self.requests.push(Request::PickDisc);
+        if MenuRow::new("studio-open", "Open...").icon(Icon::Open).key(Bound::Own("Ctrl+O")).show(ui) {
+            self.editor.open_dialog();
         }
-        if MenuRow::new("Open game folder...", "Open game folder...").icon(Icon::FolderOpen).key(Bound::Own("Ctrl+Shift+O")).show(ui) {
+        if MenuRow::new("Open game folder...", "Open game folder...").icon(Icon::FolderOpen).key(Bound::Shell(Shortcut::Row("maps"))).show(ui) {
             self.requests.push(Request::PickFolder);
         }
         if MenuRow::new("Open map files...", "Open map files...").icon(Icon::Level).show(ui) {
             self.requests.push(Request::PickMap);
         }
-        if MenuRow::new("New scenario...", "New scenario...").icon(Icon::New).show(ui) {
+        if MenuRow::new("studio-new", "New...").icon(Icon::New).key(Bound::Own("Ctrl+N")).show(ui) {
             self.editor.new_map();
         }
-        if menu_item(ui, "New scenario from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
+        if menu_item(ui, "New level from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
             self.requests.push(Request::PickLevelMesh);
         }
         if MenuRow::new("New material", "New material").icon(Icon::Material).show(ui) {
@@ -1209,6 +1208,14 @@ impl WebStudio {
         if playlists && menu_item(ui, "Save the playlists", Some("Ctrl+S"), false, None) {
             self.editor.save_playlists();
         }
+        let controls = self.editor.controls_in_front();
+        let unchanged = (!self.editor.controls_dirty()).then_some("No cursor or button sets have changed");
+        if controls && menu_item(ui, "Save cursors and buttons", Some("Ctrl+S"), false, unchanged) {
+            self.editor.save_controls();
+        }
+        if controls && menu_item(ui, "Revert cursors and buttons", None, false, unchanged) {
+            self.editor.discard_controls();
+        }
         let font = self.editor.font_in_front();
         if font && menu_item(ui, "Download the font", Some("Ctrl+S"), false, None) {
             self.editor.save_font();
@@ -1222,12 +1229,12 @@ impl WebStudio {
         if strings && menu_item(ui, "Save the strings", Some("Ctrl+S"), false, strings_off) {
             self.editor.save_strings();
         }
-        let map_key = (!strings && !material && !script && !sound && !picture && !screen && !playlists && !font && !pose && setup.is_none()).then_some("Ctrl+S");
+        let map_key = (!strings && !material && !script && !sound && !picture && !screen && !playlists && !controls && !font && !pose && setup.is_none()).then_some("Ctrl+S");
         let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
-        if MenuRow::new(&format!("{} Save into the package", icon::SAVE), "Save into the package").icon(Icon::Save).key(map_key.map_or(Bound::None, Bound::Own)).off(no_edits).show(ui) {
+        if MenuRow::new(&format!("{} Save into the package", icon::SAVE), "Save into the package").icon(Icon::Save).key(map_key.map_or(Bound::None, |_| Bound::Shell(Shortcut::Save))).off(no_edits).show(ui) {
             self.save_map();
         }
-        if menu_item(ui, "Save patched copy", None, false, no_map) {
+        if menu_item(ui, "Save patched copy", None, false, no_map) && !self.editor.offer_level_copy() {
             self.save();
         }
         let structure_off = no_map.or_else(|| self.editor.structure_export_off())
@@ -1255,11 +1262,11 @@ impl WebStudio {
 
     fn edit_menu(&mut self, ui: &Ui) {
         let no_undo = (!self.editor.can_undo()).then_some("Nothing to undo");
-        if MenuRow::new(&format!("{} Undo", icon::UNDO), "Undo").icon(Icon::Undo).key(Bound::Own("Ctrl+Z")).off(no_undo).show(ui) {
+        if MenuRow::new(&format!("{} Undo", icon::UNDO), "Undo").icon(Icon::Undo).key(Bound::Shell(Shortcut::Undo)).off(no_undo).show(ui) {
             self.editor.undo();
         }
         let no_redo = (!self.editor.can_redo()).then_some("Nothing to redo");
-        if MenuRow::new(&format!("{} Redo", icon::REDO), "Redo").icon(Icon::Redo).key(Bound::Own("Ctrl+Shift+Z")).off(no_redo).show(ui) {
+        if MenuRow::new(&format!("{} Redo", icon::REDO), "Redo").icon(Icon::Redo).key(Bound::Shell(Shortcut::Redo)).off(no_redo).show(ui) {
             self.editor.redo();
         }
         #[cfg(not(any(feature = "native", test)))]
@@ -1308,10 +1315,13 @@ impl WebStudio {
         if MenuRow::new("Fonts", "Fonts").show(ui) {
             self.editor.show_fonts();
         }
+        if MenuRow::new("Cursors and buttons", "Cursors and buttons").icon(Icon::Controller).show(ui) {
+            self.editor.show_controls();
+        }
         if MenuRow::new("Skybox", "Skybox").show(ui) {
             self.editor.show_skybox();
         }
-        if MenuRow::new("Changes", "Changes").icon(Icon::Package).show(ui) {
+        if MenuRow::new("Changes", "Open package").icon(Icon::Package).show(ui) {
             self.editor.show_changes();
         }
         let no_level = self.scenario().is_none().then_some("Open the level first");
@@ -1398,7 +1408,8 @@ pub fn left_behind(file: &str, path: &str, unsaved: Unsaved) -> Option<String> {
 
 /// A menu command with its existing item ID and optional shortcut.
 fn menu_item(ui: &Ui, words: &str, key: Option<&'static str>, checked: bool, off: Option<&str>) -> bool {
-    MenuRow::new(words, words).key(key.map_or(Bound::None, Bound::Own)).mark(checked).off(off).show(ui)
+    let bound = if key == Some("Ctrl+S") { Bound::Shell(Shortcut::Save) } else { key.map_or(Bound::None, Bound::Own) };
+    MenuRow::new(words, words).key(bound).mark(checked).off(off).show(ui)
 }
 
 /// A menu item for a part the browser leaves out: greyed, with why.

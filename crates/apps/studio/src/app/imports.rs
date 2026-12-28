@@ -235,7 +235,7 @@ pub fn kind_name(code: &str) -> &str {
         "bitm" => "Bitmaps",
         "shdr" => "Shaders",
         "snd!" => "Sounds",
-        "scnr" => "Scenarios",
+        "scnr" => "Levels",
         "effe" => "Effects",
         "efsc" => "Effect scenery",
         "beam" => "Beams",

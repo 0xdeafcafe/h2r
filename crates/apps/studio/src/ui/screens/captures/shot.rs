@@ -104,10 +104,6 @@ impl Shot {
         let right = 2.0 * size::TOOL + bar::NEXT;
         bar::tools(ui, "captures-shot-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => {
-                if Tool::new("captures-all", Icon::Back, "All captures", "Goes back to every film, screenshot and clip").show(ui) {
-                    cx.actions.push(Action::OpenFilms);
-                }
-                bar::gap(ui);
                 let (before, after) = cx.app.films.shot_neighbours(&s.path);
                 let first = before.is_none().then_some("It is the first one");
                 if Tool::new("captures-before", Icon::ToStart, "The one before", "In the order the captures stand in").key(Bound::Panel("The capture before")).off(first).show(ui) {

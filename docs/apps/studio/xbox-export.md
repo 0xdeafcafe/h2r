@@ -1,7 +1,7 @@
 # One project, two games: the original Xbox
 
 Status: Partly built. The export, the check in Problems, the window and the preview are written and have tests on an invented map. No exported file has been played by a console.
-Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the window), `crates/apps/studio/src/app/browser/xbox.rs` and `crates/apps/h2-web/src/xbox.rs` (the browser's), `crates/apps/studio/src/ui/play_as.rs` (the choice of game, in the World's bar and beside Play), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `h2_web::xbox::tests`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`, and with the disc [those on the original's loader](#tried-on-the-originals-loader).
+Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the shared window), `ui/export_host.rs` and `ui/browser/export_host.rs` (destinations), `crates/apps/studio/src/app/browser/xbox.rs` and `crates/apps/h2-web/src/xbox.rs` (the browser's), `crates/apps/studio/src/ui/play_as.rs` (the choice of game, in the World's bar and beside Play), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `h2_web::xbox::tests`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`, and with the disc [those on the original's loader](#tried-on-the-originals-loader).
 Switch: the Original Xbox switch in Problems, and **Preview as** in the World's bar.
 
 A level made in Studio is one project with two outputs: a map for this build
@@ -36,11 +36,26 @@ the level as it is open, unsaved edits too
 | The World's bar > **Preview as** (under **View** in a narrow bar) | **This game** or **Original Xbox** ([Play it as the original has it](#play-it-as-the-original-has-it)) |
 | Problems > **Original Xbox** | keeps the check on: it runs again when the level has been left alone for 2 seconds |
 
-The window writes nothing until **Choose where to save...**. With something
-under **Has to change** there is no such choice: each line names what to
-change. **Show in Problems** turns the check on and lists the same lines
-there, where each opens what it is about: the tag, the package's item, the
-list of placements, the scripts or the sky.
+Both commands open **Export level** with the corresponding target selected.
+The heading shows the open level, its picture when available and the package
+that receives saves. Switching targets leaves **Preview as** alone.
+**This game** offers a copy under the suggested name. It refuses a map
+marked as built from your disc. **Original Xbox (2004)** checks a working
+copy. **Carry on behind** leaves the check running. Reopen Export to return.
+
+The two gauges show file size and tag memory against the console limits.
+Expand **Has to change**, **Left out**, **Done another way** or **Kept as it is**
+to see individual findings. Empty groups stay hidden. A size refusal shows
+how much to remove, calculated from the excess bytes. **Choose where to save…**
+is disabled while anything has to change. Return then opens **Show in Problems**,
+which turns on the check and lists the same findings with links to their targets.
+These open the relevant tag, package item, placement list, script or sky.
+Use Tab to reach a control, arrows to change target, Space to open or close a
+group and Escape to leave the window.
+
+The destination receives nothing until a file is chosen. The Xbox checklist
+sits beside the map as `<name>.map.txt`. A level using geometry from your own
+disc stays on your own Xbox. A successful file check cannot confirm play on hardware.
 
 In Problems the source is `xbox`. What stops an export is an error. What is
 left out and the room that is taken (file size, tag memory, how many of each
@@ -154,8 +169,9 @@ file is never without them.
 
 ## In the browser
 
-Studio in a page has the same item under File and the same window, over the
-same code. The work holds the whole level some four times over
+With a level open, **Save patched copy** selects **This game** in the same
+window. A tag-only copy uses the browser's patched copy command directly.
+**Original Xbox (2004)** offers **Make the file** before **Save to downloads**. The work holds the whole level some four times over
 (`workspace::xbox::memory`), so it is done in a worker of its own while the
 page goes on, and the window says what it takes before anything begins.
 
@@ -176,7 +192,9 @@ the window: "about 1064 MB of memory" ─► Make the file
 | Make | `h2_web::xbox::make`: the level of the disc, or a map made here, with its saved geometry laid over it, the packages built in, then `workspace::xbox::make_step` |
 | Give out | the file stays with the page until **Save to downloads**, and goes when the window closes |
 
-- **Cancel** ends the worker, and its memory goes back to the browser.
+- **Carry on behind**, Close and Escape hide progress while the worker runs.
+  Open the export again to see progress or save the completed file.
+  **Stop** ends the worker and releases its memory.
 - The file is made of the visitor's own disc and is sent nowhere. One with
   something built from the disc in it says so in the window and in its words.
 - There is no check in Problems: it would lay the level out again at every

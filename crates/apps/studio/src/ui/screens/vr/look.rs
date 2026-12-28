@@ -19,7 +19,7 @@ use crate::ui::kit::pad::{self, Does as PadDoes};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens as t;
-use crate::ui::kit::{feedback, tabs, touch};
+use crate::ui::kit::{button, feedback, focus, start, tabs, touch};
 use crate::ui::shell::Cx;
 
 type V3 = [f32; 3];
@@ -51,6 +51,7 @@ struct Handle {
 pub(super) struct Look {
     /// What is dragged, in which eye.
     grip: Option<(Handle, usize)>,
+    hide_hands: bool,
 }
 
 /// The sticks as the keys and the controller have them.
@@ -66,7 +67,7 @@ fn sticks(ui: &Ui, keys: bool, pad: &pad::Fly) -> Sticks {
 }
 
 /// Everything that can be taken hold of, the nearest to the hand last.
-fn handles(wear: &Wear, desk: &VrDesk) -> Vec<Handle> {
+fn handles(wear: &Wear, desk: &VrDesk, hands: bool) -> Vec<Handle> {
     let tuning = &desk.tuning.now;
     let mut out = Vec::new();
     let mid = |c: &[V3; 4]| std::array::from_fn(|i| (c[0][i] + c[2][i]) * 0.5);
@@ -80,10 +81,27 @@ fn handles(wear: &Wear, desk: &VrDesk) -> Vec<Handle> {
         }
         out.push(Handle { part, hold: Hold::Corner, at: c[2] });
     }
-    for (n, part) in [Part::Left, Part::Right].into_iter().enumerate() {
-        out.push(Handle { part, hold: Hold::Whole, at: wear.hand(tuning, n) });
+    if hands {
+        for (n, part) in [Part::Left, Part::Right].into_iter().enumerate() {
+            out.push(Handle { part, hold: Hold::Whole, at: wear.hand(tuning, n) });
+        }
     }
     out
+}
+
+/// The stand-in has no skinned body. Place its two shoulder sockets in
+/// the body's frame, so turning the head leaves both arm origins still.
+fn shoulder(desk: &VrDesk, n: usize) -> V3 {
+    let mut body = desk.wear;
+    body.yaw = 0.0;
+    body.shoulder(&desk.tuning.now, n)
+}
+
+/// Hold compares left eyes. Look keeps its own one- or two-eye choice.
+fn lenses(desk: &VrDesk, fitting: bool) -> Vec<Eye> {
+    let mut wear = desk.wear;
+    wear.both &= !fitting;
+    wear.eyes(&desk.tuning.now)
 }
 
 /// The dials of a part: how wide it is, and how far away.
@@ -212,7 +230,7 @@ impl Look {
                 }
             };
             // The arm runs out of the picture: from where it is first seen.
-            let shoulder = wear.shoulder(tuning, n);
+            let shoulder = shoulder(desk, n);
             let from = [0.0, 0.2, 0.4, 0.6, 0.8].into_iter().find_map(|k| at(std::array::from_fn(|i| shoulder[i] + (h.at[i] - shoulder[i]) * k)));
             over.handle(from.unwrap_or(p), p, hot);
         }
@@ -221,22 +239,52 @@ impl Look {
         }
     }
 
+    pub(super) fn toggle_hands(&mut self) {
+        self.hide_hands ^= true;
+        if self.hide_hands && self.grip.is_some_and(|(h, _)| matches!(h.part, Part::Left | Part::Right)) {
+            self.grip = None;
+        }
+    }
+
+    pub(super) fn fitting(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let name = if cx.app.vr_desk.wear.head_m < -0.2 { "Stand-in · Seated" } else { "Stand-in · Standing" };
+        let mut hands = !self.hide_hands;
+        let tip = Tip::new("Hands", "Show the stand-in's hands and arms. Hiding them keeps the pose").key(Bound::Own("K"));
+        let width = button::switch_width(ui, tip.name);
+        let room = cx.room[0] - 2.0 * start::INSET - t::space::WORD;
+        let name = if room >= width + start::title_width(ui, name) { name } else { "Stand-in" };
+        if room >= width + start::title_width(ui, name) {
+            if start::section(ui, name, cx.room[0], [width, t::size::button()], || {
+                button::toggle(ui, "vr-fit-hands", &tip, &mut hands, false, None)
+            }) {
+                self.toggle_hands();
+            }
+        } else {
+            start::section(ui, name, cx.room[0], [0.0; 2], || {});
+        }
+        self.stage(cx, true);
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        self.stage(cx, false);
+    }
+
+    fn stage(&mut self, cx: &mut Cx<'_, '_>, fitting: bool) {
         let (ui, room) = (cx.ui, cx.room);
-        if !cx.app.session.is_open() {
+        let open = cx.app.session.is_open();
+        if !open && !fitting {
             feedback::empty(ui, "vr-look-none", Icon::Headset, "No level is open", "Open one to stand in it with a headset on. No game is started for it", None, room);
             return;
         }
-        if !cx.app.vr_desk.wear.stands_in(cx.app.session.world_rev())
+        if open && !cx.app.vr_desk.wear.stands_in(cx.app.session.world_rev())
             && let Err(why) = cx.app.vr_stand()
         {
             cx.app.info(why);
             return;
         }
-        cx.app.vr_hold_model();
-
         let tuning = cx.app.vr_desk.tuning.now;
-        let eyes = cx.app.vr_desk.wear.eyes(&tuning);
+        let eyes = lenses(&cx.app.vr_desk, fitting);
         let count = eyes.len() as f32;
         let shape = Wear::shape(&tuning);
         let one = (room[0] / count).min(room[1] * shape).floor().max(1.0);
@@ -248,32 +296,48 @@ impl Look {
         let per_eye = [(one * scale[0]).round().max(16.0) as u32, (size[1] * scale[1]).round().max(16.0) as u32];
         let texels = [per_eye[0] * eyes.len() as u32, per_eye[1]];
 
-        let now = Instant::now();
-        let held = cx.app.vr_gun_body();
-        let view = &mut cx.app.pairing.level_view;
-        view.look_through(eyes.clone(), held, texels, now);
-        if let Some(picture) = view.place(now) {
-            picture.poll(now);
-        }
-        let texture = view.through().and_then(|p| cx.studio.play.level_view.upload(p, cx.gpu));
-        let failed = view.failure().map(str::to_owned);
+        let (texture, failed, unarmed) = if open {
+            cx.app.vr_hold_model();
+            let now = Instant::now();
+            let held = cx.app.vr_gun_body();
+            let unarmed = held.is_none();
+            let view = &mut cx.app.pairing.level_view;
+            view.look_through(eyes.clone(), held, texels, now);
+            if let Some(picture) = view.place(now) {
+                picture.poll(now);
+            }
+            let texture = view.through().and_then(|p| cx.studio.play.level_view.upload(p, cx.gpu));
+            (texture, view.failure().map(str::to_owned), unarmed)
+        } else {
+            (None, None, true)
+        };
         // With no picture yet, or none to be had, the hands and the panels
         // still stand where they are and are dragged.
         let words = match &failed {
-            _ if texture.is_some() => String::new(),
-            Some(why) => format!("The level cannot be drawn: {why}"),
-            None => "Drawing the level for the headset. No game is started".to_owned(),
+            _ if !open => "Open a level to see the weapon",
+            _ if texture.is_some() && fitting && unarmed => "No weapon model in view",
+            _ if texture.is_some() => "",
+            Some(_) => "The level could not be drawn",
+            None => "Drawing the level",
         };
 
         ui.set_cursor_screen_pos(corner);
-        let tip = Tip::new("The headset that is not there", "Drag to look, and drag the hands, the menu and the HUD. The arrows walk and turn");
-        let stage = Stage { id: "vr-look", tip, picture: texture, icon: if failed.is_some() { Icon::Warning } else { Icon::Headset }, words: &words, busy: texture.is_none() && failed.is_none() };
+        let id = if fitting { "vr-fit-desk" } else { "vr-look" };
+        let tip = Tip::new("Stand-in", "Drag to look, drag a hand to move it, scroll to reach or hold Shift to turn it. The arrows walk and turn in a level")
+            .note(failed.as_deref().unwrap_or_default());
+        let stage = Stage { id, tip, picture: texture, icon: if failed.is_some() { Icon::Warning } else { Icon::Headset }, words, busy: open && texture.is_none() && failed.is_none() };
         let hit = stage.show_as(ui, size, &[], None);
-        let fly = pad::fly(ui, "vr-look", [corner, [corner[0] + size[0], corner[1] + size[1]]], PadDoes { slides: true, picked: None });
+        let focused = !fitting || focus::owns(ui, hit.touch.id);
+        let fly = if focused {
+            pad::fly(ui, id, [corner, [corner[0] + size[0], corner[1] + size[1]]], PadDoes { slides: true, picked: None })
+        } else {
+            pad::Fly::default()
+        };
 
         let overs: Vec<Over> = (0..eyes.len()).map(|n| Over::new([corner[0] + one * n as f32, corner[1]], [one, size[1]])).collect();
         let desk = &mut cx.app.vr_desk;
-        let all = handles(&desk.wear, desk);
+        let hands = !fitting || !self.hide_hands;
+        let all = handles(&desk.wear, desk, hands);
         let mouse = ui.io().mouse_pos();
         let under = |n: usize| {
             let mine = mouse[0] >= corner[0] + one * n as f32 && mouse[0] < corner[0] + one * (n + 1) as f32;
@@ -283,7 +347,7 @@ impl Look {
         if hit.touch.pressed {
             self.grip = near;
         }
-        if !hit.touch.held {
+        if !hit.touch.held || self.grip.is_some_and(|(_, n)| n >= eyes.len()) {
             self.grip = None;
         }
         let by = ui.io().mouse_delta();
@@ -297,7 +361,7 @@ impl Look {
         }
         // A handle goes with what it holds.
         if let Some((handle, _)) = &mut self.grip
-            && let Some(to) = handles(&desk.wear, desk).into_iter().find(|h| (h.part, h.hold) == (handle.part, handle.hold))
+            && let Some(to) = handles(&desk.wear, desk, hands).into_iter().find(|h| (h.part, h.hold) == (handle.part, handle.hold))
         {
             *handle = to;
         }
@@ -311,16 +375,20 @@ impl Look {
         }
         let hot = self.grip.or(near).map(|(h, _)| h);
         let desk = &cx.app.vr_desk;
-        let all = handles(&desk.wear, desk);
+        let all = handles(&desk.wear, desk, hands);
         for (eye, over) in eyes.iter().zip(&overs) {
             self.marks(ui, desk, eye, over, &all, hot);
         }
-        let (name, words) = facts(desk);
-        Over::new(corner, size).facts(ui, &name, &words);
+        if !fitting {
+            let (name, words) = facts(desk);
+            Over::new(corner, size).facts(ui, &name, &words);
+        }
         touch::end_at(ui, [x, y + room[1]]);
 
-        let keys = cx.focused && super::free(ui) && !ui.io().key_ctrl() && !ui.io().key_super() && !ui.io().key_alt();
-        self.walk(cx.app, ui, sticks(ui, keys, &fly));
+        let keys = cx.focused && focused && super::free(ui) && !ui.io().key_ctrl() && !ui.io().key_super() && !ui.io().key_alt();
+        if open {
+            self.walk(cx.app, ui, sticks(ui, keys, &fly));
+        }
         if let Err(why) = done {
             cx.app.info(why);
         }
@@ -384,7 +452,50 @@ mod tests {
     }
 
     fn held(desk: &VrDesk, part: Part, hold: Hold) -> Handle {
-        handles(&desk.wear, desk).into_iter().find(|h| (h.part, h.hold) == (part, hold)).unwrap()
+        handles(&desk.wear, desk, true).into_iter().find(|h| (h.part, h.hold) == (part, hold)).unwrap()
+    }
+
+    #[test]
+    fn fitting_shares_the_seat_and_left_lens_without_switching_look_to_one_eye() {
+        let mut desk = desk();
+        desk.wear.both = true;
+        let standing = eye(&desk);
+        desk.wear.sit(true);
+        let seated = lenses(&desk, true);
+        assert_eq!(seated, [eye(&desk)]);
+        assert!(seated[0].at[2] < standing.at[2]);
+        assert_eq!(lenses(&desk, false).len(), 2);
+        desk.wear.centre();
+        assert_eq!(lenses(&desk, true), [standing]);
+    }
+
+    #[test]
+    fn hands_off_drops_a_hand_drag_and_keeps_the_pose_and_panel_handles() {
+        let mut desk = desk();
+        desk.wear.show(Shows::Menu);
+        let hand = held(&desk, Part::Right, Hold::Whole);
+        let mut look = Look { grip: Some((hand, 0)), ..Look::default() };
+        let before = handles(&desk.wear, &desk, true);
+        look.toggle_hands();
+        assert_eq!(look.grip, None);
+        let hidden = handles(&desk.wear, &desk, !look.hide_hands);
+        assert!(hidden.iter().all(|h| !matches!(h.part, Part::Left | Part::Right)));
+        assert!(hidden.iter().any(|h| h.part == Part::Menu));
+        assert!(hidden.iter().any(|h| h.part == Part::Hud));
+        assert_eq!(hidden.len() + 2, before.len());
+        look.toggle_hands();
+        assert_eq!(handles(&desk.wear, &desk, !look.hide_hands), before);
+    }
+
+    #[test]
+    fn the_shoulders_follow_body_heading_while_the_head_looks_around() {
+        let mut desk = desk();
+        let shoulders = |desk: &VrDesk| [0, 1].map(|n| shoulder(desk, n));
+        let before = shoulders(&desk);
+        desk.wear.look(0.7, -0.5);
+        assert_eq!(shoulders(&desk), before);
+        desk.wear.centre();
+        assert_ne!(shoulders(&desk), before);
     }
 
     #[test]

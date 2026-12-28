@@ -52,7 +52,7 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
 | Step | Code |
 |---|---|
 | The picker lists every object of every map of the source whose model names a graph, read on a worker map by map (a progress line while it reads), a group per map with the shown map first, each by kind (bipeds, creatures, vehicles, weapons, then the rest) and name; the search matches name and kind. With no character the document is this list, so no map needs opening first | `App::pose_catalog`, `pose_catalog::by_map`, `pose::characters_in` |
-| A row shows the character's picture beside its name and tag path: at its model's rest, three-quarter, drawn in Studio light by the palette thumbnail renderer on a worker. Only the rows in view are asked for, four waiting at a time, and a row keeps its kind's glyph until its picture is there, or when its model does not draw. Pictures are 88 pixels square, kept in `<cache dir>/studio/pose-thumbs-studio` by map checksum and tag | `App::pose_thumb`, `pose_thumbs::draw`, `tags_side::ThumbCache` |
+| A row shows the character's picture beside its name and tag path: at its model's rest, three-quarter, drawn in Studio light with Auto brightness by the palette thumbnail renderer on a worker. Only the rows in view are asked for, four waiting at a time, and a row keeps its kind's glyph until its picture is there, or when its model does not draw. Pictures are 88 pixels square, kept in `<cache dir>/studio/pose-thumbs-auto` by map checksum and tag | `App::pose_thumb`, `pose_thumbs::draw`, `tags_side::ThumbCache` |
 | A pick from another map shows that map in the Tags tool read only (a browse, never the editor's level), then opens the character | `App::pose_pick`, `App::browse_tags` |
 | Opening makes (or finds again) the pose document for the map and object and frames the stage on the model's bounds | `App::pose_open` |
 | The first open picks a character by itself: Master Chief, else an Elite, else the shown map's first biped | `ui::pose::first_pick` |
@@ -73,9 +73,9 @@ The screen's parts, their sizes and what is not built are in
 |---|---|---|
 | **Bones** | left | the tree, all of it or the bones that are not at rest, and a search |
 | the picture | the document | the posed character, his bones over him and the handles of the one picked |
-| **Properties** | right | the bone picked: **Place** and, for an arm or a leg, **Hold**; the [face](#face); the character; **As a clip** ([below](#save-as-animation)) |
-| **Light and background** | right | a **Background** card ([Background](#background)) and a **Lighting** card ([Lighting](#lighting)) |
-| **Poses** | below | the poses kept and the clips' first frames ([Presets](#presets)) |
+| **Properties** | right | **Place**, limb **Hold**, hand controls, light and background choices, [face](#face), character and [As a clip](#save-as-animation) |
+| **Light and background** | right | [Background](#background) and [Lighting](#lighting) settings |
+| **Poses** | under the picture | the poses kept and the clips' first frames ([Presets](#presets)) |
 
 The bench **Match** has a table beside the picture for a clip of another
 skeleton's, matched to him ([rig.md](design/rig.md#match)).
@@ -129,6 +129,28 @@ Limbs are found by name: a bone with `hand` under ones with `forearm` and
 (`anim_edit::ik::limb`); the head is the bone ending in `head`, the neck
 its parent when named so (`ik::head_and_neck`).
 
+### Hands and fingers
+
+The animation graph's `jmad.nodes` block stores names, parent and sibling
+links, model flags, joint flags, a base vector and a range. The tag reader
+in `crates/formats/tags/src/anim.rs` records zero base vectors for the
+retail samples it inspected. Model nodes in `mode` give the rest transform.
+These fields do not establish a safe bend axis and angular limits for each
+finger. In Properties, each hand lists its recognised finger joints in
+chain order with a local three-axis turn per joint. Other named joints
+stay available in Bones. Hold solves the arm through the wrist. Mirror
+hand copies matched turns only. Back to rest resets the hand and digit
+rotations together. See `ui/screens/rig/side/fingers.rs`.
+
+### Save picture
+
+**Save picture** saves the clean stage at its current pixel size. Handles,
+joint names and pins belong to the editor overlay. Desktop opens a PNG
+picker. The browser downloads a PNG once WebGPU has returned the colour
+buffer from the game renderer. Transparent uses the difference between
+black and white clears of the same pose for alpha. See
+`ui/screens/rig/export.rs`, `ui/pose/game.rs` and `ui/browser/pose_picture.rs`.
+
 ## Mirror
 
 Halo models face +x with +y to their left, so the mirror plane is y = 0.
@@ -144,6 +166,12 @@ case: `l`/`r`, `left`/`right`, `lf`/`rt` as a token split at space, `_`,
 | Whole pose | swaps each pair and reflects each centre bone onto itself, one undo step |
 
 ## Presets
+
+The shelf below the stage groups saved poses and clip starts. Its small
+pictures project the skeleton in each pose. Hover previews the character
+in a separate picture without editing the working pose. Click, Return
+or a drop on the stage applies matching bones as one edit. See
+`ui/screens/rig/poses.rs`.
 
 A preset is a named set of bone values, keyed by bone name, saved in
 `<data root>/studio/pose-presets.json` (`pose::PRESETS_FILE`). Saving keeps
@@ -300,7 +328,7 @@ object that stands gives it
 
 ## Background
 
-The **Light and background** pane's **Background** card sets what the character stands
+The **Light and background** pane sets what the character stands
 against (`app::pose_background`, `ui::pose::background`). Each kind keeps
 its settings while another is shown.
 
@@ -477,7 +505,7 @@ shadow, and the same two frames for Transparent.
 
 ## Lighting
 
-The **Light and background** pane's **Lighting** card sets the stage's light rig
+The **Light and background** pane sets the stage's light rig
 (`app::stage_light`, `ui::pose::lighting`). The game's object shaders
 read it as a lighting record, the one an object takes from its level.
 

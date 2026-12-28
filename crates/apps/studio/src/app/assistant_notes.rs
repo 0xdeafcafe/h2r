@@ -133,6 +133,22 @@ impl Assistants {
         self.notes.now().of.get(package).map_or(&[], Vec::as_slice)
     }
 
+    /// Restore a local edit only over exactly the notes it left. Keep the
+    /// sequence number so an old reference cannot name a different note.
+    pub(crate) fn undo_notes(&mut self, package: &str, before: &[Note], after: &[Note]) -> Result<(), &'static str> {
+        self.notes.change(|notes| {
+            if notes.of.get(package).map_or(&[][..], Vec::as_slice) != after {
+                return Err("The notes changed in another window. Read them again before editing.");
+            }
+            if before.is_empty() {
+                notes.of.remove(package);
+            } else {
+                notes.of.insert(package.to_owned(), before.to_vec());
+            }
+            Ok(())
+        }).map_err(|_| "Studio could not save the notes. Check that the data folder is writable.")?
+    }
+
     /// What `edits` would do. Nothing is changed.
     pub(crate) fn try_notes(&self, package: &str, by: By, edits: &[NoteEdit]) -> Result<Vec<Noted>, (usize, String)> {
         self.notes.now().clone().edit(package, by, edits)

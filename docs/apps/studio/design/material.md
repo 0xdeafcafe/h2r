@@ -92,6 +92,18 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 
 ## Preview
 
+**Nodes** frames a node or the first use of a picture. Pick a texture to
+reveal its extra output channels. Cost counts all nodes, value slots
+including wired defaults, reached picture and sampling mode pairs, and
+named object functions. Surface takes one pass and glow adds another.
+A value buffer change can reuse the program. No GPU duration is estimated.
+
+An object or sheet keeps a ball beside it. They share the program, clock,
+light and values. Drag and F turn and frame each separately. Choose a part
+on the object or in Goes on. A selected Pulse plots its scalar inputs at
+the preview time. A wired input may vary by pixel and has no single reading.
+Applying a graph in the game needs the [game binding](../engine-needs.md).
+
 The pane lines up its setting names and fields in two columns.
 
 | Preview | Does |
@@ -127,7 +139,7 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 | Building it | The preview keeps the last one, with a thin bar under its title |
 | Something is missing | The node's edge is red with what to do beside it. The model and the game keep the last one that worked, and the facts line says how old it is |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
-| At a limit | Add is grey: "A material holds 8 pictures" |
+| At a limit | Problems identifies the excess node. Both previews retain the last valid graph |
 | A disc material with a part nobody knows | **Not known**, folded, lists it by its number, and what did not read, and why |
 
 | Limit | Most |

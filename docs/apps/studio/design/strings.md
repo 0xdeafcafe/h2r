@@ -1,61 +1,51 @@
 # Strings
 
 Status: Built.
-Code: `crates/apps/studio/src/ui/screens/strings/`, `crates/apps/studio/src/ui/screens/menus/words.rs` (the table of one screen, and a text's Properties) and `crates/apps/studio/src/ui/screens/glyphs.rs` (words as the game draws them), over `app/string_drafts.rs` (what is typed), `app/map_text.rs` (the labels), `app/glyph_set.rs` (the game's icons) and `api/strings.rs`.
+Code: `crates/apps/studio/src/ui/screens/strings/`, `ui/screens/menus/words.rs`, `ui/screens/glyphs.rs`, `app/menus/texts.rs`, `app/string_drafts.rs`, `app/map_text.rs`, `app/glyph_set.rs` and `api/strings.rs`.
 Switch: none.
 
 [Back to Studio's screens](screens.md)
 
-The words of the open level in one language: its menus, messages and the
-names of things. **Tag > Strings** opens **Strings** at the foot of
-[Menus and HUD](hud-ui.md), where a switch has two tables:
+**Tag > Strings** opens the words of the level beneath the fitted preview in
+[Menus and HUD](hud-ui.md). Choose a row and press Return or double-click it
+to edit the words in **String**. The language and the search stay in the
+table's toolbar when the preview changes.
 
-| Table | Has |
+| Table | Contents |
 |---|---|
-| **This screen** | The texts of the screen or the HUD picked: the string ID, the words in the language of the preview bar, and the piece. A press picks the piece, a double press types over it |
-| **Every string** | Every string of the level, with **String** and **Not saved** as panes beside it |
+| **This screen** | The selected screen or HUD's string IDs, words and pieces. Select a row to pick the piece |
+| **Every string** | The level's menu text, messages and names, with **String** and **Not saved** on the right |
 
-Picking a screen for the preview keeps Strings in front.
+A string table (`unic`) opens on its own page. **Form** shows the tag's fields.
+**Map labels** opens your notes on the level.
 
-A string table (`unic`) opens as a page with that table's strings alone, and
-**Form** at the right of its bar shows the tag's fields. **Map labels** opens the
-page of your own notes on the level. The page looks like this:
+## Find and edit a string
 
-```text
-+-----------------------------------------------------------------------------------+
-| [undo][eraser] | [save all][drop all]     [English v] [Find a string] Strings Map labels |
-+----------------------------------------------------------+------------------------+
-| Name             Words                        State      | String | Not saved 2   |
-| a_button_prompt  Press (A) to start                      | Name   flag_taken      |
-| flag_taken       Stolen by the enemy (A)      Not saved  | Table  ui\mp_messages  |
-| flag_dropped     Dropped                      Changed    | Words        21 of 255 |
-| ...                                                      | [Stolen by the enemy ] |
-|                                                          | [Icons...]             |
-|                                                          | In the game            |
-|                                                          | |Stolen by the enemy(A)|
-|                                                          | The game's own words   |
-|                                                          | Taken by the enemy     |
-|                                                          | [Use them]             |
-|                                                          | Also in 1 table        |
-+----------------------------------------------------------+------------------------+
-| Return goes to its words...      2 not saved | 212 strings | Saves to Unsorted    |
-+-----------------------------------------------------------------------------------+
-```
-
-| Part | What it does |
+| Control | What it does |
 |---|---|
-| Table | Every string, however many there are (`strings.list` is read whole and the rows in sight are drawn). A press on a column sorts by it, twice the other way, three times the game's own order. A name too long for its column is cut before its last word, so names that differ at the end stay apart |
-| Words | As the game draws them: an icon is the picture its font has, an empty box where it has none. Gold is what is not the game's own |
-| State | **Changed** is saved in the package, **Not saved** is only typed |
-| Search | The name, the key and what it says, as it is typed |
-| String pane | In front once a string is pressed. The words to type in, how long they are of the 255 the game holds, how they look in the game, the game's own when the package has others, and the other tables that hold the string and change with it |
-| **Icons...** | Every icon of the game's font. A press puts it in at the cursor, where it stands by its code (`‹E100›`) |
-| **Put back** | Drops what was typed since it was saved |
-| **Use the game's words** | Takes the package's words out (`strings.reset`). Undo brings them back as words that are not saved |
-| Not saved pane | Every string that is typed and not saved, by level, language and package, each with **Save** and **Drop**. A press on one of this level goes to it |
+| Search | Matches a name, key or the words on screen, including drafts. The match count appears beside the query |
+| Column heading | Sorts up, down, then returns to the game's order. Only visible rows are drawn |
+| State | **Changed** means the package supplies the words. **Not saved** means there is a draft |
+| Words | Counts UTF-16 units out of 255. Drag to select. The preview below the field uses the game's button pictures when available |
+| Icons | Inserts a glyph at the cursor. A, B, X and Y are also beside the picker. X appears as `‹E102›` in the field and counts as one unit |
+| Put back | Drops the draft and shows the saved words |
+| The game's words | Compares the original with the draft or saved replacement. **Use them** restores the original. Undo brings the edited text back as a draft |
+| Languages | Lists the translations this table holds and marks drafts. Choose a language to edit that translation without losing the others |
+| Used by | Opens a listed screen or HUD with the same search and draft. A direct reference selects its piece. An item prompt appears as a sample over the receiving HUD |
+| Not saved | Groups drafts by level, language and package. Each group has **Save** and **Drop**. Choose a draft from this level and package to go to it |
 
-Double-click or Return goes from the table to the words. A right-click has
-what can be done to the string, with **Copy its words** and **Copy its name**.
+Right-click a row to edit, copy its name or words, put back the draft or
+restore the original. Tab and Return operate the buttons, languages and uses.
+
+**Used by** combines menu headings, buttons and text blocks with HUD text
+widgets by level and string ID. For weapon and equipment prompts, the editor
+follows the level's biped HUD interfaces. These prompts are drawn separately
+from the widgets. The sample illustrates the words on a single HUD. The
+running game reads saved changes when the level reloads.
+
+Use `menus.set` with `string` (name or ID) and `query` to reveal a string.
+The dock state returned by `menus.read` lists the available `uses`. Set
+`use` to the zero-based index of one of them to preview it.
 
 ## What is typed
 
@@ -66,7 +56,7 @@ change the same ones, and what they change shows at once.
 
 | Key or command | What it does |
 |---|---|
-| Save | Writes the strings of the level, language and package that are listed (`App::save_shown_strings`), as lines of the package's `strings/<map>.yaml`. One over 255 stays, and the pane says so |
+| Save (Command-S with the Strings dock focused) | Writes the strings of the level, language and package that are listed (`App::save_shown_strings`), as lines of the package's `strings/<map>.yaml`. One over 255 stays, and the pane says so |
 | **Save all** | Writes every one |
 | Undo, Redo | Steps through what was typed, put back and dropped (`EditOwner::Strings`). All that is typed in one go is a step, and so is **Drop all**. After a save, Undo brings back the words from before it, not saved |
 

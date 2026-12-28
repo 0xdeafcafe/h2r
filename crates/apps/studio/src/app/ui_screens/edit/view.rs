@@ -91,7 +91,7 @@ impl App {
     fn ui_drawn_piece(&mut self, screen: &str, id: &str) -> Option<String> {
         let doc = self.ui_screens.edit.ours.doc(screen).ok()?.clone();
         let view = self.ui_screens.edit_view()?;
-        view.widgets.iter().find(|w| doc.part_of(&w.id) == Some(id)).map(|w| w.id.clone())
+        view.widgets.iter().find(|w| doc.part_of(&w.id) == Some(id) || (doc.settings.is_some() && id == "caption" && w.id == id)).map(|w| w.id.clone())
     }
 
     /// The part or the icon widget `id` of the screen shown is of.
@@ -119,6 +119,15 @@ impl App {
     /// Takes off the part or the icon widget `id` is of. `None`: it is of
     /// none.
     pub(super) fn ui_take_part(&mut self, pick: &Pick, id: &str) -> Result<Option<String>, String> {
+        if id == "caption" && let Pick::Native { screen, .. } = pick
+            && self.ui_screens.edit.ours.doc(screen)?.settings.is_some()
+        {
+            return self.ui_edit_parts(pick, "Remove caption", |doc| {
+                let mut next = doc.clone();
+                next.widgets.shift_remove(id).ok_or("This screen has no caption")?;
+                Ok((next, None))
+            }).map(Some);
+        }
         let Some(part) = self.ui_part_of(pick, id) else { return Ok(None) };
         self.ui_edit_parts(pick, &format!("{part} taken off"), |doc| Ok((doc.without_part(&part)?, None))).map(Some)
     }

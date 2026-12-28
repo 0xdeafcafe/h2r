@@ -54,7 +54,7 @@
 //!   ([`super::image_gen`]).
 //! - **Reviews**: `review.add`, `review.list`, `review.get`,
 //!   `review.resolve` and `review.wait` over the app's review list
-//!   (`app::review`), the Review panel's own ([`super::review`]).
+//!   (`app::review`), History's own ([`super::review`]).
 //! - **Scripts** (the open map's scripts, read): `script.list`,
 //!   `script.source`, `script.follow`, `script.uses`, `script.builtins` and
 //!   `script.doc` through `Action::Script` ([`super::scripts`]).
@@ -169,6 +169,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::extract::ExtractApi));
     api.register(Box::new(super::campaign_evolved_import::EvolvedImportApi));
     api.register(Box::new(super::sandbox_preview::SandboxPreview));
+    api.register(Box::new(crate::sandbox_library::Library));
+    api.register(Box::new(super::sandbox_design::Design));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.
@@ -270,6 +272,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::events::Events));
     // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     api.register(Box::new(super::fonts::Fonts));
+    api.register(Box::new(super::controls::Controls));
     // Films & Screenshots: the owner's films and screenshots, and the film
     // player (docs/apps/studio/films.md).
     api.register(Box::new(super::films::Films));
@@ -327,7 +330,7 @@ pub fn register(api: &mut Api) {
     // The link to the user's Codex account, and New asset made with it.
     api.register(Box::new(super::codex::CodexApi));
     api.register(Box::new(super::new_asset::NewAssetApi));
-    // review.*: work left for the owner's verdict in the Review panel
+    // review.*: work left for the owner's verdict in History
     // (app::review).
     api.register(Box::new(super::review::ReviewApi));
     // The Scripts tool: the open map's scripts read, links and builtins.

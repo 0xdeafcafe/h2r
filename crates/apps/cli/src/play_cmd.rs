@@ -675,6 +675,7 @@ pub(crate) fn run_with_theater(
     let mut frame_stats = timeline::phase::Config::from_env();
     let mut no_watermark = false;
     let mut flags: Vec<settings::Flag> = Vec::new();
+    let mut play_mix = None;
     let mut live = crate::play_live::LiveOpts::default();
     let mut film_out = None;
     let mut level_flag: Option<String> = None;
@@ -790,7 +791,21 @@ pub(crate) fn run_with_theater(
                     ..Default::default()
                 });
             }
-            "--set" => flags.push(crate::settings_cmd::set_flag(&val()?)?),
+            "--set" => {
+                let text = val()?;
+                match crate::settings_cmd::set_flag(&text) {
+                    Ok(flag) => {
+                        if flag.key == boot::setting_defs::GAME_SANDBOX.key {
+                            play_mix = None;
+                        }
+                        flags.push(flag);
+                    }
+                    Err(why) => {
+                        let Some(id) = text.strip_prefix("game.sandbox=") else { return Err(why) };
+                        play_mix = Some(id.to_owned());
+                    }
+                }
+            }
             "--film" => film_out = Some(PathBuf::from(val()?)),
             "--editor" => editor_flag = true,
             "--forge" => forge_flag = true,
@@ -945,6 +960,12 @@ pub(crate) fn run_with_theater(
     // Our settings: flags (--fps, --set), then the environment, then
     // <data>/settings.toml, then each default. A bad value is reported and
     // the next source used.
+    if let Some(id) = play_mix {
+        let set = workspace::GameSet::read(boot::packages::baked().0, &data, &|_| true);
+        let sources = workspace::card::sandboxes_of(&set.loaded()).map_err(anyhow::Error::msg)?;
+        let installed: Vec<_> = sources.iter().map(|s| s.id.as_str()).collect();
+        boot::sandbox::set_play_mix(&id, &installed).map_err(anyhow::Error::msg)?;
+    }
     let (store, problems) = boot::setting_defs::load(&data, &flags);
     for p in problems {
         eprintln!("play: {p}");

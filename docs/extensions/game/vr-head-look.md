@@ -1170,6 +1170,7 @@ persistent connection (`ship/platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
  "origin":{"yaw":<rad>,"p":[x,y,z]},
  "hands":[{"grip":{"q":[..],"p":[..]}, "aim":{"q":[..],"p":[..]},
            "v":[x,y,z], "w":[x,y,z], "ok":3}, {..}],
+ "cursor":<panel generation or 0>, "press_id":<original press pose id or 0>,
  "pointers":[{"pos":[u,v],"down":false,"pressed":false},
              {"pos":null,"down":false,"pressed":false}],
  "pad":{"b":<bits>, "edge":<bits>, "lx":f,"ly":f,"rx":f,"ry":f,
@@ -1230,11 +1231,12 @@ grip is released; Menu pressed first is a plain Menu. The app
 controllers each frame after `xrSyncActions`; with no focus the sample
 is not sent and the Mac sees silence.
 
-On the menu panel the dominant controller's aim ray is the pointer and its
-trigger the click; the host does the hit test against the panel it placed
-(`menu_panel::drive`, [vr-menu-panel.md](vr-menu-panel.md)), only on an
-accepted pose while a menu owns the pad. B goes back. Leaving the panel or
-disconnecting clears the ray. The post's `pointers` field is not read.
+On a menu panel the Quest draws and posts the same dominant-hand hit.
+The Mac accepts the point and trigger edge for the active panel generation
+on an admitted pose. Clients that omit `cursor` use the Mac's hand ray.
+B goes back. Leaving the panel or disconnecting clears the ray.
+See [VR menu panel](vr-menu-panel.md#from-aim-to-selection) for filtering,
+press positions and the `x-h2-cursor` answer.
 
 The answer to each post may carry `x-h2-rumble: <left u16>,<right u16>`;
 the app applies it to the controllers' motors every frame it lasts
@@ -1277,7 +1279,7 @@ dead connection cannot freeze the head.
 | Store (drawing) | `input_hands::hands::set_at`; `input_hands::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
 | Admit (sim) | `input_hands::hand_admit::submit(0, Sample)`: head, hands, grips and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
 | Pad | `input_hands::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
-| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` ([vr-menu-panel.md](vr-menu-panel.md)) |
+| Answer | the 204 (200 when sending cursor pictures) carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` with `x-h2-cursor` for an interactive menu ([vr-menu-panel.md](vr-menu-panel.md)) |
 
 `pad.b` and `pad.edge` use one mask per Touch control (`input_hands::headset::bit`, matching `pose.h` on the headset); the masks and what each control does are the table under [the pad](#hands-and-pad) above and `headset::BINDINGS`.
 

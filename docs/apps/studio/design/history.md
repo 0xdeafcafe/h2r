@@ -48,15 +48,17 @@ What a package changes of Halo 2 is another question. That is on
 | The words | What the entry did, as a sentence. The label beside them renames it |
 | The line under them | Who, when, how many edits, which package, and what took it back |
 | The cards | One for each thing the entry changed, when there are more than one |
-| The picture | The thing before and after |
-| The values | What changed as names and units a form uses, each with its own **Restore value** |
-| The strip of time | Every entry from left to right, evenly apart, with its days and save points. Drag it to look at an earlier time |
+| The picture | The subject named in the comparison bar fills the document width |
+| The values | Aligned pairs below the picture, with **Restore value** where that value can be restored separately |
+| The strip of time | Saved entries from left to right. Blue marks the selection and gold marks save points. Drag to look back. Now has its own mark |
 
 The picture gets the room. The cards go first when there is little, and the
 values take four rows until **Show all**. There is no bar of tools and no
 pane at the right.
 
 ## The list
+
+Fold a day by its heading. Its count stays visible. Navigation follows the visible entries. A save point has a name and a gold line. The strip still covers the full saved history.
 
 | Group | Holds |
 |---|---|
@@ -85,6 +87,26 @@ A person's own words win. Empty, the entry gets its own back.
 | Blue dot | It waits for you |
 | Yellow dot | It is not saved |
 | Faint | It was undone, or it is later than what is looked at |
+
+## Saved entries
+
+**Its history** on a package opens History filtered to that package. **Saved
+entries**, in the package's About pane and in History for a package, opens
+every save on its own. Each row says who saved it, when, how many rows it
+changed and which levels it reaches. Search by name, author, level or field.
+Choose **Anyone**, **You** or **Agents**, or press a column heading to sort.
+
+Pick a save and press F2 to rename it. Return or leaving the field keeps
+the name. Escape cancels the draft and keeps Saved entries open.
+Copy on a focused save row copies its visible columns.
+
+Follow a related save or undo the picked save. Its rows show the game's
+value and the value before and after the save. Pick a text row to see its
+lines, with additions and removals marked. Up, Down, Page Up, Page Down,
+Home and End move through the lines. Hold Shift to extend the selection.
+Copy takes the lines picked, or all the lines. Escape clears a line
+selection before closing the dialog. Undoing an individual save adds
+another. If a later save wrote the same place, the reason stands by the save.
 
 ## Before and after
 
@@ -128,6 +150,13 @@ There is nothing to list, so there is no list. No path is asked for.
 
 What an assistant made is shown like any other entry, with what it was asked
 for and a field to say what to change. **Keep this one** leaves a part out.
+The review state filter also finds proposals after a verdict or a request
+for changes. **View > Review** opens History on proposals.
+
+A proposal's detail has its note, its target and the controls for what it is.
+Pictures can be made again. Concept boards have Key, Pick and Settle, and
+look proposals have the measured outlines to confirm. **Open it** goes to
+an editable target. The owner gives the verdict in History.
 
 ```text
 Outpost by the ruin [a]                                          [Keep] [Discard]
@@ -299,13 +328,11 @@ and that is an entry.
 - A map that is open with unsaved edits stays as it is, and so does everything
   else. Save them or let them go first.
 
-## Commits
+## Versions saved outside Studio
 
-A package folder that is in a Git repository of its own has its commits in the
-same list, by their author's name. A repository round the whole of Studio's
-data folder does not count. A commit shows its files before and after, 60 of
-them at most. It is not undone here: that is Git's, on
-[the Git page](../project-history.md#the-git-page).
+Versions saved outside Studio in a package's own folder appear by author.
+One shows up to 60 files before and after. The controls for those versions
+are in [the package's About pane](../project-history.md#keep-a-package-in-git).
 
 ## Keys
 
@@ -316,6 +343,7 @@ The list has them in `app/shortcuts.rs` (`Context::History`).
 | Up, Down | The entry above, the entry below |
 | Left, Right | Moves the line |
 | `1`, `2`, `3` | Line, side by side, blink |
+| `+`, `-`, `0` | Zoom in, zoom out or fit the focused picture |
 | `K` | Keeps what waits, or saves what is not saved |
 | Delete | Undoes the entry, or discards what waits or a save point |
 | `O` | Opens what the entry changed |
@@ -326,6 +354,8 @@ The list has them in `app/shortcuts.rs` (`Context::History`).
 | `/` | Finds |
 
 ## How it works
+
+`change.timeline` reads the History list and sets a selection and comparison mode. The same selection drives the list, document and strip. It leaves verdicts to the owner. See [the agent calls](../agent-api/agent-api-workspace.md#changes).
 
 `Past` (`App::past`) holds the list (`Book`), what each entry that was looked
 at changed (`Detail`), and what the page shows (`Page`). The page draws it and
@@ -444,8 +474,6 @@ this with 20,000 entries: one counts the changes that are read
   levels again, and the Games page has a deleted one back
   ([games.md](games.md)). It could be one by a log beside `maps.json`, with
   **Undo it** and **Do it again** as the Games page's own delete and put back.
-- A package cannot be put in a repository from its Properties. The Git page
-  does that.
 
 ## Not verified
 
@@ -453,6 +481,5 @@ this with 20,000 entries: one counts the changes that are read
 
 ## Related
 
-[Component kit](../component-kit.md), [Changes](changes.md),
-[the project's history](../project-history.md),
+[Component kit](../component-kit.md), [Package](package.md),
 [the package's journal](../../../tools/workspace/package-journal.md).

@@ -7,6 +7,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use content::disc_mark::{self, Way};
 use live_hle::account_setup::{self, LocalEntry};
 use live_proto::hopper::map_variants::{EntryVariant, Table, VariantsDoc};
 use live_proto::hopper::{FULL_HOPPER_QUERY, HALO_2_HOPPER_FILE};
@@ -33,6 +34,13 @@ const UNREADABLE: &str = "Live answered something unreadable";
 pub struct Publish {
     pub document: PackageDocument,
     pub files: Vec<(String, Vec<u8>)>,
+}
+
+impl Publish {
+    pub(super) fn check_disc(&self, way: Way) -> Result<(), String> {
+        let files = self.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+        disc_mark::check_package(&self.document.manifest, files, way).map_err(|why| why.to_string())
+    }
 }
 
 /// A package Live took.
@@ -144,6 +152,8 @@ fn read<T: for<'de> Deserialize<'de>>(reply: ureq::Response) -> Result<T, String
 /// them. `sent` counts the files as they go. Files Live has already are
 /// answered at once, so a share that broke off carries on where it was.
 pub(super) fn publish(entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
+    // Check the whole batch before the first file goes to the store.
+    p.check_disc(Way::Upload)?;
     let live = Caller::of(entry)?;
     for (name, bytes) in &p.files {
         store(&live, bytes).map_err(|e| format!("{name}: {e}"))?;
@@ -180,6 +190,9 @@ pub(super) fn reword(
     picture: Option<&[u8]>,
     sent: &AtomicUsize,
 ) -> Result<(), String> {
+    if let Some(bytes) = picture {
+        disc_mark::check("The picture", bytes, Way::Upload).map_err(|why| why.to_string())?;
+    }
     let live = Caller::of(entry)?;
     if let Some(bytes) = picture {
         store(&live, bytes).map_err(|e| format!("The picture: {e}"))?;

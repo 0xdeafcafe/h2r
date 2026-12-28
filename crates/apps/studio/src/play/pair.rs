@@ -266,6 +266,8 @@ pub enum Request {
     GameAudio(bool),
     /// Rebuild a held editor game only when its own document changed setup.
     SetupChanged(String),
+    /// Play a sandbox once, scoped to the document whose setup was validated.
+    TryMix { document: String, world: u64, setup: super::setup::Setup },
     StartOwnVariant(String),
     /// Preview the built package map in Studio's own game.
     StartPackage(super::launch::PackageMap),
@@ -380,7 +382,7 @@ impl Request {
             }
             Self::Need(_) if !link.paired => Some("no game runs for it: play the level first (F5)"),
             Self::StartOwn | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
-            | Self::Launch(_) | Self::LaunchSimulation { .. } if !link.can_play => {
+            | Self::TryMix { .. } | Self::Launch(_) | Self::LaunchSimulation { .. } if !link.can_play => {
                 Some("open a scenario first, and wait for the game link and any playtest to finish")
             }
             Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings
@@ -423,6 +425,7 @@ impl Request {
             Self::Play | Self::PlayAnswer(..) | Self::WalkHere(_) | Self::Simulate | Self::StartOwn | Self::StartAtRest
                 | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
                 | Self::StartPackage(_) | Self::StartXbox(_) | Self::StartStage | Self::StartVrScene(_) | Self::Launch(_)
+                | Self::TryMix { .. }
                 | Self::LaunchSimulation { .. }
                 | Self::GetIn(_) | Self::Need(_)
         )

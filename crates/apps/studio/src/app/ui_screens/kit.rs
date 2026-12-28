@@ -44,6 +44,8 @@ pub(super) struct Kept {
     /// None in it: the menu's map has no such picture.
     icons: HashMap<String, Option<Arc<Picture>>>,
     grounds: Option<Option<Grounds>>,
+    /// The current menu without one picture, or with a font mark added.
+    trial: Option<(u64, String, Option<char>, Arc<Picture>)>,
 }
 
 fn key(view: &str, options: &Options) -> String {
@@ -79,6 +81,35 @@ fn ground(from: &From<'_>, view: &str, of: impl FnOnce(Option<&str>) -> String) 
 }
 
 impl UiScreens {
+    /// Draw the target again, leaving the document and its undo stack alone.
+    /// The caller takes just the target's rectangle from this picture. A
+    /// transparent replacement must show the panel beneath the old image.
+    pub(crate) fn icon_trial(&mut self, id: &str, glyph: Option<char>) -> Option<Arc<Picture>> {
+        let rev = self.shot()?.rev;
+        if let Some((at, piece, mark, picture)) = &self.gallery.kit.trial
+            && (*at, piece.as_str(), *mark) == (rev, id, glyph)
+        {
+            return Some(picture.clone());
+        }
+        let shot = self.shot()?;
+        let mut view = shot.view.as_ref().or(shot.retail_view.as_ref())?.clone();
+        if let Some(c) = glyph {
+            let w = view.widgets.iter_mut().find(|w| w.id == id)?;
+            let super::Kind::Text { text, .. } = &mut w.kind else { return None };
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push(c);
+        }
+        let c = self.drawn(("an icon trial", rev), |s| {
+            let from = s.shown_disc().map_or(From::Synthetic, From::Disc);
+            Ok(render_view_where(&view, from.source(), &|w| glyph.is_some() || w.id != id, false))
+        })?.ok()?;
+        let picture = Arc::new(Picture { width: c.width, height: c.height, rgba: c.rgba });
+        self.gallery.kit.trial = Some((rev, id.to_owned(), glyph, picture.clone()));
+        Some(picture)
+    }
+
     /// View `view` of the kit with `options`, if it is drawn.
     pub fn sample(&self, view: &str, options: &Options) -> Option<&Sample> {
         self.gallery.kit.samples.get(&key(view, options))

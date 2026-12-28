@@ -523,6 +523,8 @@ impl FileDrop {
 /// The clipboard's state.
 #[derive(Clone, Debug, Default)]
 pub struct Interact {
+    /// Open the shortcut editor on a row, optionally showing a clash.
+    pub(crate) show_shortcut: Option<(usize, Option<super::shortcuts::Chord>)>,
     clip: Option<Clip>,
     /// Text the window has yet to put on the system clipboard.
     outgoing: Option<String>,
@@ -872,6 +874,10 @@ impl App {
     /// reason (`drop.apply`).
     #[cfg(feature = "native")]
     pub fn take_file(&mut self, path: PathBuf) {
+        if (self.dialog_open("scenarios") || self.dialog_open("open-package")) && is_source(&path) {
+            self.dialogs.open_path = Some(path);
+            return;
+        }
         // While the assistant is typed in, it goes along with the message.
         if self.frame.assistant.keys {
             return self.assistant_attach(path);
@@ -883,6 +889,13 @@ impl App {
         // With Games in front it is one more for the list.
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Games) && (is_source(&path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc"))) {
             return self.games_add(&path);
+        }
+        if let Some(id) = self.cover_drop_target()
+            && path.extension().is_some_and(|ext| ["png", "jpg", "jpeg"].iter().any(|e| ext.eq_ignore_ascii_case(*e)))
+        {
+            let params = serde_json::json!({"id": id, "file": path});
+            self.package_command(super::package_doc::method::PACKAGE_PICTURE, params);
+            return;
         }
         if self.make_picture_drop(&path) {
             return;

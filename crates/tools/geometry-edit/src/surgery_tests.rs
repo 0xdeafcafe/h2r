@@ -143,6 +143,10 @@ fn joining_rooms_welds_the_rim_keeps_other_caps_and_tests_the_floor() {
     assert!(s.join_snipped((0, 1), (0, 0)).is_err(), "same placement");
     assert!(s.join_snipped((0, 2), (1, 0)).is_err(), "no such cap");
     assert_eq!(s.rev(), rev);
+    let rev = s.rev();
+    assert!(s.check_join((0, 1), (2, 0)).is_err());
+    assert_eq!(s.check_join((0, 1), (1, 1)).unwrap(), Some(true));
+    assert_eq!(s.rev(), rev);
     assert_eq!(s.join_snipped((0, 1), (1, 1)).unwrap(), 3);
     let joined = &s.snipped()[3];
     assert_eq!(joined.crossing, Some(true));

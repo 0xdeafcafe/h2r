@@ -64,6 +64,10 @@ pub(crate) struct Focus {
     pub kinds: BTreeSet<BlockKind>,
     /// The volumes, by their row or the trigger volume tool.
     pub volumes: bool,
+    /// The only volume whose outline and caption are shown during isolation.
+    pub isolated_volume: Option<usize>,
+    /// The volume whose working outline is drawn by the face handles.
+    pub preview_volume: Option<usize>,
     /// The placements that the picture has no model of.
     pub unseen: Arc<BTreeSet<(BlockKind, usize)>>,
     /// What the pointer is over.
@@ -82,7 +86,8 @@ pub(crate) struct PictureMarks {
     drawn: Vec<Annotation>,
     drawn_ids: BTreeSet<Target>,
     focus: Focus,
-    built_focus: (BTreeSet<BlockKind>, bool),
+    built_volume_focus: (bool, Option<usize>, Option<usize>),
+    built_kinds: BTreeSet<BlockKind>,
     /// The quiet marker under the pointer `drawn` was made with.
     drawn_hover: Option<Target>,
     /// The placements with no model it was made with.
@@ -227,15 +232,17 @@ fn draw_prims(ui: &dear_imgui_rs::Ui, rect: [f32; 4], prims: &[Prim]) {
 }
 
 impl PictureMarks {
-    /// Draws the markers and volumes, then the captions, over the picture
-    /// at `rect` (x, y, w, h in points) seen from `camera`, and returns their rectangles for the selection's
-    /// label to keep clear of.
+    /// Draws the markers and volumes over the picture at `rect`.
     pub(crate) fn draw(&mut self, ui: &dear_imgui_rs::Ui, desk: &Desk<'_>, camera: &Camera, rect: [f32; 4], labelled: bool) -> Vec<[f32; 4]> {
+        self.draw_geometry(ui, desk, camera, rect);
+        mirror::draw_labels(ui, camera, rect, &self.labels, labelled, &[])
+    }
+
+    pub(super) fn draw_geometry(&mut self, ui: &dear_imgui_rs::Ui, desk: &Desk<'_>, camera: &Camera, rect: [f32; 4]) {
         let size = [rect[2].max(1.0) as u32, rect[3].max(1.0) as u32];
         self.refresh(desk, camera, size);
         // The game draws them while it holds them: `prims` is then empty.
         draw_prims(ui, rect, &self.prims);
-        mirror::draw_labels(ui, camera, rect, &self.labels, labelled)
     }
 
     /// Whether the game draws the markers and volumes
@@ -298,7 +305,8 @@ impl PictureMarks {
         // Compared in place: the layers are cloned only when they changed.
         let markers_rev = session.markers_rev();
         let text = (mirror::edited_game_type(), desk.text_rev());
-        let focus_changed = self.built_focus.0 != self.focus.kinds || self.built_focus.1 != self.focus.volumes;
+        let volume_focus = (self.focus.volumes, self.focus.isolated_volume, self.focus.preview_volume);
+        let focus_changed = self.built_volume_focus != volume_focus || self.built_kinds != self.focus.kinds;
         let rebuilt = sources_changed
             || focus_changed
             || !matches!(&self.built, Some((rev, layers, t)) if *rev == markers_rev && *layers == *desk.layers && *t == text);
@@ -312,7 +320,12 @@ impl PictureMarks {
                 layers
             });
             self.index = self.sources.index(session.markers(), shown.as_ref().unwrap_or(desk.layers), &BTreeSet::new());
-            self.built_focus = (self.focus.kinds.clone(), self.focus.volumes);
+            let (_, isolated, preview) = volume_focus;
+            self.index.retain(|a| a.volume.is_none_or(|i| {
+                isolated.is_none_or(|selected| selected == i) && preview != Some(i)
+            }));
+            self.built_volume_focus = volume_focus;
+            self.built_kinds.clone_from(&self.focus.kinds);
             self.labels = mirror::label_sources(desk, &self.index);
             self.built = Some((markers_rev, desk.layers.clone(), text));
         }

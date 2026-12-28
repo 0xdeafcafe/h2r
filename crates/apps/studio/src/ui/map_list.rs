@@ -1,22 +1,14 @@
-//! The map grid's cards, shown in the viewport while no map is open: a
-//! map with a card ([`crate::app::map_cards`]) has a thumbnail of its
-//! picture beside the game's name for it, and on hover the whole picture,
-//! the name, the description and a dim line saying where the file comes
-//! from. A map with none keeps its file name and icon, and its tooltip
-//! says what it is. The pictures share one GPU cache, keyed by row.
+//! The shared GPU picture cache. Home, the Guide and tag previews keep
+//! their own keys and share the upload and replacement path.
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
-use editor_core::map_groups::MapGroup;
 
 use crate::app::map_pack::Picture;
-use crate::theme::{self, icon};
 use crate::viewport::Gpu;
-
-/// The thumbnail's height in points.
-pub const THUMB: f32 = 18.0;
 
 struct Texture {
     _texture: wgpu::Texture,
@@ -29,23 +21,6 @@ struct Texture {
 #[derive(Default)]
 pub struct MapListUi {
     textures: HashMap<String, Texture>,
-}
-
-/// One row of the list.
-pub struct Row<'a> {
-    /// Unique in the list: the widget's ID and the picture's cache key
-    /// (`map-<name>`, `pack-<map>`, `pkg-<key>`, `h1-<name>`).
-    pub key: String,
-    /// The game's name for the map, else its file name.
-    pub label: &'a str,
-    /// Shown before the label when there is no picture.
-    pub icon: &'a str,
-    pub selected: bool,
-    pub picture: Option<&'a Arc<Picture>>,
-    /// Wrapped and dim under the name in the tooltip; may be empty.
-    pub description: &'a str,
-    /// The tooltip's last, dim line: the file and where it comes from.
-    pub from: &'a str,
 }
 
 impl MapListUi {
@@ -145,27 +120,3 @@ impl MapListUi {
         Some(tid)
     }
 }
-
-pub fn map_icon(group: MapGroup) -> &'static str {
-    match group {
-        MapGroup::SharedAndMenu => icon::LAYERS,
-        MapGroup::Halo1Sandbox => icon::MOUNTAIN,
-        MapGroup::Packages => icon::PACKAGE,
-        _ => icon::MAP,
-    }
-}
-
-/// Draw a heading when the next visible row starts a section.
-pub fn section(ui: &Ui, last: &mut Option<MapGroup>, group: MapGroup) {
-    if *last == Some(group) {
-        return;
-    }
-    *last = Some(group);
-    if group == MapGroup::SharedAndMenu {
-        crate::ui::kit::words::section(ui, format!("{}  {}", map_icon(group), group.label()));
-        crate::ui::kit::words::muted(ui, "Shared resources and menu screens");
-    } else {
-        crate::ui::kit::words::section(ui, group.label());
-    }
-}
-

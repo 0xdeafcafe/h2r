@@ -39,6 +39,7 @@ use level_picture::{Attached, Level, LevelLook, LevelPicture};
 use level_view::scene::Lit;
 use map::TagId;
 use native_render::world::Owner;
+use scenario_edit::gameplay_view::Batches;
 use scenario_edit::geometry::{Camera, Tri};
 use scenario_edit::layers::{LayerId, Layers};
 use native_render::clouds::Sun;
@@ -53,7 +54,7 @@ use crate::app::level_scenery::Scenery;
 use super::desk::Desk;
 use super::edited_surface::EditedSurface;
 use super::worn::Worn;
-use super::{Gpu, ground_picture, nav, upload_collision, water_picture};
+use super::{Gpu, ground_picture, nav, path_mesh, upload_collision, water_picture};
 use crate::app::level_fog::Haze;
 
 /// Mist and clouds drift from here, whichever level is on show.
@@ -182,6 +183,11 @@ impl EditPicture {
         let day = land.day.filter(|_| land.lit);
         open.vp.set_day(day);
         open.vp.set_overlays(!land.framed);
+        if let Some(preview) = path_mesh::preview(desk) {
+            open.vp.set_gameplay(gpu.device, gpu.queue, preview.marks.batches());
+        } else {
+            open.vp.set_gameplay(gpu.device, gpu.queue, &Batches::default());
+        }
         if day.is_some() {
             open.lay_light(gpu);
         }

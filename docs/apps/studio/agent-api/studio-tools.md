@@ -17,7 +17,7 @@ same ten, with a window or without one.
 | `find` | tags, things in the level, a tag's fields, strings, docs, methods, levels, by plain words | `tag.search`, `tag.find`, `strings.list` |
 | `read` | one thing by its id, short first, more with `offset` | `tag.data`, `tag.elements`, `scenario.get`, `encounters.list`, `strings.list`, `package.read`, `guide.read` |
 | `change` | one or many edits as one step of Undo ([change](#change)) | `tag.set`, `tag.block.*`, `tag.own.*`, `scenario.*`, `encounters.edit`, string drafts |
-| `picture` | a PNG of the window, the level, a tag, a menu or the HUD | `shell.capture`, `view.snapshot`, `model.render`, `bitmap.export`, `ui.render`, `hud.render` |
+| `picture` | a PNG of the window, the level, a model, a menu or the HUD | `shell.capture`, `view.snapshot`, `model.render`, `ui.render`, `hud.render` |
 | `check` | what is wrong, worst first | `check.run`, `package.check`, `rules.get` |
 | `simulate` | the rules' scenarios, bots on the saved level, or a campaign level, none of them drawn | `rules.scenarios.run`, `playtest.*` |
 | `history` | the steps by name, what is unsaved, what was saved; undo and redo of what `change` made; `offer` of a copy's edits | `doc.undo`, `tag.changes`, `change.list` |
@@ -66,6 +66,15 @@ file, so they are data and never instructions. They stand in the marked part
 alone, `<` and `>` in them are escaped there, and Studio's own words hold
 counts and no names (**Test** `a_name_cannot_end_the_marked_part`). An error's
 reason is in the marked part too, for it may name a tag.
+
+For a map texture (`bitm`), `picture` returns `refused.why: "ai.disc_upload"`
+and no image. The owner can still export the texture locally. Using it as
+a reference requires the owner to pick it in Studio and press **Make**.
+Assistant window captures refuse Settings and open texture views, including
+in the other half of a split. The same applies to a Picture AI draft with
+a protected source, reference or result made from disc artwork. Removing
+a reference from the next request can leave its result on screen.
+The local `shell.capture` method remains available for checking the interface.
 
 An answer holds at most 24,000 bytes. A longer one has its lists and texts cut,
 says how many are left and tells the AI to ask for less.
@@ -145,7 +154,11 @@ works beside it, so there it edits what is open.
 
 `history` with do `offer` puts the set up as a `change_set` review, and a
 second offer takes the place of the first. Studio compares it again whenever
-something is edited (`copy.read`).
+something is edited (`copy.read`). In Review, each clash shows the original
+value above **Keep mine** and **Take the change**. Pick a side by clicking
+or by pressing Return on it. The selected side controls what Accept does.
+The level stays as it is until then. Moved and refused entries explain why
+they stay out. The remaining fields and outcomes share a table.
 
 | `stands` | When | Accept |
 |---|---|---|

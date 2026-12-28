@@ -13,8 +13,8 @@ if [[ -n $asked ]]; then
     runs="$runs&head_sha=$sha"
 fi
 
-# Job names include the caller's name for a reusable workflow. Only the
-# latest attempt counts. Never substitute a different commit on an API error.
+# Job names include the caller's name for a reusable workflow. Read every page of the
+# latest attempt, including the test matrices. Never substitute a different commit on an API error.
 for ((page=1; ; page++)); do
     result=$(gh api "$runs&page=$page")
     candidates=$(jq -r --arg repo "$GITHUB_REPOSITORY" '
@@ -24,7 +24,7 @@ for ((page=1; ; page++)); do
     while read -r run commit; do
         [[ -n $run ]] || continue
         if [[ -n $asked && $commit != "$sha" ]]; then continue; fi
-        jobs=$(gh api "$repo/actions/runs/$run/jobs?per_page=100" |
+        jobs=$(gh api "$repo/actions/runs/$run/jobs?per_page=100" --paginate |
             jq -r --arg sha "$commit" '.jobs[] | select(.head_sha == $sha and .conclusion == "success") | .name')
         if [[ -z $asked ]]; then
             grep -Fxq 'Linux / ubuntu-latest' <<< "$jobs" || continue

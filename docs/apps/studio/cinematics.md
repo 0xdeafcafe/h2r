@@ -23,8 +23,9 @@ bound.
 **New cinematic** asks how it starts and makes a package cinematic
 ([Package cinematics](#package-cinematics)).
 
-**Go to → Cinematic drafts** opens a source draft with its timeline in a pane
-of the screen. Drafts are stored in the Studio data directory. Open a
+**Cinematic drafts** opens the draft workspace. The tree lists saved
+drafts and their timed cues. Pick a cue to inspect its source and edit
+it. Drafts are stored in the Studio data directory. Open a
 scenario and use **Compile into** to install the script in the open editor
 map. Its cues then appear in that scenario's Cinematics view. The cue being
 typed is written into the draft before **Compile into**, another cue or
@@ -231,7 +232,7 @@ reads the switch as the map plays it (`app::cinematics::bsp`):
 |---|---|---|
 | 1 | the scene's own literal `switch_bsp` / `switch_bsp_by_name` before the shot (`own_switch`) | that BSP |
 | 2 | the last literal switch before the call to the scene in a script that calls it, else in that one's callers, three levels up (`inherited`) | that BSP |
-| 3 | the BSP whose bounds hold the shot's camera point, or the cutscene flag its camera animation is put at (`anchor`, `holding`) | that BSP |
+| 3 | the structure containing the current shot's camera point, or the cutscene flag its camera animation is put at (`anchor`, `LevelCollision::locate`) | that BSP |
 
 A switch to an expression (`(switch_bsp (structure_bsp_index))`) is not
 followed. A level with one BSP has nothing to switch.

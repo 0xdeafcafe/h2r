@@ -18,7 +18,10 @@ crate_tree(
     name = "lib-tree",
     files = [
         ":src",
+        "//:Cargo.lock",
+        "//:content",
         "//:scripts",
+        "//:web",
     ],
 )
 
@@ -26,7 +29,10 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
+        "//:Cargo.lock",
+        "//:content",
         "//:scripts",
+        "//:web",
     ],
 )
 

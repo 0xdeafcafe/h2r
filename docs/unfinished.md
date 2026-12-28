@@ -102,7 +102,8 @@ picking one up. Finished features are in [features.md](features.md).
 
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
-| [History](apps/studio/design/history.md) | everything that was done in one list, values, levels, models, menus, textures, sounds and texts before and after, undo of any part, looking back, save points, commits | pictures of what is not saved; the open level itself as it was; the same entries in tag forms, on placed objects and in the assistant's cards; its own API methods; the Changes page folded into [the package's page](apps/studio/design/package.md), which has all of it but the saves; a look at that page with a real package and a disc | L | window, owner |
+| [Sandbox and HUD Design](apps/studio/design/hud-ui.md#sandbox-huds) | Six sources per mode, local HUD edits, fitted pictures and comparison | Verify the nine disc routes, live switching, edited package composition, browser imports, animated copies and the wide preview | L | [Game boundary](apps/studio/engine-needs.md), Studio and converters |
+| [History](apps/studio/design/history.md) | everything that was done in one list, values, levels, models, menus, textures, sounds and texts before and after, undo of any part, looking back, save points, commits | pictures of what is not saved; the open level itself as it was; the same entries in tag forms, on placed objects and in the assistant's cards; its own API methods; a look at that page with a real package and a disc | L | window, owner |
 | [Geometry editing](apps/studio/bsp-editing.md) | selection, the gizmo, shaping, painting, retexturing | re-clustering, the T-junction repair, a shader the BSP lacks; no game has loaded a saved patch | M | game |
 | [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying, selecting with a lasso | saving a snipped instance (slice 6), with its collision, physics and lightmap tables | L | game |
 | [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |
@@ -248,6 +249,7 @@ offers what the game reads and nothing more. For more, the engine needs:
 
 | Feature | Still to do | Size | Needs |
 |---|---|---|---|
+| [Cursors and buttons](apps/studio/design/controls.md) | check both window sizes, package art after relaunch, pad switching and remapping in play, and both eye views with the updated Quest viewer | M | window, browser, game, hardware |
 | [Halo 3 equipment](games/h3/equipment.md), [sound](games/h3/sound.md), [decals](games/h3/decals.md) | use, hear and see them in a game | S | game |
 | [Halo 3 vehicles](games/h3/vehicles.md) | drive them in a game | M | game |
 | [Halo 1 Race](games/h1/multiplayer/race.md) | race on a converted level, on foot and in a vehicle | S | game |
@@ -256,7 +258,7 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [the clouds' pane](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
 | [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |
 | [Voice cloning](apps/studio/voice-cloning.md) | run the whisper.cpp sidecar and tag rules against a disc | M | |
-| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first, and that a package made on the Changes page is there after a reload, with a picture picked on its own page, a tag saved into it for one level alone, a level's geometry, and what was placed on it. Then the file that is made for the original Xbox, a font downloaded, a camera track drawn in the World, the game types in one list, and a character posed (`ui/browser/pose_picture.rs`) and saved as a clip | M | browser |
+| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first, and that a package made in the Packages pane is there after a reload, with a picture picked on its own page, a tag saved into it for one level alone, a level's geometry, and what was placed on it. Then the file that is made for the original Xbox, a font downloaded, a camera track drawn in the World, the game types in one list, and a character posed (`ui/browser/pose_picture.rs`) and saved as a clip | M | browser |
 | [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
 | [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
 | [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane; what it waits on is in [the table above](#the-vr-page-what-the-renderer-and-the-game-do-not-give-yet) | S | game, hardware |

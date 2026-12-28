@@ -91,6 +91,20 @@ palette! {
     0x2e2e31 => 0xe3e3e8, 0x252526, 0.0; // Column seam
     0x2b2b2e => 0xe4e4e9, 0x252526, 0.0; // Cell seam
     0x2b2b2f => 0xf2f2f6, 0xf1f1f1, 0.0; // Nested list
+    0x4a4a50 => 0x747681, 0x2d2d30, 3.0; // Dialog outline
+    0x35353a => 0xfafafc, 0xf1f1f1, 0.0; // Dialog title
+    0x252527 => 0xe6e6ec, 0xf1f1f1, 0.0; // Dialog foot
+    0x1e1e20 => 0xffffff, 0xf1f1f1, 0.0; // Dialog list
+    0x0e639c => 0x005e9f, 0xffffff, 4.5; // Dialog pick
+    0xb4b4b8 => 0x50535c, 0x2d2d30, 4.5; // Dialog label
+    0xc25548 => 0xa32920, 0x3f3f46, 3.0; // Destructive outline
+    0xffb4a8 => 0x841c16, 0x3f3f46, 4.5; // Destructive action
+    0xff9d8f => 0x962119, 0x2d2d30, 4.5; // Dialog error
+    0xe9c15a => 0xe9c15a, 0x141416, 4.5; // Stage guide
+    0x56aaff => 0x56aaff, 0x141416, 4.5; // Stage link
+    0x1f1f21 => 0xf8f8fa, 0xf1f1f1, 0.0; // Pose thumbnail
+    0x67a7d3 => 0x145b8b, 0x1f1f21, 3.0; // Pose bones
+    0xc5e2f4 => 0x102e49, 0x1f1f21, 3.0; // Pose joints
     0x1c1c1e => 0xccccd3, 0x252526, 0.0; // Dialog seam
     0x1f3b57 => 0xd9ecfc, 0xf1f1f1, 0.0; // Picked card
     0x39393c => 0xc2c4cd, 0x1e1e1e, 0.0; // Diagram grid
@@ -304,6 +318,9 @@ mod tests {
             kit::TIP_LABEL, kit::SHEET_RULE, kit::SHEET_NONE, kit::SHEET_CLOSE, kit::SHEET_MARK,
             kit::ROW_LINE, kit::PLAYING, kit::NOTHING_OPEN, kit::PLAY_ON, kit::TICK_FILL,
             kit::TICK_LINE, kit::PRIMARY_LINE, kit::DANGER_LINE, kit::GLASS, kit::GLASS_TOP,
+            kit::TOOLTIP_LINE, kit::DIALOG_LINE, kit::DIALOG_HEAD, kit::DIALOG_FOOT, kit::DIALOG_RULE,
+            kit::DIALOG_WELL, kit::DIALOG_PICK, kit::DIALOG_LABEL, kit::DIALOG_DANGER, kit::DIALOG_LOSS,
+            kit::DIALOG_ERROR, kit::STAGE_GOLD, kit::STAGE_LINK, kit::POSE_BG, kit::POSE_BONE, kit::POSE_JOINT,
             kit::SPACE, kit::SPLASH_LABEL, kit::SPLASH_TEXT, kit::SPLASH_DIM,
             t::STAGE_RECORD, t::STAGE_READBACK, t::BYTES_NUMBER, t::BYTES_CHOICE,
             t::BYTES_TEXT, t::BYTES_REFERENCE, t::BYTES_POINTER, t::BYTES_PAYLOAD,

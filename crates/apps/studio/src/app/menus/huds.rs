@@ -191,7 +191,7 @@ impl App {
     pub fn menus_hud_draw(&mut self, name: &str) {
         let rev = self.menus_hud_rev(name);
         let drawn = self.menus_hud_with(name, |session| {
-            let picture = session.draw(&HudState::default()).ok_or("It has nothing to draw")?;
+            let picture = session.draw(&HudState::playing()).ok_or("It has nothing to draw")?;
             Ok(Arc::new(half(&picture.canvas)))
         });
         if let Some(drawn) = drawn {

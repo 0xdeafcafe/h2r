@@ -22,6 +22,32 @@ The tool decides three things: the options bar, the right pane and what a
 click does. Everything else stays put. The frame round it is
 [the shell](shell.md).
 
+## World shortcuts
+
+While playing, the **Game** pane shows who has the keys, the game’s
+answers to edits, bots and what Stop keeps. **Next start** holds the
+launch choices. See [the game view](../game-view.md#bots).
+
+Shift+P takes Place and brings Pieces forward. Option+C opens Perspective
+at the bar, with framing, flying speed, lens and connected camera modes.
+Option+V opens Show. Use a layer's menu to solo it or restore the other
+layers. Placements can be hidden separately from their marks. Dragging a
+placement over Show opens the list of drop targets. Drawing includes the
+light, guide and visibility choices. Block-out owns its grid step.
+
+The socket opens the same menus with `world.tool {"menu":"perspective"}`
+or `world.tool {"menu":"show"}`. Middle click opens the selection menu at
+the pointer. Add uses the ground hit there. A middle drag still pans.
+Shift+N and Shift+O open the same precision controls.
+
+On desktop, Place includes Launcher even with no piece in hand. Select
+a lift or pad, aim at a landing place, choose Up or Forward and set an
+apex or let the editor choose it. Aim writes the direction and impulse.
+Changes to shared physics affect the other copies. The map and the
+physics tag have their own undo steps. Scatter accepts a box, circle,
+volume or flag, a palette entry or a copy of the selection. One thing
+clears a brush mix. Paint pieces opens Paint.
+
 ## Tools
 
 | Key | Tool | Right pane | Click | Drag |
@@ -149,6 +175,22 @@ types have it, and its state in the running game with **Put it back**. Many
 picked at once show the values they share; the rest say "differ" and a typed
 value goes to all. A trigger volume has its box and what uses it.
 
+**Faces** puts a square at each face centre. Drag one or choose a side,
+enter a signed distance and press **Move face**. Positive goes outwards.
+**Keep opposite** holds the far side still. Untick it to grow or shrink
+both sides equally. Each length stops at 0.01 units. **Isolate** hides other
+trigger outlines. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
+picks the front face. Sides 0 to 5 are back, front, right, left, bottom and top.
+
+**Used by** opens the matching trigger, condition or action in the open
+events script. Kill and structure links use volume indices. A sound action
+can use a named area as its source. **Sound** opens placed sound scenery,
+whose reach is a sphere or a vertical cylinder. **Fog** opens the mist
+document. Neither shape is stored on the trigger. Background sound, reverb
+and atmospheric fog belong to structure clusters. Planar fog uses planes
+and the level's fog palette. See `scnr.txt`, `sbsp.txt` and `fog_.txt` in
+`crates/formats/tag-defs-data/defs/`.
+
 A piece of the level itself is picked only while the **Structure** is what is
 worked on (its row in the Level pane): what it is, its material as a tag field,
 how often it stands, and **Go to it** and **Edit its shape**. A light, a decal or
@@ -187,7 +229,8 @@ to. Those of its cinematics are a count, and a press on it opens Cinematics.
 
 | To | Do |
 |---|---|
-| Pick one | A press on its row, or on it in the picture |
+| Pick one | Press its row in Level → Cameras or in the Camera pane, or pick it in the picture. All three share the selection |
+| Try a lens | Change **Lens** in the Camera pane. Only the view changes. The value also appears in Perspective |
 | Move it in 3D | Its arrows, or its ring with **Turn** in the options bar |
 | Fly it | **Look through it**, or a double click on its row. The view is the camera then: what moves the one moves the other |
 | Place it | **Put it where I look from**, or its numbers in the pane |
@@ -244,12 +287,19 @@ is seen where it will be before it is put down
 | **Along a path** | Takes the Path tool with the piece as what it lays |
 | **Scatter** | A drag draws a box or a circle. Every point shows its piece, and **Place n** in the pane puts them down as one step of Undo |
 
+**Level → Paths** lists the draft and the placed recipes. Pick one to
+work on it and double-click to frame it. The Path pane groups the length,
+count and budget with Place. Gold labels trim the ends of the curve. The
+preview uses the chosen meshes and identifies pieces it cannot show.
+[Path tool](../../../tools/path-array/studio-path-tool.md) covers spacing,
+placement limits and which changes Undo can recover.
+
 | Band of the pane | What is there |
 |---|---|
 | The piece | Its picture, size, triangles and the levels that have it. A press goes to the Library |
-| How it lands | On the ground, with the slope, onto the marker near it. A scatter keeps its own answers and always lies on the ground |
+| How it lands | On the ground, with the slope, onto the marker near it. Scatter has its own ground and slope settings |
 | Each one differs | Turn, tilt and roll; in a scatter, turn and size |
-| Scatter | Box or circle, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
+| Scatter | Box, circle, volume or flag, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
 | More like this | Up to six pictures. A press takes that one |
 | Room in the level | How many of its kind there are, and the most there can be |
 

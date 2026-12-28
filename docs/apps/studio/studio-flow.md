@@ -351,12 +351,20 @@ Studio and the in-game palette use the same object and block-out names
 from `forge::palette`. Placement search matches the row, target and full
 tag path. The selected placement remains visible when the query changes.
 
-**Add placement** opens a searchable palette with weapons, vehicles, scenery, blockout pieces, prefabs,
-spawns and goals. Choosing an item arms it for a surface on the variant's
-loaded map.
+The Forge tab shares the World picture and keeps its own pane positions.
+The left pane shows the budget and searchable palette, including favourites,
+recent pieces, weapons, vehicles, scenery, block-out pieces, prefabs, spawns
+and goals. Choose a piece and click a surface, or drag it to the picture.
+Both routes use the same grid and budget. A connected game can report its
+object pool. Without that reading only the known limits appear.
 
-The panel shows the play-form variant check used by Save and Export, and **Start in Forge** starts the own game. Live upload and budget
-details are folded separately.
+The right pane follows the selected placement. A row and its picture share
+the same variant target even when deleting an entry changes the display
+indices. An object's seven game types keep at least one tick. Spawners
+use their own fields. Open a row's menu to delete it or restore a changed
+level entry. The pane also shows the play-form check for Save and Export,
+**Start in Forge** and the Live upload fold. Links, Nav and AI are game
+tools. Volumes, Emitters, Shape and Paint have no editable variant records.
 
 | Step | Action | API |
 |---|---|---|
@@ -492,9 +500,8 @@ by thing, before and after, the levels it reaches, what it is made of, its
 picture and words, its marks, **Send to a game**, **Share** and **Export**.
 
 **New package...** in the Packages root or the toolbar's **Saves to** list creates
-a local package, makes it the edit target and opens it. Its name field has
-the keyboard and Enter creates; the ID the name makes is checked as it is
-typed (`edit_target::new_package`), and a taken one is named before
+a local package, makes it the edit target and opens it. The first row becomes the name field. It takes the keyboard and Return
+creates the package. Studio checks the ID as the name is typed (`edit_target::new_package`), and a taken one is named before
 anything closes. **Add to package**
 in the shared header adds a manifest item for a source already in the
 selected local package. A tag header supplies its tag path to the form.

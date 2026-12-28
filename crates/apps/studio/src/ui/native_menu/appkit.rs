@@ -83,6 +83,7 @@ define_class!(
 /// What the window keeps of the menu it built: the target (an NSMenuItem
 /// does not retain its target), the items by tag, and the state last set.
 struct Installed {
+    keys: crate::app::shortcuts::bindings::Layout,
     target: Retained<MenuTarget>,
     entries: Vec<Entry>,
     rules_focus: bool,
@@ -273,6 +274,7 @@ fn build(menus: &[Menu]) -> Option<()> {
         .collect();
     INSTALLED.with(|cell| {
         *cell.borrow_mut() = Some(Installed {
+            keys: crate::app::shortcuts::bindings::current(),
             target,
             items,
             shown,
@@ -314,6 +316,25 @@ pub(super) fn sync(states: &[State], rules_front: bool) {
         if installed.rules_front != rules_front {
             installed.rules_front = rules_front;
             installed.update_save();
+        }
+        // AppKit keeps a copy of each key. Update only after an edit, before
+        // it can intercept a chord that now belongs to a different command.
+        if !installed.rules_focus {
+            let keys = crate::app::shortcuts::bindings::current();
+            if keys != installed.keys {
+                for (item, &entry) in installed.items.iter().zip(&installed.entries) {
+                    if super::keeps_key_in_window(entry) { continue }
+                    let key = super::Key::parse(&super::key_text(entry));
+                    let shown = NSString::from_str(key.as_ref().map_or("", |k| k.chars.as_str()));
+                    let mask = key.as_ref().map_or(0, super::Key::appkit_mask);
+                    // SAFETY: installed items are NSMenuItems on the main thread.
+                    unsafe {
+                        let _: () = msg_send![&**item, setKeyEquivalent: &*shown];
+                        let _: () = msg_send![&**item, setKeyEquivalentModifierMask: mask];
+                    }
+                }
+                installed.keys = keys;
+            }
         }
         let Installed { items, entries, shown, rules_focus, .. } = installed;
         for (((item, entry), shown), want) in

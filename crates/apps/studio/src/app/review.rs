@@ -1,6 +1,5 @@
 //! Reviews (docs/apps/studio/agent-api/agent-api-media.md, "Reviews"):
-//! the work agents leave for the owner's verdict, listed by the Review
-//! panel (`ui/review.rs`) and `review.*` (`api/review.rs`).
+//! the work agents leave for the owner's verdict, listed by the History page (`ui/review.rs`) and `review.*` (`api/review.rs`).
 //!
 //! An item names its **target**: a bitmap slot, a screen or a tag. It is
 //! `pending` until a verdict: `accepted`, `changes_asked` (with the
@@ -479,10 +478,6 @@ pub struct Reviews {
     seq: u64,
     /// The file the list was read from and saves to.
     file: Option<PathBuf>,
-    /// The item the panel shows.
-    pub selected: Option<u64>,
-    /// Set when an item is opened: the panel comes to the front.
-    pub focus: bool,
 }
 
 impl Reviews {
@@ -589,7 +584,7 @@ impl Reviews {
     }
 }
 
-/// One Review panel command.
+/// One History command.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReviewAction {
     /// Show an item and open its target.
@@ -916,7 +911,7 @@ impl App {
         if let Some(Target::Card(card)) = &item.target {
             if verdict == State::Accepted && !owner {
                 return Err(
-                    "only the owner's verdict approves a card: accept it in the Review panel".to_owned()
+                    "only the owner's verdict approves a card: accept it in History".to_owned()
                 );
             }
             if let Some(to) = self.reference_verdict_plan(card, verdict)? {
@@ -930,7 +925,7 @@ impl App {
             && verdict == State::Accepted
         {
             if !owner {
-                return Err("only the owner accepts a concept set: Accept it in the Review panel".to_owned());
+                return Err("only the owner accepts a concept set: Accept it in History".to_owned());
             }
             let receipt = self.concept_accept(set)?;
             moved = Some(format!(
@@ -943,7 +938,7 @@ impl App {
         if let Some(Target::LookProposal(look)) = &item.target {
             match verdict {
                 State::Accepted if !owner => {
-                    return Err("only the owner accepts a look: Accept it in the Review panel".to_owned());
+                    return Err("only the owner accepts a look: Accept it in History".to_owned());
                 }
                 State::Accepted => {
                     let receipt = self.look_accept(look)?;
@@ -965,7 +960,7 @@ impl App {
         if let Some(Target::ChangeSet(set)) = &item.target {
             match verdict {
                 State::Accepted if !owner => {
-                    return Err("only the owner accepts a change set: Accept it in the Review panel".to_owned());
+                    return Err("only the owner accepts a change set: Accept it in History".to_owned());
                 }
                 State::Accepted => moved = Some(self.change_set_accept(set)?),
                 State::Discarded => moved = Some("your level stays as it is".to_owned()),
@@ -984,7 +979,7 @@ impl App {
                 State::Accepted => {
                     if !owner {
                         return Err(
-                            "only the owner moves the debug key: Accept it in the Review panel"
+                            "only the owner moves the debug key: Accept it in History"
                                 .to_owned(),
                         );
                     }
@@ -1242,17 +1237,40 @@ impl App {
         Ok(job)
     }
 
-    /// Shows item `id` in the panel and opens its target: the bitmap's
+    /// Open History on the work that needs a verdict.
+    pub(crate) fn open_review_history(&mut self) {
+        self.open_tool_page(super::shell::LinkPage::History);
+        self.past.page.saves_open = false;
+        self.past.page.package_id = None;
+        self.past.page.filter = super::past::Filter { reviews_only: true, ..Default::default() };
+        self.past.pick(None);
+    }
+
+    /// Open its target tab, then show the item in History.
+    pub fn review_open(&mut self, id: u64) -> Result<(), String> {
+        self.sync_reviews();
+        if self.reviews.get(id).is_none() {
+            return Err(no_item(id));
+        }
+        let target = self.review_target(id);
+        self.open_tool_page(super::shell::LinkPage::History);
+        self.past.look(None);
+        self.past.page.choosing = false;
+        self.past.page.saves_open = false;
+        self.past.page.package_id = None;
+        self.past.page.filter = Default::default();
+        self.past.pick(Some(format!("review:{id}")));
+        target
+    }
+
+    /// Opens its target: the bitmap's
     /// image in the Textures tool, the screen in the UI Screens tool
     /// (drawn as `ui.render` draws it), the tag in its editor, a plan's
     /// read in World. Every route goes through the one resolver
     /// ([`App::go`]), so a review opens the tab a Problems row or a pick
     /// of the same asset opens.
-    pub fn review_open(&mut self, id: u64) -> Result<(), String> {
-        self.sync_reviews();
+    pub(super) fn review_target(&mut self, id: u64) -> Result<(), String> {
         let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
-        self.reviews.selected = Some(id);
-        self.reviews.focus = true;
         match &item.target {
             Some(Target::Bitmap { bitmap, image }) => {
                 let tag = self.review_bitmap(&item)?;

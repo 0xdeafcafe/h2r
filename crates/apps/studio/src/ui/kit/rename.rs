@@ -49,21 +49,25 @@ pub(crate) struct Draft<T> {
     before: String,
     typed: String,
     focus: bool,
+    /// The whole name is picked as the field opens, so typing replaces it.
+    all: bool,
+    /// The caret goes to the end as the field opens again after a refusal.
+    end: bool,
     problem: Option<String>,
 }
 
 impl<T> Draft<T> {
     pub(crate) fn new(of: T, name: &str) -> Self {
-        Self { of, before: name.to_owned(), typed: name.to_owned(), focus: true, problem: None }
+        Self { of, before: name.to_owned(), typed: name.to_owned(), focus: true, all: true, end: false, problem: None }
     }
 
     pub(crate) fn unfocused(mut self) -> Self {
-        self.focus = false;
+        (self.focus, self.all) = (false, false);
         self
     }
 
     pub(crate) fn focus(&mut self) {
-        self.focus = true;
+        (self.focus, self.all, self.end) = (true, true, false);
     }
 
     pub(crate) fn text(&self) -> &str {
@@ -72,7 +76,8 @@ impl<T> Draft<T> {
 
     pub(crate) fn refuse(&mut self, why: String) {
         self.problem = Some(why);
-        self.focus();
+        // What was typed is there to be put right.
+        (self.focus, self.all, self.end) = (true, false, true);
         crate::perf::keep_drawing("rename refusal");
     }
 
@@ -88,9 +93,20 @@ impl<T> Draft<T> {
         field: TextField<'_>,
         check: impl FnOnce(&str) -> Result<(), String>,
     ) -> Option<Option<String>> {
+        self.field_checked(ui, field, false, check)
+    }
+
+    pub(crate) fn field_checked(
+        &mut self,
+        ui: &Ui,
+        field: TextField<'_>,
+        keeps_on_leave: bool,
+        check: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Option<Option<String>> {
         let width = field.width();
-        self.edit(ui, width, false, |w, text| {
-            field.with_width(w).show(ui, text);
+        let field = if self.all { field.select_all() } else { field };
+        self.edit(ui, width, keeps_on_leave, |w, text, end| {
+            field.with_width(w).show_at_end(ui, text, end);
             false
         }, check)
     }
@@ -105,8 +121,8 @@ impl<T> Draft<T> {
         hint: &str,
         check: impl FnOnce(&str) -> Result<(), String>,
     ) -> Option<Option<String>> {
-        self.edit(ui, box_.width, true, |w, text| {
-            Boxed { width: w, ..box_ }.show(ui, |w| field::typed(ui, id, text, hint, w))
+        self.edit(ui, box_.width, true, |w, text, end| {
+            Boxed { width: w, ..box_ }.show(ui, |w| field::typed_at_end(ui, id, text, hint, w, end))
         }, check)
     }
 
@@ -115,7 +131,7 @@ impl<T> Draft<T> {
         ui: &Ui,
         width: f32,
         keeps_on_leave: bool,
-        field: impl FnOnce(f32, &mut String) -> bool,
+        field: impl FnOnce(f32, &mut String, &mut bool) -> bool,
         check: impl FnOnce(&str) -> Result<(), String>,
     ) -> Option<Option<String>> {
         if std::mem::take(&mut self.focus) {
@@ -126,7 +142,7 @@ impl<T> Draft<T> {
             (ui.calc_text_size(why)[0] + space::WORD).min(width * 0.6)
         });
         let before = self.problem.as_ref().map(|_| self.typed.clone());
-        let entered = field(width - gap, &mut self.typed);
+        let entered = field(width - gap, &mut self.typed, &mut self.end);
         let done = finish(ui, keeps_on_leave).or(entered.then_some(true));
         let left = ui.is_item_deactivated();
         if before.is_some_and(|text| text != self.typed) && done != Some(false) {
@@ -217,7 +233,7 @@ mod tests {
         assert_eq!(draft.answer(|name| unique(name, ["taken"])), None);
         assert_eq!(draft.typed, "Taken ");
         assert_eq!(draft.problem.as_deref(), Some("That name is already taken"));
-        assert!(draft.focus);
+        assert!(draft.focus && draft.end && !draft.all);
         draft.typed = "  ".into();
         assert_eq!(draft.answer(|_| Ok(())), None);
         assert_eq!(draft.problem.as_deref(), Some("Enter a name"));

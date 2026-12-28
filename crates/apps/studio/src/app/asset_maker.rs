@@ -28,6 +28,8 @@ pub(super) mod picture_references;
 /// a file's (`app::commands::catalogue`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum New {
+    /// Choose Sound in the shared New dialog.
+    Sound,
     /// Pictures like one of the game's, on the Make page.
     Like,
     /// A picture or a sound from a script, on the Make page.
@@ -75,6 +77,7 @@ impl App {
     /// Starts `what`. The one that has nothing to start with says so.
     pub fn make_new(&mut self, what: New) {
         match what {
+            New::Sound => self.dialogs.new_map.get_or_insert_default().route = 3,
             New::Like | New::Code => {
                 self.make_show(if what == New::Like { View::Like } else { View::Code });
                 self.maker.ui.like = None;
@@ -105,6 +108,12 @@ impl App {
     /// tag path, verdict or word of the last one carries over to it.
     pub fn make_show(&mut self, view: View) {
         let ui = &mut self.maker.ui;
+        use crate::asset_maker::Route;
+        let route = match view { View::Like => Route::Like, View::Code => Route::Code };
+        if ui.route != route {
+            ui.route = route;
+            ui.said = None;
+        }
         if ui.view != view {
             ui.view = view;
             ui.tag.clear();
@@ -546,7 +555,7 @@ impl App {
         // Where the import and the recipe go, checked before anything is written.
         let target = check_target(&data, package, made_as, tag).map_err(refused)?;
         let dir = recipe_dir(&target.dir, &target.file);
-        let rel = dir.strip_prefix(&target.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+        let rel = hostfs::slash_path(dir.strip_prefix(&target.dir).unwrap_or(&dir));
         let ext = script.extension().and_then(|e| e.to_str()).unwrap_or("go");
         let (script_file, params_file) = (format!("{name}.{ext}"), format!("{name}.params.json"));
         let record = json!({
@@ -896,7 +905,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![need(PACKAGE, f.package)];
         }
         (K::Model, R::Ai) => {
-            c.none = Some("ick has no model generator: ai.generate's model kind has no provider");
+            c.none = Some(super::model_view::blank::NO_MODEL_MAKER);
         }
         (K::Shader, R::Classic) => {
             c.maker = "New tag (shad), then the shader editor";
@@ -1015,7 +1024,7 @@ impl App {
         Ok("The brush's bench sets Material by face role".into())
     }
 
-    /// File > New, **Material look from a concept**: the Review panel, on the
+    /// File > New, **Material look from a concept**: the History, on the
     /// newest concept board when there is one. What it says once open.
     pub fn make_open_concepts(&mut self) -> String {
         let newest = self
@@ -1025,13 +1034,12 @@ impl App {
             .rev()
             .find(|i| matches!(i.kind, super::review::Kind::ConceptSet))
             .map(|i| i.id);
-        self.reviews.focus = true;
         match newest {
             Some(id) => {
-                self.reviews.selected = Some(id);
-                "The concept board is in the Review panel: Key a painting, then the look is made from it".into()
+                let _ = self.review_open(id);
+                "The concept board is in History: Key a painting, then the look is made from it".into()
             }
-            None => "No concept board yet: an agent makes one (concept.generate), and it shows in the Review panel".into(),
+            None => "No concept board yet: an agent makes one (concept.generate), and it shows in History".into(),
         }
     }
 }
@@ -1074,10 +1082,10 @@ mod tests {
         for k in [MakeKind::Sound, MakeKind::Model, MakeKind::Shader, MakeKind::Effect] {
             assert_eq!(state(k, MakeRoute::Ai), "none", "{k:?}");
         }
-        // An AI maker names its image source and promises words only.
+        // An AI maker names its image source and sends only pictures a person picked.
         let ai = table.iter().find(|c| c.kind == MakeKind::Bitmap && c.route == MakeRoute::Ai).unwrap();
         assert_eq!(ai.source, Some("codex"));
-        assert!(ai.input.contains("never a retail picture"));
+        assert!(ai.input.contains("picked pictures"));
         for k in MakeKind::ALL {
             assert_eq!(MakeKind::of(k.id()), Some(k));
         }
@@ -1093,7 +1101,7 @@ mod tests {
         assert_eq!(ai.state(), "needs");
         assert_eq!(ai.missing(), vec![SOURCE]);
         let material = cell(MakeKind::Material, MakeRoute::Ai, &f, "codex");
-        assert_eq!(material.missing(), vec![BLOCKOUT, SOURCE]);
+        assert_eq!(material.missing(), vec![SOURCE], "a level it is for is a help, not a must");
         let shader = cell(MakeKind::Shader, MakeRoute::Classic, &Facts { shad: false, ..facts(true) }, "codex");
         assert_eq!(shader.missing(), vec!["New tag offers shad"]);
         assert_eq!(ai.json()["missing"], json!([SOURCE]));

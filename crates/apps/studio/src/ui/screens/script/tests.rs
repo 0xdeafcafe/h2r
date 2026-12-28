@@ -64,8 +64,8 @@ fn the_page_has_its_list_its_text_and_its_panes() {
             "pane-scripts-scripts>##scripts-find",
             HELPER,
             MAIN,
-            "win:pane-scripts-about",
-            "win:pane-scripts-problems",
+            "win:pane-scripts-running",
+            "win:pane-scripts-calls",
         ] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
@@ -88,6 +88,7 @@ fn a_press_in_the_list_shows_a_script_and_back_goes_back() {
 fn what_a_script_refers_to_and_what_uses_it_are_a_press_away() {
     page("scripts-links", true, |h, app| {
         press(h, app, HELPER);
+        press(h, app, "pane-scripts-running>###script-properties");
         press(h, app, "pane-scripts-about>###script-use-Script(1)");
         assert_eq!(on(app), "main");
         let link = shown(app, |_, e, _| nav::references(&e.links).into_iter().find(|r| r.name == "helper").unwrap().link).unwrap();
@@ -183,7 +184,7 @@ fn new_asks_a_name_and_shows_what_it_made() {
 fn the_functions_are_found_and_put_in_at_the_cursor() {
     page("scripts-functions", true, |h, app| {
         press(h, app, HELPER);
-        press(h, app, "pane-scripts-about>Functions");
+        press(h, app, "pane-scripts-running>Functions");
         press(h, app, "pane-scripts-builtins>##builtins-find");
         h.step(app, &Step::Type("invented_watch".into())).unwrap();
         frames(h, app, 2);
@@ -197,7 +198,7 @@ fn the_functions_are_found_and_put_in_at_the_cursor() {
 #[test]
 fn the_functions_are_by_what_they_are_for_and_the_unnamed_are_folded() {
     page("scripts-groups", true, |h, app| {
-        press(h, app, "pane-scripts-about>Functions");
+        press(h, app, "pane-scripts-running>Functions");
         // The invented names say nothing of what they are for.
         for part in ["builtins-other", "builtin-2", "builtins-unnamed"] {
             let part = format!("pane-scripts-builtins>###{part}");
@@ -220,7 +221,7 @@ fn the_functions_are_by_what_they_are_for_and_the_unnamed_are_folded() {
 fn a_function_is_put_in_from_the_search_with_the_keys_alone() {
     page("scripts-functions-keys", true, |h, app| {
         press(h, app, HELPER);
-        press(h, app, "pane-scripts-about>Functions");
+        press(h, app, "pane-scripts-running>Functions");
         press(h, app, "pane-scripts-builtins>##builtins-find");
         h.step(app, &Step::Type("invented_".into())).unwrap();
         frames(h, app, 2);
@@ -237,7 +238,7 @@ fn a_function_is_put_in_from_the_search_with_the_keys_alone() {
 #[test]
 fn the_recordings_say_what_they_hold_and_which_one_does_not_read() {
     page("scripts-recordings", true, |h, app| {
-        press(h, app, "pane-scripts-problems>Recordings");
+        press(h, app, "pane-scripts-calls>Recordings");
         assert!(h.scene.find("pane-scripts-recordings>###recording-event-0").is_ok());
         press(h, app, "pane-scripts-recordings>###recording-1");
         assert!(h.scene.find("pane-scripts-recordings>###recording-event-0").is_err(), "it does not read");
@@ -247,7 +248,8 @@ fn the_recordings_say_what_they_hold_and_which_one_does_not_read() {
 #[test]
 fn the_game_is_asked_only_while_it_runs() {
     page("scripts-game", true, |h, app| {
-        press(h, app, "pane-scripts-problems>In the game");
+        assert!(h.scene.items.iter().all(|i| !i.label.contains("script-hold")));
+        press(h, app, "pane-scripts-running>###script-expression");
         press(h, app, "pane-scripts-game>##script-eval");
         h.step(app, &Step::Type("(+ 1 2)".into())).unwrap();
         h.step(app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();

@@ -77,6 +77,7 @@ struct Added<'a> {
     strings: &'a BTreeMap<u32, String>,
     st: &'a HudState,
     said: BTreeMap<u32, String>,
+    weapons: Vec<bool>,
 }
 
 /// Whether the game puts a value where the string `name` stands.
@@ -85,6 +86,10 @@ fn is_value(name: &str) -> bool {
 }
 
 impl Answers for Added<'_> {
+    fn weapon(&self, hud: usize) -> bool {
+        self.weapons[hud]
+    }
+
     fn text(&self, _hud: usize, w: &Widget) -> Option<String> {
         // A number and the player's name are not its string's.
         if w.flags() & 9 == 0
@@ -408,7 +413,48 @@ impl HudSession {
 
     /// Draws the current HUD (and those drawn with it) at `st`.
     pub fn draw(&mut self, st: &HudState) -> Option<Picture> {
-        self.draw_of(st, None)
+        self.draw_of(st, None, None)
+    }
+
+    /// Blend the current HUD and its companions straight onto a clean game
+    /// frame fitted to this player's cell. All hit boxes, checks and edits
+    /// remain in the plain drawing's 640 by 480 space.
+    pub fn draw_on(
+        &mut self,
+        st: &HudState,
+        canvas: render::Canvas,
+        window: crate::shapes::Window,
+        pinned: bool,
+    ) -> Option<render::Canvas> {
+        let (_, size) = crate::shapes::cells(&[window], &[st.mode]);
+        let [w, h] = size.map(|n| n as usize);
+        if size != [canvas.width, canvas.height] || w.checked_mul(h)?.checked_mul(4)? != canvas.rgba.len() {
+            return None;
+        }
+        let backdrop = render::Backdrop { canvas, window, pinned };
+        Some(self.draw_of(st, None, Some(backdrop))?.canvas)
+    }
+
+    /// Draw a single player's view, returning placements in the same pixels
+    /// as the canvas. Editing still uses offsets relative to the authored anchors.
+    pub fn draw_window(
+        &mut self,
+        st: &HudState,
+        window: crate::shapes::Window,
+        pinned: bool,
+        before: bool,
+    ) -> Option<Picture> {
+        if window.size[1] != render::H || !(1..=crate::shapes::MOST).contains(&window.size[0]) {
+            return None;
+        }
+        let (_, [width, height]) = crate::shapes::cells(&[window], &[st.mode]);
+        let canvas = render::Canvas::matte(width, height);
+        let backdrop = Some(render::Backdrop { canvas, window, pinned });
+        if before {
+            self.draw_original(st, backdrop)
+        } else {
+            self.draw_of(st, None, backdrop)
+        }
     }
 
     /// Draws of the current HUD the widgets `keep` keeps, and nothing with
@@ -416,10 +462,10 @@ impl HudSession {
     pub fn draw_only(&mut self, st: &HudState, keep: &dyn Fn(WidgetKey) -> bool) -> Option<Picture> {
         let mut some = self.open.get(&self.current?.0)?.clone();
         some.widgets.retain(|w| keep(w.key));
-        self.draw_of(st, Some(&some))
+        self.draw_of(st, Some(&some), None)
     }
 
-    fn draw_of(&mut self, st: &HudState, only: Option<&Hud>) -> Option<Picture> {
+    fn draw_of(&mut self, st: &HudState, only: Option<&Hud>, backdrop: Option<render::Backdrop>) -> Option<Picture> {
         let id = self.current?;
         if self.tables.is_none() {
             self.tables = Localization::read(&mut self.map).ok();
@@ -433,8 +479,8 @@ impl HudSession {
             }
         };
         let said = said(&self.map, &huds, self.tables.as_ref(), &self.typed, &self.strings, self.say);
-        let added = Added { strings: &self.strings, st, said };
-        Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
+        let added = Added { strings: &self.strings, st, said, weapons: self.weapons(&huds) };
+        Some(render::draw_on(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added, backdrop))
     }
 
     /// The current HUD as the map has it, with no edit.
@@ -444,6 +490,10 @@ impl HudSession {
 
     /// Draws [`HudSession::before`].
     pub fn draw_before(&mut self, st: &HudState) -> Option<Picture> {
+        self.draw_original(st, None)
+    }
+
+    fn draw_original(&mut self, st: &HudState, backdrop: Option<render::Backdrop>) -> Option<Picture> {
         let before = self.before()?;
         if self.tables.is_none() {
             self.tables = Localization::read(&mut self.map).ok();
@@ -452,8 +502,14 @@ impl HudSession {
         huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
         let none = BTreeMap::new();
         let said = said(&self.map, &huds, self.tables.as_ref(), &Typed::new(), &none, self.say);
-        let added = Added { strings: &none, st, said };
-        Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
+        let added = Added { strings: &none, st, said, weapons: self.weapons(&huds) };
+        Some(render::draw_on(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added, backdrop))
+    }
+
+    fn weapons(&self, huds: &[&Hud]) -> Vec<bool> {
+        huds.iter().map(|h| {
+            self.entry(h.id).is_some_and(|entry| entry.owners.iter().any(|o| &o.group.0 == b"weap"))
+        }).collect()
     }
 
     /// Tag `id`'s name.

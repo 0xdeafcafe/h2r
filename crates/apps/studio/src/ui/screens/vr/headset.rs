@@ -22,7 +22,7 @@ use crate::ui::kit::chart::{Bar, Chart, Rule};
 use crate::ui::kit::device::Model;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, ink, size, space};
 use crate::ui::kit::{bar, live, row, touch};
 use crate::ui::screens::devices;
@@ -46,7 +46,7 @@ pub(super) struct Headset {
 
 impl Default for Headset {
     fn default() -> Self {
-        Self { picker: LevelPicker::default(), open: [true, true, true, true, false], asked: None, pose: false }
+        Self { picker: LevelPicker::default(), open: [true, false, false, false, false], asked: None, pose: false }
     }
 }
 
@@ -198,21 +198,54 @@ fn head(cx: &mut Cx<'_, '_>) {
         Some(d) => (d.name.clone(), format!("{}. {}", told::model(d), told::reach(d.reach))),
         None => ("No headset found".to_owned(), "Look on USB, or see how one is set up".to_owned()),
     };
-    let id = device.map(|d| d.id.clone());
     let left = at[0] + PICTURE + space::EDGE;
     let tool = x + w - space::EDGE - size::TOOL;
     let (dl, room) = (crate::theme::paint(), (tool - space::ICON - left).max(1.0));
     touch::text(ui, &dl, left, at[1], size::ROW, room, t::TEXT, &name);
     touch::text(ui, &dl, left, at[1] + size::ROW, size::ROW, room, t::DIM, &what);
     ui.set_cursor_screen_pos([tool, at[1]]);
-    if Tool::new("vr-its-page", Icon::Device, "On the Devices page", "Opens it there: what is on it, and how one is set up").show(ui) {
-        cx.app.devices.adds |= id.is_none();
-        if id.is_some() {
-            cx.app.devices.picked = id;
-        }
-        devices::open(cx.app);
+    if Tool::new("vr-its-page", Icon::Device, "Open Devices", "Show the headset, its files and setup")
+        .key(Bound::Own("D")).show(ui)
+    {
+        devices(cx);
     }
     touch::end_at(ui, [x, at[1] + PICTURE + space::ICON]);
+}
+
+pub(super) fn devices(cx: &mut Cx<'_, '_>) {
+    let hub = &mut cx.app.devices;
+    let id = hub.headset().map(|d| d.id.clone());
+    hub.adds = id.is_none();
+    hub.inspect = id.clone();
+    hub.performance = None;
+    hub.picked = id;
+    devices::open(cx.app);
+}
+
+/// The weapon picker shares its column with the actual headset status.
+/// The service reports one held pose, never a tracking bit per hand.
+pub(super) fn brief(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let start = ui.cursor_screen_pos()[1];
+    head(cx);
+    let play = &cx.studio.play.play;
+    let status = play.vr.status.as_ref().filter(|s| play.is_paired() && s.on);
+    let path = status.and_then(route);
+    let hz = status.and_then(|s| s.perf.transport.client_display_hz.or(s.perf.frames.display_hz));
+    let link = match (path, hz) {
+        (Some(route), Some(rate)) => format!("{route} · {rate:.0} Hz"),
+        (Some(route), _) => route.to_owned(),
+        (None, _) if status.is_some() => "Waiting for a headset".into(),
+        _ => "No stream".into(),
+    };
+    fact(ui, "connection", "Connection", &link, "Route and refresh rate reported by the headset");
+    let pose = match status {
+        Some(s) if s.pose_held => "Pose received",
+        Some(_) => "No pose",
+        None => "Unavailable",
+    };
+    fact(ui, "tracking", "Tracking", pose, "The game can also hold a test pose. It gives no separate reading per hand");
+    cx.room[1] = (cx.room[1] - (ui.cursor_screen_pos()[1] - start)).max(1.0);
 }
 
 /// Found, streamed to, paired: each with how it stands.
@@ -244,7 +277,7 @@ fn steps(cx: &mut Cx<'_, '_>, status: Option<&VrStreamStatus>) {
     if !play.vr.usb.is_empty() {
         said.push((Level::Info, plain_words(&play.vr.usb)));
     }
-    said.extend(quest.and_then(|(_, r)| r.as_ref().err()).map(|why| (Level::Warning, why.clone())));
+    said.extend(quest.and_then(|(_, r)| r.as_ref().err()).map(|why| (Level::Warning, crate::plain::told(why))));
     live::note(ui, "vr-usb", &said);
 
     let (busy, lab) = (play.vr.quest.busy(), play.over_lab());

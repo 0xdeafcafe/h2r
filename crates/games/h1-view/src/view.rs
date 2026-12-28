@@ -328,7 +328,7 @@ pub fn view(name: &str, map: &H1Map) -> H1View {
         editor_tags: map.tags().iter().filter_map(|tag| {
             let group = tag.group.0.to_be_bytes();
             matches!(&group, b"bitm" | b"mod2" | b"mode" | b"sbsp" |
-                b"antr" | b"magy" | b"trak" | b"unhi" | b"wphi" | b"grhi" | b"hudg" | b"hud#")
+                b"actv" | b"antr" | b"magy" | b"trak" | b"unhi" | b"wphi" | b"grhi" | b"hudg" | b"hud#")
                 .then(|| (group, tag.name.clone()))
         }).collect(),
         ..H1View::default()
@@ -625,6 +625,18 @@ mod tests {
         assert_eq!(p[1].label, "CTF flag 0");
         assert_eq!(p[2].label, "0: rocket launcher");
         assert!(p[2].fields.contains(&("respawn time", "30 s".into())));
+    }
+
+    #[test]
+    fn character_variants_are_listed_by_their_disc_name() {
+        use h1_map::testing::{Opts, Spec, build_with_extra_tags, compress};
+        let name = r"characters\example\scout";
+        let built = build_with_extra_tags(&Opts::default(), vec![
+            Spec { group: b"actv", parent: None, name, data: Some(vec![0; 16]) },
+        ]);
+        let map = H1Map::from_reader(Cursor::new(compress(&built.file))).unwrap();
+        let shown = view("example", &map);
+        assert!(shown.editor_tags.contains(&(*b"actv", name.to_owned())));
     }
 
     #[test]

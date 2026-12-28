@@ -410,6 +410,7 @@ pub fn ink(w: &Widget, m: &dyn Metrics) -> Option<Rect> {
     let Kind::Text {
         text,
         font,
+        caption_scale,
         justify,
         ..
     } = &w.kind
@@ -417,10 +418,11 @@ pub fn ink(w: &Widget, m: &dyn Metrics) -> Option<Rect> {
         return None;
     };
     let r = w.rect();
-    let lh = m.line_height(*font);
+    let scale = caption_scale.unwrap_or(1.0);
+    let y = |n: usize| (n as f32 * m.line_height(*font) as f32 * scale).round() as i32;
     let mut out: Option<Rect> = None;
     for (n, line) in text.split('\n').enumerate() {
-        let width = m.width(*font, line);
+        let width = (m.width(*font, line) as f32 * scale).round() as i32;
         if width == 0 {
             continue;
         }
@@ -430,11 +432,11 @@ pub fn ink(w: &Widget, m: &dyn Metrics) -> Option<Rect> {
                 Justify::Right => r.width() - width,
                 Justify::Centre => (r.width() - width) / 2,
             };
-        let top = i32::from(r.top) - n as i32 * lh;
+        let top = i32::from(r.top) - y(n);
         let l = Rect {
             top: top as i16,
             left: left as i16,
-            bottom: (top - lh) as i16,
+            bottom: (i32::from(r.top) - y(n + 1)) as i16,
             right: (left + width) as i16,
         };
         out = Some(match out {
@@ -1039,6 +1041,7 @@ mod tests {
             kind: Kind::Text {
                 text: "Enter the code".into(),
                 font: 1,
+                caption_scale: None,
                 justify: Justify::Left,
                 colour: [255, 255, 255],
             },

@@ -83,7 +83,7 @@ impl Play {
     pub(crate) fn keeps_renderer(&self, app: &App) -> bool {
         // A run of the simulation is the renderer's to draw: the game at
         // rest has none of it.
-        if self.upkeep.renderer_stays() || app.run_takes_the_world() {
+        if self.upkeep.renderer_stays() || app.run_takes_the_world() || app.areas.rendered.needs_drawing() {
             return app.pairing.level_view.shows(app.session.world_rev());
         }
         !self.handover.done && self.renderer_stands_in(app)

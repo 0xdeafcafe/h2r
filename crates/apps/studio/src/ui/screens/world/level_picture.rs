@@ -5,7 +5,8 @@
 
 #[cfg(any(feature = "native", feature = "web-screens"))]
 use crate::app::screen_kit::ui_kit::preview::level_preview::{Screen, Shape};
-use dear_imgui_rs::{Key, Ui};
+use content::map_list::{PREVIEW_H, PREVIEW_W};
+use dear_imgui_rs::{Key, TextureId, Ui};
 
 use super::land;
 use crate::app::map_picture::{Facts, shape_words, units, words_off};
@@ -13,24 +14,28 @@ use crate::app::App;
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::card::picture;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, TextField, area};
 use crate::ui::kit::form::{Property, band};
+use crate::ui::kit::keys;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::works::Works;
 use crate::ui::screens::model::free;
 use crate::ui::screens::parts::thumbnail;
 use crate::ui::shell::Cx;
-use crate::viewport::framing::Framing;
+use crate::viewport::framing::{Framing, SHAPE};
 
 pub(super) const ID: &str = "picture";
 
 #[cfg(any(feature = "native", feature = "web-screens"))]
 const SHAPES: [(&str, &str); 2] = [("4:3", "The screens as an old television has them"), ("Wide", "The screens in a window of 16 by 9")];
 const DESCRIPTION_ROWS: f32 = 4.0;
+const CROP_PREVIEW_W: f32 = 144.0;
 
 /// Whether its pane is in front.
 pub(super) fn holds(app: &App) -> bool {
@@ -39,16 +44,21 @@ pub(super) fn holds(app: &App) -> bool {
 
 /// What a press does with the frame up, for the status bar.
 pub(super) fn hint(app: &App) -> Option<String> {
-    app.map_picture.framing().then(|| "Drag the frame to move it, a corner or the wheel to size it. Enter sets the picture, Escape puts the frame away.".to_owned())
+    app.map_picture.framing().then(|| {
+        "Drag or use the arrows to move the frame. Hold Shift to move further. Drag a corner or scroll to resize. Enter takes the picture. Esc leaves framing.".to_owned()
+    })
 }
 
 /// Lends the World the frame before it is drawn, as `left` has it.
 pub(super) fn lend(cx: &mut Cx<'_, '_>, left: Option<Framing>) {
+    cx.studio.viewport.crop_source = None;
     let p = &cx.app.map_picture;
+    let keys = cx.focused && free(cx.ui);
     cx.studio.viewport.framing = p.framing().then(|| {
         let mut frame = left.unwrap_or_else(|| Framing::new(p.crop));
         // The agent API moves it too.
         frame.crop = p.crop;
+        frame.keys = keys;
         frame
     });
 }
@@ -63,11 +73,76 @@ pub(super) fn take_back(cx: &mut Cx<'_, '_>, left: &mut Option<Framing>) {
     if !(cx.focused && free(ui)) {
         return;
     }
+    keys::here(|| vec![Works {
+        place: "Level picture",
+        rows: [
+            ("Arrow keys", "Nudge the frame"),
+            ("Shift + arrows", "Move it further"),
+            ("Enter", "Take the level's picture"),
+            ("Esc", "Leave framing"),
+        ].into_iter().map(|(key, does)| (key.to_owned(), does.to_owned())).collect(),
+    }]);
     // Escape is the World's own (`App::step_out`).
     if ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false) {
         let done = cx.app.picture_from_view();
         say(cx, done);
     }
+}
+
+/// Framing actions for either the Picture pane or the Camera tool's pane.
+pub(super) fn framing_controls(cx: &mut Cx<'_, '_>, fixed: Option<&str>, id: &str) {
+    if !cx.app.map_picture.framing() {
+        return;
+    }
+    crop_preview(cx.ui, crop_source(cx));
+    let ui = cx.ui;
+    row(ui, |w, buttons| {
+        let off = fixed.or_else(|| cx.app.picture_wait());
+        let take = buttons.show(
+            Button::new(id, "Use this view", "What is in the frame becomes the level's picture. Undo puts the old one back")
+                .tone(Tone::Primary).key(Bound::Own("Enter")).width(w).off(off),
+        );
+        let cancel = buttons.show(
+            Button::new("picture-cancel", "Cancel", "Puts the frame away and keeps the level's picture")
+                .key(Bound::Own("Esc")).width(w),
+        );
+        if take {
+            let done = cx.app.picture_from_view();
+            say(cx, done);
+        }
+        if cancel {
+            let done = cx.app.frame_picture(false);
+            say(cx, done);
+        }
+    });
+}
+
+type CropSource = (TextureId, [[f32; 2]; 2]);
+
+fn crop_source(cx: &Cx<'_, '_>) -> Option<CropSource> {
+    if !cx.studio.viewport.picture_surface_drawn() || cx.app.picture_wait().is_some() {
+        return None;
+    }
+    let (texture, frame, shown) = cx.studio.viewport.crop_source?;
+    Some((texture, cx.app.map_picture.crop.texture_uv(frame, shown)?))
+}
+
+fn crop_preview(ui: &Ui, source: Option<CropSource>) {
+    let [x, y] = ui.cursor_screen_pos();
+    let room = ui.content_region_avail()[0];
+    let width = (room - 2.0 * space::edge()).clamp(1.0, CROP_PREVIEW_W);
+    let height = width / SHAPE;
+    let left = x + (room - width) * 0.5;
+    let top = y + space::icon();
+    let bounds = [[left, top], [left + width, top + height]];
+    if let Some((texture, uv)) = source {
+        picture::part(ui, texture, bounds, uv, crate::theme::IMAGE);
+    } else {
+        let size = format!("{PREVIEW_W} × {PREVIEW_H}");
+        let why = "Waiting for the level view";
+        picture::unavailable_at(ui, bounds, 1.0, &size, why);
+    }
+    end_at(ui, [x, bounds[1][1] + space::word()]);
 }
 
 fn say(cx: &mut Cx<'_, '_>, done: Result<(), String>) {
@@ -134,15 +209,11 @@ impl LevelPicture {
         let ui = cx.ui;
         let fixed = facts.fixed.as_deref();
         let up = cx.app.map_picture.framing();
+        if up {
+            framing_controls(cx, fixed, "picture-use");
+        }
         row(ui, |w, buttons| {
-            if up {
-                let off = fixed.or_else(|| cx.app.picture_wait());
-                let does = "What is in the frame becomes the level's picture. Undo puts the old one back";
-                if buttons.show(Button::new("picture-use", "Use this view", does).tone(Tone::Primary).key(Bound::Own("Enter")).width(w).off(off)) {
-                    let done = cx.app.picture_from_view();
-                    say(cx, done);
-                }
-            } else if buttons.show(Button::new("picture-frame", "Frame the view", "Puts a frame of the picture's shape over the level").width(w).off(fixed)) {
+            if !up && buttons.show(Button::new("picture-frame", "Frame the view", "Puts a frame of the picture's shape over the level").width(w).off(fixed)) {
                 let done = cx.app.frame_picture(true);
                 say(cx, done);
             }
@@ -398,5 +469,37 @@ mod tests {
     fn it_is_in_front_only_with_a_level() {
         let app = App::new();
         assert!(!holds(&app) && hint(&app).is_none());
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn cancel_puts_the_frame_away_and_keeps_the_picture_pane() {
+        use crate::app::Action;
+        use crate::app::world_tool::WorldTool;
+        use crate::headless::ONE_CONTEXT;
+        use crate::play::testing::Temp;
+        use crate::script::{Button as Press, Step};
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = Temp::new("picture-cancel");
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
+        app.dispatch(Action::OpenSource(dir.map("example")));
+        let form = app.session.form_defaults();
+        app.save_map_package(&form);
+        let mut h = super::super::tests::window(&mut app, WorldTool::Select);
+        app.dispatch(Action::LevelPicture);
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+        assert!(app.map_picture.framing());
+        assert!(h.scene.find("pane-world-picture>###picture-use").is_ok());
+        let before = app.picture_facts_held().unwrap().size;
+        h.step(&mut app, &Step::Click("pane-world-picture>###picture-cancel".into(), Press::Left)).unwrap();
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+        assert!(!app.map_picture.framing());
+        assert!(app.map_picture.open());
+        assert_eq!(app.picture_facts_held().unwrap().size, before);
+        assert!(h.scene.find("pane-world-picture>###picture-frame").is_ok());
+        assert!(h.scene.find("pane-world-picture>###picture-cancel").is_err());
     }
 }

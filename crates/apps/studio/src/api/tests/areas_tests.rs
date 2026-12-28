@@ -241,12 +241,21 @@ fn the_rendered_bsp_reads_no_game_and_a_pick_frames_without_switching() {
     assert_eq!(bsps[0]["name"], "floor");
     assert!(bsps[0]["bounds"].is_null(), "one BSP reads no bounds: {r}");
     assert_eq!((r["rendered"].clone(), r["loading"].clone(), r["on_level"].clone()), (Value::Null, Value::Null, json!(false)));
-    assert_eq!(r["label"], "Rendered BSP: no game");
+    assert_eq!(r["label"], "Floor");
+    assert_eq!(r["only"], false);
+    assert_eq!(api.call(&mut app, m::AREA_RENDER, json!({"menu":true})).unwrap_err().code, code::REFUSED);
     assert_eq!(r["refusal"], "no game runs this level");
     assert_eq!(r["follow"], true);
+    assert_eq!(r["current"], 0);
+    assert_eq!(r["why"], "camera");
+    let at = call(&mut api, &mut app, m::AREA_RENDERED, json!({"at":{"point":[1,2,3]}}));
+    assert_eq!(at["at"], 0);
 
     let picked = call(&mut api, &mut app, m::AREA_RENDER, json!({"bsp": "floor", "follow": false}));
     assert_eq!((picked["queued"].clone(), picked["follow"].clone()), (json!(false), json!(false)), "{picked}");
+    assert_eq!(picked["why"], "picked");
+    let resumed = call(&mut api, &mut app, m::AREA_RENDER, json!({"follow":true}));
+    assert_eq!(resumed["why"], "camera");
     assert!(app.areas.rendered.switch.is_none(), "no game: nothing waits to be sent");
     let e = api.call(&mut app, m::AREA_RENDER, json!({"bsp": 3})).unwrap_err();
     assert_eq!(e.code, code::REFUSED, "{e}");

@@ -183,6 +183,23 @@ fn the_forge_variants_kind_lists_a_package_item_and_it_opens_as_a_document() {
 }
 
 #[test]
+fn game_ticks_select_an_object_and_undo_as_one_property() {
+    let (_t, mut app, mut api) = setup("forge-games");
+    open_castle(&mut api, &mut app);
+    let before = call(&mut api, &mut app, m::FORGE_VARIANT_PLACE,
+        json!({"block":BlockKind::Crates.name(),"item":"bloc:objects\\invented\\crate","at":[1,2,3]}));
+    let target = before["things"].as_array().unwrap().iter().find(|t| t["games"].is_array()).unwrap()["target"].clone();
+    let after = call(&mut api, &mut app, m::FORGE_VARIANT_SET,
+        json!({"target":target,"field":"games","value":[1,2,3]}));
+    assert_eq!(after["selected"], target);
+    let games = |doc: &Value| doc["things"].as_array().unwrap().iter()
+        .find(|t| t["target"] == target).unwrap()["games"].clone();
+    assert_eq!(games(&after), json!([1,2,3]));
+    app.dispatch(Action::UndoDoc(Doc::Forge));
+    assert_eq!(games(&call(&mut api, &mut app, m::FORGE_VARIANT_READ, json!({}))), games(&before));
+}
+
+#[test]
 fn a_field_edit_is_one_undo_step_and_save_writes_the_package_item() {
     let (_t, mut app, mut api) = setup("forge-set");
     let asset = open_castle(&mut api, &mut app);

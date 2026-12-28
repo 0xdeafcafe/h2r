@@ -61,6 +61,9 @@ pub(super) struct Boards {
     sound: Span,
     /// A day: the hours a colour has keys at.
     day: Span,
+    match_hour: Option<i32>,
+    weights: crate::ui::kit::weight::Scale,
+    weight: u32,
     hours: Vec<Key>,
     /// Which of the two pictures is the large one, and how the small one is
     /// turned.
@@ -125,6 +128,9 @@ impl Default for Boards {
             grip: Grip::default(),
             sound: Span::sweeping(),
             day: Span::default(),
+            match_hour: None,
+            weights: Default::default(),
+            weight: 150,
             hours: [6.5, 12.0, 18.5].into_iter().zip(1..).map(|(at, id)| Key { id, at, value: None }).collect(),
             other: false,
             round: 0.0,
@@ -507,6 +513,20 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
     b.day(ui, [676.0, 130.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
     b.inset(ui, [208.0, 130.0]);
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Starting light. Drag or use Left and Right for whole hours.");
+    if let Some(h) = crate::ui::kit::day::match_hour(ui, 676.0, b.match_hour, None) {
+        b.match_hour = Some(h);
+    }
+    let _scope = ui.push_id("locked-clock");
+    crate::ui::kit::day::match_hour(ui, 676.0, Some(12), Some("The script has an error"));
+    drop(_scope);
+    b.weights.begin(ui, b.weight.max(200), 1000);
+    for (key, value, off) in [(0, b.weight, None), (1, 200, Some("Read only"))] {
+        let bar = crate::ui::kit::weight::Bar { id: &format!("kit-weight-{key}"), key, width: 360.0, value, limit: 1000, selected: key == 0, off };
+        if let Some(weight) = bar.show(ui, &mut b.weights) {
+            b.weight = weight;
+        }
+    }
     ui.dummy([1.0, t::space::EDGE]);
     crate::ui::kit::words::coloured(ui, t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip and plot: press a bar or a point, or Left and Right. Flat picture: wheel to zoom, Space and drag to move it");
     b.stage(ui, [316.0, 180.0]);

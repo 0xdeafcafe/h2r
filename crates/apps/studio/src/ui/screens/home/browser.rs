@@ -171,14 +171,14 @@ fn ways(ui: &Ui, app: &mut App) {
     pen.put(ui, |w| start::section_note(ui, "Carry on", "", w));
     let mut list = pen.inside(INSET);
     list.gap(space::ICON);
-    let tip = Tip::new("New scenario\u{2026}", "Builds a map of your own out of the disc: ground to shape, a sky and its spawns");
+    let tip = Tip::new("New level\u{2026}", "Builds a map of your own out of the disc: ground to shape, a sky and its spawns");
     let off = app.start.disc.is_none().then_some(NO_DISC);
     if list.put(ui, |w| Link::new("home-new-map", Icon::Add, tip).off(off).show(ui, w)) {
         app.dialogs.new_map.get_or_insert_default();
     }
     let tip = Tip::new("Your packages", "What each one changes, and the order they load in");
     if list.put(ui, |w| Link::new("home-packages", Icon::Package, tip).show(ui, w)) {
-        app.open_tool_page(LinkPage::Packages);
+        app.open_working_package();
     }
     pen.y = list.y + space::WORD;
     pen.put(ui, |w| start::section_note(ui, "Read", "", w));

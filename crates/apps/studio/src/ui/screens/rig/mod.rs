@@ -10,6 +10,7 @@
 
 mod bench;
 mod bones;
+mod export;
 mod matching;
 pub(super) mod picture;
 mod poses;
@@ -43,7 +44,7 @@ use crate::ui::pose::{self, Who, short_name};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How tall the poses start.
-const POSES_H: f32 = 216.0;
+const POSES_H: f32 = 166.0;
 const SHOW_W: f32 = 72.0;
 
 /// The benches of the screen, as [`RigBench::ALL`] has them.
@@ -189,6 +190,20 @@ fn rig_light(cx: &mut Cx<'_, '_>, width: f32) {
     let tip = Tip::new("Lit by", "The light he stands in. Its pane changes each lamp").key(Bound::Own("L"));
     if let Some(n) = Combo::new("rig-lit-by", tip, &shown, width).choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
         light.pick(n);
+    }
+}
+
+/// Quick changes stay next to the hands. The dedicated pane has the
+/// individual lamps, the backdrop settings and the saved light rigs.
+fn stage_rows(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let rows = Settings::new(ui, &["Light", "Background"]);
+    rows.show(ui, "Light", |width| rig_light(cx, width));
+    rows.show(ui, "Background", |width| pose::PoseUi::backdrop_row(ui, cx.app, width));
+    if crate::ui::kit::button::Button::new("rig-stage-edit", "Adjust light and background",
+        "Opens the individual lamps, light presets and background settings").icon(Icon::Sun).show(ui)
+    {
+        cx.app.pose.asked = Some(RigPane::Setting);
     }
 }
 
@@ -424,18 +439,23 @@ impl Rig {
         if hold.switch(self.hand.hold).show(ui) {
             self.hand.hold = !self.hand.hold;
         }
+        bar::gap(ui);
+        export::button(cx);
     }
 
     fn preview_settings(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let matching = cx.app.pose.bench == RigBench::Match;
-        let mut labels = vec!["Backdrop", "Lit by"];
+        let posing = cx.app.pose.bench == RigBench::Pose;
+        let mut labels = if posing { Vec::new() } else { vec!["Backdrop", "Lit by"] };
         labels.extend(if matching { &["From", "Clip"][..] } else { &["Turn about"][..] });
         let rows = Settings::new(ui, &labels);
-        if let Some(backdrop) = rows.show(ui, "Backdrop", |width| super::lit_by::backdrop(cx, "rig-backdrop", width)) {
-            cx.app.pose.background = backdrop.background();
+        if !posing {
+            if let Some(backdrop) = rows.show(ui, "Backdrop", |width| super::lit_by::backdrop(cx, "rig-backdrop", width)) {
+                cx.app.pose.background = backdrop.background();
+            }
+            rows.show(ui, "Lit by", |width| rig_light(cx, width));
         }
-        rows.show(ui, "Lit by", |width| rig_light(cx, width));
         if matching {
             self.table.settings(cx, &rows);
         } else {
@@ -547,7 +567,7 @@ impl Screen for Rig {
         ];
         // At rest he takes no pose.
         if app.pose.bench == RigBench::Pose {
-            panes.push(Pane::new(RigPane::Poses.id(), "Poses", Icon::Players, Place::Below).size(POSES_H));
+            panes.push(Pane::new(RigPane::Poses.id(), "Poses", Icon::Players, Place::Foot).size(POSES_H));
         }
         panes
     }
@@ -556,7 +576,7 @@ impl Screen for Rig {
         match place {
             Place::Left => Some(RigPane::Bones.id()),
             Place::Right => Some(RigPane::Properties.id()),
-            Place::Below => Some(RigPane::Poses.id()),
+            Place::Foot => Some(RigPane::Poses.id()),
             _ => None,
         }
     }
@@ -588,7 +608,7 @@ impl Screen for Rig {
             return;
         }
         let right = SHOW_W + bar::GAP + 2.0 * size::TOOL + bar::NEXT;
-        bar::ends(cx.ui, cx.room[0], right, |end| match end {
+        bar::tools(cx.ui, "rig-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => self.hand_tools(cx),
             bar::End::Right => self.view_tools(cx),
         });
@@ -645,7 +665,7 @@ impl Screen for Rig {
                 }
             }
             Who::Coming => {
-                feedback::empty(ui, "rig-comes", Icon::Players, "He is on his way", "He is read from the disc", None, room);
+                feedback::empty(ui, "rig-comes", Icon::Players, "Loading character", "Reading the model and skeleton from the disc", None, room);
             }
             Who::Nobody => crate::ui::kit::pane::window::inset(ui, "##rig-choose", room, || pose::choose(ui, cx.app, cx.gpu, &mut studio.map_list, &mut studio.pose)),
             Who::Away(c, why) => {
@@ -662,8 +682,11 @@ impl Screen for Rig {
                 self.keys(cx, c, true);
                 if cx.app.pose.bench == RigBench::Match {
                     self.matched(cx, c);
-                } else {
+                } else if !self.poses.draw_preview(cx, c) {
+                    let corner = cx.ui.cursor_screen_pos();
+                    let end = [corner[0] + cx.room[0], corner[1] + cx.room[1]];
                     self.view.draw(cx, c, &mut self.hand, &mut self.making);
+                    self.poses.accept_drop(cx, c, [corner, end]);
                 }
             }
         }

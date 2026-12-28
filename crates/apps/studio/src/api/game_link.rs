@@ -71,9 +71,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set sandbox (native or a game) and multiplayer loadout for this level in Play and Playtest. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), when the game starts (game_start: auto, when something needs it, gone again after minutes unused, the default, game.need lists the needs; background, at rest behind the level's picture as soon as a level opens, so Play drops in at once; play, when Play is asked for; never; live_world is its background as a switch), whether auto also gets it ready early when the machine is quiet and has room (warm_up, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it).",
-        r#"{"sandbox?":"native|halo1|halo2|halo3","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","game_start?":"auto|background|play|never","warm_up?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
-        r#"{"sandbox":"string","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","game_start":"auto|background|play|never","warm_up":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
+        "Read or set the sandbox ID (Map native, an installed preset or a mixed ID) and multiplayer loadout for this level in Play and Playtest. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), when the game starts (game_start: auto, when something needs it, gone again after minutes unused, the default, game.need lists the needs; background, at rest behind the level's picture as soon as a level opens, so Play drops in at once; play, when Play is asked for; never; live_world is its background as a switch), whether auto also gets it ready early when the machine is quiet and has room (warm_up, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it).",
+        r#"{"sandbox?":"native|halo1|halo2|halo3|installed ID|mix:…","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","game_start?":"auto|background|play|never","warm_up?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
+        r#"{"sandbox":"string","sandbox_sources":"[{id,label,campaign_player,multiplayer_player,axes}]","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","game_start":"auto|background|play|never","warm_up":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,
     ),
     def(
@@ -396,7 +396,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::GAME_SETTINGS => {
             use crate::play::pair::GameStart;
             use crate::play::setup;
-            let selected = setup::current(app).patch(p.0).map_err(|why| err(code::INVALID_PARAMS, why))?;
+            let current = setup::current(app);
+            let selected = current.clone().patch(p.0).map_err(|why| err(code::INVALID_PARAMS, why))?;
             let spawn = match p.opt_str("spawn")? {
                 None => app.pairing.spawn,
                 Some("auto") => None,
@@ -412,10 +413,13 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             for field in ["pause_while_editing","keep_game_loaded","live_world","game_audio","warm_up"] {
                 if p.get(field).is_some() { p.bool(field)?; }
             }
+            if p.0.get("sandbox").is_some() {
+                setup::check_sources(app, &selected.sandbox).map_err(|why| err(code::INVALID_PARAMS, why))?;
+            }
             if p.0.get("sandbox").is_some() || p.0.get("loadout").is_some() {
                 if app.pairing.play_state == crate::play::warm::PlayState::Playing
                     && !app.pairing.held
-                    && selected != setup::current(app)
+                    && selected != current
                 {
                     return Err(err(code::REFUSED, "Stop playing before changing Play setup"));
                 }
@@ -457,6 +461,15 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(json!({
                 "spawn": name,
                 "sandbox": selected.sandbox.id(),
+                "sandbox_sources": setup::sources(app).into_iter().map(|source| json!({
+                    "id": source.id,
+                    "label": setup::source_label(&source.id),
+                    "campaign_player": source.campaign_player,
+                    "multiplayer_player": source.multiplayer_player,
+                    "axes": vfs::level_map::Mix::AXES.into_iter()
+                        .filter(|axis| setup::supports_axis(&source.id, axis))
+                        .collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
                 "loadout": selected.json(),
                 "loadout_choices": {
                     "primary":setup::loadout::choices("primary"),
@@ -883,5 +896,33 @@ mod step_tests {
         with_route(&mut app, view.step);
         assert!(step(&mut app, json!({"action": "step"})).is_err());
         assert!(app.pairing.requests.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod sandbox_tests {
+    use super::*;
+
+    #[test]
+    fn settings_returns_the_canonical_mix_and_preserves_it_after_refusal() {
+        let (temp, session) = crate::play::testing::session("settings-mix");
+        let mut app = App::new();
+        app.session = session;
+        app.set_data_root(temp.0.clone());
+        crate::app::package_doc::new(&temp.0, "arena", "Arena").unwrap();
+        crate::app::package_doc::edit_target(&temp.0, Some("arena"), false).unwrap();
+        app.packages_changed();
+
+        let id = "mix:campaign=native,gameplay=native,bipeds=native,vehicles=native,weapons=native,hud=halo1";
+        crate::sandbox_library::save(&mut app, "Bound", id).unwrap();
+        crate::sandbox_library::bind(&mut app, "package:arena", Some("Bound")).unwrap();
+        let read = |app: &mut App| call(app, m::GAME_SETTINGS, &P(&json!({}))).unwrap();
+        let setup = read(&mut app);
+        assert_eq!(setup["sandbox"], "mix:hud=halo1,weapons=native,vehicles=native,bipeds=native,gameplay=native,campaign=native");
+        assert_eq!(setup["sandbox_sources"][0]["id"], "native");
+
+        let bad = json!({"sandbox": "not-installed", "game_audio": true});
+        assert_eq!(call(&mut app, m::GAME_SETTINGS, &P(&bad)).unwrap_err().code, code::INVALID_PARAMS);
+        assert_eq!(read(&mut app), setup);
     }
 }

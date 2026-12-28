@@ -144,6 +144,8 @@ pub(crate) enum Mark<'a> {
     Dashes(&'a [[[f32; 2]; 2]]),
     /// The line a drag is drawing, over any picture.
     Line { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
+    /// A preview of the brush, in its actual colour.
+    Stroke { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
     /// Lines one pixel of the screen wide, as round each piece of a model's
     /// skin.
     Wires { lines: &'a [[[f32; 2]; 2]], ink: [f32; 4] },
@@ -422,10 +424,11 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
                 }
             }
         }
-        Mark::Line { from, to, ink } => {
+        Mark::Line { from, to, ink } | Mark::Stroke { from, to, ink } => {
             let (a, b) = (lies.screen(*from), lies.screen(*to));
             dl.add_line(a, b, dark).thickness(3.0).build();
-            dl.add_line(a, b, theme::ink(*ink)).build();
+            let colour = if matches!(mark, Mark::Stroke { .. }) { theme::value_ink(*ink) } else { theme::ink(*ink) };
+            dl.add_line(a, b, colour).build();
         }
         Mark::Dots { at, ink, picked } => {
             let r = DOTS[usize::from(*picked)];

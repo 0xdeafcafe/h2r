@@ -155,15 +155,13 @@ impl Hand for Place {
             bar::gap(ui);
         }
         #[cfg(feature = "native")]
-        let scatter = cx.app.place_scatters();
+        let ground = if cx.app.place_scatters() { &mut cx.app.place_tools.scatter.spec.ground } else { &mut cx.app.tool_options.gravity };
         // The browser puts one down at a press.
         #[cfg(not(feature = "native"))]
-        let scatter = false;
-        let on = cx.app.tool_options.gravity || scatter;
-        let off = scatter.then_some("A scatter always lies on the ground");
+        let ground = &mut cx.app.tool_options.gravity;
         let does = "Rests each new thing on the ground under it";
-        if Tool::new("place-drop", Icon::Drop, "Rest on the ground", does).switch(on).off(off).show(ui) {
-            cx.app.tool_options.gravity = !on;
+        if Tool::new("place-drop", Icon::Drop, "Rest on the ground", does).switch(*ground).show(ui) {
+            *ground = !*ground;
         }
         #[cfg(feature = "native")]
         {
@@ -378,6 +376,10 @@ impl Hand for Path {
         self.pane.draw(cx);
     }
 
+    fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.app.read_path_preview_models();
+    }
+
     fn status(&self, app: &App) -> Status {
         let mut hint = crate::viewport::path_tool::hint(&app.desk());
         if hint.is_empty() {
@@ -416,15 +418,27 @@ impl Hand for Volume {
     }
 
     fn status(&self, _app: &App) -> Status {
-        Status { hint: "Drag on the ground to draw a box. Esc puts the tool away.".to_owned(), cells: Vec::new() }
+        Status { hint: "Drag on the ground to draw a box. Choose Faces to resize it.".to_owned(), cells: Vec::new() }
     }
 
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.volume_faces = false;
+        cx.studio.viewport.volume_isolate = false;
         cx.studio.viewport.disarm();
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         let view = &mut cx.studio.viewport;
+        if let Some((world, index, face)) = cx.app.world.picked_face.take()
+            && world == cx.app.session.world_rev() && cx.app.session.selected_volume() == Some(index)
+        {
+            view.disarm();
+            view.volume_faces = true;
+            view.volume_face = face;
+        }
+        if view.volume_faces && cx.app.session.selected_volume().is_some() {
+            return;
+        }
         if view.modal.is_none() && !view.tool_armed() {
             view.arm_volume();
         }

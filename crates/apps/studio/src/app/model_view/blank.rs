@@ -12,6 +12,9 @@ use crate::app::tag_structure::Op;
 use crate::app::{App, edit_lines, tag_api, tag_structure};
 use crate::fields::reference::datum;
 
+/// Shared with make.kinds. The test provider emits fixture bytes, never a playable model.
+pub(crate) const NO_MODEL_MAKER: &str = "No model generator is available";
+
 /// What a thing is made of, in the order it is asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum What {

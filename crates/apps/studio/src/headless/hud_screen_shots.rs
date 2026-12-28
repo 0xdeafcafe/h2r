@@ -87,6 +87,16 @@ fn a_hud_opens_on_its_picture_and_a_piece_is_picked_and_nudged() {
     shot(&mut h, &mut app, "shapes");
     app.shapes.centred = true;
     shot(&mut h, &mut app, "shapes-centred");
+    // The tag stays in the history. The reply and the picture must both
+    // belong to the newly requested menu, even with a HUD open in Design.
+    let reply = crate::api::Api::new().call(&mut app, "menus.set",
+        serde_json::json!({"view":"screens", "screen":"ours:mods", "all_sizes":false})).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert_eq!(reply["screen"], "ours:mods");
+    assert_eq!(app.menus_view(), View::Screens);
+    assert_eq!(app.menus_picked(), Some(Front::Ours("mods".into())));
+    assert!(app.ui_screens.shot().is_some());
+    assert!(h.scene.find("pane-menus-screens>###menus-pick-mods").is_ok());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

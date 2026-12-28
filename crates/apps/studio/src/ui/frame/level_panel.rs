@@ -1,180 +1,144 @@
-//! The Map home's tools (docs/apps/studio/frame.md, "Docking"): the
-//! scenario's Outliner, its tags, Environment, Geometry and the run tools.
-//! Each is a panel of the dock (`app::dock`) that sits wherever the user
-//! put it; this file draws one tool into the rectangle the dock gave it. A
-//! tag is not edited here: it opens in the one editor, the Bench.
+//! Read-only levels use the World's layout and picture. Only the pane
+//! contents differ: a reference has no editable scenario or tag document.
 use super::*;
+use crate::app::dock::{Area, Panel};
 use crate::app::level_tab::LevelTab;
+use crate::ui::{interact, kit, screens};
+use crate::ui::kit::icon::Icon;
+use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
 
-/// The level, a placement of it, or a block-out node is in front: the
-/// Map home's tools show. A scenario in a tag lens is the tag editor's.
-fn level_link(link: &frame::Link) -> bool {
-    scenario_head(link)
-        || matches!(&link.address, Address::Other { kind, .. } if kind == "place" || kind == "brush" || kind == crate::app::plan_marks::KIND)
-}
-
-pub(super) fn visible(app: &App) -> bool {
-    if repository(app) || app.level_tab().is_none() {
-        return false;
-    }
-    match bench_of(app) {
-        Bench::Level => true,
-        Bench::Link(link) => level_link(&link),
-        _ => false,
-    }
-}
-
-/// A block-out brush or a plan mark is in front: its own bench shows
-/// where the tools would.
-pub(super) fn contextual(app: &App) -> bool {
-    matches!(bench_of(app), Bench::Link(l)
-        if matches!(&l.address, Address::Other { kind, .. } if kind != "place"))
-}
-
-/// The tools are what the level has in front: the Inspector has nothing
-/// to show beside them.
-pub(super) fn tools_front(app: &App) -> bool {
-    visible(app) && !contextual(app)
-}
-
-/// The tool column's floor and ceiling, points.
-pub(super) const PANEL_MIN: f32 = 300.0;
-const PANEL_MAX: f32 = 720.0;
-
-/// The Outliner can fold its table columns away. Allow its automatic
-/// width to contract with the window, including the 40 pt tool rail.
-/// Other editors need the wider floor for their field controls.
-fn default_width(total: f32, tab: Option<LevelTab>) -> f32 {
-    let floor = if tab == Some(LevelTab::Outliner) {
-        (total * 0.28).clamp(256.0, 340.0).round()
-    } else {
-        340.0
-    };
-    (total * 0.25).clamp(floor, 420.0)
-}
-
-/// A pinned width or explicit bench share overrides the default. The
-/// viewport keeps its floor in all three cases.
-pub(super) fn width(app: &App, total: f32) -> f32 {
-    use crate::app::bench_share;
-    let w = app.frame.widths;
-    let most = (total - bench_share::HERE_MIN.min(total * 0.5)).max(0.0);
-    let panel = match (w.map_panel, app.bench_share.get(bench_share::class(app))) {
-        (Some(points), _) => points,
-        (None, Some(split)) => total - bench_share::widths(total, split.percent()).0,
-        (None, None) => return default_width(total, app.level_tab()).min(most),
-    };
-    panel.clamp(PANEL_MIN.min(most), PANEL_MAX.min(most))
+/// A face or pixel belongs to the level, even when it came from a live pick.
+pub(in crate::ui) fn face(app: &App) -> Option<&str> {
+    let Address::Other { kind, rest } = &app.frame.chain.current()?.address else { return None };
+    (kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other).then_some(rest)
 }
 
 impl Studio {
-    /// One tool of the Map home, drawn into `body`.
-    pub(super) fn level_tool(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        gpu: &mut Gpu<'_>,
-        tab: LevelTab,
-        body: Rect,
-        actions: &mut Vec<Action>,
-    ) {
-        let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
-        match tab {
-            LevelTab::Outliner => self.scenario_window(ui, app, gpu, body, actions),
-            // A page of its own: `screens::script`.
-            LevelTab::Scripts => {}
-            LevelTab::Cinematics => self.cinematics_tool(ui, app, body),
-            _ => {
-                let key = match tab {
-                    LevelTab::Playtest => Some(self.keys.playtest.clone()),
-                    _ => None,
-                };
-                let name = format!("{}###level-{}", tab.label(), tab.id());
-                let window = match &key {
-                    Some(key) => pinned(ui.window(key), body, WindowFlags::empty()),
-                    None => pinned(ui.window(name.as_str()), body, WindowFlags::empty()),
-                };
-                super::side_panel(ui, window, || self.level_tool_body(ui, app, gpu, tab, actions));
-            }
-        }
-    }
-
-    /// The content of a tool that is one list of controls, in the window
-    /// being drawn. The others have panels or a page of their own.
-    pub(in crate::ui) fn level_tool_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, tab: LevelTab, actions: &mut Vec<Action>) {
-        match tab {
-            LevelTab::Geometry => self.level_bsp(ui, app, gpu, actions),
-            LevelTab::Encounters => self.level_encounters(ui, app),
-            // Of a level of Halo 2 these are the World's (`screens::world`).
-            LevelTab::Environment | LevelTab::Lighting | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => {
-                crate::ui::kit::words::note(ui, "This tool is for the levels of Halo 2", None);
-            }
-            LevelTab::Outliner | LevelTab::Scripts | LevelTab::Cinematics | LevelTab::Sky => {}
-        }
-    }
-
-    /// Whether the level itself, or a thing of it, is what the chain has in
-    /// front: `ui::screens::world` draws the World then. A tag's fields and
-    /// the tools with a bench of their own are the dock's.
     pub(in crate::ui) fn world_has(app: &App) -> bool {
-        match bench_of(app) {
-            Bench::Level | Bench::Empty => true,
-            Bench::Link(link) => level_link(&link),
-            Bench::Tool => false,
-        }
+        let Some(link) = app.frame.chain.current() else { return true };
+        scenario_head(link) || face(app).is_some()
+            || matches!(&link.address, Address::Other { kind, .. }
+                if kind == "place" || kind == "brush" || kind == crate::app::plan_marks::KIND)
     }
 
-    /// A lens of the scenario that names a tool shows the tool, as
-    /// `dock_sync` does for the dock.
     pub(in crate::ui) fn world_lens(app: &mut App) {
-        if let Bench::Link(link) = bench_of(app)
-            && scenario_head(&link)
+        if let Some(link) = app.frame.chain.current()
+            && scenario_head(link)
             && let Some(tool) = LevelTab::of_lens(&link.lens)
         {
             app.choose_level_tab(tool);
         }
     }
 
-    /// The block-out brush or plan mark in front: its kind, and which.
     pub(in crate::ui) fn world_blockout(app: &App) -> Option<(String, String)> {
-        let Bench::Link(link) = bench_of(app) else { return None };
-        match link.address {
-            Address::Other { kind, rest } if kind == "brush" || kind == crate::app::plan_marks::KIND => Some((kind, rest)),
-            _ => None,
-        }
+        let Address::Other { kind, rest } = &app.frame.chain.current()?.address else { return None };
+        (kind == "brush" || kind == crate::app::plan_marks::KIND).then(|| (kind.clone(), rest.clone()))
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub(super) fn picture(cx: &mut Cx<'_, '_>) {
+    let [x, y] = cx.ui.cursor_screen_pos();
+    let [w, h] = cx.room;
+    cx.app.frame.dock_seen.push((Panel::World, Area::new(x, y, w, h)));
+    cx.studio.play.prepare_world(cx.app);
+    let shown = cx.studio.take_world_picture(cx.app);
+    cx.studio.draw_world_picture(cx.ui, cx.app, cx.gpu, shown, cx.actions);
+    kit::touch::settle_cursor(cx.ui);
+}
 
-    #[test]
-    fn outliner_contracts_on_a_laptop_without_shrinking_the_other_editors() {
-        let tab = Some(LevelTab::Outliner);
-        assert_eq!(default_width(900.0, tab), 256.0);
-        assert_eq!(default_width(1100.0, tab), 308.0);
-        assert_eq!(default_width(1440.0, tab), 360.0);
-        assert_eq!(default_width(2400.0, tab), 420.0);
-        assert_eq!(default_width(900.0, Some(LevelTab::Environment)), 340.0);
+#[derive(Default)]
+pub(in crate::ui) struct Reference {
+    last: Option<(u64, LevelTab)>,
+    selected: Option<(scenario_edit::BlockKind, usize)>,
+}
+
+impl Screen for Reference {
+    fn id(&self) -> &'static str { "reference-level" }
+
+    fn kept_as(&self, _: &App) -> &'static str { "world" }
+
+    fn shows(&self, app: &App, page: Page) -> bool {
+        page == Page::World && app.halo1_view().is_some() && Studio::world_has(app)
     }
 
-    #[test]
-    fn the_tool_column_is_a_quarter_of_the_room_and_the_viewport_keeps_its_floor() {
-        let mut app = App::new();
-        // A quarter of the room, between 340 and 420.
-        assert_eq!(width(&app, 1440.0), 360.0);
-        assert_eq!(width(&app, 2400.0), 420.0);
-        assert_eq!(width(&app, 1000.0), 340.0);
-        // A narrow window: the viewport keeps its floor (HERE_MIN, 260).
-        assert_eq!(width(&app, 600.0), 340.0);
-        assert_eq!(width(&app, 500.0), 250.0);
-        // A set width holds.
-        app.frame.widths.map_panel = Some(500.0);
-        assert_eq!(width(&app, 1440.0), 500.0);
-        // A share asked for takes the column off its set width.
-        crate::app::bench_share::set_user(&mut app, crate::app::frame::Split::Half);
-        assert_eq!(app.frame.widths.map_panel, None);
-        assert_eq!(width(&app, 1440.0), 720.0);
+    fn panes(&self, _: &App) -> Vec<Pane> {
+        vec![
+            Pane::new("level", "Level", Icon::Level, Place::Left),
+            Pane::new("properties", "Properties", Icon::Settings, Place::Right),
+            Pane::new("geometry", "Geometry", Icon::Mesh, Place::Right),
+            Pane::new("characters", "Characters", Icon::Squad, Place::Right),
+            Pane::new("camera-tracks", "Camera tracks", Icon::Camera, Place::Right),
+        ]
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if id == "level" {
+            cx.studio.reference_level(ui, cx.app, cx.actions, cx.focused);
+            return;
+        }
+        kit::pane::window::inset(ui, id, cx.room, || match id {
+            "properties" => {
+                interact::panel(ui, interact::Panel::TagData);
+                if let Some(view) = cx.app.halo1_view() {
+                    cx.studio.halo1_inspector(ui, cx.app, view);
+                }
+            }
+            "geometry" => cx.studio.level_bsp(ui, cx.app, cx.gpu, cx.actions),
+            "characters" => cx.studio.level_encounters(ui, cx.app),
+            "camera-tracks" => {
+                crate::ui::level_editors::reference_tags(ui, cx.app, "Camera tracks", &[b"trak"]);
+            }
+            _ => {}
+        });
+    }
+
+    fn bars(&self, _: &App) -> Bars { Bars { tools: true, strip: false } }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let requested = cx.studio.reference_menu.take();
+        screens::reference_tools(cx, requested);
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        // Follow commands once. Closing, moving or folding a pane then sticks.
+        let tab = cx.app.level_tab().unwrap_or_default();
+        let now = Some((cx.app.session.world_rev(), tab));
+        if self.last != now {
+            let changed = self.last.is_some_and(|(rev, _)| rev == cx.app.session.world_rev());
+            self.last = now;
+            match tab {
+                LevelTab::Geometry => cx.show_pane("geometry"),
+                LevelTab::Encounters => cx.show_pane("characters"),
+                LevelTab::Cinematics => cx.show_pane("camera-tracks"),
+                LevelTab::Outliner if changed => cx.show_pane("level"),
+                LevelTab::Outliner => {}
+                _ => {
+                    cx.app.info("This tool needs an editable Halo 2 level");
+                    cx.app.choose_level_tab(LevelTab::Outliner);
+                }
+            }
+        }
+        let selected = cx.app.session.selected();
+        if self.selected != selected {
+            self.selected = selected;
+            if selected.is_some() {
+                cx.show_pane("properties");
+            }
+        }
+        if std::mem::take(&mut cx.studio.more_asked.find) {
+            interact::find(interact::Panel::Outliner);
+        }
+        if interact::find_requested(interact::Panel::Outliner) {
+            cx.show_pane("level");
+        }
+        if std::mem::take(&mut cx.studio.more_asked.bsps) {
+            cx.show_pane("geometry");
+        }
+        picture(cx);
+    }
+
+    fn status(&self, _: &App) -> Status {
+        Status { hint: "Halo 1, read only. Pick a placement to see its properties.".into(), ..Status::default() }
     }
 }

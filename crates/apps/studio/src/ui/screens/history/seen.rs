@@ -2,6 +2,8 @@
 //! drag, the waves of a sound or the lines of a text. History shows what an
 //! entry changed with it, and a package's page what the package does.
 
+mod values;
+
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
@@ -184,23 +186,10 @@ impl Seen {
     /// to go back. `most` is how many are listed before all are asked for.
     pub(in crate::ui::screens) fn values(&mut self, ui: &Ui, thing: &Thing, room: [f32; 2], most: Option<usize>) -> Option<usize> {
         let [x, y] = ui.cursor_screen_pos();
-        let top = y + space::EDGE;
         let columns = columns(room[0]);
         let most = most.unwrap_or(VALUES * columns);
+        let from = self.values_heading(ui, thing, room[0], most);
         let shown = if self.all { thing.values.len() } else { thing.values.len().min(most) };
-        let head = if thing.values.is_empty() { "Nothing else is known about it".to_owned() } else { plural(thing.values.len(), "value changed", "values changed") };
-        let used = {
-            let _bold = crate::ui::kit::words::push_bold(ui);
-            text(ui, &theme::paint(), x, top, size::TOOLBAR, room[0], t::TEXT, &head)
-        };
-        if thing.values.len() > most {
-            let words = if self.all { "Show fewer" } else { "Show all" };
-            ui.set_cursor_screen_pos([x + used + space::EDGE, mid(top, size::TOOLBAR, size::BUTTON)]);
-            if Button::new("history-values-all", words, "Lists every value, or the first few").tone(Tone::Link).show(ui) {
-                self.all ^= true;
-            }
-        }
-        let from = top + size::TOOLBAR;
         let mut back = None;
         ui.set_cursor_screen_pos([x, from]);
         scroll(ui, "history-values", [room[0], (y + room[1] - from).max(1.0)], || {
@@ -227,6 +216,28 @@ impl Seen {
             end_at(ui, [x, y + down as f32 * DELTA]);
         });
         back
+    }
+
+    fn values_heading(&mut self, ui: &Ui, thing: &Thing, width: f32, most: usize) -> f32 {
+        let [x, y] = ui.cursor_screen_pos();
+        let top = y + space::EDGE;
+        let head = if thing.values.is_empty() { "Nothing else is known about it".to_owned() } else { plural(thing.values.len(), "value changed", "values changed") };
+        let used = {
+            let _bold = crate::ui::kit::words::push_bold(ui);
+            text(ui, &theme::paint(), x, top, size::TOOLBAR, width, t::TEXT, &head)
+        };
+        if thing.values.len() > most {
+            let words = if self.all { "Show fewer" } else { "Show all" };
+            ui.set_cursor_screen_pos([x + used + space::EDGE, mid(top, size::TOOLBAR, size::button())]);
+            if Button::new("history-values-all", words, "Lists every value, or the first few")
+                .tone(Tone::Link)
+                .key(Bound::Focused("Return"))
+                .show(ui)
+            {
+                self.all ^= true;
+            }
+        }
+        top + size::TOOLBAR
     }
 }
 

@@ -6,14 +6,10 @@ use dear_imgui_rs::Ui;
 use crate::theme::{self, Paint, value_ink, white};
 use crate::ui::kit::icon::font_size;
 
-/// A designed poster's tones: `lit` at its top, `deep` at its foot, and
-/// `ink` for its ring, glyph and eyebrow.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Poster {
-    pub lit: [f32; 4],
-    pub deep: [f32; 4],
-    pub ink: [f32; 4],
-}
+pub use crate::ui::kit::tokens::{
+    POSTER_H2_CAMPAIGN, POSTER_H2_MULTIPLAYER, POSTER_H1_CAMPAIGN, POSTER_H1_MULTIPLAYER,
+    POSTER_H3_CAMPAIGN, POSTER_H3_MULTIPLAYER, POSTER_OTHER, Poster,
+};
 
 /// The tone of a level's poster: its game (`halo1`, `halo2`, `halo3`: the
 /// level catalogue's tab keys) and mode. Use `POSTER_OTHER` for a shared map,
@@ -22,7 +18,6 @@ pub struct Poster {
 /// the Open level picker's cards (`crate::ui::kit::card::level::map_card`).
 #[cfg(feature = "native")]
 pub fn poster_of(game: &str, mode: level_sources::Mode) -> Poster {
-    use crate::ui::kit::tokens::poster::*;
     use level_sources::Mode;
     match (game, mode) {
         (_, Mode::Shared) => POSTER_OTHER,
@@ -68,7 +63,7 @@ pub(crate) fn poster(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], p: Poster, g
 
 #[cfg(test)]
 mod tests {
-    use crate::ui::kit::tokens::poster::*;
+    use super::*;
 
     #[test]
     fn every_poster_keeps_its_name_readable() {

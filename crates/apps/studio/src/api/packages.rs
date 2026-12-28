@@ -143,7 +143,7 @@ fn play(app: &mut App, p: &P) -> Reply {
         Destination::Own(PackageMap::new(map).map_err(|e| {
             let code = if e.kind() == std::io::ErrorKind::InvalidInput { code::INVALID_PARAMS } else { code::FAILED };
             err(code, format!("creating the preview map directory: {e}"))
-        })?)
+        })?.with_package_id(id))
     } else {
         Destination::Paired(super::preview::paired(app)?.0)
     };

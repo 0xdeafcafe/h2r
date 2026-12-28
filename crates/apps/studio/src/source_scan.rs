@@ -159,8 +159,8 @@ fn raw_widgets(code: &str) -> impl Iterator<Item = (usize, &str)> {
         (start, &end[start.len()..])
     }
 
-    // Ui::button takes one argument. The kit's action group and the
-    // headless mouse helper have two, and a browser event getter has none.
+    // Dear ImGui's Ui::button and Drag::new each take one argument.
+    // The kit's action group takes two and its selection sweep takes three.
     fn one_argument(args: &str) -> bool {
         let args = args.trim_start();
         if args.starts_with(')') {
@@ -198,7 +198,12 @@ fn raw_widgets(code: &str) -> impl Iterator<Item = (usize, &str)> {
         ].iter().any(|prefix| method.starts_with(prefix));
         let owner = before.trim_end_matches(':');
         let owner = owner.strip_suffix('>').and_then(|owner| owner.rsplit_once("::<")).map_or(owner, |(owner, _)| owner);
-        let builder = before.ends_with("::") && method == "new" && matches!(word(owner).1, "Drag" | "Slider");
+        let builder = before.ends_with("::") && method == "new"
+            && match word(owner).1 {
+                "Drag" => one_argument(&code[open + 1..]),
+                "Slider" => true,
+                _ => false,
+            };
         if !widget && !ffi && !builder {
             return None;
         }
@@ -210,7 +215,7 @@ fn raw_widgets(code: &str) -> impl Iterator<Item = (usize, &str)> {
 /// Modules conditionally declared only for tests have their own source
 /// files. Discover them from their declarations, just as inline test
 /// modules are excluded by `without_test_items`.
-fn test_modules(path: &std::path::Path, code: &str) -> Vec<std::path::PathBuf> {
+pub(crate) fn test_modules(path: &std::path::Path, code: &str) -> Vec<std::path::PathBuf> {
     let parent = path.parent().unwrap();
     let module_dir = match path.file_stem().and_then(|name| name.to_str()) {
         Some("mod" | "lib" | "main") => parent.to_owned(),
@@ -236,7 +241,7 @@ fn test_modules(path: &std::path::Path, code: &str) -> Vec<std::path::PathBuf> {
 }
 
 /// Blanks test items while keeping production code that follows them.
-fn without_test_items(mut source: String) -> String {
+pub(crate) fn without_test_items(mut source: String) -> String {
     let mut ranges = Vec::new();
     for (at, _) in source.match_indices("#[") {
         let attr = &source[at..];
@@ -274,6 +279,17 @@ fn without_test_items(mut source: String) -> String {
         source.replace_range(range, &spaces);
     }
     source
+}
+
+#[test]
+fn the_widget_scan_distinguishes_a_value_drag_from_a_selection_sweep() {
+    let source = r#"
+        dear_imgui_rs::Drag::<f32, _>::new(format!("##axis-{i}")).build(ui, value);
+        selection::Drag::new(ui, [start[0], start[1]], picked);
+        ui.tab_item("Map");
+        self.document_item(doc);
+    "#;
+    assert_eq!(raw_widgets(&code(source)).collect::<Vec<_>>(), [(2, "new"), (4, "tab_item")]);
 }
 
 #[test]

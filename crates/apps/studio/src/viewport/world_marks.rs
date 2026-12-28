@@ -48,7 +48,7 @@ pub(super) const BOX_EDGES: [(usize, usize); 12] =
 
 /// Marks in world space, in the gameplay view's three classes: translucent
 /// fills, wires and glyphs.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Marks {
     batches: Batches,
 }
@@ -63,6 +63,16 @@ impl Marks {
     /// The marks as the wire geometry, wires grouped by look.
     pub(crate) fn geometry(&self) -> PlacementGeometry {
         placed::pack(&self.batches)
+    }
+
+    /// Vertex batches for rendering in Studio's own picture.
+    pub(super) fn batches(&self) -> &Batches {
+        &self.batches
+    }
+
+    /// The fills of another mark layer, in the same world coordinates.
+    pub(super) fn add_fills(&mut self, other: &Self) {
+        self.batches.fills.extend_from_slice(&other.batches.fills);
     }
 
     /// A line of `width` pixels (at 1080p) and straight-alpha `color`.

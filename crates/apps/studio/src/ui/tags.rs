@@ -40,6 +40,7 @@ use crate::viewport::Gpu;
 #[path = "disc.rs"]
 pub(in crate::ui) mod disc;
 mod peek;
+pub(crate) const PREVIEW_WIDTH: f32 = peek::CARD_W;
 #[path = "tag_preview.rs"]
 pub(crate) mod preview;
 pub(crate) mod changes;
@@ -60,6 +61,8 @@ pub struct TagsUi {
     pub(in crate::ui) browser: disc::Browser,
     pub panel: PanelState,
     pub(super) data_active: bool,
+    /// The view to return to after following a Live link.
+    pub(in crate::ui) before_live: Option<(Address, String)>,
     pub(in crate::ui) jump: super::screens::tag::jump::Jump,
     /// The list a step of the bar's path opened.
     pub(in crate::ui) beside: super::screens::tag::path::Beside,
@@ -98,8 +101,7 @@ pub struct TagsUi {
     pub(in crate::ui) steer: super::screens::tag::steer::Steering,
     /// What the search of the form found (`screens::tag::find`).
     pub(in crate::ui) found: super::screens::tag::find::Found,
-    /// The bands over the form: the receipt closed, the shared answer
-    /// asked (`receipt`).
+    /// Recovery, the last save and its open questions.
     pub(in crate::ui) bands: receipt::Bands,
 }
 
@@ -111,14 +113,12 @@ pub struct SheetDrawn {
     pub top: f32,
     /// The head's bottom edge.
     pub bottom: f32,
-    /// The write chip's rectangle (`[x0, y0, x1, y1]`) and its words.
-    pub chip: Option<([f32; 4], String)>,
     /// The top of the form's first row, or of the first hit of a search.
     pub first_row: Option<f32>,
 }
 
 impl TagsUi {
-    /// A scope picked in the head's scope menu: the link in front takes `scope`, and the
+    /// A scope picked in the document bar. The link in front takes `scope`, and the
     /// tag keeps it for the package while the map is open.
     pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
         let address = Address::tag(key);
@@ -130,7 +130,7 @@ impl TagsUi {
         self.scopes.insert((key.clone(), app.patch_package(None)), scope);
     }
 
-    /// A scope chosen for this tag before (the head's scope menu)
+    /// A scope chosen for this tag before
     /// comes back with the tag's link: reopened, it edits where it did.
     fn keep_scope(&self, app: &mut App, key: &TagKey) {
         let package = app.patch_package(None);
@@ -177,6 +177,7 @@ impl Resting {
         let of = &mut self.form;
         swap(&mut of.panel, &mut st.panel);
         swap(&mut of.data_active, &mut st.data_active);
+        swap(&mut of.before_live, &mut st.before_live);
         swap(&mut of.jump, &mut st.jump);
         swap(&mut of.beside, &mut st.beside);
         swap(&mut of.focus, &mut st.focus);
@@ -207,6 +208,11 @@ impl TagsUi {
     /// scope it was given before, and its facts for `tag.view`.
     pub(in crate::ui) fn begin(&mut self, app: &mut App, t: &TagEntry) {
         let mut heading = TagHeader::new(app, t);
+        if let Some(link) = app.drawn_link().filter(|l| !matches!(l.lens.as_str(), "live" | "changes"))
+            && self.before_live.as_ref().is_none_or(|(address, lens)| *address != link.address || *lens != link.lens)
+        {
+            self.before_live = Some((link.address.clone(), link.lens.clone()));
+        }
         let editable = app.browsing().is_none() && t.access == Access::Edit;
         if editable {
             // The count is the Changes account's.
@@ -290,14 +296,38 @@ pub(in crate::ui) fn go_to_tag(app: &App, id: TagId, actions: &mut Vec<Action>) 
     actions.push(app.brings(id));
 }
 
-/// Why this tag cannot be edited here, whole on a line over the page. A
-/// browsed map's tags are edited as the open map's are.
-pub(in crate::ui) fn access_band(ui: &Ui, app: &mut App, t: &TagEntry) {
-    if let Access::Read(why) = &t.access {
-        feedback::message(ui, Level::Info, &format!("Read only here: {why}"), ui.content_region_avail()[0]);
-        if *why == crate::app::tag_doc::TOO_SHORT {
-            related_editable(ui, app, t);
-        }
+/// The main history menu uses the view to distinguish visits to the same tag.
+pub(in crate::ui) fn history_view(link: &crate::app::frame::Link) -> &'static str {
+    use crate::app::frame;
+    let Address::Tag { key, .. } = &link.address else { return "" };
+    match frame::tab_of(&link.address, &link.lens) {
+        "data" => "Form",
+        "bytes" => "Bytes",
+        "changes" => "Changes",
+        "live" => "Running game",
+        "scenario" if key.group.0 == *b"sbsp" => "Structure",
+        _ => frame::kind_tab(key.group).map_or("", |k| {
+            k.views.iter().find(|(lens, _)| *lens == link.lens).map_or(k.label, |(_, label)| *label)
+        }),
+    }
+}
+
+const RELATED: &str = "##tag-related";
+
+/// One read-only row. The popup lives with the other document notices.
+pub(in crate::ui) fn access_band(ui: &Ui, _app: &mut App, t: &TagEntry) {
+    use crate::ui::kit::{menu, tips};
+    use crate::ui::kit::icon::Icon;
+    let Access::Read(why) = &t.access else { return };
+    if *why != crate::app::tag_doc::TOO_SHORT {
+        feedback::message(ui, Level::Info, &format!("Read only here. {why}"), ui.content_region_avail()[0]);
+        tips::says(ui, why);
+        return;
+    }
+    let hit = Row::new("tag-read-only", "Read only here").list().icon(Icon::Info)
+        .note("Related tags…").does(&format!("{why} See which related tags can be edited.")).show(ui);
+    if hit.clicked || hit.opened {
+        menu::open_below(ui, RELATED, false);
     }
 }
 
@@ -315,31 +345,46 @@ pub(crate) fn related_path(this: &str, other: &str) -> bool {
         || (!dir.is_empty() && other_dir.eq_ignore_ascii_case(dir))
 }
 
-/// The most related tags the band lists.
-const RELATED_SHOWN: usize = 8;
-
-/// Under a band whose reason is the layout (`tag_doc::TOO_SHORT`): the
-/// editable tags beside this one by path (`related_path`), each opening
-/// as a tag list's click does.
-fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry) {
-    let related: Vec<(String, String)> = app
-        .shown_tags()
-        .tags()
-        .iter()
+/// The editable tags beside this one by path. The row opens the same
+/// document as the Library and offers its picture on hover.
+fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry, find: &mut String) {
+    use crate::ui::kit::{field, menu, tips::Tip, tokens::size, touch::scroll};
+    use dear_imgui_rs::ListClipper;
+    const ROWS: usize = 6;
+    let Some(_popup) = menu::popup(ui, RELATED) else { return };
+    let mut list: Vec<_> = app.shown_tags().tags().iter()
         .filter(|o| o.id != t.id && o.access == Access::Edit && !o.name.starts_with('#') && related_path(&t.name, &o.name))
-        .take(RELATED_SHOWN)
-        .map(|o| (Address::tag(&TagKey::new(o.group, &o.name)).to_string(), format!("{}  \u{b7}  {}", o.group_label(), o.name)))
         .collect();
-    if related.is_empty() {
+    if ui.is_window_appearing() {
+        find.clear();
+    }
+    if list.len() > ROWS {
+        if ui.is_window_appearing() {
+            ui.set_keyboard_focus_here();
+        }
+        field::search(ui, "tag-related-find", Tip::new("Find a tag", "Searches related names and types"), "Find a tag", find, PREVIEW_WIDTH);
+        let query = find.trim().to_lowercase();
+        list.retain(|o| o.name.to_lowercase().contains(&query) || o.group_label().to_lowercase().contains(&query));
+    }
+    if list.is_empty() {
+        menu::group(ui, if find.is_empty() { "No related tag can be edited here" } else { "No matching tags" });
         return;
     }
-    feedback::message(ui, Level::Info, "These tags beside it can be edited:", ui.content_region_avail()[0]);
     let mut open = None;
-    for (i, (address, label)) in related.iter().enumerate() {
-        if Row::new(&format!("tag-related-{i}"), label).list().does("Opens it").show(ui).clicked {
-            open = Some(address.clone());
+    let height = list.len().min(ROWS) as f32 * size::MENU_ROW;
+    scroll(ui, "##tag-related-rows", [PREVIEW_WIDTH, height], || {
+        for n in ListClipper::new(list.len()).items_height(size::MENU_ROW).begin(ui).iter() {
+            let o = list[n];
+            let key = TagKey::new(o.group, &o.name);
+            let label = tag_api::display_name(app.shown_tags(), o.id);
+            if menu::MenuRow::new(&format!("tag-related-{}", o.id.0), &label).icon(class::icon(o.group))
+                .note(&o.group_label()).does("Opens this tag").show(ui)
+            {
+                open = Some(Address::tag(&key).to_string());
+            }
+            peek::offer(ui, &key, "Opens this tag");
         }
-    }
+    });
     if let Some(address) = open {
         #[cfg(feature = "native")]
         let map = crate::app::places::here_map(app);
@@ -362,12 +407,11 @@ pub(in crate::ui) fn facts(app: &App, t: &TagEntry) -> (String, String) {
     (words.join(" \u{b7} "), dev)
 }
 
-/// Show the tag's kind editor, or nothing: the frame it picks the form the
-/// page moves there (`screens::tag::views`).
+/// Draw the views hosted in the tag document. Dedicated editors own
+/// their screens and fall back to Form here.
 #[cfg(feature = "native")]
-pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
+pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
     let doc = app.shown_tags();
-    let Some(id) = doc.selected else { return };
     let Some(t) = doc.tag(id) else { return };
     let group = t.group;
     if matches!(t.access, Access::None(_)) || coverage(doc, id).is_none() {
@@ -379,14 +423,16 @@ pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mu
     if view.id == super::clouds_tab::TAB {
         // The Clouds tab draws with the app mutable: it opens the World.
         super::clouds_tab::tab(ui, app, id);
-    } else {
+    } else if group == crate::app::fx::SKY {
         let mut cx = fields::rich::ViewCx {
             gpu,
             pictures,
             panel: &mut st.panel,
             fx: &mut st.fx,
         };
-        (view.draw)(ui, app, id, &mut cx, actions);
+        fields::fx::sky::draw_sky(ui, app, id, &mut cx, actions);
+    } else {
+        st.panel.settings.tab = fields::rich::DATA_TAB.to_owned();
     }
     st.panel.store(app);
 }
@@ -458,7 +504,7 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         &path,
         &mut st.panel,
         actions,
-        fields::PanelRoot::Tags(scene),
+        scene,
         #[cfg(feature = "native")]
         &mut issue_marks::of_tag_fields(ui, issues, &mut resolution),
         #[cfg(not(feature = "native"))]

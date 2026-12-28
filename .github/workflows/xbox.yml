@@ -12,11 +12,11 @@ name: Xbox
 # off the repository. Nothing is packed or signed.
 
 on:
-  # Every six hours on master's head, and on demand: too long for every push
-  # (docs/apps/cli/building.md, "CI").
-  schedule:
-    - cron: "40 */6 * * *"
-  pull_request:
+  workflow_call:
+    inputs:
+      preflight:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -32,44 +32,57 @@ env:
   RUSTC_WRAPPER: ""
 
 jobs:
+  repo:
+    if: "!inputs.preflight"
+    uses: ./.github/workflows/preflight.yml
+
   uwp:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [app, tests]
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: ./.github/actions/lfs # the package images
-      - uses: ./.github/actions/windows-toolchain
-      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+      - uses: ./.github/actions/setup
         with:
-          shared-key: xbox
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          platform: windows
+          rust: --target x86_64-pc-windows-msvc
       # The link line of ship/platform/xbox/build.sh, on a Windows host: the
       # static CRT (an Xbox has no desktop vcruntime140.dll), the app
       # container, and the delay-loaded opengl32 and gdi32 that wgpu's
       # unused GL backend imports. The Mac build adds -Zbuild-std because
       # Homebrew's Rust ships no Windows std; the rustup toolchain has it.
+      # Only the app links as an app container. The import checker is
+      # a desktop executable and reuses the app's static CRT dependencies.
       - name: Build h2uwp.exe
-        env:
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static -C link-arg=/APPCONTAINER
+        if: matrix.target == 'app'
+        env: &static-crt
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: >-
           cargo rustc --locked --release --target x86_64-pc-windows-msvc
           -p uwp-host --bin h2uwp --
-          -C link-arg=/DELAYLOAD:opengl32.dll -C link-arg=/DELAYLOAD:gdi32.dll
+          -C link-arg=/APPCONTAINER -C link-arg=/DELAYLOAD:opengl32.dll -C link-arg=/DELAYLOAD:gdi32.dll
           -C link-arg=delayimp.lib
       - name: Run the uwp-host tests
-        if: ${{ !cancelled() }}
+        if: matrix.target == 'tests'
         run: cargo test --locked -p uwp-host
       # The imports of h2uwp.exe against the OneCoreUAP umbrella library
       # that the console's app container exports. Advisory: the check was
       # written against the Mac build, and this build's std has not been
       # through it.
       - name: Check the app-container imports
+        if: matrix.target == 'app'
+        env: *static-crt
         continue-on-error: true
         shell: pwsh
         run: |
           $lib = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Lib" -Recurse -Filter OneCoreUAP.Lib |
             Where-Object { $_.FullName -match '\\um\\x64\\' } | Sort-Object FullName | Select-Object -Last 1
           if (-not $lib) { throw "no OneCoreUAP.Lib in the Windows SDK" }
-          cargo run --locked -q -p uwp-host --example apicheck -- $lib.FullName -- target\x86_64-pc-windows-msvc\release\h2uwp.exe
+          cargo run --locked -q --release --target x86_64-pc-windows-msvc -p uwp-host --example apicheck -- $lib.FullName -- target\x86_64-pc-windows-msvc\release\h2uwp.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

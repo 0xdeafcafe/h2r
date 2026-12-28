@@ -68,7 +68,7 @@ impl NewTagScope {
     /// Where its tags apply, as New tag says it.
     pub fn label(&self) -> &str {
         match self {
-            Self::Repository => "All scenarios",
+            Self::Repository => "All levels",
             Self::Map(map) | Self::Hud(map) => map,
             Self::Screens => "Main menu",
         }
@@ -95,7 +95,7 @@ impl NewTagScope {
         }
     }
 
-    /// A choice under **Applies to**: `All scenarios`, `alpha only`.
+    /// A choice under **Applies to**: `All levels`, `alpha only`.
     pub fn choice_label(&self) -> String {
         match self {
             Self::Map(map) => format!("{map} only"),

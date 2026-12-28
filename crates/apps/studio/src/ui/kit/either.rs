@@ -49,6 +49,11 @@ impl Either<'_> {
 
     /// Draw it across `width`. The one that was chosen.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<usize> {
+        self.show_with_tips(ui, width, ["Leaves this as it is now", "Puts this back as it was"])
+    }
+
+    /// The right side can also be work proposed by an assistant.
+    pub(crate) fn show_with_tips(&self, ui: &Ui, width: f32, tips: [&str; 2]) -> Option<usize> {
         let [x, y] = ui.cursor_screen_pos();
         let dl = theme::paint();
         icon::draw(ui, self.icon, [x, mid(y, NAME, size::ICON)]);
@@ -62,7 +67,7 @@ impl Either<'_> {
         let mut hit = None;
         for (n, face) in self.faces.iter().enumerate() {
             ui.set_cursor_screen_pos([x + n as f32 * (wide + space::EDGE), y + NAME]);
-            if self.one(ui, n, face, wide) {
+            if self.one(ui, n, face, wide, tips[n]) {
                 hit = Some(n);
             }
         }
@@ -70,10 +75,9 @@ impl Either<'_> {
         hit
     }
 
-    fn one(&self, ui: &Ui, n: usize, face: &Face<'_>, wide: f32) -> bool {
+    fn one(&self, ui: &Ui, n: usize, face: &Face<'_>, wide: f32, does: &str) -> bool {
         let tall = self.side();
         let chosen = self.chosen == Some(n);
-        let does = if n == 0 { "Leaves this as it is now" } else { "Puts this back as it was" };
         let on = touch(ui, &label(face.words, &format!("{}-{n}", self.id)), [wide, tall], &Tip::new(face.words, does).key(Bound::Focused("Return")));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if chosen { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) });

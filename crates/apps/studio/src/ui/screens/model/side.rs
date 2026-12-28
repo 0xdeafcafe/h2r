@@ -802,7 +802,6 @@ mod rename_tests {
     use crate::app::{Action, App, shell_tests::Temp, tag_tests};
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::Step;
-    use crate::ui::shell::Go;
 
     #[test]
     fn f2_in_properties_keeps_a_rejected_look_name_for_correction() {
@@ -819,9 +818,10 @@ mod rename_tests {
         app.dispatch(Action::OpenDoc(Doc::Tag(tag)));
         app.model_view.state.set_bench(Bench::Looks);
         h.frames(&mut app, 4).unwrap();
-        h.studio.shell.go(Go::Pane(2));
+        h.studio.shell.focus_pane(&mut app, "properties");
         h.frames(&mut app, 3).unwrap();
-        assert!(h.scene.find("##look-name-field").is_ok());
+        let there: Vec<_> = h.scene.items.iter().map(|i| i.label.clone()).collect();
+        assert!(h.scene.find("##look-name-field").is_ok(), "{there:?}");
 
         let key = |h: &mut Headless, app: &mut App, key| h.step(app, &Step::Key(key, 1)).unwrap();
         let name = |app: &mut App| app.model_setup(tag).unwrap().variants[0].name.clone();
@@ -840,7 +840,6 @@ mod rename_tests {
         assert_eq!(name(&mut app), "default", "a taken name leaves the saved name");
 
         h.frames(&mut app, 2).unwrap();
-        key(&mut h, &mut app, Key::End);
         h.step(&mut app, &Step::Type("_revised".into())).unwrap();
         key(&mut h, &mut app, Key::Enter);
         assert_eq!(name(&mut app), "taken_revised", "the field kept the rejected input");

@@ -9,7 +9,7 @@ Tests: `ui::screens::running`, `play::engine::live`.
 Switch: none.
 
 ```text
- [Objects|Rendering] | hold  < > | go  tag                        [ Find objects ]
+ [Objects|Rendering] | hold  < >                                  [ Find objects ]
 +----------------+---------------------------------------------+----------------+
 | Session        | Object     Kind    Id        Position  Team | Properties     |
 | v Level        | rifle      weapon  weapon.2  1, 2, 3.5    0 | Id   weapon.2  |
@@ -17,7 +17,7 @@ Switch: none.
 | v Process      |                                             | [Open its tag] |
 |   60.0 fps     +---------------------------------------------+ [Let it go]    |
 | v Game code    | Memory  Timing                              | Pos  1, 2, 3.5 |
-| v Players  2   | v Process  3.4 MiB   ====---                |                |
+| v Players  2   | Process | Data arrays | On the GPU           |                |
 +----------------+---------------------------------------------+----------------+
 ```
 
@@ -37,6 +37,15 @@ campaign level run out of sight, its pace, and a look at it in the World, once
 or one after another. **Put something in it** has the rows for a squad, the
 picked object and a shot
 ([playtest.md](../playtest.md#a-campaign-level-with-no-picture)).
+
+## Edits for the game
+
+The **Edits for the game** pane lists what the game holds and what waits
+for it. It opens from the command pane or from an issue about sending
+edits. **Send**, **Reload the map** and **Respawn** apply the edits according
+to what they need. The pane also holds the game's settings, host-only
+confirmation and the two choices for a conflict. The unsaved-edits link
+opens the package that gets your saves.
 
 ## With no game
 
@@ -82,15 +91,30 @@ process it is".
 
 ## Objects
 
+A live object picked in World or opened through `chain.open` opens this same
+table. The Game view of a tag filters it by tag name and keeps the selected
+object. Back returns to the previous tag view. A placement opens its live
+object. Surface and pixel picks stay in the World's **Inspect** pane.
+
 A page of 250 of the game's own table. **Find objects** looks through all of
 them: a word that names a kind (`weapon`, `vehicle`) keeps that kind, the other
 words are looked for in the tags' names. A column's title sorts the page that is
 shown, and a row with nothing in the column stays last.
 
 The object that is picked stays picked through searches and pages, and Properties
-has every field the game gives. It says so when the object has left the level.
+has every field the game gives. When available, the picture is a preview
+of its tag from the disc. Picking an object leaves the camera still. If the
+object leaves, its last reading stays labelled until the selection, level or
+paired game changes.
+
+Memory below the table switches between the process, data arrays and GPU.
+An array has a usage bar only when the game reports its capacity.
 
 ## Rendering
+
+Beside Objects, Render passes shows which groups were requested and what
+ran in the last frame. Select Rendering to see the full tree and Timing
+for mean, 95th percentile and maximum frame and phase times.
 
 The passes in the order they are drawn, each with how it stands and why it was
 not drawn. Leaving one out changes the game's view of its frame and nothing
@@ -111,6 +135,7 @@ asked lists its groups alone.
 | T | Opens the tag it was made from |
 | O, S | Leaves the pass out, draws it alone. Again puts it back. Enter is O |
 | R | Draws every pass |
+| Y | Undoes a pass change or reset in this session |
 | C | Copies the id the agent API knows it by |
 | Esc | Lets the picked one go |
 

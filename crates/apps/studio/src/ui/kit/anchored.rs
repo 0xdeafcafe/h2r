@@ -288,6 +288,7 @@ mod tests {
     #[test]
     fn anchored_views_leave_no_free_window() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut sources = Vec::new();
         let mut found = Vec::new();
         let mut allowed = std::collections::BTreeSet::new();
         let mut stack = vec![root.clone()];
@@ -301,15 +302,22 @@ mod tests {
                 if path.extension().is_none_or(|e| e != "rs") {
                     continue;
                 }
-                let rel = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
                 let text = std::fs::read_to_string(&path).unwrap();
-                for site in free_windows(&text) {
-                    match MOVABLE.iter().find(|(file, _)| rel.starts_with(file)) {
-                        Some((file, _)) => {
-                            allowed.insert(*file);
-                        }
-                        None => found.push(format!("src/{rel}:{site}")),
+                sources.push((path, crate::source_scan::code(&text)));
+            }
+        }
+        let tests: Vec<_> = sources.iter().flat_map(|(path, code)| crate::source_scan::test_modules(path, code)).collect();
+        for (path, code) in sources {
+            if tests.iter().any(|test| path.starts_with(test)) {
+                continue;
+            }
+            let rel = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+            for site in free_windows(&code) {
+                match MOVABLE.iter().find(|(file, _)| rel.starts_with(file)) {
+                    Some((file, _)) => {
+                        allowed.insert(*file);
                     }
+                    None => found.push(format!("src/{rel}:{site}")),
                 }
             }
         }

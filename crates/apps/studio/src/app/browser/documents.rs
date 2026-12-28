@@ -27,6 +27,7 @@ const RECENT: usize = 12;
 pub struct Pictures {
     asked: Option<String>,
     came: Option<(String, Vec<u8>)>,
+    pub(crate) control: Option<crate::control_input::Destination>,
 }
 
 impl App {
@@ -480,7 +481,7 @@ impl App {
 
     /// Shows the picker for a picture. What is picked is for `id`.
     pub(crate) fn ask_picture(&mut self, id: &str) {
-        self.pictures = Pictures { asked: Some(id.to_owned()), came: None };
+        self.pictures = Pictures { asked: Some(id.to_owned()), ..Pictures::default() };
         self.start.ask(Ask::Picture);
     }
 
@@ -490,6 +491,15 @@ impl App {
             return;
         }
         self.pictures.came = Some((name, bytes));
+    }
+
+    /// A drop uses the same byte and format checks as the browser picker.
+    pub(crate) fn drop_package_cover(&mut self, id: &str, name: &str, bytes: &[u8]) {
+        self.pictures = Pictures {
+            asked: Some(super::packages::picture_for(id)),
+            came: Some((name.to_owned(), bytes.to_vec())),
+        };
+        self.package_command(super::package_doc::method::PACKAGE_PICTURE, serde_json::json!({"id": id, "picked": true}));
     }
 
     /// Whether a picture was picked for `id` that nothing took yet.

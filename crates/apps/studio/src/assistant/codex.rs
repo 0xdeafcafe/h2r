@@ -26,10 +26,26 @@ pub(super) fn start(setup: &Setup) -> Start {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sent {
     Initialize,
-    Account,
     Thread,
     Turn,
     Other,
+}
+
+/// The connection check belongs to the CLI. The app server only needs
+/// to tell us if a request failed, without returning an account record.
+fn signed_out(error: &Value) -> bool {
+    error["codexErrorInfo"] == "unauthorized"
+        || error["data"]["codexErrorInfo"] == "unauthorized"
+        || error["code"] == 401
+        || error["message"].as_str().is_some_and(super::connect::sign_in_error)
+}
+
+fn failure(error: &Value) -> End {
+    if signed_out(error) {
+        End::SignedOut("Check your Codex connection".into())
+    } else {
+        End::Failed(error["message"].as_str().unwrap_or("Codex could not answer").to_owned())
+    }
 }
 
 /// Its lines.
@@ -176,27 +192,17 @@ impl Codex {
 
     /// The answer to a request of ours.
     fn answered(&mut self, what: Sent, line: &Value) -> (Vec<Event>, Vec<String>) {
-        if let Some(why) = line["error"]["message"].as_str() {
-            let why = why.to_owned();
+        if !line["error"].is_null() {
             return match what {
                 Sent::Other => Default::default(),
-                _ => (vec![Event::Ended(End::Failed(why))], Vec::new()),
+                _ => (vec![Event::Ended(failure(&line["error"]))], Vec::new()),
             };
         }
         let result = &line["result"];
         match what {
             Sent::Initialize => {
                 let ready = json!({"method": "initialized", "params": {}}).to_string();
-                (Vec::new(), vec![ready, self.request(Sent::Account, "account/read", json!({"refreshToken": false}))])
-            }
-            Sent::Account => {
-                let keyed = !self.thread_options["modelProvider"].is_null();
-                if !keyed && result["account"].is_null() && result["requiresOpenaiAuth"] == true {
-                    let turn = self.waiting.pop_front().map(|_| Event::Ended(End::SignedOut("Codex is not signed in".to_owned())));
-                    self.waiting.clear();
-                    return (turn.into_iter().collect(), Vec::new());
-                }
-                (Vec::new(), vec![self.open_thread()])
+                (Vec::new(), vec![ready, self.open_thread()])
             }
             Sent::Thread => {
                 let Some(id) = result["thread"]["id"].as_str() else {
@@ -280,19 +286,18 @@ impl Codex {
                 self.halt = false;
                 let end = match turn["status"].as_str() {
                     Some("interrupted") => End::Stopped,
-                    Some("failed") if turn["error"]["codexErrorInfo"] == "unauthorized" => End::SignedOut(word(&turn["error"]["message"])),
-                    Some("failed") => End::Failed(word(&turn["error"]["message"])),
+                    Some("failed") => failure(&turn["error"]),
                     _ => End::Done,
                 };
                 vec![Event::Ended(end)]
             }
-            "error" if params["willRetry"] == true => vec![Event::Note(format!("{}. Trying again", word(&params["error"]["message"])))],
+            "error" if params["willRetry"] == true && !signed_out(&params["error"]) => vec![Event::Note(format!("{}. Trying again", word(&params["error"]["message"])))],
             "serverRequest/resolved" => {
                 let id = params["requestId"].to_string();
                 self.asks.remove(&id).map(|_| Event::Dropped(id)).into_iter().collect()
             }
             "mcpServer/startupStatus/updated" if params["status"] == "failed" => {
-                vec![Event::Note(format!("The tools of {} are not there: {}", word(&params["name"]), word(&params["error"])))]
+                vec![Event::Note(format!("The tools of {} could not start. Test the connection in Settings.", word(&params["name"])))]
             }
             "thread/compacted" => vec![Event::Note("The start of this conversation was summed up to make room".to_owned())],
             _ => Vec::new(),
@@ -457,10 +462,8 @@ mod tests {
         assert_eq!((hello["method"].as_str(), hello["params"]["clientInfo"]["name"].as_str()), (Some("initialize"), Some("ick")));
         let (_, next) = w.read(&json!({"id": hello["id"], "result": {"userAgent": "x"}}).to_string());
         assert_eq!(value(&next[0])["method"], "initialized");
-        let account = value(&next[1]);
-        assert_eq!(account["method"], "account/read");
-        let (_, next) = w.read(&json!({"id": account["id"], "result": {"account": {"type": "chatgpt"}, "requiresOpenaiAuth": true}}).to_string());
-        let thread = value(&next[0]);
+        let thread = value(&next[1]);
+        assert_eq!(thread["method"], "thread/start");
         let (events, _) = w.read(&json!({"id": thread["id"], "result": {"thread": {"id": "th1"}}}).to_string());
         assert_eq!(events, [Event::Session("th1".into())]);
         w
@@ -497,10 +500,8 @@ mod tests {
         assert!(w.say(&Message::text("hello")).unwrap().is_empty(), "there is no thread yet");
         let _ = w.open();
         let (_, next) = w.read(r#"{"id":1,"result":{}}"#);
+        assert_eq!(value(&next[1])["method"], "thread/start");
         let id = value(&next[1])["id"].clone();
-        let (_, next) = w.read(&json!({"id": id, "result": {"account": {"type": "apiKey"}, "requiresOpenaiAuth": true}}).to_string());
-        assert_eq!(value(&next[0])["method"], "thread/start");
-        let id = value(&next[0])["id"].clone();
         let (_, next) = w.read(&json!({"id": id, "result": {"thread": {"id": "th1"}}}).to_string());
         let turn = value(&next[0]);
         assert_eq!((turn["method"].as_str(), turn["params"]["input"][0]["text"].as_str()), (Some("turn/start"), Some("hello")));
@@ -527,7 +528,7 @@ mod tests {
         let ended = |status: &str, error: Value| json!({"threadId": "th1", "turn": {"id": "tu1", "status": status, "error": error}});
         assert_eq!(told("turn/completed", ended("completed", Value::Null)), [Event::Ended(End::Done)]);
         assert_eq!(told("turn/completed", ended("interrupted", Value::Null)), [Event::Ended(End::Stopped)]);
-        assert_eq!(told("turn/completed", ended("failed", json!({"message": "No", "codexErrorInfo": "unauthorized"}))), [Event::Ended(End::SignedOut("No".into()))]);
+        assert_eq!(told("turn/completed", ended("failed", json!({"message": "No", "codexErrorInfo": "unauthorized"}))), [Event::Ended(End::SignedOut("Check your Codex connection".into()))]);
     }
 
     #[test]
@@ -575,11 +576,11 @@ mod tests {
     }
 
     #[test]
-    fn signed_out_it_says_so_and_opens_no_conversation() {
+    fn a_rejected_thread_never_quotes_sign_in_details() {
         let mut w = Codex::new(&setup());
         let _ = (w.say(&Message::text("hello")), w.open());
         w.read(r#"{"id":1,"result":{}}"#);
-        let (events, _) = w.read(r#"{"id":2,"result":{"account":null,"requiresOpenaiAuth":true}}"#);
-        assert!(matches!(&events[..], [Event::Ended(End::SignedOut(_))]));
+        let (events, _) = w.read(r#"{"id":2,"error":{"message":"Invalid API key: private-details"}}"#);
+        assert_eq!(events, [Event::Ended(End::SignedOut("Check your Codex connection".into()))]);
     }
 }

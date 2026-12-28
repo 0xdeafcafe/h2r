@@ -1,5 +1,5 @@
 //! A package (docs/apps/studio/design/package.md): what it changes in the
-//! game, thing by thing, with before and after under it and the levels it
+//! game, thing by thing, with before and after above it and the levels it
 //! reaches (`super::changes`), and what it is made of as pictures by kind
 //! ([`items`]). At the left are the other packages, and at the right its
 //! words and marks ([`about`]), which are those of what is picked while
@@ -9,6 +9,8 @@
 //! API's are.
 
 mod about;
+#[cfg(feature = "native")]
+mod repository;
 mod beside;
 #[cfg(not(feature = "native"))]
 mod browser;
@@ -75,6 +77,8 @@ pub(in crate::ui) struct Package {
     cards: items::Cards,
     about: about::About,
     #[cfg(feature = "native")]
+    repository: repository::Repository,
+    #[cfg(feature = "native")]
     notes: notes::Notes,
     send: send::Send,
     /// What the last frame found of sharing it.
@@ -119,12 +123,10 @@ impl Package {
         }
         self.send.list(cx, ui, read);
         bar::next(ui);
-        if Tool::new("package-share-open", Icon::Upload, "Share", "Shows what goes to Live and what keeps it here").off(built_in).show(ui) {
-            cx.show_pane("sharing");
-        }
-        bar::next(ui);
-        let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
-        let off = built_in.or(unsorted.then_some(UNSORTED_OFF)).or(no_dialogs);
+        let no_dialogs = (!cx.studio.dialogs && NO_FOLDER.is_none()).then_some("File pickers open in the window only");
+        let disc = (read["from_disc"] == true).then_some("This package contains geometry from the disc and must stay here");
+        let blocked = self.check.as_ref().and_then(share::export_off);
+        let off = built_in.or(unsorted.then_some(UNSORTED_OFF)).or(disc).or(blocked).or(no_dialogs);
         if Tool::new("package-export", Icon::Download, "Export", "Writes it to a file to hand on").more().off(off).show(ui) {
             menu::open_below(ui, EXPORT, false);
         }
@@ -146,7 +148,7 @@ impl Package {
                 command(cx, m::PACKAGE_BUILD, json!({"id": id}));
                 // The levels stand there, each to download.
                 #[cfg(not(feature = "native"))]
-                cx.show_pane("sharing");
+                { cx.app.changes_page.view = View::Sharing; }
             }
         }
     }
@@ -222,12 +224,20 @@ impl Screen for Package {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         crate::ui::interact::panel(cx.ui, crate::ui::interact::Panel::Page);
         let ui = cx.ui;
+        cx.app.package_document.cover_target = None;
         let Some(read) = read(cx.app) else {
             self.check = None;
             feedback::empty(ui, "package-closed", Icon::Package, "No package is open", "Home and the Library have every package you have", None, cx.room);
             return;
         };
         let id = read["id"].as_str().unwrap_or_default();
+        #[cfg(feature = "native")]
+        {
+            if let Some(folder) = self.about.repository.take() {
+                self.repository.open(cx.app, &folder);
+            }
+            self.repository.draw(cx);
+        }
         self.keys(cx, &read);
         let last = self.check.take();
         self.check = (read["editable"] == true).then(|| share::shown(cx.app, id, last));
@@ -240,6 +250,11 @@ impl Screen for Package {
                 cx.app.changes_page.find.clear();
             }
             let Some(left) = self.changes.own(cx, room, wrong(&read)) else { return };
+            if cx.app.changes_page.view == View::Sharing {
+                self.about.listing(cx, &mut self.cards.pictures, &read);
+                cx.app.package_document.cover_target = self.about.listing_picture_at(&read, ui.io().mouse_pos()).map(str::to_owned);
+                return;
+            }
             room = left;
         }
         self.cards.find.clone_from(&cx.app.changes_page.find);
@@ -256,9 +271,15 @@ impl Screen for Package {
             return Vec::new();
         }
         let mut panes = self.changes.own_panes(app);
-        panes.push(Pane::new("about", "About", Icon::Info, Place::Right));
-        if app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true) {
+        let editable = app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true);
+        if editable && app.changes_page.view == View::Sharing {
+            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot).size(208.0));
             panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
+            return panes;
+        }
+        let picked = editable && app.changes_page.view != View::Files && app.changes_page.lead().is_some();
+        panes.push(Pane::new("about", if picked { "Selected change" } else { "About" }, Icon::Info, Place::Right));
+        if editable {
             #[cfg(feature = "native")]
             panes.push(Pane::new("ai-notes", "AI notes", Icon::Chat, Place::Right));
         }
@@ -291,6 +312,11 @@ impl Screen for Package {
             "about" => self.about.draw(cx, &mut self.cards.pictures, &read),
             #[cfg(feature = "native")]
             "ai-notes" => self.notes.draw(cx, read["id"].as_str().unwrap_or_default()),
+            "share-items" => {
+                if let Some(check) = &self.check {
+                    self.cards.sharing(cx, &read, check);
+                }
+            }
             "sharing" => {
                 if let Some(check) = &self.check {
                     share::draw(cx, check);
@@ -307,8 +333,19 @@ impl Screen for Package {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(read) = read(cx.app) else { return };
         let ui = cx.ui;
-        bar::ends(ui, cx.room[0], FIND_W, |end| match end {
-            bar::End::Left => self.verbs(cx, &read),
+        bar::tools(ui, "package-bar", cx.room[0], FIND_W, |end, _| match end {
+            bar::End::Left => {
+                let editable = read["editable"] == true;
+                if editable {
+                    self.changes.own_views(cx);
+                    bar::gap(ui);
+                }
+                self.verbs(cx, &read);
+                if editable {
+                    bar::gap(ui);
+                    self.changes.past_button(cx);
+                }
+            }
             bar::End::Right => {
                 bar::centred(ui, size::SEARCH, || {
                     let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");
@@ -322,9 +359,9 @@ impl Screen for Package {
     fn status(&self, app: &App) -> Status {
         let Some(read) = &app.package_document.read else { return Status::default() };
         let id = read["id"].as_str().unwrap_or_default();
-        let place = if read["editable"] == true { read["dir"].as_str().unwrap_or(id) } else { "Comes with the game" };
-        let mut cells = vec![Cell { id: "place", words: place.to_owned(), does: "Where the package is", acts: false }];
-        if let Some(goes) = self.check.as_ref().map(share::goes).filter(|words| !words.is_empty()) {
+        let place = if read["editable"] == true { read["name"].as_str().unwrap_or(id) } else { "Comes with the game" };
+        let mut cells = vec![Cell { id: "place", words: place.to_owned(), does: "The package in this document", acts: false }];
+        if app.changes_page.view != View::Sharing && let Some(goes) = self.check.as_ref().map(share::goes).filter(|words| !words.is_empty()) {
             cells.insert(0, Cell { id: "size", words: goes, does: "What goes when it is shared", acts: true });
         }
         // What the last thing done here did, or why it was refused.
@@ -340,7 +377,7 @@ impl Screen for Package {
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "size" {
-            cx.show_pane("sharing");
+            cx.app.changes_page.view = View::Sharing;
         }
         self.changes.pressed(id, cx);
     }

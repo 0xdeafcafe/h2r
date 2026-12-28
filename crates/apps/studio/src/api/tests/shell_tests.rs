@@ -311,11 +311,11 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     let viewport = panel(&got, "viewport");
     assert_eq!(viewport["state"], "empty");
     assert_eq!(viewport["title"], "Viewport");
-    assert_eq!(viewport["text"], "Open a scenario to get started");
+    assert_eq!(viewport["text"], "Open a level to get started");
     assert_eq!(viewport["action"]["id"], "open_source");
     assert_eq!(panel(&got, "outliner")["state"], "empty");
     assert_eq!(panel(&got, "game")["state"], "stale");
-    assert_eq!(panel(&got, "game")["text"], "No game paired: open a scenario, then start or pair a game");
+    assert_eq!(panel(&got, "game")["text"], "No game paired: open a level, then start or pair a game");
     assert_eq!(panel(&got, "pane-window-problems")["action"]["id"], "check_problems");
     // No panel is ready and blank: every one that is not ready has a line.
     for p in got["panels"].as_array().unwrap() {
@@ -476,7 +476,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "LIVE ACCOUNT"}));
     assert!(acct["result"].is_object(), "{acct}");
     // A window item needs the window.
-    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New scenario..."})).unwrap_err();
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New..."})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
 }
 
@@ -573,6 +573,21 @@ fn shell_dialogs_open_and_close_each_dialog() {
         assert!(ids.contains(&id), "{id} in {ids:?}");
     }
     assert!(!ids.contains(&"lightmaps"), "Lightmaps is the World's Bake section, not a dialog");
+    assert!(ids.contains(&"bring"));
+    let copy = json!({"id":"bring","fields":{"tag":"weap:rifle","copy":true}});
+    assert_eq!(call(&mut api, &mut app, m::SHELL_DIALOG, copy)["open"], true);
+    let bad = api.call(&mut app, m::SHELL_DIALOG, json!({"id":"bring","fields":{"tag":"weap:rifle","write":true}}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    let draft = app.patch_state.bring.as_ref().unwrap();
+    assert_eq!(draft.text, "rifle_copy");
+    assert!(draft.copy && draft.preview.is_none());
+    let take = json!({"id":"bring","fields":{"tag":"weap:rifle","text":"lockout","count":true}});
+    call(&mut api, &mut app, m::SHELL_DIALOG, take);
+    let draft = app.patch_state.bring.as_ref().unwrap();
+    assert_eq!(draft.text, "lockout");
+    assert!(!draft.copy && draft.preview.is_some());
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"bring","open":false}));
+    assert!(app.patch_state.bring.is_none());
     for id in ["new-map", "new-asset", "imports", "new-tag"] {
         let opened = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": id}));
         assert_eq!(opened["open"], true, "{id}");
@@ -595,13 +610,19 @@ fn shell_dialogs_open_and_close_each_dialog() {
     call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "new-map", "fields": {"name": "Hill", "starter": "empty"}}));
     let form = app.dialogs.new_map.clone().unwrap();
     assert_eq!((form.title.as_str(), form.template), ("Hill", "empty"));
-    // The window's popups need the window.
-    let refused = api.call(&mut app, m::SHELL_DIALOG, json!({"id": "scenarios"})).unwrap_err();
-    assert_eq!(refused.code, code::REFUSED);
+    // Open can be drawn in shell.capture with the query in place.
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "new-map", "open":false}));
+    let open = json!({"id":"scenarios","fields":{"query":"zanzibar"}});
+    assert_eq!(call(&mut api, &mut app, m::SHELL_DIALOG, open)["open"], true);
+    assert_eq!(app.dialogs.open_query.as_deref(), Some("zanzibar"));
+    let invalid = json!({"id":"scenarios","fields":{"query":false}});
+    assert_eq!(code_of(api.call(&mut app, m::SHELL_DIALOG, invalid)), code::INVALID_PARAMS);
+    assert_eq!(app.dialogs.open_query.as_deref(), Some("zanzibar"));
     let mut windowed = Api::new();
     windowed.window = true;
     assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "open-package"}))["open"], true);
-    // About is ick's own window, drawn by the window like Open package.
+    assert!(!app.dialog_open("scenarios"));
+    // About needs the native window.
     assert_eq!(api.call(&mut app, m::SHELL_DIALOG, json!({"id": "about"})).unwrap_err().code, code::REFUSED);
     assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "about"}))["open"], true);
     assert!(app.dialog_open("about"));
@@ -635,6 +656,31 @@ fn shell_dialog_and_open_bring_each_tool_page_forward() {
         assert!(!app.link_page_open(page), "{id}");
     }
     assert!(LinkPage::ALL.iter().filter(|p| p.is_tool()).count() == TOOL_PAGES.len());
+}
+
+#[test]
+fn old_change_page_keys_open_the_package_or_history() {
+    use crate::app::shell::{LinkPage, Page};
+
+    let t = Temp::new("shell-change-page-keys");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    let mut api = Api::new();
+    for key in ["packages", "changes", "patches", "pkg:scratch"] {
+        app.open_page("history").unwrap();
+        call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": key}));
+        assert_eq!(app.front_page(), Page::Doc(Doc::Package), "{key}");
+        assert_eq!(app.package_document.id(), Some("scratch"));
+    }
+    assert!(!app.data_root().join(::workspace::PACKAGES_DIR).join("scratch").exists());
+    for key in ["git", "review", "history"] {
+        let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": key}));
+        assert_eq!(opened["page"], "history");
+        assert_eq!(app.front_page(), Page::Link(LinkPage::History), "{key}");
+    }
+    assert_eq!(app.strip_pages().iter().filter(|&&page| page == Page::Link(LinkPage::History)).count(), 1);
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "patches"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Session));
 }
 
 /// Skulls, Campaigns, Game content, Playlists and the rules script are
@@ -699,7 +745,31 @@ fn skulls_stay_dirty_across_a_campaign_save() {
     assert_eq!(list["name"], "Changed", "{list}");
 }
 
-/// `shell.panel {panel: "outliner"}` chooses the open scenario's Outliner
+#[test]
+fn shell_panel_opens_connections_or_a_conversation_without_sending() {
+    let t = Temp::new("shell-panel-assistant");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let fake = crate::assistant::tests::Fakes::install(&mut app);
+    let id = app.assistant_new();
+    app.assistant.shown = None;
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":"assistant","connections":true}));
+    assert!(app.assistant.connect);
+    for bad in [
+        json!({"panel":"assistant","conversation":"unknown"}),
+        json!({"panel":"assistant","connections":true,"conversation":id}),
+        json!({"panel":"console","connections":true}),
+    ] {
+        assert_eq!(api.call(&mut app, m::SHELL_PANEL, bad).unwrap_err().code, code::INVALID_PARAMS);
+        assert!(app.assistant.connect);
+    }
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":"assistant","conversation":id}));
+    assert!(!app.assistant.connect);
+    assert_eq!(app.assistant.shown, Some(id));
+    assert!(fake.sent().is_empty());
+}
+
+/// `shell.panel {panel: "outliner"}` chooses the open level's Outliner
 /// tab, and is refused in editor words with none open.
 #[test]
 fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
@@ -713,7 +783,7 @@ fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
     let mut blank = App::new();
     let why = api.call(&mut blank, m::SHELL_PANEL, json!({"panel": "outliner"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);
-    assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
+    assert!(why.message.starts_with("Open a level first"), "{}", why.message);
 }
 
 /// Every Modes page row is a tab from `shell.menu`: Game types (and the
@@ -879,9 +949,28 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     let mut blank = App::new();
     let why = api.call(&mut blank, m::SHELL_MENU, json!({"item": "engine-patches"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);
-    assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
-    let maps = api.call(&mut app, m::SHELL_MENU, json!({"item": "maps"})).unwrap_err();
-    assert_eq!(maps.code, code::REFUSED);
+    assert!(why.message.starts_with("Open a level first"), "{}", why.message);
+    let front = app.front_page();
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "maps"}));
+    assert!(app.dialog_open("scenarios"));
+    assert_eq!(app.front_page(), front);
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"scenarios","open":false}));
+    assert!(!app.dialog_open("scenarios"));
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item":"new-sound"}));
+    assert_eq!(app.dialogs.new_map.as_ref().unwrap().route, 3);
+    assert_eq!(app.front_page(), front);
+}
+
+#[test]
+fn the_console_takes_a_draft_without_a_game_or_a_terminal_command() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":"console","query":"(object_"}));
+    assert_eq!(app.dialogs.game_query.as_deref(), Some("(object_"));
+    for params in [json!({"panel":"jobs","query":"x"}), json!({"panel":"console","query":"a\nb"})] {
+        assert_eq!(code_of(api.call(&mut app, m::SHELL_PANEL, params)), code::INVALID_PARAMS);
+    }
+    assert_eq!(app.dialogs.game_query.as_deref(), Some("(object_"));
 }
 
 #[test]
@@ -1028,8 +1117,8 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let links = [
-        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "films",
-        "guide",
+        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "controls", "films",
+        "guide", "history", "make",
     ];
     let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];
     for page in ["home"].into_iter().chain(links).chain(documents) {

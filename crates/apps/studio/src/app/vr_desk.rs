@@ -34,6 +34,15 @@ const HIDDEN_AFTER: Duration = Duration::from_millis(1500);
 const STEPS: usize = 200;
 const TUNING: &str = "tuning.vr.yaml";
 
+/// This game's resolution row scales the centre as well as the edges.
+/// The graphics presets leave it alone. Studio edits only the periphery.
+pub fn fixed_setting(key: &str) -> bool {
+    key == "graphics.vr_resolution"
+}
+
+pub(crate) const FIXED_RESOLUTION: &str = "VR resolution changes the centre too. Adjust edge detail instead.";
+const WARPED_EYE: &str = "The headset uses a warped picture with no separate edge setting";
+
 /// What the page shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
@@ -187,7 +196,8 @@ impl TuningDesk {
 
     /// A dial of one of `groups` is not as the file has it.
     pub fn group_dirty(&self, groups: &[dials::Group]) -> bool {
-        dials::DIALS.iter().any(|d| groups.contains(&d.group) && d.of(&self.now) != d.of(&self.saved))
+        (groups.contains(&dials::Group::Menu) && self.now.menu != self.saved.menu)
+            || dials::DIALS.iter().any(|d| groups.contains(&d.group) && d.of(&self.now) != d.of(&self.saved))
     }
 
     /// Each value that is not as the file has it: its section, its key and
@@ -211,7 +221,11 @@ impl TuningDesk {
 
     /// `text` of the tuning's file with what changed in it.
     fn write(&self, text: &str) -> Result<String, String> {
-        let changed = self.changed();
+        // The saved baseline is already safe for comparisons and Discard.
+        // Apply the same corrections to an older file on explicit save.
+        let file = Tuning::parse(text)?;
+        let mut changed = Self { now: dials::loaded(file, dials::inset_ppd(&self.now)), saved: file }.changed();
+        changed.extend(self.changed());
         let edits: Vec<(&str, &str, String)> = changed.iter().filter(|(_, key, _)| !key.is_empty()).map(|(s, k, v)| (s.as_str(), k.as_str(), yaml(v))).collect();
         let text = if edits.is_empty() { text.to_owned() } else { vr_tuning::set_fields(text, &edits)? };
         if self.controls_dirty() { vr_tuning::set_controls(&text, &self.now.controls) } else { Ok(text) }
@@ -237,6 +251,10 @@ pub struct VrDesk {
     pub fitting: Fitting,
     pub pacing: PacingDesk,
     pub tuning: TuningDesk,
+    /// An older profile has fixed choices to write on the next save.
+    fix_on_save: bool,
+    /// Absent until the game answers. A warped eye has no inset.
+    pub(crate) game_centre: Option<dials::Centre>,
     /// Why the game does not take the pacing or the tuning, in its words.
     pub live_trouble: Option<String>,
     /// The two measurements under way.
@@ -261,12 +279,15 @@ pub struct VrDesk {
     /// The last step still grows: a handle or a field is held.
     growing: bool,
     asks: Vec<Ask>,
+    /// Distinguish a new edit from an old answer at the same coordinates.
+    pub(crate) grip_revision: u64,
     /// The `content/vr` edited.
     root: Option<PathBuf>,
     opened: bool,
     /// Why the files did not read.
     pub trouble: Option<String>,
     seen: Option<Instant>,
+    document: bool,
     lease: Option<Instant>,
 }
 
@@ -278,7 +299,10 @@ impl VrDesk {
         match std::fs::read_to_string(root.join(TUNING)).map_err(|e| format!("{TUNING}: {e}")).and_then(|t| read_tuning(&t)) {
             Ok((tuning, reach)) => {
                 (self.pacing.now, self.pacing.saved) = (tuning.pacing, tuning.pacing);
-                self.tuning = TuningDesk { now: tuning, saved: tuning };
+                let active = self.root.as_ref().and_then(|_| dials::inset_ppd(&self.tuning.now));
+                let fixed = dials::loaded(tuning, active);
+                self.fix_on_save = fixed != tuning;
+                self.tuning = TuningDesk { now: fixed, saved: fixed };
                 self.reach_saved = reach;
             }
             Err(why) => self.trouble = Some(why),
@@ -317,6 +341,19 @@ impl VrDesk {
         self.seen = Some(now);
     }
 
+    /// Only the visible document needs eye pictures. A pane may stay open
+    /// beside another document, and the measurements have a separate lease.
+    pub fn look_document(&mut self, now: Instant) {
+        self.look(now);
+        self.document = true;
+    }
+
+    /// Consume one frame of demand before the editor asks for an eye.
+    pub(crate) fn take_eyes(&mut self) -> bool {
+        std::mem::take(&mut self.document)
+            && (self.view == View::Weapons || (self.view == View::Look && matches!(self.see, See::Eye | See::Both)))
+    }
+
     pub fn looked_at(&self, now: Instant) -> bool {
         self.seen.is_some_and(|t| now.saturating_duration_since(t) < HIDDEN_AFTER)
     }
@@ -337,6 +374,9 @@ impl VrDesk {
     }
 
     pub fn ask(&mut self, what: Ask) {
+        if matches!(what, Ask::Grip(_)) {
+            self.grip_revision += 1;
+        }
         self.asks.push(what);
     }
 
@@ -429,7 +469,7 @@ impl VrDesk {
                     self.set_docs(&weapon, docs);
                 }
             }
-            Edit::Tuning(t) => self.tuning.now = *t,
+            Edit::Tuning(t) => self.tuning.now = self.for_desk(*t),
             Edit::Setting { key, value } => self.ask_setting(&key, value),
             Edit::Reach { class, slot, hold } => self.ask(Ask::Reach { class, slot, hold }),
         }
@@ -514,8 +554,43 @@ impl VrDesk {
         Ok(())
     }
 
+    /// The game's inset plan scales the tuning by the active VR Resolution.
+    /// Before it answers, show the package at its reference resolution.
+    pub fn centre_ppd(&self) -> Option<f32> {
+        let ppd = match self.game_centre {
+            Some(dials::Centre::Inset(ppd)) => ppd,
+            Some(dials::Centre::Warp) => return None,
+            None => dials::inset_ppd(&self.tuning.now)?,
+        };
+        let reference = frame_types::vr_resolution::DEFAULT as f32;
+        let percent = self.settings.iter().find(|r| fixed_setting(&r.key)).and_then(|r| r.value.as_u64());
+        Some(ppd * (percent.map_or(reference, |p| p as f32) / reference))
+    }
+
+    pub fn dial_off(&self, dial: &dials::Dial) -> Option<&'static str> {
+        if dial.group == dials::Group::Edges && self.game_centre == Some(dials::Centre::Warp) {
+            return Some(WARPED_EYE);
+        }
+        dial.off(&self.tuning.now)
+    }
+
+    /// Keep the active projection and centre intact even when applying
+    /// an entire snapshot. Only the edge dial changes the stream.
+    fn for_desk(&self, mut to: Tuning) -> Tuning {
+        let edge = to.stream.periphery_ppd;
+        to.stream = self.tuning.now.stream;
+        if dials::inset_ppd(&to).is_some() {
+            to.stream.periphery_ppd = edge;
+        }
+        dials::fixed(to)
+    }
+
     /// Everything the tuning has is `to`: a step called `name`.
     pub fn put_tuning(&mut self, name: &str, to: Tuning, held: bool) -> Result<(), String> {
+        let to = self.for_desk(to);
+        if to.stream.periphery_ppd != self.tuning.now.stream.periphery_ppd && self.game_centre == Some(dials::Centre::Warp) {
+            return Err(WARPED_EYE.into());
+        }
         to.check()?;
         self.record(name.to_owned(), Edit::Tuning(Box::new(self.tuning.now)), Edit::Tuning(Box::new(to)), held);
         (self.tuning.now, self.live_trouble) = (to, None);
@@ -525,6 +600,9 @@ impl VrDesk {
     /// Set one of [`dials::DIALS`].
     pub fn turn_dial(&mut self, id: &str, v: f32, held: bool) -> Result<(), String> {
         let dial = dials::dial(id).ok_or_else(|| format!("nothing here is called {id}"))?;
+        if let Some(why) = self.dial_off(dial) {
+            return Err(why.to_owned());
+        }
         self.put_tuning(&format!("Set {}: {}", dial.group.name().to_lowercase(), dial.name.to_lowercase()), dial.put(&self.tuning.now, v)?, held)
     }
 
@@ -565,6 +643,9 @@ impl VrDesk {
 
     /// One of the game's own settings.
     pub fn edit_setting(&mut self, name: &str, key: &str, was: Value, value: Value) {
+        if fixed_setting(key) {
+            return;
+        }
         let step = |value| Edit::Setting { key: key.to_owned(), value };
         self.record(format!("Set {name}"), step(was), step(value.clone()), false);
         self.ask_setting(key, value);
@@ -577,7 +658,7 @@ impl VrDesk {
             return;
         }
         let was = std::mem::replace(&mut self.settings, now.to_vec());
-        for row in now {
+        for row in now.iter().filter(|row| !fixed_setting(&row.key)) {
             let Some(old) = was.iter().find(|r| r.key == row.key).filter(|r| r.value != row.value) else { continue };
             if let Some(n) = self.asked_settings.iter().position(|k| *k == row.key) {
                 self.asked_settings.remove(n);
@@ -618,6 +699,10 @@ impl VrDesk {
         let step = |docs| Edit::Docs(vec![(weapon.clone(), docs)]);
         self.record(format!("Move {} in the headset", point.name().to_lowercase()), step(was), step(docs.clone()), false);
         // The game has it: it is where the change was made.
+        if point == Point::Hand {
+            self.grip_revision += 1;
+            self.asks.retain(|a| !matches!(a, Ask::Grip(_)));
+        }
         if let Some(open) = self.hold.open.get_mut(&weapon) {
             open.docs = docs;
         }
@@ -678,7 +763,7 @@ impl VrDesk {
             wrote.extend(self.hold.save(&root, &name)?);
         }
         let why = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
-        if self.pacing_dirty() || self.reach_dirty() || self.tuning.dirty() {
+        if self.pacing_dirty() || self.reach_dirty() || self.tuning.dirty() || self.fix_on_save {
             let path = root.join(TUNING);
             let text = std::fs::read_to_string(&path).map_err(|e| why(&path, e))?;
             let mut text = vr_tuning::set_pacing(&text, &self.pacing.now)?;
@@ -689,6 +774,7 @@ impl VrDesk {
             content::store::write_atomic(&path, text.as_bytes()).map_err(|e| why(&path, e))?;
             self.pacing.saved = self.pacing.now;
             self.tuning.saved = self.tuning.now;
+            self.fix_on_save = false;
             if std::mem::take(&mut self.reach_chosen) {
                 self.reach_saved = self.reach;
             }
@@ -746,6 +832,62 @@ fn read_tuning(text: &str) -> Result<(Tuning, Option<Reach>), String> {
     let tuning = Tuning::parse(text)?;
     let reach = serde_json::to_value(tuning).ok().and_then(|t| Reach::of(&t));
     Ok((tuning, reach))
+}
+
+#[cfg(test)]
+#[test]
+fn old_comfort_profiles_stay_fixed_through_edits_undo_discard_and_save() {
+    let temp = crate::play::testing::Temp::new("vr-fixed-profile");
+    let path = temp.0.join(TUNING);
+    let text = "\
+hand_aim:
+  walk_by: hand # old profile
+  turn_rate: 0.0
+arm_ik:
+  enabled: false
+  upper_arm: false
+own_body:
+  enabled: false
+  only: true
+stream:
+  inset_ppd: 23.0
+  periphery_ppd: 9.0
+";
+    std::fs::write(&path, text).unwrap();
+    let mut desk = VrDesk::default();
+    desk.open(temp.0.clone());
+    let fixed = dials::fixed(Tuning::parse(text).unwrap());
+    assert_eq!(desk.tuning.now, fixed);
+    assert_eq!(desk.tuning.saved, fixed, "the baseline for a trial");
+    assert_eq!(desk.centre_ppd(), Some(23.0));
+    assert!(desk.tuning.now.hand_aim.turn_rate > 0.0);
+    let mut snapshot = Tuning::parse(text).unwrap();
+    snapshot.stream.inset_ppd = 8.0;
+    snapshot.stream.periphery_ppd = 5.0;
+    desk.put_tuning("Change the edges", snapshot, false).unwrap();
+    assert_eq!(desk.centre_ppd(), Some(23.0));
+    assert_eq!(desk.tuning.now.stream.periphery_ppd, 5.0);
+    assert_eq!(desk.tuning.changed().len(), 1);
+    desk.step(true);
+    assert_eq!(desk.tuning.now, fixed);
+    desk.step(false);
+    desk.discard();
+    assert_eq!(desk.tuning.now, fixed);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    desk.save().unwrap();
+    let written = std::fs::read_to_string(path).unwrap();
+    assert!(written.contains("walk_by: head # old profile"));
+    assert_eq!(Tuning::parse(&written).unwrap(), fixed);
+    std::fs::write(temp.0.join(TUNING), "stream:\n  inset_ppd: 17.0\n").unwrap();
+    desk.open(temp.0.clone());
+    assert_eq!(desk.centre_ppd(), Some(23.0));
+    desk.save().unwrap();
+    let reread = Tuning::parse(&std::fs::read_to_string(temp.0.join(TUNING)).unwrap()).unwrap();
+    assert_eq!(reread.stream.inset_ppd, 23.0);
+    desk.game_centre = Some(dials::Centre::Warp);
+    assert_eq!(desk.centre_ppd(), None);
+    assert!(desk.dial_off(dials::dial("edge_detail").unwrap()).is_some());
+    assert!(desk.turn_dial("edge_detail", 4.0, false).is_err());
 }
 
 #[cfg(test)]

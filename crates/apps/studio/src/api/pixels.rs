@@ -769,7 +769,7 @@ fn size_of(p: &P, usual: [u32; 2]) -> Result<[u32; 2], RpcError> {
 }
 
 /// Writes a picture at `file`, which is outside Git.
-fn write_png(file: &str, png: &[u8]) -> Result<(), RpcError> {
+pub(super) fn write_png(file: &str, png: &[u8]) -> Result<(), RpcError> {
     let path = Path::new(file);
     super::docs::outside_git(path)?;
     if let Some(parent) = path.parent().filter(|d| !d.as_os_str().is_empty()) {

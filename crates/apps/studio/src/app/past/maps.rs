@@ -233,6 +233,8 @@ impl Maps {
                     at: event.at,
                     package: event.did.title.clone(),
                     kind: Kind::Level,
+                    #[cfg(feature = "native")]
+                    review: None,
                     edits: 1,
                     stands: if undone.is_some() { Stands::Undone } else { Stands::Kept },
                     about: undone.map_or_else(String::new, |by| format!("Undone {}", date_line(told.steps[by].0.at))),

@@ -2,7 +2,7 @@
 //! (`app::menus::places`). A press shows one large, or opens it where one is
 //! open.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dear_imgui_rs::StyleVar;
 
@@ -22,10 +22,12 @@ use crate::ui::screens::parts::words_in;
 use crate::ui::shell::Cx;
 
 const FIND: &str = "Find a screen or a HUD";
+const FIRST_ROWS: usize = 18;
 
 pub(super) struct Tree {
     /// The places folded or opened by hand, by their word.
     open: BTreeMap<&'static str, bool>,
+    all: BTreeSet<&'static str>,
     huds: Huds,
     /// The one its place was last opened for.
     seen: Option<Front>,
@@ -35,7 +37,7 @@ pub(super) struct Tree {
 
 impl Default for Tree {
     fn default() -> Self {
-        Self { open: [(Place::MainMenu.key(), true)].into(), huds: Huds::default(), seen: None, reveal: false }
+        Self { open: [(Place::MainMenu.key(), true)].into(), all: BTreeSet::new(), huds: Huds::default(), seen: None, reveal: false }
     }
 }
 
@@ -131,7 +133,13 @@ impl Tree {
             return shown.len();
         }
         let on = cx.app.menus_picked();
-        for row in &shown {
+        if shown.iter().skip(FIRST_ROWS).any(|row| on.as_ref() == Some(&row.front)) {
+            self.all.insert(place.key());
+        }
+        let more = shown.len() > FIRST_ROWS && self.huds.typed.trim().is_empty();
+        let full = self.all.contains(place.key());
+        let limit = if more && !full { FIRST_ROWS } else { shown.len() };
+        for row in &shown[..limit] {
             let picked = on.as_ref() == Some(&row.front);
             let full = full_name(&row.front);
             let does = if row.changed { "It has changes that are not saved".to_owned() } else { format!("{full}. A double press opens it") };
@@ -141,6 +149,21 @@ impl Tree {
                 ui.set_scroll_here_y(0.5);
             }
             press(cx, &row.front, hit.clicked, hit.opened);
+        }
+        if more {
+            let id = format!("menus-all-{}", place.key());
+            let label = if full { "Show fewer".to_owned() } else { format!("Show all {}", shown.len()) };
+            let past = shown.iter().skip(FIRST_ROWS).any(|r| on.as_ref() == Some(&r.front));
+            if !past {
+                let hit = Row::new(&id, &label).tree(1, None).does("Expand or shorten this group. Search always includes every screen").show(ui);
+                if hit.clicked || hit.opened {
+                    if full {
+                        self.all.remove(place.key());
+                    } else {
+                        self.all.insert(place.key());
+                    }
+                }
+            }
         }
         shown.len()
     }

@@ -230,6 +230,9 @@ impl App {
 
     /// A picture was dropped on the page: the picture in front takes it.
     pub(crate) fn picture_dropped(&mut self, name: &str, bytes: &[u8]) {
+        if let Some(id) = self.cover_drop_target().map(str::to_owned) {
+            return self.drop_package_cover(&id, name, bytes);
+        }
         let taken = match self.picked_file(name, bytes) {
             Ok(path) => self.picture_drop(&path),
             Err(why) => return self.error(why),

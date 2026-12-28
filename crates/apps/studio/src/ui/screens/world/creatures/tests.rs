@@ -43,6 +43,14 @@ fn a_picked_flock_has_its_rows_and_its_graph() {
     h.step(&mut app, &Step::Wait(3)).unwrap();
     assert!(h.scene.find("pane-world-flock>###flock-creature").is_ok());
     assert!(h.scene.find("pane-world-behaviour>###creature-node-2").is_ok(), "Turn is in the graph");
+    click(&mut h, &mut app, "##creature-flight");
+    assert!(app.creatures.show_flight);
+    click(&mut h, &mut app, "##creature-moving");
+    assert!(!app.creatures.moving);
+    click(&mut h, &mut app, "##creature-restart");
+    assert!(app.creatures.show_flight);
+    assert_eq!(app.session.flocks().len(), 1);
+    assert!(h.scene.find("pane-world-behaviour>###creature-node-2").is_ok());
     // Its area is drawn again from the pane, and a second press puts it back.
     click(&mut h, &mut app, "pane-world-flock>##flock-draw");
     assert_eq!(app.creatures.placing, Some(Put::Area));
@@ -53,6 +61,22 @@ fn a_picked_flock_has_its_rows_and_its_graph() {
     assert_eq!((app.creatures.selected, app.world_tool()), (None, WorldTool::Creature));
     app.dispatch(Action::StepOut);
     assert_eq!((app.world_tool(), app.creatures.on), (WorldTool::Select, false));
+}
+
+#[test]
+fn the_level_tree_takes_the_creature_tool_and_opens_its_graph() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("creature-level-link");
+    let mut app = level(&t);
+    put(&mut app);
+    app.creature_apply(CreatureAction::Select(None)).unwrap();
+    app.filter = "herd".to_owned();
+    let mut h = window(&mut app, WorldTool::Select);
+    click(&mut h, &mut app, "pane-world-level>###level-flock-0");
+    assert_eq!(app.world_tool(), WorldTool::Creature);
+    assert_eq!(app.desk().creature_selected(), Some(Pick::Flock(0)));
+    assert!(h.scene.find("pane-world-flocks>###flocks-0").is_ok());
+    assert!(h.scene.find("pane-world-behaviour>###creature-node-2").is_ok());
 }
 
 #[test]

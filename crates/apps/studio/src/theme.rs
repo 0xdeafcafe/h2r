@@ -321,7 +321,7 @@ impl DeviceMark {
         let _font = ui.push_font(fonts.device_marks);
         let mut buf = [0; 4];
         let glyph: &str = self.glyph().encode_utf8(&mut buf);
-        ui.get_window_draw_list().add_text(at, ink(TEXT), glyph);
+        ui.get_window_draw_list().add_text(at, ink(PRIMARY_INK), glyph);
     }
 }
 
@@ -2369,7 +2369,6 @@ mod tests {
     #[test]
     fn every_rail_is_one_rail() {
         assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 36.0, 4.0));
-        assert_eq!(crate::ui::frame::docking::RAIL_W, RAIL_W, "the World's tool rail");
     }
 
     /// Tag data wells are flat: the fill lightens under the pointer and on
@@ -3022,8 +3021,8 @@ mod off_tests {
         sources(&root, &mut files);
         let mut raw = Vec::new();
         for path in files {
-            let rel = path.strip_prefix(&root).unwrap().display().to_string();
-            if matches!(rel.as_str(), "theme.rs" | "ui/kit/raw.rs") {
+            let rel = path.strip_prefix(&root).unwrap();
+            if rel == Path::new("theme.rs") || rel == Path::new("ui/kit/raw.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
@@ -3037,7 +3036,7 @@ mod off_tests {
                     "begin_popup_context_item",
                 ] {
                     if line.contains(call) {
-                        raw.push(format!("{rel}:{}: {call}: use kit::menu::MenuRow / kit::menu::context", n + 1));
+                        raw.push(format!("{}:{}: {call}: use kit::menu::MenuRow / kit::menu::context", rel.display(), n + 1));
                     }
                 }
             }

@@ -14,7 +14,7 @@ use super::touch::{Touch, cut_to, end_at, fill, label, line, mid, text, tight, t
 use crate::theme::{self, Paint};
 
 mod thumbnail;
-pub(crate) use thumbnail::{RowThumb, THUMB_PICTURE, THUMB_ROW_H, ThumbHit, ThumbRow, media_image, thumb_row};
+pub(crate) use thumbnail::{RowThumb, THUMB_PICTURE, THUMB_ROW_H, ThumbHit, ThumbRow, media_image, thumb_row, thumb_row_with};
 
 /// How tall a tile is.
 pub(crate) const TILE: f32 = 52.0;
@@ -87,16 +87,21 @@ pub(crate) struct Small<'a> {
 impl Small<'_> {
     /// Draw it in a square of `side`.
     pub(crate) fn show(&self, ui: &Ui, side: f32) -> Touch {
+        self.show_in(ui, [side; 2])
+    }
+
+    /// A landscape thumbnail keeps the same framing as its model preview.
+    pub(crate) fn show_in(&self, ui: &Ui, room: [f32; 2]) -> Touch {
         let at = ui.cursor_screen_pos();
-        let on = touch(ui, &format!("##{}", self.id), [side; 2], &self.tip);
+        let on = touch(ui, &format!("##{}", self.id), room, &self.tip);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, THUMB);
         match self.picture {
             Some(picture) => {
                 ui.set_cursor_screen_pos(at.map(|p| p + 1.0));
-                icon::fitted(ui, picture, self.size.map(|s| s as f32), [(side - 2.0).max(1.0); 2]);
+                icon::fitted(ui, picture, self.size.map(|s| s as f32), room.map(|v| (v - 2.0).max(1.0)));
             }
-            None => icon::draw_at(ui, Icon::Picture, [mid(at[0], side, size::ICON), mid(at[1], side, size::ICON)], size::ICON, 0.5),
+            None => icon::draw_at(ui, Icon::Picture, [0, 1].map(|i| mid(at[i], room[i], size::ICON)), size::ICON, 0.5),
         }
         thumb_edge(&dl, on.min, on.max, self.on);
         on.ring(ui, &dl, false);
@@ -120,6 +125,17 @@ pub(crate) struct Plate<'a> {
     pub selected: bool,
 }
 
+/// One layer in a viewport. All three rectangles use the viewport's
+/// coordinates, including the part of the layer outside its edges.
+pub(crate) struct Projection {
+    pub pixels: [f32; 2],
+    pub frame: [f32; 4],
+    pub layer: [f32; 4],
+    /// Bottom right of the part of the texture used by this view.
+    pub uv: [f32; 2],
+    pub piece: [f32; 4],
+}
+
 impl Plate<'_> {
     /// How tall one `width` wide is.
     pub(crate) fn height(width: f32) -> f32 {
@@ -139,6 +155,24 @@ impl Plate<'_> {
                 let x = min[0] + ((width - ui.calc_text_size(&words)[0]) * 0.5).floor();
                 text(ui, dl, x, min[1], max[1] - min[1], width, t::DIM, &words);
             }
+        })
+    }
+
+    /// Scale every view in a comparison by the same amount. A piece can
+    /// still be placed by its outline while its pixels are unavailable.
+    pub(crate) fn projected(&self, ui: &Ui, view: &Projection, scale: f32) -> Touch {
+        let size = view.pixels.map(|v| (v * scale).round().max(1.0));
+        self.show_with(ui, size, size::row(), |dl, min, _| {
+            let rect = |[l, t, r, b]: [f32; 4]| {
+                [[l, t], [r, b]].map(|p| [0, 1].map(|i| (min[i] + p[i] * scale).round()))
+            };
+            let [a, b] = rect(view.frame);
+            super::flat::dashed_frame(dl, a, b);
+            if let Some(texture) = self.picture {
+                picture::part(ui, texture, rect(view.layer), [[0.0; 2], view.uv], theme::ink(theme::IMAGE));
+            }
+            let [a, b] = rect(view.piece);
+            line(dl, a.map(|v| v - 1.0), b.map(|v| v + 1.0), if self.picture.is_some() { t::LINK } else { t::GOLD });
         })
     }
 
@@ -187,15 +221,11 @@ impl Plate<'_> {
     }
 }
 
-/// The least and the most of a [`Strip`]'s picture that shows.
-const STRIP: [f32; 2] = [14.0, 48.0];
-
-/// A row of a list with a picture under its name, a point for each of its
-/// pixels and cut off at the row's end: a font, by a line drawn in it.
+/// A one-line row with a short specimen to the right of its name.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Strip<'a> {
     pub id: &'a str,
-    /// Its name stands over the picture.
+    /// Its name stands beside the picture.
     pub tip: Tip<'a>,
     /// At the right of its name.
     pub note: &'a str,
@@ -208,16 +238,12 @@ pub(crate) struct Strip<'a> {
 }
 
 impl Strip<'_> {
-    /// How tall one with a picture `tall` pixels high is.
-    pub(crate) fn height(tall: Option<u32>) -> f32 {
-        size::row() + tall.map_or(STRIP[0], |tall| (tall as f32).clamp(STRIP[0], STRIP[1])) + space::word()
-    }
-
     /// Draw it across the pane.
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let w = ui.content_region_avail()[0];
-        let tall = Self::height(self.picture.map(|p| p.1[1]));
-        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [w, tall], &self.tip));
+        let tall = size::row();
+        let tip = self.tip.note(if self.picture.is_none() { self.nothing } else { self.note });
+        let on = tight(ui, || touch(ui, &label(tip.name, self.id), [w, tall], &tip));
         let [selected, focused] = self.selected;
         let lit = selected && focused;
         let dl = theme::paint();
@@ -225,17 +251,20 @@ impl Strip<'_> {
         let (x, end) = (on.min[0] + space::edge(), on.max[0] - space::edge());
         let note_w = ui.calc_text_size(self.note)[0].ceil();
         let name_w = text(ui, &dl, x, on.min[1], size::row(), end - x, if lit { t::ON_SELECTED } else { t::TEXT }, self.tip.name);
-        if x + name_w + space::word() + note_w <= end {
-            text(ui, &dl, end - note_w, on.min[1], size::row(), note_w + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.note);
+        let start = x + name_w + space::word();
+        let mut stop = end;
+        if start + 54.0 + note_w <= end {
+            text(ui, &dl, end - note_w, on.min[1], tall, note_w + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.note);
+            stop -= note_w + space::word();
         }
-        let top = on.min[1] + size::row();
-        match self.picture {
-            Some((picture, [wide, high])) if wide > 0 && high > 0 => {
-                let shown = [(end - x).clamp(1.0, wide as f32), (high as f32).min(STRIP[1])];
-                let part = [shown[0] / wide as f32, shown[1] / high as f32];
-                super::easel::square(ui, true, || icon::part(ui, picture, [x, top], [x + shown[0], top + shown[1]], [0.0; 2], part));
-            }
-            _ => _ = text(ui, &dl, x, top, STRIP[0], end - x, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.nothing),
+        if let Some((picture, [wide, high])) = self.picture
+            && wide > 0 && high > 0 && stop > start
+        {
+            let h = (high as f32).min(tall - 2.0);
+            let full = wide as f32 * h / high as f32;
+            let w = full.min(stop - start);
+            let top = mid(on.min[1], tall, h);
+            super::easel::square(ui, true, || icon::part(ui, picture, [start, top], [start + w, top + h], [0.0; 2], [w / full, 1.0]));
         }
         on.ring(ui, &dl, lit);
         on

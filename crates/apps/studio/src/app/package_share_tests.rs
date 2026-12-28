@@ -90,6 +90,111 @@ fn a_package_built_from_the_disc_stays_here() {
     let (c, ready) = look(&t, true);
     assert!(ready.is_none());
     assert!(stops(&c)[0].contains("edits/kit.yaml in Mine is built from your own disc"), "{:?}", c.said);
+    let finding = &c.file_findings["edits/kit.yaml"][0];
+    assert!(finding.stops && finding.fix == Some(Fix::Item(0)));
+    assert_eq!(c.json()["file_findings"]["edits/kit.yaml"][0]["item"], 0);
+}
+
+#[test]
+fn marked_geometry_and_its_inputs_are_reported_by_item_source() {
+    let t = Temp::new("share-geometry");
+    package(&t.0, "built_from_disc = true", EDIT_ITEM);
+    let base = vec![0; 1_024];
+    let patch = |marked| {
+        let edited = if marked { disc_mark::seal(&base) } else { base.clone() };
+        content::patch::diff(&base, &edited, "geometry").bytes
+    };
+    let sum = content_hash::Sha256::of(&base);
+    let first = crate::app::package_doc::put_map_patch(&t.0, "mine", "alpha", sum, &patch(true)).unwrap();
+    let second = crate::app::package_doc::put_map_patch(&t.0, "mine", "beta", sum, &patch(false)).unwrap();
+    let base_file = t.0.join("packages/mine").join(&second.base);
+    let text = std::fs::read_to_string(&base_file).unwrap();
+    std::fs::write(&base_file, disc_mark::seal_toml(&text)).unwrap();
+
+    let (check, ready) = look(&t, false);
+    assert!(ready.is_none());
+    assert!(check.stops().any(|said| said.fix == Some(Fix::SignIn)));
+    assert!(check.file_findings[&first.patch].iter().any(|said| {
+        said.words.contains(&first.patch) && said.fix == Some(Fix::Item(first.item))
+    }));
+    assert!(check.file_findings[&second.patch].iter().any(|said| {
+        said.words.contains(&second.base) && said.fix == Some(Fix::Item(second.item))
+    }));
+    assert!(!check.file_findings.contains_key(&second.base));
+    assert!(!check.file_findings.contains_key("edits/kit.yaml"));
+}
+
+#[test]
+fn a_missing_source_has_its_own_finding() {
+    let t = Temp::new("share-missing-source");
+    package(&t.0, "", EDIT_ITEM);
+    std::fs::remove_file(t.0.join("packages/mine/edits/kit.yaml")).unwrap();
+    let (check, ready) = look(&t, true);
+    assert!(ready.is_none());
+    assert_eq!(check.file_findings["edits/kit.yaml"][0].fix, Some(Fix::Item(0)));
+    assert!(check.file_findings["edits/kit.yaml"][0].words.contains("has no file"));
+}
+
+#[test]
+fn marked_patch_list_blocks_both_export_preflight_and_archive() {
+    let t = Temp::new("share-marked-list");
+    package(&t.0, "", EDIT_ITEM);
+    let list = ::workspace::patches::FILE;
+    std::fs::write(t.0.join("packages/mine").join(list), disc_mark::seal_toml("[]")).unwrap();
+    for store in [None, Some(t.0.as_path())] {
+        let preflight = archive::exportable(&t.0, store, "mine").err().unwrap().to_string();
+        let pack = archive::pack(&t.0, store, "mine").unwrap_err().to_string();
+        assert_eq!(preflight, pack);
+        assert!(pack.contains(list) && pack.contains("can't be exported"), "{pack}");
+    }
+    let (check, ready) = look(&t, true);
+    assert!(ready.is_none() && says(&check, list));
+    assert!(check.file_findings.is_empty());
+}
+
+#[test]
+fn moving_an_item_out_of_a_disc_package_keeps_its_provenance() {
+    use crate::app::changes_rows::RowKey;
+    use crate::app::package_doc;
+
+    let t = Temp::new("share-moved-disc");
+    package(&t.0, "built_from_disc = true", EDIT_ITEM);
+    package_doc::new(&t.0, "other", "Other").unwrap();
+    let (mut app, _) = app(&t);
+    let moved = app.move_rows("mine", "other", &[RowKey::Item("edits/kit.yaml".into())]).unwrap();
+    assert_eq!(moved.rows, 1, "{moved:?}");
+    let (loaded, _) = loaded_local(&t.0, "other").unwrap();
+    assert!(loaded.package.manifest.package.built_from_disc);
+    assert_eq!(loaded.files["edits/kit.yaml"], EDITS.as_bytes());
+    assert!(app.share_now("other").unwrap_err().contains("built from your own disc"));
+    assert!(archive::pack(&t.0, None, "other").unwrap_err().to_string().contains("built from your own disc"));
+}
+
+#[test]
+fn marked_picture_cannot_go_via_update_or_forge_upload() {
+    let t = Temp::new("share-marked-picture");
+    package(&t.0, "", EDIT_ITEM);
+    let (mut app, fake) = app(&t);
+    app.share_now("mine").unwrap();
+    let marked = disc_mark::seal_png(&png()).unwrap();
+    let path = t.0.join("picture.png");
+    std::fs::write(&path, &marked).unwrap();
+    crate::app::package_doc::picture(&t.0, "mine", Some(&path)).unwrap();
+    let why = app.share_words_now("mine").unwrap_err();
+    assert!(why.contains("picture.png") && why.contains("built from your own disc"), "{why}");
+
+    // A caller with a prepared payload must still pass the transfer check.
+    let (loaded, _) = loaded_local(&t.0, "mine").unwrap();
+    let publish = Publish {
+        document: PackageDocument { manifest: loaded.package.manifest, lock: loaded.package.lock, credit: None },
+        files: loaded.files.into_iter().collect(),
+    };
+    assert!(app.live_account.publish("mine", &publish).unwrap_err().contains("built from your own disc"));
+    assert!(app.live_account.reword("mine", &publish).unwrap_err().contains("built from your own disc"));
+    assert!(app.live_account.upload("{}", Some(&marked)).unwrap_err().contains("can't be uploaded"));
+    assert_eq!(fake.published.load(Ordering::Relaxed), 1);
+    assert!(fake.reworded.lock().unwrap().is_empty());
+    assert!(fake.sent.lock().unwrap().is_empty());
 }
 
 #[test]

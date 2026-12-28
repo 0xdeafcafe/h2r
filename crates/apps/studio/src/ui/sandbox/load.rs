@@ -1,0 +1,217 @@
+//! Resolve one local preview through the same level closure as Play.
+use super::GAMES;
+use crate::App;
+use hud_edit::HudSession;
+use map::{CacheType, FourCC};
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+use tags::repo::TagKey;
+use vfs::level_map::Mix;
+use workspace::level_sandbox as level;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Request {
+    data: PathBuf,
+    store: PathBuf,
+    scenario: String,
+    name: String,
+    mix: String,
+    held: Option<String>,
+    pub(super) editor: bool,
+}
+
+struct Built {
+    bytes: Vec<u8>,
+    player: String,
+    level: String,
+    weapon: Option<String>,
+}
+
+impl Request {
+    pub(super) fn new(app: &App, mix: String, held: Option<String>) -> Result<Self, String> {
+        let (name, scenario) = app.session.source_identity().ok_or("Open a level first")?;
+        Ok(Self {
+            data: app.data_root().to_owned(),
+            store: app.tags_root(),
+            name: name.into(),
+            scenario: scenario.into(),
+            mix,
+            held,
+            editor: true,
+        })
+    }
+
+    pub(super) fn already_holding(&self, next: &Self, session: &HudSession) -> bool {
+        let Some(path) = &next.held else {
+            return false;
+        };
+        let mut current = self.clone();
+        current.held = Some(path.clone());
+        current == *next
+            && session
+                .current
+                .into_iter()
+                .chain(session.with.iter().copied())
+                .filter_map(|id| session.entry(id))
+                .flat_map(|entry| &entry.owners)
+                .any(|o| o.group.0 == *b"weap" && o.name.eq_ignore_ascii_case(path))
+    }
+
+    fn build(&self) -> Result<Built, String> {
+        let set = crate::app::assets::read_set(&self.data).loaded();
+        let resolved = workspace::card::resolved_sandboxes(&self.store, &set)?;
+        let map = level::level_ref_of(&self.store, &self.scenario)
+            .or_else(|_| level::level_ref(&self.store, &self.name))?;
+        let target = level::target_of(&self.mix, &map, &resolved)?;
+        let set = resolved.for_cache(map.cache_type);
+        let sandbox = set
+            .compose(&Mix::parse(&target)?)
+            .map_err(|why| why.to_string())?;
+        let player = if map.cache_type == CacheType::Campaign {
+            &sandbox.player_campaign
+        } else {
+            &sandbox.player_multiplayer
+        };
+        let weapon = self.held.clone().or_else(|| {
+            sandbox
+                .starting
+                .iter()
+                .find_map(|role| match sandbox.role_row(role)? {
+                    workspace::sandbox::Row::Tag(p) => Some(p.key.path.clone()),
+                    _ => None,
+                })
+        });
+        let file = match &weapon {
+            Some(path) => level::build_hud_file(
+                &self.store,
+                &resolved,
+                &map,
+                &target,
+                &TagKey::new(FourCC(*b"weap"), path.clone()),
+                self.editor,
+            )?,
+            None => level::build_file(&self.store, &resolved, &map, &target)?,
+        };
+        Ok(Built {
+            bytes: file.bytes,
+            player: player.path.clone(),
+            level: map.stem,
+            weapon,
+        })
+    }
+
+    pub(super) fn hud(&self) -> Option<String> {
+        Mix::parse(&self.mix).ok().map(|m| m.hud)
+    }
+
+    pub(super) fn open(&self, app: &App) -> Result<HudSession, String> {
+        self.build()?.open(app)
+    }
+}
+
+impl Built {
+    fn open(self, app: &App) -> Result<HudSession, String> {
+        let mut source = app.session.source().cloned().ok_or("Open a level first")?;
+        source.store = None;
+        source.bytes = Some(Arc::from(self.bytes));
+        let source = app.hud_source(source);
+        let mut session = HudSession::open(source, &self.level).map_err(|e| e.to_string())?;
+        let owners = |group: [u8; 4], path: &str| {
+            session
+                .huds
+                .iter()
+                .filter(|h| {
+                    h.owners
+                        .iter()
+                        .any(|o| o.group.0 == group && o.name.eq_ignore_ascii_case(path))
+                })
+                .map(|h| h.id)
+                .collect::<Vec<_>>()
+        };
+        let mut ids = owners(*b"bipd", &self.player);
+        if ids.is_empty() {
+            return Err(format!("No player HUD for {}", self.player));
+        }
+        if let Some(path) = self.weapon {
+            let held = owners(*b"weap", &path);
+            if held.is_empty() {
+                return Err(format!("No panel for {path}"));
+            }
+            ids.extend(held);
+        }
+        session.select(ids[0]).map_err(|e| e.to_string())?;
+        for id in ids.into_iter().skip(1) {
+            session.set_with(id, true).map_err(|e| e.to_string())?;
+        }
+        Ok(session)
+    }
+}
+
+/// A single background build at a time. Discard a superseded result before
+/// opening the map so a fast drag cannot show another mix under the new rows.
+#[derive(Default)]
+pub(super) struct Live {
+    pending: Option<(Request, mpsc::Receiver<Result<Built, String>>)>,
+    shown: Option<(Request, Result<HudSession, String>)>,
+}
+
+impl Live {
+    pub(super) fn update(
+        &mut self,
+        app: &App,
+        want: Request,
+    ) -> Option<&mut Result<HudSession, String>> {
+        if let Some((request, rx)) = self.pending.take() {
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => self.pending = Some((request, rx)),
+                result if request == want => {
+                    let next = result
+                        .unwrap_or_else(|_| Err("The picture could not be built".into()))
+                        .and_then(|b| b.open(app));
+                    self.shown = Some((request, next));
+                }
+                _ => {}
+            }
+        }
+        if self.shown.as_ref().is_some_and(|(key, _)| key == &want) {
+            return self.shown.as_mut().map(|(_, result)| result);
+        }
+        self.shown = None;
+        if self.pending.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let work = want.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(work.build());
+            });
+            self.pending = Some((want, rx));
+        }
+        crate::perf::keep_drawing("sandbox preview");
+        None
+    }
+}
+
+pub(super) fn design_mix(hud: usize, weapon: usize) -> Result<String, String> {
+    let source = *GAMES.get(hud).ok_or("Choose a HUD")?;
+    let gun = *GAMES.get(weapon).ok_or("Choose a weapon")?;
+    let mut m = Mix::uniform(source);
+    m.weapons = gun.into();
+    m.campaign_overrides.weapons = Some(gun.into());
+    Ok(m.id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn held_game_and_hud_are_independent_in_both_modes() {
+        for (i, hud) in GAMES.iter().enumerate() {
+            for (j, weapon) in GAMES.iter().enumerate() {
+                let mix = Mix::parse(&design_mix(i, j).unwrap()).unwrap();
+                for mode in [mix.for_campaign(), mix.for_multiplayer()] {
+                    assert_eq!(&mode.hud, hud);
+                    assert_eq!(&mode.weapons, weapon);
+                }
+            }
+        }
+    }
+}

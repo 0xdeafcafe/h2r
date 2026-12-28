@@ -1,4 +1,3 @@
-| `engine.live {page, filter?, offset?, select?, hold?}` | a part of the running game's screen ([frame-world.md](../frame-world.md), "Engine pages"): `page` is `session`, `rendering` or `objects`; the read shows the page, so the game is read about once a second, one read at a time, keyed by the game session. Answers `state` (`offline`, `waiting`, `failed`, `ready`), `age_ms`, `loading` (the game was too busy with a level for the last read, or for part of it), `failures` (the raw reasons, a load's too), `absent`, and the page: `view` (Session), `gpu` (Rendering), `memory`, `pools`, `table` (`total`, `offset`, `truncated`, `empty`, `no_matches`, `current`, `rows`) and `selected` (`live`, `gone`, `waiting`) (Objects). `filter`, `offset`, `select` (null clears) and `hold` work the Objects page's controls; INVALID_PARAMS on another page |
 # The editor's agent API: workspace, browser and packages
 
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
@@ -143,7 +142,7 @@ of `yours` in `devices.list`; left out, it is where Play goes.
 
 | Method | Does |
 |---|---|
-| `device.target {device?}` | Where Play goes, in the window too: an id, or `here` |
+| `device.target {device?,view?}` | An id or `here` sets where Play goes. With `view` set to `game` or `performance`, a device id opens that view and leaves the Play destination unchanged. The reply always reports the Play destination. |
 | `device.play {device?, what?, tag?}` | Builds, sends, starts and connects. Answers once that has begun; `runs` has how far it is |
 | `device.stop`, `device.pause {paused?}`, `device.step` | Ends the game or a run; holds it; one tick of a held one |
 | `device.debugger` | Opens the debugger on it, on the Studio computer's screen |
@@ -179,7 +178,7 @@ Git are REFUSED; a destination folder that is not there is FAILED. A
 keystore that is this machine's key already answers
 `{"op":"import","done":true}` and puts nothing up.
 
-The verdict is the owner's, in the Review panel: `review.resolve` refuses
+The verdict is the owner's, in History: `review.resolve` refuses
 the item, and `review.wait {"id"}` reads it. Accept does the export or the
 import on the file as it was checked; one that changed since is `REFUSED`
 and the call is made again. Discard moves nothing, and
@@ -294,6 +293,12 @@ the call.
 | `games.undo_delete` | `{id, maps?}` | Has back what was deleted last, or the `maps` named. `can_come_back` of a level in `games.list` says which can |
 | `games.free_room` | `{id}` | Removes the files of the game's deleted levels for good. `making_room` of `games.list` says while it runs. `REFUSED` while a game is converted |
 | `games.start_level` | `{id, map, name?}` | Makes a level of one's own that begins as this one, and opens it. Answers `{name, package, map_id, dir}` when it is written |
+
+## Running game
+
+| Method | Does |
+|---|---|
+| `engine.live {page, filter?, offset?, select?, hold?}` | a part of the running game's screen ([frame-world.md](../frame-world.md), "Engine pages"): `page` is `session`, `rendering` or `objects`; the read shows the page, so the game is read about once a second, one read at a time, keyed by the game session. Answers `state` (`offline`, `waiting`, `failed`, `ready`), `age_ms`, `loading` (the game was too busy with a level for the last read, or for part of it), `failures` (the raw reasons, a load's too), `absent`, and the page: `view` (Session), `gpu` (Rendering), `memory`, `pools`, `table` (`total`, `offset`, `truncated`, `empty`, `no_matches`, `current`, `rows`) and `selected` (`live`, `gone`, `waiting`) (Objects). `filter`, `offset`, `select` (null clears) and `hold` work the Objects page's controls; INVALID_PARAMS on another page |
 
 ## Imports
 
@@ -432,8 +437,8 @@ The same `tags` object sets how the Library arranges and narrows its tags
 |---|---|
 | `maps` | The picked maps, by name; `[]` clears the filter. A name no map has lists nothing |
 | `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
-| `group_by` | `folders`, `type` or `thing`. The last groups the Library by owner and part, with remaining tags by class |
-| `results` | `list` (default) or `tree` for ordinary searches. With `group_by: "thing"`, matching things precede ranked tags |
+| `group_by` | `folders`, `type` or `objects`. Objects groups the Library by owner and part, with remaining tags by class |
+| `results` | `list` (default) or `tree` for ordinary searches. Objects opens branches that contain matches and restores the folds when the search clears |
 
 A bad `mode`, `group_by` or `results`, or a `maps` that is not an array of names, is
 `INVALID_PARAMS` and changes nothing.
@@ -474,34 +479,31 @@ absent (another level, an index past the list, no game) answers
 Panes stand round the page in front at four places, `left`, `right`, `below`
 and `foot` ([frame.md](../frame.md#docking)). `layout.get` reads them and
 `layout.set` moves, sizes, closes and puts them away, as their titles, the
-gaps and the Window menu do. A page with no screen of its own also has fixed
-regions: the main page and the side panel (the
-Inspector or a World tool) at the left or right. Nothing floats and there are
-no presets. Both methods are `api/layout.rs`.
+gaps and the Window menu do. A page without a dedicated screen uses the
+shared document screen. Read `panes` after drawing the page to find the
+available pane ids. Both methods are in `api/layout.rs`.
 
 `layout.get {}` answers:
 
 | Field | Meaning |
 |---|---|
 | `workspace`, `locked` | The workspace in front (`map` or `repository`) and whether its layout is locked |
-| `screen` | The key the page in front keeps its panes under; `page` for the pages with no screen of their own |
+| `screen` | The saved layout key. Editable and raw levels share `world` |
 | `panes` | `[{id, label, place, moves, open, docked, shown, rect}]`, every pane the page can have, in the order of their tabs. `moves` is false for the window's own, which stay at the foot. `open` is false once closed, `docked` false while its place is put away, `shown` whether the last frame drew it, at `rect` |
 | `pane_sizes` | `{left, right, below, foot}`: the size each was given, points; null follows the window |
 | `put_away` | The places put away to the window's edge |
-| `side` | `left` or `right`: the edge the side panel sits at |
-| `side_open` | Whether the side panel shows |
-| `side_width` | The width a drag or `layout.set` pinned, points; null follows the window |
-| `drawer` | The window's own pane docked at the foot: `console`, `problems`, `jobs` (Output), `patches` (Changes) or `review`; null while none is |
+| `side`, `side_open`, `side_width` | Saved side settings. Use `panes` and `pane_sizes` to arrange the visible docks |
+| `drawer` | The window's own pane docked at the foot: `console`, `problems` or `jobs` (Output); null while none is |
 | `drawer_height` | The foot's pinned height, points; null for the default share. `pane_sizes.foot` is the same |
 | `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`, `sky`); null with no level open |
-| `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
+| `world_beside` | The Structure document's **World beside** switch. False removes the World pane |
 | `library` | `{open, width, scope}` of the Library beside the page in front: whether it shows, the width it was given in points (null for its usual one), and `scenario`, `all`, `changed` or `favourites` |
 | `regions` | `[{id: "library", "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
 | `panels` | Every panel: `{id, label, region, open, shown, rect}`. `shown` is whether the last frame drew it, `rect` its rectangle there |
 
-The panel ids are `world`, `library` (the Library pane; `tags-home`, `repository`, `scenario-tags` and `map-tags` name it too), `inspector`, `outliner`,
-`environment`, `geometry`, `encounters`, `firefight`,
-`siege`, `playtest`, `scripts`, `cinematics`, `sky`, `console`, `problems`, `jobs`, `patches` and `review`. The conversions are on the [Games](../design/games.md) page, not in a panel.
+The `regions` and `panels` fields describe saved panel state and recorded
+rectangles. The current screen's `panes` list names the controls in Window.
+Review opens in History and Game edits is a pane of the running game.
 
 `layout.set {panes?, pane_sizes?, put_away?, library_open?, library_width?, side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
 changes the layout and answers `layout.get`:
@@ -513,13 +515,11 @@ changes the layout and answers `layout.get`:
 | `put_away: {place: true}` | Puts a place's panes away to the window's edge; `false` docks them again |
 | `library_open` | `true` opens the Library beside the page in front, `false` closes it there |
 | `library_width` | Positive width in points, the same as `pane_sizes` of the place it is at. `null` gives the usual one back |
-| `side: "left"` or `"right"` | The side panel to that edge |
-| `side_open: false` or `true` | Hides the side panel (the main region takes its width) or shows it again |
-| `side_width: points` or `null` | Pins the side panel's width, or lets it follow the window |
+| `side`, `side_open`, `side_width` | Store the side settings with the workspace |
 | `drawer: id` or `null` | Docks that pane of the window's under the current page, or puts them away |
 | `drawer_height: points` or `null` | Pins the foot's height, or gives it back to the default share |
-| `world_mode: id` | Picks the World's tool and shows the side panel. `REFUSED` with no level open |
-| `world_beside: true`, `false` or `null` | Sets the tag head's **World beside** switch |
+| `world_mode: id` | Picks a level tool. On a raw Halo 1 map, `encounters` opens Characters and `cinematics` opens Camera tracks. `REFUSED` with no level open |
+| `world_beside: true`, `false` or `null` | Sets Structure's **World beside** switch |
 
 Any other key is `INVALID_PARAMS` naming these, the old `preset`, `move`,
 `open` and `close` among them; so is a bad value. A request with a bad part
@@ -530,10 +530,10 @@ with `REFUSED`. The same lock applies to `chain.layout` when setting `library.wi
 share.
 
 ```sh
-h2 studio layout.set '{"side":"left","side_width":420}'
+h2 studio layout.set '{"pane_sizes":{"left":420}}'
 h2 studio layout.set '{"drawer":"problems","world_mode":"environment"}'
 h2 studio layout.set '{"panes":{"library":"right"},"pane_sizes":{"right":340}}'
-h2 studio layout.set '{"side_open":false}'
+h2 studio layout.set '{"put_away":{"right":true}}'
 h2 studio layout.get '{}'
 ```
 
@@ -543,29 +543,31 @@ These calls read the nodes above ([frame.md](../frame.md), "The test").
 The Index-backed calls answer `NOT_YET` while it builds. Node lookups
 report an absent node as `exists: false`.
 
-Use `library.thing` to read one [thing](../design/tags.md#by-thing)
+Use `library.object` to read one [object](../design/tags.md#objects)
 independently of the Library's filters. Supply one tag address or one
 exact name, ignoring ASCII case. A missing or ambiguous name gives
 `INVALID_PARAMS`. Use the distinguishing suffix or an address for a
 namesake. The scope defaults to `scenario` with a level open and `all`
-otherwise. An explicit `scenario` needs an open level.
+otherwise. An explicit `scenario` needs an open level. With `show: true`
+the Library opens to that object, clearing filters while keeping the page
+in front. The default read leaves the Library and its recent objects alone.
 
 ```sh
-h2 studio chain.layout '{"tags":{"group_by":"thing"}}'
-h2 studio library.thing '{"name":"Sniper rifle","scope":"scenario"}'
+h2 studio chain.layout '{"library":{"open":true},"tags":{"group_by":"objects"}}'
+h2 studio library.object '{"name":"Sniper rifle","scope":"scenario","show":true}'
 ```
 
-The answer gives the thing's own tag at the top. Each part lists its
-tags once. `owners` counts distinct things using a part before filters.
-A link to another thing has `link: true` and zero owners. Its address
-can be passed to another `library.thing` call. `incomplete` indicates a
+The answer gives the object's own tag at the top. Each part lists its
+tags once. `owners` counts distinct objects using a part before filters.
+A link to another object has `link: true` and zero owners. Its address
+can be passed to another `library.object` call. `incomplete` indicates a
 truncated reference walk or problems in the Index.
 
 | Method | Answers |
 |---|---|
 | `node.column {address, limit?}` | the Links column: `groups: [{edge, type?, count, items}]`, `items` being chips. Edges: `is a`, `uses`, `holds`, `used by`, `held by`, `in maps`, `placed as`, `live`, `seen in`, `names` |
 | `library.list {text?, type?, map?, origin?, changed?, limit?, offset?}` | every tag path once (not a row per map), in key order: `address, mark, type, name, group, path, opens_in, maps, variants, copies, in_maps, origin, changed_by, here, actions, chip`; `total` counts the matches. `copies` is `[{label, variant, hash, count, maps}]`, each variant A, B, ... with the maps that share it; `type` is a mark letter or a group, `origin` is `disc` or `map pack`, `changed` is `none` or `any` |
-| `library.thing {address?, name?, scope?}` | `{address, name, kind, scope, incomplete, parts: [{name, count, tags: [{address, owners, link}]}]}` |
+| `library.object {address?, name?, scope?, show?}` | `{address, name, kind, scope, incomplete, parts: [{name, count, tags: [{address, owners, link}]}]}` |
 | `bench.live {address, limit?}` | the Live lens: `paired`, `tick`, `epoch`, `stale`, `count`, `objects` |
 | `bench.timeline {address, place?}` | one cutscene by `tracks` of calls with ticks, `camera_points`, `titles`, `places` it names, and with `place` the calls that name it in `lit` |
 | `bench.stage {view, tool?, doc?, out?, preview?, draft?, compare?}` | the stage's Draft, Game and Diff switch ([benches.md](../benches.md), "One shape"). `view` is `draft`, `game` or `diff`; Game and Diff need `preview`, the `game.preview` params, and share one capture of it: the first press for a preview starts one `game.preview` job (`started`, `job`), later presses start none, other `preview` params start one again. `diff` with `draft` (a PNG) also answers `diff`, `bench.compare`'s result for `compare` (`out`, `noise`, `parts`). `tool` (`vr_grip`) draws that tool's Draft now (for the grip, `model.grip_draft` of its weapon: pass `map` and the model params it takes), from its open document (`doc`, a tab id; default the first open), edits not yet saved included, writes the PNG (`out`) and answers it as `draft` `{path, width, height, covered, tool, asset}`; with `diff` and no `draft` it is the Draft compared. NO_DOCUMENT when the tool has no open document. REFUSED with no game paired (Game and Diff only) |
@@ -576,7 +578,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | Method | Does |
 |---|---|
 | `world.get {}` | `asked` and `source` (`game` or `draft`), `why` no new game frame comes (the game is elsewhere, exited or not running), `bring`, `here`, `halo1` (the open Halo 1 map read from its source and the way to its live view, [frame-world.md](../frame-world.md#a-halo-1-map-read-from-its-source)), the game's `map` and `on_here`. Asked for the game, `source` is `game` wherever the game is |
-| `world.tool {tool?, piece?, structure?}` | the World's tool in hand, taken as the strip takes it: `tool` is an id of `tools` (`turn`, `size`, `piece` and `spline` are `rotate`, `scale`, `place` and `path`); `piece` is what Place puts down (`tag:<class>:<path>` or `kind:<block>`) and takes Place; `structure` turns picking the ground, walls and built-in pieces on or off. `{}` reads. Answers `{tool, piece, structure, tools: [{id, key, off}]}`, `off` saying why a tool cannot be taken; REFUSED with that reason when it is asked for |
+| `world.tool {tool?, piece?, structure?, menu?, camera?, through?, frame_picture?}` | the World's tool in hand, taken as the strip takes it: `tool` is an id of `tools` (`turn`, `size`, `piece` and `spline` are `rotate`, `scale`, `place` and `path`); `piece` is what Place puts down (`tag:<class>:<path>` or `kind:<block>`) and takes Place; `structure` turns picking the ground, walls and built-in pieces on or off. `menu` opens `perspective` or `show`. With `tool` set to `camera`, the result lists `cameras` by scenario index with name and `opens`, any script `warning`, the selected `camera` and `through`. Supply `camera` to pick one, `through` to look through it or return, and `frame_picture` to open the picture frame through that camera. `view.camera` sets the preview lens. `{}` reads. Answers `{tool, piece, structure, tools: [{id, key, off}]}`, `off` saying why a tool cannot be taken; REFUSED with that reason when it is asked for |
 | `world.pick {x?, y?, select?}` | the World's pick of anything the game drew ([world-pick.md](../world-pick.md)): `{x, y}` (fractions of the picture) asks the game's `world.pick` there at the next frame as the hover does, `select: true` as a click does (the first seen record is selected with its area and tag, objects first, the structure only while `world.tool {structure: true}`; it is shown in Properties); `{}` reads `pointer`, `pending`, `hover` (`at`, `hit`, `under`), `picked` (`record`, `label`, `area`, `tag`, `definition`, `under`) and `note`. REFUSED for a point with no game paired |
 | `world.source {source}` | for tests: set `game` or `draft` for the World, which otherwise follows Play |
 | `world.lighting {mode?}` | the lighting of Studio's own game: `retail` or `dynamic` (`evolved` reads as `dynamic`) (none reads `mode`, `paired` and the `modes`). Each choice sends `settings.set graphics.lighting` to the paired game, live. Kept for the session and applied to each game Studio starts; with no game it waits for the next start ([game view](../game-view.md), "Lighting") |
@@ -657,7 +659,7 @@ Code: `api/forge_variants.rs`.
 | Method | Kind | Does |
 |---|---|---|
 | `forge.variant.list {query?, limit?}`, `forge.variant.read {asset?}` | read | the variants of every map, and one variant's things with the fields it writes |
-| `forge.variant.set {target, field, value}` | act | a field the variant writes; one undo step |
+| `forge.variant.set {target, field, value}` | act | a field the variant writes in one undo step. For `games`, use ascending distinct engine indices, at least one of 1, 2, 3, 4, 7, 8, 9. This selects the scenery object, crate or machine and appends its game property. `forge.variant.read` returns the effective `games` array on those objects and null elsewhere |
 | `forge.variant.place {block, item, at}` or `{marker, at}` (a spawn or a goal), `forge.variant.move {target, at}`, `forge.variant.rotate {target, ypr}`, `forge.variant.delete {target}` | act | an op of the open variant; one undo step, sent to the own game in Forge |
 | `forge.variant.save {package?}` | act | the open variant as a `map-variant` item of a package |
 | `forge.mode {on?}` | act | the open scenario edited as a map variant. `on` true starts it (the open variant of that map, else a new one); false ends it with the scenario as it was and closes the Forge tab unless the variant has unsaved edits; no `on` reads `{on, variant, things}` (the open variant's name and how many things it holds). While on, a call that edits the scenario, its BSP, blocks, tags or scripts is refused `REFUSED` with `Forge mode: <reason>` |
@@ -717,7 +719,7 @@ read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 | Method | Parameters | Answer |
 | --- | --- | --- |
 | `package.picture` | `{id, file? \| view? \| clear?}` | the package's `image`: a PNG or JPEG of at most 512 KB, or what the open map's view shows |
-| `package.share.check` | `{id}` | `{ready, form, package_id, files, bytes, gamertag, said}`, sending nothing; `said` lists every reason it stays here and everything worth knowing, in words, with what puts it right |
+| `package.share.check` | `{id}` | `{ready, form, package_id, files, bytes, gamertag, said, file_findings}`, sending nothing. `file_findings` groups findings by source and each item finding carries its original manifest index, even if a view sorts or filters it; `said` lists every reason it stays here and everything worth knowing, in words, with what puts it right |
 | `package.share` | `{id}` | `{id, package_id, name, created}` once Live has it; `REFUSED` with every reason, and when only its title, description, picture or credit changed |
 | `package.share.words` | `{id}` | `{id, package_id, name, sent}` once Live has the title, description and picture that were newer here; `sent` names them. `REFUSED` when Live does not have the package as it is here |
 | `package.shared` | `{id}` | what Live has of it: `nothing`, the `same` as here, the same contents with other `words` (`newer` names the parts), or only `older` ones |
@@ -759,8 +761,8 @@ first`), or the place no longer holds what the change left. `tag.save`
 answers `change: {package, id, name}` for the change it recorded, null when
 it wrote nothing.
 
-A [package's page](../design/package.md) and the
-[Changes page](../design/changes.md) without the window
+The [package page](../design/package.md#what-it-changes) and
+[Saved entries](../design/history.md#saved-entries) have these calls
 (`api/change_rows.rs`, `api/change_page.rs`). A row there is a patch
 (`p-0001`) or an item no patch lowers to (`item:<source>`).
 
@@ -768,7 +770,8 @@ A [package's page](../design/package.md) and the
 |---|---|---|
 | `change.rows` | `{package?}` | `{package, name, tags: [{tag, name, on, rows: [{row, what, reach, on}]}], items: [{row, kind, name, maps}]}`: the working package's rows, else `package`'s |
 | `change.move` | `{from, to?, new_name?, rows}` | `{from, to, rows, patches, left: [{row, why}]}`: the rows leave `from` and join `to`, or a package made from `new_name` (`App::move_rows`); a row that cannot move is left with why, and the rest move. Both packages say the move in the Log |
-| `change.page` | `{package?, view?, list?, find?, by?, pick?, thing?, entry?}` | What the page shows, after setting what is given: `view` is `changes`, `levels`, `history` (the Changes page alone) or `files` (a package's own page alone), `list` rows in place of cards, `by` is `anyone`, `you` or `agents`, `pick` the rows picked, `thing` the card picked and `entry` the save that is open (`""` for none). While a package's own page is in front, that package is the one shown. `things` are the cards: `{thing, name, kind, rows, values: [{value, name, game, package, fixed}], picture}`, where `fixed` says why a value goes only with its change and `picture` is `none`, `coming`, `ready`, `same` or why there is none. Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
+| `change.timeline` | `{pick?, comparison?, find?}` | History entries, newest first. Pick an entry by `key` to close Saved entries, leave look-back mode, clear filters and show its comparison where available. Then optionally search. Comparison takes `line`, `beside` or `blink`. Never keeps, discards or undoes a change. |
+| `change.page` | `{package?, view?, list?, find?, by?, pick?, thing?, entry?, comparison?}` | `comparison` takes `line`, `beside` or `blink` for the picture. What the page shows, after setting what is given: `view` is `changes`, `levels`, `history` (Saved entries in History), `files` or `sharing` (the last two on a package's own page alone), `list` rows in place of cards, `by` is `anyone`, `you` or `agents`, `pick` the rows picked, `thing` the card picked and `entry` the save that is open (`""` for none). While a package's own page is in front, that package is the one shown. `things` are the cards: `{thing, name, kind, rows, values: [{value, name, game, package, fixed}], picture}`, where `fixed` says why a value goes only with its change and `picture` is `none`, `coming`, `ready`, `same` or why there is none. Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
 | `change.disc` | `{package?, level?}` | `{package, tree, off, errors, levels: [{level, fields, others, skipped}]}`: what each level gets of the package and what it skips. Without the tag tree (`tree` false) only the levels that are known are listed |
 
 

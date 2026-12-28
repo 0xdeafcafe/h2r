@@ -12,19 +12,19 @@ use dear_imgui_rs::Key;
 /// One of ours with more states than one.
 const OURS: &str = "signin-code";
 
-fn frames(h: &mut Headless, app: &mut App, count: usize) {
+pub(in crate::ui::screens) fn frames(h: &mut Headless, app: &mut App, count: usize) {
     for _ in 0..count {
         h.frame(app, 1.0 / 60.0).unwrap();
     }
 }
 
-fn press(h: &mut Headless, app: &mut App, part: &str, button: Button) {
+pub(in crate::ui::screens) fn press(h: &mut Headless, app: &mut App, part: &str, button: Button) {
     h.step(app, &Step::Click(part.to_owned(), button)).unwrap_or_else(|e| panic!("{part}: {e}"));
     frames(h, app, 3);
 }
 
 /// `test` on the page, with no disc.
-fn page(test: impl FnOnce(&mut Headless, &mut App)) {
+pub(in crate::ui::screens) fn page(test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     let mut app = App::new();
@@ -58,7 +58,7 @@ fn the_page_has_one_large_and_everything_round_it() {
         for part in [
             "tools-menus>##menus-view-0",
             "tools-menus>##ui-new",
-            "screen-menus>##menus-settings",
+            "screen-menus>##menus-size",
             "pane-menus-screens>###menus-place-main-menu",
             "pane-menus-screens>###menus-place-hud",
             "win:pane-menus-properties",
@@ -94,6 +94,22 @@ fn a_press_shows_a_screen_large_and_a_double_press_opens_it() {
 }
 
 #[test]
+fn showing_every_screen_opens_the_group_in_place() {
+    page(|h, app| {
+        app.ui_screens.made.extend((0..22).map(|n| format!("test-menu-{n}")));
+        frames(h, app, 4);
+        let count = |h: &Headless| h.scene.items.iter().filter(|item| item.label.contains("###menus-pick-")).count();
+        let first = count(h);
+        let on = app.menus_picked();
+        press(h, app, "pane-menus-screens>###menus-all-main-menu", Button::Left);
+        assert_eq!(app.menus_picked(), on);
+        assert!(count(h) > first);
+        find(h, app, "test-menu-21");
+        assert!(h.scene.find("###menus-pick-test-menu-21").is_ok());
+    });
+}
+
+#[test]
 fn a_search_with_nothing_offers_the_way_back() {
     page(|h, app| {
         find(h, app, "no such screen");
@@ -108,25 +124,20 @@ fn a_search_with_nothing_offers_the_way_back() {
 #[test]
 fn the_size_and_the_words_are_kept_from_one_screen_to_the_next() {
     page(|h, app| {
-        press(h, app, "screen-menus>##menus-settings", Button::Left);
-        for field in ["##menus-size", "##menus-language", "##menus-ids"] {
+        for field in ["##menus-size", "##menus-language", "##menus-players", "##menus-ids-0", "##menus-ids-1"] {
             assert!(h.scene.find(field).is_ok(), "{field} in Preview settings");
         }
         press(h, app, "##menus-size", Button::Left);
         press(h, app, "###menu-menus-size-21:9", Button::Left);
         assert_eq!(app.menus.size, Size::Wide);
-        if h.scene.find("##menus-ids").is_err() {
-            press(h, app, "screen-menus>##menus-settings", Button::Left);
-        }
-        press(h, app, "##menus-ids", Button::Left);
-        press(h, app, "###menu-menus-ids-1", Button::Left);
+        press(h, app, "screen-menus>##menus-ids-1", Button::Left);
         assert!(app.menus.ids);
         pick(app, OURS);
         frames(h, app, 3);
         assert_eq!((app.menus.size, app.menus.ids), (Size::Wide, true));
         app.dispatch(Action::Menus(MenusAction::View(View::Design)));
         frames(h, app, 3);
-        assert!(h.scene.find("screen-menus>##menus-settings").is_ok(), "the same bar is over it");
+        assert!(h.scene.find("screen-menus>##menus-size").is_ok(), "the same bar is over it");
         assert_eq!(app.menus.size, Size::Wide);
     });
 }
@@ -178,9 +189,12 @@ fn another_moment_is_picked_and_rest_is_one_press_away() {
         app.menus.play.pick(Moment::Close);
         app.menus.play.hold(0.1);
         frames(h, app, 2);
+        assert!(h.scene.items.iter().any(|i| i.label.starts_with("Tick 3 of ") && i.label.ends_with("###menus-time")));
+        assert!(h.scene.find("The kit sets the timing###menus-fixed").is_ok());
         assert!(h.studio.busy() != Some("menus-moment"), "it is held");
         press(h, app, "pane-menus-timeline>##ui-rest", Button::Left);
         assert!(!app.menus.play.shows);
+        assert!(h.scene.items.iter().any(|i| i.label.ends_with(" ticks###menus-time")));
         let motion = app.menus_motion(&Front::Ours("kit.choices".into())).unwrap();
         assert!(motion.fixed.is_some() && motion.length > 0.0, "the kit's code has its times");
         assert!(motion.lines.iter().any(|l| l.id == "pane"), "{:?}", motion.lines);
@@ -326,6 +340,35 @@ fn parts_on(app: &mut App, name: &str) -> usize {
 }
 
 #[test]
+fn a_dialog_caption_can_be_resized_and_removed_without_moving_the_help() {
+    use crate::app::ui_screens::edit::EditAction;
+    page(|h, app| {
+        let front = Front::Ours("variant-quick".into());
+        pick(app, "variant-quick");
+        app.dispatch(Action::Menus(MenusAction::View(View::Design)));
+        kit(h, app, Tab::Parts, "caption");
+        press(h, app, "pane-menus-design-kit>###menus-kit-put-part", Button::Left);
+        assert_eq!(app.piece_picked(&front).as_deref(), Some("caption"));
+        let pieces = app.pieces(&front).unwrap();
+        let caption = pieces.iter().find(|p| p.id == "caption").unwrap();
+        let help = pieces.iter().find(|p| p.id == "description").unwrap();
+        assert!(caption.keeps.is_none() && caption.stays.is_none() && help.stays.is_some());
+        let put = app.piece_put(&front, caption, [76.0, 320.0, 300.0, 344.0], None, false).unwrap();
+        app.dispatch(put);
+        app.dispatch(Action::UiEdit(EditAction::SetText { id: "caption".into(), text: "Host only".into() }));
+        frames(h, app, 4);
+        let doc = app.ui_screens.edit.ours.doc("variant-quick").unwrap();
+        assert_eq!(doc.widgets["caption"].size, Some([224, 24]));
+        assert_eq!(doc.widgets["caption"].text.as_deref(), Some("Host only"));
+        assert!(app.pieces(&front).unwrap().iter().any(|p| p.id == "description" && p.at == help.at));
+        press(h, app, "##hud-delete", Button::Left);
+        assert!(!app.pieces(&front).unwrap().iter().any(|p| p.id == "caption"));
+        app.ui_screens.edit.ours.undo().unwrap();
+        assert_eq!(app.ui_screens.edit.ours.doc("variant-quick").unwrap().widgets["caption"].text.as_deref(), Some("Host only"));
+    });
+}
+
+#[test]
 fn a_part_is_put_on_the_screen_picked_and_taken_off_with_delete() {
     use crate::app::screen_kit::ui_kit::views::{OptionValue, Options};
     page(|h, app| {
@@ -389,4 +432,98 @@ fn a_changed_screen_is_said_at_the_foot_and_a_press_goes_to_it() {
 fn a_search_takes_every_word() {
     assert!(fits("Main menu", "menu main") && fits("x", " "));
     assert!(!fits("Main menu", "main lobby"));
+}
+
+#[test]
+fn a_missing_hud_replaces_the_last_menu_and_offers_levels() {
+    page(|h, app| {
+        let mut api = crate::api::Api::new();
+        app.dispatch(Action::Menus(MenusAction::Design(Front::Ours(OURS.into()))));
+        frames(h, app, 4);
+        let hud = r"hud:ui\hud\masterchief";
+        let reply = api.call(app, "menus.set", serde_json::json!({"view":"design","screen":hud})).unwrap();
+        frames(h, app, 4);
+        assert_eq!(reply["screen"], hud);
+        assert_eq!(reply["open"], false);
+        assert!(app.menus_open().is_none());
+        let front = app.menus_picked().unwrap();
+        assert!(app.menus_seen(&front).unwrap().is_err());
+        assert!(h.scene.find("###hud-piece-").is_err());
+        press(h, app, "screen-menus>###menus-open-level", Button::Left);
+        assert!(app.home_front());
+    });
+}
+
+#[test]
+fn unavailable_menu_previews_explain_what_to_open() {
+    page(|_, app| {
+        let mut api = crate::api::Api::new();
+        let missing = api.call(app, "menus.set", serde_json::json!({"view":"screens","query":"pickup"})).unwrap_err();
+        assert_eq!(missing.code, studio_proto::code::REFUSED);
+        assert!(missing.message.contains("Open a level"));
+        let camera = api.call(app, "menus.set", serde_json::json!({"backdrop":true})).unwrap_err();
+        assert_eq!(camera.code, studio_proto::code::REFUSED);
+        assert!(!app.board.backdrop_pending());
+    });
+}
+
+#[test]
+fn clearing_the_inspected_button_keeps_the_screen() {
+    page(|_, app| {
+        let mut api = crate::api::Api::new();
+        let before = api.call(app, "menus.set", serde_json::json!({"view":"flow","screen":"ours:mods"})).unwrap();
+        app.menus.flow_button = Some("row.1".into());
+        let after = api.call(app, "menus.set", serde_json::json!({"button":null})).unwrap();
+        assert!(after["button"].is_null());
+        assert_eq!(before["screen"], after["screen"]);
+    });
+}
+
+#[test]
+fn changing_from_a_hud_to_a_named_screen_changes_the_picture_too() {
+    page(|h, app| {
+        let mut api = crate::api::Api::new();
+        app.dispatch(Action::Menus(MenusAction::Design(Front::Package("tried".into()))));
+        assert!(matches!(app.menus_open(), Some(Front::Package(_))));
+        let reply = api.call(app, "menus.set", serde_json::json!({"view":"screens","screen":"ours:mods"})).unwrap();
+        frames(h, app, 4);
+        assert_eq!(reply["screen"], "ours:mods");
+        assert_eq!(reply["view"], "screens");
+        assert_eq!(reply["open"], false);
+        assert_eq!(app.menus_picked(), Some(Front::Ours("mods".into())));
+        assert_eq!(picked(app).unwrap().0, "mods");
+        assert!(app.menus_seen(&Front::Ours("mods".into())).unwrap().is_ok());
+        assert!(h.scene.find("pane-menus-screens>###menus-pick-mods").is_ok());
+        assert!(h.scene.find("win:screen-menus").is_ok());
+    });
+}
+
+#[test]
+fn a_property_has_one_caption_and_a_bare_working_tick() {
+    use crate::ui::kit::{form::Property, tips::Tip, tokens::size};
+    use dear_imgui_rs::Condition;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([400.0, 200.0], 1.0).unwrap();
+    let mut values = [false; 2];
+    let draw = |h: &mut Headless, values: &mut [bool; 2]| {
+        h.draw(|ui| {
+            ui.window("Menu switches").position([0.0; 2], Condition::Always)
+                .size([390.0, 180.0], Condition::Always).build(|| {
+                    for ((id, name), on) in [("ui-scene-on", "Show it"), ("state-follow", "Follow")].into_iter().zip(values) {
+                        let tip = Tip::new(name, "Change the preview");
+                        Property { id, tip, fixed: true, ..Property::default() }.tick(ui, on);
+                    }
+                });
+        }).unwrap();
+    };
+    draw(&mut h, &mut values);
+    for id in ["Show it###ui-scene-on", "Follow###state-follow"] {
+        let (rect, point) = h.scene.find(id).unwrap();
+        assert_eq!(rect[2] - rect[0], size::CHECK, "no second label beside the tick");
+        h.mouse(point, true);
+        draw(&mut h, &mut values);
+        h.mouse(point, false);
+        draw(&mut h, &mut values);
+    }
+    assert_eq!(values, [true; 2]);
 }
