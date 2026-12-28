@@ -18,6 +18,7 @@ function in the executable.
 |---|---|
 | 0xidise writes the code, a model finishes its drafts | 0xidise writes every function it can prove equal and writes the rest as drafts. A model finishes a draft into the shape below. A finished function is accepted only when it compiles and equals the original in the replay with every branch covered. The owner allowed this for a trial of 20 functions; its numbers (accepted, time and cost per function) decide whether it goes on. Where the same finishing work recurs, improve 0xidise or write a program that builds its input tables. |
 | Methods on structs | Every function is a method on the struct it works on. No loose functions, no calls by address, no registers in signatures. |
+| Early return, real types | A function tests what ends it first and returns; the main code is never wrapped in one big `if`. A value only tested for zero is a `bool`; a value with a few fixed meanings is an enum. |
 | Names come from the data | Symbols, the zword export and the knowledge file name things. Where they have no name, a model may propose one. Every proposed name is a row in `K/names-proposed.tsv` (type, field or item, name, who proposed it), so it is reviewed or replaced in one place. No `unknown_N`, offsets or register names in finished code. |
 | State in owned structs | Named fields and enums. No offsets in names, no padding fields, no raw memory in the written types. |
 | Renderer and simulation apart | They never share a crate. The renderer reads what the simulation hands it. |
