@@ -953,6 +953,15 @@ fn a_weapon_with_no_arms_says_so_and_goes_to_where_they_are_set_up() {
     let card = |id: &str| h.scene.find(&format!("pane-picture-seen>###picture-seen-{id}")).unwrap().1;
     let before = |a: [f32; 2], b: [f32; 2]| a[1] < b[1] || (a[1] == b[1] && a[0] < b[0]);
     assert!(before(card("held"), card("ground")) && before(card("ground"), card("hands")));
+    click(&mut h, &mut app, "pane-picture-seen>###picture-seen-held");
+    for (key, expected) in [(Key::Key2, Way::Ground), (Key::Key3, Way::Hands), (Key::Key1, Way::Held)] {
+        step(&mut h, &mut app, &Step::Move(WORN.into()));
+        frames(&mut h, &mut app, 2);
+        step(&mut h, &mut app, &Step::Key(key, 1));
+        frames(&mut h, &mut app, 3);
+        let users = app.bitmap_users(&format!("bitm:{name}")).unwrap();
+        assert_eq!(app.bitmap_way(&users), Some(expected), "wrong card for {key:?}");
+    }
     click(&mut h, &mut app, button);
     frames(&mut h, &mut app, 2);
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(weapon)));
