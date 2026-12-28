@@ -20,6 +20,9 @@ use map::TagId;
 use scenario_edit::native_view::preview;
 use scenario_edit::{geometry, scene};
 use tags::object::Context;
+        if has(&leaf, &["detail"]) {
+            return Kind::Detail;
+        }
 
 use super::original::{Origin, original};
 use crate::app::map_pack::Picture;
@@ -39,22 +42,25 @@ const NO_LEVEL: [&str; 3] = ["shared", "single_player_shared", "mainmenu"];
 pub(crate) enum Kind {
     Ground,
     Rock,
-    Bark,
-    Leaves,
     Built,
+    Leaves,
+    Bark,
+    /// The fine grain laid over another picture.
+    Detail,
     Prop,
 }
 
 impl Kind {
-    pub(crate) const ALL: [Kind; 6] = [Kind::Ground, Kind::Rock, Kind::Bark, Kind::Leaves, Kind::Built, Kind::Prop];
+    pub(crate) const ALL: [Kind; 7] = [Kind::Ground, Kind::Rock, Kind::Built, Kind::Leaves, Kind::Bark, Kind::Detail, Kind::Prop];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             Kind::Ground => "Ground",
             Kind::Rock => "Rock",
-            Kind::Bark => "Bark and wood",
-            Kind::Leaves => "Leaves and grass",
-            Kind::Built => "Buildings",
+            Kind::Bark => "Bark",
+            Kind::Leaves => "Leaves",
+            Kind::Built => "Built",
+            Kind::Detail => "Fine detail",
             Kind::Prop => "Things that stand in it",
         }
     }
@@ -67,6 +73,7 @@ impl Kind {
             Kind::Bark => "bark",
             Kind::Leaves => "leaves",
             Kind::Built => "building",
+            Kind::Detail => "detail",
             Kind::Prop => "prop",
         }
     }
@@ -315,6 +322,7 @@ mod tests {
             ("objects\\sandbag\\sandbag_a", "", true, Kind::Prop),
             // A part of a word is no word: `price` has no ice in it.
             ("scenarios\\bitmaps\\price", "", false, Kind::Built),
+            ("scenarios\\bitmaps\\detail_rock_a", "hard_terrain_stone", false, Kind::Detail),
         ] {
             assert_eq!(Kind::of(path, surface, stands), want, "{path}");
         }

@@ -26,6 +26,7 @@ fn night() -> Recolour {
     Recolour {
         hue: -30.0,
         light: -0.5,
+        contrast: 0.2,
         tint: Some(Tint { colour: [0.1, 0.5, 0.6], how_far: 0.4, keep_brightness: true }),
         gradient: Some(Ramp { stops: vec![(0.0, [0.0, 0.01, 0.02]), (1.0, [0.7, 0.9, 1.0])], how_far: 0.25 }),
         ..Recolour::default()

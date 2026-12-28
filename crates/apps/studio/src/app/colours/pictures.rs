@@ -176,16 +176,16 @@ impl Pictures {
 fn said_of(of: &[Arc<Vec<String>>]) -> Option<String> {
     let shared: Vec<_> = of.iter().filter(|levels| !levels.is_empty()).collect();
     let levels: BTreeSet<&String> = shared.iter().flat_map(|levels| levels.iter()).collect();
-    let (are, stay) = match shared.len() {
-        1 => ("1 of the pictures is".to_owned(), "stays as it is"),
-        n => (format!("{n} of the pictures are"), "stay as they are"),
+    let are = match shared.len() {
+        1 => "1 of the pictures is".to_owned(),
+        n => format!("{n} of the pictures are"),
     };
-    let other = match levels.len() {
+    let (other, stay) = match levels.len() {
         0 => return None,
-        1 => "1 other level".to_owned(),
-        n => format!("{n} other levels"),
+        1 => ("1 other level".to_owned(), "stays as it is"),
+        n => (format!("{n} other levels"), "stay as they are"),
     };
-    Some(format!("{are} in {other} too, and {stay} there. This level gets its own."))
+    Some(format!("This level gets its own copies. {are} in {other} too, which {stay}."))
 }
 
 /// `over` in the place of what `kept` has for the same picture. A recipe
@@ -503,8 +503,8 @@ mod tests {
     fn a_picture_other_levels_have_is_said_to_stay_there() {
         let of = |levels: &[&str]| Arc::new(levels.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>());
         assert_eq!(said_of(&[of(&[]), of(&[])]), None);
-        assert_eq!(said_of(&[of(&["A"]), of(&[])]).unwrap(), "1 of the pictures is in 1 other level too, and stays as it is there. This level gets its own.");
-        assert!(said_of(&[of(&["A", "B"]), of(&["B", "C"])]).unwrap().starts_with("2 of the pictures are in 3 other levels too, and stay"));
+        assert_eq!(said_of(&[of(&["A"]), of(&[])]).unwrap(), "This level gets its own copies. 1 of the pictures is in 1 other level too, which stays as it is.");
+        assert!(said_of(&[of(&["A", "B"]), of(&["B", "C"])]).unwrap().ends_with("2 of the pictures are in 3 other levels too, which stay as they are."));
     }
 
     #[test]

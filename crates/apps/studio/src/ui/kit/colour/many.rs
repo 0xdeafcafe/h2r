@@ -206,9 +206,10 @@ pub(crate) fn open(title: &str, items: Vec<Item>) {
 }
 
 /// The colours are, or in one that was opened for the pictures those of the
-/// ground and what grows on it: a wall is what it was built of.
+/// ground and what grows on it: a wall is what it
+/// was built of, and fine detail goes with what it is laid over.
 fn ticked_at_first(item: &Item, textures: bool) -> bool {
-    let wanted = if textures { item.picture && item.stuff != Stuff::Made } else { !item.picture };
+    let wanted = if textures { item.picture && !matches!(item.stuff, Stuff::Made | Stuff::Detail) } else { !item.picture };
     wanted && item.off.is_none()
 }
 

@@ -3,13 +3,16 @@
 //! has what the ticked ones are from dark to light beside what they are to
 //! be, and the row last used has how much of them is that dark under it.
 
-use dear_imgui_rs::{MouseButton, Ui};
+use std::cell::Cell;
+
+use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 use key_curves::{Curve, Ease, Key as Stop, Keyed};
 
 use super::changes::{curve, ready, share};
-use super::shift::{BRIGHTEST, Ramp, Shift, Stuff, luminance};
+use super::shift::{BRIGHTEST, Ramp, STOPS, Shift, Stuff, luminance};
 use super::{Item, Open};
 use crate::theme::{self, Paint};
+use crate::ui::kit::colour::field::ColourField;
 use crate::ui::kit::colour::gradient::{self, Along, Gradient};
 use crate::ui::kit::colour::picker::{self, Of};
 use crate::ui::kit::colour::stops::{self, Past};
@@ -17,7 +20,8 @@ use crate::ui::kit::colour::strip::{Laid, Strip};
 use crate::ui::kit::colour::value::{Kept, display};
 use crate::ui::kit::colour::wheel::whole;
 use crate::ui::kit::icon::{self, Icon};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::form::Property;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, fill, line, mid, over, text, tight, touch};
 
@@ -41,9 +45,24 @@ const DETAIL_H: f32 = 104.0;
 const RAMP_H: f32 = 22.0;
 const STOP_SIZE: [f32; 2] = [12.0, 18.0];
 const STOP_TIP: f32 = 6.0;
+/// How near a stop takes hold, and how far off the strip lets it go.
+const STOP_NEAR: f32 = 8.0;
+const STOP_OFF: f32 = 36.0;
 const LIGHTNESS: Along<'static> = Along { name: "Lightness", ends: [0.0, BRIGHTEST], unit: "%", step: 1.0, decimals: 0, clock: false };
 /// Pieces a bar is painted in.
 const PIECES: usize = 16;
+
+/// A stop that is dragged: how far from its place it was taken, and whether
+/// it has moved.
+#[derive(Clone, Copy)]
+struct Held {
+    off: f32,
+    moved: bool,
+}
+
+thread_local! {
+    static HELD: Cell<Option<Held>> = const { Cell::new(None) };
+}
 
 /// A picture's colours by how light they are.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -218,6 +237,13 @@ impl Open {
         out
     }
 
+    /// A new stop in the gradient of the row last used.
+    pub(super) fn add_stop(&mut self) {
+        if let Some(tones) = self.lanes.get(self.lane).and_then(|_| self.lane_tones(self.lane)) {
+            self.lanes[self.lane].add_stop(&tones);
+        }
+    }
+
     /// The rows, and the hills under the one last used.
     pub(super) fn gradients(&mut self, ui: &Ui) {
         let [x, y] = ui.cursor_screen_pos();
@@ -255,6 +281,7 @@ impl Open {
             self.hills(ui, tones, [left, top], wide);
             self.lanes[selected].detail(ui, selected, tones, [left, top + HILLS_H], wide);
             end_at(ui, [x, top + DETAIL_H]);
+            self.lanes[selected].stop_colour(ui, tones);
         } else {
             let top = y + space::icon();
             self.hills(ui, tones, [left, top], wide);
@@ -336,18 +363,49 @@ impl Lane {
         let past = Past::of(&keys, &LIGHTNESS, |at| stops::raw(&ramp.at(at)));
         let laid = Laid { along: LIGHTNESS, kept: Kept::Screen, most: 1.0, sheer: false, fixed: false };
         let name = &self.name;
-        let tip = Tip::new(name, "Pick a stop along the ramp to open its colour and position controls");
+        let tip = Tip::new(name, "Drag a stop along it, or off it to take it out. Press one for its colour and place").key(Bound::Own("Arrows move the stop, + adds one"));
         ui.set_cursor_screen_pos([x, y]);
         let id = format!("##colour-many-ramp-detail-{n}");
         let on = tight(ui, || touch(ui, &id, [width, DETAIL_H - HILLS_H], &tip));
         let of = Of { id: on.id, name, kept: laid.kept, most: laid.most, sheer: laid.sheer, off: None };
         let list = format!("{id}-picker");
         let mut changed = picker::follow_stops(ui, &of, laid, &mut keys, past.clone());
-        if crate::ui::kit::touch::posed().is_none() && (on.clicked || picker::passes(ui, on.id)) {
-            if on.clicked && !on.focused {
-                let at = LIGHTNESS.at(f64::from((ui.io().mouse_pos()[0] - x) / width));
-                self.detail_stop = stops::nearest(&keys, at);
+        let live = crate::ui::kit::touch::posed().is_none();
+        let [mx, my] = ui.io().mouse_pos();
+        let there = |mx: f32| LIGHTNESS.at(f64::from((mx - x) / width));
+        if live && on.pressed {
+            self.detail_stop = stops::nearest(&keys, there(mx));
+            let off = stops::place(&keys, self.detail_stop).map_or(f32::MAX, |at| mx - x - LIGHTNESS.share(at) * width);
+            HELD.set((off.abs() <= STOP_NEAR).then_some(Held { off, moved: false }));
+        }
+        let mut went = false;
+        if on.held {
+            if let Some(held) = HELD.get().filter(|_| live && ui.is_mouse_dragging(MouseButton::Left)) {
+                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+                let to = there(mx - held.off);
+                if stops::place(&keys, self.detail_stop) != Some(to)
+                    && let Some(n) = stops::moved(&mut keys, &LIGHTNESS, self.detail_stop, to)
+                {
+                    (self.detail_stop, changed) = (n, true);
+                }
+                HELD.set(Some(Held { moved: true, ..held }));
             }
+        } else if let Some(held) = HELD.take() {
+            went = held.moved;
+            let off = my < on.min[1] - STOP_OFF || my > on.max[1] + STOP_OFF;
+            if held.moved && off && stops::taken(&mut keys, self.detail_stop) {
+                (self.detail_stop, changed) = (self.detail_stop.saturating_sub(1), true);
+            }
+        }
+        let by = f64::from(i8::from(on.key(ui, Key::RightArrow)) - i8::from(on.key(ui, Key::LeftArrow)));
+        let by = by * if ui.io().key_shift() { 10.0 } else { 1.0 };
+        if by != 0.0
+            && let Some(at) = stops::place(&keys, self.detail_stop)
+            && let Some(n) = stops::moved(&mut keys, &LIGHTNESS, self.detail_stop, at + by * LIGHTNESS.step)
+        {
+            (self.detail_stop, changed) = (n, true);
+        }
+        if live && !went && (on.clicked || picker::passes(ui, on.id)) {
             picker::open_stops(ui, &list, &of, &on, Strip::new(laid, &keys, past.clone(), self.detail_stop));
         }
         changed |= picker::popup_stops(ui, &list, &of, &on, &mut keys);
@@ -376,6 +434,36 @@ impl Lane {
         }
         on.ring(ui, &dl, false);
         if changed {
+            self.edit(stops::back(&ramp, &keys));
+        }
+    }
+
+    /// The colour of the stop that is picked.
+    fn stop_colour(&mut self, ui: &Ui, tones: &Tones) {
+        let ramp = self.ramp.clone().unwrap_or_else(|| tones.gradient());
+        let mut keys = stops::out_of(&ramp);
+        let [r, g, b, a] = stops::value(&keys, self.detail_stop);
+        let mut colour = [r, g, b];
+        let tip = Tip::new("Colour", "The colour of the stop that is picked");
+        let row = Property { id: "colour-many-stop", tip, fixed: true, ..Property::default() };
+        let mut picked = false;
+        row.show(ui, |w, _| picked = ColourField::new("colour-many-stop-colour", tip, w, Kept::Screen).show(ui, &mut colour).changed);
+        let [r, g, b] = colour;
+        if picked && stops::set_value(&mut keys, self.detail_stop, [r, g, b, a]) {
+            self.edit(stops::back(&ramp, &keys));
+        }
+    }
+
+    /// A stop after the one that is picked, in the colour that is there.
+    fn add_stop(&mut self, tones: &Tones) {
+        let ramp = self.ramp.clone().unwrap_or_else(|| tones.gradient());
+        let mut keys = stops::out_of(&ramp);
+        if stops::count(&keys) >= STOPS {
+            return;
+        }
+        let at = stops::room_after(&keys, &LIGHTNESS, self.detail_stop);
+        if let Some(n) = stops::put(&mut keys, &LIGHTNESS, at, stops::raw(&ramp.at(at))) {
+            self.detail_stop = n;
             self.edit(stops::back(&ramp, &keys));
         }
     }
@@ -409,5 +497,8 @@ mod tests {
         assert_eq!(lane.laid().stops, ready(0, Stuff::Rock, 0.0).stops);
         lane.clear();
         assert_eq!(lane.laid(), Ramp::default());
+        let tones = Tones::default();
+        lane.add_stop(&tones);
+        assert_eq!((lane.detail_stop, lane.laid().stops.len()), (1, 3), "a stop between the two of black to white");
     }
 }

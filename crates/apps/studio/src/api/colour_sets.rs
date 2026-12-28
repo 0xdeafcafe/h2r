@@ -63,8 +63,8 @@ const FOUND: MethodDef = def(
 
 const SHIFT: MethodDef = def(
     m::COLOUR_SHIFT,
-    "Shift many colours of a tag or of the level together, as one step of Undo. `hue` is degrees round the wheel; `richness`, `brightness` and `warmth` are -1 to 1: grey to full, a quarter to four times as bright, cooler to warmer. `which` takes some of them by `n` (colour.found); without it, all. `recipe` does the rest that bitmap.recolour does to a picture, after those: `tint` and `gradient`. `strength` is how many times as strong a light becomes that can be stronger than white. How much there is of a colour that lets light through stays. Answers how many there were to shift. REFUSED for a colour there is not and a tag that cannot be written",
-    r#"{"tag?":"string|integer (the level's without it)","which?":"[integer]","hue?":"number","richness?":"number","brightness?":"number","warmth?":"number","strength?":"number","recipe?":"{tint?,gradient?}"}"#,
+    "Shift many colours of a tag or of the level together, as one step of Undo. `hue` is degrees round the wheel; `richness`, `brightness`, `contrast` and `warmth` are -1 to 1: grey to full, a quarter to four times as bright, one level of grey to four times as stark, cooler to warmer. `which` takes some of them by `n` (colour.found); without it, all. `recipe` does the rest that bitmap.recolour does to a picture, after those: `tint` and `gradient`. `strength` is how many times as strong a light becomes that can be stronger than white. How much there is of a colour that lets light through stays. Answers how many there were to shift. REFUSED for a colour there is not and a tag that cannot be written",
+    r#"{"tag?":"string|integer (the level's without it)","which?":"[integer]","hue?":"number","richness?":"number","brightness?":"number","contrast?":"number","warmth?":"number","strength?":"number","recipe?":"{tint?,gradient?}"}"#,
     r#"{"shifted":"integer"}"#,
     r#"{"tag":"weap","hue":30,"warmth":0.2}"#,
 );
@@ -72,7 +72,7 @@ const SHIFT: MethodDef = def(
 const TOGETHER: MethodDef = def(
     "colour.together",
     "Open the level's Colours and Change many panes and set the comparison view. Optional shift values replace the pending adjustment, with the same units as colour.shift. Keep in Studio commits the preview as one undo step",
-    r#"{"shows":"before|now|both","hue?":"number","richness?":"number","brightness?":"number","warmth?":"number","strength?":"number","recipe?":"{tint?,gradient?}"}"#,
+    r#"{"shows":"before|now|both","hue?":"number","richness?":"number","brightness?":"number","contrast?":"number","warmth?":"number","strength?":"number","recipe?":"{tint?,gradient?}"}"#,
     r#"{"shows":"before|now|both","changed":"integer","total":"integer"}"#,
     r#"{"shows":"both","brightness":-0.14}"#,
 );
@@ -277,13 +277,13 @@ fn adjustment(p: &P) -> Result<Shift, agent_proto::RpcError> {
         Some(v) => {
             let how: Recolour = serde_json::from_value(v.clone()).map_err(|e| invalid(format!("recipe: {e}")))?;
             how.check().map_err(|e| invalid(format!("recipe: {e}")))?;
-            if (how.hue, how.richness, how.light) != (0.0, 0.0, 0.0) {
-                return Err(invalid("recipe: tint and gradient. hue, richness and brightness go beside it"));
+            if (how.hue, how.richness, how.light, how.contrast) != (0.0, 0.0, 0.0, 0.0) {
+                return Err(invalid("recipe: tint and gradient. hue, richness, brightness and contrast go beside it"));
             }
             shift_of(&how)
         }
     };
-    Ok(Shift { hue, saturation: part("richness")?, brightness: part("brightness")?, warmth: part("warmth")?, strength, ..laid })
+    Ok(Shift { hue, saturation: part("richness")?, brightness: part("brightness")?, contrast: part("contrast")?, warmth: part("warmth")?, strength, ..laid })
 }
 
 fn shift(app: &mut App, p: &P) -> Reply {
@@ -311,7 +311,7 @@ fn together(app: &mut App, p: &P) -> Reply {
         "both" => Shows::Both,
         _ => return Err(invalid("shows: choose before, now or both")),
     };
-    let shift = ["hue", "richness", "brightness", "warmth", "strength", "recipe"]
+    let shift = ["hue", "richness", "brightness", "contrast", "warmth", "strength", "recipe"]
         .iter()
         .any(|key| p.has(key))
         .then(|| adjustment(p))

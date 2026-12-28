@@ -48,12 +48,13 @@ pub(super) struct Many {
 
 /// `shift` as a picture keeps it. Warmth and strength are a light's.
 pub(crate) fn recolour_of(shift: &Shift) -> Recolour {
-    let Shift { hue, saturation, brightness, toward, ramp, .. } = shift;
+    let Shift { hue, saturation, brightness, contrast, toward, ramp, .. } = shift;
     let tint = Tint { colour: toward.colour, how_far: toward.how_far, keep_brightness: toward.keep_brightness };
     Recolour {
         hue: *hue,
         richness: *saturation,
         light: *brightness,
+        contrast: *contrast,
         tint: (toward.how_far > 0.0).then_some(tint),
         gradient: (ramp.how_far > 0.0 && !ramp.stops.is_empty()).then(|| Ramp { stops: ramp.stops.clone(), how_far: ramp.how_far }),
     }
@@ -63,7 +64,7 @@ pub(crate) fn recolour_of(shift: &Shift) -> Recolour {
 pub(crate) fn shift_of(how: &Recolour) -> Shift {
     let toward = how.tint.map_or_else(Toward::default, |t| Toward { colour: t.colour, how_far: t.how_far, keep_brightness: t.keep_brightness });
     let ramp = how.gradient.as_ref().map_or_else(many::Ramp::default, |g| many::Ramp { stops: g.stops.clone(), how_far: g.how_far });
-    Shift { hue: how.hue, saturation: how.richness, brightness: how.light, toward, ramp, ..Shift::default() }
+    Shift { hue: how.hue, saturation: how.richness, brightness: how.light, contrast: how.contrast, toward, ramp, ..Shift::default() }
 }
 
 /// A picture's key on the sheet: the colours have numbers.
@@ -105,7 +106,8 @@ fn picture_item(w: &Worn, kept: Option<Recolour>, off: Option<String>) -> Item {
             Kind::Rock => Stuff::Rock,
             Kind::Bark => Stuff::Bark,
             Kind::Leaves => Stuff::Leaves,
-            Kind::Built | Kind::Prop => Stuff::Made,
+            Kind::Detail => Stuff::Detail,
+            Kind::Built | Kind::Prop => Stuff::Made,| Kind::Prop => Stuff::Made,
         },
         size: w.size,
         tones: Some(w.tones.clone()),
@@ -441,8 +443,9 @@ mod tests {
         let toward = |keep_brightness| Shift { toward: Toward { colour: orange, how_far: 0.7, keep_brightness }, ..Shift::default() };
         let laid = Shift { ramp: many::Ramp { stops: vec![(0.0, dusk), (1.0, orange)], how_far: 0.8 }, ..Shift::default() };
         let turned = Shift { hue: 75.0, saturation: -0.4, ..Shift::default() };
+        let stark = Shift { contrast: 0.3, ..Shift::default() };
         for c in [[0.2, 0.4, 0.7], [0.9, 0.85, 0.6], [0.05, 0.02, 0.0], [0.5; 3]] {
-            for shift in [&toward(true), &laid, &turned] {
+            for shift in [&toward(true), &laid, &turned, &stark] {
                 let (sheet, pixel) = (shift.of(Colour::plain(c), 1.0).shown, recolour_of(shift).of(c));
                 assert!(sheet.iter().zip(pixel).all(|(a, b)| (a - b).abs() < 2e-3), "{c:?} with {shift:?}: {sheet:?}, {pixel:?}");
             }
@@ -455,6 +458,7 @@ mod tests {
             hue: 30.0,
             saturation: -0.2,
             brightness: 0.1,
+            contrast: -0.15,
             toward: Toward { colour: [0.5, 0.25, 0.0], how_far: 0.5, keep_brightness: false },
             ramp: many::Ramp { stops: vec![(0.0, [0.0; 3]), (1.0, [1.0; 3])], how_far: 0.25 },
             ..Shift::default()
