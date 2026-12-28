@@ -210,9 +210,14 @@ fn list(app: &App, p: &P) -> Reply {
             format!("limit: 1..{MAX_LIMIT}, not {limit}"),
         ));
     }
+    let package = app.patch_package(None);
+    let words = open_name(app)
+        .map(|map| saved(&app.data_root(), &package, map))
+        .unwrap_or_default();
     let filter = Filter {
         language,
         query: p.opt_str("query")?.map(str::to_lowercase),
+        saved: words,
         limit,
         offset: p.opt_usize("offset")?.unwrap_or(0),
     };
@@ -232,7 +237,11 @@ fn list(app: &App, p: &P) -> Reply {
         None => None,
     };
     let mut v = list_map(&mut map, want, &filter);
-    decorate(app, &mut v);
+    v["package"] = json!(package);
+    // The map the listing read: what a draft, Save and Reset of its rows
+    // are keyed on (`strings.set` and `strings.reset` take it as `map`).
+    v["map"] = json!(open_name(app));
+    overlay(&mut v, &filter.saved);
     Ok(v)
 }
 
@@ -242,18 +251,6 @@ fn open_name(app: &App) -> Option<&str> {
     app.loaded_map().or_else(|| app.session.map_name())
 }
 
-/// The write target's overrides for the open map, laid over the listing.
-fn decorate(app: &App, v: &mut Value) {
-    let package = app.patch_package(None);
-    let list = open_name(app)
-        .map(|map| saved(&app.data_root(), &package, map))
-        .unwrap_or_default();
-    v["package"] = json!(package);
-    // The map the listing read: what a draft, Save and Reset of its rows
-    // are keyed on (`strings.set` and `strings.reset` take it as `map`).
-    v["map"] = json!(open_name(app));
-    overlay(v, &list);
-}
 
 /// [`saved`] for a write: a file that does not read is refused, not
 /// written over. The default `scratch` package may not exist yet.
@@ -719,6 +716,7 @@ mod tests {
         Filter {
             language,
             query: query.map(str::to_lowercase),
+            saved: Vec::new(),
             limit: 200,
             offset: 0,
         }
@@ -816,6 +814,29 @@ mod tests {
         assert_eq!(by(Some(Language::German), "hallo")["total"], 1);
         // A miss is an empty list, not an error.
         assert_eq!(by(None, "nothing like this")["total"], 0);
+    }
+
+    #[test]
+    fn search_finds_the_package_s_words_in_the_languages_shown() {
+        let by = |lang, q| {
+            let mut f = filter(lang, Some(q));
+            f.saved = [Language::English, Language::French]
+                .map(|language| Override {
+                    id: StringId(GREETING),
+                    language,
+                    text: format!("Well met {language:?}"),
+                })
+                .to_vec();
+            rows(&localization(), &names(), &sources(), &f)
+        };
+        let r = by(None, "well met english");
+        assert_eq!(r["total"], 1);
+        assert_eq!(strings(&r)[0]["name"], "greeting");
+        // Its own words find it still.
+        assert_eq!(by(None, "hello")["total"], 1);
+        // Not by a language that is not shown, nor one the key lacks.
+        assert_eq!(by(Some(Language::German), "well met")["total"], 0);
+        assert_eq!(by(None, "well met french")["total"], 0);
     }
 
     #[test]
