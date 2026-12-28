@@ -12,22 +12,14 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, line, mid, scroll, text};
-use crate::ui::kit::words::{paragraph, push_bold};
+use crate::ui::kit::touch::{line, text};
+use crate::ui::kit::words::{self, paragraph};
 use crate::ui::shell::Cx;
 
-/// How wide the steps are, at the most, and the room round them.
-const WIDTH: f32 = 640.0;
-const TOP: f32 = 24.0;
-const PAD: [f32; 2] = [16.0, 12.0];
-/// Where a step's words start: after its mark.
-const LEAD: f32 = PAD[0] + size::ICON + space::WORD;
-/// The edge of the step that runs.
-const LIT: f32 = 2.0;
 const CLIP_H: f32 = size::WAVE_TRACK;
-const CLIP_NAME: f32 = 132.0;
 
 /// The steps, and how tall each was when it was drawn last: its ground is
 /// drawn before it.
@@ -54,25 +46,18 @@ impl Steps {
         }
         let room = cx.room;
         let mut act = None;
-        scroll(ui, "##voice-steps", room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            let avail = ui.content_region_avail()[0];
-            let w = (avail - 2.0 * space::EDGE).min(WIDTH).max(1.0);
-            let left = x + ((avail - w) * 0.5).max(0.0).round();
-            let mut top = y + TOP;
+        Area::here(ui, room).pad(Pad { top: size::PANE_TITLE, ..Pad::all(space::EDGE) })
+            .stick(Stick::Top, [size::DIALOG_CREATION, room[1]]).scroll(ui, "##voice-steps", |steps| {
             for (n, card) in setup.cards.iter().enumerate() {
                 let tall = self.tall.get(n).copied().unwrap_or(0.0);
-                let end = step(ui, card, [left, top], w, tall, &mut act);
+                steps.put(|w| step(ui, card, w, tall, &mut act));
                 if let Some(t) = self.tall.get_mut(n) {
-                    *t = end - top;
+                    *t = ui.item_rect_size()[1];
                 }
-                top = end;
             }
-            ui.set_cursor_screen_pos([left, top + space::WORD]);
-            paragraph(ui, &setup.note, t::DIM, w);
-            let below = ui.item_rect_max()[1] + space::EDGE;
-            end_at(ui, [x, below]);
-        });
+            steps.gap(space::WORD);
+            steps.put(|w| paragraph(ui, &setup.note, t::DIM, w));
+            });
         if let Some(act) = act {
             press(cx.app, voice, act);
         }
@@ -103,92 +88,98 @@ fn press(app: &mut App, voice: &str, act: Act) {
     tell(app, done);
 }
 
-/// Draws a step with its top left at `[x, y]`. Where it ends.
-fn step(ui: &Ui, card: &Card, [x, y]: [f32; 2], w: f32, tall: f32, act: &mut Option<Act>) -> f32 {
-    let dl = theme::paint();
+/// Draw a step as one card. Its measured content supplies the background's
+/// height on the next frame, including any text wrapped onto another line.
+fn step(ui: &Ui, card: &Card, width: f32, tall: f32, act: &mut Option<Act>) {
+    let area = Area::here(ui, [width, tall]);
     let runs = card.mark == Mark::Running;
-    if tall > 0.0 {
-        let max = [x + w, y + tall];
-        fill(&dl, [x, y], max, if runs { t::SELECTED_CARD } else { t::WINDOW });
-        line(&dl, [x, y], max, t::LINE);
+    if !area.is_empty() {
+        let (a, b) = area.paint(if runs { t::SELECTED_CARD } else { t::WINDOW }).corners();
+        line(&theme::paint(), a, b, t::LINE);
         if runs {
-            fill(&dl, [x, y], [x + LIT, max[1]], t::ACCENT);
+            area.stick(Stick::Left, [size::TAB_LINE, tall]).paint(t::ACCENT);
         }
     }
-    let buttons: Vec<_> = card.buttons.iter().enumerate().map(|(n, b)| {
-        let tone = if n == 0 && card.mark != Mark::Done && b.off.is_none() { Tone::Primary } else { Tone::Plain };
-        let key = if b.act == Act::Write { Bound::Panel("Start another line") } else { Bound::None };
-        (format!("voice-step-{}", b.act.id()), b, tone, key)
-    }).collect();
-    let widest = buttons.iter().map(|(id, b, _, _)| Button::new(id, &b.words, &b.does).natural(ui)).fold(0.0, f32::max);
-    let beside = !buttons.is_empty() && w - LEAD - PAD[0] - widest >= size::COMBO_MIN;
-    let (left, edge) = (x + LEAD, x + w - PAD[0]);
-    let right = if beside { edge - widest - space::WORD } else { edge };
-    let first = y + PAD[1];
-    let mut top = first;
-    icon::draw(ui, icon_of(card.mark), [x + PAD[0], mid(top, size::ROW, size::ICON)]);
-    let count = card.count.as_deref().unwrap_or("");
-    let cw = ui.calc_text_size(count)[0].ceil();
-    {
-        let _bold = push_bold(ui);
-        text(ui, &dl, left, top, size::ROW, right - left - cw - space::WORD, t::TEXT, &card.title);
-    }
-    text(ui, &dl, right - cw, top, size::ROW, cw + 1.0, t::DIM, count);
-    top += size::ROW;
-
-    ui.set_cursor_screen_pos([left, top]);
-    paragraph(ui, &card.words, t::DIM, right - left);
-    top = ui.item_rect_max()[1] + space::WORD;
-
-    if runs {
-        ui.set_cursor_screen_pos([left, top]);
-        feedback::progress(ui, right - left, card.progress);
-        top = ui.item_rect_max()[1] + space::WORD;
-    }
-    if let Some(clip) = &card.clip {
-        listening(ui, clip, [left, top], right - left);
-        top += CLIP_H + space::WORD;
-    }
-    if let Some(left_of) = &card.left {
-        text(ui, &dl, left, top, size::ROW, right - left, t::DIM, left_of);
-        top += size::ROW + space::ICON;
-    }
-    if !buttons.is_empty() {
-        ui.set_cursor_screen_pos(if beside { [edge - widest, first] } else { [left, top] });
-        let show = |row: &mut bar::ActionGroup<'_>| {
-            for (id, b, tone, key) in &buttons {
-                if row.show(Button::new(id, &b.words, &b.does).tone(*tone).key(*key).off(b.off.as_deref())) {
-                    *act = Some(b.act);
+    ui.group(|| layout::column_wide(ui, width, |column| {
+        column.inset(Pad::sides(size::ICON, space::LEVEL_CARD_INSET), |card_rows| {
+            card_rows.gap(space::ICON);
+            card_rows.band(size::ROW, |header| {
+                let button = card.buttons.first().map(|b| step_button(&format!("voice-step-{}", b.act.id()), card, b.act, &b.words, &b.does, b.off.as_deref(), true).natural(ui)).unwrap_or_default();
+                let sizes = [Len::Is(size::ICON), Len::REST, Len::Is(button)];
+                layout::across(ui, header.size(), &sizes, space::WORD, |n, cell| match n {
+                    0 => {
+                        let (at, _) = cell.stick(Stick::Centre, [size::ICON; 2]).corners();
+                        icon::draw(ui, icon_of(card.mark), at);
+                    }
+                    1 => {
+                        let title = words::fit(ui, &card.title, cell.width());
+                        let _bold = words::push_bold(ui);
+                        words::body(ui, title);
+                    }
+                    _ => if let Some(b) = card.buttons.first() {
+                        let id = format!("voice-step-{}", b.act.id());
+                        if step_button(&id, card, b.act, &b.words, &b.does, b.off.as_deref(), true).width(cell.width()).show(ui) {
+                            *act = Some(b.act);
+                        }
+                    },
+                });
+            });
+            card_rows.inset(Pad { left: size::ICON + space::WORD, ..Pad::default() }, |body| {
+                body.gap(space::ICON);
+                body.put(|w| paragraph(ui, &card.words, t::DIM, w));
+                if let Some(count) = &card.count {
+                    body.put(|_| words::muted(ui, count));
                 }
-            }
-        };
-        if beside {
-            let _room = crate::ui::kit::pane::window::RightRoom::new(ui, (ui.content_region_avail()[0] - widest).max(0.0));
-            ui.group(|| bar::action_group_spaced(ui, space::WORD, show));
-        } else {
-            ui.group(|| bar::action_group_spaced(ui, space::WORD, show));
-        }
-        top = top.max(ui.item_rect_max()[1] + space::icon());
-    }
-    let end = top - space::ICON + PAD[1];
-    end_at(ui, [x, end]);
-    end
+                if runs {
+                    body.put(|w| feedback::progress(ui, w, card.progress));
+                }
+                if let Some(clip) = &card.clip {
+                    body.band(CLIP_H, |area| listening(ui, clip, area));
+                }
+                if let Some(left) = &card.left {
+                    body.put(|w| paragraph(ui, left, t::DIM, w));
+                }
+                extra_buttons(ui, card, body, act);
+            });
+        });
+    }));
 }
 
-/// The line that is listened to: its name, how it sounds and what was
-/// heard in it.
-fn listening(ui: &Ui, clip: &Heard, [x, y]: [f32; 2], w: f32) {
-    let dl = theme::paint();
-    fill(&dl, [x, y], [x + w, y + CLIP_H], t::WELL);
-    let name = crate::voice::dataset::leaf(&clip.name);
-    text(ui, &dl, x + space::EDGE, y, CLIP_H, CLIP_NAME - space::EDGE, t::TEXT, name);
-    let long = secs(clip.duration_ms);
-    let lw = ui.calc_text_size(&long)[0].ceil();
-    let from = x + CLIP_NAME + space::WORD;
-    let wide = ((w - CLIP_NAME) * 0.4).max(24.0);
-    wave(&dl, [from, y + 4.0], [from + wide, y + CLIP_H - 4.0], &clip.envelope, None);
-    let words = from + wide + space::WORD;
-    let said = clip.text.as_deref().unwrap_or("Nothing to hear in it");
-    text(ui, &dl, words, y, CLIP_H, (x + w - space::EDGE - lw - space::WORD - words).max(0.0), t::DIM, said);
-    text(ui, &dl, x + w - space::EDGE - lw, y, CLIP_H, lw + 1.0, t::DIM, &long);
+fn step_button<'a>(id: &'a str, card: &Card, act: Act, words: &'a str, does: &'a str, off: Option<&'a str>, first: bool) -> Button<'a> {
+    let tone = if first && card.mark != Mark::Done && off.is_none() { Tone::Primary } else { Tone::Plain };
+    let key = if act == Act::Write { Bound::Panel("Start another line") } else { Bound::None };
+    Button::new(id, words, does).tone(tone).key(key).off(off)
+}
+
+fn extra_buttons(ui: &Ui, card: &Card, body: &mut Column<'_>, act: &mut Option<Act>) {
+    if card.buttons.len() <= 1 {
+        return;
+    }
+    body.put(|_| bar::action_group_spaced(ui, space::WORD, |row| {
+        for b in &card.buttons[1..] {
+            let id = format!("voice-step-{}", b.act.id());
+            if row.show(step_button(&id, card, b.act, &b.words, &b.does, b.off.as_deref(), false)) {
+                *act = Some(b.act);
+            }
+        }
+    }));
+}
+
+/// The line that is listened to: its name, its waveform and its words.
+fn listening(ui: &Ui, clip: &Heard, area: Area) {
+    area.paint(t::WELL).pad(Pad::sides(space::EDGE, space::ICON)).draw(ui, |row| {
+        let dl = theme::paint();
+        let name = crate::voice::dataset::leaf(&clip.name);
+        let long = secs(clip.duration_ms);
+        let sizes = [Len::Is(size::FACT_LABEL[1]), Len::REST, Len::REST, Len::Is(ui.calc_text_size(&long)[0])];
+        layout::across(ui, row.size(), &sizes, space::WORD, |n, part| {
+            let (a, b) = part.corners();
+            if n == 1 {
+                wave(&dl, a, b, &clip.envelope, None);
+            } else {
+                let words = match n { 0 => name, 2 => clip.text.as_deref().unwrap_or("Nothing to hear in it"), _ => &long };
+                text(ui, &dl, a[0], a[1], part.height(), part.width(), if n == 0 { t::TEXT } else { t::DIM }, words);
+            }
+        });
+    });
 }
