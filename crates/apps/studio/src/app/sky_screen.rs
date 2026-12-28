@@ -604,6 +604,10 @@ impl App {
     /// is, or takes those keys away when all of it has them. One step of
     /// Undo.
     pub fn sky_key_here(&mut self) -> Result<(), String> {
+        if self.sky_sun_picked() {
+            let sun = super::day_rows::Line::Sky("sun".into());
+            return self.day_key(&sun.into(), self.sky_hour());
+        }
         let ids = self.sky_picked().layers();
         if ids.is_empty() {
             return Err(NO_PICK.to_owned());
@@ -691,6 +695,9 @@ impl App {
 
     /// Which way what is picked is, from the eye.
     pub fn sky_way_to_picked(&self) -> Option<[f32; 3]> {
+        if self.sky_sun_picked() {
+            return Some(self.level_sky()?.day.sun(self.sky_hour()));
+        }
         let id = self.sky_picked().lead()?.layer()?.to_owned();
         self.level_sky()?.way_to(&id, self.sky_hour())
     }

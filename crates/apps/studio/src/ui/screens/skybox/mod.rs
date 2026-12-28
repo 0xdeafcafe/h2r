@@ -184,7 +184,8 @@ impl Skybox {
         if !day && !colours {
             for (key, by) in [(Key::LeftArrow, [by, 0.0]), (Key::RightArrow, [-by, 0.0]), (Key::UpArrow, [0.0, by]), (Key::DownArrow, [0.0, -by])] {
                 if ui.is_key_pressed(key) && !crate::ui::kit::keys::steering() {
-                    let done = app.sky_turn_by(Turns::Picked, by);
+                    let turns = if app.sky_sun_picked() { Turns::Sun } else { Turns::Picked };
+                    let done = app.sky_turn_by(turns, by);
                     told(app, done);
                 }
             }
@@ -225,6 +226,7 @@ impl Skybox {
         }
         if pressed(ui, Key::Escape) && !self.library.stop() {
             app.sky_pick(Vec::new());
+            app.pairing.environment.picked = Some(env::SkyPick::Sky);
         }
         if pressed(ui, Key::A) {
             cx.show_pane(PIECES);
@@ -249,7 +251,7 @@ impl Skybox {
         }
         if std::mem::take(&mut cx.app.sky_list.show) {
             cx.show_pane(LAYERS);
-            if cx.app.sky_picked().lead().is_some() {
+            if cx.app.sky_picked().lead().is_some() || cx.app.sky_sun_picked() {
                 cx.show_pane(PICKED);
             }
         }
@@ -384,6 +386,9 @@ impl Screen for Skybox {
             let words = format!("{} of {of} shown, for this level only", of - hidden);
             cells.push(Cell { id: "sky-shown", words, does: "How much of the sky's list is in the sky. Press to show all of it", acts: hidden > 0 });
         }
+        if app.sky_sun_picked() {
+            cells.push(Cell { id: "sky-hour", words: env::clock(app.sky_hour()), does: "The hour in the picture", acts: false });
+        }
         let (words, does) = built(app.level_sky_built());
         #[cfg(not(feature = "native"))]
         let (words, does) = match (app.level_with_sky(), app.level_sky_builds()) {
@@ -424,6 +429,9 @@ fn built(built: Built) -> (&'static str, &'static str) {
 
 impl Skybox {
     fn hint(&self, app: &App) -> String {
+        if app.sky_screen.window {
+            return "Pick a sky to take apart.".into();
+        }
         if let Some(hint) = self.library.hint() {
             return hint;
         }
@@ -440,6 +448,9 @@ impl Skybox {
             0 => {}
             1 => return "One piece of this sky is being read from your disc.".to_owned(),
             n => return format!("{n} pieces of this sky are being read from your disc."),
+        }
+        if app.sky_sun_picked() {
+            return "K adds a key. Drag a key to move it. Comma and full stop step by 15 minutes.".into();
         }
         match app.sky_screen.from {
             From::Level => "Click what is in the sky to pick it, and again for what is behind it. Drag nothing to look round.".to_owned(),

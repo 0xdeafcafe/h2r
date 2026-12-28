@@ -56,8 +56,11 @@ and its hour are the same ones: a layer added there is in the list here.
 
 Picked pieces have a square preview beside their source and actions. **Paint**
 opens the picture and definition fields. The preview's menu holds keying,
-visibility and order. Clicking the sun from the level shows its time, position
-and colour in the right pane.
+visibility and order. Pick the Sun row, its track in The day or the sun in the picture to see
+its time, position and colour on the right. F looks at it, the arrows turn
+it and K keys its values at the current hour. The Sun row sits above Behind
+it all and stays out of layer ordering. `skybox.select` takes `sun: true`
+on its own and `skybox.list` reports the selection in `sun`.
 
 ## What a piece is
 

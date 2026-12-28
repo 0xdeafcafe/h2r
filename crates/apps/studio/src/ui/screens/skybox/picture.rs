@@ -1297,9 +1297,13 @@ fn sides(marks: &Over, view: &View, body: &Body, radius: f32) {
 /// The name of what is picked and where it is, with where it was dragged
 /// from.
 fn facts(app: &App, drag: Option<&Drag>) -> Option<(String, String)> {
-    let id = app.sky_picked().lead()?.layer()?;
     let hour = app.sky_hour();
     let sky = app.level_sky()?;
+    if app.sky_sun_picked() {
+        let up = angles(sky.day.sun(hour))[1];
+        return Some(("Sun".into(), if up >= 0.0 { format!("{up:.0}° up") } else { format!("{:.0}° below horizon", -up) }));
+    }
+    let id = app.sky_picked().lead()?.layer()?;
     let [round, up] = angles(sky.way_to(id, hour)?);
     let mut said = format!("across {:.0}\u{b0}, up {up:.1}\u{b0}", round.rem_euclid(360.0));
     if let Some([_, _, away]) = sky.seen_at(id, hour).filter(|at| at[2] > 0.0) {

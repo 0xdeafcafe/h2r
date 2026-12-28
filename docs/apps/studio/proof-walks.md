@@ -64,6 +64,10 @@ adds a named event and edits **After**. It compares all event fields before
 and after Undo and Redo, then opens the saved script from Game types and
 checks the text and parsed events.
 
+`key_the_sun_in_skybox` switches from Clouds to Sun, presses the evening
+light sample, looks at the sun and keys it a quarter of an hour later.
+It compares the whole document after Undo, Redo and reopening the level.
+
 The motion walks each have their own test and data root:
 
 | Walk | Input | Checks |

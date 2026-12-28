@@ -185,7 +185,13 @@ fn the_list_is_picked_ordered_named_and_taken_from_in_steps_of_undo() {
     let back = ask(m::SKYBOX_PASTE, text);
     assert_eq!((order(&back).len(), picked(&back).len()), (count + 1, 2));
 
-    assert_eq!(picked(&ask(m::SKYBOX_SELECT, json!({}))), Vec::<&str>::new());
+    let sun = ask(m::SKYBOX_SELECT, json!({"sun": true}));
+    assert_eq!(sun["sun"], true);
+    assert!(picked(&sun).is_empty());
+    assert_eq!(ask(m::SKYBOX_LIST, json!({}))["sun"], true);
+    let clear = ask(m::SKYBOX_SELECT, json!({}));
+    assert_eq!(picked(&clear), Vec::<&str>::new());
+    assert_eq!(clear["sun"], false);
 }
 
 #[test]

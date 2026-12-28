@@ -694,6 +694,57 @@ fn set_sky_starting_hour() -> Result<()> {
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn key_the_sun_in_skybox() -> Result<()> {
+    walk("landscape-skybox-day", |run| {
+        let mut w = run.open()?;
+        new_ground(&mut w);
+        w.step("sun-at-six", |w| {
+            skybox(w)?;
+            w.click("###sky-layer-clouds")?;
+            action(w, "##skybox-left", "###skybox-pick-sun")?;
+            ensure!(w.app.sky_sun_picked(), "Sun left Clouds picked");
+            w.click("The day###skybox-foot-")?;
+            w.click("pane-skybox-day>##ground-3")?;
+            ensure!((w.app.sky_hour() - 18.).abs() < 0.01, "the last light sample did not set the hour");
+            sky_focus(w)?;
+            w.key(Key::F)?;
+            let [_, up] = sky_edit::angles(sky(&w.app)?.day.sun(18.));
+            ensure!((w.app.sky_screen.look[1] - up.clamp(-85., 85.)).abs() < 0.01, "F missed the sun");
+            w.key(Key::Period)?;
+            ensure!((w.app.sky_hour() - 18.25).abs() < 0.01, "the sky did not step a quarter hour");
+            Ok(())
+        });
+        let before = sky(&w.app)?.clone();
+        w.step("key-sun-only", |w| {
+            w.key(Key::K)?;
+            let after = sky(&w.app)?;
+            let mut expected = before.clone();
+            expected.sun = after.sun.clone();
+            ensure!(after == &expected && after != &before, "K should key only the sun");
+            ensure!(after.dials(18.25).iter().any(|d| d.name.starts_with("sun.") && d.keys.contains(&18.25)), "no sun key here");
+            Ok(())
+        });
+        let keyed = sky(&w.app)?.clone();
+        sky_history(&mut w, &before, &keyed);
+        w.step("save-and-build", |w| {
+            wait_sky(w, &keyed)?;
+            build_sky(w)
+        });
+        drop(w);
+        let mut w = run.open()?;
+        reopen_ground(&mut w);
+        w.step("sun-reopened", |w| {
+            ensure!(sky(&w.app)? == &keyed, "the saved sun keys did not reopen");
+            skybox(w)?;
+            action(w, "##skybox-left", "###skybox-pick-sun")?;
+            w.click("The day###skybox-foot-")
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
 fn hide_a_moon_in_skybox() -> Result<()> {
     walk("landscape-skybox", |run| {
         let mut w = run.open()?;
