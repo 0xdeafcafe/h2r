@@ -792,7 +792,7 @@ fn who() -> String {
 /// since a runner drops what a test that passes prints: in
 /// `$H2_STUDIO_SHOT_DIR` with the frames, else in `studio-figures` of
 /// `$RUSH_KEEP` or of the temporary folder. Each run starts the file anew.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) fn note(line: &str) {
     use std::io::Write as _;
     static BEGUN: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
