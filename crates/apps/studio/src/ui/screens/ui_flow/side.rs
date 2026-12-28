@@ -14,12 +14,13 @@ use crate::app::Action;
 use crate::app::menus::{MenusAction, WalkStep};
 use crate::app::pieces::Front;
 use crate::app::ui_flow::{Graph, How, To};
-use crate::ui::kit::{bar, pane};
+use crate::ui::kit::bar;
+use crate::ui::kit::layout::{self, Area, Pad, Stick};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::touch::scroll;
 use crate::ui::screens::parts::facts::{self, counted};
 use crate::ui::screens::parts::fact;
 use crate::ui::screens::parts::{button, says, words_in};
@@ -75,7 +76,7 @@ impl FlowView {
     pub(crate) fn properties(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures) {
         self.follow(cx.app);
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##menu-flow-side", room, || {
+        Area::here(ui, room).scroll(ui, "##menu-flow-side", |column| column.put(|_| {
             if self.route.is_some() {
                 self.ways(cx);
                 return;
@@ -86,7 +87,7 @@ impl FlowView {
             if let Some(link) = self.edge {
                 self.link_facts(cx, link, pictures);
             }
-        });
+        }));
         // Its list opens in the pane, and not in what scrolls.
         if let Some(link) = self.asked.take() {
             self.choose(ui, link);
@@ -171,7 +172,7 @@ impl FlowView {
         }
         if let To::Screen(to) = link.to {
             let off = cx.app.flow_open_off(&graph.screens[to]);
-            pane::inset(ui, ui.content_region_avail()[0], |_| {
+            layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| column.put(|_| {
                 bar::action_group(ui, |row| {
                     if row.show(Button::new("flow-follow-side", "Go where it goes", "Picks the screen it opens").icon(Icon::Forward)) {
                         self.pick(cx, to);
@@ -180,7 +181,7 @@ impl FlowView {
                         cx.actions.push(Action::Menus(MenusAction::InGame(graph.screens[to].id.clone())));
                     }
                 });
-            });
+            })));
             if let Some(front) = graph.screens[to].front()
                 && band(ui, "flow-target", "Destination", "")
             {
@@ -191,12 +192,17 @@ impl FlowView {
                 };
                 let tip = Tip::new(&graph.screens[to].name, "Follow this button to its destination").key(Bound::Focused("Return"));
                 let plate = Plate { id: "flow-destination", tip, picture, nothing, mark: None, selected: false };
-                pane::inset(ui, ui.content_region_avail()[0], |room| {
-                    let width = room.min(256.0);
-                    if plate.show(ui, width).clicked {
-                        self.pick(cx, to);
-                    }
-                });
+                layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| {
+                    let width = column.width().min(size::DIALOG_CAP);
+                    let height = Plate::height(width);
+                    column.band(height, |row| {
+                        row.stick(Stick::Top, [width, height]).draw(ui, |area| {
+                            if plate.show(ui, area.width()).clicked {
+                                self.pick(cx, to);
+                            }
+                        });
+                    });
+                }));
             }
         }
         if link.site.is_some() && graph.screens[link.from].tag.is_some() {

@@ -24,6 +24,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field;
 use crate::ui::kit::graph::{Canvas, End, Group, Hit, Node, On, View};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -42,9 +43,9 @@ const MENU: &str = "##menu-flow-menu";
 const SEND: &str = "##menu-flow-send";
 const FOUND: &str = "##menu-flow-found";
 const OUT: &str = "##menu-flow-out";
-const FIND_W: f32 = 180.0;
+const FIND_W: f32 = size::LEVEL_CARD;
 /// The list of screens a button can be sent to, and the one of findings.
-const LIST_W: f32 = 280.0;
+const LIST_W: f32 = size::DIALOG_PREVIEW;
 const LIST_ROWS: usize = 14;
 /// The ways between two screens that are looked for.
 const WAYS: usize = 60;
@@ -317,24 +318,26 @@ impl FlowView {
         let ui = cx.ui;
         self.follow(cx.app);
         self.lay();
-        let corner = ui.cursor_screen_pos();
-        let unread = format!("Unknown ({})", self.graph.share().unread);
-        let parts = [
-            ("Game code", sheet::ink(How::Code)),
-            ("Tag", sheet::ink(How::Tag)),
-            ("Our code", sheet::ink(How::Rust)),
-            ("Screen file", sheet::ink(How::File)),
-            ("Assumed", sheet::ink(How::Guess)),
-            (unread.as_str(), t::ERROR),
-        ];
-        let room = crate::ui::kit::graph::legend(ui, cx.room, &parts);
-        let hits = self.canvas(cx, pictures, room);
-        for hit in hits {
-            self.answer(cx, hit);
-        }
-        self.glass(ui, corner);
-        ui.set_cursor_screen_pos(corner);
-        self.menus(cx);
+        let area = Area::here(ui, cx.room);
+        area.draw(ui, |area| {
+            let unread = format!("Unknown ({})", self.graph.share().unread);
+            let parts = [
+                ("Game code", sheet::ink(How::Code)),
+                ("Tag", sheet::ink(How::Tag)),
+                ("Our code", sheet::ink(How::Rust)),
+                ("Screen file", sheet::ink(How::File)),
+                ("Assumed", sheet::ink(How::Guess)),
+                (unread.as_str(), t::ERROR),
+            ];
+            let room = crate::ui::kit::graph::legend(ui, cx.room, &parts);
+            let hits = self.canvas(cx, pictures, room);
+            for hit in hits {
+                self.answer(cx, hit);
+            }
+            let (top, _) = area.pad(Pad::all(space::EDGE)).corners();
+            self.glass(ui, top);
+            self.menus(cx);
+        });
     }
 
     fn canvas(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, room: [f32; 2]) -> Vec<Hit> {
@@ -524,8 +527,7 @@ impl FlowView {
     }
 
     /// Why a line can't go where it is held, or the way that is lit.
-    fn glass(&mut self, ui: &Ui, corner: [f32; 2]) {
-        let top = corner.map(|v| v + space::EDGE);
+    fn glass(&mut self, ui: &Ui, top: [f32; 2]) {
         if self.said.as_ref().is_some_and(|(_, since)| ui.time() - since > SAID) {
             self.said = None;
         }
