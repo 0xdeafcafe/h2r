@@ -413,81 +413,76 @@ impl Cx<'_, '_> {
         let mut to = None;
 
         // The tools: filter, jump, Changed, Columns, ⤢.
-        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-        let beside = |width: f32| {
-            if ui.item_rect_max()[0] + theme::space().item_spacing[0] + width <= right {
-                ui.same_line();
+        let (order, scroll_to) = crate::ui::kit::bar::action_group(ui, |row| {
+            let filter_w = ui.content_region_avail()[0].min(160.0);
+            row.item(filter_w, |ui| sheet::search(ui, "##table-filter", &format!("Filter {}", thousands(n)), &mut view.filter, filter_w));
+            if ui.is_item_hovered() {
+                tips::says(ui, "Words in the index, title or columns; =0.65 matches a value");
             }
-        };
-        let filter_w = ui.content_region_avail()[0].min(160.0);
-        sheet::search(ui, "##table-filter", &format!("Filter {}", thousands(n)), &mut view.filter, filter_w);
-        if ui.is_item_hovered() {
-            tips::says(ui, "Words in the index, title or columns; =0.65 matches a value");
-        }
-        let order = order(doc, tag, list, child, &titles, &view);
-        if !view.filter.trim().is_empty() || view.changed_only {
-            let count = format!("{} of {}", thousands(order.len() as u32), thousands(n));
-            beside(ui.calc_text_size(&count)[0]);
-            ui.align_text_to_frame_padding();
-            crate::ui::kit::words::muted(ui, count);
-        }
-        let jump_w = ui.calc_text_size("Go to #")[0] + 2.0 * theme::space().bar_control_pad + space::edge();
-        beside(jump_w);
-        let entered = sheet::entry(ui, "##table-jump", &mut view.jump, "Go to #", jump_w);
-        let jumped = jump(&view.jump, n);
-        if ui.is_item_hovered() {
-            tips::says(ui, match &jumped {
-                Ok(i) => format!("Enter shows element {i}"),
-                Err(why) => format!("The index to show: {why}"),
-            });
-        }
-        if !view.jump.trim().is_empty()
-            && let Err(why) = &jumped
-        {
-            beside(ui.calc_text_size(why)[0]);
-            ui.align_text_to_frame_padding();
-            crate::ui::kit::words::coloured(ui, theme::ERROR, why);
-        }
-        let mut scroll_to = self.st.focus_blocks.contains(&r.address).then_some(shown).filter(|_| self.st.has_field_focus(tag));
-        if entered && let Ok(i) = jumped {
-            to = Some(i);
-            scroll_to = Some(i);
-            view.jump.clear();
-        }
-        beside(size::field());
-        let only = Tool::new("table-changed", Icon::Filter, "Only changed", "Lists the entries that differ from the file");
-        if only.side(size::field()).on(view.changed_only).show(ui) {
-            view.changed_only = !view.changed_only;
-        }
-        let pick_columns = Button::new("table-columns", "Columns", "Picks the fields shown as columns").beside_field();
-        beside(pick_columns.natural(ui));
-        if pick_columns.show(ui) {
-            menu::open_below(ui, "##table-columns-list", false);
-        }
-        if let Some(_popup) = menu::popup(ui, "##table-columns-list") {
-            let mut names = view.columns.clone().unwrap_or_else(|| default_columns(child));
-            let mut changed = false;
-            for f in choosable(child) {
-                let on = names.contains(&f.name);
-                if MenuRow::new(&f.name, &row::label(f)).does("Shows the field as a column").check(on).show(ui) {
-                    changed = true;
-                    if on {
-                        names.retain(|x| x != &f.name);
-                    } else {
-                        names.push(f.name.clone());
+            let order = order(doc, tag, list, child, &titles, &view);
+            if !view.filter.trim().is_empty() || view.changed_only {
+                let count = format!("{} of {}", thousands(order.len() as u32), thousands(n));
+                row.item(ui.calc_text_size(&count)[0], |ui| {
+                    ui.align_text_to_frame_padding();
+                    crate::ui::kit::words::muted(ui, count);
+                });
+            }
+            let jump_w = ui.calc_text_size("Go to #")[0] + 2.0 * theme::space().bar_control_pad + space::edge();
+            let entered = row.item(jump_w, |ui| sheet::entry(ui, "##table-jump", &mut view.jump, "Go to #", jump_w));
+            let jumped = jump(&view.jump, n);
+            if ui.is_item_hovered() {
+                tips::says(ui, match &jumped {
+                    Ok(i) => format!("Enter shows element {i}"),
+                    Err(why) => format!("The index to show: {why}"),
+                });
+            }
+            if !view.jump.trim().is_empty()
+                && let Err(why) = &jumped
+            {
+                row.item(ui.calc_text_size(why)[0], |ui| {
+                    ui.align_text_to_frame_padding();
+                    crate::ui::kit::words::coloured(ui, theme::ERROR, why);
+                });
+            }
+            let mut scroll_to = self.st.focus_blocks.contains(&r.address).then_some(shown).filter(|_| self.st.has_field_focus(tag));
+            if entered && let Ok(i) = jumped {
+                to = Some(i);
+                scroll_to = Some(i);
+                view.jump.clear();
+            }
+            let only = Tool::new("table-changed", Icon::Filter, "Only changed", "Lists the entries that differ from the file");
+            if row.item(size::field(), |ui| only.side(size::field()).on(view.changed_only).show(ui)) {
+                view.changed_only = !view.changed_only;
+            }
+            let pick_columns = Button::new("table-columns", "Columns", "Picks the fields shown as columns").beside_field();
+            if row.show(pick_columns) {
+                menu::open_below(ui, "##table-columns-list", false);
+            }
+            if let Some(_popup) = menu::popup(ui, "##table-columns-list") {
+                let mut names = view.columns.clone().unwrap_or_else(|| default_columns(child));
+                let mut changed = false;
+                for f in choosable(child) {
+                    let on = names.contains(&f.name);
+                    if MenuRow::new(&f.name, &row::label(f)).does("Shows the field as a column").check(on).show(ui) {
+                        changed = true;
+                        if on {
+                            names.retain(|x| x != &f.name);
+                        } else {
+                            names.push(f.name.clone());
+                        }
                     }
                 }
+                if changed {
+                    view.columns = Some(names);
+                }
             }
-            if changed {
-                view.columns = Some(names);
+            let (words, does) = if view.whole { ("Shorter", "Gives it back its own height") } else { ("Taller", "Gives the table the form's height") };
+            let whole = Button::new("table-whole", words, does).beside_field();
+            if row.show(whole) {
+                view.whole = !view.whole;
             }
-        }
-        let (words, does) = if view.whole { ("Shorter", "Gives it back its own height") } else { ("Taller", "Gives the table the form's height") };
-        let whole = Button::new("table-whole", words, does).beside_field();
-        beside(whole.natural(ui));
-        if whole.show(ui) {
-            view.whole = !view.whole;
-        }
+            (order, scroll_to)
+        });
 
         // The rows.
         let cols: Vec<Field> = columns(child, view.columns.as_deref()).into_iter().cloned().collect();

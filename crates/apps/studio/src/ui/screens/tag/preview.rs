@@ -218,29 +218,29 @@ fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows, end: [f32; 2]) -> f32 {
     let count = if what == Shows::Model { 3.0 } else { 1.0 };
     let width = count * size::TOOL;
     ui.set_cursor_screen_pos([end[0] - width, end[1]]);
-    if what == Shows::Model {
-        let lit = cx.app.lit();
-        if Tool::new("tag-preview-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(ui) {
-            cx.actions.push(App::light_action(!lit));
-        }
-        ui.same_line_with_spacing(0.0, 0.0);
+    bar::action_group_spaced(ui, 0.0, |row| {
+        if what == Shows::Model {
+            let lit = cx.app.lit();
+            if row.item(size::TOOL, |ui| Tool::new("tag-preview-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(ui)) {
+                cx.actions.push(App::light_action(!lit));
+            }
 
-        if Tool::new("tag-preview-fit", Icon::Fit, "See it whole", "Looks at the model from where it started").show(ui) {
-            cx.app.model_view.state_for(id).orbit = Default::default();
+            if row.item(size::TOOL, |ui| Tool::new("tag-preview-fit", Icon::Fit, "See it whole", "Looks at the model from where it started").show(ui)) {
+                cx.app.model_view.state_for(id).orbit = Default::default();
+            }
         }
-        ui.same_line_with_spacing(0.0, 0.0);
-    }
-    let game = Tool::new("tag-preview-game", Icon::Play, "Show in the game", "Puts it in front of you in the running game");
-    #[cfg(not(feature = "native"))]
-    game.off(Some("Not in the browser: no game runs beside the page")).show(ui);
-    #[cfg(feature = "native")]
-    {
-        let doc = Doc::Tag(id);
-        let off = cx.app.in_game_off(doc);
-        if game.off(off.as_deref()).show(ui) {
-            cx.actions.push(Action::PreviewInGame(Some(doc)));
+        let game = Tool::new("tag-preview-game", Icon::Play, "Show in the game", "Puts it in front of you in the running game");
+        #[cfg(not(feature = "native"))]
+        row.item(size::TOOL, |ui| game.off(Some("Not in the browser: no game runs beside the page")).show(ui));
+        #[cfg(feature = "native")]
+        {
+            let doc = Doc::Tag(id);
+            let off = cx.app.in_game_off(doc);
+            if row.item(size::TOOL, |ui| game.off(off.as_deref()).show(ui)) {
+                cx.actions.push(Action::PreviewInGame(Some(doc)));
+            }
         }
-    }
+    });
     width + 2.0 * space::ICON
 }
 
@@ -449,37 +449,38 @@ fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
             } else {
                 (Icon::Play, "Play", if looping { "Plays the sound it loops" } else { "Plays the sound" })
             };
-            if Tool::new("tag-preview-play", icon, name, does).show(ui) {
-                player.toggle(cx.app);
-            }
-            ui.same_line_with_spacing(0.0, 0.0);
-            let does = if looping { "Opens its start, its loop and its end on the Sound screen, one after the other" } else { "Opens the sound on the Sound screen, to cut and mix" };
-            let all = if looping { rounds(cx.app.shown_tags(), id) } else { Vec::new() };
-            let mut tracks = Tool::new("tag-preview-tracks", Icon::Wave, "Edit on tracks", does);
-            if all.len() > 1 {
-                tracks = tracks.more();
-            }
-            let hit = tracks.show(ui);
-            let open = |into| Action::Mix(MixAction::Loop { tag: id, into, take: 0 });
-            if hit && all.len() > 1 {
-                menu::open_below(ui, ROUNDS, false);
-            }
-            if let Some(_list) = menu::popup(ui, ROUNDS) {
-                for (n, round) in all.iter().enumerate() {
-                    if MenuRow::new(&format!("tag-preview-round-{n}"), &round.name).does("Opens this part of the looping sound").icon(Icon::Wave).show(ui) {
-                        cx.actions.push(open(round.into));
+            bar::action_group_spaced(ui, 0.0, |row| {
+                if row.item(size::TOOL, |ui| Tool::new("tag-preview-play", icon, name, does).show(ui)) {
+                    player.toggle(cx.app);
+                }
+                let does = if looping { "Opens its start, its loop and its end on the Sound screen, one after the other" } else { "Opens the sound on the Sound screen, to cut and mix" };
+                let all = if looping { rounds(cx.app.shown_tags(), id) } else { Vec::new() };
+                let mut tracks = Tool::new("tag-preview-tracks", Icon::Wave, "Edit on tracks", does);
+                if all.len() > 1 {
+                    tracks = tracks.more();
+                }
+                let hit = row.item(size::TOOL, |ui| tracks.show(ui));
+                let open = |into| Action::Mix(MixAction::Loop { tag: id, into, take: 0 });
+                if hit && all.len() > 1 {
+                    menu::open_below(ui, ROUNDS, false);
+                }
+                if let Some(_list) = menu::popup(ui, ROUNDS) {
+                    for (n, round) in all.iter().enumerate() {
+                        if MenuRow::new(&format!("tag-preview-round-{n}"), &round.name).does("Opens this part of the looping sound").icon(Icon::Wave).show(ui) {
+                            cx.actions.push(open(round.into));
+                        }
                     }
                 }
-            }
-            if let ([one], true) = (all.as_slice(), hit) {
-                cx.actions.push(open(one.into));
-            } else if hit && all.is_empty()
-                && let Some((tag, range)) = player.held()
-            {
-                cx.actions.push(Action::Mix(MixAction::Sound { tag, range, permutation: 0 }));
-            }
-            ui.same_line_with_spacing(0.0, 0.0);
-            bar::word(ui, &length);
+                if let ([one], true) = (all.as_slice(), hit) {
+                    cx.actions.push(open(one.into));
+                } else if hit && all.is_empty()
+                    && let Some((tag, range)) = player.held()
+                {
+                    cx.actions.push(Action::Mix(MixAction::Sound { tag, range, permutation: 0 }));
+                }
+                let width = ui.calc_text_size(&length)[0].ceil() + 2.0 * space::icon();
+                row.item(width, |ui| bar::word(ui, &length));
+            });
         }
     }
     end_at(ui, [x, y + room[1]]);

@@ -412,16 +412,17 @@ fn corners(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mu
     let tools = 2.0 * size::TOOL;
     ui.set_cursor_screen_pos([at[0] + room[0] - tools - space::WORD, top]);
     still(ui, "##tag-steer-tools", [tools, size::TOOL], || {
-        if Tool::new("tag-steer-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(ui) {
-            took = true;
-            cx.actions.push(App::light_action(!lit));
-        }
-        ui.same_line_with_spacing(0.0, 0.0);
-        let off = looks.then_some("It is looked through");
-        if Tool::new("tag-steer-fit", Icon::Fit, "See it whole", "Looks at the model and at it from where this opened").off(off).show(ui) {
-            took = true;
-            open.orbit = Orbit { on: Some(round(posed.bounds, stand.position)), ..Orbit::default() };
-        }
+        bar::action_group_spaced(ui, 0.0, |row| {
+            if row.item(size::TOOL, |ui| Tool::new("tag-steer-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(ui)) {
+                took = true;
+                cx.actions.push(App::light_action(!lit));
+            }
+            let off = looks.then_some("It is looked through");
+            if row.item(size::TOOL, |ui| Tool::new("tag-steer-fit", Icon::Fit, "See it whole", "Looks at the model and at it from where this opened").off(off).show(ui)) {
+                took = true;
+                open.orbit = Orbit { on: Some(round(posed.bounds, stand.position)), ..Orbit::default() };
+            }
+        });
     });
 
     let camera = if looks { outside(posed, &open.orbit, CORNER) } else { through(stand) };

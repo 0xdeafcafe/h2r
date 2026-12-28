@@ -57,15 +57,16 @@ pub(super) fn draw(ui: &Ui, app: &App, st: &mut TagsUi, actions: &mut Vec<Action
                 }
             });
         }
-        let all = Button::new("tag-copy-to-all", "Tick all of these", "Ticks every tag listed").tone(Tone::Link).off(list.is_empty().then_some("None are listed"));
-        if all.show(ui) {
-            ask.to.extend(list.iter().map(|t| t.id));
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        let none = Button::new("tag-copy-to-clear", "Tick none", "Takes every tick away").tone(Tone::Link).off(ask.to.is_empty().then_some("None are ticked"));
-        if none.show(ui) {
-            ask.to.clear();
-        }
+        crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+            let all = Button::new("tag-copy-to-all", "Tick all of these", "Ticks every tag listed").tone(Tone::Link).off(list.is_empty().then_some("None are listed"));
+            if row.show(all) {
+                ask.to.extend(list.iter().map(|t| t.id));
+            }
+            let none = Button::new("tag-copy-to-clear", "Tick none", "Takes every tick away").tone(Tone::Link).off(ask.to.is_empty().then_some("None are ticked"));
+            if row.show(none) {
+                ask.to.clear();
+            }
+        });
         let n = ask.to.len();
         let does = if n == 0 { "Copy".to_owned() } else { format!("Copy to {}", plural(n, "tag", "tags")) };
         let foot = menu::dialog_foot(ui, "tag-copy-to", &does, false, (n == 0).then_some("Tick a tag first"));

@@ -293,7 +293,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
                 }
             }
             ui.separator();
-            done |= cancel(ui);
+            done |= cancel().show(ui);
         }
         _ => done = true,
     }
@@ -372,9 +372,9 @@ fn pick(open: &Open, bytes: Vec<u8>, actions: &mut Vec<Action>) {
     actions.push(Action::Tag(TagAction::Seal));
 }
 
-/// Closes the dialog and leaves the field as it is. Whether it was pressed.
-fn cancel(ui: &Ui) -> bool {
-    Button::new("pick-cancel", "Cancel", "Leaves the field as it is").key(Bound::Own("Escape")).show(ui)
+/// The dialog action that leaves the field as it is.
+fn cancel() -> Button<'static> {
+    Button::new("pick-cancel", "Cancel", "Leaves the field as it is").key(Bound::Own("Escape"))
 }
 
 /// The row menu can still set an unnamed value without adding a numeric
@@ -384,10 +384,14 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
         open.number = le(now, 0, n.min(now.len())).to_string();
         ui.set_keyboard_focus_here();
     }
-    ui.set_next_item_width(crate::ui::kit::dialog::dialog_width(ui, WIDTH * 0.5));
-    let entered = crate::ui::kit::field::TextField::new("pick-number-text", crate::ui::kit::tips::Tip::new("Number", "The value itself, for one that no name stands for"), "", ui.calc_item_width()).on_return().select_all().show(ui, &mut open.number);
+    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH * 0.5);
+    let entered = crate::ui::kit::field::TextField::new("pick-number-text", crate::ui::kit::tips::Tip::new("Number", "The value itself, for one that no name stands for"), "", width).on_return().select_all().show(ui, &mut open.number);
     let set = Button::new("pick-number-set", "Set", "Stores the number").tone(Tone::Primary).key(Bound::Own("Return"));
-    if entered | set.show(ui) {
+    let (set, cancel) = crate::ui::kit::bar::action_group(ui, |row| {
+        let set = row.show(set);
+        (set, row.show(cancel()))
+    });
+    if entered | set {
         match number(&open.number, n) {
             Ok(v) => {
                 pick(open, v.to_le_bytes()[..n].to_vec(), actions);
@@ -396,8 +400,6 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
             Err(why) => open.problem = Some(why),
         }
     }
-    ui.same_line();
-    let cancel = cancel(ui);
     if let Some(why) = &open.problem {
         words::warning(ui, why);
     }
@@ -438,10 +440,10 @@ fn reference(
     // What the field holds now, on one line over the search.
     let current_name = doc.tag(TagId(current))
         .map(reference_name).unwrap_or_else(|| doc.tag_label(current));
-    ui.align_text_to_frame_padding();
-    theme::caption_label(ui, "Now");
-    ui.same_line();
-    words::body(ui, crate::ui::kit::overlay::fit_text(ui, &current_name, (width - ui.cursor_pos()[0]).max(40.0)));
+    let row = crate::ui::kit::form::Settings::new(ui, &["Now"]);
+    row.show(ui, "Now", |room| {
+        words::body(ui, crate::ui::kit::overlay::fit_text(ui, &current_name, room));
+    });
     // The kinds the field takes, in place: tabs while they fit, else a
     // menu; never a second dialog.
     let all = kinds(doc, groups);
@@ -536,14 +538,15 @@ fn reference(
     let mut done = false;
     let beside = Button::new("pick-open", "Open in tab", "Opens the highlighted tag, else the field's, in a tab beside. The field keeps its tag")
         .off(target.is_none().then_some("Highlight a tag to open it"));
-    if beside.show(ui)
-        && let Some(id) = target
-    {
-        actions.push(Action::OpenTagBeside(id));
-        done = true;
-    }
-    ui.same_line();
-    done |= cancel(ui);
+    crate::ui::kit::bar::action_group(ui, |row| {
+        if row.show(beside)
+            && let Some(id) = target
+        {
+            actions.push(Action::OpenTagBeside(id));
+            done = true;
+        }
+        done |= row.show(cancel());
+    });
     let Some((g, id)) = chosen else {
         return done;
     };

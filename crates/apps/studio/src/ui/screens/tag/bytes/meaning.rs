@@ -390,10 +390,10 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail()[0] - space::EDGE;
     let top = y + space::ICON;
-    ui.set_cursor_screen_pos([(right - next.natural(ui) - space::WORD - take.natural(ui)).max(x), top]);
-    let take = take.show(ui);
-    ui.same_line_with_spacing(0.0, space::WORD);
-    let next = next.show(ui);
+    ui.set_cursor_screen_pos([(right - next.natural(ui) - space::word() - take.natural(ui)).max(x), top]);
+    let (take, next) = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+        (row.show(take), row.show(next))
+    });
     end_at(ui, [x, top + size::BUTTON + space::EDGE]);
 
     if let Some(bytes) = then.filter(|_| take) {

@@ -120,11 +120,8 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
     ui.separator();
     tag_row(ui, doc, "Dome model", s.model, actions);
     for b in &s.bitmaps {
-        if let Some(tex) = thumb(app, cx.gpu, cx.pictures, cx.fx, *b) {
-            crate::ui::kit::tile::media_image(ui, tex, [THUMB, THUMB]);
-            ui.same_line();
-        }
-        tag_row(ui, doc, "Layer bitmap", *b, actions);
+        let picture = thumb(app, cx.gpu, cx.pictures, cx.fx, *b).map(|texture| (texture, THUMB));
+        super::tag_row_with_thumb(ui, doc, "Layer bitmap", *b, actions, picture);
     }
     curve::draw(ui, doc, cx.panel, actions);
 }

@@ -125,13 +125,14 @@ fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
     band(ui, || {
         words::warning(ui, "This map has a draft that was not saved.");
         let words = format!("Restore {} unsaved", changes(n));
-        if Button::new("tag-draft-restore", &words, "Puts the draft back on the map's tags, one undo step a line").show(ui) {
-            answer = Some(true);
-        }
-        ui.same_line();
-        if Button::new("tag-draft-discard", "Discard", "Throws the draft away. The packages stay as they are").show(ui) {
-            answer = Some(false);
-        }
+        crate::ui::kit::bar::action_group(ui, |row| {
+            if row.show(Button::new("tag-draft-restore", &words, "Puts the draft back on the map's tags, one undo step a line")) {
+                answer = Some(true);
+            }
+            if row.show(Button::new("tag-draft-discard", "Discard", "Throws the draft away. The packages stay as they are")) {
+                answer = Some(false);
+            }
+        });
     });
     match answer {
         Some(true) => match app.restore_draft() {

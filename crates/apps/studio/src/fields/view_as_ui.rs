@@ -13,13 +13,14 @@ use super::view_as::{self, Op, ViewAs};
 use super::{Cx, view_as_key};
 use crate::app::{Action, TagAction};
 use crate::theme;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{Combo, typed};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips;
 use tips::Tip;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch;
 
 /// The popover's id.
@@ -28,8 +29,6 @@ const POPOVER: &str = "##view-math";
 const BODY: f32 = 420.0;
 /// The height of the picture, in points.
 const PICTURE: f32 = 112.0;
-/// The room the derived numbers' labels take.
-const LABELS: f32 = 120.0;
 
 impl Cx<'_, '_> {
     fn view_key(&self, f: &Field) -> String {
@@ -102,7 +101,6 @@ impl Cx<'_, '_> {
         let Some(_popup) = crate::ui::kit::popup_anchor::begin_popup_below(ui, POPOVER) else { return };
         let Some(mut d) = self.st.math.remove(&(self.tag, a)) else { return };
         let locked = f.reserved || self.doc.refusal(self.tag).is_some();
-        let apply;
         let n = d.vals.len();
 
         words::body(ui, f.name.replace('_', " "));
@@ -122,16 +120,21 @@ impl Cx<'_, '_> {
         // The numbers, each under its name.
         let mut shown = d.shown();
         let names = view_as::component_names(d.kind, n);
-        let each = (BODY - 4.0 * (n - 1) as f32) / n as f32;
-        let x0 = ui.cursor_pos()[0];
-        for (i, name) in names.iter().enumerate() {
-            if i > 0 {
-                ui.same_line_with_pos(x0 + i as f32 * (each + 4.0));
+        let width = ui.content_region_avail()[0].clamp(1.0, BODY);
+        let gap = space::FIELD;
+        let each = ((width - gap * (n - 1) as f32) / n as f32).max(1.0);
+        let line = ui.text_line_height();
+        bar::action_group_spaced(ui, gap, |row| {
+            for name in &names {
+                row.item(each, |ui| {
+                    let [x, y] = ui.cursor_screen_pos();
+                    touch::text(ui, &theme::paint(), x, y, line, each, theme::FAINT, name);
+                    ui.dummy([each, line]);
+                });
             }
-            words::muted(ui, name);
-        }
+        });
         let speed = if matches!(d.kind, ViewAs::Degrees | ViewAs::Euler) { 0.5 } else { 0.01 };
-        if tips::told(ui, crate::ui::kit::number::number_row_f32(ui, "##math-values", &mut shown, BODY, speed, 4, false), "Value: drag a number, or type it. The tag keeps it in its own units") {
+        if tips::told(ui, crate::ui::kit::number::number_row_f32(ui, "##math-values", &mut shown, width, speed, 4, false), "Value: drag a number, or type it. The tag keeps it in its own units") {
             d.set_shown(&shown);
         }
 
@@ -139,9 +142,7 @@ impl Cx<'_, '_> {
         let shown = d.shown();
         words::muted(ui, view_as::summary(d.kind, &shown));
         for (label, value) in view_as::derived(d.kind, &shown) {
-            words::muted(ui, &label);
-            ui.same_line_with_pos(x0 + LABELS);
-            words::body(ui, &value);
+            crate::ui::kit::row::facts::kv(ui, &label, &value);
         }
         if matches!(d.kind, ViewAs::Rgb | ViewAs::Rgba) {
             // These are user-selected RGB(A) runs, with alpha last. Keep
@@ -170,40 +171,37 @@ impl Cx<'_, '_> {
 
         // The operations.
         ui.separator();
-        let press = |id: &str, words: &str, does: &str| Button::new(id, words, does).beside_field().show(ui);
-        tips::told(ui, crate::ui::kit::number::number_f32(ui, "##math-scale", &mut d.scale, 72.0, 0.01, 3), "Scale: what every number is multiplied by when you press the button after it");
-        ui.same_line();
-        if press("math-scale-go", "Scale", "Multiplies the numbers; bounds and a rect grow about their centre") {
-            d.run(&Op::Scale(d.scale));
-        }
-        ui.same_line();
-        tips::told(ui, crate::ui::kit::number::number_f32(ui, "##math-offset", &mut d.offset, 72.0, 0.01, 3), "Offset: what is added to every number when you press the button after it");
-        ui.same_line();
-        if press("math-offset-go", "Offset", "Adds to the numbers: bounds and a rect move, a colour's alpha stays") {
-            d.run(&Op::Offset(d.offset));
-        }
-        if press("math-normalise", "Normalise", "Vectors to length 1, colours into 0 to 1, angles into half a turn either side") {
-            d.run(&Op::Normalise);
-        }
-        if matches!(d.kind, ViewAs::Bounds | ViewAs::Rect) {
-            ui.same_line();
-            if press("math-swap", "Swap min/max", "Puts each min under its max, and makes a rect's negative size positive") {
+        bar::action_group(ui, |row| {
+            row.item(72.0, |ui| tips::told(ui, crate::ui::kit::number::number_f32(ui, "##math-scale", &mut d.scale, 72.0, 0.01, 3), "Scale: what every number is multiplied by when you press the button after it"));
+            if row.show(Button::new("math-scale-go", "Scale", "Multiplies the numbers; bounds and a rect grow about their centre").beside_field()) {
+                d.run(&Op::Scale(d.scale));
+            }
+            row.item(72.0, |ui| tips::told(ui, crate::ui::kit::number::number_f32(ui, "##math-offset", &mut d.offset, 72.0, 0.01, 3), "Offset: what is added to every number when you press the button after it"));
+            if row.show(Button::new("math-offset-go", "Offset", "Adds to the numbers: bounds and a rect move, a colour's alpha stays").beside_field()) {
+                d.run(&Op::Offset(d.offset));
+            }
+        });
+        bar::action_group(ui, |row| {
+            if row.show(Button::new("math-normalise", "Normalise", "Vectors to length 1, colours into 0 to 1, angles into half a turn either side").beside_field()) {
+                d.run(&Op::Normalise);
+            }
+            if matches!(d.kind, ViewAs::Bounds | ViewAs::Rect)
+                && row.show(Button::new("math-swap", "Swap min/max", "Puts each min under its max, and makes a rect's negative size positive").beside_field())
+            {
                 d.run(&Op::SwapMinMax);
             }
-        }
-        ui.same_line();
-        if press("math-reset", "Reset", "Goes back to the field's values") {
-            d.reset();
-        }
+            if row.show(Button::new("math-reset", "Reset", "Goes back to the field's values").beside_field()) {
+                d.reset();
+            }
+        });
 
         words::muted(ui, "An expression per number (empty keeps it): x*2, x+0.5, max(x0, 0), c1");
-        for i in 0..n {
-            if i > 0 {
-                ui.same_line_with_spacing(0.0, 4.0);
+        bar::action_group_spaced(ui, gap, |row| {
+            for (i, name) in names.iter().enumerate() {
+                row.item(each, |ui| typed(ui, &format!("##math-expr{i}"), &mut d.exprs[i], name, each));
             }
-            typed(ui, &format!("##math-expr{i}"), &mut d.exprs[i], &names[i], each);
-        }
-        if press("math-expr-go", "Run expressions", "Works out each number that has an expression") {
+        });
+        if Button::new("math-expr-go", "Run expressions", "Works out each number that has an expression").beside_field().show(ui) {
             let op = Op::Expr(d.exprs.clone());
             d.run(&op);
         }
@@ -212,20 +210,20 @@ impl Cx<'_, '_> {
         }
 
         ui.separator();
-        {
-            let why = if locked {
-                Some("This tag cannot be written here")
-            } else if !d.changed() {
-                Some("No expression has changed anything yet")
-            } else {
-                None
-            };
-            apply = Button::new("math-apply", "Apply", "Writes the numbers as one undo step").tone(Tone::Primary).off(why).show(ui);
-        }
-        ui.same_line();
-        if Button::new("math-close", "Close", "Keeps the numbers here for the next time").show(ui) {
-            ui.close_current_popup();
-        }
+        let why = if locked {
+            Some("This tag cannot be written here")
+        } else if !d.changed() {
+            Some("No expression has changed anything yet")
+        } else {
+            None
+        };
+        let apply = bar::action_group(ui, |row| {
+            let apply = row.show(Button::new("math-apply", "Apply", "Writes the numbers as one undo step").tone(Tone::Primary).off(why));
+            if row.show(Button::new("math-close", "Close", "Keeps the numbers here for the next time")) {
+                ui.close_current_popup();
+            }
+            apply
+        });
         if apply {
             self.write(a, d.bytes(), &f.name);
             self.actions.push(Action::Tag(TagAction::Seal));

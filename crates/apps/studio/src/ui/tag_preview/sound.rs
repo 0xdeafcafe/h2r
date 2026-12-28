@@ -164,16 +164,22 @@ impl Sound {
             (false, true) => (crate::theme::icon::PLAY, "Play the loop sample"),
             (false, false) => (crate::theme::icon::PLAY, "Play the preview"),
         };
-        if crate::ui::kit::button::icon_button_sized(ui, glyph, "sound-toggle", tip, playing, crate::theme::control_h()) {
-            if playing {
-                app.sound_stop();
-            } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
-                app.error(error.to_string());
+        let length = seconds(audio.duration);
+        crate::ui::kit::bar::action_group(ui, |row| {
+            let edge = crate::theme::control_h();
+            let pressed = row.item(edge, |ui| crate::ui::kit::button::icon_button_sized(ui, glyph, "sound-toggle", tip, playing, edge));
+            if pressed {
+                if playing {
+                    app.sound_stop();
+                } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
+                    app.error(error.to_string());
+                }
             }
-        }
-        ui.same_line();
-        ui.align_text_to_frame_padding();
-        words::muted(ui, seconds(audio.duration));
+            row.item(ui.calc_text_size(&length)[0], |ui| {
+                ui.align_text_to_frame_padding();
+                words::muted(ui, &length);
+            });
+        });
         Band::Preview.show(ui, &audio.waveform, [ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0]);
     }
 
