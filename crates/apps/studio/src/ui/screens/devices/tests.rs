@@ -454,7 +454,7 @@ fn play_goes_to_the_device_picked_beside_it() {
         h.step(app, &click("###menu-play-on-quest")).unwrap();
         h.frames(app, 3).unwrap();
         assert_eq!(app.devices.target_name(), Some("Quest 3"));
-        if compact {
+        if compact && has(h, "###bar-play-on") {
             h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
         }
         h.step(app, &click("##studio-bar>###bar-play")).unwrap();
