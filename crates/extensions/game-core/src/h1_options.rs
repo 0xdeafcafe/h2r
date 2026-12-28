@@ -816,7 +816,12 @@ mod tests {
         assert_eq!(current_label(&s, &HUD), "Halo 1", "the preset set the axes");
         assert_eq!(current_label(&s, &BIPEDS), "Halo 1");
         assert_eq!(current_label(&s, &GAMEPLAY), "Halo 1");
-        assert_eq!(current_label(&s, &CAMPAIGN_SANDBOX), "Native", "the preset leaves the campaign's");
+        for row in CAMPAIGN[1..].iter().filter(|row| **row != &PHYSICS) {
+            assert_eq!(current_label(&s, row), "Native", "{}: the preset leaves the campaign's", row.label);
+        }
+        // The one physics is the campaign's too, so its All is a mix.
+        assert_eq!(current_label(&s, &PHYSICS), "Halo 1");
+        assert_eq!(current_label(&s, &CAMPAIGN_SANDBOX), "Custom");
         step(&s, &SANDBOX);
         assert_eq!(crate::sandbox::get(), id("halo2", "native"));
         step(&s, &SANDBOX);
@@ -824,6 +829,7 @@ mod tests {
         step(&s, &SANDBOX);
         assert_eq!(crate::sandbox::get(), "native", "wraps");
         assert_eq!(current_label(&s, &WEAPONS), "Native");
+        assert_eq!(current_label(&s, &CAMPAIGN_SANDBOX), "Native", "the physics is the level's own again");
         // An axis alone makes the preset Custom and a mix the id in force.
         choose(&s, &VEHICLES, 3);
         assert_eq!(current_label(&s, &SANDBOX), "Custom");

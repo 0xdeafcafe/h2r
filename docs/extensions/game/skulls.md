@@ -225,11 +225,10 @@ and only opens the skull list for a profile with collected skulls.
 
 The confirmation (`skulls_screen/start.rs`, `content/ui/screens/skulls.start.yaml`)
 has one focused action, **Play**. The level select records supply
-the game, mission and picture. The rally point appears below the artwork.
+the game, mission and picture. The rally point and the difficulty appear below the artwork.
 
-The left column shows the difficulty.
-For a campaign with Sandbox choices it also shows the game used for
-each of the six parts, or one Sandbox row when they all use the same game.
+For a campaign with Sandbox choices the left column shows the game used for
+each of the seven parts, or one Sandbox row when they all use the same game.
 
 The full-width text below both columns
 lists the enabled skulls in menu order, counting each one once across the
@@ -434,7 +433,7 @@ The list's anchor is `-215,130` on skin 0, the skull's top-left
 
 The multiplayer screen uses the same layout, picture and description.
 Video and campaign Sandbox keep the Controls list at (-254, 130) on skin 2,
-with separate label and value columns. Sandbox shows eight rows including Review Mission and places
+with separate label and value columns. Sandbox shows nine rows including Review Mission and places
 the focused row's help below them.
 
 The Skulls page starts 39 units to the right of Controls. The retail `ul_02` bracket extends under the left part of the list, as it
