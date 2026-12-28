@@ -26,7 +26,7 @@ use crate::app::world_tool::WorldTool;
 #[cfg(feature = "native")]
 use crate::play::look::Group;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{self, Button, Tone, Tool};
+use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
@@ -186,7 +186,14 @@ impl Light {
             self.bake_open = true;
             ui.set_scroll_here_y(0.0);
         }
-        form::band(ui, "light-baked", "Baked light", "", &mut self.bake_open);
+        let note = if cx.app.session.is_custom() { "" } else { "Retail" };
+        form::band_with(ui, "light-baked", "Baked light", note, &mut self.bake_open, size::TOOL, || {
+            if Tool::new("#light-more", Icon::More, "More light settings", "Browse lights, compare looks and adjust the renderer")
+                .switch(self.more_open).show(ui)
+            {
+                self.more_open = !self.more_open;
+            }
+        });
         if self.bake_open {
             let area = show_bake_area(cx);
             #[cfg(not(feature = "native"))]
@@ -207,7 +214,6 @@ impl Light {
         if matches!(want, Some("bounce" | "more")) {
             self.more_open = true;
         }
-        form::band(ui, "light-more", "More light settings", "", &mut self.more_open);
         if self.more_open {
             if let Some(row) = &row {
                 look::actions(cx, row);
@@ -247,18 +253,26 @@ fn bake_area(current: Option<u16>, structures: &[ScenarioBsp]) -> Option<u16> {
         .or_else(|| if let [bsp] = structures { Some(bsp.index) } else { None })
 }
 
-/// A point or a spot: what the next press puts down.
-fn kinds(cx: &mut Cx<'_, '_>) -> bool {
-    let ui = cx.ui;
+/// Point and Spot set the next placement. Glow browses emissive surfaces.
+fn kinds(cx: &mut Cx<'_, '_>, glow: &mut bool) -> bool {
     let next = &mut cx.app.lighting_tool.next;
-    let on = if next.like.is_some() { usize::MAX } else { usize::from(next.spot) };
-    let tips = ["Shines in every direction", "Shines in a cone"];
-    if let Some(n) = tabs::segmented_tips(ui, &["Point", "Spot"], &tips, "light-kind", on) {
-        (next.spot, next.like) = (n == 1, None);
-        cx.app.light_pick(None);
-        return true;
+    let on = if *glow { 2 } else if next.like.is_some() { usize::MAX } else { usize::from(next.spot) };
+    let kinds = [
+        ("Point", "Shines in every direction"),
+        ("Spot", "Shines in a cone"),
+        ("Glow", "Browses the level’s glowing surfaces"),
+    ];
+    let ids = ["light-kind-0", "light-kind-1", "light-glow-browse"];
+    match tabs::named(cx.ui, "light-kind", &ids, &kinds, on) {
+        Some(2) => *glow = !*glow,
+        Some(n) => {
+            *glow = false;
+            (next.spot, next.like) = (n == 1, None);
+            cx.app.light_pick(None);
+        }
+        None => return false,
     }
-    false
+    *glow
 }
 
 /// The picked light alone, or without it, in the running game.
@@ -307,16 +321,9 @@ impl Hand for Light {
         let ui = cx.ui;
         parts::snap(cx);
         bar::gap(ui);
-        if kinds(cx) {
-            self.glow_only = false;
-        }
-        bar::next(ui);
-        if Button::new("light-glow-browse", "Glow", "Browses the level’s glowing surfaces").icon(Icon::Effect).tone(Tone::Ghost).show(ui) {
-            self.glow_only = !self.glow_only;
-            if self.glow_only {
-                self.more_open = true;
-                self.browse_open = true;
-            }
+        if kinds(cx, &mut self.glow_only) {
+            self.more_open = true;
+            self.browse_open = true;
         }
         bar::gap(ui);
         switch(cx, Switch::Solo);
@@ -347,21 +354,19 @@ impl Hand for Light {
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let row = app.light_picked()?;
-        let area = row.bsp.map_or_else(|| kind_words(row).to_owned(), |bsp| app.areas.rendered.name_of(bsp));
-        Some((row.name.clone(), area))
+        let detail = match row.radius {
+            Some(radius) if row.kind() != LightKind::Sun => format!("Reaches {radius:.1} units"),
+            _ => row.bsp.map_or_else(|| kind_words(row).to_owned(), |bsp| app.areas.rendered.name_of(bsp)),
+        };
+        Some((row.name.clone(), detail))
     }
 
     fn status(&self, app: &App) -> Status {
-        let hint = if !app.session.is_open() {
-            ""
-        } else {
-            match app.light_picked() {
-                Some(row) if row.placed > 1 => "Changing the tag changes every light that uses it.",
-                Some(row) if row.placement.is_some() => "Drag the light or its arrows to move it.",
-                _ => "",
-            }
-        }
-        .to_owned();
+        let hint = match app.light_picked().filter(|_| app.session.is_open()) {
+            Some(row) if row.placed > 1 => format!("{} is used in {} places. A change here changes all of them.", row.name, row.placed),
+            Some(row) if row.placement.is_some() => "Drag the light or its arrows to move it.".to_owned(),
+            _ => String::new(),
+        };
         Status { hint, cells: Vec::new() }
     }
 

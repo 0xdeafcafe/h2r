@@ -400,10 +400,10 @@ that bakes several maps one after another. It opens from the Light tool's
 
 | Control | Does |
 |---|---|
-| Quality · Detail | Draft, Standard or Final, as for **Bake** |
+| Quality | Draft, Standard or Final, as for **Bake** |
 | Memory | Low, Balanced or High (`--memory`) |
-| Skip up-to-date levels | On by default (`--resume`). Keeps areas baked at this quality or higher. Turning it off bakes areas of the same quality again and keeps higher quality bundles. |
-| Levels · Include | Current, Pick levels or All custom. Choose one area, every area in the open custom level or several eligible levels. Area numbers start at 1, as in the room list. Search narrows the list that Select all or a selection box acts on. |
+| Skip levels already up to date | On by default (`--resume`). Keeps areas baked at this quality or higher. Turning it off bakes areas of the same quality again and keeps higher quality bundles. |
+| Levels | Current, Pick levels or All custom. Choose one area, every area in the open custom level or several eligible levels. Area numbers start at 1, as in the room list. Search narrows the list that Select all or a selection box acts on. |
 | Summary line | `12 levels, 31 areas, about 4 min`. Each area counts for 6 s. Only the open level has a known count. Other levels count as two areas each (`ASSUMED_BSPS`). |
 | **Generate**, **Cancel** | start the queue, or close the page |
 
@@ -413,8 +413,11 @@ Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps
                             └─> the next map starts when that job ended (a failed map does not stop the rest)
 ```
 
-Drag the divider between the level view and the bake form to resize them. **Quality**
+Drag the divider beside **Bake lightmaps** to resize the inspector. **Quality**
 shows detail, memory and the option to skip finished levels above **Levels**.
+During a bake these settings stay visible above **Queue**. Choose a level
+in the toolbar or press its queue row to inspect it. The picture reports
+finished sheets for the area, since several rooms can share a sheet.
 The **Rooms** list shows the sheet for each room. Click a
 room or use the arrow keys on the picture. **Frame room** centres it.
 Each room is a structure cluster. Its sheet follows the baker's sorted
