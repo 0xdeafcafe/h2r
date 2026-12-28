@@ -129,6 +129,18 @@ fn face_track(id: u32) -> Option<FaceTrack> {
     FaceTrack::ALL.into_iter().find(|&track| face_id(track) == id)
 }
 
+fn item_track(item: Item) -> u32 {
+    match item {
+        Item::Track(id) => id,
+        Item::Key(id) => of_item(Item::Key(id)).unwrap_or(OPEN),
+        Item::Clip(id) => match Bar::of(id) {
+            Bar::Sound => SOUND,
+            Bar::Word(_) => WORDS,
+            Bar::Piece(..) => SHAPES,
+        },
+    }
+}
+
 fn key_help(app: &mut App, s: &Showing, lane: u32) -> (&'static str, Option<&'static str>) {
     let (does, why) = match lane {
         OPEN => ("Keeps the mouth as open as it is here", None),
@@ -194,6 +206,8 @@ pub(super) struct Tracks {
     menu: (Option<Item>, f32),
     /// A shape was pressed: let go of where it is, it asks for another.
     pressed: bool,
+    only_picked: bool,
+    copied: [Vec<sound_edit::lipsync::Key>; 3],
 }
 
 impl Default for Tracks {
@@ -205,6 +219,8 @@ impl Default for Tracks {
             was: Picked::default(),
             menu: (None, 0.0),
             pressed: false,
+            only_picked: false,
+            copied: Default::default(),
         }
     }
 }
@@ -229,14 +245,25 @@ impl Tracks {
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let of = Some((s.id, s.take));
         if self.of != of {
-            *self = Self { of, high: std::mem::take(&mut self.high), ..Self::default() };
+            *self = Self { of, high: std::mem::take(&mut self.high), copied: std::mem::take(&mut self.copied), ..Self::default() };
         }
         let app = &mut *cx.app;
+        if cx.focused && super::free(ui) && (ui.io().key_ctrl() || ui.io().key_super()) {
+            if ui.is_key_pressed_with_repeat(Press::C, false) && Self::has_keys(app) {
+                self.copy(app, s);
+            }
+            if ui.is_key_pressed_with_repeat(Press::V, false) && self.paste_off(app, s).is_none() {
+                self.paste(app);
+            }
+        }
         pane.top(size::TOOLBAR, |head| {
         bar::ground(ui, head.width(), head.height());
-        bar::tools(ui, "lips-timeline-more", head.width(), size::TOOL, |end, _| match end {
+        let right = 4.0 * size::TOOL + 3.0 * bar::next_width();
+        bar::tools(ui, "lips-timeline-more", head.width(), right, |end, _| match end {
             bar::End::Left => self.left(ui, app, s),
             bar::End::Right => {
+                self.edit_tools(ui, app, s);
+                bar::next(ui);
                 if Tool::new("lips-fit", Icon::Fit, "Show all of it", "Puts the whole line in sight").key(Bound::Panel("Show all of it")).show(ui) {
                     self.span.fit();
                 }
@@ -390,6 +417,8 @@ impl Tracks {
             face(FaceTrack::Brows, &brow_count, "Raise or lower the brows. Pick a key to edit its value in Properties", Icon::Key),
             face(FaceTrack::Blinks, &blink_count, "Close or open the eyelids. Pick a key to edit its value in Properties", Icon::Key),
         ];
+        let picked: BTreeSet<_> = self.span.picked.iter().copied().map(item_track).collect();
+        let tracks: Vec<_> = tracks.into_iter().filter(|track| !self.only_picked || picked.is_empty() || picked.contains(&track.id)).collect();
         let timeline = Timeline {
             id: "lips",
             length: s.length.max(TICK),
@@ -403,6 +432,48 @@ impl Tracks {
             off: None,
         };
         timeline.show(ui, room, &mut self.span)
+    }
+
+    fn has_keys(app: &App) -> bool {
+        !app.lips.keys.is_empty() || !app.lips.face_keys.is_empty()
+    }
+
+    fn copy(&mut self, app: &App, s: &Showing) {
+        let mouth = s.keys.iter().copied().filter(|key| app.lips.keys.contains(&key.tick));
+        let facial = |track| s.sheet.face_keys(track).iter().copied().filter(move |key| app.lips.face_keys.contains(&(track, key.tick)));
+        let mut copied: [Vec<_>; 3] = [mouth.collect(), facial(FaceTrack::Brows).collect(), facial(FaceTrack::Blinks).collect()];
+        let Some(first) = copied.iter().flatten().map(|key| key.tick).min() else { return };
+        for key in copied.iter_mut().flatten() {
+            key.tick -= first;
+        }
+        self.copied = copied;
+    }
+
+    fn paste_off<'a>(&self, app: &mut App, s: &'a Showing) -> Option<&'a str> {
+        if let Some(why) = &s.why {
+            return Some(why);
+        }
+        let head = lips::tick_at(app.lips.head);
+        let Some(last) = self.copied.iter().flatten().map(|key| key.tick).max() else {
+            return Some("Copy some keys first");
+        };
+        if head.saturating_add(last) >= s.ticks() {
+            return Some("The copied keys extend past the end of the line");
+        }
+        for (i, track) in [FaceTrack::Brows, FaceTrack::Blinks].into_iter().enumerate() {
+            if !self.copied[i + 1].is_empty() && !app.lips_face_rig().is_ok_and(|rig| rig.moves(track)) {
+                return Some("The speaker's rig has no bones for one of the copied tracks");
+            }
+        }
+        None
+    }
+
+    fn paste(&self, app: &mut App) {
+        let head = lips::tick_at(app.lips.head);
+        let [mouth, brows, blinks] = self.copied.each_ref().map(|keys| {
+            keys.iter().map(|key| sound_edit::lipsync::Key { tick: head + key.tick, value: key.value }).collect()
+        });
+        act(app, &Act::PasteKeys { mouth, brows, blinks });
     }
 
     fn hit(&mut self, ui: &Ui, app: &mut App, s: &Showing, hit: Hit) {
@@ -552,6 +623,27 @@ impl Tracks {
         let none = off.or((app.lips.keys.is_empty() && app.lips.face_keys.is_empty()).then_some("Pick the keys first"));
         if MenuRow::new("lips-menu-unkey", "Take the keys away").does("The keys picked").icon(Icon::Delete).key(Bound::Panel("Take away the keys picked")).danger().off(none).show(ui) {
             act(app, &Act::Unkey {});
+        }
+    }
+
+    fn edit_tools(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
+        let no_track = (!self.only_picked && self.span.picked.is_empty()).then_some("Pick a track, a clip or a key first");
+        if Tool::new("lips-picked-tracks", Icon::Filter, "Only picked tracks", "Shows the tracks of selected tracks, clips and keys")
+            .switch(self.only_picked).off(no_track).show(ui)
+        {
+            self.only_picked = !self.only_picked;
+        }
+        bar::next(ui);
+        if Tool::new("lips-copy-keys", Icon::Copy, "Copy keys", "Copies the picked keys and keeps their spacing")
+            .key(Bound::Own("Cmd+C")).off((!Self::has_keys(app)).then_some("Pick the keys to copy first")).show(ui)
+        {
+            self.copy(app, s);
+        }
+        bar::next(ui);
+        if Tool::new("lips-paste-keys", Icon::Paste, "Paste keys", "Pastes the copied keys into their tracks from the playhead")
+            .key(Bound::Own("Cmd+V")).off(self.paste_off(app, s)).show(ui)
+        {
+            self.paste(app);
         }
     }
 

@@ -410,6 +410,12 @@ pub enum Act {
     FaceKey { track: FaceTrack, at: Option<usize>, value: f32 },
     /// Replace a facial track's keys. An empty list clears the track.
     FaceKeys { track: FaceTrack, keys: Vec<Key> },
+    /// Merge absolute-tick keys into the three tracks in one edit.
+    PasteKeys {
+        #[serde(default)] mouth: Vec<Key>,
+        #[serde(default)] brows: Vec<Key>,
+        #[serde(default)] blinks: Vec<Key>,
+    },
     /// Take away the keys picked.
     Unkey {},
     /// How much further and how much softer all of it is.
@@ -851,6 +857,11 @@ impl App {
             let curve = sheet.curve()?;
             self.sound_mouth_put(s.id, s.take.0, s.take.1, &curve, Some(Arc::new(sheet)), run).map_err(refused)?;
         }
+        if let Act::PasteKeys { mouth, brows, blinks } = act {
+            self.lips.keys = mouth.iter().map(|key| key.tick).collect();
+            self.lips.face_keys = [(FaceTrack::Brows, brows), (FaceTrack::Blinks, blinks)].into_iter()
+                .flat_map(|(track, keys)| keys.iter().map(move |key| (track, key.tick))).collect();
+        }
         Ok(said)
     }
 
@@ -979,6 +990,31 @@ impl App {
                 }
                 sheet.face_keys_mut(*track).clone_from(keys);
                 format!("{}: {}", track.label(), frame::plural(keys.len(), "key", "keys"))
+            }
+            Act::PasteKeys { mouth, brows, blinks } => {
+                let count = mouth.len() + brows.len() + blinks.len();
+                if count == 0 {
+                    return Err("Copy some keys first".into());
+                }
+                for keys in [mouth, brows, blinks] {
+                    face::check_keys(keys, ticks)?;
+                }
+                if !mouth.is_empty() {
+                    let mut keys = s.keys.clone();
+                    for &key in mouth {
+                        lipsync::add_key(&mut keys, key)?;
+                    }
+                    hand(sheet, keys, ticks)?;
+                }
+                for (track, incoming) in [(FaceTrack::Brows, brows), (FaceTrack::Blinks, blinks)] {
+                    if !incoming.is_empty() {
+                        self.lips_face_track(track)?;
+                        for &key in incoming {
+                            lipsync::add_key(sheet.face_keys_mut(track), key)?;
+                        }
+                    }
+                }
+                format!("Pasted {}", frame::plural(count, "key", "keys"))
             }
             Act::Unkey {} => {
                 let left: Vec<Key> = s.keys.iter().filter(|k| !self.lips.keys.contains(&k.tick)).copied().collect();

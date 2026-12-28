@@ -948,6 +948,30 @@ fn lip_sync_keys_the_brows_and_blinks_without_changing_the_mouth() -> Result<()>
             ensure!(s.curve == original.curve && s.sheet.face_keys(Blinks) == blinks, "the key button changed another track");
             Ok(())
         });
+        w.step("filter-and-paste-keys", |w| {
+            let before = mouth(w)?;
+            w.click("##lips-picked-tracks")?;
+            ensure!(w.h.scene.find("###lips-track-6").is_ok(), "the filter hid the picked brow track");
+            ensure!(w.h.scene.find("###lips-track-7").is_err(), "the filter left an unpicked track visible");
+            w.click("##lips-picked-tracks")?;
+            ensure!(w.h.scene.find("###lips-track-7").is_ok(), "the filter did not restore the blinks");
+            w.click("##lips-copy-keys")?;
+            w.click(&at(w, "##lips-ruler", 0.18, 0.5)?)?;
+            let target = lips::tick_at(w.app.lips.head);
+            w.click("##lips-paste-keys")?;
+            let after = mouth(w)?;
+            ensure!(
+                after.sheet.face_keys(Brows).len() == before.sheet.face_keys(Brows).len() + 1
+                    && after.sheet.face_keys(Brows).iter().any(|key| key.tick == target),
+                "paste did not add the brow key at the playhead"
+            );
+            ensure!(after.curve == before.curve && after.sheet.face_keys(Blinks) == before.sheet.face_keys(Blinks), "paste changed an unrelated track");
+            w.shortcut(Key::Z, false)?;
+            ensure!(mouth(w)?.sheet.face_keys(Brows) == before.sheet.face_keys(Brows), "one Undo should take back the paste");
+            w.shortcut(Key::Z, true)?;
+            ensure!(mouth(w)?.sheet.face_keys(Brows) == after.sheet.face_keys(Brows), "Redo did not recover the pasted key");
+            Ok(())
+        });
         w.step("speed", |w| {
             w.click("###lips-speed")?;
             w.click("###lips-speed-1")?;

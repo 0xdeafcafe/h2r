@@ -186,6 +186,10 @@ The Shortcuts page and the cheat sheet have them all, under Lips
 | Delete | takes the picked keys away |
 | F | shows all of it |
 | Escape | lets go of the keys, the shape, then the word |
+| Cmd+C, Cmd+V | copy the picked keys and paste from the playhead, preserving their track and spacing |
+
+**Only picked tracks** keeps the tracks of selected rows, clips and keys.
+Pasting keeps existing keys outside the pasted ticks and is one undo step.
 
 ## Agent API
 
@@ -201,7 +205,8 @@ In `lips.do`, `face_key` keys a `brows` or `blinks` track at a tick
 or at the playhead. `face_keys` replaces its keys. Values run from 0 to 1:
 for brows, 0 is lowered, 0.5 is at rest and 1 is raised. For blinks, 0 is
 open and 1 is closed. `lips.view` reports both tracks and accepts
-`face_keys` as pairs of track and tick to pick.
+`face_keys` as pairs of track and tick to pick. `paste_keys` merges
+`mouth`, `brows` and `blinks` key arrays using their absolute ticks.
 
 Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.md).
 

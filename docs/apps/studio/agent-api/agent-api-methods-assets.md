@@ -245,7 +245,7 @@ Notes on some:
   `from_words`, `from_sound {file? | line?}`, `fit`, `revert`,
   `words {text}`, `word {word, from?, to?}`, `shape {word, piece, shape?,
   much?, from?, to?}`, `open {open, at?}`, `keys {keys}`,
-  `between {shape:linear|smooth}`, `unkey`,
+  `between {shape:linear|smooth}`, `paste_keys {mouth?, brows?, blinks?}`, `unkey`,
   `finish {gain?, softer?}`, `speaker {who?}`. It takes the `tag`, `range` and
   `permutation` of `lips.view` too, else it works on the line shown. A take
   that came without a mouth has `by` `missing` until something draws it, and
