@@ -499,6 +499,8 @@ impl Devices {
             return;
         }
         let act = told::need_act(need, kind);
+        // A page about it does not do it: the person still says when it is done.
+        let shows = need == Need::DeveloperMode;
         let mut go = false;
         bar::action_group_spaced(ui, space::icon(), |row| {
             if need.typed() {
@@ -511,14 +513,15 @@ impl Devices {
             if let Some((words, does)) = act {
                 let empty = need.typed() && self.setup.typed.trim().is_empty();
                 let off = empty.then_some(if need == Need::PairCode { "Type the code the Apple TV shows" } else { "Type its address" });
-                go |= row.show(Button::new("device-need-act", words, does).tone(Tone::Primary).off(off));
+                let tone = if shows { Tone::default() } else { Tone::Primary };
+                go |= row.show(Button::new("device-need-act", words, does).tone(tone).off(off));
             }
             if go {
                 self.need(cx, kind, need);
             }
-            if *met == Met::Unseen && act.is_none() && !need.typed() {
+            if *met == Met::Unseen && (act.is_none() || shows) && !need.typed() {
                 let does = "ick can't see this one from here, so you say when it is done";
-                if row.show(Button::new("device-need-said", "It is done", does).tone(if act.is_none() { Tone::Primary } else { Tone::default() })) {
+                if row.show(Button::new("device-need-said", "It is done", does).tone(Tone::Primary)) {
                     self.ask(cx.app, "", &Ask::Said { kind, need });
                 }
             }

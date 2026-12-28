@@ -242,6 +242,7 @@ pub fn need_act(of: Need, kind: Kind) -> Option<(&'static str, &'static str)> {
         Need::Signing => ("Open Xcode", "Opens Xcode, where accounts are added under Settings"),
         Need::Link => ("Allow", "Makes a key that this computer alone has. Forget this device takes it back"),
         Need::Disc => ("Choose…", "Picks the disc image"),
+        Need::DeveloperMode if matches!(kind, Kind::Quest | Kind::Xbox) => ("Show how…", "Opens the maker's own page about it"),
         Need::Connect | Need::Trust | Need::DeveloperMode | Need::UsbDebugging => return None,
     })
 }
