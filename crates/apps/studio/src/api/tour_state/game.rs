@@ -196,6 +196,15 @@ fn drive_reading(tick: u64) -> (u64, u64, f64, f32) {
     )
 }
 
+fn drive_telemetry() -> try_it::DriveTelemetry {
+    try_it::DriveTelemetry {
+        rpm: 3_280,
+        gear: 3,
+        steering_degrees: -12,
+        wheels_down: [true; 4],
+    }
+}
+
 pub(crate) fn advance_drive(app: &mut App) -> bool {
     if !super::driving() {
         return false;
@@ -251,6 +260,7 @@ impl Readings {
             trial.seats = vec!["Driver".into(), "Passenger".into(), "Gunner".into()];
             trial.seat = Some("Driver".into());
             trial.speed = Some(drive_reading(DRIVE_START));
+            trial.drive = Some(drive_telemetry());
             trial.vitality = Some([0.86, 0.0]);
         }
         old
@@ -336,6 +346,14 @@ pub(crate) fn selected_object(app: &App) -> Option<u32> {
             .iter()
             .any(|o| o.id == OBJECT))
     .then_some(OBJECT)
+}
+
+#[cfg(test)]
+#[test]
+fn drive_telemetry_reports_the_range_pose() {
+    let reading = drive_telemetry();
+    assert_eq!((reading.gear, reading.steering_degrees), (3, -12));
+    assert!(reading.wheels_down.into_iter().all(|down| down));
 }
 
 #[cfg(test)]

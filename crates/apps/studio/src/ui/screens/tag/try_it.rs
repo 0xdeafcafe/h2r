@@ -82,7 +82,7 @@ impl Trace {
         self.points.push_back((tick, speed));
     }
 
-    fn draw(&mut self, ui: &Ui, area: Area, fresh: bool) {
+    fn draw(&mut self, ui: &Ui, area: Area, fresh: bool, telemetry: Option<try_it::DriveTelemetry>) {
         use crate::ui::kit::plot::{Plot, Point};
         let mut dock = Dock::new(ui, area);
         dock.top(size::PANE_TITLE, |title| {
@@ -135,16 +135,33 @@ impl Trace {
         let points: Vec<_> = samples.iter().map(|&(t, s)| Point {
             x: -(((end - t) as f64 / self.rate) as f32), y: kmh(s), marked: false, within: None,
         }).collect();
-        let Some(readout) = dock.top(size::DIALOG_FOOT + size::row(), |area| {
+        let mut legend = vec![("Speed", reading)];
+        if let Some(telemetry) = telemetry {
+            let degrees = telemetry.steering_degrees;
+            let turn = match degrees.cmp(&0) {
+                std::cmp::Ordering::Less => format!("{}° left", degrees.unsigned_abs()),
+                std::cmp::Ordering::Greater => format!("{degrees}° right"),
+                std::cmp::Ordering::Equal => "Straight".into(),
+            };
+            let down = telemetry.wheels_down.into_iter().filter(|down| *down).count();
+            legend.extend([
+                ("Engine", format!("{} rpm", telemetry.rpm)),
+                ("Steering", turn),
+                ("Wheels down", format!("{down} of {}", telemetry.wheels_down.len())),
+            ]);
+        }
+        let height = size::DIALOG_FOOT.max(legend.len() as f32 * size::row()) + size::row();
+        let Some(readout) = dock.top(height, |area| {
             let mut row = Dock::new(ui, area);
             row.left(Len::Part { share: 0.25, least: size::LABEL_W, most: size::FORM_LABEL_W }, |cell| {
-                cell.stick(Stick::Top, [cell.width(), size::DIALOG_FOOT]).draw(ui, |cell| {
-                    cell.stick(Stick::Left, [cell.width(), size::row()]).draw(ui, |line| {
+                let mut readings = Dock::new(ui, cell);
+                for (i, (name, value)) in legend.iter().enumerate() {
+                    readings.top(size::row(), |line| {
                         let ink = [t::ACCENT[0], t::ACCENT[1], t::ACCENT[2]];
-                        Row::new("trial-speed-reading", "Speed").list().swatch(ink).note(&reading)
-                            .does("Vehicle speed from the game").show_width(ui, line.width());
+                        Row::new(&format!("trial-reading-{i}"), name).list().swatch(ink).note(value)
+                            .show_width(ui, line.width());
                     });
-                });
+                }
             });
             row.rest()
         }) else { return };
@@ -348,7 +365,7 @@ fn trial(
     if let Some(readings) = readings {
         let fresh = view.speed.is_some();
         readings.paint(t::PANE).scroll(ui, "##drive-readings", |column| {
-            column.put(|width| state.trace.draw(ui, Area::here(ui, [width, readings.height()]), fresh));
+            column.put(|width| state.trace.draw(ui, Area::here(ui, [width, readings.height()]), fresh, view.drive));
         });
     }
 }
