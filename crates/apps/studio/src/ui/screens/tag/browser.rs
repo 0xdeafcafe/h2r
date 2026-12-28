@@ -57,7 +57,7 @@ pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsa
     }
     menu::rule(ui);
     menu::group(ui, "Files");
-    let files = Some("Not in the browser: a tag's own file is read and written by h2studio");
+    let files = Some(concat!("Use the ", crate::product!(), " desktop app to read or write a tag file"));
     MenuRow::new("tag-export", "Take out as a file\u{2026}").does("Writes the tag to a file of its own").icon(Icon::Upload).off(files).show(ui);
     MenuRow::new("tag-import", "Read over this tag\u{2026}").does("Replaces the tag with one from a file").icon(Icon::Download).off(files).show(ui);
     let Some(t) = t else { return };
@@ -80,8 +80,8 @@ pub(in crate::ui::screens) mod try_it {
     }
 
     pub(in crate::ui::screens) fn offer_play(cx: &mut Cx<'_, '_>) {
-        let why = "Open this level in desktop Studio to build and reload it";
-        Button::new("effect-reload", "Play level", why).off(Some(why)).show(cx.ui);
+        let why = concat!("Open this level in the ", crate::product!(), " desktop app to build and reload it");
+        Button::new("effect-reload", "Play level", "").off(Some(why)).show(cx.ui);
     }
 
     use map::TagId;
@@ -101,15 +101,14 @@ pub(in crate::ui::screens) mod try_it {
         cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2],
         _: &mut TrialUi, still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2]),
     ) {
-        let why = "The browser cannot run the game. Open this tag in desktop Studio to try it.";
         let label = match kind {
             Kind::Drive => "Drive",
             Kind::Fire => "Fire",
             Kind::Damage => "Live damage",
         };
         let y = cx.ui.cursor_screen_pos()[1];
-        Button::new("tag-try-launch", label, why).off(Some(why)).show(cx.ui);
-        feedback::message(cx.ui, Level::Info, why, room[0]);
+        let why = format!("Use the {} desktop app to try {} in a running game.", crate::brand::PRODUCT, label.to_lowercase());
+        feedback::message(cx.ui, Level::Info, &why, room[0]);
         let height = (room[1] - (cx.ui.cursor_screen_pos()[1] - y)).max(1.0);
         still(cx, [room[0], height]);
     }

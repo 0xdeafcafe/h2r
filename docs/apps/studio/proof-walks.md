@@ -25,7 +25,7 @@ Pull out on the rail, puts it back, presses E, moves the pointer, types 0.35
 and keeps the pull.
 It checks both views, Undo, Redo, collision and a different material. Bridge
 on one face must explain why it refuses. Save must stay blocked until the
-person chooses **Edit > Allow unverified geometry writes**.
+person chooses **Allow unverified geometry writes** under desktop Edit or browser Tools > Settings > General.
 
 Dropping the first `Walk` closes the app. A second one opens the same disc
 and data folder. The 3 key selects Face. A ray checks the new surface and material even if the face

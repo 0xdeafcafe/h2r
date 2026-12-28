@@ -1411,11 +1411,6 @@ impl WebStudio {
         }
         gated_item(ui, "Console", "Console");
         menu::rule(ui);
-        let allowed = self.editor.unverified_geometry();
-        if menu_item(ui, "Allow unverified geometry writes", None, allowed, None) {
-            self.editor.allow_unverified_geometry(!allowed);
-        }
-        menu::rule(ui);
         if MenuRow::new("Settings", "Settings").show(ui) {
             self.editor.show_settings();
         }

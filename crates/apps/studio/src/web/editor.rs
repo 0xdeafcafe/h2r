@@ -387,15 +387,6 @@ impl Editor {
         self.app.xbox_made(got);
     }
 
-    /// Whether a save may write a level's geometry.
-    pub fn unverified_geometry(&self) -> bool {
-        self.app.modeling.allow_unverified
-    }
-
-    pub fn allow_unverified_geometry(&mut self, allow: bool) {
-        self.app.dispatch(Action::SetAllowUnverifiedGeometry(allow));
-    }
-
     /// Files of the last visit came back: the ground, the water and the sky
     /// are read again, unless there is one already.
     pub fn files_came_back(&mut self) {

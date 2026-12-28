@@ -250,12 +250,6 @@ impl Editor {
         self.said.push((Tone::Info, format!("{missing} of {of} are to be read, and {} failed", failed.len())));
     }
 
-    pub fn unverified_geometry(&self) -> bool {
-        false
-    }
-
-    pub fn allow_unverified_geometry(&mut self, _allow: bool) {}
-
     pub fn material_in_front(&self) -> bool {
         false
     }
