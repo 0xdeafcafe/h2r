@@ -75,6 +75,22 @@ impl App {
         Ok(())
     }
 
+    /// Take the file or the folder at `path` that somebody dropped on the
+    /// page or picked there: a file a level failed for want of goes in
+    /// beside that level, and all else is one more for the list.
+    pub fn games_take(&mut self, path: &Path) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        let rows = self.games_rows();
+        let wants = |row: &&Row| lacked(row).iter().any(|file| *file == name);
+        // The one that is picked has it first.
+        let id = self.games_picked(&rows).filter(wants).or_else(|| rows.iter().find(wants)).map(|r| r.id.clone());
+        let Some(id) = id.filter(|_| path.is_file()) else { return self.games_add(path) };
+        match self.games_copy_in(&id, path) {
+            Ok(()) => self.games_pick(&id),
+            Err(why) => self.games.said = Some(Said::NotCopied(why)),
+        }
+    }
+
     /// Take what came of the copying, and try the levels again.
     pub(super) fn poll_games_shared(&mut self) {
         let Some(c) = &mut self.games.copying else { return };

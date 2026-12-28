@@ -868,7 +868,7 @@ impl App {
         }
         // With Games in front it is one more for the list.
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Games) && (is_source(&path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc"))) {
-            return self.games_add(&path);
+            return self.games_take(&path);
         }
         if let Some(id) = self.cover_drop_target()
             && path.extension().is_some_and(|ext| ["png", "jpg", "jpeg"].iter().any(|e| ext.eq_ignore_ascii_case(*e)))

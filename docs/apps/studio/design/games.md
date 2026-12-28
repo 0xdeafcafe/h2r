@@ -277,6 +277,9 @@ are in the game's row menu when the banner asks for files.
 | Copies | under another name first, then to its own. One that is there already is never written over |
 | Tries again | the levels that lacked it, once a look at the folder has the file |
 
+The file itself dropped on the page, or picked with **Add a game...**, is
+taken the same way.
+
 What does not fit is not copied, and the page says why. This is the one time
 ick writes in a folder of games.
 

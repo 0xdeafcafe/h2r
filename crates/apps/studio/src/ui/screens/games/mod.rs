@@ -355,7 +355,7 @@ impl Games {
         match ask {
             Ask::Add => {
                 if let Some(path) = picker.then(|| a_game("Choose a disc image, or one of the .map files of a folder")).flatten() {
-                    cx.app.games_add(&path);
+                    cx.app.games_take(&path);
                 }
             }
             Ask::Look => {

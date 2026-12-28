@@ -72,3 +72,19 @@ fn what_is_not_the_right_file_is_said_and_nothing_is_tried() {
     let halo2 = app.games_rows()[0].id.clone();
     assert!(app.games_copy_in(&halo2, &from).is_err(), "it lacks nothing");
 }
+
+#[test]
+fn a_lacked_file_that_is_dropped_goes_in_beside_its_level() {
+    let t = Temp::new("games-copy-drop");
+    let (mut app, _, id, custom) = app(&t);
+    app.open_page("games").unwrap();
+    let from = t.0.join("halo");
+    std::fs::create_dir_all(&from).unwrap();
+    let pictures = resource_map(ResourceKind::Bitmaps, &[(FLOOR, vec![0u8; IMAGES + h1_map::BLOCK_LEN + IMAGE_LEN])]).0;
+    std::fs::write(from.join("bitmaps.map"), &pictures).unwrap();
+    app.take_file(from.join("bitmaps.map"));
+    assert_eq!((app.games_copying(), app.games_adding()), (Some("bitmaps.map"), None), "its folder is no new game");
+    app.wait_games_shared();
+    assert_eq!(std::fs::read(custom.join("bitmaps.map")).unwrap(), pictures);
+    assert!(app.games_copying().is_some_and(|_| app.games_rows().iter().any(|r| r.id == id)));
+}
