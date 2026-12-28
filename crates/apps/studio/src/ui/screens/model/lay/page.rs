@@ -1,77 +1,93 @@
-//! Where the parts of the Wrap bench stand: the model over the model in
-//! squares and colours at the left, its picture flat at the right.
+//! The model and its flat picture, with a second view for comparing stretch
+//! and squares. Weapons keep the comparison and their piece cards beside
+//! the sheet. Other models have their piece cards below the views.
 
 use super::super::picture;
-use super::super::{Facts, Model};
-use crate::ui::kit::icon::Icon;
+use super::super::{Bench, Facts, Model};
 use crate::ui::kit::feedback;
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 
-/// How wide the picture is to start with, and the most of the room it takes
-/// then.
-const FLAT_W: f32 = 628.0;
-const FLAT_SHARE: f32 = 0.575;
-/// The least of either side, side by side. With less they stand one over the
-/// other.
-const SIDE_W: f32 = 420.0;
-/// The least there is of any part once it is dragged.
-const LEAST: f32 = 160.0;
+const WEAPON_SHEET: f32 = 628.0;
+const PIECES_HEIGHT: f32 = 168.0;
+const LEAST_VIEW: f32 = 160.0;
 
-/// How the room is cut: the models' width, and the picture's; one over the
-/// other when there is too little for both.
-fn cut(room: f32, asked: Option<f32>) -> Option<[f32; 2]> {
+pub(super) fn weapon(f: &Facts) -> bool {
+    f.setup.target.group.0 == *b"weap"
+}
+
+/// The width of each view, or one over the other when room is tight.
+fn cut(room: f32, asked: Option<f32>, weapon: bool) -> Option<[f32; 2]> {
     let all = room - size::PANE_GAP;
-    if all < 2.0 * SIDE_W {
+    if all < 2.0 * LEAST_VIEW {
         return None;
     }
-    let flat = asked.unwrap_or(FLAT_W.min(all * FLAT_SHARE)).clamp(SIDE_W, all - SIDE_W).round();
+    let usual = if weapon { WEAPON_SHEET.min(all - LEAST_VIEW) } else { all * 0.5 };
+    let flat = asked.unwrap_or(usual).clamp(LEAST_VIEW, all - LEAST_VIEW).round();
     Some([all - flat, flat])
 }
 
 impl Model {
-    /// The document of the bench.
     pub(in crate::ui::screens::model) fn wrap(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
-        let (room, [x, y]) = (cx.room, ui.cursor_screen_pos());
-        let sides = cut(room[0], self.lay.wide);
-        // The models: both with room for both, else the one over the picture.
-        let (models, gap) = (sides.map_or(room[0], |s| s[0]), size::PANE_GAP);
-        let ends = [LEAST, (room[1] - gap - LEAST).max(LEAST)];
-        let usual = ((room[1] - gap) * 0.5).round();
-        let tall = self.lay.tall.unwrap_or(usual).clamp(ends[0], ends[1]);
+        let room = cx.room;
+        let [x, y] = ui.cursor_screen_pos();
+        let weapon = weapon(f);
+        self.lay.weapon = weapon;
+        self.lay.hands = f.setup.target.other.map(|_| f.setup.target.hands);
+        let gap = size::PANE_GAP;
+        let footer = !weapon && room[1] >= LEAST_VIEW + PIECES_HEIGHT + gap;
+        self.lay.footer = footer;
+        let height = room[1] - if footer { PIECES_HEIGHT + gap } else { 0.0 };
+        let sides = cut(room[0], self.lay.wide, weapon);
+        let models = sides.map_or(room[0], |s| s[0]);
+        let stacked = sides.is_none();
+        let diagnostic = !stacked && (weapon || self.lay.diagnostic()) && height >= 2.0 * LEAST_VIEW + gap;
+        let split = stacked || diagnostic;
+        let least = LEAST_VIEW.min(((height - gap) * 0.5).max(1.0));
+        let ends = [least, (height - gap - least).max(least)];
+        let usual = ((height - gap) * 0.5).round().clamp(ends[0], ends[1]);
+        let tall = if split { self.lay.tall.unwrap_or(usual).clamp(ends[0], ends[1]) } else { height };
         cx.room = [models, tall];
-        self.view.draw(cx, f, &mut self.desk, &mut self.lay, &mut self.shape, &mut self.bumps, super::super::Bench::Wrap);
+        self.view.draw(cx, f, &mut self.desk, &mut self.lay, &mut self.shape, &mut self.bumps, Bench::Wrap);
         if let Some(piece) = self.view.piece() {
             self.lay.follow(cx, f, &self.desk, &piece);
         }
-        ui.set_cursor_screen_pos([x, y + tall]);
-        let mut to = tall;
-        if (Splitter { id: "model-lay-tall", upright: false, length: models, after: false, usual: &[usual], ends }).show(ui, &mut to) {
-            self.lay.tall = Some(to);
+        if split {
+            ui.set_cursor_screen_pos([x, y + tall]);
+            let mut to = tall;
+            if (Splitter { id: "model-lay-tall", upright: false, length: models, after: false, usual: &[usual], ends }).show(ui, &mut to) {
+                self.lay.tall = Some(to);
+            }
+            ui.set_cursor_screen_pos([x, y + tall + gap]);
+            cx.room = [models, (height - tall - gap).max(1.0)];
+            if diagnostic {
+                self.view.beneath(cx, f, &mut self.desk, &mut self.lay);
+            }
         }
-        let left = (room[1] - tall - gap).max(1.0);
-        ui.set_cursor_screen_pos([x, y + tall + gap]);
-        let Some([_, flat]) = sides else {
-            self.flat(cx, [room[0], left]);
-            cx.room = room;
-            return end_at(ui, [x, y + room[1]]);
-        };
-        cx.room = [models, left];
-        self.view.beneath(cx, f, &mut self.desk, &mut self.lay);
-        ui.set_cursor_screen_pos([x + models, y]);
-        let all = room[0] - gap;
-        let mut to = flat;
-        let usual = FLAT_W.min(all * FLAT_SHARE).max(SIDE_W).round();
-        if (Splitter { id: "model-lay-wide", upright: true, length: room[1], after: true, usual: &[usual], ends: [SIDE_W, all - SIDE_W] }).show(ui, &mut to) {
-            self.lay.wide = Some(to);
+        if let Some([_, flat]) = sides {
+            ui.set_cursor_screen_pos([x + models, y]);
+            let mut to = flat;
+            let usual = cut(room[0], None, weapon).map(|s| s[1]).unwrap_or(flat);
+            let ends = [LEAST_VIEW, room[0] - gap - LEAST_VIEW];
+            if (Splitter { id: "model-lay-wide", upright: true, length: height, after: true, usual: &[usual], ends }).show(ui, &mut to) {
+                self.lay.wide = Some(to);
+            }
+            ui.set_cursor_screen_pos([x + models + gap, y]);
+            self.flat(cx, [flat, height]);
+        } else {
+            let flat = cx.room;
+            self.flat(cx, flat);
         }
-        ui.set_cursor_screen_pos([x + models + gap, y]);
-        self.flat(cx, [flat, room[1]]);
         cx.room = room;
-        end_at(ui, [x, y + room[1]]);
+        end_at(ui, [x, y + height]);
+        if footer {
+            ui.set_cursor_screen_pos([x, y + height + gap]);
+            self.lay.pieces_pane(cx, [room[0], PIECES_HEIGHT]);
+        }
     }
 
     fn flat(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
@@ -91,12 +107,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_picture_has_most_of_the_room_and_the_models_enough() {
+    fn models_split_evenly_and_weapons_give_the_sheet_628_points() {
         let gap = size::PANE_GAP;
-        assert_eq!(cut(1200.0 + gap, None), Some([572.0, 628.0]));
-        assert_eq!(cut(1000.0 + gap, None), Some([425.0, 575.0]));
-        assert_eq!(cut(850.0 + gap, None), Some([420.0, 430.0]), "the models keep what they need");
-        assert_eq!(cut(1200.0 + gap, Some(2000.0)), Some([420.0, 780.0]));
-        assert_eq!(cut(800.0, None), None, "one over the other");
+        assert_eq!(cut(1200.0 + gap, None, false), Some([600.0, 600.0]));
+        assert_eq!(cut(1000.0 + gap, None, true), Some([372.0, 628.0]));
+        assert_eq!(cut(600.0 + gap, None, true), Some([160.0, 440.0]));
+        assert_eq!(cut(1200.0 + gap, Some(2000.0), false), Some([160.0, 1040.0]));
+        assert_eq!(cut(300.0, None, false), None);
     }
 }
