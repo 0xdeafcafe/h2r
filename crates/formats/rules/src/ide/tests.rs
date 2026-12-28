@@ -251,6 +251,27 @@ fn semantic_tokens_classify_names_by_what_they_are() {
     assert_eq!(LEGEND[TokenKind::Capability.index() as usize], "capability");
 }
 
+const DRAWN: &str = "rules \"T\" 1\ntype slayer\nrequires hud.widgets, hud.waypoints\n\
+    hud took: banner at ctf.banner\nhud red_row: text at ctf.red\nwaypoint flag_mark\n\
+    global var held: int = 0\non tick {\n    hud_text(\n}\n";
+
+#[test]
+fn a_hud_call_offers_the_huds_first_then_the_rest_under_a_heading() {
+    let off = DRAWN.find("hud_text(").unwrap() + "hud_text(".len();
+    let rows = with(DRAWN, |m| complete::complete(m, off, tags::stock()));
+    let first: Vec<_> = rows.iter().take(2).map(|r| (r.label.as_str(), r.detail.as_str(), r.secondary.is_some())).collect();
+    assert_eq!(first, [("took", "HUD banner", false), ("red_row", "HUD line", false)]);
+    let held = rows.iter().find(|r| r.label == "held").unwrap();
+    assert_eq!(held.secondary.as_deref(), Some("Also in this game type"));
+    assert_eq!(rows.iter().filter(|r| r.label == "took").count(), 1);
+}
+
+#[test]
+fn symbols_say_what_is_drawn_on_the_screen() {
+    let of = |name: &str| symbols(DRAWN).into_iter().find(|s| s.name == name).unwrap().detail;
+    assert_eq!((of("took"), of("flag_mark")), ("hud: banner at ctf.banner".into(), "waypoint".into()));
+}
+
 #[test]
 fn symbols_outline_the_declarations() {
     let s = symbols(SRC);

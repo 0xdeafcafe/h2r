@@ -45,6 +45,10 @@ impl Source for Fake {
         }
     }
 
+    fn watch(&self, _: &dyn GuestMemory, params: WatchParams) -> Result<Watched, RpcError> {
+        Ok(Watched { tick: 40, values: vec![None; params.marks.len()], ..Watched::default() })
+    }
+
     fn state(&self) -> State {
         if !self.running {
             return State {
@@ -170,6 +174,18 @@ fn zones_report_each_zones_shape_and_area() {
     let h = Harness::new(false);
     let r = h.call(&mut g, method::ZONES, json!({}));
     assert_eq!(r["result"]["zones"], json!([]));
+}
+
+#[test]
+fn a_watch_answers_the_places_it_is_asked_for() {
+    let (h, mut g) = (Harness::new(true), game());
+    let asks = json!({"marks": [{"handler": 0, "from": 1, "at": 4, "reg": 2}, {"handler": 0, "from": 5, "at": 6, "reg": 3, "counts": true}]});
+    let r = h.call(&mut g, method::WATCH, asks);
+    assert_eq!(r["result"]["values"], json!([null, null]), "{r}");
+    let r = h.call(&mut g, method::WATCH, Value::Null);
+    assert_eq!((&r["result"]["tick"], &r["result"]["values"]), (&json!(40), &json!([])));
+    let r = h.call(&mut g, method::WATCH, json!({"marks": [{"line": 4}]}));
+    assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
 }
 
 /// A runtime that answers each reload by its `source` text, and records

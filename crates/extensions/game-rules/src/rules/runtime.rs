@@ -90,6 +90,8 @@ mod guest_game;
 /// What the authority's script publishes after each tick.
 mod publish;
 /// The tick boundary's async body.
+#[path = "runtime/watch.rs"]
+mod watch;
 pub mod work;
 
 // Moved down to `crate::rules_builtins`; the path stays for the rules modules.
@@ -743,6 +745,8 @@ pub struct Running {
     pub zones: Zones,
     /// What the VM was last told of the roster and the zones.
     seen: Seen,
+    /// The tick `rules.watch` last asked at, while the VM keeps a trace.
+    watched: u32,
     /// What the start gate checked, and for which teams: a swap is checked
     /// against them again.
     census: ::rules::labels::Census,
@@ -1590,6 +1594,7 @@ impl Runtime {
             table,
             zones,
             seen: Seen::default(),
+            watched: 0,
             census,
             teams,
             tags,
@@ -1692,6 +1697,9 @@ impl Runtime {
         if let Err(why) = sync(r, &*self.store) {
             self.stop(why);
             return None;
+        }
+        if r.vm.trace().is_some() && tick.saturating_sub(r.watched) > watch::KEEPS {
+            r.vm.watch(None);
         }
         r.vm.begin_tick(tick);
         // The picks the local players made since the last boundary

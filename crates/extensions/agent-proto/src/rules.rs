@@ -17,8 +17,12 @@ pub mod method {
     /// The zones the host built for the running script: where each came
     /// from and its area ([`super::Zones`]; no params).
     pub const ZONES: &str = "rules.zones";
+    /// What each line of the running script last did, and how the match
+    /// stands ([`super::WatchParams`], [`super::Watched`]). The game keeps
+    /// it for ten seconds after the last ask.
+    pub const WATCH: &str = "rules.watch";
 
-    pub const ALL: &[&str] = &[STATE, RELOAD, ZONES];
+    pub const ALL: &[&str] = &[STATE, RELOAD, ZONES, WATCH];
 }
 
 // ---- rules.state ----
@@ -102,6 +106,103 @@ pub struct Ran {
     pub handler: u16,
     pub op: u16,
     pub tick: u32,
+}
+
+// ---- rules.watch ----
+
+/// A place in a handler's ops whose value is read:
+/// `rules::lang::traced` over the script's source has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spot {
+    /// The handler's place in the script.
+    pub handler: u16,
+    /// The first op of what makes the value; for a loop, its own op.
+    pub from: u16,
+    /// The op after it; for a loop, the first of its body.
+    pub at: u16,
+    pub reg: u8,
+    /// Counts the turns of a loop rather than reading the register.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub counts: bool,
+}
+
+/// `rules.watch`'s params.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchParams {
+    /// The places to read, at most 4,096.
+    #[serde(default)]
+    pub marks: Vec<Spot>,
+}
+
+/// `rules.watch`'s answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Watched {
+    /// The script's tick.
+    #[serde(default)]
+    pub tick: u32,
+    /// The blob's SHA-256; none when no script runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    /// The ops that ran in the last ten seconds, since the first ask.
+    #[serde(default)]
+    pub ran: Vec<Stretch>,
+    /// What each place asked for last held, in their order.
+    #[serde(default)]
+    pub values: Vec<Option<Held>>,
+    /// The last thing each op did in the game.
+    #[serde(default)]
+    pub acts: Vec<Did>,
+    /// The teams, in a game with teams.
+    #[serde(default)]
+    pub sides: Vec<Side>,
+    #[serde(default)]
+    pub players: Vec<Seat>,
+}
+
+/// The ops `from..to` of a handler, which last ran at one tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stretch {
+    pub handler: u16,
+    pub from: u16,
+    pub to: u16,
+    pub tick: u32,
+}
+
+/// A place's value: the register, or a loop's turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    pub tick: u32,
+    pub value: i32,
+}
+
+/// A call that did something: the API entry and its arguments as registers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Did {
+    pub handler: u16,
+    pub op: u16,
+    pub tick: u32,
+    pub entry: u16,
+    pub args: Vec<i32>,
+}
+
+/// A team and its score for the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Side {
+    pub team: u8,
+    pub score: i32,
+}
+
+/// A player of the match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seat {
+    pub slot: u8,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bot: bool,
+    pub team: u8,
+    pub score: i32,
 }
 
 /// Who scores a running script's game.

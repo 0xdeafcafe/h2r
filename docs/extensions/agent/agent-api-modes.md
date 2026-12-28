@@ -452,6 +452,7 @@ builds with the `rules` cargo feature; with the `rules` switch off
 |---|---|---|
 | `rules.state` (read) | `{}` or omitted | `{running, refused?, script?, version?, hash?, source?, carrier?, scoring?, options?, authority?, stopped?, budget?, pending, errors, last_reload?, blocked?, labelled?, ran?}` |
 | `rules.zones` (read) | `{}` or omitted | `{zones: [{id, label, number?, shape: "area" \| "corners" \| "default" \| "volume", area, at, reports}]}` |
+| `rules.watch` (read) | `{marks?: [{handler, from, at, reg, counts?}]}` | `{tick, hash?, ran: [{handler, from, to, tick}], values: [{tick, value} \| null], acts: [{handler, op, tick, entry, args}], sides: [{team, score}], players: [{slot, name, bot?, team, score}]}` |
 | `rules.reload` (act) | `{ir_b64 \| source, mode?: auto \| in_place \| restart}` | `{mode: in_place \| restarted, hash, reasons, tick}` |
 
 `running` is false with the switch off, outside a multiplayer game, for
@@ -513,6 +514,16 @@ above}`, a path in offsets from `at` on the world's axes, a box turned
 corners name the same zone and report none)
 ([gametype-markers.md](../../formats/game-markers/gametype-markers.md), "In a script";
 `Runtime::zones` in `crates/extensions/game-rules/src/rules/runtime.rs`).
+
+`rules.watch` says what each line of the running script last did. `marks`
+are places in the handlers' ops: `rules::lang::traced` has one for each
+`let` of a source and each `for each` (`counts`: its turns), with the line
+it stands on, and `rules::trace` puts a value in words. `ran` has the ops of
+the last ten seconds, `acts` the last call of each op that does something in
+the game, `sides` and `players` the scores. The VM keeps this from the first
+ask until ten seconds after the last, so the first answer has no values. No
+state of the match depends on it (`crates/formats/rules/src/trace.rs`,
+`crates/extensions/game-rules/src/rules/runtime/watch.rs`).
 
 `rules.reload` puts a new script into the running game
 ([rules-engine.md](../../formats/rules/rules-engine.md#reloading-a-running-script);

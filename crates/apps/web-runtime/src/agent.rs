@@ -38,6 +38,7 @@ const METHODS: &[&str] = &[
     "input.route.status",
     "input.route.stop",
     "rules.state",
+    "rules.watch",
     "variants.quick",
     "superbounce.state",
     "superbounce.assist",

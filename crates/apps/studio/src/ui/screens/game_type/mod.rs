@@ -439,6 +439,9 @@ impl Screen for GameType {
         if let Some((_, words, _)) = game::went(r) {
             cells.insert(2, Cell { id: "game", words, does: "Shows what went into the match and why, and what the game says", acts: true });
         }
+        if r.live.runs() {
+            cells.push(Cell { id: "match", words: "Match running".to_owned(), does: "The running match has this script. Shows it", acts: true });
+        }
         Status { hint, cells }
     }
 
@@ -448,7 +451,7 @@ impl Screen for GameType {
                 problems::step(cx.app, false);
                 cx.show_pane("problems");
             }
-            "game" => cx.show_pane("game"),
+            "game" | "match" => cx.show_pane("game"),
             _ => {}
         }
     }

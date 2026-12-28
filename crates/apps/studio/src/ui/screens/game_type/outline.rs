@@ -15,8 +15,8 @@ pub(super) struct Outline {
     pub(super) fold: Option<usize>,
 }
 
-const GROUPS: [&str; 8] = ["Handlers", "Functions", "Options", "Map labels", "Variables", "Presets", "Sections", "Other declarations"];
-const ICONS: [Icon; GROUPS.len()] = [Icon::Event, Icon::Script, Icon::Settings, Icon::Flag, Icon::Label, Icon::Rules, Icon::Folder, Icon::Script];
+const GROUPS: [&str; 9] = ["Handlers", "Functions", "Options", "Map labels", "Variables", "HUD and waypoints", "Presets", "Sections", "Other declarations"];
+const ICONS: [Icon; GROUPS.len()] = [Icon::Event, Icon::Script, Icon::Settings, Icon::Flag, Icon::Label, Icon::Show, Icon::Rules, Icon::Folder, Icon::Script];
 
 fn group(item: &Item) -> usize {
     if item.name.starts_with("on ") { 0 }
@@ -24,9 +24,10 @@ fn group(item: &Item) -> usize {
     else if item.detail.starts_with("option:") { 2 }
     else if item.detail.starts_with("label:") { 3 }
     else if item.detail.contains(" var:") { 4 }
-    else if item.name.starts_with("preset \"") { 5 }
-    else if item.detail == "section" { 6 }
-    else { 7 }
+    else if item.detail.starts_with("hud:") || item.detail == "waypoint" { 5 }
+    else if item.name.starts_with("preset \"") { 6 }
+    else if item.detail == "section" { 7 }
+    else { 8 }
 }
 
 impl Outline {

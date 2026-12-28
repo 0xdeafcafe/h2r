@@ -15,6 +15,7 @@ use crate::caps::{self, Entry, Kind, Order, VARIANT_FIELDS};
 use crate::ir::*;
 use crate::limits::{Spent, Write};
 use crate::sun::Sun;
+use crate::trace::{self, Act, Spot, Trace};
 use crate::policy;
 use crate::ty::{
     MAX_LABELLED, MAX_OBJECTIVES, MAX_PLAYERS, MAX_SQUADS, MAX_TEAMS, NONE, SQUADS, Ty, fixed, object_id, object_value,
@@ -1430,6 +1431,8 @@ pub struct Vm {
     report: verify::Report,
     /// Where each handler last left off, by its place in the script.
     ran: Vec<Option<Ran>>,
+    /// Kept only while somebody watches the script.
+    trace: Option<Box<Trace>>,
 }
 
 /// The last op a handler ran, and when. `lang::lines` has the line of the
@@ -1492,6 +1495,7 @@ impl Vm {
         Ok(Vm {
             role_traits: role_traits(&ir, options),
             ran: vec![None; ir.handlers.len()],
+            trace: None,
             ir,
             options,
             ext,
@@ -1552,6 +1556,7 @@ impl Vm {
         Ok(Vm {
             role_traits: role_traits(&ir, options),
             ran: vec![None; ir.handlers.len()],
+            trace: None,
             ir,
             options,
             ext,
@@ -1576,6 +1581,7 @@ impl Vm {
         self.options = option_bits(&self.ir, &ir, self.options);
         self.role_traits = role_traits(&ir, self.options);
         self.ran = vec![None; ir.handlers.len()];
+        self.trace = None;
         self.ir = ir;
         self.pos = pos;
         self.inits = inits;
@@ -1596,6 +1602,22 @@ impl Vm {
     /// for one that has not run since the script went in.
     pub fn ran(&self) -> &[Option<Ran>] {
         &self.ran
+    }
+
+    /// Watches these places from here on, or (none) nothing. The same places
+    /// again keep what was seen.
+    pub fn watch(&mut self, spots: Option<Vec<Spot>>) {
+        let Some(spots) = spots else {
+            self.trace = None;
+            return;
+        };
+        if self.trace.as_ref().is_none_or(|t| t.spots() != spots) {
+            self.trace = Some(Box::new(Trace::new(&self.ir, spots)));
+        }
+    }
+
+    pub fn trace(&self) -> Option<&Trace> {
+        self.trace.as_deref()
     }
 
     pub fn ext(&self) -> &RulesExt {
@@ -2232,6 +2254,7 @@ impl Vm {
                 handler: handler as u16,
                 holes: Vec::new(),
                 last: None,
+                trace: self.trace.as_deref_mut(),
             };
             (run.exec(game, args), run.last)
         };
@@ -2315,6 +2338,7 @@ struct Run<'a> {
     holes: Vec<Arg>,
     /// The last op begun.
     last: Option<u16>,
+    trace: Option<&'a mut Trace>,
 }
 
 type Fault = (u16, ErrorKind);
@@ -2331,6 +2355,9 @@ impl<'a> Run<'a> {
         let mut loops: Vec<Frame> = Vec::new();
         let mut pc = 0usize;
         loop {
+            if let Some(trace) = &mut self.trace {
+                trace.arrive(self.handler, self.last, pc, &regs, self.ext.tick);
+            }
             if let Some(top) = loops.last_mut()
                 && pc == top.end
             {
@@ -2352,6 +2379,13 @@ impl<'a> Run<'a> {
             }
             self.ext.ops += 1;
             self.last = Some(here);
+            if let Some(trace) = &mut self.trace {
+                trace.op(self.handler, here, self.ext.tick);
+                if let Some((entry, args)) = trace::does(&code[pc]) {
+                    let args = args.iter().map(|&r| regs[usize::from(r)]).collect();
+                    trace.acts_now(self.handler, here, Act { tick: self.ext.tick, entry, args });
+                }
+            }
             pc += 1;
             match code[here as usize] {
                 Op::Const { dst, value } => regs[dst as usize] = value,
@@ -2445,6 +2479,9 @@ impl<'a> Run<'a> {
                     }
                 }
                 Op::ForEach { set, dst, body } => {
+                    if let Some(trace) = &mut self.trace {
+                        trace.begins(self.handler, here, self.ext.tick);
+                    }
                     let mut members = self.members(game, set.base);
                     if let Some(n) = set.pick {
                         let n = regs[n as usize].clamp(0, members.len() as i32) as usize;

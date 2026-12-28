@@ -17,6 +17,7 @@ pub mod sig;
 pub mod types;
 
 use crate::ir::Ir;
+use crate::trace::Mark;
 
 /// The most source bytes the compiler reads.
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
@@ -208,6 +209,21 @@ fn diagnose_text(src: &str) -> Compiled {
 /// orders them: what [`crate::vm::Ran`] is a place in. None for a text that
 /// does not compile, and for one of several files.
 pub fn lines(src: &str) -> Option<Vec<Vec<u32>>> {
+    traced(src).map(|t| t.lines)
+}
+
+/// Where the ops of a script come from in its source.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Traced {
+    /// The line (from 1) of each op of each handler.
+    pub lines: Vec<Vec<u32>>,
+    /// The places whose values a reader wants: each `let`, and how many
+    /// turns each `for each` took.
+    pub marks: Vec<Mark>,
+}
+
+/// [`lines`], and the places of the values.
+pub fn traced(src: &str) -> Option<Traced> {
     if src.len() > MAX_SOURCE_BYTES || modules::mentions_use(src) {
         return None;
     }
@@ -220,7 +236,7 @@ pub fn lines(src: &str) -> Option<Vec<Vec<u32>>> {
     if checked.has_errors() {
         return None;
     }
-    lower::lower_with_lines(&checked).ok().map(|(_, lines)| lines)
+    lower::lower_traced(&checked).ok().map(|(_, traced)| traced)
 }
 
 /// Compiles source text to IR, or gives the first error. The result
