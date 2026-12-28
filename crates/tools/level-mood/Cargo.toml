@@ -12,6 +12,7 @@ doc = ["apps/studio/level-mood.md"]
 [dependencies]
 # Colours and numbers that change over the day.
 key-curves = { path = "../../formats/key-curves" }
+serde.workspace = true
 # The sky that is changed.
 sky-edit = { path = "../sky-edit" }
 # The hours and the weathers words may ask for beside a mood.

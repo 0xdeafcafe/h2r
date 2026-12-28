@@ -54,7 +54,7 @@ pub(super) fn kind_of_file(file: &str) -> Kind {
         _ if file.starts_with("ground") || file.starts_with("levels") || file.starts_with("maps") => Kind::Level,
         // A level's own sky, water and lighting: `sources/<map>/sky.json`.
         _ if file.starts_with("sources/") => match file.rsplit('/').next() {
-            Some(name) if name.starts_with("sky") => Kind::Sky,
+            Some(name) if name.starts_with("sky") || name == "mood.json" => Kind::Sky,
             _ => Kind::Level,
         },
         _ if file.starts_with("sky") => Kind::Sky,

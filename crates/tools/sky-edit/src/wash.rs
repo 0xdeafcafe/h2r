@@ -1,12 +1,14 @@
 //! One tint, temperature and brightness over a whole sky, with every piece of
 //! it kept where and as it is.
 
+use serde::{Deserialize, Serialize};
+
 use crate::doc::{Backdrop, Kind, Sky};
 use crate::now::luma;
 use crate::{Colour, Vec3, times};
 
 /// What all of a sky is multiplied by.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Wash {
     pub tint: Vec3,
     /// -100 is cold, 100 warm. It changes the hue and not how bright it is.

@@ -268,6 +268,7 @@ in the list leads by its share and the rest fill what is left (**Test**
 | `sky/<name>.png`, `sky/<name>.glb` | the pictures and the meshes it names |
 | `sky-worn.json` | what the map was last built with; the build writes it |
 | `water.json` | the `Waters` |
+| `mood.json` | the mood the level has, and its locks ([level-mood.md](level-mood.md#kept-with-the-level)) |
 | `fog.toml` | the mist of a map made here ([fog-document.md](../../tools/scenario-edit/fog-document.md#on-a-map-made-here)) |
 | `fog-built.toml` | the mist in its built map; the build writes it |
 

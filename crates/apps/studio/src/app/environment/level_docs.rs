@@ -19,6 +19,9 @@
 //! So is every level's in the browser, which has no Save for it: there it is
 //! the fog document `h2studio` saves, in the package edits go to
 //! ([`keep_mist`]), beside the level's clouds with depth ([`level_clouds`]).
+//!
+//! What the level has of a mood (`app::mood`) is a document beside them, which
+//! nothing is drawn from.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -36,6 +39,7 @@ use timeline::host_clock::Instant;
 use water_edit::Waters;
 
 use super::super::environment_undo::MERGE;
+use super::super::mood::{self, Held};
 use super::super::package_doc;
 use super::{level_clouds, level_look, level_sky, level_water};
 use crate::app::{App, light_sets, sky_scene};
@@ -222,6 +226,7 @@ pub struct Own {
     key: Option<Key>,
     pub(super) sky: Kept<Sky>,
     pub(super) water: Kept<Waters>,
+    mood: Kept<Held>,
     /// The mist that is written as it goes, as the session last had it.
     mist: Kept<FogDoc>,
     /// The mist in its built map.
@@ -260,7 +265,7 @@ pub struct Own {
     placed: Vec<Placed>,
     /// The revisions of the last failed autosave. A later edit or an
     /// explicit save can try again.
-    failed_write: Option<[u64; 4]>,
+    failed_write: Option<[u64; 5]>,
     /// The game's own copy of the water is older than what is drawn.
     to_game: bool,
     /// Why the last write went wrong.
@@ -270,6 +275,16 @@ pub struct Own {
 }
 
 impl Own {
+    /// The map whose documents these are.
+    pub(super) fn map(&self) -> Option<&str> {
+        self.key.as_ref().map(|key| key.map.as_str())
+    }
+
+    /// What it keeps of a mood.
+    pub(super) fn mood(&self) -> Option<&Held> {
+        self.mood.doc.as_ref()
+    }
+
     /// What the map wears in Studio's picture.
     pub(crate) fn dressing(&self) -> Worn {
         self.dressing.clone()
@@ -330,11 +345,11 @@ impl Own {
 
     /// A change of one of the documents is in no file yet.
     fn unwritten(&self) -> bool {
-        self.sky.unwritten || self.water.unwritten || self.mist.unwritten || self.clouds.unwritten
+        self.sky.unwritten || self.water.unwritten || self.mood.unwritten || self.mist.unwritten || self.clouds.unwritten
     }
 
-    fn write_revisions(&self) -> [u64; 4] {
-        [self.sky.rev, self.water.rev, self.mist.rev, self.clouds.rev]
+    fn write_revisions(&self) -> [u64; 5] {
+        [self.sky.rev, self.water.rev, self.mood.rev, self.mist.rev, self.clouds.rev]
     }
 
     pub(super) fn autosave_pending(&self) -> bool {
@@ -371,6 +386,27 @@ pub(super) fn folder(app: &mut App) -> Result<PathBuf, String> {
 /// Why nothing can be done with no level.
 const NO_LEVEL: &str = "Open a level first: its sky and its water are its own";
 
+/// What the open level keeps of a mood.
+pub(in crate::app) fn mood(app: &App) -> Option<&Held> {
+    let own = &app.pairing.environment.own;
+    own.mood.doc.as_ref().filter(|_| own.key == open_key(app))
+}
+
+/// Why the open level can be given no mood: what it keeps of one did not read.
+pub(in crate::app) fn mood_unread(app: &App) -> Option<String> {
+    let own = &app.pairing.environment.own;
+    own.mood.open().err().filter(|_| own.key == open_key(app))
+}
+
+/// Has the open level keep `held`, or no file when there is nothing in it.
+pub(in crate::app) fn keep_mood(app: &mut App, held: Held) -> Result<(), String> {
+    follow(app)?;
+    let own = &mut app.pairing.environment.own;
+    own.mood.open()?;
+    own.mood.put(Some(held).filter(|held| !held.is_empty()));
+    Ok(())
+}
+
 /// The documents are the open level's: read again when another opens, or when
 /// the package edits go to is another. What was not written yet is written
 /// where it came from.
@@ -398,6 +434,7 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
     if let Some(sources) = &sources {
         own.sky = Kept::read(starter_map::sky::read(sources).map_err(|e| e.to_string()));
         own.water = Kept::read(level_water::read(sources));
+        own.mood = Kept::read(mood::read(sources));
         own.given = own.sky.doc.is_some() && !own.sky_tags.is_empty();
         if let Home::Map(name) = &key.home {
             own.made = level_sky::Made::of(sources, name);
@@ -579,8 +616,15 @@ fn write(app: &mut App) -> Result<(), String> {
     if !own.unwritten() {
         return Ok(());
     }
-    let key = own.key.as_ref().ok_or(NO_LEVEL)?;
+    let key = own.key.clone().ok_or(NO_LEVEL)?;
     let sources = key.sources_made(&data)?;
+    // Before the sky, which can be refused.
+    if own.mood.unwritten {
+        write_doc(&sources.join(mood::FILE), own.mood.doc.as_ref())?;
+        level_sky::keep_picture(app)?;
+        app.pairing.environment.own.mood.unwritten = false;
+    }
+    let own = &mut app.pairing.environment.own;
     if own.water.unwritten {
         write_doc(&sources.join(level_water::FILE), own.water.doc.as_ref())?;
         own.water.unwritten = false;
@@ -606,7 +650,7 @@ fn write(app: &mut App) -> Result<(), String> {
         }
     }
     if own.sky.unwritten {
-        let Key { map, home } = key.clone();
+        let Key { map, home } = key;
         let at = sources.join(starter_map::sky::FILE);
         let given = match home {
             Home::Edits(package) if !own.sky_tags.is_empty() => {
@@ -694,7 +738,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     }
     note_mist(app);
     let own = &app.pairing.environment.own;
-    let rests = own.sky.rests(now, MERGE) && own.water.rests(now, MERGE) && own.mist.rests(now, MERGE) && own.clouds.rests(now, MERGE);
+    let rests = own.sky.rests(now, MERGE) && own.water.rests(now, MERGE) && own.mood.rests(now, MERGE) && own.mist.rests(now, MERGE) && own.clouds.rests(now, MERGE);
     if own.autosave_pending() && rests {
         flush(app);
     }

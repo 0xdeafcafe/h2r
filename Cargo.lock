@@ -8053,6 +8053,7 @@ name = "level-mood"
 version = "0.1.0"
 dependencies = [
  "key-curves",
+ "serde",
  "sky-edit",
  "sky-weather",
  "water-edit",

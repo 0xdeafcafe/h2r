@@ -4,19 +4,26 @@
 //! made of first. A mood that is pointed at is in the picture for as long as it
 //! is, by the same way as a ready-made look (`app::looks`).
 
+use std::path::Path;
+
 use ::content::fog_doc::LevelFog;
+use hostfs as fs;
 use level_mood::{Ask, Level, Mood, Row, Said, change, changed};
+use serde::{Deserialize, Serialize};
 use sky_edit::{Wash, day};
 use sky_light::exposure::{ExposureDoc, STOPS_MAX, TARGET_MAX, TARGET_MIN};
 use sky_light::grade::{self, Grade};
 use water_edit::{Op as WaterOp, Waters};
 
-use super::environment::{self as env, clock};
-use super::{App, clouds, light_sets};
+use super::environment::{self as env, clock, level_docs};
+use super::{App, clouds};
 use crate::play::engine::Lighting;
 
+/// The document, beside the level's sky in `sources/<map>/` of its package.
+pub(super) const FILE: &str = "mood.json";
 /// What the step is called.
 const STEP: &str = "the mood";
+const LOCKS: &str = "what the mood leaves alone";
 pub(crate) const PICK_FIRST: &str = "Pick a mood first";
 /// Why a row does nothing under Retail lighting.
 const RETAIL: &str = "Retail lighting draws the level without it. Choose Evolve lighting to see it";
@@ -26,17 +33,49 @@ const DRAWN_SKY: &str = "This sky is drawn, so its colours are the mood's own";
 /// What the Mood tab has that is no part of the level.
 #[derive(Debug, Default)]
 pub struct Desk {
-    worn: Option<Worn>,
-    locked: Vec<Row>,
-    of: Option<String>,
     /// The step a drag is.
     run: Option<u64>,
 }
 
+/// What a level keeps of its mood, so that it is there when the level opens
+/// again: which it is and what was locked, and both sides of the change, by
+/// which it can still be made weaker or taken off and what was changed by hand
+/// is known.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct Held {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    worn: Option<Worn>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    locked: Vec<Row>,
+}
+
+impl Held {
+    /// There is nothing in it to keep.
+    pub(super) fn is_empty(&self) -> bool {
+        *self == Held::default()
+    }
+
+    /// How the mood has the picture drawn.
+    pub(super) fn picture(&self) -> Option<(Grade, ExposureDoc)> {
+        self.worn.as_ref().map(|worn| (graded(&worn.last.picture), worn.exposure))
+    }
+}
+
+/// What `sources` keep of a mood.
+pub(super) fn read(sources: &Path) -> Result<Option<Held>, String> {
+    let at = sources.join(FILE);
+    let bytes = match fs::read(&at) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", at.display())),
+    };
+    serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("{}: {e}", at.display()))
+}
+
 /// The mood a level has, and what it was given over.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Worn {
-    map: Option<String>,
     ask: Ask,
     before: Level,
     fog_before: LevelFog,
@@ -52,7 +91,7 @@ struct Worn {
 /// What Undo puts back that is in no document of the level's own.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Before {
-    worn: Option<Worn>,
+    held: Option<Held>,
     grade: Grade,
     exposure: ExposureDoc,
 }
@@ -60,13 +99,14 @@ pub(super) struct Before {
 impl Before {
     pub(super) fn now(app: &App) -> Before {
         let draft = &app.pairing.environment.draft;
-        Before { worn: app.mood.worn.clone(), grade: draft.grade, exposure: draft.exposure }
+        Before { held: level_docs::mood(app).cloned(), grade: draft.grade, exposure: draft.exposure }
     }
 
-    pub(super) fn put_back(self, app: &mut App) {
-        app.mood.worn = self.worn;
+    pub(super) fn put_back(self, app: &mut App) -> Result<(), String> {
+        level_docs::keep_mood(app, self.held.unwrap_or_default())?;
         app.mood.run = None;
         put_picture(app, self.grade, self.exposure);
+        Ok(())
     }
 }
 
@@ -117,6 +157,12 @@ fn water_ops(now: &Waters, next: &Waters) -> Vec<WaterOp> {
     put.chain(gone.map(|look| WaterOp::RemoveLook { name: look.name.clone() })).collect()
 }
 
+/// The contrast and the colour of `picture`, as far as the renderer goes.
+fn graded(picture: &level_mood::Picture) -> Grade {
+    let within = |v: f32, [least, most]: [f32; 2]| v.clamp(least, most);
+    Grade { contrast: within(picture.contrast, grade::CONTRAST), colour: within(picture.colour, grade::COLOUR) }
+}
+
 fn percent(share: f32) -> String {
     format!("{:.0}%", share * 100.0)
 }
@@ -124,11 +170,11 @@ fn percent(share: f32) -> String {
 impl App {
     /// Why the level can be given no mood.
     pub fn mood_off(&self) -> Option<String> {
-        self.look_off()
+        self.look_off().or_else(|| level_docs::mood_unread(self))
     }
 
     fn mood_worn(&self) -> Option<&Worn> {
-        self.mood.worn.as_ref().filter(|worn| worn.map == light_sets::map_of(self) && worn.ask.strong > 0.0)
+        level_docs::mood(self)?.worn.as_ref()
     }
 
     /// The mood the level has, how strong it is and what is mixed in.
@@ -145,17 +191,41 @@ impl App {
 
     /// The rows a mood that is picked leaves alone.
     pub fn mood_locked(&self) -> &[Row] {
-        if self.mood.of == light_sets::map_of(self) { &self.mood.locked } else { &[] }
+        level_docs::mood(self).map_or(&[], |held| &held.locked)
     }
 
-    pub fn mood_lock(&mut self, row: Row, on: bool) {
+    /// Leaves one more row alone, or one less. One step of Undo.
+    pub fn mood_lock(&mut self, row: Row, on: bool) -> Result<(), String> {
         let mut locked = self.mood_locked().to_vec();
         locked.retain(|had| *had != row);
         if on {
             locked.push(row);
         }
-        self.mood.of = light_sets::map_of(self);
-        self.mood.locked = locked;
+        self.mood_lock_only(locked)
+    }
+
+    /// Leaves these rows alone and no other. One step of Undo.
+    pub fn mood_lock_only(&mut self, rows: Vec<Row>) -> Result<(), String> {
+        self.mood_lock_in(rows, self.environment_run(), LOCKS)
+    }
+
+    fn mood_lock_in(&mut self, mut locked: Vec<Row>, run: u64, what: &'static str) -> Result<(), String> {
+        locked.sort_unstable();
+        locked.dedup();
+        if locked == self.mood_locked() {
+            return Ok(());
+        }
+        let before = Before::now(self);
+        self.mood_keep(|held| held.locked = locked)?;
+        self.level_mood_noted(run, what, before);
+        Ok(())
+    }
+
+    /// Changes what the level keeps of its mood.
+    fn mood_keep(&mut self, change: impl FnOnce(&mut Held)) -> Result<(), String> {
+        let mut held = level_docs::mood(self).cloned().unwrap_or_default();
+        change(&mut held);
+        level_docs::keep_mood(self, held)
     }
 
     /// The level as it is, and what is to be said of the sky it was opened as.
@@ -191,7 +261,6 @@ impl App {
     /// `back` is a row that gets the mood's own again.
     fn mood_of(&mut self, ask: &Ask, back: Option<Row>) -> Result<(Worn, level_mood::Change, Vec<Row>), String> {
         let (now, mut notes) = self.mood_level()?;
-        let map = light_sets::map_of(self);
         let mut keep = self.mood_locked().to_vec();
         let exposure = self.pairing.environment.draft.exposure;
         let worn = match self.mood_worn() {
@@ -204,7 +273,7 @@ impl App {
             None => {
                 let fog = self.session.fog().cloned().ok_or("Open a level first")?;
                 let (before, last, wash) = (now.clone(), now.clone(), now.wash);
-                Worn { map, ask: *ask, before, last, wash, exposure_before: exposure, exposure, fog_before: fog.clone(), fog }
+                Worn { ask: *ask, before, last, wash, exposure_before: exposure, exposure, fog_before: fog.clone(), fog }
             }
         };
         keep.retain(|row| Some(*row) != back);
@@ -227,6 +296,19 @@ impl App {
     pub fn mood_set(&mut self, ask: Ask) -> Result<Done, String> {
         self.mood.run = None;
         self.mood_put(ask, None, self.environment_run())
+    }
+
+    /// Gives the level a mood that leaves these rows alone and no other, in one
+    /// step of Undo or none of it. At no strength it takes the mood off.
+    pub fn mood_set_but(&mut self, ask: Ask, locked: Vec<Row>) -> Result<Done, String> {
+        self.mood.run = None;
+        let run = self.environment_run();
+        self.mood_lock_in(locked, run, STEP)?;
+        let done = self.mood_put(ask, None, run);
+        if done.is_err() {
+            self.level_colours_take_back(run)?;
+        }
+        done
     }
 
     /// The mood there is, so strong. A drag that began is one step.
@@ -306,7 +388,7 @@ impl App {
         let fog = self.session.fog().cloned().ok_or("Open a level first")?;
         let before = Before::now(self);
         self.level_look_change(run, STEP, now.wear(wash).sky, fog, None)?;
-        self.mood.worn = Some(Worn { wash, ..worn });
+        self.mood_keep(|held| held.worn = Some(Worn { wash, ..worn }))?;
         self.level_mood_noted(run, STEP, before);
         Ok(())
     }
@@ -348,11 +430,7 @@ impl App {
         } else {
             self.pairing.environment.draft.exposure
         };
-        let within = |v: f32, [least, most]: [f32; 2]| v.clamp(least, most);
-        let grade = Grade {
-            contrast: within(level.picture.contrast, grade::CONTRAST),
-            colour: within(level.picture.colour, grade::COLOUR),
-        };
+        let grade = graded(&level.picture);
         let before = Before::now(self);
         self.fog_let_go();
         self.level_look_change(run, STEP, level.sky.clone(), fog, layer)?;
@@ -365,7 +443,8 @@ impl App {
         }
         put_picture(self, grade, exposure);
         let fog = self.session.fog().cloned().unwrap_or(worn.fog);
-        self.mood.worn = Some(Worn { ask, wash: level.wash, last: level, fog, exposure, ..worn });
+        let worn = Worn { ask, wash: level.wash, last: level, fog, exposure, ..worn };
+        self.mood_keep(|held| held.worn = Some(worn).filter(|_| !none))?;
         if before != Before::now(self) {
             self.level_mood_noted(run, STEP, before);
         }

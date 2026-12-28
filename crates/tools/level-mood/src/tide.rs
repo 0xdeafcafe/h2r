@@ -22,6 +22,8 @@ fn blended(a: &Look, b: &Look, t: f32) -> Look {
             crests: mix(a.foam.crests, b.foam.crests, t),
         },
         shine: mix(a.shine, b.shine, t),
+        // How the edge goes is the water's own: no mood has one.
+        shore: a.shore,
         // A material is drawn in place of the numbers, so the numbers need it
         // gone. One cannot be blended.
         material: if t < 0.5 { a.material.clone() } else { b.material.clone() },

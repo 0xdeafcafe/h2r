@@ -32,7 +32,7 @@ const STATE: MethodDef = def(
 
 const SET: MethodDef = def(
     m::LEVEL_MOOD_SET,
-    "Give the open level a mood, all of it as one step of Undo: hour, sun, sky light, clouds, fog, weather, wind, water, sound and how the picture is drawn. The level's own sky is kept and only tinted. `mood` is a name of level_mood.list, or null to take the mood off, `strong` how much of it, above 0 to 1 (0.85 with none given), and `mix` a second mood with `share` of it, 0 to 1. Without `mood` the one the level has takes the other values, and keeps what was changed by hand. `locked` names the rows this call and later ones leave alone, and [] lets them all go. INVALID_PARAMS for a mood or a row there is not, REFUSED on a level with no mood to change or whose fog has nowhere to be kept",
+    "Give the open level a mood, all of it as one step of Undo: hour, sun, sky light, clouds, fog, weather, wind, water, sound and how the picture is drawn. The level's own sky is kept and only tinted. `mood` is a name of level_mood.list, or null to take the mood off, `strong` how much of it, above 0 to 1 (0.85 with none given), and `mix` a second mood with `share` of it, 0 to 1. Without `mood` the one the level has takes the other values, and keeps what was changed by hand. `locked` names the rows this call and later ones leave alone, and [] lets them all go. The mood and the locks are kept with the level. INVALID_PARAMS for a mood or a row there is not, REFUSED on a level with no mood to change or whose fog has nowhere to be kept",
     r#"{"mood?":"string|null","strong?":"number","mix?":"string|null","share?":"number","locked?":"[hour|tint|temperature|brightness|clouds|sun|light|fog|falls|wind|water|sound|picture|contrast|colour]"}"#,
     STATE_RESULT,
     r#"{"mood":"golden-hour","strong":0.8,"locked":["wind"]}"#,
@@ -174,16 +174,19 @@ fn set(app: &mut App, p: &P) -> Reply {
     if asks && picked.is_none() && is.is_none() {
         return Err(refused(PICK_FIRST.into()));
     }
-    if let Some(locked) = locked {
-        for row in Row::ALL {
-            app.mood_lock(row, locked.contains(&row));
-        }
-    }
+    // Locks and a mood in one call are one step.
+    let put = |app: &mut App, ask: Ask| match locked.clone() {
+        Some(locked) => app.mood_set_but(ask, locked),
+        None => app.mood_set(ask),
+    };
     if !asks {
+        app.mood_lock_only(locked.clone().unwrap_or_default()).map_err(refused)?;
+        written(app);
         return Ok(state(app, Vec::new()));
     }
     if off {
-        let done = app.mood_clear();
+        let is = is.ok_or_else(|| refused("The level has no mood".into()))?;
+        let done = put(app, Ask { strong: 0.0, ..is });
         return did(app, done);
     }
     let start = picked.map(Ask::of).or(is).ok_or_else(|| refused(PICK_FIRST.into()))?;
@@ -194,7 +197,7 @@ fn set(app: &mut App, p: &P) -> Reply {
         (None, None) if share.is_some() => return Err(invalid("share: name the second mood in mix")),
         (None, None) => None,
     };
-    let done = app.mood_set(Ask { strong: strong.unwrap_or(start.strong), mix, ..start });
+    let done = put(app, Ask { strong: strong.unwrap_or(start.strong), mix, ..start });
     did(app, done)
 }
 

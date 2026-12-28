@@ -20,6 +20,7 @@ pub use picture::{card, graded};
 pub use tide::watered;
 pub use words::{Said, read};
 
+use serde::{Deserialize, Serialize};
 use sky_edit::{Sky, Wash};
 use water_edit::Waters;
 
@@ -27,7 +28,8 @@ use water_edit::Waters;
 mod tests;
 
 /// The moods there are, in the order their cards stand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Mood {
     BrightDay,
     GoldenHour,
@@ -125,7 +127,8 @@ impl Mood {
 }
 
 /// What a mood sets, each of which can be locked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Row {
     Hour,
     Tint,
@@ -234,7 +237,7 @@ pub enum Xbox {
 }
 
 /// How the whole picture is drawn, under Evolve lighting only.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Picture {
     /// Brighter or darker, in stops.
     pub stops: f32,
@@ -251,7 +254,7 @@ impl Default for Picture {
 }
 
 /// What of a level a mood changes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Level {
     /// The level's own sky, in pieces when the level came with it, and with
     /// `wash` over it.
@@ -264,7 +267,7 @@ pub struct Level {
 }
 
 /// Which mood, how strong, and the share of a second one in it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ask {
     pub mood: Mood,
     /// 0 is the level as it was, 1 all of the mood.

@@ -62,8 +62,10 @@ pub(super) fn locks(cx: &mut Cx<'_, '_>) {
     form::popup_under(ui, "sky-mood-locks", &tool, || {
         for row in Row::ALL {
             let mut on = app.mood_locked().contains(&row);
-            if land::tick(ui, &format!("sky-mood-locks-{}", row.key()), row.label(), "Stays as it is", "A mood that is picked leaves it alone", &mut on) {
-                app.mood_lock(row, on);
+            if land::tick(ui, &format!("sky-mood-locks-{}", row.key()), row.label(), "Stays as it is", "A mood that is picked leaves it alone", &mut on)
+                && let Err(why) = app.mood_lock(row, on)
+            {
+                app.error(why);
             }
         }
     });
@@ -238,7 +240,8 @@ impl Sky {
         for row in cx.app.mood_rows() {
             let did = self.mood_row(cx, &row);
             if did.lock {
-                cx.app.mood_lock(row.row, !row.locked);
+                let done = cx.app.mood_lock(row.row, !row.locked);
+                self.told(done);
             }
             if did.back {
                 let done = cx.app.mood_back(row.row);

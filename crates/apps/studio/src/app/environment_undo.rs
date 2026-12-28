@@ -677,7 +677,7 @@ impl App {
                 let mood_now = mood.is_some().then(|| Box::new(super::mood::Before::now(self)));
                 let sky = sky.map(|before| before.put_back(self)).transpose()?;
                 if let Some(before) = mood {
-                    before.put_back(self);
+                    before.put_back(self)?;
                 }
                 Step::LevelColours(ManyBefore {
                     run,

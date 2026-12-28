@@ -1710,6 +1710,8 @@ fn a_mood_card_sets_the_whole_look_in_one_step_and_the_level_names_it() {
         press(h, app, "pane-world-sky>###sky-undo");
         assert_eq!((app.level_sky().cloned(), app.mood_said().as_deref()), (golden, Some("Golden hour")));
         press(h, app, "pane-world-sky>###sky-undo");
+        assert!(app.mood_locked().is_empty(), "the lock was a step of its own");
+        press(h, app, "pane-world-sky>###sky-undo");
         assert_eq!((app.level_sky(), app.mood_said(), app.pairing.environment.draft.grade), (None, None, grade));
     });
 }

@@ -17,6 +17,7 @@ use sky_light::own_light::OwnLight;
 use skybox::Picture;
 use starter_map::sky as built;
 
+use super::super::mood::Held;
 use super::level_docs::{self, Own};
 use super::{CycleKind, Dragged, EnvDoc, PATH_SNAP_DEGREES, Sent, SunAt};
 use crate::app::App;
@@ -290,6 +291,31 @@ pub(super) fn keep_light(app: &mut App, map: &str) -> Result<(), String> {
     }
     store.save(map, &doc)?;
     if env.map.as_deref() == Some(map) {
+        env.saved = Some(doc);
+    }
+    Ok(())
+}
+
+/// Writes how the level's mood has its picture drawn into the environment file
+/// of its map, where the rest of a mood is written as it goes. What else that
+/// file has stays as it was saved.
+pub(super) fn keep_picture(app: &mut App) -> Result<(), String> {
+    let env = &app.pairing.environment;
+    let Some(map) = env.own.map().map(str::to_owned) else { return Ok(()) };
+    let shown = env.map.as_deref() == Some(map.as_str());
+    let mood = env.own.mood().and_then(Held::picture);
+    let picture = if shown { Some((env.draft.grade, env.draft.exposure)) } else { mood };
+    let Some((grade, exposure)) = picture else { return Ok(()) };
+    let store = super::store(app);
+    let saved = store.load(&map)?;
+    let was = saved.clone().unwrap_or_default();
+    if (was.grade, was.exposure) == (grade, exposure) {
+        return Ok(());
+    }
+    let doc = EnvDoc { package: Some(super::save_target(app)?), grade, exposure, ..was };
+    store.save(&map, &doc)?;
+    let env = &mut app.pairing.environment;
+    if shown {
         env.saved = Some(doc);
     }
     Ok(())

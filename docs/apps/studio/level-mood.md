@@ -63,6 +63,23 @@ Another mood starts again from the level as it was before the first one, so
 moods do not pile up. **Take the mood off** goes back there and keeps what was
 changed by hand.
 
+## Kept with the level
+
+`sources/<map>/mood.json`, beside the level's `sky.json`, is written as the
+mood changes (`Held` in `app/mood.rs`, `level_docs`). It has the mood, how
+strong it is, the mix and the locks, and the level as it was before the mood
+and as the mood left it. A level that is opened again therefore says which mood
+it has, can have it made weaker or taken off, and still marks what was changed
+by hand. A lock is a step of Undo of its own.
+
+How the picture is drawn (exposure, contrast, colour) goes to the level's
+environment file at the same time. A level's fog is written by Save: a mood
+whose fog was never saved says on opening that the fog was changed by hand.
+
+A `mood.json` that does not read is left as it is. The tab says why, and gives
+no mood until it is mended or taken away. A recipe of a map does not share the
+file: the look is in `sky.json`, without the name of the mood.
+
 ## The tab
 
 **Mood** is the first tab of **Sky and weather**
@@ -122,8 +139,6 @@ the ground is lit.
 
 ## Limits
 
-- Which mood a level has is known until Studio is closed or the level opened
-  again. What the mood set is saved with the level.
 - The cards show a small valley, not the open level.
 - Pointing at a card shows its sky, not its exposure or its grade.
 - A mood does not change the lamps of a level.
