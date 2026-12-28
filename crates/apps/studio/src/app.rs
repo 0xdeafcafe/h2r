@@ -2920,10 +2920,13 @@ impl App {
                     self.error(why);
                 }
             }
-            Action::SaveHudDesign => match crate::ui::sandbox::save(self) {
-                Ok(()) => self.info("Saved the HUDs on this computer"),
-                Err(why) => self.error(format!("Could not save the HUDs: {why}")),
-            },
+            Action::SaveHudDesign => {
+                let names = self.sandbox_design.unsaved().join(", ");
+                match crate::ui::sandbox::save(self) {
+                    Ok(()) => self.info(format!("Saved {names}")),
+                    Err(why) => self.error(format!("Could not save {names}: {why}")),
+                }
+            }
             Action::SaveVr => {
                 if let Err(why) = self.save_vr() {
                     self.error(format!("VR did not save: {why}"));

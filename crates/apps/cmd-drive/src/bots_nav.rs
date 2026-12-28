@@ -178,8 +178,8 @@ pub fn build_all(disc: &Path, data: &Path, log: impl FnMut(&str) + Send + 'stati
 /// foreground. A Firefight kit map (`firefight-<base>`) plays on its base
 /// map's mesh. `map` is a disc map (`lockout`, `halo2/lockout`) or an imported
 /// level, qualified or by the name the game opens it by (`halo1/a10`,
-/// `halo1_a10`, `halo3_guardian`; a bare name both the disc and the store
-/// hold is an error listing the choices); `sandbox`
+/// `halo1_a10`, `halo3_guardian`; a bare name the disc holds is the disc's,
+/// as it is to the game, whatever else is imported); `sandbox`
 /// (`native`, `halo1`, `halo2`, `halo3`; `None` is native) is checked, and
 /// is the sandbox the run loads the level in. A build that fails is an
 /// error naming the map.
@@ -188,18 +188,29 @@ pub fn ensure(disc: &Path, data: &Path, map: &str, sandbox: Option<&str>) -> Res
     let scratch = scratch_dir();
     // The files the run loads are keyed by its sandbox's movement.
     bots::movement::set_active(sandbox_profile(parse_sandbox(sandbox)?));
-    let source = nav_source(
-        Some(disc),
-        data,
-        &scratch,
-        STORE.get().copied(),
-        base,
-        parse_sandbox(sandbox)?,
-    )
-    .with_context(|| format!("the bots' nav for {base}: finding the map"));
+    let source = run_source(disc, data, &scratch, STORE.get().copied(), base, parse_sandbox(sandbox)?)
+        .with_context(|| format!("the bots' nav for {base}: finding the map"));
     let built = source.and_then(|s| ensure_with(s, data, base, bots::autonav::shared_cache_dir()));
     let _ = std::fs::remove_dir_all(&scratch);
     built
+}
+
+/// The map a run on `map` loads. An imported level never takes a disc map's
+/// name in the game (`halo3_lockout`), so a bare name the disc holds is it.
+fn run_source(
+    disc: &Path,
+    data: &Path,
+    scratch: &Path,
+    store: Option<StoreApi>,
+    map: &str,
+    sandbox: &str,
+) -> Result<Box<dyn Source>> {
+    if let level_store::key::MapRef::Bare(name) = level_store::key::parse_map_ref(map)
+        && let Ok(on_disc) = one(name, Some(disc.to_path_buf()))
+    {
+        return Ok(on_disc);
+    }
+    nav_source(Some(disc), data, scratch, store, map, sandbox)
 }
 
 /// One multiplayer level of the imported store.
@@ -584,6 +595,18 @@ mod tests {
         let twice = [one(&a), one(&b), one(&a), one(&b)];
         assert_eq!(dedup_keys(twice.into_iter().collect()).len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `h2 bots nav zanzibar` has to be told which; a run on it does not.
+    #[test]
+    #[ignore = "needs the user's disc"]
+    fn a_run_on_a_name_an_imported_level_shares_is_the_discs() {
+        let disc = super::super::default_disc().unwrap();
+        let none = Path::new("none");
+        let asked = nav_source(Some(&disc), none, none, Some(FAKE), "zanzibar", "native");
+        assert!(asked.err().unwrap().to_string().contains("halo3/zanzibar"));
+        let run = run_source(&disc, none, none, Some(FAKE), "zanzibar", "native").unwrap();
+        assert_eq!(run.key(), "zanzibar");
     }
 
     #[test]

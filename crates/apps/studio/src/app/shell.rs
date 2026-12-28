@@ -714,6 +714,7 @@ impl App {
                     more => format!("{shown} · {} screens changed", more.len()),
                 }
             }
+            Doc::Hud if crate::ui::sandbox::mix_title(self).is_some() => crate::ui::sandbox::mix_title(self).unwrap_or_default().to_owned(),
             Doc::Hud => self.hud.own().map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
             Doc::Rules => self.rules.display_name(),
             Doc::Skulls => "Skulls".to_owned(),

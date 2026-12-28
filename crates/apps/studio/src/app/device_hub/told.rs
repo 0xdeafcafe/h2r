@@ -22,7 +22,8 @@ pub fn ago(time: SystemTime) -> String {
         0..60 => "just now".into(),
         60..3600 => format!("{} min ago", s / 60),
         3600..86_400 => format!("{} h ago", s / 3600),
-        _ => format!("{} d ago", s / 86_400),
+        86_400..172_800 => "1 day ago".into(),
+        _ => format!("{} days ago", s / 86_400),
     }
 }
 
@@ -43,10 +44,10 @@ pub fn left(seconds: f32) -> String {
 
 pub fn size(bytes: u64) -> String {
     const MB: f64 = 1_048_576.0;
+    let tenths = |n: f64| format!("{n:.1}").trim_end_matches(".0").to_owned();
     match bytes as f64 / MB {
-        mb if mb >= 1024.0 => format!("{:.1} GB", mb / 1024.0),
-        mb if mb >= 10.0 => format!("{mb:.0} MB"),
-        mb if mb >= 0.1 => format!("{mb:.1} MB"),
+        mb if mb >= 1024.0 => format!("{} GB", tenths(mb / 1024.0)),
+        mb if mb >= 0.1 => format!("{} MB", if mb >= 10.0 { format!("{mb:.0}") } else { tenths(mb) }),
         _ => format!("{} KB", bytes.div_ceil(1024)),
     }
 }
@@ -525,7 +526,7 @@ mod tests {
 
     #[test]
     fn sizes_and_clocks_are_short() {
-        assert_eq!((size(900).as_str(), size(5_400_000).as_str(), size(7_516_192_768).as_str()), ("1 KB", "5.1 MB", "7.0 GB"));
+        assert_eq!((size(900).as_str(), size(5_400_000).as_str(), size(7_516_192_768).as_str()), ("1 KB", "5.1 MB", "7 GB"));
         assert_eq!((clock(65.4).as_str(), clock(3725.0).as_str()), ("1:05", "1:02:05"));
     }
 }

@@ -1234,7 +1234,7 @@ themselves while a game is played on the machine: `state` is then `held` and
 | `train.setup {maps?, game_type?, minutes?, bots?, side?, learner?, rival?, rewards?, moves?, tries?, rounds?, steps?, at_once?, name?, seed?}` | Reads or sets what the next run is asked to be. Answers the whole of it, `problems` that stop it, `rounds_a_step`, and `choices`: the maps, game types, rewards and numbers there are. All of a call is taken or none of it |
 | `train.start` | Starts a run of it, as a job at the lowest priority. `REFUSED` while another trains |
 | `train.pause`, `train.resume`, `train.stop` | Stops the rounds and keeps those that ended; goes on from them; ends the run at its last finished step |
-| `train.status` | `{state, why, run, name, step, steps, of, rounds: {done, of}, rounds_an_hour, curve: [{step, reward, within, win}], moved, compare, watching}` |
+| `train.status` | `{state, why, run, name, step, steps, of, rounds: {done, of}, under_way: {rounds, seconds}, rounds_an_hour, curve: [{step, reward, within, win}], moved, compare, watching}` |
 | `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` selects it and brings Numbers and Test match forward on Training |
 | `train.runs`, `train.open {run}` | The runs on this machine, and one opened as it was left. `last` is the newest |
 | `train.watch {step?, round?, play?, at?, speed?, kill?, close?}` | A round in the World: opened, played, held, gone to a second or to the `next` or `last` kill, closed |

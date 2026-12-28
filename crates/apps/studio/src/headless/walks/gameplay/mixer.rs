@@ -109,6 +109,18 @@ fn sandbox_hud_axis() -> Result<()> {
             );
             Ok(())
         });
+        w.step("copy, delete and undo", |w| {
+            let saved = |w: &Walk| sandbox_library::list(&w.app).map_err(string_error).map(|mixes| mixes.len());
+            let before = saved(w)?;
+            w.click("##mix-duplicate")?;
+            ensure!(saved(w)? == before + 1, "Duplicate did not save a copy");
+            w.click("##mix-delete")?;
+            ensure!(saved(w)? == before, "Delete left the copy");
+            w.shortcut(Key::Z, false)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(saved(w)? == before && mixer::id(&w.app) == edited, "Undo did not go back to the saved mix");
+            Ok(())
+        });
         drop(w);
 
         let mut w = run.open()?;

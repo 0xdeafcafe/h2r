@@ -4,12 +4,14 @@ use studio_proto::code;
 use crate::App;
 use crate::api::{MethodDef, P, Provider, Reply, err};
 
-use super::{bind, current, list_in, save_in, selected_for};
+use super::{bind, current, kept, list_in, save_in, selected_for, swap};
+use crate::ui::sandbox::mixer;
 
 pub struct Library;
 
 const LIST: &str = "sandbox.library.list";
 const SAVE: &str = "sandbox.library.save";
+const DELETE: &str = "sandbox.library.delete";
 const BIND: &str = "sandbox.library.bind";
 const SELECTED: &str = "sandbox.library.selected";
 
@@ -42,10 +44,17 @@ impl Provider for Library {
             ),
             method(
                 SAVE,
-                "Save or replace a named mix in a package. The package journal records the edit.",
-                r#"{"package?":"string","name":"string","id":"string"}"#,
+                "Save a mix under a name in a package, over one of that name. With no id it is the mix the mixer shows, which is then the saved one. The package journal records the edit.",
+                r#"{"package?":"string","name":"string","id?":"string"}"#,
                 r#"{"package":"string","name":"string","id":"string"}"#,
                 r#"{"name":"Halo HUD","id":"mix:hud=halo1,weapons=native,vehicles=native,bipeds=native,gameplay=native,campaign=native"}"#,
+            ),
+            method(
+                DELETE,
+                "Delete a saved mix and what Play uses it for. The mixer's Undo brings back one of the working package.",
+                r#"{"package?":"string","name":"string"}"#,
+                r#"{"package":"string","deleted":"string"}"#,
+                r#"{"name":"Halo HUD"}"#,
             ),
             method(
                 BIND,
@@ -65,7 +74,7 @@ impl Provider for Library {
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
-        if !matches!(method, LIST | SAVE | BIND | SELECTED) {
+        if !matches!(method, LIST | SAVE | DELETE | BIND | SELECTED) {
             return None;
         }
         let p = P(params);
@@ -85,9 +94,28 @@ impl Provider for Library {
                     Ok(json!({"package": package, "mixes": mixes}))
                 } else {
                     let name = p.str("name")?.trim();
-                    let id = save_in(app, &package, name, p.str("id")?).map_err(refused)?;
+                    let Some(id) = p.opt_str("id")? else {
+                        if package != app.patch_package(None) {
+                            return Err(refused("The mixer saves to the working package. Give an id, or choose that package first".into()));
+                        }
+                        mixer::save_as(app, name).map_err(refused)?;
+                        return Ok(json!({"package": package, "name": name, "id": mixer::id(app)}));
+                    };
+                    let id = save_in(app, &package, name, id).map_err(refused)?;
                     Ok(json!({"package": package, "name": name, "id": id}))
                 }
+            }
+            DELETE => {
+                let working = app.patch_package(None);
+                let package = p.opt_str("package")?.map_or_else(|| working.clone(), str::to_owned);
+                let name = p.str("name")?.trim();
+                if package == working && app.session.is_open() {
+                    mixer::delete(app, name)
+                } else {
+                    kept(app, &package, name).and_then(|mix| swap(app, &package, Some(&mix), None))
+                }
+                .map_err(refused)?;
+                Ok(json!({"package": package, "deleted": name}))
             }
             BIND => {
                 let asset = p.str("asset")?;

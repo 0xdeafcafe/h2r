@@ -69,7 +69,12 @@ pub(super) fn said(training: &Training) -> (feedback::Level, String) {
         State::Idle => (Level::Info, "No run is open".into()),
         State::Playing => {
             let rounds = training.progress().map(|(done, all)| format!("  ·  {done} of {} played", plural(all, "round", "rounds"))).unwrap_or_default();
-            (Level::Info, format!("Step {now} of {of}{rounds}"))
+            // A slow round is not a stuck one: how long it has been is said.
+            let under_way = training.under_way().map(|(rounds, seconds)| match seconds / 60 {
+                0 => format!("  ·  {rounds} playing now"),
+                minutes => format!("  ·  {rounds} playing now, {minutes} min so far"),
+            }).unwrap_or_default();
+            (Level::Info, format!("Step {now} of {of}{rounds}{under_way}"))
         }
         State::Held(why) => (Level::Warning, format!("Waiting. {why}")),
         State::Paused => (Level::Info, format!("Paused in step {now} of {of}")),

@@ -697,7 +697,9 @@ impl Canvas<'_> {
             // Route the opener's other exits in the gutter, so a long wire
             // doesn't cut through a preview. Picking uses the very same path.
             if slot(n) == MenuSlot::Start && slot(target) == MenuSlot::Opener {
-                return Some(vec![[from, from, to, to]]);
+                // To its top, where its lines from below do not go.
+                let top = [target.at[0] + rect(target).size[0] * 0.5, target.at[1]];
+                return Some(vec![[from, from, top, top]]);
             }
             if slot(n) == MenuSlot::Opener {
                 let [x, y] = from;
@@ -1806,6 +1808,8 @@ pub(crate) fn dot_at(n: &Node<'_>, end: End) -> [f32; 2] {
         let r = rect(n);
         match (slot(n), end.gives) {
             (MenuSlot::Start, true) => return [n.at[0] + r.size[0] * 0.5, n.at[1] + r.size[1]],
+            // What comes back to a closed area comes from below it.
+            (MenuSlot::Opener, false) if folded(n) => return [n.at[0] + r.size[0] * 0.5, n.at[1] + r.size[1]],
             (MenuSlot::Opener | MenuSlot::BelowOpener, false) => return [n.at[0] + r.size[0] * 0.5, n.at[1]],
             (MenuSlot::Source | MenuSlot::Destination, false) if n.picture.is_some() => {
                 return [n.at[0], n.at[1] + canvas::TITLE + picture_height(n) * 0.5];
@@ -2146,6 +2150,10 @@ mod tests {
         assert_eq!(rect(&Node { middle: true, ..area.clone() }).size[0], MIDDLE_WIDTH);
         assert_eq!([&material, &screen, &area].map(|n| rect(n).size[0]), [148.0, 180.0, 196.0]);
         assert_eq!(dot_at(&area, end(1, 0, true)), rect(&area).right());
+        let mut opener = area.clone();
+        opener.takes[0].now = Now::Menu { slot: MenuSlot::Opener, buttons: None };
+        let r = rect(&opener);
+        assert_eq!(dot_at(&opener, end(1, 0, false)), [r.size[0] * 0.5, r.size[1]], "its lines do not go behind it");
         assert_eq!(dot_at(&screen, end(1, 0, true))[0], rect(&screen).right()[0]);
     }
 

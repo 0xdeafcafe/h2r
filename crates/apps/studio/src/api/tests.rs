@@ -1636,6 +1636,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         n if n.starts_with("profiler.") => super::profiler::test_setup(app, &t.0, n),
         n if super::vr_desk::reads(n) => super::vr_desk::test_setup(app, &t.0),
+        "sandbox.library.delete" => {
+            c("sandbox.library.save", json!({"name": "Halo HUD", "id": "halo1"}));
+        }
         "sandbox.library.bind" => {
             c(m::PACKAGE_NEW, json!({"id": "arena", "name": "Arena"}));
             c("sandbox.library.save", json!({"package": "arena", "name": "Halo HUD", "id": "halo1"}));

@@ -73,6 +73,9 @@ impl Request {
     }
 
     fn build(&self) -> Result<Built, String> {
+        if !self.store.join("repo.txt").exists() {
+            return Err("The game's tags are not read yet. Home has it under what is left to do".into());
+        }
         let set = crate::app::assets::read_set(&self.data).loaded();
         let resolved = workspace::card::resolved_sandboxes(&self.store, &set)?;
         let map = level::level_ref_of(&self.store, &self.level_path)
