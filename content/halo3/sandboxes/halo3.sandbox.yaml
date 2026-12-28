@@ -225,3 +225,5 @@ aliases:
   # Halo 1's fuel rod (its `plasma cannon` role) is Halo 3's fuel rod.
   weapon.plasma.cannon:  weapon.fuel.rod
   weapon.brute.plasma:   weapon.plasma.rifle
+  # What Halo 1 tunes a plane by (halo1.sandbox.yaml).
+  tuning.pelican:        vehicle.banshee

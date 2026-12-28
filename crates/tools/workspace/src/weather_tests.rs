@@ -54,7 +54,7 @@ fn disc(sky: &Sky) -> Held {
     let mut drops = node(0x8c, 1, Vec::new());
     floats(&mut drops, &[(0x18, 10.0), (0x24, 0.5), (0x70, 0.5)]);
     let mut plates = node(0x3a8, 1, Vec::new());
-    floats(&mut plates, &[(0x24, 4.0), (0x48, 1.0), (0x88, 0.5)]);
+    floats(&mut plates, &[(0x24, 4.0), (0x48, 1.0), (0x88, 0.5), (0x98, 0.8), (0x9c, 0.8), (0xa0, 0.8)]);
     let (_, key) = weather_source(sky).unwrap();
     let tree = Tree { region: Region::Metadata, nodes: vec![root, drops, plates], raws: Vec::new(), losses: Vec::new(), format: Default::default() };
     let mut out = Held::default();

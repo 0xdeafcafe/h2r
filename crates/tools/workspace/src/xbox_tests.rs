@@ -166,7 +166,7 @@ fn too_many_crates_say_how_many_and_what_to_do() {
     let [row] = &made.check.rows[..] else { panic!("{:?}", made.check.rows) };
     assert_eq!((row.fate, row.what.as_str()), (Fate::Stops, "Crates: 1,025 of 1,024"));
     assert_eq!(row.place, Place::Placements(Some(11)));
-    assert!(row.line().starts_with("Has to change: Crates placed: 1025 of 1024. Take some of them out"));
+    assert!(row.line().starts_with("Has to change: Crates: 1,025 of 1,024. Take some of them out"));
 }
 
 #[test]

@@ -61,7 +61,7 @@ fn source() -> Source {
 }
 
 fn ground() -> Template {
-    let mut t = Template::named(crate::GROUND).unwrap();
+    let mut t = Template::named(crate::FIRST).unwrap();
     t.multiplayer.modes = vec![Mode::Slayer, Mode::Ctf];
     t
 }
@@ -118,10 +118,10 @@ fn a_game_type_the_level_has_nothing_for_is_dropped_and_said() {
 fn it_is_off_with_its_reason() {
     let none = Index::default();
     let why = |t: &str, kind, pack| off(&Template::named(t).unwrap(), kind, "Coagulation", pack);
-    assert!(why(crate::GROUND, Kind::Campaign, Some(&none)).unwrap().contains("campaign"));
+    assert!(why(crate::FIRST, Kind::Campaign, Some(&none)).unwrap().contains("campaign"));
     assert!(why("courtyard", Kind::Multiplayer, Some(&none)).unwrap().contains("Start from Ground"));
-    assert!(why(crate::GROUND, Kind::Multiplayer, None).unwrap().contains("no structures yet"));
-    assert_eq!(why(crate::GROUND, Kind::Multiplayer, Some(&none)).unwrap(), "Your structures have none from Coagulation");
+    assert!(why(crate::FIRST, Kind::Multiplayer, None).unwrap().contains("no structures yet"));
+    assert_eq!(why(crate::FIRST, Kind::Multiplayer, Some(&none)).unwrap(), "Your structures have none from Coagulation");
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn a_flag_type_is_the_kind_that_has_it() {
 
 #[test]
 fn a_starter_without_the_new_words_reads_and_writes_as_before() {
-    let t = Template::named(crate::GROUND).unwrap();
+    let t = Template::named(crate::FIRST).unwrap();
     let text = serde_json::to_string(&t.multiplayer).unwrap();
     assert!(!text.contains("games") && !text.contains("rules"));
 }

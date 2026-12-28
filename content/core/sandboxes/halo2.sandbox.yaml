@@ -144,6 +144,8 @@ aliases:
   vehicle.prowler:           vehicle.ghost
   vehicle.chopper:           vehicle.ghost
   vehicle.hornet:            vehicle.banshee
+  # What Halo 1 tunes a plane by (halo1.sandbox.yaml).
+  tuning.pelican:            vehicle.banshee
   # The SMG fills the automatic slot and has its own matching HUD panel.
   weapon.smg:                weapon.rifle.automatic
   # Halo 3 weapons and grenades with no counterpart here, sent to the
