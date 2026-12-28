@@ -72,7 +72,8 @@ fn scopes(level: bool) -> &'static [(LibraryScope, &'static str)] {
 
 impl SharedPane for Library {
     fn pane(&self) -> Pane {
-        Pane::new("library", "Library", Icon::Folder, Place::Left).size(size::LEFT.0).key(Bound::Own("Cmd+L"))
+        let width = if self.pieces { 280.0 } else { size::LEFT.0 };
+        Pane::new("library", "Library", Icon::Folder, Place::Left).size(width).key(Bound::Own("Cmd+L"))
     }
 
     /// Home and the pages that open no tags have it while it is
@@ -120,13 +121,24 @@ impl SharedPane for Library {
         }
 
         let mut on = if self.pieces { 0 } else if cx.app.frame.tags_home.objects { 1 } else { 2 };
-        let narrow = w < tabs::switch_width(ui, &SIDES) + size::TOOL + 2.0 * space::ICON;
-        bar::pane_tools(ui, w, size::TOOL, |end| match end {
+        // Keep the scope on the same line. At the smallest widths the
+        // three sides become one choice, with the same option IDs.
+        let sides = tabs::switch_width(ui, &SIDES);
+        let room = w - size::TOOL - 2.0 * space::ICON;
+        let choice = if on != 2 {
+            0.0
+        } else if room - sides < 2.0 * size::TOOL {
+            size::COMBO_MIN
+        } else {
+            (room - sides).min(size::COMBO_MIN)
+        };
+        let narrow = room - choice < sides;
+        bar::pane_tools(ui, w, choice + size::TOOL, |end| match end {
             bar::End::Left => {
                 let picked = if narrow {
                     let names = SIDES.map(|s| s.0);
                     let tips = SIDES.map(|s| s.1);
-                    tabs::choice(ui, "Library", &names, &tips, "library-side", on, (w - size::TOOL - 2.0 * space::ICON).max(1.0))
+                    tabs::choice(ui, "Library", &names, &tips, "library-side", on, (room - choice).max(1.0))
                 } else {
                     tabs::switch(ui, "library-side", &SIDES, on)
                 };
@@ -139,6 +151,10 @@ impl SharedPane for Library {
                 }
             }
             bar::End::Right => {
+                if choice > 0.0 {
+                    scope(cx, choice);
+                    bar::next(ui);
+                }
                 const MORE: &str = "##library-more";
                 let tip = if on == 1 { "Choose objects from this level or all levels" } else { "More Library tools" };
                 if Tool::new("library-more", Icon::Filter, "Library options", tip).show(ui) {
@@ -159,9 +175,16 @@ impl SharedPane for Library {
                         menu::rule(ui);
                     }
                     #[cfg(feature = "native")]
-                    if reference::ready(cx.app) && MenuRow::new("library-art", "Art").icon(Icon::Reference)
-                        .does("Browse reference cards and articles").show(ui) {
-                        cx.studio.library.show_bible(true);
+                    {
+                        if on == 0 {
+                            menu::group(ui, "Pieces of");
+                            game(cx, &mut self.game, size::COMBO_MIN);
+                            menu::rule(ui);
+                        }
+                        if reference::ready(cx.app) && MenuRow::new("library-art", "Art").icon(Icon::Reference)
+                            .does("Browse reference cards and articles").show(ui) {
+                            cx.studio.library.show_bible(true);
+                        }
                     }
                     if MenuRow::new("larger-pictures", "Larger pictures").icon(Icon::Picture)
                         .does("Make larger textures on this computer").show(ui) {
@@ -170,25 +193,13 @@ impl SharedPane for Library {
                 }
             }
         });
-        let mut room = [w, (h - size::PANE_TOOLS).max(1.0)];
         if on == 0 {
+            let room = [w, (h - size::PANE_TOOLS).max(1.0)];
             #[cfg(feature = "native")]
-            {
-                bar::pane_tools(ui, w, w - 2.0 * space::ICON, |end| {
-                    if end == bar::End::Right { game(cx, &mut self.game, w - 2.0 * space::ICON); }
-                });
-                room[1] = (room[1] - size::PANE_TOOLS).max(1.0);
-                pieces(cx, &mut self.find, &mut self.game, place || find, room);
-            }
+            pieces(cx, &mut self.find, &mut self.game, place || find, room);
             #[cfg(not(feature = "native"))]
             browser_pieces(cx, &mut self.find, place || find, room);
             return;
-        }
-        if on == 2 {
-            let choice = w - 2.0 * space::ICON;
-            bar::pane_tools(ui, w, choice, |end| {
-                if end == bar::End::Right { scope(cx, choice); }
-            });
         }
         cx.app.frame.library.focus |= find;
         library::pane(ui, cx.app, &mut cx.studio.library, cx.actions, cx.gpu, &mut cx.studio.map_list);
@@ -208,7 +219,7 @@ fn browser_pieces(cx: &mut Cx<'_, '_>, find: &mut String, focus: bool, room: [f3
     }
     tight(ui, || {
         if focus { ui.set_keyboard_focus_here(); }
-        field::search(ui, "library-pieces-find", Tip::new("Find a piece", "Searches what Place can add"), "Find a piece", find, room[0]);
+        field::search(ui, "library-pieces-find", Tip::new("Find a piece", "Searches what Place can add"), "Search the Library", find, room[0]);
     });
     let text = find.trim().to_lowercase();
     scroll(ui, "##library-pieces-list", [room[0], (room[1] - size::SEARCH).max(1.0)], || {
@@ -235,7 +246,17 @@ fn scope(cx: &mut Cx<'_, '_>, width: f32) {
     let now = cx.app.library_scope();
     let on = scopes.iter().position(|(scope, _)| *scope == now).unwrap_or(0);
     let tip = Tip::new("Tags of", "Lists the tags of every level, of the open one, those you changed or those you marked");
-    if let Some(n) = Combo::new("library-scope", tip, words[on], width).bar().choose(cx.ui, &words, on) {
+    let shown = if width >= size::COMBO_MIN {
+        words[on]
+    } else {
+        match scopes[on].0 {
+            LibraryScope::Everything => "All",
+            LibraryScope::Scenario => "Here",
+            LibraryScope::Changed => "Edits",
+            LibraryScope::Favourites => "Favs",
+        }
+    };
+    if let Some(n) = Combo::new("library-scope", tip.note(words[on]), shown, width).bar().choose(cx.ui, &words, on) {
         cx.app.set_library_scope(scopes[n].0);
     }
 }
@@ -245,7 +266,7 @@ fn scope(cx: &mut Cx<'_, '_>, width: f32) {
 fn game(cx: &mut Cx<'_, '_>, game: &mut Option<Game>, width: f32) {
     let on = game.and_then(|g| OTHERS.iter().position(|o| *o == g)).map_or(0, |n| n + 1);
     let tip = Tip::new("Pieces of", "Lists what Halo 2 has, or what Halo 1 and Halo 3 have on your own discs");
-    if let Some(n) = Combo::new("library-game", tip, GAMES[on], width).bar().choose(cx.ui, &GAMES, on) {
+    if let Some(n) = Combo::new("library-game", tip, GAMES[on], width).choose(cx.ui, &GAMES, on) {
         *game = n.checked_sub(1).and_then(|n| OTHERS.get(n)).copied();
     }
 }
@@ -264,7 +285,7 @@ fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, game: &mut Option<Game>, ask: 
         if ask {
             ui.set_keyboard_focus_here();
         }
-        field::search(ui, "library-pieces-find", tip, "Find a piece", find, room[0]);
+        field::search(ui, "library-pieces-find", tip, "Search the Library", find, room[0]);
     });
     scroll(ui, "##library-pieces-list", [room[0], (room[1] - size::SEARCH).max(1.0)], || {
         match *game {
