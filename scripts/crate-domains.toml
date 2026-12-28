@@ -81,7 +81,7 @@ live_owned = ["bot-glue", "net-glue", "theater"]
 about = "Offline work on game data: the editor cores, the profiler; and xtask, the workspace's test runner"
 uses = ["formats", "recompiler", "runtime", "platform", "engine", "live"]
 crates = [
-    "building-kit", "code-edit", "editor-core", "firefight-kit", "forge-build", "geometry-edit", "ground-edit", "hopper-edit", "hud-edit", "hud-kit", "level-palettes", "level-picture", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "perf-recording", "scenario-core", "scenario-edit", "sound-dsp", "starter-templates", "structure-pack", "texture-upscale", "texture-upscale-run", "texture-upscale-wire", "weapon-glyph", "xtask", "level-read", "asset-flow", "water-edit", "sky-edit", "skybox", "building-chunks", "mocap", "voice-teach", "mesh-recipe", "asset-compile", "mocap-desk", "play-check",
+    "building-kit", "code-edit", "editor-core", "firefight-kit", "forge-build", "geometry-edit", "ground-edit", "hopper-edit", "hud-edit", "hud-kit", "level-palettes", "level-picture", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "perf-recording", "scenario-core", "scenario-edit", "sound-dsp", "starter-templates", "structure-pack", "texture-upscale", "texture-upscale-run", "texture-upscale-wire", "weapon-glyph", "xtask", "level-read", "asset-flow", "water-edit", "sky-edit", "skybox", "building-chunks", "mocap", "voice-teach", "mesh-recipe", "asset-compile", "mocap-desk", "play-check", "script-names",
 ]
 live_owned = ["live-art"]
 
@@ -239,3 +239,13 @@ until = "game-render loads and draws Halo 3's looks, probes, lights and object p
 from = "body-camera"
 to = "mocap"
 until = "the portable frame contract can move to formats without changing the public mocap API"
+
+[[exception]]
+from = "hs"
+to = "script-names"
+until = "the HaloScript IDE moves out of the format crate"
+
+[[exception]]
+from = "rules"
+to = "script-names"
+until = "the game type script IDE moves out of the format crate"

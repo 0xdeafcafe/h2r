@@ -14,6 +14,7 @@
 //! `docs/formats/rules/rules-engine.md`, "Tooling", and
 //! `docs/formats/rules/rules-language-types.md`, "Diagnostics and the editor".
 
+use script_names::{Index, Name};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -25,6 +26,7 @@ mod fold;
 mod format;
 mod hints;
 mod info;
+mod map_names;
 mod model;
 pub(crate) mod scan;
 #[cfg(test)]
@@ -165,6 +167,14 @@ pub struct CompletionItem {
     /// The item's place in the list as text that sorts: the list is
     /// ranked (what the place wants first), so a client keeps its order.
     pub sort_text: String,
+    /// Studio's kind and navigation data for a name supplied by the level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_name: Option<Name>,
+    #[serde(skip)]
+    pub secondary: Option<String>,
+    /// The complete token to replace when the caret is within a level name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_edit: Option<TextEdit>,
 }
 
 /// What hovering a place shows.
@@ -391,6 +401,11 @@ pub fn diagnostics(src: &str) -> Vec<Diagnostic> {
     with(src, info::diagnostics)
 }
 
+/// The script's diagnostics and missing names from the open level.
+pub fn diagnostics_with_names(src: &str, names: &Index) -> Vec<Diagnostic> {
+    with(src, |m| map_names::diagnostics(m, names))
+}
+
 /// [`diagnostics`] of a script of several files: `src` is the root, named
 /// `root`, and `read` gives another file's text by name for each `use`
 /// (`crate::lang::modules`). The files are read as the one text the
@@ -465,6 +480,22 @@ pub fn actions(src: &str, range: Range) -> Vec<CodeAction> {
     with(src, |m| fix::actions(m, range))
 }
 
+/// Quick fixes, including replacements for missing level names.
+pub fn actions_with_names(src: &str, range: Range, names: &Index) -> Vec<CodeAction> {
+    fix::actions_from(diagnostics_with_names(src, names), range)
+}
+
+/// Keep the script's local label names and repoint declarations that name
+/// the renamed thing in the level.
+pub fn rename_level_label(src: &str, old: &str, new: &str, class: crate::labels::Class) -> Vec<TextEdit> {
+    with(src, |m| map_names::rename_label(m, old, new, class))
+}
+
+/// Repoint calls to `level_squad` when the level renames that squad.
+pub fn rename_level_squad(src: &str, old: &str, new: &str) -> Vec<TextEdit> {
+    with(src, |m| map_names::rename_squad(m, old, new))
+}
+
 /// The edits that rename the name at `pos` and every use of it. A label
 /// keeps its map text: renaming `goal` to `finish` writes `label finish:
 /// zone = "goal"`. An error says why the rename is refused: nothing to
@@ -492,6 +523,32 @@ pub fn complete(src: &str, pos: Position) -> Vec<CompletionItem> {
 /// the opening quote to the caret.
 pub fn complete_with(src: &str, pos: Position, catalog: &TagCatalog) -> Vec<CompletionItem> {
     with(src, |m| complete::complete(m, m.li.offset(pos), catalog))
+}
+
+/// Complete using the open level's label, asset and text names.
+pub fn complete_with_names(src: &str, pos: Position, names: &Index) -> Vec<CompletionItem> {
+    complete_in_level(src, pos, names, false)
+}
+
+/// Typed completions followed by other matching level names.
+pub fn level_completion_menu(src: &str, pos: Position, names: &Index) -> Vec<CompletionItem> {
+    complete_in_level(src, pos, names, true)
+}
+
+fn complete_in_level(src: &str, pos: Position, names: &Index, related: bool) -> Vec<CompletionItem> {
+    with(src, |m| {
+        let off = m.li.offset(pos);
+        if m.all.iter().any(|t| t.k == scan::K::Comment && t.s < off && off <= t.e) {
+            return Vec::new();
+        }
+        map_names::completions(m, off, names, related)
+            .unwrap_or_else(|| complete::complete(m, off, tags::stock()))
+    })
+}
+
+/// The level item named here, including when a script label refers to it.
+pub fn map_name_at(src: &str, pos: Position, names: &Index) -> Option<Name> {
+    with(src, |m| map_names::at(m, m.li.offset(pos), names))
 }
 
 /// What the token at `pos` is: a name's declaration and its type there,

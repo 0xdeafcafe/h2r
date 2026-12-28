@@ -70,6 +70,7 @@ impl std::fmt::Display for Message {
 /// object (`object`, then `object_name`), which the literal then carries:
 /// the interpreter turns a name into the object ([`crate::cast`]).
 pub type Resolve<'a> = &'a dyn Fn(u16, &str, &[u8]) -> Option<u32>;
+pub type TagGroup<'a> = &'a dyn Fn(map::TagId) -> Option<map::FourCC>;
 
 /// What the compiler may use beyond the scenario and the catalog.
 #[derive(Default, Clone, Copy)]
@@ -83,6 +84,9 @@ pub struct Options<'a> {
     /// Names of scenario things as they are, read from its blocks by the
     /// caller.
     pub resolve: Option<Resolve<'a>>,
+    /// The class of a tag datum the resolver supplies, for the script's
+    /// tag-reference block. Existing references are retained.
+    pub tag_group: Option<TagGroup<'a>>,
 }
 
 /// The scenario with the source's definitions in it, and what changed.
@@ -321,6 +325,7 @@ struct Cx<'a> {
     scenario: &'a Scenario,
     catalog: &'a Catalog,
     resolve: Option<Resolve<'a>>,
+    tag_group: Option<TagGroup<'a>>,
     node_limit: Option<usize>,
     /// Name to the builtins with it: some share one and differ in how many
     /// arguments they take (`cs_go_to`).
@@ -380,6 +385,7 @@ impl<'a> Cx<'a> {
             scenario,
             catalog,
             resolve: options.resolve,
+            tag_group: options.tag_group,
             node_limit: options.node_limit,
             builtins,
             named,
@@ -1208,12 +1214,25 @@ impl<'a> Cx<'a> {
             }
         }
         let new_strings = self.strings.len() - s.strings.len();
+        let mut references = s.references.clone();
+        if let Some(group_of) = self.tag_group {
+            let mut used: BTreeSet<_> = references.iter().map(|reference| reference.id.0).collect();
+            for value in self.arena.iter().filter(|value| {
+                value.flags == ATOM && value.ty != FUNCTION_NAME && (32..=43).contains(&value.opcode)
+            }) {
+                let id = map::TagId(value.data);
+                if id != map::TagId::NULL && !used.contains(&id.0) && let Some(group) = group_of(id) {
+                    used.insert(id.0);
+                    references.push(crate::Reference { group, id });
+                }
+            }
+        }
         let scenario = Scenario {
             nodes,
             strings: std::mem::take(&mut self.strings),
             scripts,
             globals,
-            references: s.references.clone(),
+            references,
         };
         scenario
             .validate(self.catalog)

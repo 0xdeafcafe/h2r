@@ -61,6 +61,28 @@ fn set(app: &mut App, p: &P) -> Reply {
         ));
     }
     let name = p.opt_str("name")?.map(str::to_owned);
+    let preview = p.bool("preview")?;
+    let update_scripts = p.bool("update_scripts")?;
+    if preview || update_scripts {
+        if !matches!(kind, NameKind::Squad | NameKind::Volume) {
+            return Err(err(code::INVALID_PARAMS, "Only squads and trigger volumes support updating references"));
+        }
+        let name = name.as_deref().ok_or_else(|| {
+            err(code::INVALID_PARAMS, "A new name is required when updating references")
+        })?;
+        let index = p.usize("index")?;
+        let references = if preview {
+            app.preview_script_rename(kind, index, name)
+        } else {
+            app.rename_with_scripts(kind, index, name)
+        }
+        .map_err(|why| err(code::REFUSED, why))?;
+        return Ok(json!({
+            "name": named(open(app)?, kind, Some(index)),
+            "references": references,
+            "preview": preview,
+        }));
+    }
     match kind {
         NameKind::Object => {
             let (block, index) = p.entry(app)?;

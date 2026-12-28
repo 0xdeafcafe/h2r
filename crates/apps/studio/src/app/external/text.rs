@@ -170,6 +170,7 @@ pub fn context(l: &Loaded, scenario: Option<&scenario_edit::Scenario>) -> Contex
             .collect(),
         object_types,
         names: names.into_iter().map(|(k, v)| (k, v.into_iter().collect())).collect(),
+        name_index: None,
     }
 }
 

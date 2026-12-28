@@ -11,7 +11,7 @@ use code_edit::{Buffer, Completion, FindOptions, Language, Selection, Token};
 use dear_imgui_rs::{ButtonFlags, InvisibleButtonOptions, MouseButton, Ui};
 use input::Modifiers;
 
-use super::{caret_menu, doc_blocks, popup_width};
+use super::{MenuAction, MenuChoice, NameFilter, caret_menu, completion_window_active, doc_blocks, popup_width};
 use crate::app::rules_edit::{self, Choice, Edit, LensAction, LineNote};
 use crate::theme::{self, Fonts};
 use crate::ui::kit::focus;
@@ -74,6 +74,8 @@ pub(crate) struct Editor {
     over: Option<Query>,
     completions: Vec<Completion>,
     completion_manual: bool,
+    completion_filter: Option<NameFilter>,
+    completion_window: u32,
     choice: usize,
     follow_choice: bool,
     longest_line: usize,
@@ -147,6 +149,9 @@ impl Editor {
         if self.search.open {
             reveal |= self.search.draw(ui, &mut self.buffer, &mut self.focus_next);
         }
+        if self.painted.as_ref().is_some_and(|((revision, _), _)| *revision != self.buffer.revision()) {
+            self.completions.clear();
+        }
         self.refresh(language, view.diagnostic_stamp);
         if let Some(line) = view.fold {
             self.buffer.toggle_fold(line);
@@ -187,6 +192,7 @@ impl Editor {
             input::focus(canvas);
         }
         let nav = focus::owns(ui, canvas);
+        let menu_pointer = !click && completion_window_active(std::mem::take(&mut self.completion_window));
         if click || (nav && (!self.nav || ui.is_item_activated())) {
             self.keyboard = true;
         }
@@ -238,7 +244,7 @@ impl Editor {
                 link: false,
             });
         }
-        response.signature = self.lookup.as_ref().filter(|_| self.keyboard).and_then(|q| q.signature.clone());
+        response.signature = self.lookup.as_ref().filter(|_| self.keyboard || menu_pointer).and_then(|q| q.signature.clone());
         let query = self.lookup.as_ref().filter(|_| self.keyboard);
         let uses = query.map_or(&[][..], |q| q.uses.as_slice());
         let brackets = query.and_then(|q| q.brackets);
@@ -262,8 +268,11 @@ impl Editor {
         drop(font);
         self.context_menu(ui, language, hover, at, &mut response);
         let fixes = if response.close_fixes { &[][..] } else { view.fixes };
-        if self.keyboard && (!fixes.is_empty() || !self.completions.is_empty()) && geometry.contains_caret(at) {
+        if (self.keyboard || menu_pointer) && (!fixes.is_empty() || !self.completions.is_empty()) && geometry.contains_caret(at) {
             self.popup(ui, fonts, &format!("{id}-choices"), at, fixes, &mut response);
+            if menu_pointer && !ui.is_mouse_down(MouseButton::Left) {
+                self.focus_next = true;
+            }
         } else if let Some(byte) = response.hovered {
             self.hover(ui, fonts, byte, modifiers.command, language, faults);
         }
@@ -274,7 +283,7 @@ impl Editor {
             text.clear();
             text.push_str(self.buffer.text());
         }
-        response.focused = self.keyboard;
+        response.focused = self.keyboard || menu_pointer;
         if self.keyboard {
             input::register(ui, canvas, &self.buffer);
         }
@@ -286,6 +295,11 @@ impl Editor {
         let revision = (self.buffer.revision(), diagnostic_stamp);
         if self.painted.as_ref().is_some_and(|(stamp, _)| *stamp == revision) {
             return;
+        }
+        if self.painted.as_ref().is_some_and(|((_, stamp), _)| *stamp != diagnostic_stamp)
+            && !self.completions.is_empty()
+        {
+            self.complete(language, None, self.completion_manual);
         }
         let text = self.buffer.text();
         self.longest_line = text.split('\n').map(|line| paint::column(line, line.len())).max().unwrap_or_default();
@@ -322,25 +336,59 @@ impl Editor {
 
     fn popup(&mut self, ui: &Ui, fonts: &Fonts, id: &str, at: [f32; 2], fixes: &[Choice], response: &mut Response) {
         let is_fix = !fixes.is_empty();
-        let rows: Vec<(&str, &str)> = if is_fix {
-            fixes.iter().map(|c| (c.label.as_str(), c.detail.as_str())).collect()
+        let visible = self.visible_completions();
+        let rows: Vec<_> = if is_fix {
+            fixes.iter().map(|c| MenuChoice {
+                label: &c.label, detail: &c.detail, kind: None, secondary: None,
+            }).collect()
         } else {
-            self.completions.iter().map(|c| (c.label.as_str(), c.detail.as_str())).collect()
+            visible.iter().map(|&i| {
+                let c = &self.completions[i];
+                MenuChoice { label: &c.label, detail: &c.detail, kind: c.kind.as_deref(), secondary: c.secondary.as_deref() }
+            }).collect()
         };
+        if rows.is_empty() {
+            return;
+        }
+        self.choice = self.choice.min(rows.len() - 1);
         let details = if is_fix {
             fixes.get(self.choice).map_or("", |c| c.doc.as_str())
         } else {
-            self.completions.get(self.choice).map_or("", |c| c.documentation.as_str())
+            self.completions[visible[self.choice]].documentation.as_str()
         };
-        let docs = match response.signature.as_deref() {
-            Some(signature) if !is_fix => format!("```\n{signature}\n```\n\n{details}"),
-            _ => details.to_owned(),
-        };
+        let signature = if is_fix { Some("Quick fixes") } else { response.signature.as_deref() };
+        let available: Vec<_> = self.completions.iter().map(|c| NameFilter::for_kind(c.kind.as_deref())).collect();
+        let filters = (!is_fix).then_some((self.completion_filter, available.as_slice()));
         let follow = std::mem::take(&mut self.follow_choice);
-        if let Some(which) = caret_menu(ui, fonts, id, at, is_fix.then_some("Quick fixes"), &rows, self.choice, follow, &docs) {
-            self.accept(which, fixes, response);
-            self.focus_next = true;
+        let (action, window) = caret_menu(ui, fonts, id, at, signature, &rows, self.choice, follow, details, filters);
+        self.completion_window = window;
+        match action {
+            Some(MenuAction::Pick(which)) => {
+                self.accept(if is_fix { which } else { visible[which] }, fixes, response);
+                self.focus_next = true;
+            }
+            Some(MenuAction::Filter(filter)) => {
+                self.completion_filter = filter;
+                self.choice = 0;
+                self.follow_choice = true;
+                self.focus_next = true;
+            }
+            None => {}
         }
+    }
+
+    fn visible_completions(&mut self) -> Vec<usize> {
+        let Some(filter) = self.completion_filter else {
+            return (0..self.completions.len()).collect();
+        };
+        let visible: Vec<_> = self.completions.iter().enumerate()
+            .filter_map(|(i, c)| (NameFilter::for_kind(c.kind.as_deref()) == filter).then_some(i))
+            .collect();
+        if visible.is_empty() {
+            self.completion_filter = None;
+            return (0..self.completions.len()).collect();
+        }
+        visible
     }
 
     fn accept(&mut self, which: usize, fixes: &[Choice], response: &mut Response) {

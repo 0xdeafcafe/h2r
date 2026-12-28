@@ -423,6 +423,49 @@ impl Scenario {
         std::str::from_utf8(self.string_bytes(offset)?)
             .map_err(|_| invalid("non-UTF-8 script symbol"))
     }
+
+    /// Change the source spelling of symbolic atoms without changing their
+    /// compiled values, other atoms that share their spelling, or their slots.
+    pub fn with_symbol_spellings(&self, spellings: &BTreeMap<Datum, String>) -> Result<Self> {
+        let mut out = self.clone();
+        let mut offsets = BTreeMap::new();
+        let mut at = 0;
+        for token in self.strings.split_inclusive(|&byte| byte == 0) {
+            if let Some(text) = token.strip_suffix(&[0]) {
+                offsets.entry(text).or_insert(at as u32);
+            }
+            at += token.len();
+        }
+        for (&datum, spelling) in spellings {
+            let node = self.node(datum)?;
+            let Some(was) = self.word_of(datum)? else {
+                return Err(invalid("only a symbolic atom can be given a new spelling"));
+            };
+            if was == spelling {
+                continue;
+            }
+            let bytes = spelling.as_bytes();
+            if bytes.is_empty() || bytes.len() > MAX_TOKEN_BYTES || bytes.contains(&0) {
+                return Err(invalid("invalid script symbol spelling"));
+            }
+            let offset = if let Some(&offset) = offsets.get(bytes) {
+                offset
+            } else {
+                if out.strings.len() + bytes.len() + 1 > MAX_STRING_BYTES {
+                    return Err(invalid("the script string table is full"));
+                }
+                let offset = out.strings.len() as u32;
+                out.strings.extend_from_slice(bytes);
+                out.strings.push(0);
+                offsets.insert(bytes, offset);
+                offset
+            };
+            out.nodes[datum.slot()].string_offset = offset;
+            debug_assert_eq!(node.data, out.nodes[datum.slot()].data);
+        }
+        Ok(out)
+    }
+
     pub fn roots(&self) -> impl Iterator<Item = Datum> + '_ {
         self.globals
             .iter()

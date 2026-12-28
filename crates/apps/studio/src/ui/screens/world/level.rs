@@ -10,7 +10,7 @@ use forge_doc::VolumeRow;
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
-use scenario_edit::{BlockKind, LabelKind, Scenario, Stood};
+use scenario_edit::{BlockKind, LabelKind, NameKind, Scenario, Stood};
 use water_edit::LEVEL;
 
 use super::{items, links, parts};
@@ -28,7 +28,8 @@ use crate::app::world_tool::{self, WorldTool};
 use crate::app::{Action, App, EncounterAction, tag_api};
 use crate::theme;
 use crate::ui::interact;
-use crate::ui::kit::button::{Tool, ToolHit};
+use crate::ui::kit::button::{Button, Tool, ToolHit};
+use crate::ui::kit::dialog::{Dialog, Foot};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -88,6 +89,14 @@ enum Named {
 }
 
 impl Named {
+    fn script_rename(self) -> Option<(NameKind, usize)> {
+        match self {
+            Self::Object(_) => None,
+            Self::Volume(index) => Some((NameKind::Volume, index)),
+            Self::Squad(index) => Some((NameKind::Squad, index)),
+        }
+    }
+
     fn set(self, name: String) -> Action {
         match self {
             Self::Object((block, index)) => Action::NameObject { block, index, name: Some(name) },
@@ -98,6 +107,14 @@ impl Named {
             }),
         }
     }
+}
+
+struct RenameOffer {
+    named: Named,
+    name: String,
+    count: Result<usize, String>,
+    placement: u64,
+    error: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -247,6 +264,7 @@ pub(in crate::ui) struct Level {
     seen_squad: Option<usize>,
     seen_tool: WorldTool,
     naming: Option<Draft<Named>>,
+    rename_offer: Option<RenameOffer>,
     named_world: u64,
     seen_structure: Option<u32>,
     /// The row to bring into view this frame.
@@ -265,7 +283,7 @@ impl Default for Level {
         open.insert("level-cameras".into());
         open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
         Self { classified: None, here: BTreeSet::new(), open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None, linked: None, link_targets: BTreeSet::new(),
-            sweep: None, box_select: false, seen_camera: None, seen_volume: None, seen_squad: None, seen_tool: WorldTool::Select, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
+            sweep: None, box_select: false, seen_camera: None, seen_volume: None, seen_squad: None, seen_tool: WorldTool::Select, naming: None, rename_offer: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
     }
 }
 
@@ -1507,6 +1525,7 @@ impl Level {
         let world = cx.app.session.world_rev();
         if self.named_world != world {
             self.naming = None;
+            self.rename_offer = None;
             self.linked = None;
             self.link_targets.clear();
             self.sweep = None;
@@ -1732,15 +1751,18 @@ impl Level {
         // The row draws from the old document. Apply its rename after the
         // tree has finished reading that document, and keep a refused draft.
         if let Some((named, name)) = renamed {
-            match cx.app.perform(named.set(name), false) {
-                Ok(_) => self.naming = None,
-                Err(why) => {
-                    if let Some(draft) = self.naming.as_mut() {
-                        draft.refuse(why.to_string());
-                    }
-                }
+            let count = named.script_rename()
+                .map_or(Ok(0), |(kind, index)| cx.app.preview_script_rename(kind, index, &name)
+                    .map(|references| references.total()));
+            if count != Ok(0) {
+                self.rename_offer = Some(RenameOffer {
+                    named, name, count, placement: cx.app.session.placement_rev(), error: None,
+                });
+            } else {
+                self.apply_rename(cx.app, named, name);
             }
         }
+        self.offer_script_rename(cx);
         // A row that is not drawn cannot be brought into view.
         self.to = None;
         let room = [cx.room[0], 5.0 * size::ROW];
@@ -1751,6 +1773,71 @@ impl Level {
             cx.app.filter.clear();
         }
         drag::scroll_near_edge(ui);
+    }
+
+    fn apply_rename(&mut self, app: &mut App, named: Named, name: String) {
+        match app.perform(named.set(name), false) {
+            Ok(_) => self.naming = None,
+            Err(why) => {
+                if let Some(draft) = self.naming.as_mut() {
+                    draft.refuse(why.to_string());
+                }
+            }
+        }
+    }
+
+    fn offer_script_rename(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(mut offer) = self.rename_offer.take() else { return };
+        let Some((kind, index)) = offer.named.script_rename() else { return };
+        let mut open = true;
+        let mut rename_only = false;
+        Dialog::new("Rename###level-name-references").show(cx.ui, &mut open, |dialog| {
+            let stale = (offer.placement != cx.app.session.placement_rev())
+                .then_some("The level changed. Cancel and open Rename again");
+            dialog.body(|| {
+                match &offer.count {
+                    Ok(count) => {
+                        let word = if *count == 1 { "reference" } else { "references" };
+                        dialog.ask(
+                            "Update the script references?",
+                            &format!("Renaming to {} changes {count} script {word}. Undo takes the name and the script edits back together.", offer.name),
+                        );
+                    }
+                    Err(why) => dialog.ask("Script references are unavailable", why),
+                }
+                if let Some(why) = &offer.error {
+                    dialog.error(why);
+                }
+                if let Some(why) = stale {
+                    dialog.error(why);
+                }
+            });
+            let only = Button::new("level-rename-only", "Rename only", "Changes the level name alone").off(stale);
+            let off = stale.or_else(|| offer.count.as_ref().err().map(String::as_str));
+            match dialog.actions("level-rename-scripts", "Update scripts", false, off, Some(only)) {
+                Some(Foot::Does) => match cx.app.rename_with_scripts(kind, index, &offer.name) {
+                    Ok(_) => true,
+                    Err(why) => {
+                        offer.placement = cx.app.session.placement_rev();
+                        offer.error = Some(why);
+                        false
+                    }
+                },
+                Some(Foot::Other) => {
+                    rename_only = true;
+                    true
+                }
+                Some(Foot::Leaves) => true,
+                None => false,
+            }
+        });
+        if rename_only {
+            self.apply_rename(cx.app, offer.named, offer.name);
+        } else if open {
+            self.rename_offer = Some(offer);
+        } else {
+            self.naming = None;
+        }
     }
 
     fn select_visible(&mut self, cx: &mut Cx<'_, '_>, height: f32) {

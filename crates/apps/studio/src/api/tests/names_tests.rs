@@ -145,3 +145,48 @@ fn a_device_group_is_added_named_and_given_to_a_machine() {
         "a machine names it"
     );
 }
+
+#[test]
+fn volume_and_script_references_step_together() {
+    use crate::app::scripts::tests::{exe, tables};
+
+    let t = Temp::new("names-script-rename");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let map = t.path("example.map");
+    let mut bytes = fixture::fixture_with_named_volumes();
+    let payload = &mut bytes[fixture::sfile(0)..fixture::sfile(fixture::SCNR_SIZE)];
+    tables().write(payload, fixture::META + fixture::SCNR as u32, 0xa00);
+    std::fs::write(&map, bytes).unwrap();
+    std::fs::write(t.path("default.xbe"), exe().xbe()).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    app.session.set_allow_growth(true);
+    let rules = "rules \"Example\" 1\ntype slayer\n\nlabel yard: zone\n";
+    app.rules.opened = true;
+    app.rules.set_text(rules.to_owned());
+
+    let edit = |preview| json!({
+        "kind": "volume", "index": 0, "name": "cellar",
+        "preview": preview, "update_scripts": true,
+    });
+    let before = call(&mut api, &mut app, m::NAMES_SET, edit(true));
+    assert_eq!(before["name"]["name"], "yard");
+    assert_eq!(before["references"], json!({"compiled": 1, "drafts": 0, "game_type": 1}));
+    let compiled = |app: &App, name: &str| {
+        assert!(app.scripts_loaded().unwrap().entry(hs::Item::Script(1)).unwrap().source.source.contains(name));
+    };
+    compiled(&app, "(invented_watch zone)");
+    let after = call(&mut api, &mut app, m::NAMES_SET, edit(false));
+    assert_eq!(after["name"]["name"], "cellar");
+    compiled(&app, "(invented_watch cellar)");
+    assert!(app.rules.text.contains("= \"cellar\""));
+
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}));
+    assert_eq!(app.session.volumes().unwrap().triggers[0].name.as_deref(), Some("yard"));
+    compiled(&app, "(invented_watch zone)");
+    assert_eq!(app.rules.text, rules);
+    call(&mut api, &mut app, m::DOC_REDO, json!({"doc": "map"}));
+    assert_eq!(app.session.volumes().unwrap().triggers[0].name.as_deref(), Some("cellar"));
+    compiled(&app, "(invented_watch cellar)");
+    assert!(app.rules.text.contains("= \"cellar\""));
+}

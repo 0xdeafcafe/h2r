@@ -9288,6 +9288,7 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "lztans",
+ "memchr",
  "memmap2",
  "meshopt",
  "mime_guess",

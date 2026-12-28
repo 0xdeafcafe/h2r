@@ -78,6 +78,9 @@ fn snippets_insert_their_defaults_and_words_end_at_the_cursor() {
         documentation: ide::Markup::markdown(""),
         insert_text: "score(${1:p}, ${2:n})$0".into(),
         insert_text_format: ide::SNIPPET,
+        map_name: None,
+        secondary: None,
+        text_edit: None,
         sort_text: String::new(),
     };
     assert_eq!(plain_insert(&item), "score(p, n)");
@@ -224,6 +227,9 @@ fn item(label: &str, sort: &str) -> ide::CompletionItem {
         documentation: ide::Markup::markdown(""),
         insert_text: label.into(),
         insert_text_format: ide::PLAIN_TEXT,
+        map_name: None,
+        secondary: None,
+        text_edit: None,
         sort_text: sort.into(),
     }
 }

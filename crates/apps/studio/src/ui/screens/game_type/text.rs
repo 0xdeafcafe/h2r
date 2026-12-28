@@ -33,13 +33,18 @@ pub(in crate::ui) fn text_alone(ui: &Ui, app: &mut App, fonts: &Fonts, height: f
 /// The text, `height` tall. **Run in game** on the header reloads it; the
 /// check asked for there is the caller's to show.
 pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32, outline: &mut Outline, score: Option<&ScoreFix>) -> Said {
-    app.sync_rules_code_tags();
+    app.sync_rules_names();
     let (mut notes, mut said) = (Vec::new(), Said::default());
     crate::ui::kit::pane::window::code(ui, "##rules-body", height, || {
         (notes, said) = editor(ui, &mut app.rules, fonts, score, outline.fold.take());
     });
     for note in notes {
         app.info(note);
+    }
+    if let Some(target) = app.rules.name_jump.take()
+        && let Err(why) = app.open_script_target(target)
+    {
+        app.info(why);
     }
     if said.lens == Some(LensAction::Run) {
         super::game::reload(app);
@@ -48,16 +53,20 @@ pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32, outline: 
 }
 
 struct Rules<'a> {
-    tags: Option<&'a ide::TagCatalog>,
+    names: Option<&'a script_names::Index>,
     diagnostics: &'a [ide::Diagnostic],
 }
 
 impl Rules<'_> {
     fn menu(&self, text: &str, byte: usize, manual: bool) -> Vec<Completion> {
         let from = rules_edit::completion_start(text, byte);
-        rules_edit::code_menu(text, byte, self.tags, manual).into_iter()
+        rules_edit::code_menu(text, byte, self.names, manual).into_iter()
             .map(|choice| rules_edit::code_completion(text, from..byte, choice))
             .collect()
+    }
+
+    fn level_name(&self, text: &str, byte: usize) -> Option<script_names::Name> {
+        ide::map_name_at(text, rules_edit::position_at(text, byte), self.names?)
     }
 }
 
@@ -83,7 +92,13 @@ impl Language for Rules<'_> {
     }
 
     fn hover(&self, text: &str, byte: usize) -> Option<String> {
-        let hover = ide::hover(text, rules_edit::position_at(text, byte)).map(|h| h.markdown);
+        let hover = self.level_name(text, byte).map(|name| {
+            if name.target.is_some() {
+                format!("{} · {}\n\n{}\n\nF12 or Cmd+click to open", name.name, name.kind, name.detail)
+            } else {
+                format!("{} · {}\n\n{}", name.name, name.kind, name.detail)
+            }
+        }).or_else(|| ide::hover(text, rules_edit::position_at(text, byte)).map(|h| h.markdown));
         let quick_fixes = rules_edit::diagnostics_at(self.diagnostics, rules_edit::position_at(text, byte))
             .iter().any(|d| !d.fixes.is_empty());
         match (hover, quick_fixes) {
@@ -99,6 +114,11 @@ impl Language for Rules<'_> {
 
     fn definition(&self, text: &str, byte: usize) -> Option<usize> {
         rules_edit::definition_at(text, byte)
+    }
+
+    fn is_link(&self, text: &str, byte: usize) -> bool {
+        self.definition(text, byte).is_some()
+            || self.level_name(text, byte).is_some_and(|name| name.target.is_some())
     }
 
     fn uses(&self, text: &str, byte: usize) -> Vec<Range<usize>> {
@@ -155,7 +175,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>,
     let line_notes = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses);
     let fixes = r.menu.as_ref().filter(|m| m.kind == MenuKind::Fixes)
         .map_or(&[][..], |m| m.choices.as_slice());
-    let language = Rules { tags: r.tags.as_ref().map(|(_, tags)| tags.as_ref()), diagnostics: &r.analysis.diagnostics };
+    let language = Rules { names: r.level_names.as_ref(), diagnostics: &r.analysis.diagnostics };
     let result = r.code_editor.show(ui, fonts, "##rules-text", &mut r.text, &language, View {
         cursor: r.want_cursor.take(),
         edit: r.edit.take(),
@@ -164,6 +184,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>,
         notes: &line_notes,
         fixes,
         fold,
+        diagnostic_stamp: r.level_names_revision,
         ..Default::default()
     });
     r.cursor = result.cursor;

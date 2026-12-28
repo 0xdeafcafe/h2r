@@ -71,6 +71,7 @@ impl Change {
 #[derive(Clone, Debug)]
 struct Action {
     changes: Vec<Vec<Change>>,
+    transaction: Option<u64>,
     before: Vec<Selection>,
     after: Vec<Selection>,
     marks_before: BTreeMap<u64, usize>,
@@ -741,14 +742,18 @@ impl Buffer {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        self.undo.back().is_some_and(|action| action.transaction.is_none())
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        self.redo.last().is_some_and(|action| action.transaction.is_none())
     }
 
     pub fn undo(&mut self) -> bool {
+        self.can_undo() && self.undo_action()
+    }
+
+    fn undo_action(&mut self) -> bool {
         let Some(action) = self.undo.pop_back() else {
             return false;
         };
@@ -758,12 +763,35 @@ impl Buffer {
     }
 
     pub fn redo(&mut self) -> bool {
+        self.can_redo() && self.redo_action()
+    }
+
+    fn redo_action(&mut self) -> bool {
         let Some(action) = self.redo.pop() else {
             return false;
         };
         self.restore_action(&action, true);
         self.undo.push_back(action);
         true
+    }
+
+    /// Leave the latest edit to the owner of a transaction spanning buffers.
+    pub fn own_last_edit(&mut self, transaction: u64) {
+        if let Some(action) = self.undo.back_mut() {
+            action.transaction = Some(transaction);
+            self.last_typing = None;
+        }
+    }
+
+    /// Step the owner's transaction once it reaches the edge of local history.
+    pub fn step_owned_edit(&mut self, transaction: u64, undo: bool) -> bool {
+        if undo {
+            self.undo.back().and_then(|action| action.transaction) == Some(transaction)
+                && self.undo_action()
+        } else {
+            self.redo.last().and_then(|action| action.transaction) == Some(transaction)
+                && self.redo_action()
+        }
     }
 
     fn restore_action(&mut self, action: &Action, forward: bool) {
@@ -1058,6 +1086,7 @@ impl Buffer {
             }
             self.undo.push_back(Action {
                 changes: vec![changes],
+                transaction: None,
                 before,
                 after: self.cursors.clone(),
                 marks_before: marks_before.unwrap_or_default(),

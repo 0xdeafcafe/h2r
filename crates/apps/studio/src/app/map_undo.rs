@@ -399,6 +399,13 @@ impl App {
                     self.error(format!("refused: {why}"));
                     return true;
                 }
+                if let Some(result) = self.step_script_rename(serial, undo) {
+                    match result {
+                        Ok(()) => self.info(self.session.status().to_owned()),
+                        Err(why) => self.error(why),
+                    }
+                    return true;
+                }
                 let done = if undo { self.session.undo() } else { self.session.redo() };
                 if done {
                     self.info(self.session.status().to_owned());

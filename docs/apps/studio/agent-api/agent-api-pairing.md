@@ -668,7 +668,11 @@ One game session per Studio instance, launched or connected locally or through a
   off (a squad always has one); leaving `name` out is `INVALID_PARAMS`. A
   name another thing of the kind has is `REFUSED`
   ([scenario-editor.md](../../../tools/scenario-edit/scenario-editor.md),
-  "Names"). `script.compile` finds the names as they are.
+  "Names"). For a squad or trigger volume, `preview: true` counts references
+  in the compiled level scripts, open drafts and open game type script.
+  `update_scripts: true` updates those references in the rename's undo step.
+  Undo or Redo refuses if another edit changes an affected script before the
+  step is taken. `script.compile` finds the names as they are.
 - **Level collision.** `collision.surfaces` lists every surface of each
   structure BSP's collision BSP (`scenario_edit::collision_view`) with
   its plane (`[nx, ny, nz, d]`, the flip bit applied), raw `flags`

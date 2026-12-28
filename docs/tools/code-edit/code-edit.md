@@ -17,6 +17,9 @@ one undo step across all cursors. Folds and mark anchors follow the source
 through edits. A fold keeps its header visible and keeps the hidden source
 in the editor.
 
+An edit owned by the level rename is stepped through World Undo and Redo.
+The source buffer keeps its surrounding typing history.
+
 `Editor::show` paints the viewport from visible source rows and diagnostic
 bands. The document's language adapter supplies token kinds, folds,
 completions, signatures, hover help and navigation. The Edit menu
@@ -26,8 +29,8 @@ routes its history and clipboard actions to the source with the keyboard.
 
 | Source | Language service |
 |---|---|
-| Level script | `hs::ide` and the level's script and object context |
-| Game type | `rules::ide`, the level's tags and the Rules editor's checks and fixes |
+| Level script | `hs::ide` and the open level's name index |
+| Game type | `rules::ide`, the same name index and the Rules editor's checks and fixes |
 | Agent | [Script and game type methods](../../apps/studio/agent-api/agent-api-methods-scripts.md) |
 
 | Action | Key or gesture |

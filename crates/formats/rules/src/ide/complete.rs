@@ -47,6 +47,9 @@ fn item(
         insert_text: insert.into(),
         insert_text_format: format,
         sort_text: String::new(),
+        map_name: None,
+        secondary: None,
+        text_edit: None,
     }
 }
 
@@ -847,7 +850,7 @@ fn voice_names(m: &Model, si: usize) -> Vec<CompletionItem> {
     }
 }
 
-fn wanted(m: &Model, i: usize) -> Option<Type> {
+pub(super) fn wanted(m: &Model, i: usize) -> Option<Type> {
     let (ni, commas) = info::enclosing_call(m, i)?;
     let name = m.text(&m.code[ni]);
     if let Some(d) = m.top_kind(name, DefKind::Fn) {

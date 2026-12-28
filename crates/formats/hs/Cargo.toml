@@ -14,6 +14,7 @@ status = "decoding done, VM checks supported campaign script executions against 
 fixture = []
 
 [dependencies]
+script-names = { path = "../../tools/script-names" }
 map.workspace = true
 xbe.workspace = true
 thiserror.workspace = true

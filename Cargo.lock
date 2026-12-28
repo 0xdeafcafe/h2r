@@ -6976,6 +6976,7 @@ version = "0.1.0"
 dependencies = [
  "iced-x86",
  "map",
+ "script-names",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -11545,6 +11546,7 @@ dependencies = [
  "content",
  "content-hash",
  "game-markers",
+ "script-names",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -12068,6 +12070,15 @@ dependencies = [
  "runtime",
  "simd",
  "x87",
+]
+
+[[package]]
+name = "script-names"
+version = "0.1.0"
+dependencies = [
+ "memchr",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -13618,6 +13629,7 @@ dependencies = [
  "resvg",
  "rules",
  "scenario-edit",
+ "script-names",
  "serde",
  "serde_json",
  "serde_yaml_ng",

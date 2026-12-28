@@ -83,9 +83,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SCRIPT_AT,
-        "Language information at a place in the live draft (default: the definition shown). line and UTF-16 col count from one. Answers the hover, signature, completions and problems at the caret",
-        r#"{"name?":"string","line":"integer","col":"integer"}"#,
-        r#"{"hover":"string (markdown)|null","signature":"string|null","completions":"[{label,detail}]","problems":"[{line,col,span:[start,end],severity,message}]"}"#,
+        "Language information at a place in the live draft (default: the definition shown). line and UTF-16 col count from one. source can supply a draft. jump opens the level definition at that place",
+        r#"{"name?":"string","source?":"string","line":"integer","col":"integer","jump?":"boolean"}"#,
+        r#"{"hover":"string (markdown)|null","signature":"string|null","map_name":"object|null","completions":"[{label,detail,map_name,text,cursor}]","fixes":"[{label,text,cursor}]","problems":"[{line,col,span:[start,end],severity,message}]"}"#,
         r#"{"name":"main","line":2,"col":3}"#,
     ),
     def(
@@ -340,6 +340,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
 /// Reads the draft as it appears when the Scripts page next reconciles it
 /// with the level. Analysis uses the page's language service and context.
 fn code_text(app: &mut App, method: &str, p: &P) -> Reply {
+    if method != m::SCRIPT_REPLACE {
+        app.sync_tags();
+    }
     let item = pick(app, p.opt_str("name")?)?;
     let l = loaded(app)?;
     let e = l.entry(item).ok_or_else(|| err(code::REFUSED, "The definition is gone"))?;
@@ -369,25 +372,42 @@ fn code_text(app: &mut App, method: &str, p: &P) -> Reply {
         return Ok(result);
     }
 
+    let text = if method == m::SCRIPT_AT { p.opt_str("source")?.unwrap_or(text) } else { text };
     let at = (method == m::SCRIPT_AT).then(|| text_byte(text, p)).transpose()?;
-    let language = Language::new(crate::app::external::context(l, app.session.scenario()));
+    let language = Language::new(app.script_context(l));
     let ahead = language.declarations(l, &key);
     let source = language.source(&ahead, text);
     let analysis = source.analyse();
     if let Some(at) = at {
-        let completions: Vec<Value> = source.completions(at).into_iter()
-            .map(|c| json!({"label": c.label, "detail": c.detail}))
-            .collect();
+        let rows = |choices: Vec<crate::app::scripts::nav::code::Choice>| {
+            choices.into_iter().filter(|c| c.secondary.is_none()).take(50).map(|c| json!({
+                "label": c.label,
+                "detail": c.detail,
+                "map_name": c.map_name,
+                "text": c.edit.text,
+                "cursor": c.edit.cursor,
+            })).collect::<Vec<_>>()
+        };
         let problems: Vec<Value> = analysis.problems.iter()
             .filter(|d| (d.start..=d.end).contains(&at))
             .map(problem_json)
             .collect();
-        return Ok(json!({
+        let named = source.level_name_at(at);
+        let result = json!({
             "hover": source.hover(at),
             "signature": source.signature(at),
-            "completions": completions,
+            "map_name": named,
+            "completions": rows(source.completions(at)),
+            "fixes": rows(source.fixes(at)),
             "problems": problems,
-        }));
+        });
+        drop(drafts);
+        if p.bool("jump")? {
+            let target = named.and_then(|name| name.target)
+                .ok_or_else(|| err(code::REFUSED, "No level definition at that position"))?;
+            app.open_script_target(target).map_err(|why| err(code::REFUSED, why))?;
+        }
+        return Ok(result);
     }
     Ok(json!({
         "name": e.source.name,

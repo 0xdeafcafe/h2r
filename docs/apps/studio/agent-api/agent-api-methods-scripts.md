@@ -48,7 +48,7 @@ size. Halo 2 has no voting: it draws an entry at random by weight, so
 |---|---|---|
 | Read live text and problems | `script.text {name?}` | `rules.get {text: true}` |
 | Replace a range | `script.replace {name?, start, end, source, was?}` | `rules.set {start, end, source, was?}` |
-| Read problems and completions at a place | `script.at {name?, line, col}` | `rules.at {line, col}` |
+| Read problems and completions at a place | `script.at {name?, line, col, source?, jump?}` | `rules.at {line, col, jump?}` |
 
 For level scripts, omit `name` to use the definition shown in Scripts.
 `script.text` returns the draft's `text`, `name`, `item` (`script` or
@@ -72,6 +72,13 @@ The two `at` calls take one-based `line` and UTF-16 `col`. Both answer
 `detail`) and `problems` touching the caret. Each problem has `line`,
 `col`, `span` (the UTF-8 byte range), `severity` and `message`. Rules
 problems also have `code`.
+
+When the token names a level entry, `map_name` gives its name, kind, detail
+and target. Typed level completions carry the same field. `jump: true`
+opens that target. Rules can also jump to a local declaration.
+
+`script.at` accepts a `source` override for inspecting an edited definition
+before it is applied to the draft.
 
 ## Notes
 

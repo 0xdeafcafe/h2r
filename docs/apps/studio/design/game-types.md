@@ -89,13 +89,16 @@ whether a host can grant each one.
 | Beside a line | Its number and, in a separate gutter, the severity of its worst problem |
 | After a line, faint | The names of a call's arguments, a setting read out, what a handler costs |
 | After the `rules` line | **Check** shows that pane, **Run in game** reloads |
-| ⌘ and a click on a name | Goes to where it is declared |
+| **F12** or **Cmd** and a click on a name | Goes to the declaration or opens the named thing in the level |
+| **Cmd+.** | Offers quick fixes, including a replacement for a misspelled level name |
 | Every use of the name at the cursor | Marked, while the text has the keyboard |
 | **Cmd+F**, **Cmd+H** | Find or replace within the script |
 | **Cmd+Z**, **Shift+Cmd+Z** | Undo or redo a source edit while the text has the keyboard |
 
-The language is `rules::ide`, which `h2 rules lsp` gives other editors, so
-Studio, VS Code and Zed complete, explain and correct a script alike.
+The language is `rules::ide`, shared with VS Code and Zed through
+`h2 rules lsp`. Studio adds names from the open level, including unsaved edits.
+Matching names that fit the parameter come first. The icons below the list
+filter by kind, and Return inserts the selected name.
 
 Two bands come over the text when there is something to answer. One asks for a
 new name. The other shows when the file changed on disk and the script has

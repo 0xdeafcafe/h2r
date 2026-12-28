@@ -53,12 +53,21 @@ scripts are shown. Each definition keeps its own source undo history.
 |---|---|
 | A `(`, a name or **Ctrl+Space** | The list of what can stand there |
 | The pointer over a name | What it is, what is wrong with it, and where a press with **Cmd** held goes |
-| **Cmd** and a press | Shows the script or global, selects the object or volume in the level, or opens the tag |
+| **F12** or **Cmd** and a press | Shows the script or global, selects the named thing in the level, or opens the tag |
+| **Cmd+.** | Quick fixes at the cursor, including the nearest level name for a misspelling |
 | **Cmd+Return** | Check |
 | **Cmd+F**, **Cmd+H** | Find or replace within this definition |
 | **Cmd+Z**, **Shift+Cmd+Z** | Undo or redo a source edit while the text has the keyboard |
 | **Option+Shift+F** | Format the definition |
 | A gutter arrow | Fold or expand the body while keeping the original line numbers |
+
+The suggestion list starts with names that fit the parameter. Other matches
+from the level have their own heading. The icons along the bottom filter the
+list by kind, and Return inserts the selected name. Renaming a squad or
+trigger volume in the Level outliner can also update references in both
+script editors.
+
+World Undo takes the placement rename and its script edits together.
 
 When the level's own text of a script changes under changes made here, a band
 over the text asks: **Keep mine** or **Take the level's**.
