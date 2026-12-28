@@ -202,6 +202,7 @@ impl<B: Backend> Desk<'_, B> {
             out: &part,
             strict: false,
             going: None,
+            every: None,
         };
         let mut used = 0;
         let mut unused = 0;

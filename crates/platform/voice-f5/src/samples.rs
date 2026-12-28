@@ -59,15 +59,15 @@ impl Samples {
 
 /// A recorded line of the voice.
 #[derive(Clone, Debug, PartialEq)]
-struct Row {
-    path: PathBuf,
+pub(crate) struct Row {
+    pub(crate) path: PathBuf,
     text: String,
     /// Its words are the ones that were written for it, not heard.
     sure: bool,
     ms: usize,
 }
 
-fn rows(lines: &Path) -> Result<Vec<Row>> {
+pub(crate) fn rows(lines: &Path) -> Result<Vec<Row>> {
     let dir = lines.parent().unwrap_or(Path::new("."));
     let mut out = Vec::new();
     for line in fs::read_to_string(lines)
@@ -96,7 +96,7 @@ fn rows(lines: &Path) -> Result<Vec<Row>> {
 
 /// The row to copy: the one named, else one of 3 to 10 s nearest 7 s, with
 /// words that are sure before any other, else the longest up to 12 s.
-fn pick<'a>(rows: &'a [Row], like: Option<&str>) -> Result<&'a Row> {
+pub(crate) fn pick<'a>(rows: &'a [Row], like: Option<&str>) -> Result<&'a Row> {
     if let Some(part) = like {
         return rows
             .iter()
@@ -110,7 +110,7 @@ fn pick<'a>(rows: &'a [Row], like: Option<&str>) -> Result<&'a Row> {
         .context("no line is short enough to copy the voice from")
 }
 
-fn words(text: &str) -> Vec<&str> {
+pub(crate) fn words(text: &str) -> Vec<&str> {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -134,6 +134,43 @@ fn list(words: &[&str], copied: &Row, taught: &Path, weights: &[u8], seed: u64) 
         out.push_str(&format!("{:02}  {w}\n", i + 1));
     }
     out
+}
+
+/// Says `text` as `copied` is said, into `file`, whole or not at all. The
+/// answer tells how long it is and how long it took.
+pub(crate) fn take_of<B: Backend>(
+    model: &Model<B>,
+    reference: &[f32],
+    copied: &Row,
+    text: &str,
+    seed: u64,
+    file: &Path,
+) -> Result<String> {
+    let start = Instant::now();
+    let line = Line {
+        prompt: &copied.text,
+        text,
+        steps: STEPS,
+        seed,
+        speed: 1.,
+        initial: None,
+    };
+    let mut samples = model.synthesize(reference, &line)?.samples;
+    let peak = samples.iter().fold(0.0_f32, |a, s| a.max(s.abs()));
+    within_scale(&mut samples);
+    let part = file.with_extension("part");
+    audio::write(&part, &samples)?;
+    fs::rename(&part, file)?;
+    let loud = if peak >= 1. {
+        format!("  {:.1} dB past full scale", 20. * peak.log10())
+    } else {
+        String::new()
+    };
+    Ok(format!(
+        "{:.1} s of speech in {}{loud}",
+        samples.len() as f32 / RATE as f32,
+        clock(start.elapsed().as_secs_f32())
+    ))
 }
 
 /// Says every line twice, passing over the takes that are there already.
@@ -193,31 +230,8 @@ pub fn run<B: Backend>(
             model.load_adapter(&taught)?;
             now = *who;
         }
-        let start = Instant::now();
-        let line = Line {
-            prompt: &copied.text,
-            text: words[*i],
-            steps: STEPS,
-            seed: ask.seed,
-            speed: 1.,
-            initial: None,
-        };
-        let mut samples = model.synthesize(&reference, &line)?.samples;
-        let peak = samples.iter().fold(0.0_f32, |a, s| a.max(s.abs()));
-        within_scale(&mut samples);
-        let part = file.with_extension("part");
-        audio::write(&part, &samples)?;
-        fs::rename(&part, file)?;
-        let loud = if peak >= 1. {
-            format!("  {:.1} dB past full scale", 20. * peak.log10())
-        } else {
-            String::new()
-        };
-        say(&format!(
-            "{head}  {:.1} s of speech in {}{loud}",
-            samples.len() as f32 / RATE as f32,
-            clock(start.elapsed().as_secs_f32())
-        ));
+        let took = take_of(&model, &reference, copied, words[*i], ask.seed, file)?;
+        say(&format!("{head}  {took}"));
     }
     say(&format!("Done: {}", ask.out.display()));
     Ok(())
