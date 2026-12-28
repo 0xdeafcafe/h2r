@@ -11,16 +11,16 @@ use crate::app::activity::Task;
 use crate::app::frame::Drawer;
 use crate::plain;
 use crate::play::LinkTone;
-use crate::theme;
 use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Mode, Status};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::lines;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::Studio;
 
 /// The widest the work's words and an error's are drawn.
-const WORDS_MAX: f32 = 320.0;
+const WORDS_MAX: f32 = size::RIGHT.0;
 
 /// What pressing a cell does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,10 +112,10 @@ fn one_line(text: &str) -> String {
 impl Studio {
     /// Draw the status bar over `r`.
     pub(super) fn status_row(&mut self, ui: &Ui, app: &mut App, r: Rect) {
-        row(ui, "##status-row", r, || self.status_bar(ui, app, r));
+        row(ui, "##status-row", r, || self.status_bar(ui, app, Area::new(r.pos, r.size)));
     }
 
-    fn status_bar(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+    fn status_bar(&mut self, ui: &Ui, app: &mut App, area: Area) {
         for raw in plain::taken() {
             app.log_only(raw);
         }
@@ -138,7 +138,7 @@ impl Studio {
         }
         // The kit fits cells from the right, so a restart stays beside the game
         // even when document facts have to give way.
-        let compact = r.size[0] < 960.0;
+        let compact = area.width() < 960.0;
         for item in app.update.bar_items() {
             let (id, short) = match item.kind {
                 Restart::Studio => ("update-Studio", "Restart ick"),
@@ -158,6 +158,7 @@ impl Studio {
         if let Some(more) = view.issue_summary() {
             state = format!("{state}, {more}");
         }
+        let link_width = if compact { size::FACT_LABEL[1] } else { WORDS_MAX };
         let does = "The running game: pause it, step it, follow its aim, send it your edits";
         cells.push(Cell {
             icon: match view.tone {
@@ -165,7 +166,7 @@ impl Studio {
                 LinkTone::Error => Some(Icon::Error),
                 _ => None,
             },
-            ..Cell::new(Does::Game, "link-pill", crate::ui::kit::words::fit(ui, &one_line(&state), if compact { 132.0 } else { WORDS_MAX }), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
+            ..Cell::new(Does::Game, "link-pill", crate::ui::kit::words::fit(ui, &one_line(&state), link_width), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
         });
         let playing = app.pairing.input.captured();
         // Every information line is already in the log. Connection details
@@ -198,7 +199,10 @@ impl Studio {
             .iter()
             .map(|c| Status { id: c.id, words: &c.words, does: &c.tip, acts: c.acts, icon: c.icon, work: c.work })
             .collect();
-        let does = bar::status(ui, mode, r.size[0], &hint, &shown).map(|n| cells[n].does);
+        let does = area
+            .draw(ui, |area| bar::status(ui, mode, area.width(), &hint, &shown))
+            .flatten()
+            .map(|n| cells[n].does);
         match does {
             Some(Does::Work) => {
                 if let Some(lead) = tasks.first() {
@@ -225,7 +229,8 @@ impl Studio {
             Some(Does::Restart(Restart::Game)) => self.restart_game(),
             Some(Does::Game | Does::Nothing | Does::RecoverDraft) | None => {}
         }
-        let corner = [r.pos[0] + r.size[0] - space::ICON, r.pos[1] - 2.0];
+        let ([_, top], [right, _]) = area.pad(Pad { right: space::ICON, ..Pad::default() }).corners();
+        let corner = [right, top - bar::NEXT];
         crate::ui::tags::receipt::recovered(ui, app, &mut self.tags.bands, does == Some(Does::RecoverDraft), corner);
         self.play.session_menu(ui, app, &view, does == Some(Does::Game), corner);
     }
