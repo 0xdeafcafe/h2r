@@ -244,6 +244,41 @@ mod tests {
     }
 
     #[test]
+    fn bsp_row_previews_frame_the_floor_and_empty_double_click_fits_all() {
+        use level_view::atlas::{Atlas, Frame, Part};
+        use dear_imgui_rs::Key;
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = world_with_bsps(3);
+        let mut head = Headless::new([960., 660.], 1.).unwrap();
+        let mut actions = Vec::new();
+        // Empty masks leave the entire panel available for the fit gesture.
+        let frames = [10., 90., 300.].map(|x| Frame { min: [x, 20.], span: 40. });
+        let parts = frames.into_iter().map(|frame| Part { frame, ..Part::default() }).collect();
+        app.areas.rendered.pictures.atlas = Some(std::sync::Arc::new(Atlas { parts, ..Atlas::default() }));
+        app.areas.rendered.open_menu = Some(true);
+        for _ in 0..2 { world_bar(&mut head, &mut app, &mut actions); }
+
+        let (_, row) = head.scene.find("###menu-bsp-pick-1").unwrap();
+        head.mouse(row, false);
+        world_bar(&mut head, &mut app, &mut actions);
+        assert_eq!(app.areas.rendered.pictures.frame(Some(0)), frames[1].with_margin());
+        for down in [true, false] {
+            head.hold(Key::DownArrow, down);
+            world_bar(&mut head, &mut app, &mut actions);
+        }
+        assert_eq!(app.areas.rendered.pictures.frame(Some(0)), frames[2].with_margin());
+        let (_, centre) = head.scene.find("###bsp-plan").unwrap();
+        for down in [false, true, false, true, false] {
+            head.mouse(centre, down);
+            world_bar(&mut head, &mut app, &mut actions);
+        }
+        assert_eq!(app.areas.rendered.pictures.frame(Some(0)), Frame::default());
+        assert_eq!(app.bsp_now(), Some(0));
+        assert!(actions.is_empty());
+    }
+
+    #[test]
     fn one_bsp_has_no_world_picker() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = world_with_bsps(1);
