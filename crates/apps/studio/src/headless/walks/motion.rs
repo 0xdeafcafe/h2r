@@ -150,9 +150,11 @@ fn new_clip(w: &mut Walk<'_>) -> Result<()> {
     w.shortcut(Key::DownArrow, false)
 }
 
+/// The Warthog's own graph has its body, its wheels and what they hang on;
+/// the turret on it is another model.
 #[test]
 #[ignore = "needs a Halo 2 disc and a graphics adapter"]
-fn animation_keys_a_turret_and_reopens_the_clip() -> Result<()> {
+fn animation_keys_a_wheel_and_reopens_the_clip() -> Result<()> {
     walk("motion-animation", |run| {
         let mut w = open_small(run)?;
         w.level(ANIM_MAP);
@@ -161,23 +163,17 @@ fn animation_keys_a_turret_and_reopens_the_clip() -> Result<()> {
             new_clip(w)?;
             let doc = clip_doc(w)?;
             let nodes = w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.nodes();
-            let (bone, query) = ["turret", "gun"]
-                .into_iter()
-                .find_map(|query| {
-                    nodes
-                        .iter()
-                        .position(|node| {
-                            node.name.as_ref().is_some_and(|name| name.to_ascii_lowercase().contains(query))
-                        })
-                        .map(|bone| (bone, query))
-                })
-                .context("no turret joint in the Warthog graph")?;
+            let query = "lf_suspension";
+            let bone = nodes
+                .iter()
+                .position(|node| node.name.as_ref().is_some_and(|name| name.eq_ignore_ascii_case(query)))
+                .context("no front left suspension in the Warthog graph")?;
             joint = Some((bone, query));
             pick_bone(w, "clip", bone, query)?;
             ensure!(w.app.anim.bench.lead == Some(bone), "the bone did not take the pick");
             rest_pointer(w)
         });
-        let bone = || joint.map(|(bone, _)| bone).context("no animation turret joint");
+        let bone = || joint.map(|(bone, _)| bone).context("no suspension joint was picked");
         let before = w.last.clone();
         let mut dragged = None;
         w.step("mouse-turn", |w| {
@@ -270,7 +266,7 @@ fn animation_keys_a_turret_and_reopens_the_clip() -> Result<()> {
                 "saved rotation {actual:?}, expected {expected:?}"
             );
             w.shortcut(Key::DownArrow, false)?;
-            let (bone, query) = joint.context("no animation turret joint")?;
+            let (bone, query) = joint.context("no suspension joint was picked")?;
             pick_bone(w, "clip", bone, query)?;
             rest_pointer(w)
         });
@@ -281,8 +277,8 @@ fn animation_keys_a_turret_and_reopens_the_clip() -> Result<()> {
         w.step("game", |w| w.hand_over(PACKAGE, json!({
             "level": ANIM_MAP, "graph": GRAPH, "action": "walkproof_final",
             "studio_call": ["game.preview", {"what": "animation", "target": format!("vehi:{GRAPH}"), "animation": "new_clip"}],
-            "expect": "The package's animation plays with the saved turn in the Warthog turret.",
-            "verify": "Build and load the package level. Run the Studio call and check game.result for the applied animation and captured turret."
+            "expect": "The package's animation plays with the saved turn in the Warthog's front left wheel.",
+            "verify": "Build and load the package level. Run the Studio call and check game.result for the applied animation and captured wheel."
         })));
         Ok(())
     })

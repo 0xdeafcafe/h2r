@@ -44,7 +44,7 @@ The motion walks each have their own test and data root:
 
 | Walk | Input | Checks |
 |---|---|---|
-| Animation | Coagulation's Warthog graph | Key the turret with a field drag and a typed turn. Save the clip and its action, then pick the saved clip on reopening the graph |
+| Animation | Coagulation's Warthog graph | Key the front left wheel's suspension with a field drag and a typed turn. Save the clip and its action, then pick the saved clip on reopening the graph |
 | Pose | Lockout's Master Chief | Turn the forearm, apply the reopened shelf preset, then save an animation of it for the game |
 | Lip sync | A Miranda line on Delta Approach | Key the opening with the slider and its keyboard control, then reopen the same take |
 | Cinematic | Delta Control | Follow a disc scene to BSP 3 and author two title cues. Reopen the package cinematic and scrub to its second title |
