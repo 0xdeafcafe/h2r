@@ -1,10 +1,8 @@
 //! A page that says how something is done: of an editor, of keeping and
 //! sharing, of something to make, or every key there is.
 
-use std::sync::LazyLock;
-
 use super::{Guide, attempt, topic_on, tries};
-use crate::app::guide::{self, KEYS, Line, Section, Shelf, Text, Topic};
+use crate::app::guide::{self, KEYS, Line, Section, Text, Topic};
 use crate::app::shortcuts::{self, Context};
 use crate::ui::guide::{icon, show};
 use crate::ui::kit::button::{Button, Tone};
@@ -19,7 +17,7 @@ use crate::ui::screens::home::Pen;
 use crate::ui::shell::Cx;
 
 /// The widest a page gets, and the least that has two columns.
-const WIDE: f32 = 860.0;
+const WIDE: f32 = 1080.0;
 const TWO: f32 = 680.0;
 /// Round a page, and between its parts.
 const ROUND: f32 = 24.0;
@@ -56,10 +54,7 @@ impl Guide {
             let all = Pen::here(ui);
             let width = (all.w - 2.0 * ROUND).clamp(1.0, WIDE);
             let mut pen = Pen { x: all.x + ((all.w - width) * 0.5).floor(), y: all.y + ROUND, w: width };
-            if guide::shelf(id) != Shelf::Alone {
-                pen.put(ui, |_| Words::Dim.show(ui, &fonts, guide::shelf(id).title()));
-                pen.gap(space::ICON);
-            }
+
             // Try it stands beside the title, where it is first seen.
             let top = pen;
             let mut head = pen;
@@ -77,6 +72,9 @@ impl Guide {
             head.gap(space::WORD);
             head.put(ui, |w| prose::say(ui, t::LABEL, lead, w));
             pen.y = head.y + space::WORD;
+            if let Some(topic) = topic && id != "sound" {
+                super::illustration::topic(cx, &mut pen, topic);
+            }
             let next = match (guide::topic_of(id), guide::read(id)) {
                 (Some(topic), _) => made(cx, &mut pen, topic),
                 (_, Some(text)) => told(cx, &mut pen, text),
@@ -144,7 +142,9 @@ fn made(cx: &Cx<'_, '_>, pen: &mut Pen, topic: &'static Topic) -> Option<&'stati
 type Keys = Vec<(Vec<String>, String)>;
 
 /// The keys of each place, those that do the same on one row.
-static PLACES: LazyLock<Vec<(Context, Keys)>> = LazyLock::new(|| shortcuts::cheat_sheet().into_iter().map(|(place, lines)| (place, together(lines))).collect());
+fn places() -> Vec<(Context, Keys)> {
+    shortcuts::cheat_sheet().into_iter().map(|(place, lines)| (place, together(lines))).collect()
+}
 
 fn together(lines: Vec<(String, String)>) -> Keys {
     let mut rows: Keys = Vec::new();
@@ -158,12 +158,7 @@ fn together(lines: Vec<(String, String)>) -> Keys {
     rows
 }
 
-fn keys_of(place: Context) -> &'static [(Vec<String>, String)] {
-    PLACES.iter().find(|(p, _)| *p == place).map_or(&[][..], |(_, rows)| rows.as_slice())
-}
-
-fn key_table(cx: &Cx<'_, '_>, pen: &mut Pen, title: &str, place: Context) {
-    let rows = keys_of(place);
+fn key_table(cx: &Cx<'_, '_>, pen: &mut Pen, title: &str, rows: &Keys) {
     if rows.is_empty() {
         return;
     }
@@ -181,11 +176,15 @@ fn told(cx: &Cx<'_, '_>, pen: &mut Pen, text: &'static Text) -> Option<&'static 
     let opens = text.opens.join(", ");
     pen.put(ui, |w| prose::say(ui, t::DIM, &format!("Opens from {opens}"), w));
     pen.gap(APART);
-    // What is where goes across the page: names, and nothing else.
+    // Numbered parts run across the page, above the two columns.
     let named = |s: &&Section| s.title == "What is where";
     for section in text.sections.iter().filter(named) {
-        pen.put(ui, |w| prose::head(ui, section.title, w));
-        section_lines(cx, pen, section);
+        if cx.app.guide_page() != "sound" || !super::illustration::sound(ui, pen, section) {
+            pen.put(ui, |w| prose::head(ui, section.title, w));
+        }
+        if !super::illustration::parts(cx, pen, section) {
+            section_lines(cx, pen, section);
+        }
         pen.gap(APART);
     }
     let two = columns(pen);
@@ -196,11 +195,12 @@ fn told(cx: &Cx<'_, '_>, pen: &mut Pen, text: &'static Text) -> Option<&'static 
         left.gap(APART);
     }
     let mut right = if two.is_some() { right } else { left };
+    let current = places();
     for place in &text.keys {
         let title = if text.keys.len() == 1 { "Every key".to_owned() } else { format!("Keys: {}", place.title()) };
         // The keys that work everywhere have a page of their own.
-        if *place != Context::Global {
-            key_table(cx, &mut right, &title, *place);
+        if *place != Context::Global && let Some((_, rows)) = current.iter().find(|(p, _)| p == place) {
+            key_table(cx, &mut right, &title, rows);
         }
     }
     let mut next = text.next.clone();
@@ -252,17 +252,17 @@ fn section_lines(cx: &Cx<'_, '_>, pen: &mut Pen, section: &'static Section) {
 /// Every key, a table for each place.
 fn every_key(cx: &Cx<'_, '_>, pen: &mut Pen) {
     pen.gap(APART);
-    let places: Vec<Context> = Context::ALL.into_iter().filter(|p| !keys_of(*p).is_empty()).collect();
+    let places = places();
     let Some(mut both) = columns(pen) else {
-        for place in places {
-            key_table(cx, pen, place.title(), place);
+        for (place, rows) in places {
+            key_table(cx, pen, place.title(), &rows);
         }
         return;
     };
-    for place in places {
+    for (place, rows) in places {
         // Under whichever column is shorter.
         let n = usize::from(both[1].y < both[0].y);
-        key_table(cx, &mut both[n], place.title(), place);
+        key_table(cx, &mut both[n], place.title(), &rows);
     }
     pen.y = both[0].y.max(both[1].y);
 }

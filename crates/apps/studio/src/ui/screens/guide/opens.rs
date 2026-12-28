@@ -1,7 +1,6 @@
 //! What a try of the picked thing opens, what is done there and what it
 //! needs, with the package Practice under it.
 
-use super::first::Pictures;
 use super::{Guide, attempt, tries};
 use crate::ui::guide::{icon, show};
 use crate::ui::kit::button::{Button, Tone};
@@ -21,7 +20,6 @@ impl Guide {
     pub(super) fn opens(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let topic = self.topic();
-        let picture = Pictures::read(cx.app).of(cx, topic.picture());
         let off = cx.app.try_off(topic);
         let mut hit = None;
         scroll(ui, "##guide-opens", cx.room, || {
@@ -29,8 +27,7 @@ impl Guide {
             let left = pen.x;
             let mut head = pen.inside(space::EDGE);
             head.gap(space::EDGE);
-            head.put(ui, |w| prose::plate(ui, picture, icon(topic.page), [w, (w * 0.5).round()]));
-            head.gap(space::WORD);
+            super::illustration::topic(cx, &mut head, topic);
             head.put(ui, |w| prose::say(ui, t::TEXT, topic.lead, w));
             pen.y = head.y + space::EDGE;
 
@@ -145,4 +142,30 @@ fn practised(cx: &mut Cx<'_, '_>, pen: &mut Pen, open: &mut bool) {
     let said = "Your disc is not changed. `Ctrl+S` or `Cmd+S` keeps what you did in a package in this browser, and it is there again when the level opens. *File > Save patched copy* downloads the level with it in.";
     inner.put(ui, |w| prose::say(ui, t::LABEL, said, w));
     pen.y = inner.y + INSET;
+}
+
+impl Guide {
+    /// The two bands of Getting started, then the cards to read or try.
+    pub(super) fn outline(&mut self, cx: &mut Cx<'_, '_>) {
+        use crate::app::guide::TOPICS;
+        use crate::ui::kit::row::Row;
+
+        let ui = cx.ui;
+        scroll(ui, "##guide-outline", cx.room, || {
+            for (n, section) in ["First steps", "What do you want to make?"].iter().enumerate() {
+                let key = format!("guide-section-{n}");
+                if Row::new(&key, section).icon(Icon::List).does("Scroll to this section").show(ui).clicked {
+                    self.jump = Some(n);
+                }
+            }
+            for (n, topic) in TOPICS.iter().enumerate() {
+                let key = format!("guide-outline-{}", topic.id);
+                if Row::new(&key, topic.name).tree(1, None).icon(icon(topic.page)).selected(n == self.picked, cx.focused).does(topic.lead).show(ui).clicked {
+                    self.picked = n;
+                    self.jump = Some(2 + n);
+                    cx.show_pane(super::OPENS);
+                }
+            }
+        });
+    }
 }
