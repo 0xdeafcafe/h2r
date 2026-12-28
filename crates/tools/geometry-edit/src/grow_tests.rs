@@ -238,7 +238,7 @@ fn a_repainted_cap_can_use_a_material_from_another_section() {
     let back = decode(STRUCTURE_SECTION, &g.encoded);
     assert_eq!(back.parts.iter().map(|p| p.material).collect::<Vec<_>>(), [0, 7]);
     assert_eq!(back.parts[1].kind, back.parts[0].kind);
-    let painted: Vec<_> = back.part_triangles(&back.parts[1]).map(|t| t.map(u32::from)).collect();
+    let painted: Vec<_> = back.part_triangles(&back.parts[1]).into_iter().map(|t| t.map(u32::from)).collect();
     assert_eq!(painted, e.triangles[..2]);
 }
 
