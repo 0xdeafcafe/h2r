@@ -6,7 +6,7 @@ use map::FourCC;
 
 use super::{name, open, open_off};
 use crate::app::menus::MenusAction;
-use crate::app::menus::places::{name_of, plain};
+use crate::app::menus::places::{Place, name_of, plain};
 use crate::app::pieces::Front;
 use crate::app::screen_kit::ui_kit::{icons, screens};
 use crate::app::ui_screens::{UiScreens, presented};
@@ -17,6 +17,7 @@ use crate::app::ui_screens::scene::{Step, clock};
 use crate::app::{Action, Pick};
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::{bar, pane};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Number;
@@ -27,7 +28,7 @@ use crate::ui::kit::menu;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::scroll;
 use crate::ui::picture_actions;
 use crate::ui::screens::parts::{fact, leaf, open_tag, opens, says, words_in};
 use crate::ui::screens::ui_flow;
@@ -44,6 +45,7 @@ struct Bands {
     scene: bool,
     draws: bool,
     export: bool,
+    details: bool,
 }
 
 pub(super) struct About {
@@ -58,7 +60,7 @@ pub(super) struct About {
 
 impl Default for About {
     fn default() -> Self {
-        let bands = Bands { facts: true, states: true, checks: true, scene: false, draws: true, export: false };
+        let bands = Bands { facts: true, states: true, checks: true, scene: false, draws: true, export: false, details: false };
         Self { bands, labels: None, draws: None, package: None }
     }
 }
@@ -94,14 +96,16 @@ impl About {
             }
             self.draws(cx);
             if opens(ui, "ui-export", "Export", "", &mut self.bands.export) {
-                let [x, y] = ui.cursor_screen_pos();
-                let width = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-                export(cx, width);
-                end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+                pane::inset(ui, ui.content_region_avail()[0], |width| export(cx, width));
             }
             if let Some(front) = front {
                 ui_flow::goes_to(cx, front);
+            }
+            if matches!(pick, Pick::Native { .. })
+                && let Some(spec) = cx.app.ui_screens.spec()
+                && opens(ui, "ui-more-screen", "Screen details", "", &mut self.bands.details)
+            {
+                fact(ui, "ui-rows", "Rows", "How many rows its list has in this state", &spec.rows.len().to_string());
             }
         });
     }
@@ -154,17 +158,19 @@ impl About {
         if !opens(ui, "ui-facts", "Screen", "", &mut self.bands.facts) {
             return;
         }
+        let front = super::front_for(pick);
+        let place = Place::of(&front).words().0;
         match pick {
             Pick::Native { screen, .. } => {
-                if let Some(spec) = cx.app.ui_screens.spec() {
-                    fact(ui, "ui-title", "Title", "The words at its top", &spec.title);
-                    fact(ui, "ui-rows", "Rows", "How many rows its list has in this state", &spec.rows.len().to_string());
-                }
+                let spec = cx.app.ui_screens.spec();
+                let title = spec.as_ref().map_or_else(|| name(pick), |spec| spec.title.clone());
+                fact(ui, "ui-title", "Name", "The words at the top of the screen", &title);
                 let edit = &mut cx.app.ui_screens.edit;
                 // A page has no checkout to name.
                 let checkout = edit.ours.checkout_path().filter(|_| cfg!(feature = "native"));
                 let dir = checkout.map_or_else(|| SCREENS_DIR.to_owned(), |c| c.join(SCREENS_DIR).display().to_string());
                 fact(ui, "ui-file", "File", &dir, &format!("{screen}.yaml"));
+                fact(ui, "ui-place", "Place", "Where a player meets this screen", place);
                 if let Ok(doc) = edit.ours.doc(screen)
                     && let Some(view) = doc.view.as_ref().or(doc.layout.as_ref())
                 {
@@ -176,7 +182,8 @@ impl About {
             }
             Pick::Retail { tag, .. } => {
                 let map = cx.app.ui_screens.map_of(tag);
-                fact(ui, "ui-tag", "Screen", tag, &name(pick));
+                fact(ui, "ui-tag", "Name", tag, &name(pick));
+                fact(ui, "ui-place", "Place", "Where a player meets this screen", place);
                 fact(ui, "ui-map", "Level", "The level it is read from, and changed in", &map);
                 if map == crate::app::ui_screens::ingame::SHARED_MAP {
                     words_in(ui, "Every level has its own copy. Open one to change the one it shows.");
@@ -406,14 +413,16 @@ fn state_labels(ui: &UiScreens, screen: &str, states: &[Option<String>]) -> Vec<
 /// The way into Design stays visible when the facts are folded.
 fn design(cx: &Cx<'_, '_>, off: Option<&str>) -> bool {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
+    let room = ui.content_region_avail()[0];
     let button = Button::new("ui-about-open", "Open in Design", "Move and change the pieces of this screen")
         .icon(Icon::Open).key(Bound::Own("Return")).tone(Tone::Primary).off(off);
-    let width = button.natural(ui).min(w);
-    ui.set_cursor_screen_pos([x + space::EDGE + w - width, y + space::ICON]);
-    let pressed = button.width(width).show(ui);
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    let width = button.natural(ui).min((room - space::FIELD).max(1.0));
+    let mut pressed = false;
+    bar::pane_tools(ui, room, width, |end| {
+        if end == bar::End::Right {
+            pressed = bar::centred(ui, size::button(), || button.width(width).show(ui));
+        }
+    });
     pressed
 }
 

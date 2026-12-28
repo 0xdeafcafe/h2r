@@ -552,6 +552,21 @@ impl FlowView {
         std::iter::once(name(route.from)).chain(way.iter().map(|s| name(s.to))).collect::<Vec<_>>().join(" \u{203a} ")
     }
 
+    pub(super) fn zoom(&self) -> f32 {
+        self.view.zoom()
+    }
+
+    pub(super) fn selection(&self) -> Option<String> {
+        let (from, to) = if let Some(route) = &self.route {
+            (route.from, route.to)
+        } else {
+            let link = &self.graph.links[self.edge?];
+            let crate::app::ui_flow::To::Screen(to) = link.to else { return None };
+            (link.from, to)
+        };
+        Some(format!("{} to {}", self.graph.screens[from].name, self.graph.screens[to].name))
+    }
+
     /// The view's own part of the bar.
     pub(crate) fn tools(&mut self, cx: &mut Cx<'_, '_>, lead: impl Fn(&mut Cx<'_, '_>)) {
         let ui = cx.ui;

@@ -20,7 +20,8 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::touch::scroll;
-use crate::ui::screens::parts::facts::{self, counted, fact};
+use crate::ui::screens::parts::facts::{self, counted};
+use crate::ui::screens::parts::fact;
 use crate::ui::screens::parts::{button, says, words_in};
 use crate::ui::shell::Cx;
 
@@ -149,17 +150,15 @@ impl FlowView {
             fact(ui, "flow-row", "Row", row, number.split(':').next().unwrap_or(number));
         }
         fact(ui, "flow-to", "Goes to", "The screen it opens", &goal(&graph, &link.to));
-        fact(ui, "flow-how", "Known", &told(&graph, link), link.how.words());
+        let mut known = told(&graph, link);
+        if !link.note.is_empty() && !link.at.is_empty() {
+            known.push_str(&format!(". {}", link.note));
+        }
+        fact(ui, "flow-how", "Known", &known, link.how.words());
         if !link.at.is_empty() {
             fact(ui, "flow-read-at", "Read at", "The address, tag field or file that gives this link", &link.at);
         }
-        if !link.note.is_empty() {
-            words_in(ui, &link.note);
-        }
         let why = link.fixed();
-        if let Some(why) = &why {
-            says(ui, Level::Info, why);
-        }
         if button(ui, Button::new("flow-send-side", "Send it elsewhere\u{2026}", "Chooses the screen this button opens")
             .icon(Icon::Link).key(Bound::Focused("Return")).off(why.as_deref()))
         {
@@ -192,9 +191,12 @@ impl FlowView {
                 };
                 let tip = Tip::new(&graph.screens[to].name, "Follow this button to its destination").key(Bound::Focused("Return"));
                 let plate = Plate { id: "flow-destination", tip, picture, nothing, mark: None, selected: false };
-                if plate.show(ui, ui.content_region_avail()[0].clamp(1.0, 256.0)).clicked {
-                    self.pick(cx, to);
-                }
+                pane::inset(ui, ui.content_region_avail()[0], |room| {
+                    let width = room.min(256.0);
+                    if plate.show(ui, width).clicked {
+                        self.pick(cx, to);
+                    }
+                });
             }
         }
         if link.site.is_some() && graph.screens[link.from].tag.is_some() {

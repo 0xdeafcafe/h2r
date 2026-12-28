@@ -36,7 +36,7 @@ use crate::app::ui_screens::menu::MAIN_MENU_TAG;
 use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
 use crate::ui::interact;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
@@ -209,7 +209,8 @@ fn verbs(cx: &mut Cx<'_, '_>) {
     bar::gap(ui);
     let why = no_disc(cx.app);
     let off = (!cx.app.ui_screens.has_disc()).then_some(why.as_str());
-    if Tool::new("ui-main-menu", Icon::Flag, "Main menu", "Picks the first screen the game shows").off(off).show(ui) {
+    let main = Button::new("ui-main-menu", "Main menu", "Picks the first screen the game shows").off(off).beside_field();
+    if bar::centred(ui, size::field(), || main.show(ui)) {
         cx.actions.push(Action::Menus(MenusAction::Pick(Front::Menu(MAIN_MENU_TAG.to_owned()))));
     }
 }
@@ -530,9 +531,25 @@ impl Screen for Menus {
             return Status { hint, cells };
         }
         let hint = match app.menus_picked() {
-            _ if app.menus_view() == View::Flow => "Arrows follow links. Shift-click another screen to see the ways there.".to_owned(),
+            _ if app.menus_view() == View::Flow => {
+                if let Some(words) = self.flow.selection() {
+                    cells.push(Cell { id: "menus-flow-picked", words, does: "The selected link or way", acts: false });
+                }
+                cells.push(Cell { id: "menus-zoom", words: format!("{:.0}%", self.flow.zoom() * 100.0), does: "How large the map is shown", acts: false });
+                "Arrows follow links. Shift-click another screen to see the ways there.".to_owned()
+            }
             Some(ref front) if app.menus_needs_level(front) => "Return opens the list of levels.".to_owned(),
-            Some(front) => format!("Return or a double press opens {}. Page Up and Page Down go to the next", crate::app::menus::places::name_of(&front)),
+            Some(front) => {
+                if let Some(words) = timeline::ticks(app, &front) {
+                    cells.push(Cell { id: "menus-ticks", words, does: "The playhead and the length of this animation in game ticks", acts: false });
+                }
+                cells.push(Cell { id: "menus-zoom", words: format!("{:.0}%", self.shelf.view.zoom() * 100.0), does: "How large the picture is shown", acts: false });
+                if app.menus.play.shows {
+                    "Space pauses the animation. Return opens this screen in Design.".to_owned()
+                } else {
+                    format!("Return or a double press opens {}. Page Up and Page Down go to the next", crate::app::menus::places::name_of(&front))
+                }
+            }
             None => "Press a picture to see it large".to_owned(),
         };
         Status { hint, cells }

@@ -35,15 +35,17 @@ const AGAIN: f64 = 2.0;
 const SOON: f64 = 0.25;
 const GAP: f32 = space::WORD;
 const NEARBY: usize = 4;
+const SHELF_W: f32 = 228.0;
+const SHELF_PICTURE: f32 = 120.0;
 
 /// Protect a 4:3 picture at actual size when there is room. On a
 /// portrait canvas keep the names below, leaving at least one visible.
 fn layout([w, h]: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
-    let [min, max] = size::SCREEN_STRIP;
+    let [min, _] = size::SCREEN_STRIP;
     let beside = w >= SIZE[0] + min
         || (w >= 3.0 * min && w > h * 1.25 && h < SIZE[1] + size::PANE_TOOLS + size::row());
     if beside {
-        let column = (w / NEARBY as f32).clamp(min, max).min(w - min).floor();
+        let column = (w - SIZE[0]).clamp(min, SHELF_W).min(w - min).floor();
         ([w - column, h], [column, h], true)
     } else {
         let cards = Plate::height(size::SCREEN_THUMB[0]) + 2.0 * GAP;
@@ -308,9 +310,10 @@ impl Shelf {
                 }
             });
             let [min, max] = size::SCREEN_THUMB;
-            let available_h = room[1] - 2.0 * size::PANE_TOOLS - GAP;
+            let gap = if beside { 0.0 } else { GAP };
+            let available_h = room[1] - 2.0 * size::PANE_TOOLS - gap;
             let fit = if beside {
-                (available_h / (Plate::beside_height(min) + GAP)).round() as usize
+                (available_h / Plate::beside_height(min)).round() as usize
             } else {
                 ((room[0] - GAP) / (max + GAP)) as usize
             };
@@ -325,10 +328,10 @@ impl Shelf {
                 let child = if expanded { "##menus-shelf-all" } else { "##menus-shelf-nearby" };
                 scroll(ui, child, [room[0], height], || tight(ui, || {
                     let [left, top] = ui.cursor_screen_pos();
-                    let available = (ui.content_region_avail()[0] - 2.0 * GAP).max(1.0);
+                    let available = (ui.content_region_avail()[0] - 2.0 * gap).max(1.0);
                     let image = if beside {
-                        let by_height = ((height - GAP) / nearby as f32 - GAP - 2.0 * space::edge()) / 0.75;
-                        by_height.clamp(1.0, max).min(available * 0.6).floor().max(1.0)
+                        let by_height = (height / nearby as f32 - 2.0 * space::edge()) / 0.75;
+                        by_height.clamp(1.0, SHELF_PICTURE).min(available * 0.6).floor().max(1.0)
                     } else {
                         ((height - 2.0 * GAP - size::row()) / 0.75).floor().clamp(1.0, max).min(available)
                     };
@@ -342,7 +345,7 @@ impl Shelf {
                     let width = if beside { available } else { image };
                     let tall = if beside { Plate::beside_height(image) } else { Plate::height(image) };
                     for (n, other) in shown.iter().enumerate() {
-                        let at = [left + GAP + (n % across) as f32 * (width + GAP), top + GAP + (n / across) as f32 * (tall + GAP)];
+                        let at = [left + gap + (n % across) as f32 * (width + gap), top + gap + (n / across) as f32 * (tall + gap)];
                         ui.set_cursor_screen_pos(at);
                         let selected = other == front;
                         let visible = ui.is_rect_visible([width, tall]);
@@ -356,7 +359,7 @@ impl Shelf {
                             open = opened;
                         }
                     }
-                    end_at(ui, [left, top + GAP + shown.len().div_ceil(across) as f32 * (tall + GAP)]);
+                    end_at(ui, [left, top + gap + shown.len().div_ceil(across) as f32 * (tall + gap)]);
                 }));
             }
             if has_footer {

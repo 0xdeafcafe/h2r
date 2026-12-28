@@ -24,11 +24,11 @@ use crate::app::string_ids::{Ask, Field};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App, TagAction, TagDoc, tag_api};
 use crate::fields::string_id::find;
-use crate::ui::kit::bar;
+use crate::ui::kit::{bar, pane};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::feedback;
-use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, area_flags};
+use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, area_flags, note};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::string_id::{StringField, StringHit};
@@ -763,13 +763,16 @@ impl Values {
         let was = own.unwrap_or_else(|| shown.clone());
         let change = if was == shown { Change::None } else { Change::Everywhere };
         let hit = Property { id: "hud-words", tip, change, was: &was, value: &shown, selected: desk.type_it, ..Property::default() }.show(ui, |w, _| {
+            note(ui, &crate::ui::kit::words::fit(ui, &piece.name, w));
+        });
+        pane::inset(ui, ui.content_region_avail()[0], |w| {
             let field = cx.app.ui_screens.edit.text_field(&on, &piece.id, &shown);
             let id = format!("hud-words-{}", field.generation);
-            if desk.type_it {
+            if desk.type_it || hit.edit {
                 ui.set_keyboard_focus_here();
             }
             let flags = InputTextMultilineFlags::WORD_WRAP | InputTextMultilineFlags::CTRL_ENTER_FOR_NEW_LINE;
-            area_flags(ui, &id, tip, &mut field.text, [w, 2.0 * ui.text_line_height() + 2.0 * space::EDGE], flags);
+            area_flags(ui, &id, tip, &mut field.text, [w, 48.0], flags);
             if ui.is_item_deactivated() {
                 done = Some(if ui.is_key_pressed(Key::Escape) { EditAction::DropText } else { EditAction::CommitText });
             }

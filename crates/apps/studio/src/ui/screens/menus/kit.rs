@@ -3,10 +3,10 @@
 //! the screen that is open on, its parts ([`super::parts`]), and the icons of
 //! the catalogue on what they will stand on, to carry onto the picture.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, MouseButton, StyleVar, TextureId, Ui};
+use dear_imgui_rs::{Key, StyleVar, TextureId, Ui};
 
 use super::fits;
 use super::hud_parts;
@@ -25,12 +25,12 @@ use crate::ui::kit::button::{Button, Tone, check};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Change, Combo};
-use crate::ui::kit::form::Property;
+use crate::ui::kit::form::{Property, Settings};
 use crate::ui::kit::icon::{self as mark, Icon};
 use crate::ui::kit::tile::Plate;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{across, end_at, fill, line, mid, scroll, text};
+use crate::ui::kit::touch::{across, end_at, fill, line, scroll, text};
 use crate::ui::kit::words::Words;
 use crate::ui::kit::{bar, menu, row, tabs};
 use crate::ui::picture_actions;
@@ -55,6 +55,8 @@ const FOOT: f32 = 0.52;
 const FOOT_MOST: f32 = 420.0;
 /// The height an icon is shown at on what it stands on.
 const STAND: f32 = 56.0;
+const STAND_W: f32 = 68.0;
+const VIEW_PICTURE: f32 = 132.0;
 
 pub(super) struct Kit {
     tab: Tab,
@@ -89,6 +91,7 @@ pub(super) struct Kit {
     strip_pick: Option<&'static str>,
     folded: HashSet<String>,
     details: bool,
+    shut_icon: BTreeSet<&'static str>,
 }
 
 impl Default for Kit {
@@ -116,6 +119,7 @@ impl Default for Kit {
             strip_pick: None,
             folded: HashSet::new(),
             details: false,
+            shut_icon: BTreeSet::new(),
         }
     }
 }
@@ -275,10 +279,22 @@ impl Kit {
         let (ui, room) = (cx.ui, cx.room);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         let mut turned = None;
-        bar::pane_tools(ui, room[0], 0.0, |end| {
-            if end == bar::End::Left {
-                turned = tabs::switch(ui, "menus-kit", &TABS, self.tab as usize);
+        let icons = self.tab == Tab::Icons;
+        let right = if icons { size::TOOL } else { 0.0 };
+        bar::pane_tools(ui, room[0], right, |end| match end {
+            bar::End::Left => turned = tabs::switch(ui, "menus-kit", &TABS, self.tab as usize),
+            bar::End::Right if icons => {
+                Settings::popup(ui, "menus-kit-icon-settings", || {
+                    let (name, does) = if cx.app.menus_settings(front) {
+                        ("Fits the header", "Shows only those a dialog's header has room and a picture for")
+                    } else {
+                        ("Fits", "Shows only those that go on the screen, or on the piece that is picked")
+                    };
+                    let id = "menus-kit-fits";
+                    Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() }.tick(ui, &mut self.fits);
+                });
             }
+            _ => {}
         });
         if let Some(n) = turned {
             self.tab = Tab::ALL[n];
@@ -345,11 +361,11 @@ impl Kit {
         across(ui, "##menus-view-strip", room, || {
             let [x, y] = ui.cursor_screen_pos();
             let gap = space::WORD;
-            let width = ((room[1] - 2.0 * size::ROW - gap) / 0.75).floor().clamp(64.0, WIDE);
+            let width = ((room[1] - 2.0 * size::ROW - gap) / 0.75).floor().clamp(64.0, VIEW_PICTURE);
             for (i, view) in views::all().iter().enumerate() {
                 ui.set_cursor_screen_pos([x + gap + i as f32 * (width + gap), y + space::ICON]);
                 let picked = self.view == view.name;
-                let visible = ui.is_rect_visible([width, Plate::height(width)]);
+                let visible = ui.is_rect_visible([width, Plate::height(width) + size::ROW]);
                 let options = if picked { self.options.clone() } else { Options::new() };
                 let key = if options.is_empty() { view.name } else { "tried" };
                 let (picture, nothing) = if visible {
@@ -361,9 +377,10 @@ impl Kit {
                     (None, "")
                 };
                 let id = format!("menus-strip-{}", view.name);
-                let mark = (on == Some(view.name)).then_some((Icon::Done, "In use"));
                 let tip = Tip::new(view.words, "Try this view and its options in Kit").note(view.meaning);
-                let hit = Plate { id: &id, tip, picture, nothing, mark, selected: picked }.show(ui, width);
+                let hit = Plate { id: &id, tip, picture, nothing, mark: None, selected: picked }.show(ui, width);
+                let caption = if on == Some(view.name) { "On this screen" } else { view.meaning };
+                Words::Caption.show(ui, &cx.studio.fonts(), &crate::ui::kit::words::fit(ui, caption, width));
                 if picked && self.strip_pick != Some(view.name) {
                     self.strip_pick = Some(view.name);
                     if !visible {
@@ -420,7 +437,6 @@ impl Kit {
         cx.room = [room[0], foot];
         scroll(ui, "##menus-kit-one-view", cx.room, || {
             self.view(cx, view, front, on, &mut wanted);
-            ui.dummy([1.0, space::WORD]);
         });
         // One a frame: each is a whole page.
         if let Some((view, options)) = wanted {
@@ -547,14 +563,8 @@ impl Kit {
             self.icon = all.first().map(|icon| icon.name.clone());
         }
         let mut wanted: Vec<&Entry> = Vec::new();
-        let [_, top] = ui.cursor_screen_pos();
-        let id = "menus-kit-fits";
-        let (name, does) = if head { ("Fits the header", "Shows only those a dialog's header has room and a picture for") } else { ("Fits", "Shows only those that go on the screen, or on the piece that is picked") };
-        Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() }.show(ui, |_, _| {
-            check(ui, id, &Tip::new(name, does), &mut self.fits, false, None);
-        });
         let height = room[1] + if all.is_empty() { foot } else { 0.0 };
-        let list = [room[0], (height - (ui.cursor_screen_pos()[1] - top)).max(size::ROW)];
+        let list = [room[0], height];
         scroll(ui, "##menus-kit-icons", list, || {
             if all.is_empty() {
                 let (words, act) = if self.typed[2].trim().is_empty() {
@@ -595,7 +605,6 @@ impl Kit {
             cx.room = [room[0], foot];
             scroll(ui, "##menus-kit-one-icon", cx.room, || {
                 self.one(cx, glyphs, icon, front, piece.as_deref(), &mut wanted);
-                ui.dummy([1.0, space::WORD]);
             });
         }
         if !wanted.is_empty() {
@@ -620,29 +629,11 @@ impl Kit {
             } else {
                 format!("{dimensions} px. Return uses the icon")
             };
-            let tip = Tip::new(&icon.words, &icon.use_for).note(&note);
-            let columns = [row::Column { title: "Icon", width: 0.0, right: false }];
-            let hit = row::drawn_row(ui, &id, &tip, &columns, picked, cx.focused, |_, [x, y], w, ink| {
-                if !in_view {
-                    return;
-                }
-                let h = size::row();
-                let left = x + space::ICON;
-                if let Some((picture, [pw, ph])) = shown {
-                    let scale = size::ICON / pw.max(ph).max(1) as f32;
-                    let [pw, ph] = [pw, ph].map(|n| n as f32 * scale);
-                    let a = [mid(left, size::ICON, pw), mid(y, h, ph)];
-                    mark::part(ui, picture, a, [a[0] + pw, a[1] + ph], [0.0; 2], [1.0; 2]);
-                } else {
-                    mark::draw(ui, Icon::Picture, [left, mid(y, h, size::ICON)]);
-                }
-                let dl = theme::paint();
-                let start = left + size::ICON + space::WORD;
-                let width = ui.calc_text_size(&dimensions)[0].ceil() + 1.0;
-                let end = x + w - space::EDGE - width;
-                text(ui, &dl, start, y, h, (end - space::ICON - start).max(0.0), ink, &icon.words);
-                text(ui, &dl, end, y, h, width, if picked { ink } else { t::DIM }, &dimensions);
-            });
+            let does = format!("{} · {note}", icon.use_for);
+            let image = shown.map(|(texture, size)| (texture, size.map(|n| n as f32)));
+            let row = row::Row::new(&id, &icon.words).list().icon(Icon::Picture).cutout(image)
+                .selected(picked, cx.focused).note(&dimensions).does(&does).show(ui);
+            let hit = row.at;
             if hit.clicked || hit.pressed || hit.focused {
                 if !picked || hit.clicked {
                     self.try_header = true;
@@ -671,7 +662,7 @@ impl Kit {
             if picked && std::mem::take(&mut self.reveal) && !in_view {
                 ui.set_scroll_here_y(0.5);
             }
-            if hit.key(ui, Key::Enter) || hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            if hit.key(ui, Key::Enter) || row.opened {
                 use_it(cx, front, piece, icon);
             }
             drag::carry(ui, &hit, || Carried {
@@ -691,7 +682,9 @@ impl Kit {
         if coming {
             wanted.push(icon);
         }
-        stands(cx, shown);
+        if super::super::parts::facts::band(ui, &mut self.shut_icon, "menus-kit-icon-trial", &icon.words, "") {
+            stands(cx, shown);
+        }
         let target = icon_target(cx.app, icon);
         if let Some(target) = target {
             super::super::model::parts::tools(ui, || {
@@ -714,6 +707,7 @@ impl Kit {
                 return;
             }
             drop::facts(ui, icon);
+            drop::source(ui, icon);
         }
         if let Some(instead) = icon.instead.as_deref().and_then(icons::named) {
             feedback::message(ui, Level::Info, &format!("It is nearly the same as {}. Take that one", instead.words), ui.content_region_avail()[0]);
@@ -742,9 +736,9 @@ fn stands(cx: &mut Cx<'_, '_>, shown: Option<(TextureId, [u32; 2])>) {
     let ui = cx.ui;
     let grounds = cx.app.ui_screens.grounds();
     let mut on = |key: &str, picture: Option<&Arc<Picture>>| picture.and_then(|p| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}on-{key}"), p));
-    let faces = [("Dark", None), ("Panel", on("panel", grounds.as_ref().map(|g| &g.panel))), ("Focused row", on("row", grounds.as_ref().map(|g| &g.row)))];
+    let faces = [("Dark", None), ("Panel", on("panel", grounds.as_ref().map(|g| &g.panel))), ("Picked row", on("row", grounds.as_ref().map(|g| &g.row)))];
     let [x, y] = ui.cursor_screen_pos();
-    let wide = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - 2.0 * space::ICON) / 3.0).max(1.0).floor();
+    let wide = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - 2.0 * space::ICON) / 3.0).clamp(1.0, STAND_W).floor();
     for (n, (words, under)) in faces.into_iter().enumerate() {
         let at = [x + space::EDGE + n as f32 * (wide + space::ICON), y + space::ICON];
         let end = [at[0] + wide, at[1] + STAND];

@@ -325,8 +325,9 @@ In a package's HUD a piece under another has that one's pixels.
 ## Moments
 
 **Animation** at the foot has a track for each piece over the moment picked
-(`app/menus/moments.rs`). Space plays it. The picture is the moment's until **At
-rest**.
+(`app/menus/moments.rs`). Its bar gives the time in milliseconds. The status bar
+shows game ticks for opening and closing animations. Space plays the moment
+and **At rest** restores the picture.
 
 | Of | Moments | Timing |
 |---|---|---|
@@ -521,7 +522,7 @@ another says which to take.
 
 | On | It goes |
 |---|---|
-| A settings dialog of ours | In the header, if it is one of the pictures a header shows. **Fits the header** lists those alone |
+| A settings dialog of ours | In the header, if it is one of the pictures a header shows. Enable **Fits the header** in Kit’s settings to list those alone |
 | A text of a screen of ours | At the end of its words, for a button or a mark of the game's font |
 | The page of a screen of ours | As a piece of its own, to move, copy and delete, if a menu of the game has its picture or its font the character |
 | A picture of a menu or a HUD of the game that is open | In place of what the piece draws: its bitmap and its image, as one step. The map has to have the bitmap |
@@ -542,9 +543,9 @@ the preview to that sprite's rectangle and replaces those pixels in the atlas.
 |---|---|
 | View | Of a screen of ours, with no piece picked: the view it is on and its options ([Kit](#kit)) |
 | Part, Icon | Of a piece the kit put on the screen: what it is, its name in the file, and the way to it in the Kit ([Parts](#parts)). Of a package's HUD: also which pieces have moved in it, and buttons to put them back and to pick all of it |
-| Place | A HUD's: the corner it is held to, and Across and Down in pixels for each of the three shapes. A menu's: Left, Top, Width and Height in pixels. Both: the size and the [margins](#measure) |
+| Place | A HUD's: the corner it is held to, and Across and Down in pixels for each of the three shapes. A menu's: Left, Top, Width, Height and [margins](#measure) in pixels. The HUD margins are under **More** |
 | Looks | The picture and material, with the picture itself in the tooltip, and the image for the shape shown. **More** holds the images for the other shapes and mirroring |
-| Text | The string as one line; how it lines up; the font for each shape; what it writes instead of the string |
+| Text | A menu’s words in a multiline field. For a HUD, the string, its alignment, the font for each shape and which value it can write |
 | Reads | The values the game hands it, by name, with the number each has in the state shown |
 | Shows when, Hides when | The conditions that show it and those that hide it. The ones nobody knows the meaning of are folded, by number |
 

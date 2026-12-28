@@ -6,7 +6,7 @@ use dear_imgui_rs::Ui;
 
 use crate::app::menus::moments::{Line, Moment, Motion, SPEEDS};
 use crate::app::pieces::Front;
-use crate::app::screen_kit::ui_kit::animation::TICKS_PER_SECOND;
+use crate::app::screen_kit::ui_kit::animation::{TICKS_PER_SECOND, Transition};
 use crate::app::screen_kit::ui_kit::preview::MENU_MAP;
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::ui_screens::edit::tracks::Part;
@@ -20,11 +20,11 @@ use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Key, Span, Switch, Timeline, Track, ink};
 use crate::ui::kit::tips::{self, Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
-const MOMENT_W: f32 = 110.0;
-const SPEED_W: f32 = 58.0;
+const MOMENT_W: f32 = 116.0;
+const SPEED_W: f32 = 76.0;
 const NUMBER_W: f32 = 84.0;
 /// How tall a track with a curve is.
 const HIGH: f32 = 40.0;
@@ -99,6 +99,30 @@ fn map_prompt(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, tag: &str, map:
     });
 }
 
+pub(super) fn ticks(app: &App, front: &Front) -> Option<String> {
+    let way = match (front, app.menus.play.moment(front)?) {
+        (Front::Ours(_), Moment::Open) => Transition::Open,
+        (Front::Ours(_), Moment::Close) => Transition::Close,
+        _ => return None,
+    };
+    let ticks = way.ticks();
+    if app.menus.play.shows {
+        let at = (app.menus.play.at * TICKS_PER_SECOND as f32 + 0.001).floor() as u32;
+        Some(format!("{} of {ticks} ticks", at.min(ticks)))
+    } else {
+        Some(format!("{ticks} ticks"))
+    }
+}
+
+fn timing(front: &Front, moment: Moment) -> &'static str {
+    match front {
+        Front::Ours(_) if matches!(moment, Moment::Open | Moment::Close) => "Timing set by the kit",
+        Front::Ours(_) => "The list sets the timing",
+        Front::Menu(_) => "Preview only",
+        _ => "The game sets the timing",
+    }
+}
+
 impl Moving {
     /// Once a frame: the moment goes on whether the pane is up or not.
     pub(super) fn follow(&mut self, cx: &mut Cx<'_, '_>) {
@@ -130,13 +154,19 @@ impl Moving {
             self.span.fit();
         }
         let motion = cx.app.menus_motion(front);
-        self.bar(cx, front, moment, motion.as_deref());
+        let fixed = motion.as_ref().filter(|motion| motion.open_map.is_none()).and_then(|motion| motion.fixed.as_deref())
+            .map(|why| (timing(front, moment), why));
+        self.bar(cx, front, moment, motion.as_deref(), fixed);
         let Some(motion) = motion else {
             crate::perf::keep_drawing("menus-motion");
             return;
         };
-        self.about(cx, front, &motion);
-        let left = [room[0], (room[1] - 2.0 * size::PANE_TOOLS).max(size::ROW)];
+        let mut bars = 1.0;
+        if fixed.is_none() {
+            self.about(cx, front, &motion);
+            bars += 1.0;
+        }
+        let left = [room[0], (room[1] - bars * size::PANE_TOOLS).max(size::ROW)];
         if let Some(why) = &motion.still {
             feedback::empty(ui, "menus-still", Icon::Clip, "Nothing moves", why, None, left);
             return;
@@ -144,11 +174,13 @@ impl Moving {
         self.tracks(cx, front, &motion, left);
     }
 
-    fn bar(&mut self, cx: &mut Cx<'_, '_>, front: &Front, moment: Moment, motion: Option<&Motion>) {
+    fn bar(&mut self, cx: &mut Cx<'_, '_>, front: &Front, moment: Moment, motion: Option<&Motion>, fixed: Option<(&str, &str)>) {
         let ui = cx.ui;
         let off = motion.and_then(|m| m.still.as_deref());
         let length = motion.map_or(1.0, |m| m.length);
-        let right = size::TOOL + SPEED_W;
+        let lock_w = fixed.map_or(0.0, |(words, _)| ui.calc_text_size(words)[0].ceil() + size::TOOL + space::icon() + bar::GAP);
+        let right = lock_w + size::TOOL + bar::NEXT + SPEED_W;
+        let ticks = ticks(cx.app, front).unwrap_or_default();
         let play = &mut cx.app.menus.play;
         bar::pane_tools(ui, cx.room[0], right, |end| match end {
             bar::End::Left => {
@@ -171,25 +203,20 @@ impl Moving {
                     play.pick(all[n]);
                 }
                 bar::gap(ui);
-                let time = if matches!(front, Front::Ours(_)) && matches!(moment, Moment::Open | Moment::Close) && motion.is_some() {
-                    let rate = TICKS_PER_SECOND as f32;
-                    let ticks = (length * rate).round();
-                    if play.shows {
-                        let at = (play.at * rate + 0.001).floor().min(ticks);
-                        format!("Tick {at} of {ticks}")
-                    } else {
-                        format!("{ticks} ticks")
-                    }
-                } else if play.shows {
+                let time = if play.shows {
                     format!("{:.0} of {:.0} ms", play.at * 1000.0, length * 1000.0)
                 } else {
                     format!("{:.0} ms", length * 1000.0)
                 };
-                let tip = Tip::new("Time", "The playhead and the length of this animation");
+                let tip = Tip::new("Time", "The playhead and the length of this animation").note(&ticks);
                 let _skip = crate::ui::kit::touch::passed_by(ui);
                 bar::stated(ui, "menus-time", &tip, &time);
             }
             bar::End::Right => {
+                if let Some((words, why)) = fixed {
+                    bar::locked(ui, "menus-fixed", &Tip::new("Fixed timing", why), words);
+                    bar::gap(ui);
+                }
                 if Tool::new("ui-round", Icon::Loop, "Again and again", "Starts it over each time it ends").switch(play.round).show(ui) {
                     play.round = !play.round;
                 }
@@ -221,16 +248,6 @@ impl Moving {
                 let shown = crate::ui::kit::words::fit(ui, words, width - 2.0 * size::TOOL);
                 bar::said(ui, &shown);
             };
-            if let Some(why) = &motion.fixed {
-                let reason = match front {
-                    Front::Ours(_) if matches!(self.of.as_ref(), Some((_, Moment::Open | Moment::Close))) => "The kit sets the timing",
-                    Front::Ours(_) => "The list sets the timing",
-                    Front::Menu(_) => "Preview only",
-                    _ => "The game sets the timing",
-                };
-                let tip = Tip::new("Fixed timing", why);
-                return bar::locked(ui, "menus-fixed", &tip, reason);
-            }
             let of = match picked {
                 Some(Item::Key(id)) => Some(((id / KEYS) as usize, Some((id % KEYS) as usize))),
                 Some(Item::Track(id) | Item::Clip(id)) => Some((id as usize, None)),
