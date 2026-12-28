@@ -567,7 +567,7 @@ Code: `api/anim/player.rs`.
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?, two}` |
 | `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, smaller?, paint?, room?}` | `{faces, said}` |
-| `model.view` | `{tag, bench?, wrap?, each?, bends?, gap?, brighter?, shows?, selection?: {part?, damage_step?}, shape_tool?}` | `{tag, bench, benches, wrap, each, bends, gap, brighter, shows}` |
+| `model.view` | `{tag, bench?, wrap?, each?, bends?, gap?, brighter?, shows?, piece?, selection?: {part?, damage_step?}, shape_tool?}` | `{tag, bench, benches, wrap, each, bends, gap, brighter, shows}` |
 
 `model.view` sets the bend angle (`bends`, 1 to 180 degrees) and requested
 spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
@@ -652,6 +652,9 @@ spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
   picture. It is never saved. `shows` is which of a weapon's two models the
   wrap bench is about, `hands` or `held`. Said with no `bench` it brings that
   bench. On the others it is `held`, for a thing with one model `null`.
+  `piece` picks a piece on the wrap bench by its number there, from 1, of the
+  material that shows. Said with no `bench` it brings that bench, and a number
+  past the last is said on the page.
   `selection.part` picks a named model part or the whole model when null.
   `selection.damage_step` selects its `new`, `minor`, `medium`, `major` or
   `destroyed` Damage cell. `shape_tool` picks the Shape picture tool

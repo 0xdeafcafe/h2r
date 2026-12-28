@@ -35,6 +35,8 @@ pub(crate) struct OpenGraph {
     pub left: Vec<String>,
     /// A node to select and whether to show Problems when the graph is drawn.
     pick: Option<(NodeId, bool)>,
+    /// Where the preview is to stand when the graph is drawn: above it or beside it.
+    above: Option<bool>,
 }
 
 impl OpenGraph {
@@ -114,6 +116,15 @@ impl ShaderGraphs {
         open.doc.graph().node(node).map(|_| (node, problems))
     }
 
+    pub(crate) fn stand_above(&mut self, id: u64, above: bool) -> Result<(), String> {
+        self.get_mut(id)?.above = Some(above);
+        Ok(())
+    }
+
+    pub(crate) fn take_above(&mut self, id: u64) -> Option<bool> {
+        self.get_mut(id).ok()?.above.take()
+    }
+
     fn take(&mut self, doc: Document, path: Option<PathBuf>) -> u64 {
         self.next += 1;
         let kept = doc.graph().clone();
@@ -125,6 +136,7 @@ impl ShaderGraphs {
             left: Vec::new(),
             source: None,
             pick: None,
+            above: None,
         });
         self.next
     }

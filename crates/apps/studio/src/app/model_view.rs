@@ -288,6 +288,8 @@ pub struct ViewState {
     /// Picks to apply when this tag's Model page next draws.
     pub(crate) selection_request: Option<PartSelection>,
     pub(crate) shape_tool_request: Option<ShapeTool>,
+    /// The piece Wrap picks when it next draws, counted from 1.
+    pub(crate) piece_request: Option<usize>,
     /// The variant shown (an index into the `hlmt`'s variants); `None` is
     /// the tag's default (an object's `default_variant`, else 0).
     pub variant: Option<usize>,
@@ -335,6 +337,7 @@ impl Default for ViewState {
             tag: None,
             selection_request: None,
             shape_tool_request: None,
+            piece_request: None,
             variant: None,
             overrides: BTreeMap::new(),
             shading: Shading::Textured,

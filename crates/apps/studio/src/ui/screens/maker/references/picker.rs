@@ -112,14 +112,13 @@ impl Picker {
         let ui = cx.ui;
         let Some(draft) = cx.app.maker.ui.picture.as_mut() else { return };
         self.history.observe(draft);
-        words::section(ui, "Go by these pictures");
         let mut remove = None;
         let mut pick = None;
         let count = draft.references.len();
         self.images.retain(|path, _| draft.references.iter().any(|r| r.path == *path));
         let (min, max) = layout::column_wide(ui, w, |column| {
             column.gap(space::word());
-            column.space(space::word());
+            column.put(|_| words::bold_text(ui, &cx.studio.fonts(), "Go by these pictures"));
             column.put(|width| {
                 let gap = space::word();
                 let mut sizes = vec![[tile::TILE; 2]; count];

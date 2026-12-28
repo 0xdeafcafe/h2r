@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use dear_imgui_rs::{ListClipper, Ui};
 
-use super::super::parts::{property, short, thousands, tidy};
+use super::super::parts::{property, short, thousands, tidy, words_in};
 use super::super::Facts;
 use super::super::side::Side;
 use super::hand::Hold;
@@ -183,7 +183,7 @@ fn actions<R>(ui: &Ui, body: impl FnOnce(&mut bar::ActionGroup<'_>) -> R) -> R {
 }
 
 fn note(ui: &Ui, words: &str) {
-    words::note(ui, words, None);
+    words_in(ui, words);
 }
 
 /// A row that only says something.
@@ -203,7 +203,8 @@ impl Lay {
     pub(in crate::ui::screens::model) fn side(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bands: &mut Side) {
         let ui = cx.ui;
         if self.shows.is_none() {
-            return note(ui, "Nothing it shows has a material. Pick a version of a part that draws something.");
+            let [why, then] = self.bare();
+            return note(ui, &format!("{why}. {then}."));
         }
         if let Some(off) = &self.off {
             feedback::explain(ui, feedback::Level::Info, &format!("{off}."), ui.content_region_avail()[0]);
@@ -259,8 +260,10 @@ impl Lay {
             note(ui, why);
         }
         let words = if two.hands { "Match the held one" } else { "Match the one in your hands" };
-        let matches = Button::new("lay-match", words, MATCH).off(two.off.as_deref()).show(ui);
-        if matches {
+        let matches = Button::new("lay-match", words, MATCH).off(two.off.as_deref());
+        let mut hit = false;
+        super::super::parts::actions(ui, 0.0, [matches], |_| hit = true);
+        if hit {
             self.match_other(cx, f.tag);
         }
     }

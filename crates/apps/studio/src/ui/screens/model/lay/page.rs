@@ -120,7 +120,7 @@ impl Model {
             return self.lay.flat(cx, area);
         }
         let (words, hint) = match self.view.piece() {
-            Some(_) => ("Nothing it shows has a material", "Pick a version of a part that draws something"),
+            Some(_) => self.lay.bare().into(),
             None => (picture::NOT_YET, "Its picture shows here with it"),
         };
         feedback::empty(cx.ui, "model-lay-none", Icon::Picture, words, hint, None, area.size());

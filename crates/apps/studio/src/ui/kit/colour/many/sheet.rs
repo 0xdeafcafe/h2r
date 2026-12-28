@@ -148,9 +148,8 @@ impl Open {
                     if Button::new(&format!("colour-many-{id}"), name, does).tone(Tone::Link).show(ui) {
                         self.tick_all(on);
                     }
-                    bar::next(ui);
+                    bar::gap(ui);
                 }
-                bar::gap(ui);
                 self.near_tools(ui);
             }
             bar::End::Right => {
