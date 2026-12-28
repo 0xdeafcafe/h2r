@@ -401,7 +401,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["The recipe opens hard_metal_thick without a selected system. The drawing's In the game picture requires a paired game."]},
+    "reference": {"theme":"dark","gaps":["Lockout supplies hard_metal_thick. The drawing shows metal_sparks playing at a named point in a paired game."]},
     "width": 1440,
     "height": 900
   },
@@ -419,7 +419,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["The local effect opens, but the timeline requires a selected particle row with its emitter controls."]},
+    "reference": {"theme":"dark","gaps":["The disc tag has an extended casing tail beyond the one-second opening view, available with timeline Fit."]},
     "width": 1440,
     "height": 900
   },
