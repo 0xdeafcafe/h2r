@@ -153,7 +153,7 @@ fn one(mut pieces: impl Iterator<Item = WidgetKey>) -> Option<WidgetKey> {
     pieces.next().is_none().then_some(key)
 }
 
-fn counterpart(piece: &Widget, hud: &Hud) -> Option<WidgetKey> {
+pub(super) fn counterpart(piece: &Widget, hud: &Hud) -> Option<WidgetKey> {
     let same_kind = || hud.widgets.iter().filter(|w| w.key.kind == piece.key.kind);
     let name = one(same_kind()
         .filter(|w| {

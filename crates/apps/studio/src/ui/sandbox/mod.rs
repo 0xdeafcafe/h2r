@@ -43,12 +43,19 @@ pub(crate) struct Desk {
     live: load::Live,
     pub(crate) weapons: weapons::Weapons,
     model: Option<weapon_draw::Weapon>,
+    model_icons: std::cell::RefCell<[Option<ModelIcon>; 3]>,
     compare: compare::Compare,
     art: art::Art,
     say: tags::say::Say,
     return_to: Option<Doc>,
     failure: Option<String>,
     free_drag: bool,
+}
+
+struct ModelIcon {
+    size: [usize; 2],
+    fit: weapons::Fit,
+    pixels: Vec<u8>,
 }
 
 pub(crate) struct Sandbox;
@@ -208,12 +215,7 @@ pub(crate) fn select_game(app: &mut App, game: usize) -> Result<(), String> {
         d.pick = d.sessions[game]
             .as_ref()
             .and_then(|s| s.hud())
-            .and_then(|h| {
-                h.widgets
-                    .iter()
-                    .find(|w| old.is_some_and(|o| o.name == w.name && o.key.kind == w.key.kind))
-                    .map(|w| w.key)
-            });
+            .and_then(|h| compare::counterpart(old?, h));
     }
     d.game = game;
     d.failure = None;
@@ -259,6 +261,7 @@ pub(crate) fn hold(app: &mut App, row: usize) -> Result<(), String> {
     d.weapons.selected = Some(row);
     d.weapons.rows[row].review = false;
     d.model = Some(model);
+    *d.model_icons.get_mut() = Default::default();
     d.weapons.panel = None;
     d.pick = None;
     app.hud
@@ -283,14 +286,27 @@ fn icon_for(app: &App, game: usize, w: usize, h: usize) -> Result<Vec<u8>, Strin
             .ok_or("Choose a weapon")?;
         return art::icon(app, &fit, &row.path, w, h);
     }
+    let mut icons = d.model_icons.borrow_mut();
+    if let Some(icon) = &icons[game]
+        && icon.size == [w, h]
+        && icon.fit == fit
+    {
+        return Ok(icon.pixels.clone());
+    }
     let weapon = d.model.as_ref().ok_or("Choose a weapon")?;
     let icon = weapon_draw::adjusted_icon(weapon, w, h, fit.turn, fit.size, fit.place, fit.lines)?;
-    Ok(icon
+    let pixels: Vec<u8> = icon
         .cover
         .iter()
         .zip(&icon.cut)
         .flat_map(|(&a, &b)| [255, 255, 255, (255.0 * a * (1.0 - 0.5 * b)).round() as u8])
-        .collect())
+        .collect();
+    icons[game] = Some(ModelIcon {
+        size: [w, h],
+        fit,
+        pixels: pixels.clone(),
+    });
+    Ok(pixels)
 }
 
 pub(crate) fn open(
@@ -328,33 +344,44 @@ pub(crate) fn open(
     } else {
         select_game(app, game)?;
     }
-    if mode == Mode::Compare {
-        if app.sandbox_design.weapons.selected.is_none() {
-            catalogue(app)?;
-            let session = app.sandbox_design.sessions[game]
-                .as_ref()
-                .ok_or("Open a HUD first")?;
-            let held = session
-                .current
-                .into_iter()
-                .chain(session.with.iter().copied())
-                .filter_map(|id| session.entry(id))
-                .flat_map(|entry| &entry.owners)
-                .find(|o| o.group.0 == *b"weap")
-                .ok_or("Choose a weapon before comparing HUDs")?;
-            let row = app
-                .sandbox_design
-                .weapons
-                .rows
-                .iter()
-                .position(|w| w.path == held.name)
-                .ok_or("Choose a weapon in the Weapons tab")?;
+    if matches!(mode, Mode::Weapons | Mode::Compare)
+        && app.sandbox_design.weapons.selected.is_none()
+    {
+        catalogue(app)?;
+        let session = app.sandbox_design.sessions[game]
+            .as_ref()
+            .ok_or("Open a HUD first")?;
+        let held = session
+            .current
+            .into_iter()
+            .chain(session.with.iter().copied())
+            .filter_map(|id| session.entry(id))
+            .flat_map(|entry| &entry.owners)
+            .find(|o| o.group.0 == *b"weap")
+            .and_then(|owner| {
+                app.sandbox_design
+                    .weapons
+                    .rows
+                    .iter()
+                    .position(|w| w.path.eq_ignore_ascii_case(&owner.name))
+            });
+        if let Some(row) = held {
             let pick = app.sandbox_design.pick;
             let state = app.hud.state.clone();
-            hold(app, row)?;
+            let result = hold(app, row);
             app.hud.state = state;
             app.sandbox_design.pick = pick;
+            if let Err(why) = result {
+                if mode == Mode::Compare {
+                    return Err(why);
+                }
+                app.sandbox_design.failure = Some(why);
+            }
+        } else if mode == Mode::Compare {
+            return Err("Choose a weapon in the Weapons tab".into());
         }
+    }
+    if mode == Mode::Compare {
         let selected = app.sandbox_design.weapons.selected;
         for i in 0..3 {
             ensure(app, i, selected)?;
@@ -444,9 +471,9 @@ impl Screen for Sandbox {
             "copy" | "differences" => compare::pane(id, cx),
             "weapons" | "picture" => {
                 if id == "weapons" && cx.app.sandbox_design.mode == Mode::Design {
-                    match catalogue(cx.app) {
+                    let game = cx.app.sandbox_design.game;
+                    match open(cx.app, Mode::Weapons, game, None) {
                         Ok(()) => {
-                            cx.app.sandbox_design.mode = Mode::Weapons;
                             cx.show_pane("picture");
                         }
                         Err(why) => {

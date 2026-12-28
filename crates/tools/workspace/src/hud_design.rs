@@ -275,6 +275,52 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn local_widget_references_follow_the_tag_and_leave_addresses_to_the_builder() {
+        use tags::repo::{Node, Tree};
+        let name = "unit".to_string();
+        let mut tag = LooseTag {
+            key: TagKey::new(FourCC(*b"nhdt"), name.clone()),
+            body: Body::Tree(Tree {
+                nodes: vec![
+                    Node {
+                        fields: vec![(8, Value::Block(1))],
+                        ..Default::default()
+                    },
+                    Node {
+                        size: 0x64,
+                        count: 1,
+                        bytes: vec![0; 0x64],
+                        fields: vec![(0, Value::String("shield".into()))],
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }),
+        };
+        let mut edit = Piece {
+            name: "shield".into(),
+            ..Default::default()
+        };
+        edit.references.insert(0x20, Some("local".into()));
+        edit.changes.insert(0x34, 9);
+        let mut d = Design::default();
+        d.panels.insert(name.clone(), vec![edit]);
+        d.apply(&mut tag).unwrap();
+        let Body::Tree(t) = &tag.body else {
+            unreachable!()
+        };
+        assert_eq!(t.nodes[1].bytes[0x34], 9);
+        assert_eq!(
+            tag.references(),
+            vec![TagKey::new(FourCC(*b"bitm"), "local")]
+        );
+        assert_eq!(&t.nodes[1].bytes[0x24..0x28], &[0; 4]);
+        let piece = &mut d.panels.get_mut(&name).unwrap()[0];
+        piece.changes.insert(0x24, 1);
+        assert!(d.apply(&mut tag).is_err());
+    }
+
+    #[test]
     fn fitting_a_mask_clamps_to_the_panel() {
         let mask = Mask {
             width: 2,
