@@ -80,10 +80,9 @@ The Phantom, Pelican and their attached turrets use matching Halo 2 vehicle tags
 
 ### The Hornet and the Chopper
 
-These behaviours run under Halo 3's physics, which a match does not reach
-while `h3-sim` moves no vehicles
-([physics.md](../h1/physics.md#one-physics-for-the-match)): the Hornet and
-the Chopper move by Halo 2's update alone.
+These behaviours run on top of Halo 2's update under Halo 3's physics
+([physics.md](../h1/physics.md#one-physics-for-the-match)). Under Halo 2's
+the Hornet and the Chopper move by Halo 2's update alone.
 
 Each runs on the Halo 2 type nearest its handling, and what that type
 has no field for goes in the engine extension past the retail root

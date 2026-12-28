@@ -1015,8 +1015,9 @@ pub static GAME_SANDBOX_PHYSICS: Def = Def {
     help: "How everything moves: players, AI, every vehicle, thrown grenades, \
            loose objects, jumps and falls, in the campaign and in multiplayer, \
            whichever game each thing comes from. Native is the level's own \
-           game's. Halo 3 has no vehicle physics here, so choosing it moves \
-           players and vehicles alike with Halo 2's. Applies at the level's \
+           game's. Halo 3 is Halo 3's own movement; its vehicles drive as \
+           Halo 2's for now, apart from the Hornet and the Chopper. \
+           Applies at the level's \
            next load, or at once with the debug menu's Apply to this game \
            (docs/games/h1/asset-store.md).",
     kind: Kind::Choice(PHYSICS_CHOICES),

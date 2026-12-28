@@ -390,8 +390,8 @@ A mixed sandbox ID starts with `mix:hud=A,weapons=B,vehicles=C,bipeds=D,gameplay
 | `weapons` | roles `weapon.*` and `equipment.*`, `weapon_list`, `starting`, `player.arms`, `player.campaign_arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
 | `bipeds` | `player` units, the water-sound part of `globals` |
-| `physics` | `movement`, the game whose physics moves players, AI, vehicles, grenades and loose objects ([physics.md](physics.md#one-physics-for-the-match)), and the falling-damage part of `globals`. One value for campaign and multiplayer, defaulting to `gameplay` in IDs that omit it |
-| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `player_globals`, the player numbers and grenade slots in the globals; `rules`, whose damage, shields, melee and weapon rules the match runs (the sandbox's `movement` word); `materials`, Halo 3's ported global materials |
+| `physics` | `movement`, the game whose physics moves players, AI, vehicles, grenades and loose objects ([physics.md](physics.md#one-physics-for-the-match)), the `player_globals` its step reads, and the falling-damage part of `globals`. One value for campaign and multiplayer, defaulting to `gameplay` in IDs that omit it |
+| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `player_globals`, the grenade slots and player numbers in the globals, when the physics axis names no sheet; `rules`, whose damage, shields, melee and weapon rules the match runs (the sandbox's `movement` word); `materials`, Halo 3's ported global materials |
 | `campaign` | the campaign preset |
 | `characters` | campaign AI bodies and character aliases, defaulting to `campaign` |
 | `campaign_hud`, `campaign_weapons`, `campaign_vehicles`, `campaign_bipeds` | the corresponding rows above, each defaulting to `campaign` |

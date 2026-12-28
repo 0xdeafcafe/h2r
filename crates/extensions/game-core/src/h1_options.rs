@@ -86,7 +86,7 @@ pub static CAMPAIGN_GAMEPLAY: OptionRow = OptionRow {
 pub static PHYSICS: OptionRow = OptionRow {
     def: &GAME_SANDBOX_PHYSICS,
     label: "Physics",
-    explain: "How players, AI, vehicles, grenades and loose objects all move, in the campaign and in multiplayer. Halo 3 has no vehicle physics yet, so it moves everything as Halo 2 does.",
+    explain: "Moves everything. Halo 3's vehicles drive as Halo 2's for now, bar the Hornet and the Chopper.",
 };
 
 pub static HUD: OptionRow = OptionRow {

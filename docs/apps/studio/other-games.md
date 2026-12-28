@@ -65,8 +65,8 @@ match on Halo 1's physics, with the players and everything else.
   (`sandbox_source::refit::Refit`). A sandbox on Halo 1's physics gives it
   Halo 1's movement record.
 - A vehicle Halo 2 has none of the type of, a dropship, is refused by name.
-- Halo 3's physics runs Halo 2's for players and vehicles, because Halo 3's
-  own vehicles are not ported. The row's help says so.
+- Halo 3's physics is Halo 3's own movement; its vehicles drive as Halo 2's for
+  now, apart from the Hornet and the Chopper. The row's help says so.
 - A package with a `drive:` line on a take is refused: `drive` is an unknown
   key, and the error names it.
 
