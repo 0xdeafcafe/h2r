@@ -167,7 +167,7 @@ impl Objects {
         let ui = cx.ui;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let query = &mut cx.app.game_setup.objects.query;
-        let searched = dock.top(size::SEARCH, |bar| {
+        let searched = dock.search(|bar| {
             field::search(ui, "object-search", Tip::new("Find content", "Searches names, kinds and tags in the open level"), "Find content", query, bar.width())
         });
         if searched == Some(true) {

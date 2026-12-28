@@ -242,7 +242,7 @@ impl Playlists {
         let errors = cx.app.hoppers.errors();
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         dock.gap(space::EDGE);
-        dock.top(size::SEARCH, |bar| {
+        dock.search(|bar| {
             search(ui, "playlist-find", Tip::new("Find a playlist", "Searches slot numbers and titles"), "Find a playlist", &mut self.find, bar.width());
         });
         let query = self.find.trim().to_lowercase();

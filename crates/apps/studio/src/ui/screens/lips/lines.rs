@@ -148,8 +148,10 @@ impl Lines {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, front: Option<TagId>, s: Option<&Showing>) {
         let (ui, room) = (cx.ui, cx.room);
         tools(ui, || self.tools(cx, front, s));
-        search(ui, "lines-find", Tip::new("Search the lines", "Shows only the lines with this in their name, in who says them or in what is said"), "Search lines or words", &mut self.typed, room[0]);
-        let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
+        crate::ui::kit::layout::pane_search(ui, room[0], |area| {
+            search(ui, "lines-find", Tip::new("Search the lines", "Shows only the lines with this in their name, in who says them or in what is said"), "Search lines or words", &mut self.typed, area.width())
+        });
+        let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
         let lines = match cx.app.lips_lines() {
             Ok(lines) => lines,
             Err(why) => {

@@ -317,7 +317,7 @@ impl Campaigns {
         let source = cx.app.game_setup.campaign.source.clone();
         let mut open = None;
         let mut dock = Dock::new(ui, area);
-        dock.top(size::SEARCH, |bar| {
+        dock.search(|bar| {
             field::search(ui, "find-campaign", Tip::new("Find a campaign", "Searches saved campaign names"), "Find a campaign", &mut self.saved_find, bar.width());
         });
         let find = self.saved_find.trim().to_lowercase();

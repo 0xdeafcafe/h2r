@@ -232,7 +232,7 @@ fn clip_rows(ui: &Ui, form: &mut Form, area: Area) {
         None => return,
     };
     let mut pane = Dock::new(ui, area);
-    pane.top(size::SEARCH, |bar| {
+    pane.search(|bar| {
         search(ui, "model-port-find", Tip::new("Search its clips", "Shows only the clips with these words"), "Search its clips", &mut form.typed, bar.width());
     });
     let typed = form.typed.trim().to_lowercase();

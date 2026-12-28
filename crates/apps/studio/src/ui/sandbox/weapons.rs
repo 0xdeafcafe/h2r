@@ -238,7 +238,7 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let state = &mut cx.app.sandbox_design.weapons;
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-    dock.top(size::SEARCH, |bar| search(
+    dock.search(|bar| search(
         ui, "sandbox-weapon-find", Tip::new("Find a weapon", "Filters the weapons by name"),
         "Find a weapon", &mut state.typed, bar.width(),
     ));

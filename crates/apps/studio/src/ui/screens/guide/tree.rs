@@ -8,7 +8,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::space;
 use crate::ui::kit::{feedback, field};
 use crate::ui::shell::Cx;
 
@@ -16,7 +16,7 @@ impl Guide {
     pub(super) fn tree(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        dock.top(size::SEARCH, |bar| {
+        dock.search(|bar| {
             let chord = crate::ui::kit::tips::Bound::Shell(crate::app::shortcuts::Command::SearchLeft).chord();
             let placeholder = format!("Search the guide ({chord})");
             interact::find_here(ui, interact::Panel::Page);

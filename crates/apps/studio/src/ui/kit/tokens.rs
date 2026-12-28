@@ -192,6 +192,7 @@ pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];
 /// The window's top rows, from the title's top edge to the toolbar's foot:
 /// one gradient, with a step at each row's edge.
+pub(crate) const COMMAND_FACE: [[f32; 4]; 2] = [rgb(47, 47, 51), WINDOW];
 pub(crate) const TOP: [[f32; 4]; 4] = [[0.216, 0.216, 0.231, 1.0], [0.196, 0.196, 0.212, 1.0], [0.184, 0.184, 0.2, 1.0], WINDOW];
 
 /// What a device stands on, top to foot: light enough for a black one.
@@ -557,7 +558,10 @@ pub(crate) mod size {
     /// A pane: its title, its tools, its search box and the tabs at its foot.
     pub(crate) const PANE_TITLE: f32 = 24.0;
     pub(crate) const PANE_TOOLS: f32 = 28.0;
+    pub(crate) const PANE_MENU: f32 = 36.0;
     pub(crate) const SEARCH: f32 = 24.0;
+    pub(crate) const PANE_FIELD: f32 = 22.0;
+    pub(crate) const PANE_SEARCH: f32 = PANE_FIELD + 8.0;
     pub(crate) const FOOT_TAB: f32 = 24.0;
     /// Between two panes.
     pub(crate) const PANE_GAP: f32 = 4.0;

@@ -109,7 +109,7 @@ impl Clips {
         };
         let mut pane = Dock::new(ui, Area::here(ui, room));
         pane.top(size::PANE_TOOLS, |area| self.player(cx, &clips, area));
-        pane.gap(space::ICON).top(size::SEARCH, |bar| {
+        pane.gap(space::ICON).search(|bar| {
             search(ui, "model-clip-find", Tip::new("Search the clips", "Shows only the clips with these words"), "Search the clips", &mut self.typed, bar.width());
         });
         let notes = cx.app.model_view_chain_notes(f.tag);

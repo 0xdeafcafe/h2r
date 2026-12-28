@@ -748,7 +748,7 @@ pub(in crate::ui) fn pane(
     st.choose_objects(app, objects);
     let focus = std::mem::take(&mut app.frame.library.focus);
     let mut dock = Dock::new(ui, Area::here(ui, ui.content_region_avail()));
-    dock.top(size::SEARCH, |bar| {
+    dock.search(|bar| {
         if objects {
             let tip = Tip::new("Search objects", "Find an object or a part. Clearing the search restores the branches you opened.");
             if focus { ui.set_keyboard_focus_here(); }

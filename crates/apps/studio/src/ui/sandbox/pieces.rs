@@ -117,7 +117,7 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
                     view.layers = mode == 1;
                 }
             }));
-            dock.top(size::SEARCH, |bar| field::search(
+            dock.search(|bar| field::search(
                 ui,
                 "search-pieces",
                 Tip::new("Search the pieces", "Finds pieces by name or group"),

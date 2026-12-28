@@ -224,7 +224,7 @@ impl List {
         interact::find_here(ui, interact::Panel::Scripts);
         let mut dock = Dock::new(ui, Area::here(ui, room));
         let tip = Tip::new("Search the scripts", "Finds names first, then lines of their text").key(Bound::Own("Up, Down, Return"));
-        let changed = dock.top(size::SEARCH, |area| search(ui, "scripts-find", tip, "Search names and text", &mut self.find, area.width())).unwrap_or(false);
+        let changed = dock.search(|area| search(ui, "scripts-find", tip, "Search names and text", &mut self.find, area.width())).unwrap_or(false);
         let grouped = self.find.trim().is_empty();
         if grouped {
             let current = usize::from(self.by_kind);

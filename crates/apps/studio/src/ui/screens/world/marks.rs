@@ -264,7 +264,7 @@ impl Hand for Marks {
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let words = format!("Find {}", self.is.one);
         let by = if cfg!(feature = "native") { "By its name or the level it is in" } else { "By its name" };
-        pane.top(size::SEARCH, |bar| {
+        pane.search(|bar| {
             field::search(ui, "mark-find", Tip::new(&words, by), &words, &mut self.find, bar.width());
         });
         let typed = self.find.trim().to_owned();

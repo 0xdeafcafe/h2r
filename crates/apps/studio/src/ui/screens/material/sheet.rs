@@ -261,7 +261,7 @@ impl Sheet {
                 }
             });
         });
-        dock.top(size::SEARCH, |bar| {
+        dock.search(|bar| {
             search(ui, "graph-inventory-find", Tip::new("Search nodes", "Shows the nodes with these words"), "Search nodes", &mut self.inventory_find, bar.width());
         });
         let graph = self.graph.clone();

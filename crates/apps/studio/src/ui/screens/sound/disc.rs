@@ -368,13 +368,15 @@ impl Disc {
             return;
         }
         if let Some(d) = &self.dialogue {
-            search(ui, "sound-lines-search", Tip::new("Search lines", "Finds a vocalisation or a sound by name"), "Search lines", &mut self.view.find, cx.room[0]);
+            crate::ui::kit::layout::pane_search(ui, cx.room[0], |area| {
+                search(ui, "sound-lines-search", Tip::new("Search lines", "Finds a vocalisation or a sound by name"), "Search lines", &mut self.view.find, area.width())
+            });
             let query = self.view.find.trim().to_lowercase();
             let doc = cx.app.shown_tags();
             let found: Vec<_> = d.lines.iter().enumerate().filter(|(_, l)| {
                 query.is_empty() || l.name.to_lowercase().contains(&query) || doc.tag(l.sound).is_some_and(|t| t.name.to_lowercase().contains(&query))
             }).collect();
-            let room = [cx.room[0], (cx.room[1] - size::SEARCH).max(size::ROW)];
+            let room = [cx.room[0], (cx.room[1] - size::PANE_SEARCH).max(size::ROW)];
             scroll(ui, "##sound-lines", room, || {
                 if found.is_empty() {
                     words::wrapped(ui, if query.is_empty() { "This character has no recorded lines" } else { "No lines match this search" });

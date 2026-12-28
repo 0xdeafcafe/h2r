@@ -61,9 +61,11 @@ impl Bones {
                 self.shown = n;
             }
         });
-        search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from"), "Search bones", &mut self.typed, room[0]);
+        crate::ui::kit::layout::pane_search(ui, room[0], |area| {
+            search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from"), "Search bones", &mut self.typed, area.width())
+        });
 
-        let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
+        let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
         let lead = cx.app.anim.bench.lead;
         let Some(doc) = doc_of(cx.app, s) else {
             feedback::empty(ui, "clip-bones-off", Icon::Bone, "It has no keys to change", s.why.as_deref().unwrap_or_default(), None, [room[0], h]);

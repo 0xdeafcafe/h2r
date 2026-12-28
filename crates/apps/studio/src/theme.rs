@@ -17,7 +17,7 @@
 mod appearance;
 mod palette;
 pub mod typography;
-pub(crate) use palette::icon_art;
+pub(crate) use palette::{command_icon_art, icon_art};
 pub use appearance::{Theme, choice, choose, init_theme, is_light, refresh, system_changed};
 pub(crate) use appearance::{photograph, shown_choice};
 

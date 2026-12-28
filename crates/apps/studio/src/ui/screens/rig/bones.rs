@@ -95,7 +95,7 @@ impl Bones {
             RigBench::Match => BTreeSet::new(),
         };
         let folds = !moved && self.typed.trim().is_empty();
-        let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
+        let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
         scroll(ui, "##rig-bones", [room[0], h], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for (n, row) in rows.iter().enumerate() {

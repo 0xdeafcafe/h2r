@@ -345,7 +345,7 @@ impl Properties {
                     } else {
                         None
                     };
-                    if Tool::new("properties-paste", Icon::Paste, "Paste", "Choose a copied property to apply to the selection").off(off).show(ui) {
+                    if Tool::new("properties-paste", Icon::Paste, "Paste", "Choose a copied property to apply to the selection").more().off(off).show(ui) {
                         menu::open_below(ui, "##properties-values", false);
                     }
                     if let Some(_menu) = menu::popup(ui, "##properties-values") {
@@ -376,7 +376,7 @@ impl Properties {
                     }
                 }
             }));
-            pane.top(size::SEARCH, |search| {
+            pane.search(|search| {
                 let tip = Tip::new("Search properties", "Finds a field by its label or its name in the level");
                 field::search(ui, "placed-search", tip, "Search properties", &mut self.placed.find, search.width());
             });

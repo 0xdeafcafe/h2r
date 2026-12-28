@@ -96,7 +96,7 @@ impl Tree {
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let read = self.read(cx, f);
         pane.top(size::PANE_TOOLS, |bar| self.tools(cx, f, desk, view, bar.width()));
-        pane.top(size::SEARCH, |bar| find_model(ui, &mut self.typed, bar.width()));
+        pane.search(|bar| find_model(ui, &mut self.typed, bar.width()));
         let list = pane.rest().pad(Pad { top: space::ICON, ..Pad::default() });
         list.scroll(ui, "##model-tree", |column| {
             column.put(|width| Rows::default().actions().within(ui, || {

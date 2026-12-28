@@ -1357,15 +1357,11 @@ impl Level {
             cx.actions.push(Action::FocusSelected);
         }
         bar::next(ui);
-        if Tool::new("level-show", Icon::Show, "Show", "Chooses what is marked in the picture").show(ui) {
+        if Tool::new("level-show", Icon::Show, "Show", "Chooses what is marked in the picture").more().show(ui) {
             menu::open_below(ui, "##level-layers", false);
         }
         if let Some(_menu) = menu::popup(ui, "##level-layers") {
             super::view::show_rows(cx);
-        }
-        bar::next(ui);
-        if Tool::new("level-folds", Icon::Group, "Select box", "Drag over placement rows to select them").on(self.box_select).show(ui) {
-            self.box_select = !self.box_select;
         }
         bar::gap(ui);
         let filter = Tool::new("level-short", Icon::Filter, "Filter", "Chooses which groups to show and how to group similar things").more();
@@ -1373,6 +1369,9 @@ impl Level {
             menu::open_below(ui, "##level-filter", hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left));
         }
         if let Some(_menu) = menu::popup(ui, "##level-filter") {
+            if MenuRow::new("level-folds", "Select box").icon(Icon::Group).does("Drag over placement rows to select them").check(self.box_select).show(ui) {
+                self.box_select = !self.box_select;
+            }
             if MenuRow::new("level-nonempty", "Only what the level has").does("Leaves out the kinds with nothing in them").check(self.short).show(ui) {
                 self.short = !self.short;
             }
@@ -1911,13 +1910,13 @@ impl SharedPane for Level {
         let mut did = Vec::new();
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         pane.top(size::PANE_TOOLS, |bar| {
-            bar::pane_bar(ui, "level-more", bar.width(), size::TOOL, |end, _| match end {
+            bar::pane_bar(ui, "level-more", bar.width(), size::PANE_MENU, |end, _| match end {
                 bar::End::Left => self.tools(cx),
                 bar::End::Right => Self::add(cx, &mut did),
             });
         });
         let tip = Tip::new("Search", "Finds things by their name, their tag or their number").key(Bound::Shell(Command::Find));
-        pane.top(size::SEARCH, |search| {
+        pane.search(|search| {
             interact::find_here(ui, interact::Panel::Outliner);
             field::search(ui, "find-in-level", tip, "Search this level (⌘;)", &mut cx.app.filter, search.width());
         });
