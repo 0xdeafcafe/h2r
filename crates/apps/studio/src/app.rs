@@ -934,6 +934,7 @@ pub enum Action {
     /// Put every netgame flag the game leaves out in play, in one undo step
     /// (`app::flag_rules`).
     FixLeftOutFlags,
+    MoveBlockedStart(problems::Problem),
     /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
     RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
@@ -2616,6 +2617,7 @@ impl App {
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
+            Action::MoveBlockedStart(p) => self.show_placement_problem(&p, true),
             Action::FixLeftOutFlags => self.fix_left_out_flags(),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),

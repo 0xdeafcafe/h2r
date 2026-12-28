@@ -21,6 +21,8 @@
 //!
 //! [`Action::OpenProblem`]: super::Action::OpenProblem
 
+pub(crate) mod level;
+
 use serde_json::{Value, json};
 
 use super::assets::{AssetId, read_set};
@@ -364,6 +366,9 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         let rows = app.left_out_flag_rows();
         out.ran.push(json!({"source": "check", "check": "scenario.flags", "findings": rows.len()}));
         out.rows.extend(rows);
+        let rows = app.placement_problems();
+        out.ran.push(json!({"source": "check", "check": level::AREA, "findings": rows.len()}));
+        out.rows.extend(rows);
         let rows = app.deep_level_rows();
         out.ran.push(json!({"source": "check", "check": "level.collision", "findings": rows.len()}));
         out.rows.extend(rows);
@@ -567,6 +572,9 @@ impl App {
         let Some(p) = self.problems.rows.get(index).cloned() else {
             return self.error(format!("no problem {index} in the list"));
         };
+        if p.area == level::AREA {
+            return self.show_placement_problem(&p, false);
+        }
         if p.area == "jobs"
             && let Some((job, line)) = p.code.strip_prefix("job.").and_then(|s| s.split_once('.'))
             && let (Ok(id), Ok(seq)) = (job.parse(), line.parse())

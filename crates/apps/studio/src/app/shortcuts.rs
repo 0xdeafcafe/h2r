@@ -82,6 +82,8 @@ pub enum Context {
     UiScreens,
     /// The game type script's text.
     Script,
+    /// Lists in the foot of the window.
+    Feedback,
     /// The console's terminal.
     Console,
     /// The assistant: what was said, and the box that is typed in.
@@ -94,7 +96,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 34] = [
+    pub const ALL: [Context; 35] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -126,6 +128,7 @@ impl Context {
         Context::Fonts,
         Context::UiScreens,
         Context::Script,
+        Context::Feedback,
         Context::Console,
         Context::Assistant,
         Context::Game,
@@ -163,6 +166,7 @@ impl Context {
             | Context::Fonts
             | Context::UiScreens
             | Context::Script
+            | Context::Feedback
             | Context::Console
             | Context::Assistant
             | Context::Game
@@ -223,6 +227,7 @@ impl Context {
             Context::Fonts => "fonts",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
+            Context::Feedback => "feedback",
             Context::Console => "console",
             Context::Assistant => "assistant",
             Context::Game => "game",
@@ -263,7 +268,8 @@ impl Context {
             Context::Fonts => "Fonts",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
-            Context::Console => "Terminal",
+            Context::Feedback => "Problems and Output",
+            Context::Console => "Console",
             Context::Assistant => "Assistant",
             Context::Game => "Game panel",
             Context::Form => "A field being typed in",
@@ -1101,6 +1107,11 @@ pub const TABLE: &[Shortcut] = &[
     typed(panel(key("F9"), X::Script, "Run the script's scenarios")),
     typed(panel(key("Escape"), X::Script, "Close the menu")),
     // The terminal (`ui::console::terminal`).
+    panel(key("Up"), X::Feedback, "The previous finding or job"),
+    panel(key("Down"), X::Feedback, "The next finding or job"),
+    panel(key("Enter"), X::Feedback, "Show the source or open the step in its log"),
+    panel(key("Tab"), X::Feedback, "Move to the repair or the next control"),
+    panel(shift("F10"), X::Feedback, "Open the row menu"),
     panel(cmd("C"), X::Console, "Copy the selection"),
     panel(cmd("V"), X::Console, "Paste"),
     // The Game panel.

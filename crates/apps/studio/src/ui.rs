@@ -1581,6 +1581,7 @@ impl Studio {
                     (None, Some(t)) => format!("{t} #{i}"),
                     (None, None) => format!("{} #{i}", block.def.label),
                 }];
+                tip.extend(issues.placement_row(kind, i).map(|issue| issue.text.clone()));
                 tip.extend(tag_of(kind, i).and_then(|r| scenario.tag_name(r.id)).map(str::to_owned));
                 if team != "—" {
                     tip.push(format!("Team {team}"));
