@@ -663,6 +663,12 @@ impl App {
             }
             self.close_tool(tool);
         }
+        // A tab that keeps its edits for the next open drops them when told to.
+        if discard
+            && let Action::CloseDoc(doc) = &action
+        {
+            self.discard_doc_edits(*doc);
+        }
         let before = self.log.mark();
         let asked = self.playlist_table.ask.is_some();
         self.run(action);
