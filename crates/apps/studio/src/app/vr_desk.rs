@@ -248,6 +248,7 @@ pub struct VrDesk {
     pub see: See,
     pub frames: Frames,
     pub(crate) tour_eye: Option<crate::play::vr::Shot>,
+    pub(crate) tour_headset: Option<agent_proto_vr::VrStreamStatus>,
     pub hold: Hold,
     pub fitting: Fitting,
     pub pacing: PacingDesk,

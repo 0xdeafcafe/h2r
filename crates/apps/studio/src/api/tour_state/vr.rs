@@ -79,6 +79,7 @@ pub(super) fn desk(
         rev: u64::MAX,
     });
     desk.see = crate::app::vr_desk::See::Eye;
+    desk.tour_headset = Some(headset_status());
     match pose {
         Vr::Hold => {
             use vr_grip::*;
@@ -144,6 +145,23 @@ pub(super) fn desk(
     Ok((desk, files))
 }
 
+fn headset_status() -> agent_proto_vr::VrStreamStatus {
+    let mut status = agent_proto_vr::VrStreamStatus {
+        on: true,
+        stereo: true,
+        pose_held: true,
+        ..Default::default()
+    };
+    status.perf.transport.route = Some("wifi".into());
+    status.perf.transport.client_display_hz = Some(72.0);
+    status.perf.encoding.actual_mbps = Some(78.0);
+    status.perf.encoding.target_mbps = Some(80.0);
+    status.perf.wire.clock_rtt_ms = Some(1.8);
+    status.perf.wire.one_way_ms.p50 = Some(4.1);
+    status.perf.wire.pose_to_photon_ms.p50 = Some(36.5);
+    status
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +175,9 @@ mod tests {
         assert!(desk.frames.live().head.stand_in);
         assert_eq!(desk.frames.runs.list().len(), 5);
         assert!(desk.frames.against.is_some());
+        let headset = desk.tour_headset.as_ref().unwrap();
+        assert!(headset.on && headset.pose_held);
+        assert_eq!(headset.perf.transport.client_display_hz, Some(72.0));
     }
 
     #[test]
