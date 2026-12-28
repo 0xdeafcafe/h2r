@@ -1,0 +1,21 @@
+[package]
+name = "asset-flow"
+description = "A new vehicle, weapon or skybox made step by step in Studio: the document that holds its concept, model, materials, marks, damage, effects and sounds, where each came from, and what is still missing before a game takes it"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/new-asset-flow.md"]
+status = "in progress"
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
