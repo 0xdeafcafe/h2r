@@ -21,7 +21,7 @@ use hs::recording::{self, Block, Decoded, Game, Recorded};
 use hs::recording_edit::{self, Entry, Stream};
 
 /// The tool's sentence for a map whose block is empty.
-pub const NONE: &str = "This scenario has no recordings.";
+pub const NONE: &str = "This level has no recordings.";
 
 /// The one stream version the player reads (the converter writes it, and
 /// both games' decoders select it for versions 1 to 4's table entry).

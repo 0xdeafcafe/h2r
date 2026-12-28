@@ -83,7 +83,7 @@ use crate::camera::DEFAULT_FOV;
 pub(crate) use crate::camera::camera_at;
 
 /// The panel's sentence for a map none of whose scripts is a cutscene.
-pub const NONE: &str = "None of this scenario's scripts takes the camera.";
+pub const NONE: &str = "None of this level's scripts takes the camera.";
 
 /// The main menu's background flythrough: `mainmenu.map`'s continuous
 /// script that walks the camera through `ui_path_01` to `ui_path_12`

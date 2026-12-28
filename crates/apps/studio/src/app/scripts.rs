@@ -585,7 +585,7 @@ impl super::App {
             })
             || !matches!(self.game_at(), super::world::GameAt::Here)
         {
-            return Err("Run this scenario in ick before applying a script to its test");
+            return Err("Run this level in ick first: a script goes into the one that plays");
         }
         Ok(())
     }

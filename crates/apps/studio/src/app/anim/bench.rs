@@ -1039,7 +1039,7 @@ impl App {
                     let left: Vec<Key> = keys.iter().filter(|key| !gone.contains(&(n, k, key.frame))).copied().collect();
                     (left.len() != keys.len()).then_some(left)
                 })
-                .map(|n| format!("{n} keys gone"))
+                .map(|n| frame::plural(n, "key gone", "keys gone"))
             }
             Act::Clear {} | Act::Thin {} => {
                 if bones.is_empty() {
@@ -1053,7 +1053,7 @@ impl App {
                     let left = if clear { Vec::new() } else { thinned(keys) };
                     (bones.contains(&n) && left.len() != keys.len()).then_some(left)
                 })
-                .map(|n| format!("{n} keys gone"))
+                .map(|n| frame::plural(n, "key gone", "keys gone"))
             }
             Act::Mirror {} if bones.is_empty() => {
                 if self.anim_doc(id).map_err(|e| e.to_string())?.channels().next().is_none() {
@@ -1098,7 +1098,7 @@ impl App {
                 let mut held = Held::new(id, doc, &dots.iter().map(|d| d.0).collect::<Vec<_>>());
                 self.clip_keys_moved(s, &mut held, &dots, true)?;
                 self.anim.bench.keys = targets.into_iter().map(|at| (at.0, at.1, held.now(at))).collect();
-                Ok(format!("{} keys moved", dots.len()))
+                Ok(frame::plural(dots.len(), "key moved", "keys moved"))
             }
             Act::Length { frames } => self.clip_length(s, id, *frames),
             Act::Edit { edit } => self.clip_change(s, id, edit.clone()),
@@ -1113,7 +1113,7 @@ impl App {
                     let left: Vec<Key> = channel.keys.iter().map(|key| Key { frame: key.frame, value: key.value, interp: Interp::Linear, tangent: [0.0; 4] }).collect();
                     (left.len() < keys.len()).then_some(left)
                 })?;
-                Ok(if gone == 0 { "It has as few keys as it looks the same with".to_owned() } else { format!("{gone} keys gone") })
+                Ok(if gone == 0 { "It has as few keys as it looks the same with".to_owned() } else { frame::plural(gone, "key gone", "keys gone") })
             }
             Act::Name { name } => {
                 if s.retail().is_some() {
@@ -1194,7 +1194,7 @@ impl App {
                 c.across = to.and_then(|to| other.iter().find(|(n, k, _)| *n == to && *k == c.kind)).map(|(n, _, v)| (*n, *v));
             }
         }
-        let words = format!("{} keys copied", copied.len());
+        let words = frame::plural(copied.len(), "key copied", "keys copied");
         self.anim.bench.copied = copied;
         Ok(words)
     }
@@ -1235,7 +1235,7 @@ impl App {
                 doc.replace_keys(n, k, keys, Some(step)).map(|_| ())
             })
         })?;
-        let words = format!("{} keys put here", put.len());
+        let words = frame::plural(put.len(), "key put here", "keys put here");
         self.anim.bench.keys = put;
         Ok(words)
     }
