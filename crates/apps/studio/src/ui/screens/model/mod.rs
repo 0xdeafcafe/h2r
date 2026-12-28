@@ -23,7 +23,7 @@ mod damage;
 mod lay;
 mod looks;
 pub(super) mod parts;
-mod picture;
+pub(super) mod picture;
 mod port;
 mod shape;
 mod side;

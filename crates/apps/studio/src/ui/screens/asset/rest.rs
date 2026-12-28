@@ -316,7 +316,7 @@ impl Rest {
                 if cache.thumbnail.is_none() && let Some(model) = preview {
                     let pixels = [192, 120];
                     let camera = base.body.orbit.camera(base.body.frame(), pixels);
-                    let canvas = model.body.picture(&camera, pixels, Inks { ground: t::OVER_ANY, picked: t::MESH_FACE });
+                    let canvas = model.body.picture(&camera, pixels, Inks { ground: Some(t::GROUND_LINE), picked: t::MESH_FACE });
                     cache.thumbnail = Some(Arc::new(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba }));
                 }
                 let key = format!("asset-{id}-damage-{name}");

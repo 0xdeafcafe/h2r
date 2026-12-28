@@ -7,15 +7,15 @@ use dear_imgui_rs::{StyleVar, TextureId};
 use dear_imgui_wgpu::ExternalTextureId;
 use mocap_desk::Rules;
 
-use super::super::model::parts::tools;
+use super::super::model::parts::{actions, tools};
 use super::super::parts::{fact, inset};
-use super::{OUT, act, go, next_guess};
-use crate::app::mocap::{Act, From, LINES, Places, SEEN, Step, Taken, WORDS, part_words, take_words};
+use super::{Folds, OUT, act, go, next_guess};
+use crate::app::mocap::{Act, From, LINES, PARTS, Places, SEEN, Step, Taken, WHOLE, WORDS, part_words, seen, take_words};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Tool, check};
+use crate::ui::kit::button::{Button, Tone, Tool, check};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::Pad;
-use crate::ui::kit::row::{Row, group};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
@@ -27,7 +27,7 @@ use crate::viewport::Gpu;
 const NO_DIALOG: &str = "There is no file dialog here: mocap.do's video takes a file";
 
 /// Room for the picture of a take in its row.
-const PICTURE: [f32; 2] = [64.0, 48.0];
+const PICTURE: [f32; 2] = [68.0, 52.0];
 /// The size of the stand-in for one, and how thick its bones are.
 const DRAWN: [u32; 2] = [128, 96];
 const THICK: i32 = 1;
@@ -46,6 +46,7 @@ struct Small {
 #[derive(Default)]
 pub(super) struct Lists {
     small: BTreeMap<u32, Small>,
+    folds: Folds,
 }
 
 /// A row's room for a picture of `shape`, whole.
@@ -171,34 +172,33 @@ impl Lists {
         scroll(ui, "##mocap-cameras", [cx.room[0], h], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let bench = &cx.app.mocap;
-            group(ui, "Cameras");
             for camera in bench.cameras.iter().flatten() {
                 let on = matches!(&bench.from, Some(From::Camera(c)) if c.id == camera.id);
-                let note = if on && bench.looking() { "on" } else { "" };
+                let (words, warns) = if on { camera_words(bench.looking(), bench.live.as_ref()) } else { ("Press to use it".to_owned(), false) };
                 let id = format!("mocap-camera-{}", camera.id);
-                if Row::new(&id, &camera.name).icon(Icon::Camera).note(note).selected(on, cx.focused).does("Reads you with this camera").off(busy).show(ui).clicked {
+                let row = Row::new(&id, &camera.name).subtitle(&words).strong().icon(Icon::Camera).selected(on, true).does("Reads you with this camera").off(busy);
+                if (if warns { row.warns() } else { row }).show(ui).clicked {
                     asked = Some(Act::Camera { id: camera.id.clone() });
                 }
             }
             if bench.cameras.as_ref().is_some_and(Vec::is_empty) {
                 super::super::parts::words_in(ui, "None was found. Connect one, then Refresh.");
             }
-            group(ui, "Or a video");
             let name = match &bench.from {
                 Some(from @ From::Video(_)) => from.name(),
                 _ => "Video file\u{2026}".to_owned(),
             };
             let off = busy.or(no_dialog(cx));
             let does = "Makes a take of a video of one person, up to five minutes. One let go over the window does too";
-            open = Row::new("mocap-video", &name).subtitle("MP4 or MOV").icon(Icon::Film).does(does).off(off).show(ui).clicked;
+            open = Row::new("mocap-video", &name).subtitle("MP4 or MOV").third("Drop one here", false).strong().selected(matches!(&bench.from, Some(From::Video(_))), true).icon(Icon::Film).does(does).off(off).show(ui).clicked;
             let kept = bench.kept.as_deref().unwrap_or_default();
-            if !kept.is_empty() {
-                group(ui, "Kept");
+            if kept.is_empty() || !self.folds.band(ui, "mocap-kept", "Kept", &kept.len().to_string()) {
+                return;
             }
             for name in kept {
                 let id = format!("mocap-kept-{name}");
                 let on = *name == bench.name;
-                if Row::new(&id, name).icon(Icon::Record).selected(on, cx.focused).does("Opens it with its takes. The pictures of you are there only when they were kept").off(busy).show(ui).clicked && !on {
+                if Row::new(&id, name).icon(Icon::Record).selected(on, true).does("Opens it with its takes. The pictures of you are there only when they were kept").off(busy).show(ui).clicked && !on {
                     asked = Some(Act::Open { name: Some(name.clone()) });
                 }
             }
@@ -220,11 +220,6 @@ impl Lists {
         let busy = cx.app.mocap.busy().then_some(OUT);
         let none = busy.or(front.is_none().then_some("Record a take first"));
         tools(ui, || {
-            let off = busy.or_else(|| cx.app.mocap.no_camera());
-            if Tool::new("mocap-again", Icon::Record, "Record another", super::pictures::RECORD).off(off).show(ui) {
-                act(cx.app, &Act::Record {});
-            }
-            bar::next(ui);
             let playing = cx.app.mocap.playing;
             let (icon, name) = if playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play it") };
             if Tool::new("mocap-take-play", icon, name, "Plays the take in front").off(none).show(ui) {
@@ -243,6 +238,11 @@ impl Lists {
             {
                 act(cx.app, &Act::Remove { take });
             }
+            bar::gap(ui);
+            let off = busy.or_else(|| cx.app.mocap.no_camera());
+            if Button::new("mocap-again", "Record another", super::pictures::RECORD).tone(Tone::Link).off(off).show(ui) {
+                act(cx.app, &Act::Record {});
+            }
         });
         let cleans = cx.app.mocap.step == Step::CleanUp;
         let solved = if cleans { cx.app.mocap_solved() } else { None };
@@ -258,7 +258,9 @@ impl Lists {
             let recording = matches!(bench.state(), mocap_desk::State::Recording(_));
             if recording {
                 let words = format!("{} so far", super::secs(bench.so_far().0 as f32));
-                Row::new("mocap-take-now", &format!("Take {}", bench.next_take())).subtitle(&words).note("Recording").icon(Icon::Record).selected(true, cx.focused).does("It is on the list once it stops").show(ui);
+                let name = format!("Take {}", bench.next_take());
+                let row = Row::new("mocap-take-now", &name).icon(Icon::Record).subtitle("Recording").third(&words, false).pitch(PICTURE[1] + space::ICON).strong();
+                row.selected(true, true).does("It is on the list once it stops").show(ui);
             }
             if bench.takes().next().is_none() && !recording {
                 super::super::parts::words_in(ui, "No takes yet. Every recording is a take, and all of them are kept.");
@@ -268,9 +270,13 @@ impl Lists {
                 let (id, name) = (format!("mocap-take-{}", taken.id), format!("Take {}", taken.id));
                 let (words, long) = (take_words(&taken.take), super::secs(taken.length()));
                 let (picture, side) = small.get(&taken.id).map_or((None, PICTURE), |(id, side)| (Some(*id), *side));
-                let row = Row::new(&id, &name).subtitle(&words).note(&long).picture_in(picture, side).pitch(PICTURE[1] + space::ICON);
+                // The one in front says how much of it is a guess.
+                let guesses = solved.as_ref().filter(|_| front == Some(taken.id)).map_or(0, |s| s.guesses.len());
+                let warns = words != WHOLE;
+                let words = if guesses > 0 && !warns { format!("{guesses} guess{}", if guesses == 1 { "" } else { "es" }) } else { words };
+                let row = Row::new(&id, &name).subtitle(&long).third(&words, warns).strong().picture_in(picture, side).pitch(PICTURE[1] + space::ICON);
                 let row = if best == Some(taken.id) { row.trail(Icon::Star, "The best one", "It is the one that opens next time. Press to unmark it") } else { row.trail_on_hover(Icon::Star, "Mark it as the best", "It is the one that opens next time") };
-                let hit = row.selected(front == Some(taken.id), cx.focused).does("Puts it in front").off(busy).show(ui);
+                let hit = row.selected(front == Some(taken.id), true).does("Puts it in front").off(busy).show(ui);
                 if hit.trail {
                     star = Some(taken.id);
                 } else if hit.clicked {
@@ -278,30 +284,36 @@ impl Lists {
                 }
             }
             if !cleans {
-                keep = this_take(cx, who);
+                if self.folds.band(ui, "mocap-this-take", "This take", "") {
+                    keep = this_take(cx, who);
+                }
                 return;
             }
             let Some(solved) = &solved else { return };
-            group(ui, &format!("Camera guessed {}", solved.guesses.len()));
-            for (n, guess) in solved.guesses.iter().enumerate() {
-                let id = format!("mocap-guess-{n}");
-                let note = format!("{:.1} s", guess.from);
-                let does = format!("It was not seen from {:.1} to {:.1} s. The movement goes on from before it to after it", guess.from, guess.to);
-                let row = Row::new(&id, part_words(guess.part)).icon(Icon::Warning).note(&note).does(&does).trail_on_hover(Icon::Star, "Looks right", "It stays as it is, and is off this list");
-                let hit = row.show(ui);
-                if hit.trail {
-                    right = Some(n);
-                } else if hit.clicked {
-                    to = Some(guess.from as f32);
+            if self.folds.band(ui, "mocap-guesses", "Camera guessed", &solved.guesses.len().to_string()) {
+                for (n, guess) in solved.guesses.iter().enumerate() {
+                    let id = format!("mocap-guess-{n}");
+                    let note = format!("{:.1} s", guess.from);
+                    let does = format!("It was not seen from {:.1} to {:.1} s. The movement goes on from before it to after it", guess.from, guess.to);
+                    let row = Row::new(&id, part_words(guess.part)).icon(Icon::Warning).note(&note).does(&does).trail_on_hover(Icon::Star, "Looks right", "It stays as it is, and is off this list");
+                    let hit = row.show(ui);
+                    if hit.trail {
+                        right = Some(n);
+                    } else if hit.clicked {
+                        to = Some(guess.from as f32);
+                    }
+                }
+                if !solved.guesses.is_empty() {
+                    let row = Row::new("mocap-next-guess", "The next one").icon(Icon::Forward).does("G goes there too");
+                    next = row.show(ui).clicked;
                 }
             }
-            if !solved.guesses.is_empty() {
-                let row = Row::new("mocap-next-guess", "The next one").icon(Icon::Forward).does("G goes there too");
-                next = row.show(ui).clicked;
+            if self.folds.band(ui, "mocap-add", "Add to this take", "") {
+                let face = Button::new("mocap-film-face", "Film the face", "Moves his face as yours does").icon(Icon::Camera).off(Some(FACE));
+                let hands = Button::new("mocap-film-hands", "Film the hands", "Moves his fingers as yours do").icon(Icon::Hand).off(Some(HANDS));
+                // Both are off: neither is ever pressed.
+                actions(ui, space::ICON, [face, hands], |_| {});
             }
-            group(ui, "Add to this take");
-            Row::new("mocap-film-face", "Film the face").icon(Icon::Camera).does("Moves his face as yours does").off(Some(FACE)).show(ui);
-            Row::new("mocap-film-hands", "Film the hands").icon(Icon::Hand).does("Moves his fingers as yours do").off(Some(HANDS)).show(ui);
         });
         if let Some(guess) = right {
             act(cx.app, &Act::LooksRight { guess });
@@ -328,12 +340,24 @@ fn upload(gpu: &mut Gpu<'_>, size: [u32; 2], rgba: &[u8]) -> Option<ExternalText
     super::pictures::texture(gpu, size, rgba).map(|(_, id)| id)
 }
 
+/// What a camera says of itself in the list, and whether that asks to be
+/// looked at. `live` is what it sees now.
+fn camera_words(looking: bool, live: Option<&mocap::Frame>) -> (String, bool) {
+    if !looking {
+        return ("It is off".to_owned(), false);
+    }
+    let Some(frame) = live else { return ("Looking for you".to_owned(), false) };
+    match PARTS.iter().find(|(_, joints)| !seen(frame, joints)) {
+        Some((part, _)) => (format!("{part} out of view"), true),
+        None => ("Sees all of you".to_owned(), false),
+    }
+}
+
 /// What the recording is of and how it ends. The answer is whether the
 /// pictures are to be kept, when that changed.
 fn this_take(cx: &Cx<'_, '_>, who: &Who) -> Option<bool> {
     let ui = cx.ui;
     let bench = &cx.app.mocap;
-    group(ui, "This take");
     let from = bench.from.as_ref().map_or("None".to_owned(), From::name);
     fact(ui, "mocap-take-from", "Camera", "Chosen under Set up", &from);
     let whose = if let Who::Here(c) | Who::Away(c, _) = who { short_name(&c.name) } else { "Nobody" };
@@ -355,8 +379,19 @@ mod tests {
 
     #[test]
     fn a_picture_is_whole_in_its_row() {
-        assert_eq!(room_for(16.0 / 9.0), [64.0, 36.0]);
-        assert_eq!(room_for(0.5), [24.0, 48.0]);
+        assert_eq!(room_for(17.0 / 13.0), PICTURE);
+        assert_eq!(room_for(2.0), [68.0, 34.0]);
+        assert_eq!(room_for(0.5), [26.0, 52.0]);
+    }
+
+    #[test]
+    fn a_camera_says_what_it_does_not_see() {
+        let mut there = mocap::Frame { seen: [1.0; mocap::JOINTS], ..mocap::Frame::default() };
+        assert_eq!(camera_words(false, Some(&there)), ("It is off".to_owned(), false));
+        assert_eq!(camera_words(true, None), ("Looking for you".to_owned(), false));
+        assert_eq!(camera_words(true, Some(&there)), ("Sees all of you".to_owned(), false));
+        there.seen[mocap::Joint::LeftAnkle as usize] = 0.1;
+        assert_eq!(camera_words(true, Some(&there)), ("Legs and feet out of view".to_owned(), true));
     }
 
     #[test]

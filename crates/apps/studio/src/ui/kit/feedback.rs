@@ -199,6 +199,33 @@ pub(crate) fn message(ui: &Ui, level: Level, words: &str, width: f32) {
     message_lines(ui, level, words, width, false);
 }
 
+/// Something wrong: its icon, its name standing out, why it matters under
+/// that, and what can be done about it side by side. The button pressed.
+pub(crate) fn fault(ui: &Ui, level: Level, name: &str, why: &str, buttons: &[Button<'_>], width: f32) -> Option<usize> {
+    let [x, y] = ui.cursor_screen_pos();
+    icon::draw_on(ui, &theme::paint(), level.icon(), [x, mid(y, size::BODY_LINE, size::ICON)], size::ICON, 1.0);
+    let lead = size::ICON + MESSAGE_GAP;
+    let mut hit = None;
+    super::layout::column_wide(ui, width, |column| column.inset(Pad { left: lead, ..Pad::all(0.0) }, |column| {
+        column.gap(space::ICON);
+        column.put(|w| {
+            let _bold = super::words::push_bold(ui);
+            super::words::paragraph(ui, name, t::TEXT, w);
+        });
+        column.put(|w| super::words::paragraph(ui, why, t::DIM, w));
+        if buttons.is_empty() {
+            return;
+        }
+        let sizes: Vec<_> = buttons.iter().map(|b| [b.natural(ui), size::button()]).collect();
+        column.put(|w| super::layout::flow(ui, w, [space::EDGE; 2], &sizes, |n, cell| {
+            if buttons[n].width(cell.width()).show(ui) {
+                hit = Some(n);
+            }
+        }));
+    }));
+    hit
+}
+
 /// A message as long as it needs to be: its icon, and its words wrapped to
 /// `width`.
 pub(crate) fn explain(ui: &Ui, level: Level, words: &str, width: f32) {

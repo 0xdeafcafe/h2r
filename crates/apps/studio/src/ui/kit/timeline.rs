@@ -27,6 +27,10 @@ const NAMES: f32 = 196.0;
 const FILM_NAMES: f32 = 126.0;
 const TALL_RULER: f32 = 24.0;
 const FILM_ROW: f32 = 24.0;
+/// A row of a timeline with a few bars that are all looked at together.
+const TALL_ROW: f32 = 34.0;
+/// How dark a bar that warns is, with its colour round it.
+const WARNS: f32 = 0.75;
 const SOUND_NAMES: f32 = 160.0;
 const NAMES_BOUNDS: [f32; 2] = [120.0, 480.0];
 /// How tall a track with a curve drags to.
@@ -105,6 +109,8 @@ pub(crate) struct Clip<'a> {
     pub wave: Option<Wave<'a>>,
     /// It is there and does nothing.
     pub faint: bool,
+    /// It asks to be looked at: a dark bar with its colour round it.
+    pub warns: bool,
     /// What it shows, filling a bar tall enough for it. Its name is then at
     /// its foot.
     pub picture: Option<Shown>,
@@ -322,6 +328,11 @@ impl Span {
     /// An editor timeline with the tall ruler and its own starting names rail.
     pub(crate) fn editor_ruler(names: f32) -> Self {
         Self { names, names_home: names, ruler: TALL_RULER, ..Self::default() }
+    }
+
+    /// Taller rows, for a few tracks.
+    pub(crate) fn tall_rows(self) -> Self {
+        Self { min_track: TALL_ROW, ..self }
     }
 
     pub(crate) fn day() -> Self {
@@ -1633,7 +1644,8 @@ impl Timeline<'_> {
             fill(dl, [across.x(least), foot], [across.x(most), b[1]], theme::faded(motion::blend(colour, t::ON_SELECTED, 0.4), 0.8 * faint));
         }
         let lit = on.map_or(0.0, |on| motion::hover_key(ui, on.id, on.hovered || on.held));
-        fill(dl, a, b, theme::faded(motion::blend(colour, t::ON_SELECTED, 0.12 * lit), faint));
+        let face = if c.warns { motion::blend(colour, t::WINDOW, WARNS) } else { colour };
+        fill(dl, a, b, theme::faded(motion::blend(face, t::ON_SELECTED, 0.12 * lit), faint));
         if let Some(wave) = &c.wave {
             self.paint_wave(ui, dl, wave, a, b, colour, across, faint);
         }
@@ -1681,7 +1693,8 @@ impl Timeline<'_> {
                 text(ui, dl, right - wide, top, strip, wide + 1.0, theme::faded(t::ON_SELECTED, faint), c.note);
             }
         }
-        line(dl, a, b, theme::faded(if picked { t::ON_SELECTED } else { CLIP_INK }, faint));
+        let edge = if picked { t::ON_SELECTED } else if c.warns { colour } else { CLIP_INK };
+        line(dl, a, b, theme::faded(edge, faint));
         if picked && b[1] - a[1] > 4.0 {
             line(dl, a.map(|p| p + 1.0), b.map(|p| p - 1.0), theme::faded(CLIP_SELECTED_INNER, faint));
         }

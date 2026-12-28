@@ -146,6 +146,17 @@ impl Canvas {
         }
     }
 
+    /// What is drawn lets `1 - opacity` of what [`Self::cutout`] is put over
+    /// show through it.
+    pub fn fade(&mut self, opacity: f32) {
+        let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+        for (pixel, depth) in self.rgba.chunks_exact_mut(4).zip(&self.depth) {
+            if depth.is_finite() {
+                pixel[3] = alpha;
+            }
+        }
+    }
+
     /// Reveal the background through the nearest drawn face at each pixel.
     pub fn reveal_background(&mut self, background: &[u8], opacity: f32) {
         for (face, under) in self.rgba.iter_mut().zip(background) {
@@ -202,6 +213,16 @@ mod tests {
         // The far corner of the square is outside the triangle.
         let last = (8 * 8 - 1) * 4;
         assert_eq!(&c.rgba[last..last + 3], &[0, 0, 0]);
+    }
+
+    #[test]
+    fn what_is_faded_lets_the_ground_show_and_nothing_else_does() {
+        let mut c = Canvas::new([8, 8], [0.0; 3]);
+        c.triangle([[0.0, 0.0, 1.0], [8.0, 0.0, 1.0], [0.0, 8.0, 1.0]], [200, 0, 0]);
+        c.fade(0.5);
+        let over = c.cutout([0.0; 3]);
+        assert_eq!(&over[..4], &[200, 0, 0, 128]);
+        assert_eq!(over[(8 * 8 - 1) * 4 + 3], 0, "beside it");
     }
 
     #[test]

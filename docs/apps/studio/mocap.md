@@ -26,8 +26,8 @@ flowchart LR
 |---|---|---|---|---|
 | **Set up** | cameras, a video, what is kept | the camera's picture | the character copying, what the camera sees of you, the recording's name and your height | **Who you become** |
 | **Record** | takes, **This take**, **Keep the pictures** | both pictures | | **Recording**: Stop, the time, how much each part moves |
-| **Clean up** | takes, what the camera guessed, **Add to this take** | both pictures, **Show** | Smooth, the foot picked, Trim and loop, Hands, Limits | **Timeline**: a curve for each part of the body, the feet |
-| **Put it in the game** | his clips, in folders | the character, **Yours** or **The game's**, **Holding** | Replace a clip or Add a new one, Blend, the weapon, Check, Save, Try it in the game, Put the old one back | **How it joins up** |
+| **Clean up** | takes with the one picked in blue, **Camera guessed** with how many, **Add to this take** | both pictures, **Show** | **This take**: Smooth, the foot picked, Trim and loop, Hands, Limits | **Timeline**: a curve for each part of the body, the feet |
+| **Put it in the game** | his clips, in folders under his name | the character, **Yours** or **The game's**, **Holding** | Replace a clip or Add a new one, Blend, the weapon, Check. Save, Try it in the game and Put the old one back stay at the foot | **How it joins up** |
 
 The character is the Pose page's (`App::pose_character`): both pages show the
 same one.
@@ -100,14 +100,22 @@ The lines at the ends of the kept part drag too.
 A joint that is fixed goes through that place, and what the camera saw of it
 within 0.15 s is left out (`mocap::Fix::NEAR`). One drag is one step of Undo.
 
+A setting is a field filled as far as its value, with its name at the left, and
+one that is on or off has its tick in the same column. **Film the face** and
+**Film the hands** are off and say why.
+
 A change is worked out on a thread (`App::mocap_solved`), and the last clip is
 shown until it is done. Save works out what is not done yet
 (`App::mocap_solved_now`), so every change is in what is written.
 
 ## Put it in the game
 
-The clips are in folders, by how he stands and what he holds. One that is
-pressed is what yours replaces.
+The clips are in folders under his name, by how he stands and what he holds.
+Seats and cover are said in words (`app::mocap::names`): **Warthog driver**,
+**Warthog gunner**, **Boarding**. The game's own code for each is in its tooltip
+and is found by the search too. A kind of weapon has that weapon's picture. The
+tools over the list go to the clip yours replaces, find one, show the game's own
+clip and add a new one. One that is pressed is what yours replaces.
 
 **How it joins up** has a clip of his before, yours, and one after. They are how
 he stands until another of the same place is chosen. White lines at the ends
@@ -121,8 +129,8 @@ from how he stands where that is chosen.
 | **Yours** or **The game's** (O) | plays the clip, or the one on the disc it replaces |
 | **Holding** | a weapon of this level in his right hand, and how he stands with it |
 | **Right hand stays on the grip**, **Left hand stays on the barrel** | the hand is where it is while he stands with the weapon |
-| **Also for** | another clip for each other kind of weapon that is ticked, with its own stance |
-| **Check** | frames beside those of the old one, how far a foot slides while it is down, the size as the game keeps it, the bones |
+| **Also for** | a list with a tick for each other kind of weapon: Save makes a clip for each that is ticked, with its own stance |
+| **Check** | frames beside those of the old one, how far a foot slides while it is down, the size as the game keeps it, the bones. A green tick is good, and a foot that slides or a bone that does not fit is a warning |
 | **Save** | writes the clip into the package that is saved to |
 | **Try it in the game** | saves, then plays the level that is open. It is off for a new clip, and when he is from another level |
 | **Put the old one back** | takes what was written from here out of its package. The take stays, so Save puts it in again |

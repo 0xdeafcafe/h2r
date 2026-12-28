@@ -16,7 +16,7 @@ use crate::app::model_build::{Body, Inks, Surface};
 use crate::app::model_view::Orbit;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone, button_width};
+use crate::ui::kit::button::{Button, Tone, Tool, button_width};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::band;
@@ -31,6 +31,7 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::screens::model::build::Build;
 use crate::ui::screens::model::parts::{property, thousands};
+use crate::ui::screens::model::picture::Texture;
 use crate::ui::shell::Cx;
 
 /// The longest side the model is drawn at, in pixels.
@@ -45,13 +46,22 @@ pub(super) const ROLES: [(Role, &str); 6] = [
     (Role::Panel, "Panel"),
 ];
 
+/// What the picture was drawn of: the model, from where, how big, whether far
+/// things are smaller, and how it is shown.
+type DrawnOf = ([u64; 2], Orbit, [u32; 2], bool, Surface);
+
+/// Where its picture is kept, when the device does not draw the ground.
+const KEPT: &str = "asset-model";
+
 /// The model of an asset as it is drawn, and where from.
 #[derive(Default)]
 pub(super) struct View {
     of: Option<(u64, Arc<Loaded>)>,
     body: Body,
     surface: Surface,
-    drawn: Option<((u64, Orbit, [u32; 2], bool, Surface), Arc<Picture>)>,
+    /// How many models it was of: another one is drawn again.
+    turn: u64,
+    drawn: Option<(DrawnOf, Texture)>,
 }
 
 /// What was seen of the model this frame.
@@ -77,7 +87,7 @@ impl View {
         if same {
             self.body.orbit = orbit;
         }
-        self.drawn = None;
+        self.turn += 1;
         self.of = Some((id, loaded.clone()));
     }
 
@@ -87,6 +97,18 @@ impl View {
 
     pub(super) fn surface(&mut self, surface: Surface) {
         self.surface = surface;
+    }
+
+    /// The model on the grid the other previews stand on. That grid is seen
+    /// as an eye sees it, so without perspective, or with a device that does
+    /// not take it, the ground is lines.
+    fn picture(&self, cx: &mut Cx<'_, '_>, camera: &Camera, size: [u32; 2], perspective: bool) -> Texture {
+        let draw = |ground| self.body.picture_as(camera, size, Inks { ground, picked: t::MESH_FACE }, self.surface);
+        let (low, high) = self.body.frame();
+        // An asset stands at nothing, whether it touches the ground or not.
+        let bounds = ([low[0], low[1], 0.0], high);
+        let grid = perspective.then(|| Texture::on_grid(cx.gpu, &draw(None), camera, bounds)).flatten();
+        grid.unwrap_or_else(|| Texture::of(draw(Some(t::GROUND_LINE))))
     }
 
     /// Draws it over `area`. `steers`: a drag of it turns the model.
@@ -106,13 +128,14 @@ impl View {
                 let span = 2.0 * camera.distance * (camera.fov_y * 0.5).tan() * aspect;
                 camera.ortho = Some(Ortho { span, near, far });
             }
-            let key = (self.body.rev(), self.body.orbit, size, perspective, self.surface);
+            let key = ([self.turn, self.body.rev()], self.body.orbit, size, perspective, self.surface);
             if self.drawn.as_ref().is_none_or(|(was, _)| *was != key) {
-                let inks = Inks { ground: t::OVER_ANY, picked: t::MESH_FACE };
-                let canvas = self.body.picture_as(&camera, size, inks, self.surface);
-                self.drawn = Some((key, Arc::new(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba })));
+                let picture = self.picture(cx, &camera, size, perspective);
+                if let Some((_, old)) = self.drawn.replace((key, picture)) {
+                    old.free(cx.gpu, &mut cx.studio.map_list, KEPT);
+                }
             }
-            let picture = self.drawn.as_ref().and_then(|(_, p)| cx.studio.map_list.picture(cx.gpu, "asset-model", p));
+            let picture = self.drawn.as_ref().and_then(|(_, p)| p.id(cx.gpu, &mut cx.studio.map_list, KEPT));
             let hit = Stage { id: "asset-model", tip: Tip::new("The model", tip), picture, icon: Icon::Mesh, words: "", busy: false }
                 .show_as(ui, room, &[], Some(Does { slides: true, picked: Some("Shows it whole") }));
             let (corner, _) = area.corners();
@@ -150,6 +173,54 @@ fn model_job(cx: &mut Cx<'_, '_>, id: u64, area: Area, words: &str, done: Option
     if feedback::picture_job_at(cx.ui, [x, y, area.width(), area.height()], words, done, stop) {
         act(cx, AssetAction::ModelAiStop(id));
     }
+}
+
+/// What is right about a model, each as it was measured. `paintable`: a
+/// picture lies on every part of it.
+fn good(facts: &asset_flow::Facts, paintable: bool) -> Vec<&'static str> {
+    let all = [
+        (facts.off_ground.abs() <= STAND, "Sits flat on the ground"),
+        (facts.holes == 0, "No holes"),
+        (paintable, "Ready to be painted"),
+        (facts.triangles <= asset_flow::steps::TRIANGLES, "Few enough triangles"),
+        (facts.joined.is_empty(), "Each wheel is a part of its own"),
+    ];
+    all.into_iter().filter(|(is, _)| *is).map(|(_, words)| words).collect()
+}
+
+/// What a tool over the model asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hand {
+    /// Its parts as pieces, each with its place, turn and size.
+    Pieces,
+    Turn,
+    Apart,
+}
+
+/// The tools over the model. The one pressed.
+fn tools(ui: &Ui, picked: bool, off: Option<&str>) -> Option<Hand> {
+    let part = off.or((!picked).then_some("Click a part first"));
+    let mut hand = None;
+    Tool::new("asset-pick", Icon::Select, "Pick", "Click a part of the model to pick it").on(off.is_none()).off(off).show(ui);
+    bar::next(ui);
+    if Tool::new("asset-move", Icon::Move, "Move", "Opens the parts as pieces, where a drag moves the one that is picked").off(part).show(ui) {
+        hand = Some(Hand::Pieces);
+    }
+    bar::next(ui);
+    if Tool::new("asset-turn", Icon::Rotate, "Turn it a quarter", "The front is the end of the long arrow. Turns the model and its marks to the left").off(off).show(ui) {
+        hand = Some(Hand::Turn);
+    }
+    bar::next(ui);
+    if Tool::new("asset-size", Icon::Scale, "Size", "Opens the parts as pieces, where the one that is picked has a size").off(part).show(ui) {
+        hand = Some(Hand::Pieces);
+    }
+    bar::gap(ui);
+    if Tool::new("asset-apart", Icon::Knife, "Take loose pieces apart", "Makes each piece that touches nothing a part of its own").off(off).show(ui) {
+        hand = Some(Hand::Apart);
+    }
+    bar::next(ui);
+    Tool::new("asset-join", Icon::Weld, "Join", "Makes two parts one").off(off.or(Some("Parts can't be joined in ick yet. Join them in the program the model comes from"))).show(ui);
+    hand
 }
 
 #[derive(Default)]
@@ -212,22 +283,31 @@ impl ModelPage {
         let concept = asset.picture().and_then(|p| cx.app.asset_picture(id, &p.picture));
         let sheet = asset.concept.sheet.as_ref().and_then(|s| cx.app.asset_picture(id, &s.picture));
         let model_off = loaded.is_none().then_some("Make the model first");
-        dock.top(size::PANE_TOOLS, |area| area.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| {
+        let tools_off = model_off.or(ai.is_some().then_some("It is being built"));
+        let compare = Button::new("asset-model-concept", "Concept", "Shows the concept over the model or beside it").off((concept.is_none() && sheet.is_none()).then_some("Pick a concept picture first"));
+        let shown = ["Triangles", "Orthographic"].map(|words| button_width(ui, words));
+        let right = ui.calc_text_size("Show")[0].ceil() + 2.0 * space::icon() + shown.iter().sum::<f32>() + 2.0 * bar::next_width() + compare.natural(ui);
+        let picked = self.view.body.picked().is_some();
+        let mut hand = None;
+        dock.top(size::PANE_TOOLS, |area| area.draw(ui, |area| bar::pane_bar(ui, "asset-model-tools", area.width(), right, |end, _| {
+            if end == bar::End::Left {
+                hand = tools(ui, picked, tools_off).or(hand);
+                return;
+            }
             bar::word(ui, "Show");
             if let Ok(open) = cx.app.asset_docs.get_mut(id) {
                 let tip = Tip::new("Show", "Triangles shows the edges of every visible triangle");
                 let options = ["Model", "Triangles"];
                 let on = usize::from(open.show_triangles);
-                if let Some(at) = Combo::new("asset-model-triangles", tip, options[on], button_width(ui, "Triangles")).off(model_off).choose(ui, &options, on) {
+                if let Some(at) = Combo::new("asset-model-triangles", tip, options[on], shown[0]).off(model_off).choose(ui, &options, on) {
                     open.show_triangles = at == 1;
                 }
                 self.view.surface(if open.show_triangles { Surface::Triangles } else { Surface::Opaque });
             }
-            ui.same_line_with_spacing(0.0, space::EDGE);
+            bar::next(ui);
             projection(ui, cx.app, id, "asset-model-perspective", model_off);
-            ui.same_line_with_spacing(0.0, space::EDGE);
-            let compare = Button::new("asset-model-concept", "Concept", "Shows the concept over the model or beside it");
-            if compare.off((concept.is_none() && sheet.is_none()).then_some("Pick a concept picture first")).show(ui) {
+            bar::next(ui);
+            if compare.show(ui) {
                 menu::open_below(ui, "##asset-model-concept-list", false);
             }
             if let Some(_menu) = menu::popup(ui, "##asset-model-concept-list") {
@@ -241,7 +321,17 @@ impl ModelPage {
                     }
                 }
             }
-        }));
+        })));
+        match hand {
+            Some(Hand::Pieces) => {
+                if let Ok(open) = cx.app.asset_docs.get_mut(id) {
+                    open.build = Some(self.view.body.clone());
+                }
+            }
+            Some(Hand::Turn) => act(cx, AssetAction::ModelTurn(id)),
+            Some(Hand::Apart) => act(cx, AssetAction::ModelApart(id)),
+            None => {}
+        }
         if let Ok(open) = cx.app.asset_docs.get_mut(id) {
             open.model_comparison = comparison;
         }
@@ -349,7 +439,7 @@ impl ModelPage {
             return say(ui, "Nothing to check yet. What the game would not take of the model shows here.");
         };
         let facts = loaded.facts(&asset);
-        self.good(ui, &facts);
+        self.good(ui, &facts, loaded.paintable());
         let mut show = true;
         band(ui, "asset-parts", "Parts", &loaded.shapes.len().to_string(), &mut show);
         let picked = self.view.body.picked();
@@ -358,7 +448,7 @@ impl ModelPage {
             let role = part.map_or(Role::Body, |p| p.role);
             let words = ROLES.iter().find(|r| r.0 == role).map_or("Body", |r| r.1);
             let row = format!("asset-part-{n}");
-            if Row::new(&row, &shape.name).icon(Icon::Mesh).note(words).list().selected(picked == Some(n), cx.focused).does("Picks it, to say what it is").show(ui).clicked {
+            if Row::new(&row, &shape.name).icon(Icon::Mesh).note(words).list().selected(picked == Some(n), true).does("Picks it, to say what it is").show(ui).clicked {
                 self.view.body.pick(Some(n));
             }
         }
@@ -376,15 +466,6 @@ impl ModelPage {
                 });
             }
         }
-        layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |column| {
-            column.gap(space::EDGE);
-            if column.put(|w| Button::new("asset-turn", "Turn it a quarter", "The front is the end of the long arrow. Turns the model and its marks to the left").icon(Icon::Rotate).width(w).show(ui)) {
-                act(cx, AssetAction::ModelTurn(id));
-            }
-            if column.put(|w| Button::new("asset-apart", "Take loose pieces apart", "Makes each piece that touches nothing a part of its own").icon(Icon::Split).width(w).show(ui)) {
-                act(cx, AssetAction::ModelApart(id));
-            }
-        }));
         band(ui, "asset-bumps", "Shape it bumps with", "", &mut show);
         say(ui, match asset.model.bumps {
             None => "Automatic: made from the model.",
@@ -393,18 +474,26 @@ impl ModelPage {
     }
 
     /// What is right about it.
-    fn good(&self, ui: &Ui, facts: &asset_flow::Facts) {
-        let all = [
-            (facts.triangles <= asset_flow::steps::TRIANGLES, "Few enough triangles"),
-            (facts.off_ground.abs() <= STAND, "Sits flat on the ground"),
-            (facts.holes == 0, "No holes"),
-            (facts.joined.is_empty(), "Each wheel is a part of its own"),
-        ];
-        let good: Vec<_> = all.iter().filter(|g| g.0).collect();
+    fn good(&self, ui: &Ui, facts: &asset_flow::Facts, paintable: bool) {
+        let good = good(facts, paintable);
         let mut show = true;
         band(ui, "asset-good", "Good", &good.len().to_string(), &mut show);
-        for (n, (_, words)) in good.iter().enumerate() {
+        for (n, words) in good.iter().enumerate() {
             Row::new(&format!("asset-good-{n}"), words).icon(Icon::Done).list().show(ui);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_was_measured_right_is_called_good() {
+        let mut facts = asset_flow::Facts { triangles: 800, ..Default::default() };
+        assert_eq!(good(&facts, true).len(), 5);
+        assert_eq!(good(&facts, false), ["Sits flat on the ground", "No holes", "Few enough triangles", "Each wheel is a part of its own"]);
+        facts = asset_flow::Facts { triangles: 9_000, joined: vec!["wheel_fr".into()], holes: 2, off_ground: 0.2, ..facts };
+        assert!(good(&facts, false).is_empty());
     }
 }

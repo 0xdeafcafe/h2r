@@ -61,7 +61,7 @@ const TENTH: f32 = 0.1;
 const LEAST: f32 = 10.0;
 
 /// A picture on the device, or one for it.
-enum Texture {
+pub(in crate::ui::screens) enum Texture {
     Gpu { id: ExternalTextureId, _texture: wgpu::Texture },
     Cpu(Arc<Picture>),
 }
@@ -81,29 +81,32 @@ impl Texture {
         Self::on_stage(gpu, model_view::shaded(posed, camera, size, shading == Shading::Wireframe), posed, camera, backdrop)
     }
 
-    fn on_stage(gpu: &mut Gpu<'_>, canvas: Canvas, posed: &Posed, camera: &Camera, backdrop: crate::app::pose_background::Backdrop) -> Self {
-        if backdrop == crate::app::pose_background::Backdrop::Grid {
-            let bounds = posed.visible_bounds();
-            let texture = crate::app::pose_backdrop_gpu::over_canvas(gpu.device, gpu.queue, &canvas, camera, bounds);
-            if let Ok(id) = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())) {
-                return Self::Gpu { id, _texture: texture };
-            }
-        }
-        Self::of(canvas)
+    /// `canvas`, drawn with no ground of its own, over the grid. None where
+    /// the device does not take it.
+    pub(in crate::ui::screens) fn on_grid(gpu: &mut Gpu<'_>, canvas: &Canvas, camera: &Camera, bounds: model_view::framing::Bounds) -> Option<Self> {
+        let texture = crate::app::pose_backdrop_gpu::over_canvas(gpu.device, gpu.queue, canvas, camera, bounds);
+        let id = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())).ok()?;
+        Some(Self::Gpu { id, _texture: texture })
     }
 
-    fn of(canvas: Canvas) -> Self {
+    fn on_stage(gpu: &mut Gpu<'_>, canvas: Canvas, posed: &Posed, camera: &Camera, backdrop: crate::app::pose_background::Backdrop) -> Self {
+        let grid = backdrop == crate::app::pose_background::Backdrop::Grid;
+        let over = grid.then(|| Self::on_grid(gpu, &canvas, camera, posed.visible_bounds())).flatten();
+        over.unwrap_or_else(|| Self::of(canvas))
+    }
+
+    pub(in crate::ui::screens) fn of(canvas: Canvas) -> Self {
         Self::Cpu(Arc::new(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba }))
     }
 
-    fn id(&self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, key: &str) -> Option<TextureId> {
+    pub(in crate::ui::screens) fn id(&self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, key: &str) -> Option<TextureId> {
         match self {
             Self::Gpu { id, .. } => Some(id.texture_id()),
             Self::Cpu(picture) => pictures.picture(gpu, key, picture),
         }
     }
 
-    fn free(self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, key: &str) {
+    pub(in crate::ui::screens) fn free(self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, key: &str) {
         match self {
             Self::Gpu { id, .. } => {
                 let _ = gpu.renderer.unregister_external_texture(id);
