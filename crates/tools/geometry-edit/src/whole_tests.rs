@@ -485,6 +485,28 @@ fn a_cut_through_four_sided_faces_still_goes_round_their_ring() {
 }
 
 #[test]
+fn flatten_lays_the_selection_on_one_plane_and_leaves_the_rest() {
+    let mut m = triangle_terrain();
+    let before = mesh_edit::seal::seal(&[&m[0], &m[1]]);
+    select_plateau(&mut m);
+    assert!(Whole::new(&refs(&m)).flatten(0.0, Falloff::Smooth).is_empty(), "flat already");
+    // A bump on the seam.
+    let steps = Whole::new(&refs(&m)).dab(Dab::Raise, [5.0, 5.0, 0.0], 1.5, 1.0, Falloff::Smooth, [0.0, 0.0, 1.0]);
+    run(&mut m, steps);
+    assert!(z_at(&m, 5.0, 5.0)[0] > 0.5);
+    let outside = z_at(&m, 5.0, 2.0);
+    let steps = Whole::new(&refs(&m)).flatten(0.0, Falloff::Smooth);
+    run(&mut m, steps);
+    let whole = refs(&m);
+    let whole = Whole::new(&whole);
+    let (n, c) = (whole.mean_normal(), whole.centre().unwrap());
+    let off = |p: &Vec3| math::dot(math::sub(*p, c), n).abs();
+    assert!(whole.selected_points().iter().all(|p| off(p) < 1e-4));
+    assert_eq!(z_at(&m, 5.0, 2.0), outside, "only what is selected is flattened");
+    assert_eq!(opened(&m, &before), 0);
+}
+
+#[test]
 fn smooth_and_flatten_work_on_triangles_over_a_seam() {
     let mut m = triangle_terrain();
     let before = mesh_edit::seal::seal(&[&m[0], &m[1]]);

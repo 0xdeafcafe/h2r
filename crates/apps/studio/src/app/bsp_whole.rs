@@ -202,6 +202,9 @@ pub enum WholeShape {
     /// its neighbours' centre; with a `radius` the surround too, which
     /// rounds off a plateau's edge.
     Smooth { iterations: u32, factor: f32, radius: f32, falloff: Falloff },
+    /// The selection laid onto one plane through its centre, across its
+    /// mean normal, the surround within `radius` following.
+    Flatten { radius: f32, falloff: Falloff },
     /// One brush dab.
     Dab { kind: Dab, centre: [f32; 3], radius: f32, strength: f32, falloff: Falloff, axis: [f32; 3] },
     /// The selection mapped by `matrix` (rows, about `pivot`, else the
@@ -660,6 +663,7 @@ impl App {
             }
             WholeShape::Raise { distance, axis, radius, falloff } => whole.raise(distance, axis, radius, falloff),
             WholeShape::Smooth { iterations, factor, radius, falloff } => whole.smooth(iterations, factor, radius, falloff),
+            WholeShape::Flatten { radius, falloff } => whole.flatten(radius, falloff),
             WholeShape::Dab { kind, centre, radius, strength, falloff, axis } => {
                 whole.dab(kind, centre, radius, strength, falloff, axis)
             }

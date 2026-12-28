@@ -970,19 +970,28 @@ fn shape(cx: &mut Cx<'_, '_>, some: bool) {
         "Soft edit is off: only the selection moves".to_owned()
     };
     land::say(ui, Level::Info, &soft);
-    let acts = [
-        ("geometry-raise", "Raise", "Raises the selection one unit", WholeShape::Raise { distance: 1.0, axis: None, radius: tools.drag_radius(), falloff }),
-        ("geometry-smooth", "Smooth", "Evens out what is bumpy", WholeShape::Smooth { iterations: 3, factor: 0.5, radius: 0.0, falloff }),
-        ("geometry-round", "Round off", "Turns the selection's edge into a dome", WholeShape::Smooth { iterations: 8, factor: 0.5, radius: tools.radius, falloff }),
+    let reach = tools.drag_radius();
+    let flat = "Lays the selection on one flat plane, facing the way its faces do on the whole";
+    let rows = [
+        [
+            ("geometry-raise", "Raise", "Raises the selection one unit", WholeShape::Raise { distance: 1.0, axis: None, radius: reach, falloff }),
+            ("geometry-flatten", "Flatten", flat, WholeShape::Flatten { radius: reach, falloff }),
+        ],
+        [
+            ("geometry-smooth", "Smooth", "Evens out what is bumpy", WholeShape::Smooth { iterations: 3, factor: 0.5, radius: 0.0, falloff }),
+            ("geometry-round", "Round off", "Turns the selection's edge into a dome", WholeShape::Smooth { iterations: 8, factor: 0.5, radius: tools.radius, falloff }),
+        ],
     ];
-    land::action_row(ui, |room, buttons| {
-        let spans = layout::solve(&[Len::REST; 3], room, space::word());
-        for ((id, words, does, shape), (_, each)) in acts.into_iter().zip(spans) {
-            if buttons.show(Button::new(id, words, does).width(each).off(off)) {
-                cx.actions.push(whole(WholeAction::Shape(shape)));
+    for row in rows {
+        land::action_row(ui, |room, buttons| {
+            let spans = layout::solve(&[Len::REST; 2], room, space::word());
+            for ((id, words, does, shape), (_, each)) in row.into_iter().zip(spans) {
+                if buttons.show(Button::new(id, words, does).width(each).off(off)) {
+                    cx.actions.push(whole(WholeAction::Shape(shape)));
+                }
             }
-        }
-    });
+        });
+    }
 }
 
 #[cfg(not(feature = "native"))]

@@ -45,7 +45,7 @@ const fn def(
 /// What every call answers: the whole BSP's state.
 const STATE: &str = r#"{"open":"boolean","bsp":"string (tag id, hex)","label":"string","instances":"boolean","clusters":"integer","definitions":"integer","verts":"integer","faces":"integer","mode":"vert|edge|face|null","selected":"integer","selected_clusters":"integer","edited":"integer (clusters whose surface an edit changed)","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","can_undo":"boolean","trying":"{op,error:string|null}|null","save_refusal":"string|null"}"#;
 
-const SHAPE_PARAMS: &str = r#"{"kind":"soft|raise|smooth|round_off|dab|transform","matrix?":"[[4],[4],[4]] (transform)","translate?":"[x,y,z]","rotate?":"[x,y,z] radians","scale?":"[x,y,z]","pivot?":"[x,y,z]","distance?":"number (raise)","axis?":"[x,y,z]","radius?":"number (0 = the selection alone; default a third of the selection's size)","falloff?":"smooth|linear|sphere|constant","iterations?":"integer","factor?":"number","brush?":"raise|lower|smooth|flatten|pinch","centre?":"[x,y,z]","strength?":"number"}"#;
+const SHAPE_PARAMS: &str = r#"{"kind":"soft|raise|flatten|smooth|round_off|dab|transform","matrix?":"[[4],[4],[4]] (transform)","translate?":"[x,y,z]","rotate?":"[x,y,z] radians","scale?":"[x,y,z]","pivot?":"[x,y,z]","distance?":"number (raise)","axis?":"[x,y,z]","radius?":"number (0 = the selection alone; default a third of the selection's size)","falloff?":"smooth|linear|sphere|constant","iterations?":"integer","factor?":"number","brush?":"raise|lower|smooth|flatten|pinch","centre?":"[x,y,z]","strength?":"number"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -92,7 +92,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_WHOLE_SHAPE,
-        "Shape terrain with the edits that read the whole surface, as one undo step with the level collision kept in step. `soft`: the selection moved by `translate`, turned by `rotate`, scaled by `scale` about `pivot` (the selection's centre), and every vertex within `radius` following by the falloff's share (Blender's proportional edit; `falloff` smooth, linear, sphere or constant). `raise`: the selection `distance` along `axis` (its mean normal), the surround following. `smooth`: `iterations` of moving `factor` of the way to the neighbours' centre. `round_off`: smooth with a radius, which bevels a plateau's edge into a dome. `dab`: a brush at `centre` (`brush` raise, lower, smooth, flatten or pinch, `strength`, `radius`, `axis`), on the existing vertices: subdivide first for detail. Vertices on both sides of a cluster seam move together",
+        "Shape terrain with the edits that read the whole surface, as one undo step with the level collision kept in step. `soft`: the selection moved by `translate`, turned by `rotate`, scaled by `scale` about `pivot` (the selection's centre), and every vertex within `radius` following by the falloff's share (Blender's proportional edit; `falloff` smooth, linear, sphere or constant). `raise`: the selection `distance` along `axis` (its mean normal), the surround following. `smooth`: `iterations` of moving `factor` of the way to the neighbours' centre. `round_off`: smooth with a radius, which bevels a plateau's edge into a dome. `flatten`: the selection laid onto one plane through its centre, facing as its faces do (level when no face is selected), the surround following. `dab`: a brush at `centre` (`brush` raise, lower, smooth, flatten or pinch, `strength`, `radius`, `axis`), on the existing vertices: subdivide first for detail. Vertices on both sides of a cluster seam move together",
         SHAPE_PARAMS,
         STATE,
         r#"{"kind":"raise","distance":2,"radius":3,"falloff":"smooth"}"#,
@@ -614,6 +614,7 @@ fn shape(app: &mut App, p: &P) -> Result<WholeShape, RpcError> {
             radius: radius(p)?,
             falloff,
         }),
+        "flatten" => Ok(WholeShape::Flatten { radius: radius(p)?, falloff }),
         "dab" => {
             let kind = p.opt_str("brush")?.unwrap_or("raise");
             let kind = Dab::parse(kind)
@@ -635,6 +636,6 @@ fn shape(app: &mut App, p: &P) -> Result<WholeShape, RpcError> {
                 .map_err(|_| err(code::INVALID_PARAMS, "matrix: three rows of four numbers"))?;
             Ok(WholeShape::Transform { matrix, pivot: p.opt_vec3("pivot")?, radius: p.opt_f32("radius")?.map_or(0.0, |r| r.max(0.0)), falloff })
         }
-        other => Err(err(code::INVALID_PARAMS, format!("kind: {other:?} is not soft, raise, smooth, round_off, dab or transform"))),
+        other => Err(err(code::INVALID_PARAMS, format!("kind: {other:?} is not soft, raise, flatten, smooth, round_off, dab or transform"))),
     }
 }

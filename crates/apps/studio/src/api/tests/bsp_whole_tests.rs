@@ -165,6 +165,20 @@ fn smoothing_a_raised_corner_pulls_it_down_and_ops_fan_out_with_one_pivot() {
     let corner = mesh.vert_ids().map(|v| mesh.position(v)).fold([f32::MAX; 3], |a, p| if p[0] + p[1] < a[0] + a[1] { p } else { a });
     assert!(corner[2] < 2.0, "pulled toward its neighbours: {corner:?}");
 
+    // Flatten lays every corner of the floor on one plane, in one step.
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"normal": {"dir": [0, 0, 1], "angle": 60}}));
+    let steps = app.modeling.session.steps(true).count();
+    call(&mut api, &mut app, m::BSP_WHOLE_SHAPE, json!({"kind": "flatten", "radius": 0}));
+    assert_eq!(app.modeling.session.steps(true).count(), steps + 1);
+    let (normal, centre) = app.desk().whole_frame();
+    let mesh = app.modeling.session.mesh(floor()).unwrap();
+    assert!(mesh.selection().verts().count() > 3, "the floor is selected");
+    for v in mesh.selection().verts() {
+        let p = mesh.position(v);
+        let off: f32 = (0..3).map(|k| (p[k] - centre[k]) * normal[k]).sum();
+        assert!(off.abs() < 1e-3, "{p:?} is {off} off the plane");
+    }
+
     call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
     let zs = |app: &App| {
         let mesh = app.modeling.session.mesh(floor()).unwrap();

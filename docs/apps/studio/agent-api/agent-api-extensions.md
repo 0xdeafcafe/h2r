@@ -577,7 +577,7 @@ the window and the API stay one path.
   or with `try` one frame of a live try that `bsp.whole.drag_end` ends;
   `bsp.whole.check` says whether the game takes the level as edited (edges
   opened, limits, refusals);
-  `bsp.whole.shape {kind}` is `soft`, `raise`, `smooth`, `round_off`, `dab`
+  `bsp.whole.shape {kind}` is `soft`, `raise`, `flatten`, `smooth`, `round_off`, `dab`
   or `transform {matrix}` with `radius?` and `falloff?`;
   `bsp.whole.drag` takes the same params as one frame of a live drag
   (each frame made from where the drag began, one undo step) and

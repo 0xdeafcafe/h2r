@@ -59,7 +59,7 @@ move, the wheel or Page Up and Page Down change Reach.
 | The operation in hand | its numbers; while it is tried, **Keep it** and **Put it back** | `BspAction::BuildTools`, `WholeAction::DragEnd` | `bsp.whole.build` |
 | Selection | everything, nothing, the rest, more, less, joined, facing the same way | `WholeAction::Select` | `bsp.whole.select` |
 | Move, turn and size | the three typed, done as one step | `WholeAction::Shape` | `bsp.whole.shape` |
-| Shape the ground | raise, smooth, round off; how far a soft edit reaches | `WholeAction::Shape` | `bsp.whole.shape` |
+| Shape the ground | raise, flatten, smooth, round off; how far a soft edit reaches | `WholeAction::Shape` | `bsp.whole.shape` |
 | Surface | the selected faces' material, texture size and turn, and [painting](#retexture-and-paint). The row of four swatches starts with the selected material, followed by the most used materials. Hover for the full path. Each shows a ball in the level's light or the base texture (`looks.rs`). Water uses an icon because its reflections depend on the scene. | `MeshOp::SetMaterial`, `MeshOp::UvTransform` | `bsp.whole.op`, `bsp.whole.paint` |
 | Level structure | structure, cluster or instance definition, with face counts and access to the raw tags | `WholeAction::Open`, `WholeSelect::Room`, `AreaAction::Edit` | `area.list`, `area.select`, `bsp.whole.select {room}` |
 | Room | include placed pieces, keep collision in step and choose what the stage shows | `WholeAction::Open`, `BspAction::KeepCollision`, `CollisionView`, `RebuildCollision` | `bsp.whole.open`, `area.mode`, `bsp.mesh.rebuild_collision` |
@@ -581,6 +581,7 @@ surface changes (`surface_key`), and `bsp.whole.check`:
 | Op, key | any `MeshOp` on every cluster that has a selection, as one step; a transform without a pivot turns about the whole selection's centre |
 | Soft, transform | the selection moved, turned or scaled, and every vertex within `radius` following by the falloff (`smooth`, `linear`, `sphere`, `constant`), as Blender's proportional edit |
 | Raise | soft along the selection's mean normal |
+| Flatten | the selection laid on one plane through its centre, facing as its faces do; level when no face is selected |
 | Smooth, Round off | Laplacian smoothing of the selection; with a radius the surround too, which bevels a plateau's edge into a dome |
 | Dab | a brush (raise, lower, smooth, flatten, pinch) on the existing vertices |
 
@@ -619,7 +620,7 @@ time on a full map is not measured.
 | `bsp.whole.key` | `key, origin?, dir?` | a command of the keymap |
 | `bsp.whole.build` | `op`, its numbers, `try?`, `origin?, dir?` | an operation of the Geometry tool, or one frame of a try |
 | `bsp.whole.check` | | whether the game takes the level: open edges, limits, refusals |
-| `bsp.whole.shape` | `kind` (soft, raise, smooth, round_off, dab, transform), `radius?, falloff?, ...` | the surface-reading edits |
+| `bsp.whole.shape` | `kind` (soft, raise, flatten, smooth, round_off, dab, transform), `radius?, falloff?, ...` | the surface-reading edits |
 | `bsp.whole.drag` | as `shape` | one frame of a live drag |
 | `bsp.whole.drag_end` | `cancel?` | keep the drag or the try (level rebuilt) or take it back |
 | `bsp.whole.materials` | | the shaders, their base maps, faces each, the selection's |
