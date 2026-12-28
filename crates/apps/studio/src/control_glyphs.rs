@@ -1,0 +1,94 @@
+//! Sources for the Controls page that differ by host. The live page also
+//! follows the browser's disc font table through the shared string sheet.
+use crate::app::App;
+use crate::app::glyph_set::GameGlyphs;
+use crate::app::map_pack::Picture;
+use std::sync::Arc;
+
+impl App {
+    pub(crate) fn controls_glyphs(&self) -> Result<GameGlyphs, String> {
+        #[cfg(feature = "native")]
+        if let Some(origin) = self.font_origin() {
+            return GameGlyphs::load(&origin);
+        }
+        self.font_edit
+            .open
+            .as_ref()
+            .and_then(|f| GameGlyphs::of(&f.name, &f.bytes))
+            .ok_or_else(|| "Open a game font with button pictures.".into())
+    }
+
+    pub(crate) fn controls_backdrop(&self) -> Option<&Arc<Picture>> {
+        #[cfg(feature = "native")]
+        {
+            self.halo2_card("coagulation").and_then(|card| card.picture.as_ref())
+        }
+        #[cfg(not(feature = "native"))]
+        {
+            None
+        }
+    }
+
+    pub(crate) fn controls_font_bytes(&mut self, name: &str) -> Option<Vec<u8>> {
+        #[cfg(feature = "native")]
+        if let Some(origin) = self.font_origin() {
+            return crate::app::font_edit::read(&origin, name).ok();
+        }
+        #[cfg(all(not(feature = "native"), feature = "web-screens"))]
+        if let Some(fonts) = self.ui_screens.fonts() {
+            return fonts.files().find(|(n, _)| *n == name).map(|(_, bytes)| bytes.to_vec());
+        }
+        self.font_edit.open.as_ref().filter(|f| f.name == name).map(|f| f.bytes.clone())
+    }
+}
+
+/// The same default keyboard as Studio's play window.
+#[cfg(any(feature = "native", feature = "web-screens"))]
+pub(crate) fn keyboard(menu: bool) -> font::icons::KeyLabels {
+    #[cfg(feature = "native")]
+    use boot::icons;
+    #[cfg(not(feature = "native"))]
+    use game_core::icons;
+    let mut keys = icons::key_labels(&input::bindings::Bindings::default());
+    if menu {
+        keys.extend(icons::menu_key_labels());
+    }
+    keys
+}
+
+// The small browser build omits game-core, including its label helpers.
+#[cfg(not(any(feature = "native", feature = "web-screens")))]
+pub(crate) fn keyboard(menu: bool) -> font::icons::KeyLabels {
+    use Button::*;
+    use font::icons::{self, BUTTON_UNITS, Button, KeyIcon, MouseIcon};
+    BUTTON_UNITS
+        .into_iter()
+        .map(|(_, button)| {
+            let icon = match button {
+                RightTrigger => KeyIcon::Mouse(MouseIcon::Left),
+                RightStick => KeyIcon::Mouse(MouseIcon::Move),
+                RightStickClick => KeyIcon::Mouse(MouseIcon::Right),
+                key => KeyIcon::Key(icons::key_label(match key {
+                    A => "space",
+                    B if menu => "escape",
+                    B => "v",
+                    X => "e",
+                    Y => "q",
+                    Black => "f",
+                    White => "r",
+                    LeftTrigger => "g",
+                    DpadUp => "arrowup",
+                    DpadDown => "arrowdown",
+                    DpadLeft => "arrowleft",
+                    DpadRight => "arrowright",
+                    Start => "escape",
+                    Back => "tab",
+                    LeftStick => "wasd",
+                    LeftStickClick => "controlleft",
+                    _ => unreachable!(),
+                })),
+            };
+            (button, icon)
+        })
+        .collect()
+}
