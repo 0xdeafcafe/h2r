@@ -255,25 +255,24 @@ header opens the element's bytes there with the selected field lit.
 ## Lists (blocks)
 
 A list is one bordered block (`fields/block_bar.rs` over the kit's
-`BlockList`): a header with its tools, a row for each entry, and under the
-rows the fields of the entry shown, one level further in. The path
-keeps the block and the open entry in sight as the fields scroll.
+`BlockList`): a header with its tools and the fields of the entry shown.
+A top-level list of 2 to 40 entries stands beside its fields when the form
+has room. Larger lists, nested lists and narrow forms use a picker in the
+header. The path keeps the block and the open entry in sight as the fields
+scroll.
 
 ```text
- v Seats  23         [+] [insert] [duplicate] [delete] [copy] [paste]
-   0  warthog_d      driver     vehicle_drive
-   1  warthog_p      passenger  vehicle_ride       <- the entry shown
-   2  warthog_g      gunner     turret_g
-   ...
-   Show all 23       Find [      ]
- ┃ 1  warthog_p
- ┃   Label           [ warthog_p             ]
+ v Seats  23                                      [+] […]
+   0  warthog_d      driver   │ 1  warthog_p
+   1  warthog_p   passenger   │   Label  [ warthog_p ]
+   2  warthog_g      gunner   │
 ```
 
 | Part | Does |
 |---|---|
 | Header | A press folds the list. The count stands beside the name, with what it was (`4, was 3`) when it changed. Each tool says why it is off |
-| Rows | The index, the title and the first two facts that tell the entries apart. The first six show until **Show all**; typing a number goes to that entry |
+| Rows | The entry number, its title and the facts that tell it apart. The list scrolls within the form |
+| Header picker | Click the entry in the header or press Return on its form cursor. Type a name, fact or number. Up and Down move the result cursor and Return shows that entry's fields |
 | Picking | A press shows an entry, Shift picks a run, ⌘ or Ctrl adds one. The tools act on what is picked |
 | Dragging | Moves the picked entries, with a line where they will land; ⌥ copies them. The keys do the same ([Keys](tag-editing.md#keys)) |
 | Header menu | **Paste at the end**, **Copy all**, **Delete all**, **Show as a table**, **Open alone**, **Show in Bytes** |

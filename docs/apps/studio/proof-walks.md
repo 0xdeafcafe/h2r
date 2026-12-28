@@ -27,6 +27,14 @@ Dropping the first `Walk` closes the app. A second one opens the same disc
 and data folder. A ray checks the new surface and material even if the face
 numbers change. Both camera angles have picture checks.
 
+The asset walks in `headless/walks/assets.rs` open Beaver Creek for the
+map's tags and use the disc's Arial 13 font for the glyph editor. They open
+the tag or tool with the command pane, then use the controls of the editor
+under test. Field and asset readers verify the edits, and each save walk
+opens a fresh Studio on the same data folder. For Fonts, `font.read` opens
+the saved file in the second Studio because the native file chooser has no
+headless window.
+
 ## Interfaces
 
 ### Write a walk
@@ -70,6 +78,13 @@ repository root, with `H2_DISC` set if the ISO is elsewhere, run
 
 ```sh
 scripts/agent-build cargo xtask test --lib --disc --no-ledger -p studio -E 'test(=headless::walks::geometry::coagulation_base_wall)'
+```
+
+Use the assets module filter for the Tag form, Picture, Shader, Model,
+Wrap, Sound, Effects, Damage and Fonts walks. These use the asset previews.
+
+```sh
+scripts/agent-build cargo xtask test --lib --disc --no-ledger -p studio -E 'test(headless::walks::assets::)'
 ```
 
 ## Rules and limits
