@@ -370,8 +370,6 @@ pub struct Dialog {
     /// Area requested by the selected Output step, independent of the next bake.
     pub inspect: Option<(String, Option<u16>, Option<usize>)>,
     pub open: bool,
-    /// Show the setup form even though a queue was run (New bake).
-    pub setup: bool,
     pub scope: Scope,
     /// Current map: every BSP, else the one in `bsp`.
     pub all_bsps: bool,
@@ -394,7 +392,6 @@ impl Default for Dialog {
         Self {
             inspect: None,
             open: false,
-            setup: false,
             scope: Scope::Current,
             all_bsps: true,
             bsp: 0,
@@ -536,7 +533,6 @@ impl App {
         }
         let counts = self.light_bake.dialog.counts.clone();
         self.light_bake.queue = Queue::new(&plan, |m| counts.get(m).copied());
-        self.light_bake.dialog.setup = false;
         self.light_queue_tick();
         Ok(plan.maps.len())
     }

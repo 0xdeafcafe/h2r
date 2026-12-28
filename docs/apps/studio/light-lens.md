@@ -413,8 +413,10 @@ Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps
                             └─> the next map starts when that job ended (a failed map does not stop the rest)
 ```
 
-The **Lightmaps** page pairs the level view with the bake form. Click a
-room or use the arrow keys on the picture. **Frame room** centres it.
+The **Lightmaps** page keeps the level picture between the **Levels** and
+**Bake** panes. Choose a level and quality there. **Queue** stays below the
+picture when it has entries. Click a room or use the arrow keys on the picture.
+**Frame room** centres it.
 Each room is a structure cluster. Its sheet follows the baker's sorted
 bitmap and palette pairs, including instances. Rooms on one sheet finish
 together. The selected outline is blue, finished outlines are green and

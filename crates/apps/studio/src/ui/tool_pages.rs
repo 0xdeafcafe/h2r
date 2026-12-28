@@ -2,7 +2,8 @@
 use super::{kit, light_dialog};
 use crate::app::App;
 use crate::app::shell::{LinkPage, Page};
-use crate::ui::shell::{Cx, Screen};
+use crate::ui::kit::icon::Icon;
+use crate::ui::shell::{Cx, Pane, Place, Screen};
 
 pub(super) struct Tools(pub(super) LinkPage);
 
@@ -15,6 +16,25 @@ impl Screen for Tools {
         page == Page::Link(self.0)
     }
 
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        if self.0 != LinkPage::GenerateLightmaps {
+            return Vec::new();
+        }
+        let mut panes = vec![
+            Pane::new("lightmap-levels", "Levels", Icon::Level, Place::Left),
+            Pane::new("lightmap-rooms", "Rooms", Icon::Light, Place::Left),
+            Pane::new("lightmap-settings", "Bake", Icon::Sun, Place::Right),
+        ];
+        if !app.light_bake.queue.items.is_empty() {
+            panes.push(Pane::new("lightmap-queue", "Queue", Icon::Clock, Place::Foot));
+        }
+        panes
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        light_dialog::pane(id, cx);
+    }
+
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let _t = crate::perf::span("ui.tool_page");
         let ui = cx.ui;
@@ -22,7 +42,7 @@ impl Screen for Tools {
             if self.0 == LinkPage::Kit {
                 kit::page::draw(ui, &cx.studio.fonts);
             } else {
-                light_dialog::page(ui, cx.app, cx.studio, cx.gpu);
+                light_dialog::page(cx);
             }
         });
     }

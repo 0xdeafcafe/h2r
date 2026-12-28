@@ -675,12 +675,11 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
                 found.entry(f).or_default().push(format!("{scenario:?} {name}"));
             }
         }
-        // A page that is still an old one, so a recorder that keeps nothing
-        // cannot pass every check.
+        // Opening a separate tool exercises command recording in the docks.
         app.open_page("generate-lightmaps").unwrap();
         h.frames(&mut app, 6).unwrap();
-        assert!(!h.studio.has_screen(&app), "Generate lightmaps is a screen now: show an old page here");
-        assert!(h.controls.iter().any(|d| d.label.contains("lq-generate")), "{scenario:?}: the old page's controls are recorded");
+        assert!(h.studio.has_screen(&app), "Generate lightmaps uses the shared screen");
+        assert!(h.controls.iter().any(|d| d.label.contains("lq-generate")), "{scenario:?}: the Bake pane's controls are recorded");
     }
     assert!(found.is_empty(), "{found:#?}");
 }
