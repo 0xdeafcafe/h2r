@@ -1,0 +1,2 @@
+# Writes its unroll macros to OUT_DIR.
+buildscript.run = true

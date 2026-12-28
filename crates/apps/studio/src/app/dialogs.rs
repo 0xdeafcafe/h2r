@@ -5,7 +5,7 @@
 //! app holds (New map, Games, New tag) is switched here at once; a popup
 //! only the window draws (the Scenarios picker, Open package, About) is
 //! queued for its next frame, and the window reports what it shows. A tool
-//! (New picture, Make, Versions,
+//! (New picture, Make,
 //! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
 //! its tab ([`App::open_tool_page`]).
 
@@ -35,7 +35,6 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
     DialogInfo { id: "make", label: "Make", about: "The Make page: pictures like one of the game's, and pictures and sounds from code", window: false },
-    DialogInfo { id: "git", label: "Git", about: "The Git page: a project's folder in Git, its commits, branches and restores", window: false },
     DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
     DialogInfo { id: "training", label: "Bots and training", about: "The Bots and training page: clankers trained over rounds, test matches, and the superbounce search", window: false },
     DialogInfo { id: "settings", label: "Settings", about: "The Settings page: which kinds of long job a notification tells of", window: false },
@@ -115,6 +114,7 @@ impl App {
         match id {
             "new-map" => self.dialogs.new_map.is_some(),
             "imports" => self.imports_visible(),
+            "git" => self.link_page_open(super::shell::LinkPage::History),
             "new-tag" => self.edits.new_tag.is_some(),
             _ if tool_page(id).is_some() => tool_page(id).is_some_and(|page| self.link_page_open(page)),
             _ => self.dialogs.wanted(id).unwrap_or_else(|| self.dialogs.shown.contains(&id)),
@@ -133,6 +133,18 @@ impl App {
     /// New map dialog (`name`, `kind`, `starter`). `window` is whether a
     /// Studio window draws. The dialog's id is answered.
     pub fn dialog_set(&mut self, id: &str, open: bool, fields: &Value, window: bool) -> Result<&'static str, DialogError> {
+        if id.eq_ignore_ascii_case("git") {
+            if !fields.is_null() {
+                return Err(DialogError::Invalid("This page takes no fields".into()));
+            }
+            let page = super::shell::LinkPage::History;
+            if open {
+                self.open_tool_page(page);
+            } else {
+                self.close_tool_page(page);
+            }
+            return Ok("git");
+        }
         let info = DIALOGS.iter().find(|d| d.id == id || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();
             DialogError::Unknown(format!("no dialog {id:?}: the dialogs are {}", ids.join(", ")))

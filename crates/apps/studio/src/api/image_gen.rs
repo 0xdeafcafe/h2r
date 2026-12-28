@@ -347,7 +347,7 @@ fn generate(app: &mut App, p: &P) -> Reply {
             let title = r["title"]
                 .as_str()
                 .filter(|t| !t.trim().is_empty())
-                .ok_or_else(|| bad("review is {title, note?}: the title the Review panel lists"))?;
+                .ok_or_else(|| bad("review is {title, note?}: the title History lists"))?;
             let note = match &r["note"] {
                 Value::Null => "",
                 n => n

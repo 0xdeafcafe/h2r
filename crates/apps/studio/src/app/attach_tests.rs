@@ -282,6 +282,34 @@ fn the_models_picture_has_what_the_look_carries() {
 }
 
 #[test]
+fn the_default_attachment_and_marker_show_in_the_thumbnail() {
+    let t = Temp::new("thumb");
+    let (app, _) = open(&t);
+    let mut map = app.open_shown_map_edited().unwrap();
+    let mut files = app.shown_raw_files().unwrap();
+    let ctx = Context::read(&mut map).unwrap();
+    let body = crate::app::tag_api::find_tag(app.shown_tags(), BIPED).unwrap();
+    let mut notes = Vec::new();
+    let pieces = object_at_rest(&mut map, &ctx, &mut files, body, None, &mut notes).unwrap();
+    let [(body_piece, _), (child_piece, mount)] = pieces.as_slice() else {
+        panic!("the body and its default child: {notes:?}");
+    };
+    let name = |piece: &Piece| ctx.catalog.get(piece.model.object).and_then(|tag| tag.name.as_deref()).unwrap();
+    assert_eq!((name(body_piece), name(child_piece)), (r"invented\stickman", r"invented\chaingun"));
+    let markers = preview::markers(&ctx, body_piece.mode).unwrap();
+    let turret = markers.iter().find(|m| m.name == "turret").unwrap();
+    assert_eq!(*mount, preview::marker_frame(body_piece, turret));
+    let render = |map: &mut _, files: &mut _, pieces: &[_]| {
+        crate::app::thing_pictures::thumbnail_assembly(map, files, pieces, false, [64, 48]).unwrap()
+    };
+    assert_ne!(
+        render(&mut map, &mut files, &pieces).rgba,
+        render(&mut map, &mut files, &pieces[..1]).rgba,
+        "the child changes the thumbnail"
+    );
+}
+
+#[test]
 fn a_render_draws_the_option_chosen() {
     let t = Temp::new("render");
     let (mut app, mut api) = open(&t);
@@ -312,8 +340,9 @@ fn a_render_draws_the_option_chosen() {
     assert_eq!(gauss["groups"][0]["current"], "gauss");
     let bare = draw(json!({"parts": {"turret": "none"}})).unwrap();
     assert_eq!(names(&bare), [r"invented\stickman"]);
-    // Without parts the object is drawn alone.
-    let alone = draw(json!({})).unwrap();
-    assert_eq!(names(&alone), [r"invented\stickman"]);
-    assert!(alone.get("groups").is_none());
+    let default = draw(json!({})).unwrap();
+    assert_eq!(names(&default), names(&own));
+    assert!(default.get("groups").is_none());
+    let other = draw(json!({"variant": "gauss"})).unwrap();
+    assert_eq!(names(&other), names(&gauss));
 }

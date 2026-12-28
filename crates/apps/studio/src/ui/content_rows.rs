@@ -86,9 +86,6 @@ pub(crate) fn run(app: &mut App, row: Row) {
                 app.error(why);
             }
         }
-        Row::EnginePatches => {
-            app.pairing.open_pending = true;
-            super::open_panel(app, "patches");
-        }
+        Row::EnginePatches => app.pairing.open_pending = true,
     }
 }

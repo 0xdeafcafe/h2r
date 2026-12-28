@@ -2,7 +2,7 @@
 //! disc's pictures and sounds, or a file: each part says that it is not
 //! here, and why, in the place it would be.
 
-use dear_imgui_rs::{ChildFlags, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
@@ -15,25 +15,13 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::shell::Cx;
-use crate::ui::tags::{facts, grid, keep, keys};
+use crate::ui::tags::{facts, keep, keys};
 
 /// Over the fields of a tag whose kind has an editor of its own.
 pub(super) fn no_editor(ui: &Ui, t: &TagEntry) {
     let Some(kind) = frame::kind_tab(t.group).filter(|_| !kind_here(t.group)) else { return };
     let words = format!("Not in the browser: the {} editor. These are the fields it changes", kind.label.to_lowercase());
     feedback::message(ui, Level::Info, &words, ui.content_region_avail()[0]);
-}
-
-/// A sound: its takes, how loud each is, and the one picked as a wave.
-pub(super) fn wave(cx: &mut Cx<'_, '_>, t: &TagEntry) {
-    let (ui, room) = (cx.ui, cx.room);
-    // Its keys are not the form's.
-    cx.studio.tags.data_active = false;
-    let _edge = ui.push_style_var(StyleVar::WindowPadding([grid::EDGE; 2]));
-    let flags = ChildFlags::NAV_FLATTENED | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-    crate::ui::kit::pane::window::scroll(ui, "##sound-wave-page", room, WindowFlags::empty(), flags, "the sound's page, which scrolls", || {
-        crate::ui::sound::page(ui, cx.app, &mut cx.studio.sound, t.id);
-    });
 }
 
 /// The rows of the whole tag's menu that the page can do, and the ones that

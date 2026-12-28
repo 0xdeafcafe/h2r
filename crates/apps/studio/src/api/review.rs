@@ -1,4 +1,4 @@
-//! `review.*`: the Review panel's list over the agent API
+//! `review.*`: History's list over the agent API
 //! ([`super::Provider`], registered in [`super::seams`];
 //! docs/apps/studio/agent-api/agent-api.md, "Reviews").
 //!
@@ -42,7 +42,7 @@ const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag|reference|p
 const METHODS: &[MethodDef] = &[
     def(
         m::REVIEW_ADD,
-        "Leave a piece of work for the owner's verdict in the Review panel: a picture for a bitmap slot (kind image), a screen (kind screen) or a tag (kind tag), a read of a sketch (kind plan_read), a reference card of the art bible that is `proposed` (kind reference, target {card}), a concept set (kind concept_set) or a look proposal (kind look_proposal, target {look_proposal}: look.generate's id), with a title and a note saying what was done and what to look at. `image_job` (an image.generate job) is the candidate the panel shows beside the slot's picture now; its slot is the target when `target` is null. The item is pending until review.resolve or the panel's buttons; the list saves with the project. A device_key item (an export or an import of the Android debug key) is not added here: device.signing checks the file and puts it up",
+        "Leave a piece of work for the owner's verdict in History: a picture for a bitmap slot (kind image), a screen (kind screen) or a tag (kind tag), a read of a sketch (kind plan_read), a reference card of the art bible that is `proposed` (kind reference, target {card}), a concept set (kind concept_set) or a look proposal (kind look_proposal, target {look_proposal}: look.generate's id), with a title and a note saying what was done and what to look at. `image_job` (an image.generate job) is the candidate the panel shows beside the slot's picture now; its slot is the target when `target` is null. The item is pending until review.resolve or the panel's buttons; the list saves with the project. A device_key item (an export or an import of the Android debug key) is not added here: device.signing checks the file and puts it up",
         r#"{"kind":"image|screen|tag|reference|plan_read|concept_set|look_proposal","title":"string","note":"string","target":"{bitmap,image?} | {screen,state?} | {retail,sample?} | {tag} | {card} | {draft,digest?} | {concept_set} | {look_proposal} | null","image_job?":"integer"}"#,
         r#"{"id":"integer","item":"review item (review.get)"}"#,
         r#"{"kind":"screen","title":"Lobby rows on the grid","note":"The rows sit on the 8 px grid now: check the spacing","target":{"screen":"$SCREEN"}}"#,
@@ -211,7 +211,7 @@ fn resolve(app: &mut App, p: &P) -> Reply {
         return Err(err(
             code::REFUSED,
             format!(
-                "review {id} is a {}: only the owner gives its verdict, in the Review panel; review.wait reads it",
+                "review {id} is a {}: only the owner gives its verdict, in History; review.wait reads it",
                 i.kind.name()
             ),
         ));

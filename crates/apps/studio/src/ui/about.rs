@@ -87,12 +87,11 @@ const MARK_PX: u32 = 256;
 
 /// The columns: the mark, the words, the photo's card, and the gap between.
 const LEFT_W: f32 = MARK_PT;
-const MIDDLE_W: f32 = 380.0;
-const GAP: f32 = 24.0;
+const MIDDLE_W: f32 = 360.0;
+const GAP: f32 = 12.0;
 /// The columns' height: the card, photo and caption band.
 const COLUMN_H: f32 = FRAME_H + CAPTION_H;
 /// The footer's buttons.
-const OK_W: f32 = 88.0;
 /// How long "Copy version info" says it copied, in seconds.
 const COPIED_FOR: f64 = 1.5;
 /// The source's home (README.md, "Get the code").
@@ -222,51 +221,41 @@ fn version_text() -> String {
 pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let asked = app.dialogs.take_want("about");
     let mut want = asked.unwrap_or_else(|| ui.is_popup_open(POPUP));
-    let (pad, header) = (theme::WINDOW_PADDING, theme::PANE_HEAD_H);
-    let footer = theme::space().section_gap + theme::control_h();
-    let content = [LEFT_W + GAP + MIDDLE_W + GAP + FRAME_W, COLUMN_H + footer];
-    let size = [content[0] + 2.0 * pad[0] + 4.0, content[1] + 2.0 * pad[1] + header + 4.0];
     let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
-    crate::ui::kit::dialog::dialog(ui, POPUP, &mut want, size, size, || {
-        ABOUT_WANTED.with(|w| w.set(true));
-        crate::ui::kit::bar::action_group_spaced(ui, GAP, |row| {
-            row.item(LEFT_W, |ui| {
-                theme::scroll_region(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
-            });
-            // The words take a scrollbar rather than cut when they outgrow it.
-            row.item(MIDDLE_W, |ui| {
-                theme::scroll_region(ui, "##about-words", [MIDDLE_W, COLUMN_H], WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
-            });
-            row.item(FRAME_W, |ui| {
-                theme::scroll_region(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
-                    photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
+    crate::ui::kit::dialog::Dialog::new(POPUP).preview().show(ui, &mut want, |d| {
+        use super::kit::dialog::Foot;
+        use super::kit::button::Button;
+        d.body(|| {
+            ABOUT_WANTED.with(|w| w.set(true));
+            crate::ui::kit::bar::action_group_spaced(ui, GAP, |row| {
+                row.item(LEFT_W, |ui| {
+                    crate::ui::kit::pane::window::scroll(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
+                });
+                // The words take a scrollbar rather than cut when they outgrow it.
+                row.item(MIDDLE_W, |ui| {
+                    crate::ui::kit::pane::window::scroll(ui, "##about-words", [MIDDLE_W, COLUMN_H], WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
+                });
+                row.item(FRAME_W, |ui| {
+                    crate::ui::kit::pane::window::scroll(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
+                        photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
+                    });
                 });
             });
         });
-        footer_row(ui, content[0])
+        let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
+        let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
+        let copy = Button::from_label(label, ButtonKind::Secondary).does("Copies the version and commit to paste in a report");
+        let ok = Button::from_label("OK###about-ok", ButtonKind::Primary).does("Closes this window");
+        match d.buttons(&[(Foot::Does, ok), (Foot::Other, copy)]) {
+            Some(Foot::Other) => {
+                interact::set_system_text(ui, &version_text());
+                COPIED_AT.with(|t| t.set(ui.time()));
+                false
+            }
+            hit => hit.is_some(),
+        }
     });
     app.dialogs.show("about", want);
-}
-
-/// The footer: Copy version info at the left, OK, the primary, at the
-/// right. Whether OK (or Enter) closes the window.
-fn footer_row(ui: &Ui, width: f32) -> bool {
-    theme::section_gap(ui);
-    let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
-    let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
-    let copy_w = crate::ui::kit::bar::action_width(ui, "Copy version info", ButtonKind::Secondary);
-    let gap = (width - copy_w - OK_W).max(theme::space().item_spacing[0]);
-    let ok = crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
-        let copy = crate::ui::kit::button::Button::from_label(label, ButtonKind::Secondary).width(copy_w)
-            .does("Copies the version, the commit and this Mac's details, to paste in a report");
-        if row.show(copy) {
-            interact::set_system_text(ui, &version_text());
-            COPIED_AT.with(|t| t.set(ui.time()));
-        }
-        row.show(crate::ui::kit::button::Button::from_label("OK###about-ok", ButtonKind::Primary).width(OK_W).does("Closes this window"))
-    });
-    theme::enter_ring(ui);
-    ok || crate::ui::kit::popup_anchor::enter_pressed(ui)
 }
 
 /// The middle column: what ick is, the build, the H2EK homage, where

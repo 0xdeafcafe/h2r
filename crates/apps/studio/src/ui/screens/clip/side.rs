@@ -182,9 +182,8 @@ impl Side {
     fn named(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
         let tip = Tip::new("Name", "What the clip is called");
         let Some(doc) = s.doc.filter(|_| s.retail().is_none()) else {
-            property(ui, "clip-name", tip, "", Some(THEIRS), |w| {
-                let mut name = s.summary.name.clone();
-                TextField::new("clip-name-field", tip, "Name the clip", w).off(Some(THEIRS)).show(ui, &mut name);
+            property(ui, "clip-name", tip, "", None, |w| {
+                Shown::new("clip-name-field", tip.note(THEIRS), &s.summary.name, w).show(ui);
             });
             return;
         };

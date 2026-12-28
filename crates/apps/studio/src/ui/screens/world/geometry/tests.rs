@@ -12,7 +12,6 @@ use super::*;
 use crate::app::bsp_areas::AreaMode;
 use crate::app::bsp_whole::WholeSelect;
 use crate::app::level_tab::LevelTab;
-use crate::app::modeling::ModelAction;
 use crate::app::shell_tests::Temp;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
@@ -119,8 +118,12 @@ fn an_operation_is_tried_kept_as_one_step_and_put_back_by_undo() {
     click(&mut h, &mut app, "pane-world-geometry>###geometry-keep-it");
     assert!(app.desk().whole_trying().is_none());
     assert!(faces(&mut app) > before);
-    app.perform(Action::Model(ModelAction::Undo), false).unwrap();
+    assert!(app.can_undo() && !app.edit_steps(true, 1).is_empty());
+    h.hold(Key::ModCtrl, true);
+    h.step(&mut app, &Step::Key(Key::Z, 1)).unwrap();
+    h.hold(Key::ModCtrl, false);
     assert_eq!(faces(&mut app), before, "one step");
+    assert!(app.can_redo() && !app.edit_steps(false, 1).is_empty());
 }
 
 #[test]

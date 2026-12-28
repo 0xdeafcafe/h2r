@@ -507,10 +507,12 @@ d-pad bits and writes A and B to the pad's pressure array. It reads the pointer
 (`input::pointer`: a frame position, a moved flag, button edges, wheel
 notches) and publishes `menu_up`, true while a screen takes the pad.
 
-In Quest, aim either controller at the floating menu and pull its
-trigger. The visible ray keeps control until it leaves the panel or the
-other hand clicks. The cursor is drawn into both eyes at the same spot.
-[Quest pose and menu input](vr-head-look.md#immersive-pose)
+On Quest the [VR menu panel](vr-menu-panel.md) takes a single controller.
+A stationary hand acquires a new target as soon as it appears. Small
+movements inside that target leave a focus walk alone. Stick navigation
+suspends pointing. A press retains its own point until the pad reads it.
+The Quest draws the species and pressed variants of the centred dot in
+both eyes. The display renderer omits its arrow while the panel owns input.
 
 ```
 pointer -> hit(frame pos) -> widget under it
@@ -520,7 +522,7 @@ pointer -> hit(frame pos) -> widget under it
 
 | Input | Pad |
 |---|---|
-| Hover, pointer moved | d-pad steps until the focus is the widget: up or down between rows of one list, the larger axis between the rest. One step is a press and a release, so a step is one `0x24c1c5` focus step. The focus is left alone while the pointer rests. |
+| Mouse movement or a new hand target | d-pad steps until the focus is the widget: up or down between rows of one list, the larger axis between the rest. One step is a press and a release, so a step is one `0x24c1c5` focus step. The focus is left alone while the pointer rests. |
 | Primary press | Walk to the hovered widget, allowing 500 ms per step, then hold A for two reads. A screen change ends the pulse immediately. |
 | Secondary press | B. |
 | Wheel notch | One up or down step; the hover walk stops until the pointer moves. |
@@ -528,16 +530,22 @@ pointer -> hit(frame pos) -> widget under it
 A walk ends when a step leaves the focus where it was (a list's edge, a
 widget the d-pad cannot reach) or after 48 steps. A new screen drops it.
 
-`hit` names the owner and the widget under a point: the same owner
-`ui.audit` reports (a dialog wins over the menu beneath; none while the
-screen's transition bits, `+0x42 & 3`, are set), then the last enabled
-candidate in the tree whose rectangle holds the point.
+`hit` picks the last enabled candidate covering the point on the settled
+receiver. The shared modal windows 0 to 3, including the keyboard, take
+priority over a personal menu. The `ui.audit` token still requires one
+unambiguous receiver. A pending screen or transition blocks dispatch.
+An occupied channel keeps Pause on the panel through a transition.
 
 | Candidate | Rule |
 |---|---|
 | Row | Type 2, enabled, `+0x70` bound, child of a type 1 list; `row` is the datum index. |
 | Button | Type 3, enabled; `row` is `+0xf8`. |
 | Tab strip | Type 5; only its selected child (`+0x70`) is searched. |
+
+The main menu and Xbox Live move the labels independently of the row
+containers (`custom_games::repitch`). The first enabled text child with
+area supplies the hit rectangle on those lists and for empty containers.
+The list and bound datum index identify the row even if it changes widget.
 
 A rectangle is the widget header (`+0x20`, moved by the animated offset at
 `+0x58`) in canvas units, read by `scene_extract::ui::widget_rect`. The
@@ -564,7 +572,7 @@ characters, so a switch never moves the click point; the dots' is
 
 ### The cursor
 
-While `menu_up` is true and the active pointer has a position, the display
+On desktop, while `menu_up` is true and the active pointer has a position, the display
 renderer draws one cursor quad over the frame's last view
 (`native_render::cursor`, appended after the frame's ops in
 `Renderer::draw`). It goes through the overlay stage's `OverlayGpu` as a

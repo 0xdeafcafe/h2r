@@ -135,7 +135,8 @@ impl Studio {
             GameNever => app.pairing.game_start() == GameStart::Never,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
-            Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
+            Review => app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::History)
+                && app.past.page.filter.reviews_only,
             Assistant => app.frame.assistant.out,
             FoldPanes => self.shell.folded(),
             LockLayout => app.frame.panel.locked,
@@ -208,9 +209,11 @@ impl Studio {
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
             Review => {
-                let open = app.frame.drawer == Some(crate::app::frame::Drawer::Review);
-                app.leave_home();
-                app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
+                if app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::History) && app.past.page.filter.reviews_only {
+                    app.past.page.filter = Default::default();
+                } else {
+                    app.open_review_history();
+                }
             }
             Assistant => Self::toggle_assistant(app),
             CheatSheet => interact::toggle_sheet(app),

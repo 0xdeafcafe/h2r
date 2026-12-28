@@ -53,7 +53,7 @@ fn repo_of(dir: &Path, data: &Path) -> Option<(Repo, String)> {
     }
     let repo = Repo::open(&dir).ok()?;
     let root = hostfs::canonicalize(repo.root()).ok()?;
-    let within = dir.strip_prefix(&root).ok()?.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+    let within = hostfs::slash_path(dir.strip_prefix(&root).ok()?);
     Some((repo, within))
 }
 
@@ -79,7 +79,7 @@ fn entry(package: &str, name: &str, commit: &Commit) -> Entry {
         at: time_of(&commit.date).unwrap_or(0),
         package: name.to_owned(),
         kind: Kind::Package,
-        about: format!("A commit, {}", commit.short),
+        about: "Saved outside Studio".to_owned(),
         ..Entry::default()
     }
 }

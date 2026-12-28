@@ -253,9 +253,10 @@ middle_finger:
 
 # The menu panel (panel: false puts the main menu back in the tracked eyes): a menu stands this far ahead of the head (distance_m), this
 # wide (width_m), drop_m below eye height; the laser comes from the right
-# controller, or the left with dominant_left, drawn ray_width_m thick with a
-# dot_m dot; the trigger clicks at trigger_press and lets go at
-# trigger_release. A panel (or a cutscene's screen) that stays outside
+# controller, or the left with dominant_left. The cursor steadies at rest
+# and follows a sweep at fast_dps directly. A partial squeeze holds the
+# last displayed point for press_hold_ms. The stick keeps focus until the
+# hand moves resume_deg. A panel (or a cutscene's screen) that stays outside
 # follow_view_deg of where the head faces for follow_delay_s glides back in
 # front over follow_glide_s. A cutscene plays on a screen cinema_distance_m
 # ahead at eye height, cinema_width_m wide.
@@ -266,7 +267,13 @@ menu:
   drop_m: 0.0
   dominant_left: false
   ray_width_m: 0.004
-  dot_m: 0.025
+  dot_m: 0.025  # disc for clients without the cursor header
+  cursor_deg: 0.8
+  smooth_ms: 40.0
+  fast_dps: 60.0
+  press_hold_ms: 90.0
+  resume_deg: 0.65
+  stick_threshold: 0.35
   trigger_press: 0.6
   trigger_release: 0.4
   follow_delay_s: 1.5
