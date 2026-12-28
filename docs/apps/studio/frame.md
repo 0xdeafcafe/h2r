@@ -217,6 +217,9 @@ accepts the page draws it. The tabs and `shell.tabs` use the same page.
 The body name in the API describes the destination. The shell lays
 out the panes and document for every destination.
 
+Opening a link page keeps the existing document and level selection behind
+it, even if the frame has yet to draw them (`App::open_link_page`).
+
 `App::front_page` takes the first that holds:
 
 | # | When | Page |

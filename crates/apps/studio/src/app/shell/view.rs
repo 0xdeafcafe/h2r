@@ -1030,6 +1030,7 @@ impl App {
     /// A link page to the front, as the old open actions did: Home and the
     /// Tags home give way and the chain is that one link.
     pub(crate) fn open_link_page(&mut self, page: LinkPage) {
+        self.sync_tabs();
         self.frame.peek = None;
         self.leave_home();
         let kept = self.tabs.links.iter().find(|(p, _)| *p == page).map(|(_, l)| l.clone());
@@ -1049,8 +1050,13 @@ impl App {
                 });
             }
         }
-        // The document behind it came first, though no frame has drawn it.
+        // The document and level selection behind it came first, even
+        // when they have yet to be drawn.
         self.frame.front_seen = self.front_doc();
+        self.frame.selection_seen = match self.session.selection().as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        };
         self.sync_pages();
     }
 

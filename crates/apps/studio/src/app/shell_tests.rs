@@ -1355,13 +1355,26 @@ fn a_page_opened_before_a_frame_draws_the_last_document_stays_in_front() {
     let mut app = app(&t.0);
     for doc in ["ui", "rules", "skulls"] {
         app.open_page(doc).unwrap();
-        for page in ["fonts", "history", "make"] {
+        for page in ["fonts", "history", "make", "controls"] {
             app.open_page(page).unwrap();
             app.sync_bench();
             assert_eq!(app.front_page(), Page::Link(LinkPage::from_key(page).unwrap()), "{page} after {doc}");
             app.open_page(doc).unwrap();
         }
     }
+}
+
+#[test]
+fn a_page_opened_after_a_placement_pick_stays_in_front() {
+    let t = Temp::new("link-after-placement");
+    let mut app = level_app(&t.0);
+    app.sync_bench();
+    let placement = (BlockKind::Weapons, 0);
+    app.dispatch(Action::Select(Some(placement)));
+    app.open_page("history").unwrap();
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::History));
+    assert_eq!(app.session.selection(), vec![placement]);
 }
 
 /// A level opened from a link page takes the front from it; one opened
