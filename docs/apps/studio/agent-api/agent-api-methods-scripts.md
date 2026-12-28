@@ -28,7 +28,7 @@ counts from 0, and each call is one undo step an edit. The page is
 | `playlist.set` | `{playlist, title?, description?, players?, template?}` | any of these in one call. A title holds 15 UTF-8 bytes and a description 127: longer is `REFUSED` with the text it would fit as |
 | | `{playlist, preset}` | fills it from an old Halo 2 playlist |
 | | `{playlist, clear: true}`, `{playlist, restore: true}` | takes it off when the file is saved; takes that back before Save |
-| `playlist.entry` | `{playlist, op, entry?, to?, weight?, map?, map_variant?}` | `op` is `add`, `duplicate`, `remove`, `move`, `weight` (1 to 1000), `map` (a map id, a name or a file) or `map_variant` (an asset of `forge.variant.list`, or the id `get` answers; none for the map plain) |
+| `playlist.entry` | `{playlist, op, entry?, to?, weight?, map?, map_variant?}` | `op` is `show` (focus this playlist without changing it), `add`, `duplicate`, `remove`, `move`, `weight` (1 to 1000), `map` (a map id, a name or a file) or `map_variant` (an asset of `forge.variant.list`, or the id `get` answers; none for the map plain) |
 | `playlist.entry_variant` | `{playlist, entry, variant}` or `{playlist, entry, script}` | the game type: one of `game_types`, or a rules script's record (`open`, or a starter's name) |
 | `playlist.live.open` | `{}` | opens what Live serves; `REFUSED` over unsaved playlists |
 | `playlist.live.changes` | `{}` | reads what Live serves and says what the open ones would change, a sentence each; `seen` names what was read. It sends nothing |
@@ -124,7 +124,10 @@ size. Halo 2 has no voting: it draws an entry at random by weight, so
   or example's name, any case). `rules.get {text: true}` adds the text.
   `rules.open` is `UNSAVED` over unsaved edits without `discard`, and
   picks the window's tab. `rules.set` reaches the text widget even while
-  someone is typing in it, and leaves the keyboard where it is.
+  someone is typing in it. `rules.set {source}` supplies the whole text.
+  With `{line, was, source}`, only the given one-based line changes.
+  Its trimmed text must equal `was`. The replacement keeps indentation
+  and the line ending, and the cursor goes to that line.
   `rules.save` and `doc.save {doc: "rules"}` write a `rules` item in the
   edit target (with none, Unsorted, `scratch`). A `path` in
   `rules.save` exports a copy. For a package save, `reload` overrides
@@ -171,7 +174,7 @@ size. Halo 2 has no voting: it draws an entry at random by weight, so
   lists the script's scenarios (a built-in's own, and `scenarios/<script
   name>_*.json` beside its file) with each one's last `run`: `passed`,
   `expects`, `misses`, `refused`, `ended`, and `current` (false once the
-  text changed). `rules.scenarios.run {name?}` runs one or all;
+  text changed). `rules.scenarios.run {name?}` runs one or all and opens Scenarios. A recognised award miss selects its score call.
   `rules.scenarios.keep {name?, seed?}` plays a generated match and keeps
   it as a scenario that expects what it came to.
 - **A place in the script.** `rules.at {line, col}`, both from 1, answers

@@ -14,10 +14,15 @@ What the system can show is asked of
 | Light is baked | The machine does not go to sleep |
 | A job of 10 seconds or more ends, and no window of ick's is in front | A notification. Where none can be had, the Dock icon jumps or the taskbar button flashes |
 | Its notification is pressed | ick comes to the front, on the job: its log, the Games page, Extract or the voice |
-| Somebody comes back to the window | A note at its foot for 8 seconds: `The light is done`, or how many ended and how many failed |
+| Somebody comes back to the window | A note at its foot for 8 seconds says what finished and how many jobs failed |
 
 A job somebody stopped is not told of. A notification holds no name and no
 path.
+
+The window and the browser share a stack of up to three notices in the
+bottom right corner (`ui/toast.rs`). A short acknowledgement such as
+**Copied** stays for 1.6 seconds. Repeating one renews it. Rest the pointer
+on the stack to pause the timers or press **Dismiss** to remove a notice.
 
 ## The kinds
 
@@ -53,15 +58,33 @@ macOS gives notifications to an app alone, by the bundle its program is in.
 
 ## Settings
 
-**Tools > Settings** (Cmd+,), a [tool page](frame.md#tool-pages) with the key
-`settings`. It has a switch per kind, all on to begin with, and says whether
-notifications can be seen here. Where the browser or the system has not been
-asked, **Allow notifications** asks: nothing else does in a browser.
+**Tools > Settings** (Cmd+,) opens the [tool page](frame.md#tool-pages)
+`settings`. Search **Sections** on the left or use the arrow keys to reach
+a setting in the scrolling form. The selection follows the scroll. **Keyboard
+shortcuts** opens the keyboard editor. **Appearance** reports the system's
+motion preference.
+
+**Notifications** has a switch per kind, all on to begin with, and says
+whether notifications can be seen here. Where the browser or system has not
+been asked, **Allow notifications** asks. Nothing else does in a browser.
 
 The kinds that are off are kept in `studio/notices.json` under the data root
 (`app/kept.rs`), for every window. A kind that is new is on.
 
-Under them is the assistant: its connections, **Work in a copy**
-([a copy of its own](agent-api/studio-tools.md#a-copy-of-its-own)), and its
-skills and servers of tools ([Assistant](assistant.md#skills)). A browser has
-none of these.
+On the desktop, **General** includes **Restart when built**. **Assistant**
+chooses who answers new conversations, opens Connections and shares
+**Work in a copy** with the [Assistant pane](agent-api/studio-tools.md#a-copy-of-its-own).
+Right-click a [skill or server](assistant.md#skills) to see its scope.
+For servers and imported skills this menu also copies the source or removes
+the entry. A server key is entered separately and kept in the system keychain.
+
+**Pictures** shares the [local pack](design/upscale.md) with the Library.
+Choose the size, colour detail and kinds of picture. **Check space and time**
+counts the disc pictures, estimates additional disk space and shows the
+largest level's graphics and unpacked memory costs. Check again after changing
+the choices. A running build keeps its original settings. One checked pack
+can wait behind it, with free space checked again when it starts.
+**Stop** cancels the queued build as well. **Show queue** opens Upscale on
+the sample picture. The draggable sample uses a local Sharpen crop from
+the disc. Packs stay on this computer. The browser explains which settings
+need the desktop app.

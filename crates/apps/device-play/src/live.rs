@@ -13,7 +13,7 @@ use anyhow::Context;
 use device_link::wire::Set;
 use serde_json::{Value, json};
 
-use crate::board::{Level, Line, Live, Shot, Still, View};
+use crate::board::{Level, Line, Live, Sample, Shot, Still, View};
 use crate::pace::Pace;
 use crate::relay::Relay;
 use crate::run::Reached;
@@ -23,6 +23,8 @@ use crate::talk::{Game, Way};
 const KEPT: usize = 20_000;
 /// Samples it keeps: ten minutes.
 const SAMPLES: usize = 600;
+/// The two-minute chart includes elapsed seconds without readings.
+const CHART_SECONDS: u32 = 120;
 const EVERY: Duration = Duration::from_secs(1);
 /// The most pictures a second.
 const PICTURES: u32 = 15;
@@ -40,7 +42,7 @@ struct News {
     lines: Vec<Line>,
     /// How long it has run, and when that was so.
     ran: Option<(f32, Instant)>,
-    samples: Vec<(Option<f32>, Option<f32>)>,
+    samples: Vec<Sample>,
     most: Option<f32>,
     shot: Option<Shot>,
     /// When each picture came.
@@ -110,7 +112,10 @@ impl Following {
     ) -> Self {
         let shared = Arc::new(Shared {
             way: reached.way.clone(),
-            news: Mutex::default(),
+            news: Mutex::new(News {
+                ran: Some((reached.status.for_s, Instant::now())),
+                ..News::default()
+            }),
             ends: AtomicBool::new(false),
             asked: AtomicBool::new(false),
             control: Mutex::new(None),
@@ -197,16 +202,22 @@ impl Following {
             live.log.drain(..over);
             live.first += over as u64;
         }
-        for (ms, mb) in news.samples.drain(..) {
-            for (all, new) in [(&mut live.frame_ms, ms), (&mut live.memory_mb, mb)] {
+        for sample in news.samples.drain(..) {
+            for (all, new) in [
+                (&mut live.frame_ms, sample.frame_ms),
+                (&mut live.memory_mb, sample.memory_mb),
+            ] {
                 all.extend(new);
                 if all.len() > SAMPLES {
                     all.remove(0);
                 }
             }
+            record(&mut live.samples, sample);
         }
         if let Some((s, at)) = news.ran {
             live.for_s = s + at.elapsed().as_secs_f32();
+            // Until this second ends there is still time for its reading.
+            through(&mut live.samples, (live.for_s as u32).saturating_sub(1));
         }
         if news.most.is_some() {
             live.memory_most = news.most;
@@ -383,6 +394,36 @@ pub fn read(at_s: f32, text: &str) -> Line {
     }
 }
 
+/// Leave a hole for each missed second, even while a request is stalled.
+/// Bound the work after a long sleep to the visible window.
+fn through(samples: &mut Vec<Sample>, end: u32) {
+    let Some(last) = samples.last() else { return };
+    let second = last.at_s as u32;
+    if end <= second {
+        return;
+    }
+    let start = end.saturating_sub(CHART_SECONDS - 1);
+    let old = samples.partition_point(|s| (s.at_s as u32) < start);
+    samples.drain(..old);
+    samples.extend((start.max(second + 1)..=end).map(|s| Sample {
+        at_s: s as f32,
+        ..Sample::default()
+    }));
+}
+
+fn record(samples: &mut Vec<Sample>, sample: Sample) {
+    if samples.is_empty() {
+        samples.push(sample);
+        return;
+    }
+    let second = sample.at_s as u32;
+    through(samples, second);
+    // A slow memory reply may land after this second's gap was drawn.
+    if let Ok(index) = samples.binary_search_by_key(&second, |s| s.at_s as u32) {
+        samples[index] = sample;
+    }
+}
+
 fn numbers(of: &Shared) {
     let mut game: Option<Game> = None;
     let mut asked = false;
@@ -407,13 +448,18 @@ fn numbers(of: &Shared) {
             game = None;
             continue;
         };
+        // Timestamp at collection, before a slow memory request or a busy
+        // editor can shift the reading to a different second of the log.
+        let when = of.news().ran.map(|(s, at)| s + at.elapsed().as_secs_f32());
         let memory = on.call("host.memory", json!({})).unwrap_or(Value::Null);
         let (sample, most) = sample(&status, &memory);
         if let Some(ms) = sample.0 {
             of.pace().heard(ms);
         }
         let mut news = of.news();
-        news.samples.push(sample);
+        if let Some(at_s) = when {
+            news.samples.push(Sample { at_s, frame_ms: sample.0, memory_mb: sample.1 });
+        }
         news.most = most;
         if let Some(paused) = status.pointer("/at/paused").and_then(Value::as_bool) {
             news.paused = Some(paused);
@@ -578,6 +624,25 @@ mod tests {
             "",
             "no part of the game is called that"
         );
+    }
+
+    #[test]
+    fn a_stall_leaves_holes_and_delayed_data_keeps_its_time() {
+        let mut samples = Vec::new();
+        let first = Sample { at_s: 2.4, frame_ms: Some(20.0), memory_mb: None };
+        let late = Sample { at_s: 5.3, frame_ms: None, memory_mb: Some(120.0) };
+        record(&mut samples, first);
+        through(&mut samples, 6);
+        record(&mut samples, late);
+        assert_eq!(samples[0], first);
+        assert_eq!(samples[1], Sample { at_s: 3.0, ..Default::default() });
+        assert_eq!(samples[3], late);
+        assert_eq!(samples[4].at_s, 6.0);
+        through(&mut samples, 12_345);
+        record(&mut samples, first);
+        assert_eq!(samples.len(), 120);
+        assert_eq!(samples[0].at_s, 12_226.0);
+        assert!(samples.iter().all(|s| s.frame_ms.is_none() && s.memory_mb.is_none()));
     }
 
     #[test]

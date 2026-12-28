@@ -1,7 +1,10 @@
-//! The controllers plugged into this machine, for the two things in Studio
+//! The controllers plugged into this machine, for the things in Studio
 //! that take one:
 //!
 //! ```text
+//! Pressed by in Cursors and buttons    input::control_sets::listen(true)
+//!   -> Pads::feed or Pads::hold, before combining the controllers
+//!        neutral, press, release          a single device name and control
 //! a picture or a dialog that is flown   ui::kit::pad::want()
 //!   -> Pads::feed, before the next frame
 //!        Studio in front, no game has it -> Dear ImGui's gamepad keys
@@ -247,6 +250,9 @@ impl Pads {
     fn poll(&mut self) -> Option<HostPadState> {
         let open = self.open;
         let pads = self.from.get_or_insert_with(open).as_mut()?.poll();
+        if input::control_sets::observe(&pads) {
+            return None;
+        }
         (!pads.is_empty()).then(|| together(&pads))
     }
 
@@ -268,7 +274,8 @@ impl Pads {
     /// handed it over, for [`Hands::fed`].
     pub fn feed(&mut self, front: bool, side: Side, mut give: impl FnMut(Key, bool, f32)) -> bool {
         let asked = pad::wanted() && front;
-        let state = if asked && side != Side::Game { self.poll() } else { None };
+        let capturing = front && input::control_sets::listening();
+        let state = if capturing || (asked && side != Side::Game) { self.poll() } else { None };
         let shared = matches!(side, Side::Either { .. });
         let start = state.is_some_and(|s| s.buttons.contains(HostButton::Start));
         let over = shared && start && self.start_up;

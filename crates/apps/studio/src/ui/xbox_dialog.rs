@@ -20,6 +20,7 @@ use crate::app::frame::Drawer;
 #[cfg(feature = "native")]
 use crate::app::xbox::AREA;
 use crate::app::xbox::{Made, State};
+use crate::ui::kit::bar;
 use crate::ui::kit::tokens as t;
 use ::workspace::xbox::{Check, Fate};
 
@@ -87,19 +88,55 @@ pub(super) fn modal(ui: &Ui, app: &mut App, problems: &mut ProblemsUi) {
     }
     let mut shown = true;
     let working = matches!(app.xbox_state(), State::Working);
-    let lead = format!("Export *{}* for the original Xbox.", app.session.map_name().unwrap_or("the open level"));
-    Dialog::new(POPUP).lead(&lead).show(ui, &mut shown, |d| {
-        let off = d.body_named("##xbox-rows", || body(ui, d, app));
+    Dialog::new(POPUP).title("Export level").show(ui, &mut shown, |d| {
+        let destinations = [
+            ("This game", "Export the full level for this game"),
+            ("Original Xbox (2004)", "Check what the original console can use before exporting"),
+        ];
+        let mut target = d.cursor(destinations.len(), 1);
+        let off = d.body_named("##xbox-rows", || {
+            let map = app.session.map_name().unwrap_or("Open level");
+            let name = match app.level_package().filter(|_| target == 1) {
+                Some(package) => format!("{map} · {}", package.name),
+                None => map.to_owned(),
+            };
+            d.form("Level", |w| words::paragraph(ui, &name, t::TEXT, w));
+            d.form("Export for", |_| {
+                if let Some(to) = super::kit::tabs::switch(ui, "export-target", &destinations, target) {
+                    target = to;
+                    d.select(to);
+                }
+            });
+            if target == 0 {
+                d.form("File", |w| words::paragraph(ui, &app.suggested_save_name(), t::LABEL, w));
+                let why = app.open_map_stays(::content::disc_mark::Way::Export);
+                if let Some(reason) = why.as_deref() {
+                    d.error(reason);
+                }
+                return why;
+            }
+            d.form("File", |w| words::paragraph(ui, &app.xbox_save_name(), t::LABEL, w));
+            body(ui, d, app).map(str::to_owned)
+        });
+        if target == 0 {
+            return match d.action("xbox-export", "Choose where to save…", false, off.as_deref()) {
+                Some(true) => {
+                    app.ask_export();
+                    true
+                }
+                picked => picked.is_some(),
+            };
+        }
         if working {
             return d.background(None).is_some();
         }
         let problems_button = Button::new("xbox-problems", "Show in Problems", "Lists the checks in Problems and watches for changes");
-        match d.actions("xbox-export", "Choose where to save…", false, off, Some(problems_button)) {
+        match d.actions("xbox-export", "Choose where to save…", false, off.as_deref(), Some(problems_button)) {
             Some(Foot::Does) => save(app),
             Some(Foot::Other) => {
                 app.watch_xbox(true);
                 app.frame.drawer = Some(Drawer::Problems);
-                problems.source = Some(AREA);
+                problems.only(AREA, "");
                 true
             }
             picked => picked.is_some(),
@@ -171,24 +208,42 @@ fn body(ui: &Ui, d: &Body<'_>, app: &App) -> Option<&'static str> {
 /// What came of it: the room it takes, and a line for each thing that is not
 /// there as it is here. Why no file is written of it, if none is.
 fn told(ui: &Ui, made: &Made, width: f32) -> Option<&'static str> {
-    let room: Vec<String> = made.check.gauges.iter().take(2).map(|g| format!("{}: {}", g.what, g.told())).collect();
-    words::paragraph(ui, &room.join("     "), t::LABEL, width);
-    if made.check.rows.is_empty() {
-        feedback::explain(ui, Level::Done, "All of the level is in it, as it is here", width);
-    }
-    let inner = width;
+    let (tone, verdict) = if made.check.fits() {
+        (Level::Done, "Fits on the original Xbox")
+    } else if made.check.gauges.iter().take(2).any(|g| g.over()) {
+        (Level::Error, "Too large for the original Xbox")
+    } else {
+        (Level::Error, "Changes needed for the original Xbox")
+    };
+    feedback::explain(ui, tone, verdict, width);
+    // The first two gauges are the file and tag memory. The rest are
+    // placement counts, which have their own rows in Problems.
+    let gap = t::space::edge();
+    let half = ((width - gap) * 0.5).floor();
+    let w = if half >= ui.calc_text_size("Tag memory  100.0 of 100.0 MB")[0] { half } else { width };
+    bar::action_group_spaced(ui, gap, |row| {
+        for g in made.check.gauges.iter().take(2) {
+            let text = format!("{}   {}", g.what, g.told());
+            let fill = if g.over() { t::DANGER_LINE } else { t::VALUE };
+            let share = g.used as f32 / g.most.max(1) as f32;
+            row.item(w, |ui| {
+                feedback::progress_labelled(ui, [w, t::size::field()], Some(share), fill, &text);
+                super::kit::tips::last(ui, &super::kit::tips::Tip::new(&g.what, &g.told()));
+            });
+        }
+    });
     for fate in Fate::ALL {
-        let mut rows = made.check.of(fate).peekable();
-        if rows.peek().is_none() {
+        let count = made.check.of(fate).count();
+        if count == 0 {
             continue;
         }
-        words::section(ui, fate.label());
-        for row in rows {
-            feedback::explain(ui, level(fate), &row.told(), inner);
+        words::group_header(ui, &format!("{}  {count}", fate.label()));
+        for row in made.check.of(fate) {
+            feedback::explain(ui, level(fate), &row.told(), width);
         }
     }
     if made.of_disc {
-        let says = "It holds geometry of your own disc, so it goes to your own Xbox and to nobody else. A file beside it says so";
+        let says = "This level uses geometry from your disc. Keep it on your own Xbox. The checklist goes beside the map.";
         feedback::explain(ui, Level::Info, says, width);
     }
     stopped(&made.check)

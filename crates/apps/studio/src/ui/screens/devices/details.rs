@@ -30,7 +30,7 @@ use crate::ui::shell::Cx;
 pub(super) struct Details {
     /// Why the last thing done here failed.
     pub(super) error: Option<String>,
-    open: bool,
+    pub(super) open: bool,
     /// The next frame scrolls to who signs the game.
     to_signing: bool,
     /// The kind whose choices are held here.
@@ -96,14 +96,6 @@ impl Details {
         (self.open, self.to_signing) = (true, true);
     }
 
-    pub(super) fn tick(&mut self) {
-        self.signing.tick();
-    }
-
-    pub(super) fn dialogs(&mut self, ui: &Ui) {
-        self.signing.android_dialog(ui);
-    }
-
     fn root(&self) -> Option<&PathBuf> {
         self.root.as_ref()?.as_ref().ok()
     }
@@ -122,6 +114,14 @@ impl Details {
         }
     }
 
+    /// The checks pane can show progress without seeing the typed ID.
+    pub(super) fn team_count(&self, kind: Kind) -> Option<usize> {
+        if self.kind != Some(kind) || !kind.apple() {
+            return None;
+        }
+        self.signing.team_count(target_of(kind))
+    }
+
     /// Keeps what was changed.
     pub(super) fn keep(&mut self, app: &mut App) {
         let Some(kind) = self.kind else { return };
@@ -131,8 +131,18 @@ impl Details {
             self.sends.xbox_keys = self.signing.xbox_folder.clone();
         }
         if self.sends != self.kept {
-            self.error = app.devices.set_sends(kind, self.sends.clone()).err();
-            self.kept = self.sends.clone();
+            match app.devices.set_sends(kind, self.sends.clone()) {
+                Ok(()) => {
+                    self.error = None;
+                    self.kept = self.sends.clone();
+                }
+                Err(_) => {
+                    // Show the saved choice again and avoid retrying a failed write every frame.
+                    self.signing.load(target_of(kind), &self.kept.team, &self.kept.xbox_keys);
+                    self.sends = self.kept.clone();
+                    self.error = Some("The device settings could not be saved. Check that the settings folder is writable.".into());
+                }
+            }
         }
     }
 
@@ -144,6 +154,9 @@ impl Details {
         form::framed(ui, "device-setup-signing", || self.signing.show(ui, target_of(kind), cx.studio.dialogs, root.as_ref()));
         if !ui.is_any_item_active() {
             self.keep(cx.app);
+        }
+        if let Some(why) = &self.error {
+            said(ui, Some(Level::Error), why);
         }
     }
 

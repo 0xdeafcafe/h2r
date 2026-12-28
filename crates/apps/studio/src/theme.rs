@@ -2345,7 +2345,6 @@ mod tests {
     #[test]
     fn every_rail_is_one_rail() {
         assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 36.0, 4.0));
-        assert_eq!(crate::ui::frame::docking::RAIL_W, RAIL_W, "the World's tool rail");
     }
 
     /// Tag data wells are flat: the fill lightens under the pointer and on

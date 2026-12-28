@@ -25,7 +25,7 @@ impl Gathered {
         self.add_slots(map, scenario, tags.into_iter().map(|(key, uses)| (key, uses, Vec::new())).collect());
     }
 
-    pub(crate) fn add_slots(&mut self, map: &str, scenario: Option<u32>, tags: Vec<(TagKey, Vec<u32>, super::things::Slots)>) {
+    pub(crate) fn add_slots(&mut self, map: &str, scenario: Option<u32>, tags: Vec<(TagKey, Vec<u32>, super::objects::Slots)>) {
         let b = &mut self.made;
         let ids: Vec<u32> = tags.iter().map(|(key, ..)| b.key(key)).collect();
         let mut entry = MapEntry { set: "disc".to_owned(), scenario: None, tags: Vec::with_capacity(tags.len()) };

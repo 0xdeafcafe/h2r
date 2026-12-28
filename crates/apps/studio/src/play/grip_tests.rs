@@ -28,6 +28,8 @@ struct Fake {
     calls: Vec<(String, Value)>,
     /// The reason the next call is refused with, if any.
     refuse: Option<&'static str>,
+    /// If set, answer the next call with a different weapon's receipt.
+    other_weapon: Option<String>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -62,7 +64,7 @@ fn install(game: &Game, fake: &Shared) {
             Ok(serde_json::to_value(VrGripReply {
                 generation: f.generation,
                 map: params["map"].as_str().unwrap().into(),
-                weapon: params["weapon"].as_str().unwrap().into(),
+                weapon: f.other_weapon.take().unwrap_or_else(|| params["weapon"].as_str().unwrap().into()),
                 datum: 1,
                 contact: f.contact.unwrap_or([0.0; 3]),
                 stock: f.contact.is_none(),
@@ -314,6 +316,52 @@ fn the_api_drags_in_centimetres_and_refuses_what_is_not_a_contact() {
     assert_eq!(status["weapon"], r"objects\weapons\rifle\shotgun\shotgun");
 }
 
+#[test]
+fn hold_confirms_only_the_accepted_right_hand_for_this_weapon_and_load() {
+    let (t, _game, mut app, mut play, fake) = setup("grip-confirm");
+    crate::api::vr_desk::test_setup(&mut app, &t.0);
+    app.vr_desk.choose_weapon("smg").unwrap();
+    edit(&mut play, &mut app);
+    let move_hand = |app: &mut App, x: f32| {
+        let mut docs = app.vr_desk.hold.docs().unwrap().clone();
+        docs.grip.grip.p = [x, 0.0, 0.0];
+        app.vr_desk.edit_docs("Move right hand", docs, false).unwrap();
+    };
+    let mut rolled = app.vr_desk.hold.docs().unwrap().clone();
+    rolled.grip.barrel.roll_deg = 5.0;
+    app.vr_desk.edit_docs("Roll", rolled, false).unwrap();
+    play.update(&mut app);
+    assert!(!play.vr_grip_confirmed(&app));
+    assert!(calls(&fake).is_empty());
+
+    move_hand(&mut app, 0.02);
+    assert!(!play.vr_grip_confirmed(&app));
+    until(&mut play, &mut app, "right hand accepted", |p, a| p.vr_grip_confirmed(a));
+    app.vr_desk.choose_weapon("battle_rifle").unwrap();
+    assert!(!play.vr_grip_confirmed(&app));
+    app.vr_desk.choose_weapon("smg").unwrap();
+    move_hand(&mut app, 0.03);
+    app.vr_desk.step(true).unwrap();
+    assert!(!play.vr_grip_confirmed(&app), "same coordinates, new edit");
+    fake.lock().unwrap().refuse = Some("not_equipped");
+    until(&mut play, &mut app, "refusal", |p, _| matches!(p.grip.outcome(), Outcome::Refused(_)));
+    assert!(!play.vr_grip_confirmed(&app));
+
+    fake.lock().unwrap().other_weapon = Some(r"objects\weapons\rifle\shotgun\shotgun".into());
+    move_hand(&mut app, 0.035);
+    play.update(&mut app);
+    until(&mut play, &mut app, "wrong weapon refused", |p, _| matches!(p.grip.outcome(), Outcome::Refused(_)));
+    assert!(!play.vr_grip_confirmed(&app));
+
+    move_hand(&mut app, 0.04);
+    until(&mut play, &mut app, "new position accepted", |p, a| p.vr_grip_confirmed(a));
+    play.session = Some(SessionKind::CoopHost);
+    assert!(!play.vr_grip_confirmed(&app));
+    play.session = Some(SessionKind::Local);
+    play.edits.epoch = Some(play.edits.epoch.unwrap() + 1);
+    assert!(!play.vr_grip_confirmed(&app), "same map name, new load");
+}
+
 /// What the player's hands do in the headset comes back as steps here, once
 /// each; one taken back goes to the game, and the end is told to it.
 #[test]
@@ -350,6 +398,7 @@ fn a_hold_fitted_in_the_headset_is_a_step_and_an_undo_there_puts_the_gun_back() 
     app.vr_desk.fitting.on = true;
     until(&mut play, &mut app, "the move", |_, a| a.vr_desk.step_name(true) == Some("Move right hand in the headset"));
     assert_eq!(app.vr_desk.hold.weapon.as_deref(), Some("smg"));
+    assert!(play.vr_grip_confirmed(&app));
     assert!(calls(&fake).is_empty(), "the game has it already");
     until(&mut play, &mut app, "the step back", |_, a| a.vr_desk.step_name(false).is_some());
     assert!(!app.vr_desk.dirty());

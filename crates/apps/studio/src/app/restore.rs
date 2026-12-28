@@ -232,13 +232,7 @@ impl App {
             "panes": self.frame.panes.snapshot(),
             "library": self.frame.library.snapshot(),
             "widths": self.frame.widths.snapshot(),
-            "tags_home": {
-                "maps": self.frame.tags_home.maps,
-                "shared": self.frame.tags_home.shared,
-                "by_thing": self.frame.tags_home.by_thing,
-                "by_type": self.frame.tags_home.by_type,
-                "search_tree": self.frame.tags_home.search_tree,
-            },
+            "tags_home": self.frame.tags_home.snapshot(),
             "home": self.home_front(),
             "repository": self.tool == ToolKind::Tags && self.on_repository() && !self.home_front(),
             "aside_folded": self.frame.aside_folded,
@@ -676,14 +670,7 @@ impl App {
         self.frame.panes = super::panes::Panes::restore(&snap["panes"]);
         self.frame.panes.fresh = snap["panes"].is_null();
         self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
-        let home = &snap["tags_home"];
-        self.frame.tags_home = super::frame::TagsHome {
-            maps: home["maps"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect(),
-            shared: home["shared"].as_bool().unwrap_or_default(),
-            by_thing: home["by_thing"] == true,
-            by_type: home["by_type"].as_bool().unwrap_or_default(),
-            search_tree: home["search_tree"].as_bool().unwrap_or_default(),
-        };
+        self.frame.tags_home = super::frame::TagsHome::restore(&snap["tags_home"]);
         // A session from before the tool panel had a width of its own kept
         // the World's share from a divider click: the panel's default stands.
         if snap["widths"].is_null() {

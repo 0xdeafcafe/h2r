@@ -334,6 +334,7 @@ pub(super) fn count(cx: &mut Cx<'_, '_>, id: TagId) -> usize {
 
 /// The pane, of the tag `id`.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
+    crate::ui::tags::receipt::in_changes(cx);
     let ui = cx.ui;
     let [w, h] = cx.room;
     let [x, y] = ui.cursor_screen_pos();

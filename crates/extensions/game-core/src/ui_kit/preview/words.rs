@@ -119,7 +119,7 @@ impl Disc {
         }
         at.extend(pane.buttons.iter().enumerate().map(|(i, b)| (format!("button.{i}"), b.string.0)));
         at.extend(pane.text_blocks.iter().enumerate().map(|(i, t)| (format!("text.{i}"), t.string.0)));
-        let (table, name, named) = parts.strings();
+        let (table, name, named) = parts.strings(None);
         let strings = retail_sample::Strings { text: &table, name: &name, named: &named };
         let state = retail_sample::State { sample: sample_of(r)?, pane: r.pane, strings };
         // The rows our hooks add have words of their own.
@@ -215,21 +215,23 @@ fn seen(text: &str) -> impl Iterator<Item = char> + '_ {
 pub fn faults(view: &View, m: &dyn Metrics, fonts: Option<&super::Fonts>) -> Vec<Fault> {
     let mut out = Vec::new();
     for w in view.widgets.iter().filter(|w| w.alpha > 0) {
-        let Kind::Text { text, font, .. } = &w.kind else { continue };
+        let Kind::Text { text, font, caption_scale, .. } = &w.kind else { continue };
         if text.trim().is_empty() {
             continue;
         }
         let place = w.rect();
         let [wide, tall] = [place.width(), place.height()];
         let line = m.line_height(*font);
+        let scale = caption_scale.unwrap_or(1.0);
+        let pixels = |n: i32| (n as f32 * scale).ceil() as i32;
         let past = match fonts {
             Some(fonts) => {
-                let lines = fonts.wrap(*font, text, wide);
-                let across = lines.iter().map(|l| l.width - wide).max().unwrap_or(0);
-                let left = lines.len().saturating_sub(fonts.lines_drawn(*font, tall));
-                [across, left as i32 * line]
+                let (lines, shown) = fonts.box_lines(*font, text, place, scale);
+                let across = lines.iter().map(|l| pixels(l.width) - wide).max().unwrap_or(0);
+                let left = lines.len().saturating_sub(shown);
+                [across, pixels(left as i32 * line)]
             }
-            None => [m.width(*font, text) - wide, text.split('\n').count() as i32 * line - tall],
+            None => [pixels(m.width(*font, text)) - wide, pixels(text.split('\n').count() as i32 * line) - tall],
         };
         let missing: BTreeSet<char> = seen(text).filter(|c| !m.has_glyph(*font, *c)).collect();
         let past = past.map(|v| v.max(0));
@@ -271,6 +273,24 @@ mod tests {
 
     fn example() -> View {
         From::Synthetic.view(&screens::sample("kit.example").unwrap(), "sample").unwrap()
+    }
+
+    #[test]
+    fn caption_faults_measure_scaled_baselines_and_report_in_canvas_pixels() {
+        let fonts = crate::ui_kit::preview::Fonts { table: Vec::new(), files: HashMap::new() };
+        let mut v = example();
+        v.widgets.retain(|w| w.id == "title");
+        v.widgets[0].rect = [16, 0, 0, 20];
+        let Kind::Text { text, caption_scale, .. } = &mut v.widgets[0].kind else { panic!() };
+        *caption_scale = Some(0.5);
+        *text = "abcd\rabcd\rabcd".into();
+        // The fallback face has a 15 pixel baseline and line height.
+        // At half scale the first two lines fit and the third needs 7.5 px.
+        let found = faults(&v, &fonts, Some(&fonts));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].past, [0, 8]);
+        v.widgets[0].rect[0] = 23;
+        assert!(faults(&v, &fonts, Some(&fonts)).is_empty());
     }
 
     #[test]

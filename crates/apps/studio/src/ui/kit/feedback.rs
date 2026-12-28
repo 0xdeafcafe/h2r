@@ -64,6 +64,34 @@ pub(crate) fn progress_at(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f3
     progress_in(ui, min, max, done, t::ACCENT);
 }
 
+/// A cancellable job over a live picture. Its own child takes the press
+/// before the model behind it can pick a surface or begin a drag.
+pub(crate) fn picture_job(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, stop: Button<'_>) -> bool {
+    let pad = space::edge();
+    let width = (w - 2.0 * pad).clamp(1.0, 420.0);
+    let height = size::field() + pad * 2.0;
+    let left = x + (w - width) * 0.5;
+    let top = y + (h - height - 2.0 * pad).max(0.0);
+    let mut pressed = false;
+    ui.set_cursor_screen_pos([left, top]);
+    super::touch::still(ui, "##picture-job", [width, height], || {
+        let dl = theme::paint();
+        super::touch::glass(&dl, [left, top], [left + width, top + height]);
+        let right = left + width - pad - stop.natural(ui);
+        let text_w = ui.calc_text_size(words)[0].min(width * 0.45);
+        text(ui, &dl, left + pad, top, height, text_w, t::TEXT, words);
+        let start = left + 2.0 * pad + text_w;
+        if right > start + pad {
+            let bar = top + (height - PROGRESS_HEIGHT) * 0.5;
+            progress_at(ui, [start, bar], [right - pad, bar + PROGRESS_HEIGHT], None);
+        }
+        ui.set_cursor_screen_pos([right, top + pad]);
+        pressed = stop.beside_field().show(ui);
+    });
+    end_at(ui, [x, y + h]);
+    pressed
+}
+
 fn progress_in(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f32>, colour: [f32; 4]) {
     let [x, y] = min;
     let width = max[0] - x;

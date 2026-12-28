@@ -150,10 +150,9 @@ pub fn is_uuid(s: &str) -> bool {
         && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// The variables an agent's own shell carries (`RUSH_*`, `CLAUDE*`): a
-/// Studio started from an agent passes them on, and a `rush` child that
-/// sees them takes itself for that agent's and files the chat under it.
-/// The chat is the user's own, so its `rush` children never get them.
+/// A child must not pick up a sign-in or a billing key from whoever
+/// launched ick. Keep paths such as CODEX_HOME so the CLI can find its
+/// own settings. The Assistant adds an explicitly chosen key after this.
 pub fn inherited_agent_env() -> Vec<String> {
     std::env::vars_os()
         .filter_map(|(k, _)| k.into_string().ok())
@@ -162,7 +161,14 @@ pub fn inherited_agent_env() -> Vec<String> {
 }
 
 fn agent_var(name: &str) -> bool {
-    name.starts_with("RUSH_") || name.starts_with("CLAUDE")
+    let name = name.to_ascii_uppercase();
+    name.starts_with("RUSH_")
+        || name.starts_with("CLAUDE")
+        || name.starts_with("ANTHROPIC_")
+        || name.starts_with("OPENAI_")
+        || name == "ICK_OPENAI_KEY"
+        || (name.starts_with("CODEX_")
+            && (name.contains("TOKEN") || name.contains("AUTH") || name.ends_with("_KEY")))
 }
 
 #[cfg(test)]
@@ -226,6 +232,14 @@ mod tests {
             ("RUSH_SESSION", true),
             ("CLAUDE_CONFIG_DIR", true),
             ("CLAUDECODE", true),
+            ("CLAUDE_CODE_OAUTH_TOKEN", true),
+            ("ANTHROPIC_API_KEY", true),
+            ("Anthropic_Auth_Token", true),
+            ("OPENAI_API_KEY", true),
+            ("ICK_OPENAI_KEY", true),
+            ("CODEX_API_KEY", true),
+            ("CODEX_ACCESS_TOKEN", true),
+            ("CODEX_HOME", false),
             ("H2_STUDIO", false),
             ("PATH", false),
         ] {

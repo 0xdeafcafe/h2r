@@ -519,6 +519,7 @@ fn draw_flat(
         .collect();
     let safe = Frame {
         name: "Safe area",
+        below: None,
         at: edges(shot.shot.frame.rect()),
     };
     Flat {

@@ -11,25 +11,25 @@ use crate::script::{Button, Step};
 const TOOLS: &str = "tools-vr>";
 const PAGE: &str = "screen-vr>";
 
-fn frames(h: &mut Headless, app: &mut App, count: usize) {
+pub(super) fn frames(h: &mut Headless, app: &mut App, count: usize) {
     for _ in 0..count {
         h.frame(app, 1.0 / 60.0).unwrap();
     }
 }
 
-fn key(h: &mut Headless, app: &mut App, key: Key) {
+pub(super) fn key(h: &mut Headless, app: &mut App, key: Key) {
     h.step(app, &Step::Key(key, 1)).unwrap();
     frames(h, app, 3);
 }
 
-fn press(h: &mut Headless, app: &mut App, part: &str) {
+pub(super) fn press(h: &mut Headless, app: &mut App, part: &str) {
     h.step(app, &Step::Click(part.to_owned(), Button::Left)).unwrap();
     frames(h, app, 3);
 }
 
 /// `test` on the page, with three weapons' files, thirty live frames of
 /// which two came late, and the keyboard in the document.
-fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+pub(super) fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     let dir = Temp::new(name);
@@ -87,7 +87,7 @@ fn the_headset_is_the_one_that_is_here_and_its_page_is_a_press_away() {
 fn what_the_game_says_moves_nothing_under_it() {
     page("vr-still", |h, app| {
         let find = |h: &Headless, parts: &[&str]| parts.iter().map(|part| h.scene.find(part).unwrap().0).collect::<Vec<_>>();
-        let headset = ["pane-vr-headset>###vr-check", "pane-vr-headset>###vr-scene", "pane-vr-headset>###vr-builds"];
+        let headset = ["pane-vr-headset>###vr-check", "pane-vr-headset>###vr-scene", "pane-vr-headset>###vr-apps"];
         let before = find(h, &headset);
         h.studio.play.play.vr.usb = "Looked on USB".into();
         frames(h, app, 2);
@@ -109,7 +109,10 @@ fn the_views_have_keys_and_bring_their_panes() {
         key(h, app, Key::Key2);
         assert_eq!(app.vr_desk.view, View::Weapons);
         assert!(h.scene.find("win:pane-vr-hold").is_ok() && h.scene.find("win:pane-vr-weapons").is_ok());
-        assert!(h.scene.find(&format!("{TOOLS}###vr-ways-1")).is_ok());
+        assert!(h.scene.find("pane-vr-hold>###vr-ways-1").is_ok());
+        assert!(h.scene.find("win:pane-vr-grip").is_ok());
+        assert!(h.scene.find("pane-vr-weapons>###vr-fact-connection").is_ok());
+        assert!(h.scene.find("pane-vr-hold>###vr-fact-hand-confirmed").is_ok());
         key(h, app, Key::Key3);
         assert_eq!(app.vr_desk.view, View::Controls);
         assert!(h.scene.find("win:pane-vr-controls").is_ok());
@@ -145,6 +148,26 @@ fn look_has_its_own_keys_and_no_game_is_asked_for() {
 }
 
 #[test]
+fn pointing_links_to_headset_without_changing_tuning() {
+    page("vr-pointing", |h, app| {
+        let before = app.vr_desk.tuning;
+        app.frame.panes.edit("vr").show("placed", Place::Right);
+        frames(h, app, 3);
+        let id = "pane-vr-placed>###vr-dial-trigger_press-name";
+        assert!(h.scene.find(id).is_err());
+        press(h, app, "pane-vr-placed>###vr-pointing");
+        assert_eq!(app.vr_desk.tuning, before);
+        assert!(h.scene.find(id).is_ok());
+        assert!(h.scene.find("###vr-dial-cursor_deg-name").is_err());
+        press(h, app, "pane-vr-placed>###vr-pointer-size");
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Controls));
+        assert_eq!(app.controls.view, crate::app::controls::View::Headset);
+        assert!(h.scene.find("win:screen-controls").is_ok());
+        assert_eq!(app.vr_desk.tuning, before);
+    });
+}
+
+#[test]
 fn a_starting_set_is_a_step_and_shows_as_not_saved() {
     page("vr-starts", |h, app| {
         press(h, app, "pane-vr-comfort>###vr-from-seated");
@@ -155,10 +178,35 @@ fn a_starting_set_is_a_step_and_shows_as_not_saved() {
 }
 
 #[test]
+fn the_two_fitting_views_share_the_desk_pose_without_a_headset() {
+    page("vr-fitting", |h, app| {
+        press(h, app, &format!("{TOOLS}###vr-view-1"));
+        let pose = app.vr_desk.wear.hands;
+        press(h, app, "screen-vr>###vr-fit-hands");
+        assert_eq!(app.vr_desk.wear.hands, pose);
+        key(h, app, Key::K);
+        assert!(h.scene.find("screen-vr>##vr-fit-desk").is_ok());
+        key(h, app, Key::J);
+        assert!(app.vr_desk.wear.head_m < -0.2);
+        let hud = app.vr_desk.wear.hud;
+        press(h, app, "screen-vr>##vr-desk-hud");
+        assert_ne!(app.vr_desk.wear.hud, hud);
+        key(h, app, Key::I);
+        assert_eq!(app.vr_desk.wear.hud, hud);
+        key(h, app, Key::N);
+        assert_eq!(app.vr_desk.wear.shows, Shows::Menu);
+        key(h, app, Key::Key1);
+        assert_eq!(app.vr_desk.view, View::Look);
+        assert_eq!(app.vr_desk.wear.shows, Shows::Menu);
+        assert!(h.scene.find("win:pane-vr-grip").is_err());
+    });
+}
+
+#[test]
 fn a_point_is_picked_and_moved_with_the_keys_as_one_step_each() {
     page("vr-hold-keys", |h, app| {
         key(h, app, Key::Key2);
-        press(h, app, "win:screen-vr@300,300");
+        press(h, app, "win:pane-vr-grip@120,90");
         assert_eq!(app.vr_desk.hold.weapon.as_deref(), Some("battle_rifle"));
         let at = |app: &App, p: Point| p.at(app.vr_desk.hold.docs().unwrap()).unwrap();
         let was = at(app, Point::Hand);
@@ -173,7 +221,7 @@ fn a_point_is_picked_and_moved_with_the_keys_as_one_step_each() {
         key(h, app, Key::P);
         assert_eq!(app.vr_desk.hold.point, Point::Support);
         key(h, app, Key::UpArrow);
-        press(h, app, &format!("{TOOLS}###vr-ways-0"));
+        press(h, app, "pane-vr-hold>###vr-ways-0");
         assert!(!app.vr_desk.hold.docs().unwrap().two_hands());
         assert_eq!(app.vr_desk.hold.point, Point::Hand, "the left hand is gone, and so is its point");
         assert_eq!(app.vr_desk.step(true).as_deref(), Some("Hold it in one hand"));
@@ -182,7 +230,7 @@ fn a_point_is_picked_and_moved_with_the_keys_as_one_step_each() {
 
         key(h, app, Key::W);
         assert_eq!(app.vr_desk.hold.weapon.as_deref(), Some("smg"));
-        press(h, app, &format!("{TOOLS}###vr-ways-1"));
+        press(h, app, "pane-vr-hold>###vr-ways-1");
         assert!(!app.vr_desk.hold.docs().unwrap().two_hands(), "with no gun read, where the left hand goes is not known");
     });
 }
@@ -210,6 +258,44 @@ fn the_late_ones_are_gone_through_and_let_go() {
 }
 
 #[test]
+fn the_held_frame_and_measurement_return_on_undo() {
+    page("vr-undo-measurement", |h, app| {
+        key(h, app, Key::Key4);
+        let id = "pane-vr-kept>###vr-run-1";
+        press(h, app, id);
+        press(h, app, "pane-vr-late>###vr-late-10");
+        assert_eq!(app.vr_desk.frames.picked, Some(10));
+        h.step(app, &Step::Click(id.into(), Button::Right)).unwrap();
+        frames(h, app, 2);
+        press(h, app, "###menu-vr-run-delete");
+        assert!(app.vr_desk.frames.runs.entry("1").is_none());
+        assert!(h.scene.find(id).is_err());
+        press(h, app, "tools-vr>##vr-undo-measurement");
+        assert_eq!(app.vr_desk.frames.shown, Shown::Kept("1".into()));
+        assert_eq!(app.vr_desk.frames.picked, Some(10));
+        assert!(app.vr_desk.frames.runs.entry("1").unwrap().path.is_file());
+        assert!(h.scene.find(id).is_ok());
+        assert!(h.scene.find("screen-vr>##vr-frame-ruler").is_ok());
+    });
+}
+
+#[test]
+fn a_comfort_preset_leaves_the_fixed_rows_in_place() {
+    page("vr-speed-comfort", |h, app| {
+        key(h, app, Key::Key4);
+        let centre = app.vr_desk.centre_ppd();
+        press(h, app, "pane-vr-comfort>###vr-from-quick");
+        assert_eq!(app.vr_desk.centre_ppd(), centre);
+        assert!(app.vr_desk.can_undo());
+        for part in ["forward", "turn", "arms", "centre"] {
+            assert!(h.scene.find(&format!("pane-vr-comfort>###vr-fixed-{part}")).is_ok());
+        }
+        assert!(h.scene.find("pane-vr-comfort>###vr-dial-walk_by").is_err());
+        assert!(h.scene.find("win:pane-vr-late").is_ok());
+    });
+}
+
+#[test]
 fn frames_are_kept_and_held_against() {
     page("vr-keep", |h, app| {
         key(h, app, Key::Key4);
@@ -217,13 +303,15 @@ fn frames_are_kept_and_held_against() {
         key(h, app, Key::K);
         let Shown::Kept(first) = app.vr_desk.frames.shown.clone() else { panic!("what was kept is shown") };
         key(h, app, Key::A);
-        assert_eq!(app.vr_desk.frames.against, None, "nothing else is kept");
+        assert_eq!(app.vr_desk.frames.against.as_deref(), Some("1"), "the earlier stand-in measurement");
+        key(h, app, Key::A);
+        assert!(app.vr_desk.frames.against.is_none());
         app.vr_desk.frames.show(Shown::Live);
         frames(h, app, 2);
         press(h, app, "win:screen-vr@300,300");
         key(h, app, Key::A);
         assert_eq!(app.vr_desk.frames.against, Some(first));
-        assert!(h.scene.find(&format!("{PAGE}###vr-hop-6")).is_ok(), "the encoder's part is listed");
+        assert!(h.scene.find(&format!("{PAGE}##vr-compare-saved")).is_ok());
         key(h, app, Key::A);
         assert_eq!(app.vr_desk.frames.against, None);
     });

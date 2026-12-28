@@ -13,26 +13,24 @@ use crate::app::Action;
 use crate::app::map_pack::Picture;
 use crate::app::menus::MenusAction;
 use crate::app::menus::places::{Place, name_of};
-use crate::app::menus::texts::say_name;
 use crate::app::pieces::Front;
 use crate::app::ui_screens::scene::Step;
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::flat::{Flat, Hit, View};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tile::Plate;
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tips::{self, Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll, still};
-use crate::ui::kit::{feedback, flat, row};
-use crate::ui::screens::parts::on_glass;
+use crate::ui::kit::{bar, feedback, flat, row, words};
 use crate::ui::screens::{hud, model};
 use crate::ui::shell::Cx;
 
 /// What the GPU has the large picture as.
 const KEY: &str = "menus-shown";
-/// The column beside the large picture, and the row under it.
-const COLUMN: f32 = 176.0;
-const UNDER: f32 = 156.0;
+/// The narrowest useful column of names beside the preview.
+const COLUMN: f32 = 164.0;
 /// The HUDs there are to show are looked up again after this many seconds.
 const AGAIN: f64 = 2.0;
 /// And while there are none, as their map is read.
@@ -40,6 +38,41 @@ const SOON: f64 = 0.25;
 /// How wide the pictures are at the least where they have the page.
 const WIDE: f32 = 220.0;
 const GAP: f32 = space::WORD;
+
+/// Protect a 4:3 picture at actual size when there is room. On a
+/// portrait canvas keep the names below, leaving at least one visible.
+fn layout([w, h]: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
+    let line = size::row();
+    let beside = w >= 640.0 + COLUMN
+        || (w >= 3.0 * COLUMN && w > h * 1.25 && h < 480.0 + size::PANE_TOOLS + line);
+    if beside {
+        let column = (w - 640.0).clamp(COLUMN, 224.0);
+        ([w - column, h], [column, h], true)
+    } else {
+        let under = (h - 480.0).clamp(size::PANE_TOOLS + line, size::PANE_TOOLS + 5.0 * line).min(h * 0.4).floor();
+        ([w, h - under], [w, under], false)
+    }
+}
+
+/// Keep the selection off the picture, with the full name on hover.
+pub(super) fn tools(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
+    let ui = cx.ui;
+    let room = cx.room[0];
+    let full = front.map(|front| format!("{}  /  {}", Place::of(front).words().0, name_of(front))).unwrap_or_default();
+    let shown = if room > 360.0 { words::fit_middle(ui, &full, room - 300.0) } else { String::new() };
+    let right = if shown.is_empty() { 0.0 } else { ui.calc_text_size(&shown)[0].ceil() + 2.0 * space::icon() };
+    bar::tools(ui, "menus-more", room, right, |end, _| match end {
+        bar::End::Left => {
+            super::views(cx);
+            super::verbs(cx);
+        }
+        bar::End::Right if !shown.is_empty() => {
+            let _skip = crate::ui::kit::touch::passed_by(ui);
+            bar::stated(ui, "menus-current", &Tip::new(&full, "The selected screen and where it appears"), &shown);
+        }
+        _ => {}
+    });
+}
 
 #[derive(Default)]
 pub(super) struct Shelf {
@@ -64,6 +97,17 @@ pub(super) struct Shelf {
 }
 
 impl Shelf {
+    fn open_level(cx: &mut Cx<'_, '_>) {
+        let act = ("Open a level", "Choose a level on Home to see and edit its HUD", Bound::Own("Return"));
+        let pressed = feedback::empty_keyed(cx.ui, "menus-open-level", Icon::Level, "This HUD needs a level",
+            "Open a campaign or multiplayer level that contains it.", Some(act), cx.room);
+        if (pressed || cx.focused && model::free(cx.ui) && cx.ui.is_key_pressed(Key::Enter))
+            && let Err(why) = cx.app.open_page("home")
+        {
+            cx.app.error(why);
+        }
+    }
+
     /// What the page has large: nothing while the HUDs have it.
     pub(super) fn front(&self, cx: &Cx<'_, '_>) -> Option<Front> {
         if self.hud_list { None } else { cx.app.menus_picked() }
@@ -106,34 +150,42 @@ impl Shelf {
         let room = cx.room;
         let Some(front) = front else {
             if others.is_empty() {
+                if cx.app.loaded_map().is_none() {
+                    return Self::open_level(cx);
+                }
                 let why = cx.app.menus_huds_why().map(str::to_owned);
                 let hint = why.unwrap_or_else(|| if cfg!(feature = "native") { "Open a disc or a level to see its HUDs" } else { "Open a map on Home to see its HUDs" }.to_owned());
                 feedback::empty(cx.ui, "menus-no-huds", Icon::Picture, "There is no HUD to show", &hint, None, room);
                 return;
             }
             let across = ((room[0] / (WIDE + GAP)) as usize).max(1);
-            return self.plates(cx, pictures, None, &others, room, across, "Every HUD, to open");
+            return self.gallery(cx, pictures, &others, room, across);
         };
-        let beside = room[0] > room[1] * 1.1 && room[0] > 3.0 * COLUMN;
-        let large = if beside { [room[0] - COLUMN, room[1]] } else { [room[0], (room[1] - UNDER).max(UNDER)] };
+        let (large, rest, beside) = layout(room);
         cx.room = large;
-        self.hero(cx, &front, &others);
-        cx.ui.set_cursor_screen_pos(if beside { [x + large[0], y] } else { [x, y + large[1]] });
-        let rest = if beside { [COLUMN, room[1]] } else { [room[0], room[1] - large[1]] };
-        let across = if beside { 1 } else { ((rest[0] / COLUMN) as usize).max(1) };
-        self.plates(cx, pictures, Some(&front), &others, rest, across, place.words().0);
+        self.hero(cx, &front);
         cx.room = room;
+        cx.ui.set_cursor_screen_pos(if beside { [x + large[0], y] } else { [x, y + large[1]] });
+        self.neighbours(cx, pictures, &front, &others, rest);
         end_at(cx.ui, [x, y + room[1]]);
     }
 
     /// The one that is open, at the moment it is at: its pieces are taken
     /// hold of at rest.
     pub(super) fn moment(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
-        self.hero(cx, front, &[]);
+        self.hero(cx, front);
     }
 
     /// The one picked.
-    fn hero(&mut self, cx: &mut Cx<'_, '_>, front: &Front, others: &[Front]) {
+    fn hero(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
+        if self.shown.as_ref().is_some_and(|(of, ..)| of != front) {
+            self.shown = None;
+        }
+        if cx.app.menus_needs_level(front) {
+            self.shown = None;
+            self.step = None;
+            return Self::open_level(cx);
+        }
         let (ui, room) = (cx.ui, cx.room);
         let corner = ui.cursor_screen_pos();
         let walks = cx.app.menus.walk.on;
@@ -148,16 +200,21 @@ impl Shelf {
         let area = [room[0], (room[1] - foot).max(1.0)];
         let mut why = "Reading it from the disc".to_owned();
         let mut frames = Vec::new();
+        let mut cells = Vec::new();
         match cx.app.menus_seen(front) {
             Some(Ok(seen)) => {
                 frames = seen.frames;
+                cells = seen.cells;
                 self.shown = Some((front.clone(), seen.id, seen.picture));
             }
-            Some(Err(said)) => {
-                why = format!("It could not be drawn: {said}");
+            Some(Err(detail)) => {
+                why = "This picture could not be drawn. Point here for details.".to_owned();
+                if ui.is_mouse_hovering_rect(corner, [corner[0] + area[0], corner[1] + area[1]]) {
+                    crate::ui::kit::tips::tooltip_data_now(ui, &[detail]);
+                }
                 self.shown = None;
             }
-            // The one before stays until this one is here.
+            // Only reuse an earlier pose of this same screen.
             None => crate::perf::keep_drawing("menus"),
         }
         let picture: Option<TextureId> = self.shown.as_ref().and_then(|(_, _, picture)| cx.studio.map_list.picture(cx.gpu, KEY, picture));
@@ -165,8 +222,18 @@ impl Shelf {
         // The one size whose corner is the menu's own: elsewhere the menu
         // stands in the middle of a wider window.
         let lit = cx.app.menus_lit_button(front).filter(|_| wide == [640.0, 480.0]);
-        let mut marked: Vec<flat::Frame<'_>> = frames.iter().filter(|_| cx.app.menus.safe).map(|(name, at)| flat::Frame { name, at: *at }).collect();
-        marked.extend(lit.iter().map(|(name, at)| flat::Frame { name, at: *at }));
+        let safe = cx.app.menus.safe;
+        let mut marked: Vec<flat::Frame<'_>> = frames
+            .iter()
+            .zip(&cells)
+            .filter(|_| safe || cells.len() > 1)
+            .map(|((name, at), whole)| {
+                let sheet = cells.len() > 1;
+                flat::Frame { name: if sheet { name } else { "" }, at: if safe { *at } else { *whole }, below: sheet.then_some(*whole) }
+            })
+            .collect();
+        marked.extend(lit.iter().map(|(name, at)| flat::Frame { name, at: *at, below: None }));
+        self.view.actual_limit = wide == [640.0, 480.0] && !cx.app.shapes.on;
         self.view.edge = !cx.app.shapes.on && picture.is_some();
         let flat = Flat { id: "menus-large", picture, words: &why, size: wide, parts: &[], frames: &marked, ..Flat::default() };
         let mut act = None;
@@ -192,31 +259,7 @@ impl Shelf {
         if on_it && ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS) && ui.is_mouse_double_clicked(MouseButton::Left) {
             act = Some(MenusAction::Design(front.clone()));
         }
-        if cx.focused && model::free(ui) && !walks {
-            if ui.is_key_pressed_with_repeat(Key::Enter, false) {
-                act = Some(MenusAction::Design(front.clone()));
-            }
-            let step = i32::from(ui.is_key_pressed(Key::PageDown)) - i32::from(ui.is_key_pressed(Key::PageUp));
-            if let Some(next) = others.iter().position(|f| f == front).filter(|_| step != 0).and_then(|n| others.get(n.saturating_add_signed(step as isize))) {
-                act = Some(MenusAction::Pick(next.clone()));
-            }
-        }
         cx.actions.extend(act.map(Action::Menus));
-        let name = name_of(front);
-        let window = cx.app.menus.window();
-        let mut said = vec![(name.as_str(), t::TEXT)];
-        let words = say_name(cx.app.menus.said());
-        if cx.app.shapes.on {
-            said.push(("All sizes", t::LABEL));
-        } else {
-            said.push((window.name, t::LABEL));
-        }
-        said.push((words, t::LABEL));
-        let moment = cx.app.menus.play.moment(front).filter(|_| cx.app.menus.play.shows);
-        if let Some(moment) = moment {
-            said.push((moment.words().0, t::LABEL));
-        }
-        on_glass(ui, "menus-says", corner.map(|v| v + space::ICON), None, &said);
         if walks {
             ui.set_cursor_screen_pos([corner[0], corner[1] + area[1]]);
             still(ui, "##menus-walking", [room[0], foot], || walk::foot(ui, cx, room[0]));
@@ -224,25 +267,110 @@ impl Shelf {
         end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
-    /// Small pictures of `others`, `across` to a row, under what they are.
-    #[allow(clippy::too_many_arguments)]
-    fn plates(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, on: Option<&Front>, others: &[Front], room: [f32; 2], across: usize, title: &str) {
+    /// The step buttons stay visible as the group scrolls. A key and
+    /// its button share the same destination, including at the ends.
+    fn neighbours(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, front: &Front, others: &[Front], room: [f32; 2]) {
+        let ui = cx.ui;
+        let here = others.iter().position(|f| f == front);
+        let free = cx.focused && model::free(ui) && !cx.app.menus.walk.on;
+        let mut pick = None;
+        let mut open = false;
+        bar::pane_tools(ui, room[0], 2.0 * size::TOOL, |end| match end {
+            bar::End::Left => {
+                let title = here.map_or_else(|| format!("{} screens", others.len()), |at| format!("{} of {}", at + 1, others.len()));
+                bar::said(ui, &title);
+            }
+            bar::End::Right => {
+                let prev = here.and_then(|n| n.checked_sub(1)).and_then(|n| others.get(n));
+                let next = here.and_then(|n| others.get(n + 1));
+                let before = Tool::new("menus-previous", Icon::Back, "Previous", "Preview the previous screen in this group")
+                    .key(Bound::Own("Page Up")).off(prev.is_none().then_some("There is no earlier screen in this group"));
+                if before.show(ui) || free && ui.is_key_pressed(Key::PageUp) {
+                    pick = prev;
+                }
+                bar::next(ui);
+                let after = Tool::new("menus-next", Icon::Forward, "Next", "Preview the next screen in this group")
+                    .key(Bound::Own("Page Down")).off(next.is_none().then_some("There is no later screen in this group"));
+                if after.show(ui) || free && ui.is_key_pressed(Key::PageDown) {
+                    pick = next;
+                }
+            }
+        });
+        let height = room[1] - size::PANE_TOOLS;
+        if height > 0.0 {
+            scroll(ui, "##menus-shelf", [room[0], height], || {
+                let width = ui.content_region_avail()[0];
+                let across = ((width / COLUMN) as usize).max(1);
+                let width = (width / across as f32).floor().max(1.0);
+                let [x, y] = ui.cursor_screen_pos();
+                for (n, other) in others.iter().enumerate() {
+                    let at = [x + (n % across) as f32 * width, y + (n / across) as f32 * size::row()];
+                    ui.set_cursor_screen_pos(at);
+                    let on = other == front;
+                    let visible = ui.is_rect_visible([width, size::row()]);
+                    let mut picture = None;
+                    let mut does = "Click to preview. Double-click to open in Design.".to_owned();
+                    let mut note = String::new();
+                    if visible {
+                        match pictures.get(cx, other) {
+                            Small::Ready(texture, _) => picture = Some(texture),
+                            Small::Coming => does.push_str(" Drawing the preview."),
+                            Small::Failed(why) => {
+                                note = "No preview".into();
+                                does = why;
+                            }
+                        }
+                        let found = pictures.found(cx, other);
+                        if !found.is_empty() {
+                            note = format!("! {}", found.len());
+                            does = found.join("\n");
+                        }
+                    }
+                    let (name, full) = (name_of(other), full_name(other));
+                    let id = format!("menus-plate-{full}");
+                    let hit = row::Row::new(&id, &name).list().picture(picture).icon(Icon::Picture)
+                        .note(&note).selected(on, cx.focused).does(&does).show_width(ui, width);
+                    if visible {
+                        tips::last(ui, &Tip::new(&name, &does).note(&full).screen(picture).key(Bound::Focused("Return")));
+                    }
+                    if on && std::mem::take(&mut self.reveal) && !visible {
+                        ui.set_scroll_here_y(0.5);
+                    }
+                    if context(cx, &id, &hit.at, &full) || hit.opened {
+                        pick = Some(other);
+                        open = true;
+                    } else if hit.clicked && !on {
+                        pick = Some(other);
+                    }
+                }
+                end_at(ui, [x, y + others.len().div_ceil(across) as f32 * size::row()]);
+            });
+        }
+        if open || (free && pick.is_none() && !cx.app.menus_needs_level(front) && ui.is_key_pressed_with_repeat(Key::Enter, false)) {
+            cx.actions.push(Action::Menus(MenusAction::Design(pick.unwrap_or(front).clone())));
+        } else if let Some(pick) = pick {
+            cx.actions.push(Action::Menus(MenusAction::Pick(pick.clone())));
+        }
+    }
+
+    /// The HUD gallery before a HUD has been selected.
+    fn gallery(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, others: &[Front], room: [f32; 2], across: usize) {
         let ui = cx.ui;
         scroll(ui, "##menus-shelf", room, || {
-            row::group(ui, title);
+            row::group(ui, "Every HUD, to open");
             let [x, y] = ui.cursor_screen_pos();
             let width = ((ui.content_region_avail()[0] - GAP) / across as f32 - GAP).max(1.0).floor();
             let step = Plate::height(width) + GAP;
             for (n, front) in others.iter().enumerate() {
                 let cell = [(n % across) as f32, (n / across) as f32];
                 ui.set_cursor_screen_pos([x + GAP + cell[0] * (width + GAP), y + cell[1] * step]);
-                self.plate(cx, pictures, front, on == Some(front), width);
+                self.plate(cx, pictures, front, width);
             }
             end_at(ui, [x, y + others.len().div_ceil(across) as f32 * step]);
         });
     }
 
-    fn plate(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, front: &Front, on: bool, width: f32) {
+    fn plate(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, front: &Front, width: f32) {
         let ui = cx.ui;
         let in_view = ui.is_rect_visible([width, Plate::height(width)]);
         let (mut picture, mut nothing, mut does) = (None, String::new(), "Shows it large. A double press opens it".to_owned());
@@ -261,20 +389,10 @@ impl Shelf {
         let (name, full) = (name_of(front), full_name(front));
         let id = format!("menus-plate-{full}");
         let mark = (!found.is_empty()).then_some((Icon::Warning, count.as_str()));
-        let hit = Plate { id: &id, tip: Tip::new(&name, &does).note(&full).key(Bound::Own("Return")), picture, nothing: &nothing, mark, selected: on }.show(ui, width);
-        if on && std::mem::take(&mut self.reveal) && !in_view {
-            ui.set_scroll_here_y(0.5);
-        }
-        let mut go = (hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || hit.key(ui, Key::Enter);
-        if let Some(_menu) = menu::context(ui, &id, &hit) {
-            go |= MenuRow::new("menus-plate-open", "Open").icon(Icon::Open).does("Shows its pieces, to move and change them").show(ui);
-            if MenuRow::new("menus-plate-copy", "Copy its name").icon(Icon::Duplicate).does("Puts it on the clipboard").show(ui) {
-                crate::ui::interact::set_system_text(ui, &full);
-            }
-        }
-        if go {
+        let hit = Plate { id: &id, tip: Tip::new(&name, &does).note(&full).key(Bound::Own("Return")), picture, nothing: &nothing, mark, selected: false }.show(ui, width);
+        if context(cx, &id, &hit, &full) || (hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || hit.key(ui, Key::Enter) {
             cx.actions.push(Action::Menus(MenusAction::Design(front.clone())));
-        } else if hit.clicked && !on {
+        } else if hit.clicked {
             cx.actions.push(Action::Menus(MenusAction::Pick(front.clone())));
         }
     }
@@ -296,5 +414,59 @@ impl Shelf {
         all.extend(crate::app::hud_kit::names(cx.app).into_iter().map(|(_, name)| Front::Package(name.to_owned())));
         self.huds = Some((now, picks, all.clone()));
         all
+    }
+}
+
+fn context(cx: &mut Cx<'_, '_>, id: &str, hit: &crate::ui::kit::touch::Touch, full: &str) -> bool {
+    let ui = cx.ui;
+    let Some(_menu) = menu::context(ui, id, hit) else { return false };
+    let go = MenuRow::new("menus-plate-open", "Open").icon(Icon::Open).does("Open this screen in Design").key(Bound::Own("Return")).show(ui);
+    if MenuRow::new("menus-plate-copy", "Copy its name").icon(Icon::Duplicate).does("Copy its full name to the clipboard").show(ui) {
+        crate::ui::interact::set_system_text(ui, full);
+    }
+    go
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::tests::{frames, page, press};
+    use crate::app::menus::View as PageView;
+    use crate::script::{Button, Step};
+
+    #[test]
+    fn the_neighbour_buttons_and_keys_step_through_the_same_group() {
+        page(|h, app| {
+            let groups = app.menus_screens();
+            let (_, rows) = groups.iter().find(|(place, _)| *place == Place::Lobby).unwrap();
+            let (first, second) = (&rows[0].front, &rows[1].front);
+            app.dispatch(Action::Menus(MenusAction::Pick(first.clone())));
+            frames(h, app, 4);
+            let name = format!("Lobby  /  {}###menus-current", name_of(first));
+            assert!(h.scene.find(&name).is_ok());
+            let picture = h.scene.find("win:##menus-large-room").unwrap().0;
+            let row = format!("###menus-plate-{}", full_name(second));
+            let bounds = h.scene.find(&row).unwrap().0;
+            assert!(bounds[0] >= picture[2], "the names stand beside the preview");
+            assert_eq!(bounds[3] - bounds[1], size::row());
+
+            press(h, app, "screen-menus>##menus-next", Button::Left);
+            assert_eq!(app.menus_picked().as_ref(), Some(second));
+            press(h, app, "screen-menus>##menus-previous", Button::Left);
+            assert_eq!(app.menus_picked().as_ref(), Some(first));
+            for (key, want) in [(Key::PageUp, first), (Key::PageDown, second), (Key::PageUp, first)] {
+                h.step(app, &Step::Key(key, 1)).unwrap();
+                assert_eq!(app.menus_picked().as_ref(), Some(want));
+            }
+            h.resize([960.0, 900.0]);
+            frames(h, app, 5);
+            let picture = h.scene.find("win:##menus-large-room").unwrap().0;
+            assert!(h.scene.find(&row).unwrap().0[1] >= picture[3], "the names move below it");
+            press(h, app, &row, Button::Left);
+            assert_eq!(app.menus_view(), PageView::Screens);
+            assert_eq!(app.menus_picked().as_ref(), Some(second));
+            h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+            assert_eq!(app.menus_open().as_ref(), Some(second));
+        });
     }
 }

@@ -37,6 +37,8 @@ pub enum Task {
     /// Show the HUD (`hide_hud` off for the capture); `state` names a
     /// `<state>.state` method to read with it (`superbounce`, `pogo`).
     Hud { state: Option<String> },
+    /// One clean, fresh render from the matching level for HUD Design.
+    Backdrop { map: String },
     /// `audio.play` the sound at the player, or `distance` in front of them,
     /// and sample as `Audio` does.
     Sound { sound: String, seconds: f64, distance: Option<f64> },
@@ -190,6 +192,7 @@ impl Game {
             }
             Task::Ui { screen } => self.ui(plan, screen.as_deref()),
             Task::Hud { state } => self.hud(plan, state.as_deref()),
+            Task::Backdrop { map } => self.backdrop(plan, map),
             Task::Sound { sound, seconds, distance } => {
                 let mut params = json!({"sound": sound});
                 match distance {
@@ -443,6 +446,63 @@ impl Game {
         shown
     }
 
+    fn hud_hidden(&mut self) -> Result<bool, String> {
+        let list = self.call("cheat.list", json!({}))?;
+        let hud = list["cheats"].as_array().and_then(|rows| rows.iter().find(|c| c["name"] == "hide_hud"))
+            .ok_or("the game cannot hide its HUD")?;
+        if !list["pending"].is_null() || !hud["pending"].is_null() || !hud["refused"].is_null() {
+            return Err("the game cannot hide its HUD here".into());
+        }
+        hud["value"].as_bool().ok_or_else(|| "the game did not say if its HUD is hidden".into())
+    }
+
+    fn backdrop_level(&mut self, map: &str) -> Result<Value, String> {
+        use agent_proto::discover::MapMatch;
+        let status = self.call(agent_proto::method::STATUS, Value::Null)?;
+        let at = &status["at"];
+        if at["phase"] != "gameplay" || MapMatch::of(Some(map), at["map"].as_str()) != MapMatch::Same {
+            return Err("the game is not playing this level".into());
+        }
+        Ok(at["activation"].clone())
+    }
+
+    /// Only a new render can prove the HUD was hidden. A window screenshot
+    /// could still be showing the previous present. Restore before reading
+    /// the PNG, including when the capture or the wait failed.
+    fn backdrop(&mut self, plan: &Plan, map: &str) -> Step {
+        let render = agent_proto_render::method::RENDER_CAPTURE;
+        self.need(render, "taking a fresh frame")?;
+        let activation = self.backdrop_level(map)?;
+        let hidden = self.hud_hidden()?;
+        if !hidden {
+            self.need("cheat.set", "hiding the HUD")?;
+            self.call("cheat.set", json!({"name": "hide_hud", "value": true}))?;
+        }
+        let shot = (|| -> Result<Value, String> {
+            self.settle(plan.ticks)?;
+            if !self.hud_hidden()? {
+                return Err("the game still shows its HUD".into());
+            }
+            let frame = self.call(render, json!({}))?;
+            if !self.hud_hidden()? || self.backdrop_level(map)? != activation {
+                return Err("the game changed during the capture".into());
+            }
+            Ok(frame)
+        })();
+        if !hidden {
+            self.call("cheat.set", json!({"name": "hide_hud", "value": false}))
+                .map_err(|why| format!("could not restore the game's HUD: {why}"))?;
+        }
+        let frame = shot?;
+        self.out.insert("reads".into(), json!({"hud": {"hidden_before": hidden, "shown": false}, "map": map}));
+        self.record_capture(plan, render, frame)?;
+        if self.out["capture"]["black"] != false {
+            self.out.insert("capture".into(), Value::Null);
+            return Err("the game gave no readable, lit picture".into());
+        }
+        Ok(())
+    }
+
     fn audio(&mut self, seconds: f64, every: Duration, call: Option<&(String, Value)>) -> Step {
         self.need(agent_proto::method::AUDIO_VOICES, "the mixer's voices")?;
         if let Some((method, params)) = call {
@@ -588,6 +648,10 @@ impl Game {
             self.out.insert("capture".into(), Value::Null);
             return Ok(());
         };
+        self.record_capture(plan, method, reply)
+    }
+
+    fn record_capture(&mut self, plan: &Plan, method: &str, reply: Value) -> Step {
         let mut path = reply["path"].as_str().map(PathBuf::from);
         if let (Some(from), Some(to)) = (path.clone(), plan.out.clone())
             && from != to

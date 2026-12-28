@@ -1,21 +1,22 @@
 //! Picture's comparison. Read the map again, so strokes, a smaller copy
 //! being painted and a package's saved layers cannot become the original.
-//! Only the two inputs and one camera angle are kept. Moving the divider
+//! Only the current sizes and one camera angle are kept. Moving the divider
 //! changes neither of them.
 
 use super::{App, GraphKey, LayerId, Mode, Orbit, Picture, Role, Subject, Texels, Way};
 use super::{HashMap, Mesh, TagId, render_in, shading, shape_mesh};
 use std::sync::Arc;
 
-type Pair = [Arc<Picture>; 2];
-type Input = (GraphKey, String, LayerId, u64);
+type Samples = [Option<Arc<Picture>>; 3];
+type Input = (GraphKey, String, LayerId, u64, bool);
 type View = (u64, String, bool, f32);
 
 #[derive(Default)]
 pub(super) struct Comparison {
     view: Option<View>,
-    flat: Option<(Input, Result<Pair, String>)>,
-    drawn: Option<(Angle, Pair)>,
+    zoom: Option<f32>,
+    flat: Option<(Input, Result<Samples, String>)>,
+    drawn: Option<(Angle, Samples)>,
 }
 
 #[derive(PartialEq)]
@@ -46,15 +47,21 @@ impl App {
         }
     }
 
+    /// A socket request to set the magnification, relative to Fit.
+    /// The screen consumes it once and keeps subsequent local changes.
+    pub(crate) fn upscale_zoom(&mut self, zoom: Option<f32>) -> Option<f32> {
+        std::mem::replace(&mut self.bitmap_preview.comparison.zoom, zoom)
+    }
+
     pub(crate) fn upscale_showing(&self) -> Option<(bool, f32)> {
         let (world, tag, model, line) = self.bitmap_preview.comparison.view.as_ref()?;
         (*world == self.picture_world() && self.pixels.tag.as_ref() == Some(tag))
             .then_some((*model, *line))
     }
 
-    /// The two pictures in the same order as the page, original on the
+    /// The three sizes in the same order as the page, original on the
     /// left. A model uses the Preview pane's object, orbit and studio light.
-    pub(crate) fn upscale_pair(&mut self, model: Option<[u32; 2]>) -> Result<Pair, String> {
+    pub(crate) fn upscale_samples(&mut self, model: Option<[u32; 2]>) -> Result<Samples, String> {
         if !self.upscale.desktop() {
             return Err("Open this picture in the desktop app to compare it".into());
         }
@@ -67,11 +74,12 @@ impl App {
             tag.clone(),
             at,
             self.upscale.revision(),
+            self.upscale.completed(self.shown_map_name().unwrap_or_default(), &tag, at.image),
         );
         let flat = match &self.bitmap_preview.comparison.flat {
             Some((old, pair)) if old == &key => pair.clone(),
             _ => {
-                let read = self.read_pair(&tag, at);
+                let read = self.read_samples(&tag, at);
                 let kept = &mut self.bitmap_preview.comparison;
                 kept.drawn = None;
                 kept.flat = Some((key, read.clone()));
@@ -116,7 +124,7 @@ impl App {
         Ok(drawn)
     }
 
-    fn read_pair(&self, tag: &str, at: LayerId) -> Result<Pair, String> {
+    fn read_samples(&self, tag: &str, at: LayerId) -> Result<Samples, String> {
         let map = self
             .shown_map_name()
             .ok_or("Open the picture's level first")?;
@@ -158,9 +166,15 @@ impl App {
             }
         }
         let pixels: Vec<_> = faces.iter().map(|l| l.rgba.as_slice()).collect();
-        let (width, height, rgba) = self
-            .upscale
-            .preview(stem, path, at.image, at.face, &pixels)?;
+        let frame = faces.iter().find(|l| l.face == at.face)
+            .ok_or("Pick a flat picture or a side of a cube")?;
+        let bytes = u64::from(frame.width) * u64::from(frame.height);
+        if bytes == 0 || bytes.checked_mul(4) != Some(frame.rgba.len() as u64) {
+            return Err("The original size does not match the picture".into());
+        }
+        let [twice, four] = self.upscale.preview(
+            stem, path, at.image, at.face, &pixels, [frame.width, frame.height],
+        )?;
         let base = faces
             .into_iter()
             .find(|l| l.face == at.face)
@@ -170,49 +184,21 @@ impl App {
             height: base.height,
             rgba: base.rgba,
         };
-        let new = Picture {
-            width,
-            height,
-            rgba,
-        };
-        pair(old, new)
+        Ok([Some(Arc::new(old)), twice, four])
     }
-}
-
-/// A pair has the same frame and a whole scale. A map opened from
-/// somewhere else may have changed a picture's dimensions.
-fn pair(original: Picture, larger: Picture) -> Result<Pair, String> {
-    let fits = |p: &Picture| {
-        p.width > 0
-            && p.height > 0
-            && (p.width as usize)
-                .checked_mul(p.height as usize)
-                .and_then(|n| n.checked_mul(4))
-                == Some(p.rgba.len())
-    };
-    if !fits(&original)
-        || !fits(&larger)
-        || ![2, 4].into_iter().any(|scale| {
-            original.width.checked_mul(scale) == Some(larger.width)
-                && original.height.checked_mul(scale) == Some(larger.height)
-        })
-    {
-        return Err("The sizes do not match. Build the pack from this disc".into());
-    }
-    Ok([Arc::new(original), Arc::new(larger)])
 }
 
 impl Angle {
     fn project(
         &self,
-        pair: Pair,
+        pair: Samples,
         mesh: &Mesh,
         painted: &[u16],
         others: &HashMap<u16, Texels<'_>>,
         role: &Role,
-    ) -> Pair {
+    ) -> Samples {
         let camera = mesh.bounds().map(|b| self.orbit.camera(b, self.size));
-        pair.map(|p| {
+        pair.map(|input| input.map(|p| {
             let bitmap = Texels {
                 width: p.width,
                 height: p.height,
@@ -230,7 +216,7 @@ impl Angle {
                 height: c.height,
                 rgba: c.rgba,
             })
-        })
+        }))
     }
 }
 
@@ -248,20 +234,8 @@ mod tests {
     }
 
     #[test]
-    fn only_a_whole_picture_at_a_known_scale_can_be_compared() {
-        let old = patch(4, [128; 4]);
-        for w in [8, 16] {
-            assert!(pair(old.clone(), patch(w, [255; 4])).is_ok());
-        }
-        assert!(pair(old.clone(), patch(12, [255; 4])).is_err());
-        let mut short = patch(8, [255; 4]);
-        short.rgba.pop();
-        assert!(pair(old, short).is_err());
-    }
-
-    #[test]
     fn both_copies_have_the_same_camera_and_only_the_chosen_material_changes() {
-        let flat = pair(patch(4, [255, 0, 0, 255]), patch(8, [0, 255, 0, 255])).unwrap();
+        let flat = [Some(Arc::new(patch(4, [255, 0, 0, 255]))), Some(Arc::new(patch(8, [0, 255, 0, 255]))), None];
         let angle = Angle {
             subject: Subject::User("invented".into()),
             orbit: Orbit::default(),
@@ -274,10 +248,10 @@ mod tests {
             *material = Some(7);
         }
         let draw = |m| angle.project(flat.clone(), &model, &[m], &HashMap::new(), &Role::Base);
-        let [a, b] = draw(7);
+        let [Some(a), Some(b), None] = draw(7) else { panic!("Missing comparison") };
         assert_ne!(a, b);
         assert_eq!((a.width, a.height), (120, 80));
-        let [a, b] = draw(8);
+        let [a, b, _] = draw(8);
         assert_eq!(a, b);
     }
 }

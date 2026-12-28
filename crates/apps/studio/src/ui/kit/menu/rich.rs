@@ -249,7 +249,11 @@ pub fn rich_width<K>(ui: &Ui, rows: &[MenuRow<K>]) -> f32 {
     let mut text = 0.0f32;
     for row in rows {
         let MenuRow::Item(item) = row else { continue };
-        let trail = menu_row_trail(ui, &trail_text(item), item.mark == MenuMark::Checked, switch_of(item).is_some());
+        let trail = if item.value.is_empty() {
+            menu_row_trail(ui, &item.shortcut, item.mark == MenuMark::Checked, switch_of(item).is_some())
+        } else {
+            ui.calc_text_size(&item.value)[0] + MENU_ARROW_ROOM + MENU_GAP
+        };
         text = text
             .max(ui.calc_text_size(&item.title)[0] + trail)
             .max(caption_width(ui, item.line()));
@@ -343,11 +347,6 @@ fn switch_of<K>(item: &MenuItem<K>) -> Option<bool> {
         MenuMark::Switch(on) => Some(on),
         _ => None,
     }
-}
-
-/// What a row shows at its right in text: its value, else its shortcut.
-fn trail_text<K>(item: &MenuItem<K>) -> String {
-    if item.value.is_empty() { item.shortcut.clone() } else { format!("{} {CHEVRON}", item.value) }
 }
 
 /// One row of a menu (docs/apps/studio/design-standards.md, "Menus"): the

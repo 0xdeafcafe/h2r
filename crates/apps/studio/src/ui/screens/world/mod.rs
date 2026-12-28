@@ -100,8 +100,8 @@ pub(super) fn tools() -> Vec<WorldTool> {
 }
 
 /// Whether the World is this screen's: an open level of Halo 2, or none,
-/// with the level or a thing of it in front. A map of another game and the
-/// tools with a bench of their own have the old page.
+/// with the level or a thing of it in front. A raw reference level uses
+/// its own read-only screen in the same World layout.
 #[cfg(feature = "native")]
 pub(in crate::ui) fn shows(app: &App) -> bool {
     app.front_page() == Page::World && app.loaded_halo1().is_none() && app.campaign_evolved_view().is_none() && Studio::world_has(app)
@@ -265,6 +265,7 @@ impl World {
         place::coming(cx, self.carried.take());
         let now = self.at(tool);
         self.hands[now].frame(cx);
+        cx.app.update_bsp();
         cx.studio.viewport.tools.measure.show();
     }
 
@@ -462,11 +463,14 @@ impl Screen for World {
         if std::mem::take(&mut cx.studio.more_asked.find) {
             interact::find(interact::Panel::Outliner);
         }
-        // The areas of the level are its own properties, with nothing picked.
+        // The structure picker belongs to the Geometry hand.
         #[cfg(feature = "native")]
         if std::mem::take(&mut cx.studio.more_asked.bsps) {
-            cx.actions.push(Action::Select(None));
-            cx.show_pane(PROPERTIES);
+            if let Err(why) = cx.app.take_world_tool(WorldTool::Geometry) {
+                cx.app.info(why);
+            } else {
+                cx.show_pane("geometry-structure");
+            }
         }
         #[cfg(feature = "native")]
         {
@@ -562,15 +566,16 @@ impl Screen for World {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
+        let right_width = view::WIDTH + if cx.app.scenario_bsps().len() > 1 { crate::ui::areas::BSP_WIDTH + bar::NEXT } else { 0.0 };
         let _rests = crate::ui::kit::touch::disabled::off(ui, playing(cx.app));
         #[cfg(feature = "native")]
         let colours = colours::width(ui, cx.app);
         #[cfg(feature = "native")]
-        let separate_preview = w >= view::WIDTH + view::PREVIEW_W + colours + size::TOOL + space::WORD + 2.0 * space::ICON;
+        let separate_preview = w >= right_width + view::PREVIEW_W + colours + size::TOOL + space::WORD + 2.0 * space::ICON;
         #[cfg(feature = "native")]
-        let right = view::WIDTH + colours + if separate_preview { view::PREVIEW_W } else { 0.0 };
+        let right = right_width + colours + if separate_preview { view::PREVIEW_W } else { 0.0 };
         #[cfg(not(feature = "native"))]
-        let right = view::WIDTH;
+        let right = right_width;
         bar::tools(ui, "world-more", w, right, |end, room| match end {
             bar::End::Left => {
                 let whole = std::mem::replace(&mut cx.room[0], room);

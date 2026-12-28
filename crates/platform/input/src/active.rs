@@ -26,6 +26,17 @@ pub struct ActiveDevice(Arc<AtomicU8>);
 
 impl ActiveDevice {
     pub fn set(&self, kind: DeviceKind) {
+        // Keyboard, mouse and touch have no physical pad name.
+        crate::control_sets::clear_active();
+        self.store(kind);
+    }
+
+    // KeyboardFallback selects the matching named set with the same sample.
+    pub(crate) fn set_pad(&self, name: &str) {
+        self.store(pad_kind(name));
+    }
+
+    fn store(&self, kind: DeviceKind) {
         let v = match kind {
             DeviceKind::Keyboard => 1,
             DeviceKind::Xbox => 2,

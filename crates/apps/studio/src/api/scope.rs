@@ -192,6 +192,11 @@ pub const OWNER_ONLY: &[&str] = &[
 /// checks are open to the assistant, including status with omitted params.
 pub fn chat_call_refusal(request: &Request) -> Option<RpcError> {
     let method = request.method.as_str();
+    if method == m::COPY_SETTING && request.params.get("works_in").is_some() {
+        let mut e = err(code::REFUSED, "Only you can change where assistants edit");
+        e.data = Some(json!({"scope": "chat", "why": "owner_only", "method": method}));
+        return Some(e);
+    }
     if matches!(method, m::DIRECTOR_INCURSION | m::DIRECTOR_EXPEDITION)
         && request.params.get("action").is_some_and(|a| a != "status" && a != "check")
     {

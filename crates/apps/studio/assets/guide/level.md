@@ -16,7 +16,7 @@ next: geometry = change walls and floors; sky = the time of day and the air; pla
 ## Things people do first
 1. *Look round*: Hold the right mouse button and fly with `W`, `A`, `S` and `D`. `F` or a double click goes to a thing.
 2. *Move something*: Press it and drag. Or press `G`, then `X`, `Y` or `Z`, type a number and press `Enter`.
-3. *Add something*: Press `Shift+A` over the picture and pick from the list.
+3. *Add something*: Drag a weapon from *Library > Objects* onto the ground. Or press `Shift+A` over the picture and pick from the list.
 4. *Copy it*: `Cmd+D` makes another. `End` drops it to the ground.
 5. *Change just this one*: Press *Only here* in *Properties*. It gets a copy of its own, and the others like it stay as they are.
 6. *Take it back*: `Cmd+Z` undoes. `Delete` removes what is picked.

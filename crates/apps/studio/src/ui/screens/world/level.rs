@@ -156,6 +156,9 @@ enum Did {
 }
 
 pub(in crate::ui) struct Level {
+    /// Classifying the whole level is only needed after a move or a switch.
+    classified: Option<(u64, u64, Option<u16>)>,
+    here: BTreeSet<Entry>,
     /// The groups that are open.
     open: BTreeSet<String>,
     /// The long groups that show all their rows.
@@ -181,7 +184,7 @@ pub(in crate::ui) struct Level {
 impl Default for Level {
     fn default() -> Self {
         let open = [KINDS[0].0, KINDS[2].0, KINDS[3].0].map(|k| k.name().to_owned()).into();
-        Self { open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
+        Self { classified: None, here: BTreeSet::new(), open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
             sweep: None, seen_volume: None, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
     }
 }
@@ -252,7 +255,7 @@ impl Tree<'_> {
         self.any = true;
         let some = g.found > 0;
         let open = some && (self.finding() || self.level.open.contains(g.key));
-        let count = match (g.count, self.finding()) {
+        let count = match (g.count, self.finding() || g.found != g.count) {
             (n, false) if g.held > 0 => from_items(n, g.held),
             (0, _) => g.none.to_owned(),
             (n, false) => crate::ui::kit::words::thousands(n),
@@ -302,8 +305,15 @@ impl Tree<'_> {
         let Some(scenario) = app.session.scenario() else { return };
         let count = scenario.block(kind).len();
         let key = kind.name();
-        let found: Vec<usize> = if self.finding() { (0..count).filter(|i| outliner::placement_matches(self.find, scenario, kind, *i)).collect() } else { Vec::new() };
-        let found_n = if self.finding() { found.len() } else { count };
+        let position = scenario_edit::layout::block(kind).role(scenario_edit::Role::Position);
+        let filter = self.finding() || app.bsp_only() && position.is_some();
+        let found: Vec<usize> = if filter {
+            (0..count).filter(|&i| {
+                if app.bsp_only() && position.is_some() && !self.level.here.contains(&(kind, i)) { return false; }
+                !self.finding() || outliner::placement_matches(self.find, scenario, kind, i)
+            }).collect()
+        } else { Vec::new() };
+        let found_n = if filter { found.len() } else { count };
         let shown = app.layers.placement(kind);
         // A multiplayer level's vehicles and weapons are not placed by hand:
         // its game types put them down.
@@ -330,7 +340,7 @@ impl Tree<'_> {
         if !open {
             return;
         }
-        let found = if self.finding() { found } else { (0..count).collect() };
+        let found = if filter { found } else { (0..count).collect() };
         let tag_of = |i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none()).map(|r| r.id);
         // One of many with a name of its own keeps its row.
         let same = |i: usize| tag_of(i).filter(|_| self.level.folds && tag_api::placement_name(scenario, kind, i).is_none());
@@ -503,7 +513,8 @@ impl Tree<'_> {
     fn structures(&mut self, app: &App, actions: &mut Vec<Action>) {
         let ui = self.ui;
         let picked = app.session.selected_stood().map(|s| s.id);
-        let fits = |s: &&Stood| !self.finding() || outliner::matches(self.find, "Structure", &s.name, s.id as usize);
+        let fits = |s: &&Stood| (!app.bsp_only() || app.bsp_at(s.position) == app.bsp_now())
+            && (!self.finding() || outliner::matches(self.find, "Structure", &s.name, s.id as usize));
         let found: Vec<&Stood> = app.session.stood().iter().filter(fits).collect();
         for s in found {
             self.any = true;
@@ -533,7 +544,11 @@ impl Tree<'_> {
         let ui = self.ui;
         let Some(volumes) = app.session.volumes() else { return };
         let count = volumes.triggers.len();
-        let found: Vec<usize> = (0..count).filter(|i| !self.finding() || outliner::matches(self.find, "Trigger volumes", &volumes.caption(*i), *i)).collect();
+        let found: Vec<usize> = (0..count).filter(|&i| {
+            let v = &volumes.triggers[i];
+            (!app.bsp_only() || !v.in_world() || v.frame.center().and_then(|p| app.bsp_at(p)) == app.bsp_now())
+                && (!self.finding() || outliner::matches(self.find, "Trigger volumes", &volumes.caption(i), i))
+        }).collect();
         let shown = LayerId::VOLUMES.iter().any(|id| app.layers.visible(*id));
         let group = Group {
             key: "volumes",
@@ -659,13 +674,18 @@ impl Tree<'_> {
         let ui = self.ui;
         let Some(state) = app.session.encounters() else { return };
         let names: Vec<String> = state.now.squads.iter().map(|s| s.name()).collect();
-        let found: Vec<usize> = (0..names.len()).filter(|i| !self.finding() || outliner::matches(self.find, "Squads", &names[*i], *i)).collect();
+        let here = |i| app.bsp_now().is_some() && app.encounter_bsp(SquadTarget::Squad(i)) == app.bsp_now();
+        let found: Vec<usize> = (0..names.len()).filter(|&i| (!app.bsp_only() || here(i))
+            && (!self.finding() || outliner::matches(self.find, "Squads", &names[i], i))).collect();
         let group =
             Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), none: "none", held: 0, shown: None };
         let Some((true, _)) = self.group(&group) else { return };
         for &i in self.few("squads", &found) {
             let on = app.encounters.selected == Some(SquadTarget::Squad(i));
             let starts = state.now.squads[i].starts.len();
+            let note = if app.areas.rendered.cached().is_some_and(|l| l.len() > 1) && here(i) {
+                format!("Here · {starts}")
+            } else { starts.to_string() };
             let id = format!("squad-{i}");
             let named = Named::Squad(i);
             if self.name_row(named, &id) {
@@ -673,7 +693,7 @@ impl Tree<'_> {
             }
             let hit = Row::new(&id, &names[i])
                 .icon(Icon::Squad)
-                .note(&starts.to_string())
+                .note(&note)
                 .tree(2, None)
                 .selected(on, self.focused)
                 .does("Squad, and how many places it starts from")
@@ -972,7 +992,11 @@ impl Level {
         super::fog::under_the_level(ui, app, fog, |id| did.push(Did::Mist(id)));
         // The tool of the structure is not in the browser.
         let shown = app.layers.visible(LayerId::Structure);
-        let faces = format!("{} faces", crate::ui::kit::words::thousands(app.session.world().0.len()));
+        let faces = if app.areas.rendered.cached().is_some_and(|l| l.len() > 1) {
+            app.areas.rendered.label()
+        } else {
+            format!("{} faces", crate::ui::kit::words::thousands(app.session.world().0.len()))
+        };
         let on = app.world.structure;
         #[cfg(not(feature = "native"))]
         let does = "The ground, walls and roofs the level is made of";
@@ -1010,6 +1034,17 @@ impl Level {
         #[cfg(feature = "native")]
         let ground = cx.app.ground_state();
         let find = cx.app.filter.trim().to_owned();
+        if cx.app.scenario_bsps().len() > 1 {
+            let tip = Tip::new("Only this BSP", "Limit placements, triggers and squads to the current part of the level").key(Bound::Focused("Enter"));
+            crate::ui::kit::button::check(ui, "level-only-bsp", &tip, &mut cx.app.areas.rendered.only, false, None);
+        }
+        let key = (world, cx.app.session.markers_rev(), cx.app.bsp_now());
+        if cx.app.bsp_only() && self.classified != Some(key) {
+            self.here = cx.app.session.markers().iter()
+                .filter(|m| cx.app.bsp_at(m.position) == key.2)
+                .map(|m| (m.block, m.index)).collect();
+            self.classified = Some(key);
+        }
         if find.is_empty() {
             Self::heads(ui, cx.app, did);
         }

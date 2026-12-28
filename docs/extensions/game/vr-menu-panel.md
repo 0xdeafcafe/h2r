@@ -21,7 +21,7 @@ the head.
 | Hit | `xm_panel_ray` intersects the tracked aim with the front of the panel. Only a hit inside the rectangle has coordinates, measured from the top left in the range 0 to 1 |
 | Pointer | The Quest draws and posts the same point for the right controller, or the left with `menu.dominant_left`. The other controller has no ray. A missing ray cannot hand focus to the Mac mouse |
 | Click | A tracked release arms the dominant trigger. The last displayed point holds briefly as the trigger rises past release, then through a full press until release. Leaving the panel, tracking loss, a change of receiver or hand, a recentre or a glide cancels the hold |
-| Laser | `draw_laser` draws a thin beam facing each eye. Its endpoint centres the local `cursor-dot-{human,covenant}[-pressed].png` at the panel. The centre-eye distance sets the size in both eyes. `GameCursor::now` omits the desktop arrow during a panel session |
+| Laser | `draw_coloured_laser` turns the beam to face each eye. Its tip marks the cursor hot spot. The centre-eye distance sets the size in both eyes. `GameCursor::now` omits the desktop arrow during a panel session |
 | Stick | Left-stick navigation hides the ray until the stick rests and the hand moves by `resume_deg` from its last stick position. A selects and B backs out |
 
 ## From aim to selection
@@ -50,10 +50,27 @@ The [menu tap](ui-screens.md#pointer) walks focus and confirms the logical
 row before sending A. The highlight travels back in video, so it can still
 trail a fast sweep. A held press cannot move to another row with the hand.
 
-The Quest streaming library embeds the four PNGs at CMake configure time.
-A missing PNG stops configuration. A decoder error logs the failure and
-draws a disc for the missing variant. The motif fills roughly half of its
-128-square canvas. Its centre is the hot spot.
+## Cursor pictures and laser colour
+
+The Quest opts into package art with `x-h2-cursor-art: 1` on immersive
+pose posts. `CursorDelivery` sends the current set on the first live menu
+answer of each connection and when the package revision or species changes.
+The reply header is `x-h2-cursor-art: mode,r,g,b,rest_bytes`.
+
+| Mode | Answer | Quest draws |
+| --- | --- | --- |
+| 0 | 204, no body | Built-in laser and `cursor-dot-{human,covenant}[-pressed].png` |
+| 1 | 204, no body | Package laser and a white dot |
+| 2 | 200, binary body | Package laser and Rest or Pressed from the set |
+
+RGB is sRGB in bytes. In mode 2, the first `rest_bytes` of the body are
+the Rest PNG and the remainder is Pressed. Each is at most 96 KiB.
+The pose thread hands both to GL together. `gl_update_cursor` uploads them
+once before either eye draws. The centre of each 128 px square is the hot
+spot and its central 64 px span `cursor_deg`. If either image fails to
+decode the headset logs the error and draws a dot. The four built-in PNGs
+are embedded at CMake configure time and remain the default on connections
+without package art. The headset's own overlay keeps its usual beam.
 
 ## Coming back
 

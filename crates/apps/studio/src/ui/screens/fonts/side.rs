@@ -60,7 +60,7 @@ impl Default for Side {
             place: true,
             pairs: true,
             others: false,
-            font: false,
+            font: true,
             next: String::new(),
             #[cfg(feature = "native")]
             path: String::new(),

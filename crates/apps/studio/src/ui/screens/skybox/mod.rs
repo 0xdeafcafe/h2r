@@ -280,7 +280,7 @@ impl Screen for Skybox {
             Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(260.0),
             Pane::new(PICKED, "Picked", Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
-            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL),
+            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL + 92.0),
             Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(TALL),
         ]
     }

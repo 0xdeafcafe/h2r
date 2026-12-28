@@ -95,7 +95,7 @@ fn page_off(page: LinkPage) -> Option<String> {
 pub fn kind_here(group: map::FourCC) -> bool {
     let effect = matches!(&group.0, b"effe" | b"prt3" | b"deca" | b"lens" | b"ligh");
     let flat = cfg!(feature = "web-screens") && matches!(&group.0, b"nhdt" | b"hudg" | b"wgit" | b"wgtz" | b"wigl" | b"skin");
-    effect || flat || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!" | b"unic")
+    effect || flat || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!" | b"lsnd" | b"udlg" | b"unic")
 }
 
 /// The tab a link that is no tag of the open map shows in: a screen of ours,

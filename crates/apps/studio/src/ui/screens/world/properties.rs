@@ -82,7 +82,9 @@ pub(super) fn about(app: &App) -> About {
         return About::Shape;
     }
     #[cfg(feature = "native")]
-    if let Some(pick) = app.pairing.environment.picked {
+    if app.structure_shelf.picked.is_some() {
+        return About::Structure;
+    } else if let Some(pick) = app.pairing.environment.picked {
         return About::Sky(pick);
     }
     let session = &app.session;
@@ -287,7 +289,13 @@ impl Properties {
             About::Placed => scroll(ui, "##world-properties-placed", room, || self.placed.draw(cx)),
             About::Volume(index) => scroll(ui, "##world-properties-volume", room, || self.volume.draw(cx, index)),
             #[cfg(feature = "native")]
-            About::Structure => scroll(ui, "##world-properties-structure", room, || self.structure.draw(cx)),
+            About::Structure => scroll(ui, "##world-properties-structure", room, || {
+                if super::structures::inspecting(cx) {
+                    super::structures::inspect(cx);
+                } else {
+                    self.structure.draw(cx);
+                }
+            }),
             #[cfg(feature = "native")]
             seen => scroll(ui, "##world-properties-seen", room, || match seen {
                 About::Shape => self.seen.shape(cx),

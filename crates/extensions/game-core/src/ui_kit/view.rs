@@ -218,6 +218,10 @@ pub enum Kind {
     Text {
         text: String,
         font: i16,
+        /// A retail text block with flag bit 3 uses the shared caption
+        /// scale and has no shadow. Its rectangle stays in UI units.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        caption_scale: Option<f32>,
         justify: Justify,
         colour: [u8; 3],
     },
@@ -681,6 +685,7 @@ pub fn view_of(s: &ScreenSpec, g: &Geometry, m: &dyn Metrics, state: &str) -> Vi
         kind: Kind::Text {
             text,
             font,
+            caption_scale: None,
             justify: Justify::from_flag(j),
             colour,
         },

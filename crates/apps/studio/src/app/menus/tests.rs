@@ -4,6 +4,19 @@ use super::*;
 const OURS: &str = "signin-code";
 
 #[test]
+fn a_new_preview_starts_with_a_player_shield_and_sensor_without_binoculars() {
+    let mut app = App::new();
+    let player = Front::Hud(r"ui\hud\masterchief".to_owned());
+    let state = app.menus_hud_state(&player);
+    assert!(state.gate);
+    assert_eq!(state.masks()[0] & 0x1c00, 0x1800);
+    let mut through_glass = state.clone();
+    through_glass.words[0] |= 0x0400;
+    app.dispatch(Action::HudState(Box::new(through_glass)));
+    assert_ne!(app.menus_hud_state(&player).masks()[0] & 0x0400, 0);
+}
+
+#[test]
 fn every_view_and_size_has_a_word_of_its_own() {
     for view in View::ALL {
         assert_eq!(View::from_key(view.key()), Some(view));

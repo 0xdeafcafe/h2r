@@ -398,6 +398,17 @@ struct Pacer {
 
 static PACER: Mutex<Option<Pacer>> = Mutex::new(None);
 
+/// One finished group, before stitching across pages. Counts refer to
+/// this BSP and tier only and exclude pages carried from an older bundle.
+pub struct PageGroup<'a> {
+    pub bsp: u16,
+    pub tier: crate::Tier,
+    pub pages: &'a [level_packs::lightmap_bundle::Page],
+    /// Pages finished before this group.
+    pub before: usize,
+    pub total: usize,
+}
+
 /// A bake's progress, kept at either share once [`configure`] ran.
 struct Progress {
     /// The spans, outermost first, the bake's fraction so far, when this
@@ -406,6 +417,7 @@ struct Progress {
     frac: f32,
     begun: Instant,
     said: Option<Instant>,
+    on_pages: Option<fn(PageGroup<'_>)>,
 }
 
 static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);
@@ -425,7 +437,15 @@ fn pacer<T>(f: impl FnOnce(&mut Option<Pacer>) -> T) -> T {
 /// the game's pressure read from `pressure`; `Full` stops the pacing.
 /// Either share prints the progress line.
 pub fn configure(share: GpuShare, pressure: Option<PathBuf>) {
-    progress_state(|p| *p = Some(Progress { spans: Vec::new(), frac: 0.0, begun: Instant::now(), said: None }));
+    progress_state(|p| {
+        *p = Some(Progress {
+            spans: Vec::new(),
+            frac: 0.0,
+            begun: Instant::now(),
+            said: None,
+            on_pages: None,
+        });
+    });
     pacer(|p| {
         *p = share.budget().map(|budget| Pacer {
             budget,
@@ -445,6 +465,19 @@ pub fn configure(share: GpuShare, pressure: Option<PathBuf>) {
 pub fn configure_from_env(share: GpuShare) {
     let pressure = std::env::var_os(PRESSURE_ENV).filter(|v| !v.is_empty()).map(PathBuf::from);
     configure(share, pressure);
+}
+
+/// Request page updates after [`configure`], until the next configuration.
+pub fn on_pages(report: fn(PageGroup<'_>)) {
+    progress_state(|p| {
+        if let Some(p) = p {
+            p.on_pages = Some(report);
+        }
+    });
+}
+
+pub(crate) fn page_reporter() -> Option<fn(PageGroup<'_>)> {
+    progress_state(|p| p.as_ref()?.on_pages)
 }
 
 /// Whether submissions are paced.

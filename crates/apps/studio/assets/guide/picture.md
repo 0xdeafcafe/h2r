@@ -20,7 +20,14 @@ next: material = how the picture shines; model = the thing that wears it; hud = 
 3. *Pick up a colour*: Press `I` and click the picture.
 4. *Add words or a mark*: `T` for text, `D` for a number, stripe or emblem.
 5. *Bring in a picture*: Drop it on the window. It becomes a new layer.
-6. *Have one made*: In *Make*, say what it is and press *Make four*. *Made by* picks who makes it, with your own account. *Sign in* is beside it when it is needed.
+6. *Try a new finish*: Choose *Update this one...* to open Picture AI on the desktop.
+
+## Picture AI
+1. *Choose the area*: Click a part on the model to outline it. Press `Escape` for the whole picture.
+2. *Describe the change*: Drop references on the right or use the plus to pick one. Open a picture's menu for *Words and measurements only*.
+3. *Make*: This sends your words and the pictures you chose, including any you picked from the disc. You can leave the page. A dot on its tab means the results are ready.
+4. *Try a finish*: Pick one below the model. Hold `Space` for the original. *More like this* adds the result as a reference for your next request.
+5. *Keep*: Press `K` to save the selected version. History can undo the change.
 
 ## What Cmd+S keeps
 Your painted picture with its layers, in your package. *Put back* on a layer shows the disc's picture through again.

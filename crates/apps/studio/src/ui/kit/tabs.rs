@@ -224,7 +224,7 @@ pub(crate) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
 
 /// A segmented switch, centred in a toolbar's 24-point slot.
 pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Option<usize> {
-    switch_with(ui, id, words.len(), on, false, |n| (words[n].0, words[n].1, None))
+    switch_with(ui, id, &[], words.len(), on, false, |n| (words[n].0, words[n].1, None))
 }
 
 /// A choice between views named by their labels.
@@ -243,7 +243,7 @@ pub(crate) fn segmented_all(ui: &Ui, options: &[&str], tips: &[&str], off: &[Opt
     if options.len() <= 1 {
         return None;
     }
-    switch_with(ui, id, options.len(), selected, true, |n| {
+    switch_with(ui, id, &[], options.len(), selected, true, |n| {
         (options[n], choice_tip(tips, n), off.get(n).copied().flatten())
     })
 }
@@ -252,8 +252,12 @@ fn choice_tip<'a>(tips: &[&'a str], n: usize) -> &'a str {
     tips.get(n).or(tips.last()).copied().unwrap_or("Shows this view")
 }
 
+pub(crate) fn named(ui: &Ui, id: &str, ids: &[&str], words: &[(&str, &str)], on: usize) -> Option<usize> {
+    switch_with(ui, id, ids, words.len(), on, true, |n| (words[n].0, words[n].1, None))
+}
+
 fn switch_with<'a>(
-    ui: &Ui, id: &str, count: usize, on: usize, audit: bool,
+    ui: &Ui, id: &str, ids: &[&str], count: usize, on: usize, audit: bool,
     choice: impl Fn(usize) -> (&'a str, &'a str, Option<&'a str>),
 ) -> Option<usize> {
     let mut hit = None;
@@ -265,7 +269,7 @@ fn switch_with<'a>(
             ui.same_line_with_spacing(0.0, 0.0);
         }
         let w = segment_width(ui, word) + if last { 1.0 } else { 0.0 };
-        let item = label(word, &format!("{id}-{n}"));
+        let item = if let Some(key) = ids.get(n) { label(word, key) } else { label(word, &format!("{id}-{n}")) };
         let off = crate::ui::kit::touch::disabled::off(ui, why);
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
         if !disabled {
@@ -346,7 +350,7 @@ pub(crate) fn choice(ui: &Ui, name: &str, options: &[&str], does: &[&str], id: &
         }
     });
     let item = label(&shown, id);
-    super::audit::record_shown(super::audit::Kind::Menu, &item, &format!("{shown} \u{25be}"));
+    super::audit::record_shown(super::audit::Kind::Menu, &item, &format!("{shown} {}", super::audit::CHEVRON));
     picked
 }
 

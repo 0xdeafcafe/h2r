@@ -85,6 +85,8 @@ struct Held {
 #[derive(Default)]
 pub(in crate::ui::screens) struct Day {
     view: View,
+    pins: [Option<f32>; 4],
+    samples: Option<(Sky, [f32; 4], [Option<[f32; 3]>; 4])>,
     span: Span,
     sheet: Option<Sheet>,
     held: Option<Held>,
@@ -115,7 +117,7 @@ impl Day {
     }
 
     pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, whose: Whose) -> Result<(), String> {
-        let (ui, room) = (cx.ui, cx.room);
+        let (ui, mut room) = (cx.ui, cx.room);
         self.seen = (ui.frame_count(), ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS));
         self.view.sky = whose == Whose::Sky;
         if self.seen.1 {
@@ -133,6 +135,10 @@ impl Day {
         }
         self.follow(cx.app, &rows, whose);
         let hour = cx.app.fog_hour();
+        if whose == Whose::Sky && cx.app.level_sky().is_some() && room[1] >= 152.0 && room[0] >= 360.0 {
+            self.ground(cx, room[0], hour)?;
+            room[1] -= 92.0;
+        }
         if !self.span.scrubbing() {
             self.span.head = hour;
         }
@@ -149,6 +155,75 @@ impl Day {
         let did = aside(ui, || self.tools(cx, &rows, whose, hour));
         end_at(ui, [corner[0], corner[1] + room[1]]);
         done.and(did)
+    }
+
+    fn ground(&mut self, cx: &mut Cx<'_, '_>, width: f32, hour: f32) -> Result<(), String> {
+        use crate::ui::kit::{day, tips::Tip, words};
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let sky = cx.app.level_sky().expect("checked above");
+        let hours = std::array::from_fn(|i| self.pins[i].unwrap_or(i as f32 * 6.0));
+        let sample = |at| cx.app.level_sky_now(Some(at)).map(|now| now.light().on([0.0, 0.0, 1.0]));
+        if self.samples.as_ref().is_none_or(|(was, at, _)| was != sky || *at != hours)
+            || cx.app.level_sky_reading().is_empty() && self.samples.as_ref().is_some_and(|s| s.2.contains(&None))
+        {
+            self.samples = Some((sky.clone(), hours, hours.map(sample)));
+        }
+        let lights = self.samples.as_ref().unwrap().2;
+        let build = env::clock(sky.day.hour(0.0));
+        let selected = sample(hour).map_or_else(|| "Light unavailable".into(), |[r,g,b]| format!("RGB {r:.2}  {g:.2}  {b:.2}"));
+        let wide = width >= 820.0;
+        let plot = if wide { (width * 0.28).min(360.0) } else { 0.0 };
+        let tools = if wide { 232.0 } else { 0.0 };
+        let cell = (width - plot - tools) / 4.0;
+        let mut to = None;
+        let mut sun = None;
+        let mut wind = None;
+        if wide {
+            let heights: Vec<_> = (0..=48).map(|i| sky_edit::angles(sky.day.sun(i as f32 * 0.5))[1]).collect();
+            to = day::DayLine {
+                id: "sun-hours", tip: Tip::new("Sun path", "Drag to an hour, or use Left and Right for a quarter hour"),
+                width: plot - 4.0, heights: &heights, hour, marks: &hours, off: None,
+            }.show(ui);
+            let off = cx.app.pairing.environment.playing().then_some("Hold the day before changing the sun or wind");
+            ui.set_cursor_screen_pos([x + plot, y]);
+            sun = day::direction(ui, false, 112.0, sky_edit::angles(sky.day.sun(hour)), off);
+            ui.set_cursor_screen_pos([x + plot + 116.0, y]);
+            let air = &sky.wind;
+            wind = day::direction(ui, true, 112.0, [sky_edit::day::at(&air.towards, hour), sky_edit::day::at(&air.speed, hour)], off);
+        }
+        for (i, at) in hours.into_iter().enumerate() {
+            ui.set_cursor_screen_pos([x + plot + tools + i as f32 * cell, y]);
+            let label = env::clock(at);
+            let tip = Tip::new(&label, "Show this hour. Right-click or Shift+F10 to pin the current hour or reset this sample");
+            let on = day::ground(ui, &format!("ground-{i}"), cell - 4.0, tip, lights[i], (at-hour).abs() < NEAR);
+            if on.clicked { to = Some(at); }
+            if let Some(_menu) = menu::context(ui, &format!("ground-options-{i}"), &on) {
+                if MenuRow::new("pin", &format!("Pin {}", env::clock(hour))).does("Replace this comparison hour for this session").show(ui) {
+                    self.pins[i] = Some(hour);
+                }
+                if MenuRow::new("reset", "Reset hour").does("Restore this sample to its original hour").show(ui) { self.pins[i] = None; }
+            }
+        }
+        ui.set_cursor_screen_pos([x + plot, y + 66.0]);
+        words::muted(ui, format!("Ground · {} · {selected}   |   Static build · {build}", env::clock(hour)));
+        if width >= 1040.0 {
+            ui.set_cursor_screen_pos([x + width - 122.0, y + 66.0]);
+            crate::ui::kit::button::Button::new("hour-views", "Level pictures", "Compare the ground from one camera")
+                .off(Some("The game cannot draw another hour without changing the level clock")).show(ui);
+        }
+        end_at(ui, [x, y + 92.0]);
+        if let Some([angle, speed]) = wind {
+            let dial = |name, value, range| sky.turn_dial(name, hour, sky_edit::Worth::Number { value, range, unit: "" })
+                .map_err(|_| "Cannot change the wind at this hour".to_owned());
+            let ops = [dial("wind.towards", angle, [-360.0,360.0])?, dial("wind.speed", speed, [0.0,1000.0])?];
+            cx.app.level_sky_edit_all(&ops)?;
+        } else if let Some([azimuth, up]) = sun {
+            env::set_sun(cx.app, azimuth, up)?;
+        } else if let Some(at) = to {
+            go(cx.app, at)?;
+        }
+        Ok(())
     }
 
     /// The rows, made again when what they are of has changed.
@@ -475,6 +550,15 @@ impl Day {
         let words = format!("Go to {}", env::clock(at));
         if MenuRow::new("day-go", &words).does("The level as it is at that hour").icon(Icon::Clock).show(ui) {
             done = go(cx.app, at);
+        }
+        if whose == Whose::Sky && cx.app.level_sky().is_some() {
+            for i in 0..4 {
+                let was = self.pins[i].unwrap_or(i as f32 * 6.0);
+                if MenuRow::new(&format!("pin-{i}"), &format!("Replace {} with {}", env::clock(was), env::clock(at)))
+                    .does("Pin the hour here in the ground strip").show(ui) {
+                    self.pins[i] = Some(at);
+                }
+            }
         }
         if let Some(row) = row.filter(|_| key.is_none()) {
             let words = format!("A key at {}", env::clock(at));

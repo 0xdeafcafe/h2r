@@ -23,7 +23,7 @@ fn context(map: &str, package: Option<&str>) -> EditContext {
     EditContext {
         map: map.into(),
         package: package.map(str::to_owned),
-        scope: format!("this scenario only ({map})"),
+        scope: format!("this level only ({map})"),
     }
 }
 

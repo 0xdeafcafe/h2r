@@ -84,14 +84,21 @@ impl Process {
         let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let said = std::thread::spawn(move || {
             let mut said = String::new();
+            let mut private = false;
             for line in BufReader::new(stderr?).lines().map_while(Result::ok) {
+                // This text can become a saved note. A sign-in link may
+                // continue on the next line, so drain the remaining output.
+                private = private || super::connect::sign_in_error(&line);
+                if private {
+                    continue;
+                }
                 said.push_str(&line);
                 said.push('\n');
                 if said.len() > 2 * SAID {
                     said = tail(&said).to_owned();
                 }
             }
-            Some(said)
+            Some(if private { "Check your Assistant connection".to_owned() } else { said })
         });
         if let Some(stdout) = stdout {
             std::thread::Builder::new()

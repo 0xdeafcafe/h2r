@@ -1,6 +1,6 @@
 # Tag editing: the field panel in plain words
 
-Status: Design. T1 (effect words, `play::tag_sync::Effect`), T2 (the row model, `fields::rows`, and the extended `tag.data`), T3 (the Unnamed fields group, **Show unnamed fields**, **Show as** and `tag.view`), T4 (`label=`, `unit=`, `title=`, `axes=` and section titles in the definitions), T6 (choice controls, the reference picker, switch grids and `tag.choices`), T7 (the filter row, the hit list, the budget message and `tag.find`), T8 (the Bytes lens following the selected row, **Reset to file value**, **Show bytes**, `tag.bytes` and `tag.reset`), T9 (the header's kind title, path and unsaved count, the link lines, the changed rows' `Sent`, `Waiting`, `Not sent` and `Sent · Not known`, the developer facts folded, and section titles), T10 (`tag.names` in `api/tag_names.rs`, and a name for every field of all 83 groups), T5 (element rows with titles, one open at a time, the filter, **Open alone** and breadcrumbs, `element` in `nav.*`, `tag.elements`), T11 for `shad`, `nhdt`, `prt3`, `effe`, `ligh`, `proj` and `jpt!` and for some fields of `clds`, `wrld`, `trak`, `pgcm`, `obje` and `matg`, T12 (the guide's text) and T13 (`theme::panel_body`, `theme::bounded_list` and every panel in "Panels on short windows") are built. `applies` for the other groups (T11) and the guide's screenshots (T12) are not. A switches field's hex word is in Field details, under Developer details. `tag.view` takes `tag`, `path`, `field`, `search`, `changed`, `unnamed` and `show_as`. "The built panel" describes the panel before T1, the code the slices replace.
+Status: Design. The field panel, the tag views and the agent API share the row model. Coverage of `applies` varies by group.
 Code: `crates/apps/studio/src/fields.rs` (`panel_with_marks`), `crates/apps/studio/src/fields/row.rs` (`rows`), `crates/apps/studio/src/fields/find.rs` (`find`), `crates/apps/studio/src/ui/tags.rs` (`fields`, `hex`), `crates/apps/studio/src/play/tag_sync.rs` (`effect`), `crates/apps/studio/src/api/tag_fields.rs`. Tests: `crates/apps/studio/src/app/tag_tests.rs`, `headless::tests::the_tags_tool_edits_a_field_through_its_widgets`.
 Switch: none.
 
@@ -18,64 +18,14 @@ The editor is Dear ImGui (`dear_imgui_rs`) on wgpu, native Rust
 
 ## The built panel
 
-Each finding names the code that produces it. Labels are **Code** unless
-marked.
+Follow the [path bar](#the-path-bar) to the current block and entry.
+Numbers drag in place with their units beside them. A reference occupies
+one line and shows its picture on hover. The [field controls](tag-fields.md)
+share a value column and darken the whole row under the pointer.
 
-| # | What a user meets | Where it comes from |
-|---|---|---|
-| 1 | A pill reading `Poke, unknown` under almost every field name. The four pill texts (`Poke, unknown`, `Poke, each frame`, `Poke, next use`, `Poke, next creation`) name the transport, not the outcome. | `play/tag_sync.rs` `class`, drawn by `fields.rs` `Cx::label` through `theme::link_badge` |
-| 2 | The pill shows with no game connected. `Cx::label` asks only whether the tag is editable, never whether a game is paired. | `fields.rs` `Cx::label` (`if self.editable`) |
-| 3 | Every editable row is two lines: the name, then the pill with the widget beside it. `ui.text` is followed by the pill's `ui.dummy` with no `same_line`. | `fields.rs` `Cx::label` |
-| 4 | Almost every field reads "unknown" because 3 of about 4,850 definition field lines carry `applies=`, all in `shad.txt`. | `rg -c 'applies=' crates/formats/tag-defs-data/defs/*.txt` |
-| 5 | Unnamed fields sit between named ones, labelled `+0x14`, `tagref +0x3c`, `f32 +0x1c`, `block +0x98`. All retail groups have definitions. Use `tag.names` to count unnamed fields and list their paths by group. | `registry.rs` `fill`, `unnamed_label`; `defs.rs` `FieldDef::typed_only` |
-| 6 | A field with a written description but a typed-only name (`scalar_20`) shows as `f32 +0x20`; the description is only in the tooltip. | `registry.rs` `merge` (`named = !f.typed_only() && ...`) |
-| 7 | Names are identifiers: `lod_offset`, `base_map`. Section rules read `unit.obje`. Type words in tooltips are `? 4`, `enum16`, `block 0x50`. | `fields.rs` `Cx::element`, `registry.rs` `Kind::label` |
-| 8 | No units. A float is `%.4f` with nothing after it; only angles get `deg`, chosen from the field's name. | `fields.rs` `Cx::float`, `registry.rs` `hint` |
-| 9 | A block shows one element at a time behind an `element` number box. Elements have no titles, so finding "the second barrel" means stepping and reading. The header reads `parts  · Reload  [2]`. | `fields.rs` `Cx::block` |
-| 10 | An enum shows `2: weap` in a combo. Unnamed values are left out of the list, so a value outside the names cannot be picked. | `fields.rs` `Cx::field`, `Kind::Enum` arm |
-| 11 | A flag set is a raw hex word, then one checkbox row per named bit. An unnamed bit shows only when set, so it cannot be turned on from the panel. | `fields.rs` `Cx::field`, `Kind::Flags` arm |
-| 12 | The tag picker is a combo listing `group: name` rows, cut at 400 with `... type to narrow the list`. Groups are four-character codes. | `fields.rs` `Cx::picker`, `PICKS` |
-| 13 | There is no search inside a tag. The only filter (`TagsUi::filter`) narrows the tag tree. | `ui/tags.rs` `all_tags` |
-| 14 | The bytes pane follows the mouse: `PanelState::hovered` is cleared each frame, so moving toward the pane changes what it shows. | `fields.rs` `panel_with_marks` |
-| 15 | "Show as float / integer / hex" for an unnamed span is a right-click menu with no sign that it exists; the choice is not kept and the API cannot reach it. | `fields.rs` `Cx::unknown`, `PanelState::views` |
-| 16 | The header leads with the datum, the address and the byte size, then `layout weap: N named fields, M by offset` and a `padding` checkbox. | `ui/tags.rs` `fields` |
-| 17 | Nothing on a row says whether the value differs from the file, and nothing puts one field back. Whether a change is saved, sent or waiting is in the tree's `*` and `[Pending]` marks and the Game panel. | `ui/tags.rs` `RowView::marked`, `ui/play.rs` |
-| 18 | `tag.data` rows carry `name, offset, kind, size, value, description`: not whether a field is named, editable, changed, or when it applies. | `api/tag_fields.rs` `fields` |
-
-Before, for an editable tag with no game running (invented tag and
-values, the fixture of `app/tag_tests.rs`):
-
-```text
-weap  objects\test\blaster
-0xe1230045  at 0x00001200, 64 bytes  *edited
-[Export...] [ ] references [ ] resources [Import over this tag...]
-layout weap: 4 named fields, 9 by offset  [ ] padding
-----------------------------------------------------------------
-kind
-(Poke, unknown)           [          1          ]
-flags
-(Poke, unknown)           0x0003
-                          [x] loud
-                          [x] quiet
-+0x8
-(Poke, unknown)           [       0.4500        ]
-+0xc
-(Poke, unknown)           [     0x8123ab00      ]
-tagref +0x10
-(Poke, unknown)           [ none              v] [o]
-+0x18
-(Poke, unknown)           [          0          ]
-v parts  · Reload  [2]
-    element [ 0 ] [-] [+]  [+ Add] [Duplicate] [Remove]
-    +0x0
-    (Poke, unknown)       [          0          ]
-    datum +0x4
-    (Poke, unknown)       [ none              v] [o]
-    shape
-    (Poke, unknown)       [ 0: box            v]
-    +0xa
-    (Poke, unknown)       [          0          ]
-```
+The [tag sheet](#the-tag-sheet) keeps the form and specialist views in one
+document. Its bar sets the reach of the next edit. The foot reports what
+Save did and opens Changes for the saved record.
 
 ## How it works
 
@@ -145,7 +95,7 @@ switch goes to Bytes, and to the editor of the tag's kind where it has one.
 | Part | Holds | Code |
 |---|---|---|
 | Bar | [The path bar](#the-path-bar) | `screens/tag/bar.rs` |
-| Form | The rows, editable as soon as the tag opens, up to 792 wide. Over them, only when due: why it is read only, a draft of a run that did not end, what the last Save did, a tag that is not in the open level (**Bring it in**), an edit that was not made | `screens/tag/form.rs`, `tags::form` |
+| Form | The rows, editable as soon as the tag opens, up to 792 wide. Above them, when relevant, the reason for read-only access, an unsaved draft, **Bring it in** or a refused edit | `screens/tag/form.rs`, `tags::form` |
 | Search results | At the form's left while a search or **Changed fields only** is on, 200 to 480 wide; under 560 in the form's place | `screens/tag/find.rs` |
 | Library | The tags of every level, of this level, those changed or the favourites; a row drags to a reference | `screens/library.rs`, `ui/library.rs` |
 | Preview | A model turned round, with the materials it wears; a sound's player; a picture, a shader's picture, an effect. **Show in the game** sends the tag to the running game. No pane for a tag with nothing to preview | `screens/tag/preview.rs` |
@@ -153,70 +103,69 @@ switch goes to Bytes, and to the editor of the tag's kind where it has one.
 | Changes | [Changes](tag-fields.md#changes) | `screens/tag/changes.rs` |
 | Used by, Uses | The levels and the tags it is linked to, grouped by kind, one row for each with the fields that link them in its tooltip. The fields are the open level's own links (`ui/disc.rs`); the Index's rows stand in until those are read. A group shows 4, then **Show all**. A double click opens one at the field, with Cmd or Ctrl in a tab beside, through `App::go`, the one resolver of deep links | `screens/tag/links.rs` |
 | History | The points the tag was kept at: a click lists what differs from one, field by field, and **Put back** makes the tag as it was then in one undo step. Then the journal changes that touched the tag across local packages, newest first, each opening [the package's history](design/history.md#saved-entries) | `screens/tag/history.rs` |
-| Status bar | What the cursor's row holds; the problems' count, how the game takes the edits (a click opens Live) | `screens/tag/mod.rs` |
+| Status bar | The cursor's row, the problem count, the last save and how the game takes edits. Select the save result for Changes or the game state for Running game | `screens/tag/mod.rs` |
 
 Alt+Cmd+0 and `tag.view {aside_folded}` fold the panes at the right away and
 bring them back, for every tag, kept in the layout's file
 (`Frame::ini`).
 
-A sound, a picture, an animation, a level, a string table, a HUD and a
-screen have a page of their own: a head, the tabs and the kind's editor
-(`ui/kit/form/header.rs`, `ui/kit/tabs/marked.rs`;
-[design-standards.md](design-standards.md#the-tag-document-grid)). Its Tag
-data, Bytes and Live tabs are the Tag screen, and its Changes tab is the
-form with the Changes pane in front.
+The main toolbar owns **Save**, [Saves to](frame.md#saves-to), **Back**
+and **Forward**. Choose Unsorted, a local package or a new package there.
+History identifies each visit by its view.
 
-| Part | What it holds |
-|---|---|
-| Identity | From the grid's edge, on the title's centre line: the kind tile (the group's glyph on its colour), the title, the kind chip (the group code; `· Halo 1` for another game's tag), then the package chip and **3 unsaved**. Under them the path, cut in its middle (whole on hover), and **Copy**, which takes `group:path` |
-| Package chip | Where saves go and which maps they affect, for example `● Package: Unsorted · Lockout only ▾` ([Saves to](frame.md#saves-to)). The chip shortens the package name first to keep the scope visible. The dot is amber while the draft holds unsaved changes and green once a package holds the tag's changes. Click to choose a package, or hover over **Read only** to see why **Save** is off |
-| Commands | At the right: Back and Forward (a right-click lists the chain's links, newest first, `tag_header::history_menu`), a divider, [Ask Agent](assistant.md#ask-agent), **Tag actions** and **Save** (`Action::Save`; the primary button while something is unsaved, off saying **Nothing to save** otherwise). Under 900 wide Ask and Tag actions are icons; under 560 the commands take a second row |
-| Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`), on the Tag screen's bar too: **Open** (in a new tab, shown in the Library, the tag in the World, [World beside](frame.md#docking) from a kind's editor), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Take out as a file…**, **Read over this tag…**, off with the reason on a read-only tag), **Draft** (**Keep it as it is…**, off with no changes to keep, and the way back to each kept one), then the tag's facts: its size, BSP, number and a shared map's note. A row that needs more opens a dialog, which is the window's, not the page's (`Studio::tag_action_dialogs`, `ui/bring.rs`) |
-| Read only | Only when the tag cannot be edited here (`tags::access_band`): a line with the reason and, when the reason is the layout (`tag_doc::TOO_SHORT`), up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no line |
-| Status bar | the window's own ([frame.md](frame.md#the-status-bar)): what the row the keys are on is, the problems' count, and what the game does with an edit (a press opens Live) |
+The document bar's **…** menu shows the unsaved count, **Changes**,
+**Running game**, [Ask Agent](assistant.md#ask-agent) and actions for the
+whole tag (`ui/frame/tag_actions.rs`). Open or reveal the tag, copy its
+path, id or reference, make a favourite or a copy, import or export a
+file, keep or restore a checkpoint, or inspect the tag's file details.
+
+A read-only line explains the reason. If the tag is too short for its
+layout, **Related tags** offers editable tags of the open map with the
+same or an extended leaf name, or in the same folder. Hover for a picture
+or search a long list (`tags::related_path`).
+
+**New from this** and **Bring into** show the source tag, the new path
+or donor level and the destination package. **Count** shows what comes
+with the tag. Hover over the count for the full report. Problems appear
+under the field or beside the count. Changing the field clears the
+preview. **Write** takes the place of **Count** only when the preview
+passes.
 
 #### Tabs
 
-A tag's page has one kind tab, then **Tag data**, **Bytes**, **Live** and
-**Changes**, in that order (`app::frame::tag_tabs`, `kind_tab`). The kind
-tab draws the kind its own way and is the tab the tag opens on; a kind
-with none opens on Tag data. A vehicle, a biped and a weapon open on Tag
-data too, and have it before their kind tab: the model is a view of the tag
-(`KindTab::lens` is `model`). Alt-open (an Alt-click or Alt+Enter in a
-tag list) opens Tag data.
+The bar switches between **Form**, **Bytes** and the kind's views.
+With little room it offers the same choices in a menu. A tag opens in
+its own editor where it has one, except that weapons, vehicles and bipeds
+open on Form. Alt-click or Alt+Enter in a tag list always opens Form.
 
-| Kind | Kind tab | Views inside it |
+| Kind | API tab | Views inside it |
 |---|---|---|
-| `snd!`, `lsnd`, `udlg` | Wave, Music, Lines | |
-| `bitm` | Bitmap | |
-| `hlmt`, `mode` | Model | |
-| `shad` | Shader (its Program) | |
-| `jmad` | Animation | |
-| `scnr`, `sbsp` | Scenario | |
-| `weap` | Weapon (its model) | Overview, VR poses |
-| `vehi`, `bipd` | Vehicle, Biped (the model) | |
-| `effe`, `prt3`, `deca`, `lens`, `ligh` | Effect | |
-| `sky `, `clds` | Sky | |
-| `nhdt`, `hudg` | HUD | |
-| `wgit`, `wgtz`, `wigl`, `skin` | Screen | |
-| `unic` | Strings | |
-| any other | none: Tag data first | |
+| `snd!`, `lsnd`, `udlg` | `wave`, `music`, `lines` | Wave and Lips for a sound, Music for a loop, Lines for dialogue |
+| `bitm` | `bitmap` | Picture |
+| `hlmt`, `mode` | `model` | Model |
+| `shad` | `shader` | Material |
+| `jmad` | `animation` | Animation |
+| `scnr`, `sbsp` | `scenario` | Scenario or Structure |
+| `weap` | `weapon` | Overview, VR poses |
+| `vehi`, `bipd` | `vehicle`, `biped` | Vehicle or Biped |
+| `effe`, `prt3`, `deca`, `lens`, `ligh` | `effect` | Effect |
+| `sky `, `clds` | `sky` | Sky |
+| `nhdt`, `hudg` | `hud` | HUD |
+| `wgit`, `wgtz`, `wigl`, `skin` | `screen` | Screen |
+| `unic` | `strings` | Strings |
+| any other | `data` | Form |
 
-A tab's id is its word in lower case (`wave`, `data`, `bytes`, `live`,
-`changes`); a view's is its words with `_` (`vr_poses`). The chain link
-keeps `primary` for the tab the tag opens on, `model` for the kind tab of a
-vehicle, a biped or a weapon, and a view's own lens (`vr`) for a view
-(`frame::tab_of`, `frame::lens_of`). The Tag screen draws these views under
-its own bar (`screens/tag/views.rs`); a sound, a picture, a level, an
-animation, a string table, a HUD and a screen have pages of their own. The
-field panel's tag view (`fields::rich`: a shader's Program, a model) follows
-the view in front (`Tag::ready`).
+`tag.view {tab, view}` and `tag.open {tab, view}` use the identifiers in
+`app::frame::tag_tabs`. Form is `data`, Bytes is `bytes`. A sound takes
+`wave` or `lips` and a weapon takes `overview` or `vr_poses` as its view.
+Alt+Cmd+1 to 5 follow the same order as the API, with the opening view
+first. `tag.view` reports the unsaved count on `changes` and the game
+and sending marks on `live`.
 
-Changes carries an amber dot and the unsaved count; Live a green dot
-while a game takes the tag's edits, blue while one is on its way.
-Alt+Cmd+1 to 5 pick the tabs in order (`keys::TAG_PAGE`). `tag.view
-{tab, view}` and `tag.open {tab, view}` show one and answer the tab
-shown; `tag.view` lists them with their marks.
+`changes` brings the Changes pane forward beside Form. On desktop,
+`live` opens **Running game → Objects** filtered by the tag's path,
+keeping the selected object. Back returns to the previous tag view
+(`ui/frame/tag_tabs.rs`, `ui/screens/tag/views.rs`).
 
 #### One view per tab
 
@@ -268,7 +217,7 @@ At its right:
 
 | Part | Does |
 |---|---|
-| **Edits apply to** | **Only here**, **Everywhere on this map** or **In every map** ([click-to-edit.md](click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)). It is gold while it is not every map. Between the last two it is the last choice made for the level, on every tag of it (`App::set_reach`), and is for the edits that follow (`TagsUi::set_scope` keeps the link in step); the receipt's **Applies to** moves what is saved already. Its words go when the crumbs have under 260 pt |
+| **Edits apply to** | **Only here**, **Everywhere on this map** or **In every map** ([click-to-edit.md](click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)). It is gold while it is not every map. Between the last two it is the last choice made for the level, on every tag of it (`App::set_reach`), and is for the edits that follow (`TagsUi::set_scope` keeps the link in step). For a saved change use **Levels it is for** in Changes. Its words go when the crumbs have under 260 pt |
 | **Find a field** | [Finding a field](tag-fields.md#finding-a-field) |
 | What the form shows | Its menu: changed fields only, fields with no name, what values are set beside, the tag's own fields first, open or fold every list, copy the field's path (`tag.set`'s), jump to a section or field, every key |
 | The view | **Form**, the kind's own editor where it has one, a weapon's **VR poses** and **Bytes** (Shift+Cmd+B goes between Form and Bytes), the one the tag opens on first |
@@ -279,14 +228,11 @@ leave the crumbs their room.
 
 ### The designed panel
 
-The same tag, a game connected with Edit on, one flag changed (invented
-values; the labels assume the fixture's definition has titles and a
-unit):
+An example weapon with one changed flag and a game connected in Edit
+mode. The tag and values are invented.
 
 ```text
-blaster  weap                                       [Save] [Tag actions v]
-objects > test > blaster · 1 unsaved
-blaster > Weapon      Edits apply to [In every map v] [Find a field] [v]
+blaster > Weapon   [In every map v] [Find a field] [v] [Form | Weapon | Bytes] […]
 ----------------------------------------------------------------
 v Weapon
   Kind             [ Rifle                                  v ]
@@ -308,7 +254,7 @@ With a game connected a changed row also says how the game has it (`Sent`).
 
 ## Keys
 
-Tag data opens with no cursor row, and the status bar holds the row keys. The first row key puts a 1 pt accent outline on the
+Form opens with no cursor row, and the status bar holds the row keys. The first row key puts a 1 pt accent outline on the
 cursor's row and its description, storage, range, Disc and Saved in the
 status bar. The outline follows the cursor through the rows the form
 draws, including folded heads, the line over the fields nothing names and
@@ -467,15 +413,14 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 | `tag.choices` | `{tag, path, query?, kind?, limit?}` | the available options, `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
 | `tag.bytes` | `{tag, path?}` (an element or a field), or a range and the lens's extras ([bytes-lens.md](bytes-lens.md)) | `{address, offset, size, hex, file_hex, spans: [{offset, size, name, named}], changed}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |
-| `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?, compare?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, compare, rows, unnamed_hidden, header: [string]}` |
+| `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?, compare?, tab?, view?, aside_folded?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, compare, rows, unnamed_hidden, tabs, tab, view, default_tab, scope, state, read_only, aside_folded, location, header: [string]}` |
 | `tag.names` | `{group?}` | per group: `{title, named, unnamed, reserved, described, with_unit, with_effect, unnamed_fields: [{path, type, size}], reserved_fields: [{path, offset, type, size, evidence}]}` |
 | `mirror.pending` (changed) | | a row's `class` is replaced by `effect` (an id of the table above, or `object`) and `text` |
 
-`tag.view` drives the panel itself: it sets the element shown, the
-selected field, the search and the two toggles, and returns what the
-panel then shows, `header` being the header's lines as drawn. A test
-asserts the UI through it without reading pixels. `nav.go` and
-`nav.status` carry the element path with the tag.
+`tag.view` sets the element, selected field, search, filters and view.
+Its `header` array reports facts about the tag and its connection to
+the game. The bar, status and Changes pane present those facts where
+they apply. `nav.go` and `nav.status` carry the element path with the tag.
 
 `tag.set`, `tag.read` and `tag.block.*` keep their paths: a label is
 never a path token. `tag.set` takes `force` to write a value outside the
@@ -490,13 +435,11 @@ field's range ([Ranges](tag-fields.md#ranges)).
   inside; search finds its fields; a change, a Pending mark or a focus
   opens it.
 - Unknown is never guessed: a field with no `applies` is `not_known` in
-  the API, in details, in the header and on a changed row. The UI does
+  the API, in details and on a changed row. The UI does
   not infer an effect from a field's type or group.
-- Read-only always has a sentence: the tag-level reason in the header
-  (`TagDoc::refusal`), a lock with the reason on an internal value
-  (`tag_doc::STRUCTURAL`, reworded: `Set by the editor. Add or remove
-  list items to change it.`), and `Edited in Scene` with **Open in
-  Scene** on the scenario's placement lists.
+- A read-only tag gives the reason above its fields (`TagDoc::refusal`).
+  An internal value has a lock with the reason (`tag_doc::STRUCTURAL`).
+  A scenario placement list says `Edited in Scene` with **Open in Scene**.
 - A search or a picker that stops at a budget says so and says what to
   do.
 - Every definition attribute has a closed word list and its evidence. A
@@ -534,7 +477,7 @@ or `docs`.
 | T6 | **Pickers.** Segments and dropdowns for choices, a checkbox grid for switches, dialogs for references and **Show as**, `tag.choices` | M | T2 | `fields/choice.rs`, `fields/flags.rs`, `fields/picker.rs`, `api/tag_fields.rs` | Pick a segment, a dropdown option and a tag, set an unnamed bit and enter a number outside the names | `tag.choices` agrees with the names and indices the controls show |
 | T7 | **Search and Changed only.** The filter row, the hit list, the budget message; `tag.find` | M | T2, T5 | `fields.rs`, `fields/find.rs` (new), `ui/tags.rs`, `api/tag_fields.rs` | `tag.find` by label, description, choice name and referenced tag; `changed` after an edit and after its undo; the budget on an invented 6,000-element list gives `truncated` and `why` | choosing a hit focuses the field inside nested lists |
 | T8 | **Details and bytes.** The pane follows the selected row; Reset to file value; Show bytes; `tag.bytes`, `tag.reset` | S | T2 | `ui/tags.rs`, `fields.rs`, `app/tag_api.rs`, `api/tag_fields.rs` | `tag.reset` is one undo step and clears `edited`; `tag.bytes` spans tile the element; headless: the pane keeps its field while the mouse moves | `PanelState::hovered` no longer drives the pane |
-| T9 | **Header and status.** Kind title, name, unsaved count, the link lines, `Sent`, `Waiting`, `Not sent` on rows; developer facts move to details | S | T1, T2 | `ui/tags.rs`, `fields.rs`, `play/issues.rs` | headless with the fake game (`play/testing/fake`): the three link states give the three header lines; a changed `not_known` field reads `Sent · Not known`; `tag.view` `header` equals the drawn lines | no address or datum is on screen until Developer details is opened |
+| T9 | **Bar and status.** Path, unsaved count, game state and changed rows | S | T1, T2 | `ui/screens/tag/`, `fields.rs`, `play/issues.rs` | Headless with the fake game (`play/testing/fake`), check the game state and `tag.view` facts. A changed `not_known` field reads `Sent · Not known` | The bar and foot leave raw addresses in details |
 | T10 | **Names for a group** (repeatable, one group per run). `tag.names` lands with the first run | S each | T4 | `crates/formats/tag-defs-data/defs/<group>.txt`, `docs/tools/workspace/notes/tag-field-names.md`, `api/tag_fields.rs` (first run) | the `defs` and `registry` suites; `tag.names` counts on an invented group | the group's unnamed count falls and the note has its row |
 | T11 | **Effects and units for a group** (repeatable) | S each | T4 | `crates/formats/tag-defs-data/defs/<group>.txt`, `docs/platform/hot-render/hot-iteration.md` | the `defs` suite; each `applies` line cites its reader | the group's `with_effect` count rises |
 | T13 | **Short windows.** `theme::panel_body`, `theme::bounded_list`; each row of the table in "Panels on short windows" fixed (the UI Screens row is fixed apart from this slice) | M | none; after T2 for `tags::fields` | `theme.rs`, `ui.rs`, `ui/hud.rs`, `ui/layers.rs`, `ui/tags.rs`, `ui/play.rs`, `ui/variants.rs`, `ui/screens/playlists/`, `ui/palette.rs`, `probe.rs`, `headless.rs` | `probe` records each child window's id and size; headless `every_panel_scrolls_as_a_whole_on_a_short_window`: each tool drawn at 1000 by 420 has no child but a body or a bounded list, and every filter is above the first list row; a source test fails on `child_window(` in `ui/` outside `theme.rs` | at 1000 by 420 every list of every tool is reachable by scrolling its panel |
@@ -546,14 +489,11 @@ is independent of the tag slices.
 
 ## Evidence
 
-- **Code**: the counts in "The built panel" are greps over
-  `crates/formats/tag-defs-data/defs/*.txt`: field lines `^\s+0x[0-9a-f]+ `,
-  `unknown` spans, `applies=`. They count definition lines, not registry
-  fields; `coverage_counts_every_byte_once` in
-  `crates/formats/tags/src/registry/tests.rs` prints the registry's own
-  totals.
-- **Code**: the two-line row is read from the call order in
-  `fields.rs` `Cx::label`.
+- `coverage_counts_every_byte_once` in
+  `crates/formats/tags/src/registry/tests.rs` prints registry totals.
+  `tag.names` gives the coverage of each group.
+- `ui/screens/tag/bar.rs` draws the path and view switch.
+  `ui/tags/receipt.rs` supplies the save result and draft actions.
 - **Design**: the chip rule for `not_known`, the type words, the unit
   list, the label derivation, the search budget and all copy.
 - **S**: that titles from the first name or reference field read well on

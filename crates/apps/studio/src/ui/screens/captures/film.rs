@@ -19,7 +19,7 @@ use crate::play::pane_size;
 use crate::play::picture::State;
 use crate::theme;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -272,7 +272,8 @@ impl Film {
     /// Look at the clip that is picked, or at the whole film.
     fn look(&mut self, app: &App, f: &FilmRow) {
         let now = Now::of(app, f);
-        let clip = app.films.selected().and_then(|k| app.films.clip_at(k));
+        let clip = app.films.selected().and_then(|k| app.films.clip_at(k))
+            .filter(|c| c.root == f.root && c.clip.film == f.id);
         let sight = clip.map(|c| [now.secs(c.clip.from_tick), now.secs(c.clip.to_tick)]);
         self.span.look(sight.map(|[a, b]| [a - (b - a) * 0.2, b + (b - a) * 0.2]));
     }
@@ -413,11 +414,15 @@ impl Film {
     /// The Timeline pane.
     pub(super) fn timeline(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);
-        bar::pane_tools(ui, room[0], size::TOOL, |end| match end {
+        let fit = Button::new("captures-fit", "Fit", "Shows the selected clip, or the whole film if no clip is selected")
+            .icon(Icon::Fit)
+            .tone(Tone::Ghost)
+            .key(Bound::Panel("Show the clip picked, or the whole film"));
+        bar::pane_bar(ui, "captures-transport", room[0], fit.natural(ui), |end, _| match end {
             bar::End::Left => self.transport(cx, f),
             bar::End::Right => {
-                if Tool::new("captures-fit", Icon::Fit, "Show all of it", "Puts the whole film in sight").key(Bound::Panel("Show the clip picked, or the whole film")).show(ui) {
-                    self.span.fit();
+                if bar::centred(ui, size::BUTTON, || fit.show(ui)) {
+                    self.look(cx.app, f);
                 }
             }
         });
@@ -714,6 +719,44 @@ pub(super) fn pixels(ui: &Ui, room: [f32; 2]) -> [u32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fit_frames_the_selected_clip_without_starting_playback() {
+        use crate::app::films::tests::write_film;
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::play::testing::Temp;
+        use crate::script::{Button, Step};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+        let temp = Temp::new("captures-fit");
+        let root = temp.0.join("data");
+        std::fs::create_dir_all(root.join("films")).unwrap();
+        let path = root.join("films/long.h2film");
+        write_film(&path, "lockout", 30 * 600);
+        let mut app = App::new();
+        app.set_data_root(root.clone());
+        app.films.rescan_now(&root);
+        app.dispatch(Action::OpenFilms);
+        app.show_film(&path);
+        let clip = app.films.add_clip(&path, 30 * 20, 30 * 50, None).unwrap();
+        let key = Key::of_clip(&clip);
+        app.films.pick(Some(key.clone()));
+        h.frames(&mut app, 4).unwrap();
+        let width = |h: &Headless| {
+            let ([x, _, end, _], _) = h.scene.find("pane-captures-timeline>##captures-clip-0").unwrap();
+            end - x
+        };
+        let full = width(&h);
+        let fit = Step::Click("pane-captures-timeline>##captures-fit".into(), Button::Left);
+        h.step(&mut app, &fit).unwrap();
+        assert_eq!(app.films.selected(), Some(&key));
+        assert!(width(&h) > full * 2.0);
+        app.films.pick(Some(Key::File(path)));
+        h.step(&mut app, &fit).unwrap();
+        assert!((width(&h) - full).abs() <= 1.0);
+        assert!(app.pairing.requests.is_empty());
+    }
 
     #[test]
     fn a_mark_has_a_start_before_its_end() {

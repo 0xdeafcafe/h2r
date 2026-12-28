@@ -458,6 +458,9 @@ and shows while Option is held. An empty state's button takes one through
 | Script text (`code::editor`) | Edits the source under the syntax overlay | Selects source | The editor handles completion and checking. Escape closes completion or leaves the editor |
 | [Dialog](#dialog-commands) (`dialog::Dialog`) | Close cancels. Double-clicking a row takes it | Only the body scrolls | Return runs the main action. Escape cancels. Tab stays inside |
 | Mixed-content table (`row::Table`) | Rows can select across columns, and cells can hold other kit parts | The table can expose its column dividers for resizing | Reach the row or cell controls with Tab |
+| Cursor canvas (`control_canvas`) | Places the click target. Right-click offers picture actions | Moves the hot spot or accepts a picture | Arrows nudge, Return replaces |
+| Live menu (`control_preview`) | Chooses a menu item on screen or at the same hit in either eye | Aims the laser | Arrows move and adjust, Space presses, Escape closes choices |
+| Button pictures (`control_tiles`) | Selects a picture in the grid or comparison table | Accepts a replacement on the selected set | Arrows pick, Return replaces, P listens, Escape cancels |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
 | Colours by their height (`colour::Upright`): an upright bar in them, with a mark for each beside it | On a mark picks it, for the colour field under it. A double click on the bar asks for one there | A mark that moves goes up and down | Up and Down a degree, Delete takes it out |
@@ -844,7 +847,9 @@ and playhead over the same bounds.
 
 One measure against steps or time, as a line with round values at its left. Code:
 `crates/apps/studio/src/ui/kit/plot.rs`. The page keeps which point is picked;
-Left, Right, Home and End go along it.
+Left, Right, Home and End go along it. `Plot::show_steps` numbers the steps,
+labels the selected sample and scrubs while held. `plot::Legend` identifies
+the line, uncertainty band and extra samples when present.
 
 | Mark | Means |
 |---|---|

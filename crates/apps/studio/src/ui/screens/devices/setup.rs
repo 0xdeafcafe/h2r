@@ -2,7 +2,15 @@
 //! needs, a step at a time. A step ticks itself off when it is seen to be
 //! done; one that can't be seen from here is the person's to say.
 
+use std::time::Instant;
+
 use dear_imgui_rs::Ui;
+use crate::ui::kit::bar::End;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::lines::{self, Pick};
+use crate::ui::kit::row::facts;
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::words;
 
 use super::{Devices, PAD};
 use crate::app::device_hub::told;
@@ -26,6 +34,63 @@ use crate::ui::shell::Cx;
 pub(super) struct State {
     /// The code or the address, as it is typed.
     typed: String,
+    kind: Option<Kind>,
+    began: Option<Instant>,
+    before: Vec<(Need, &'static str)>,
+    changes: Vec<(String, String)>,
+    pick: Pick,
+    root: Option<std::path::PathBuf>,
+}
+
+fn outcome(met: &Met) -> &'static str {
+    match met {
+        Met::Yes(_) => "Done",
+        Met::No => "Needed",
+        Met::Never(_) => "Unavailable",
+        Met::Unseen => "Check on device",
+        Met::Looking => "Checking",
+        Met::Doing(_) => "In progress",
+    }
+}
+
+fn label(need: Need) -> &'static str {
+    match need {
+        Need::Tools => "Build tools",
+        Need::Connect => "Connection",
+        Need::Trust => "Trust",
+        Need::DeveloperMode => "Developer Mode",
+        Need::Signing => "Team",
+        Need::PairCode => "Pairing",
+        Need::UsbDebugging => "USB debugging",
+        Need::Link => "Game access",
+        Need::Address => "Address",
+        Need::Disc => "Halo 2 disc",
+    }
+}
+
+impl State {
+    // Keep only transitions between fixed labels. Tool output and typed
+    // values must never become part of this history or its clipboard text.
+    pub(super) fn observe(&mut self, now: &SetUp) {
+        if self.kind != Some(now.kind) {
+            *self = Self { kind: Some(now.kind), root: crate::device_build::checkout().ok(), ..Self::default() };
+        }
+        let elapsed = self.began.get_or_insert_with(Instant::now).elapsed().as_secs_f32();
+        let states: Vec<_> = now.needs.iter().map(|(need, met)| (*need, outcome(met))).collect();
+        if self.before.is_empty() {
+            self.changes.push((told::clock(elapsed), format!("Checking {}", now.kind.words())));
+        }
+        for &(need, state) in &states {
+            if !self.before.contains(&(need, state)) && (!self.before.is_empty() || state == "Done") {
+                self.changes.push((told::clock(elapsed), format!("{} · {state}", label(need))));
+            }
+        }
+        if self.changes.len() > 200 {
+            self.changes.drain(..self.changes.len() - 200);
+            self.pick.clear();
+        }
+        self.before = states;
+    }
 }
 
 /// What a kind is there to do, on its card.
@@ -44,6 +109,50 @@ fn about(kind: Kind) -> &'static str {
 const NO_MODEL: &str = "";
 
 impl Devices {
+    pub(super) fn checks(&self, cx: &Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(now) = &cx.app.devices.board.set_up else {
+            super::said(ui, None, "Pick a kind of device to see what it needs.");
+            return;
+        };
+        words::group_header(ui, "On this computer");
+        for (need, met) in &now.needs {
+            facts::kv(ui, label(*need), outcome(met));
+            if *need == Need::Signing && now.next() == Some(*need)
+                && let Some(n) = self.details.team_count(now.kind)
+            {
+                facts::kv(ui, "Team ID", &format!("{n} of 10 characters"));
+            }
+        }
+        words::group_header(ui, "Disc images");
+        super::content::defaults(ui, cx.app.devices.sends(now.kind), self.setup.root.as_deref());
+        super::said(ui, None, "Change which disc images to send in Details.");
+    }
+
+    pub(super) fn setup_log(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let changes = &self.setup.changes;
+        let pick = &mut self.setup.pick;
+        let mut copy = pick.keys(ui, cx.focused);
+        bar::pane_tools(ui, cx.room[0], size::TOOL, |end| match end {
+            End::Left => bar::said(ui, "Time since setup began"),
+            End::Right => {
+                let name = pick.copy_words(changes.len(), "Copy setup history");
+                copy |= Tool::new("setup-copy", Icon::Copy, &name, "Copies check names, times and outcomes")
+                    .off(changes.is_empty().then_some("No checks yet")).key(Bound::Own("Cmd+C")).show(ui);
+            }
+        });
+        let reveal = pick.navigate(ui, cx.focused, changes.len());
+        lines::list(ui, "##setup-changes", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], changes.len(), true, reveal, |n| {
+            let (time, words) = &changes[n];
+            copy |= lines::copy_row(ui, "setup-event", n, pick, time, words, t::TEXT, false);
+        });
+        if copy && !changes.is_empty() {
+            let lines = pick.of(changes).unwrap_or(changes).iter().map(|(time, words)| format!("{time}  {words}")).collect::<Vec<_>>();
+            super::copied(ui, &lines.join("\n"));
+        }
+    }
+
     pub(super) fn setup_page(&mut self, cx: &mut Cx<'_, '_>) {
         match cx.app.devices.board.set_up.clone() {
             None => self.kinds(cx, "Add a device", "What do you want to play on? What is set up already is in the list at the left"),
@@ -117,7 +226,7 @@ impl Devices {
                     return true;
                 }
             }
-            let (words, does) = if done.is_some() { ("Done", "Shows the device") } else { ("Leave it for later", "What is done stays done, and Add a device goes on from here") };
+            let (words, does) = if done.is_some() { ("Done", "Shows the device") } else { ("Leave for later", "What is done stays done, and Add a device goes on from here") };
             if row.show(Button::new("device-setup-leave", words, does)) {
                 self.adding = false;
                 if let Some(device) = &done {
@@ -138,7 +247,7 @@ impl Devices {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + PAD, y]);
             let width = ui.content_region_avail()[0] - PAD;
-            Banner { level: Level::Error, words: &trouble.what, amount: "", bar: None, about: &trouble.todo, note: &trouble.said, acts: &[] }.show(ui, width);
+            Banner { level: Level::Error, words: &trouble.what, amount: "", bar: None, about: &trouble.todo, note: "", acts: &[] }.show(ui, width);
             end_at(ui, [x, ui.item_rect_max()[1] + PAD]);
         }
         let next = now.next();
@@ -153,7 +262,7 @@ impl Devices {
         let ui = cx.ui;
         let width = ui.content_region_avail()[0];
         let (stage, about) = match met {
-            Met::Yes(words) => (Stage::Done, words.as_str()),
+            Met::Yes(_) => (Stage::Done, ""),
             _ if next => (Stage::Next, told::need_how(need, kind)),
             _ => (Stage::Later, ""),
         };
@@ -206,7 +315,7 @@ impl Devices {
             if go {
                 self.need(cx, kind, need);
             }
-            if *met == Met::Unseen {
+            if *met == Met::Unseen && act.is_none() && !need.typed() {
                 let does = "ick can't see this one from here, so you say when it is done";
                 if row.show(Button::new("device-need-said", "It is done", does).tone(if act.is_none() { Tone::Primary } else { Tone::default() })) {
                     self.ask(cx.app, "", &Ask::Said { kind, need });
@@ -233,4 +342,20 @@ fn looks(ui: &Ui, room: f32, words: &str) {
     ui.set_cursor_screen_pos([x, y + size::ROW]);
     feedback::progress(ui, room.min(size::FORM_W * 0.5), None);
     end_at(ui, [x, y + size::ROW + space::EDGE]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn history_excludes_the_values_and_keeps_only_transitions() {
+        let mut state = State::default();
+        let mut setup = SetUp { kind: Kind::Phone, needs: vec![(Need::Signing, Met::No)], ..Default::default() };
+        state.observe(&setup);
+        setup.needs[0].1 = Met::Yes("Private information".into());
+        state.observe(&setup);
+        state.observe(&setup);
+        assert_eq!(state.changes.len(), 2);
+        assert_eq!(state.changes[1].1, "Team · Done");
+    }
 }

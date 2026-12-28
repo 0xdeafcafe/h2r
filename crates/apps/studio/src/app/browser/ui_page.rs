@@ -27,6 +27,10 @@ mod on {
     }
 
     impl App {
+        pub(crate) fn hud_vitals(&self) -> Option<[f32; 2]> {
+            None
+        }
+
         /// Why no screen of a menu shows here, if none does. The first call
         /// sets them up.
         pub(crate) fn screens_off(&self) -> Option<&'static str> {

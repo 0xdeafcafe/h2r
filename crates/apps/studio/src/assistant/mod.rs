@@ -17,6 +17,7 @@
 
 mod claude;
 mod codex;
+pub(crate) mod comparison;
 pub mod connect;
 pub mod conversation;
 pub mod extras;
@@ -177,6 +178,8 @@ struct Ran {
 #[derive(Default)]
 pub struct Talk {
     run: Option<Run>,
+    /// Connections changed while this programme was answering.
+    restart: bool,
     /// Since when it works on an answer.
     pub since: Option<Instant>,
     pub stopping: bool,
@@ -188,6 +191,10 @@ pub struct Talk {
     /// Tools the owner said yes to for the rest of the conversation.
     always: HashSet<String>,
     ran: Vec<Ran>,
+    /// What was open when this turn began, even if the owner switches level.
+    draft: About,
+    /// The pair for the next local tool receipt, keyed by its undo step.
+    comparison: Option<(u64, conversation::Comparison)>,
     /// It said something the owner has not seen.
     pub news: bool,
     /// The program needs a sign-in: what it said.
@@ -339,10 +346,26 @@ impl App {
             self.error(format!("The assistant's settings are not kept: {e}"));
         }
         self.assistant.links.look_again();
-        // A program under way has the old ones.
-        for talk in self.assistant.talks.values_mut().filter(|t| !t.working()) {
-            talk.run = None;
+        // A reply in progress may finish. Its process must not see the
+        // next message with an old connection or a key the owner removed.
+        for talk in self.assistant.talks.values_mut() {
+            talk.restart = talk.working();
+            if !talk.restart {
+                talk.run = None;
+            }
         }
+    }
+
+    /// Settings and Connections use the same choice. A blank conversation
+    /// follows it, while a conversation already under way keeps its program.
+    pub(crate) fn pick_default_assistant(&mut self, choice: Choice) -> Result<(), String> {
+        self.assistant_open();
+        if let Some(id) = self.assistant.shown.clone().filter(|id| self.assistant.get(id).is_some_and(Conversation::said_nothing)) {
+            let model = self.assistant.settings().models.get(choice.id()).cloned();
+            return self.assistant_choose(&id, choice, model);
+        }
+        self.assistant_settings(|s| s.choice = choice);
+        Ok(())
     }
 
     /// Keeps `key` for `of` where the system keeps passwords, or takes it out when it is
@@ -368,14 +391,16 @@ impl App {
     pub fn assistant_new(&mut self) -> String {
         self.assistant_open();
         let about = self.assistant_about();
+        let settings = self.assistant.settings();
         // One nothing was said in yet does.
         if let Some(c) = self.assistant.list.iter_mut().find(|c| c.said_nothing()) {
             c.about = about;
+            c.choice = settings.choice;
+            c.model = settings.models.get(settings.choice.id()).cloned();
             let id = c.id.clone();
             self.assistant.shown = Some(id.clone());
             return id;
         }
-        let settings = self.assistant.settings();
         let now = dates::now();
         let c = Conversation {
             id: new_session_id(),
@@ -421,6 +446,10 @@ impl App {
     /// Puts a file on the box: a picture goes as one, and another by its
     /// place, for the program to read.
     pub fn assistant_attach(&mut self, path: PathBuf) {
+        if let Err(why) = pictures::attachment(self, &path) {
+            self.error(why);
+            return;
+        }
         let draft = &mut self.assistant.draft;
         let all = if pictures::is_picture(&path) { &mut draft.pictures } else { &mut draft.files };
         if !all.contains(&path) {
@@ -649,11 +678,25 @@ impl App {
         }
     }
 
+    /// The open draft can change while a reply is under way. In that case
+    /// the owner needs to ask again in the new draft before it can be edited.
+    pub(crate) fn assistant_draft_changed(&self, id: &str) -> bool {
+        let Some(talk) = self.assistant.talk(id).filter(|t| t.working()) else { return false };
+        let now = self.assistant_about();
+        now.package != talk.draft.package || now.map != talk.draft.map
+    }
+
     /// `tools.call` ran for a conversation: what it did, for the card.
     pub(crate) fn assistant_ran(&mut self, params: &Value, reply: &Value) {
         let Some(talk) = params["conversation"].as_str().and_then(|id| self.assistant.talks.get_mut(id)) else { return };
         let Some(tool) = params["name"].as_str() else { return };
-        let ran = ran(tool, &params["arguments"], reply);
+        let mut ran = ran(tool, &params["arguments"], reply);
+        if let Some(change) = &mut ran.changed
+            && let Some((step, pair)) = talk.comparison.take()
+            && change.step == Some(step)
+        {
+            change.comparison = Some(pair);
+        }
         if ran.went.is_some() || ran.changed.is_some() || ran.picture.is_some() {
             talk.ran.push(ran);
         }
@@ -671,7 +714,11 @@ impl App {
 
     /// The owner keeps the change of use `used`: its card folds.
     pub fn assistant_keep(&mut self, id: &str, used: &str) -> Result<(), String> {
-        self.assistant_changed(id, used).ok_or("That is no change")?.kept = true;
+        let change = self.assistant_changed(id, used).ok_or("That is no change")?;
+        if change.reason().is_some() || change.undone || change.review.is_some() {
+            return Err("There is no draft change to accept here".into());
+        }
+        change.kept = true;
         self.assistant.save(id)
     }
 
@@ -687,7 +734,7 @@ impl App {
     pub fn assistant_do_yours(&mut self, id: &str, used: &str) {
         let Some(c) = self.assistant.get(id) else { return };
         let yours = c.entries.iter().find_map(|e| match e {
-            Entry::Used { id, yours: Some(y), .. } if id == used && !y.done => Some(y),
+            Entry::Used { id, yours: Some(y), .. } if id == used && !y.done && !y.needs_make() => Some(y),
             _ => None,
         });
         if let Some(y) = yours {
@@ -830,9 +877,13 @@ impl App {
 
     fn assistant_say(&mut self, id: &str, mut run: Run) -> Result<(), String> {
         let fits = self.assistant_fitting();
+        let draft = self.assistant_about();
+        let message = self.assistant.talk(id).and_then(|talk| talk.queue.first()).cloned().ok_or("There is nothing to send")?;
+        for path in message.files.iter().chain(&message.pictures) {
+            pictures::attachment(self, path)?;
+        }
         let c = self.assistant.list.iter_mut().find(|c| c.id == id).ok_or_else(|| gone(id))?;
         let talk = self.assistant.talks.get_mut(id).ok_or_else(|| gone(id))?;
-        let message = talk.queue.first().cloned().ok_or("There is nothing to send")?;
         let mut given = message.clone();
         if c.tell {
             given.before = c.told();
@@ -845,6 +896,7 @@ impl App {
             run.pipe.write(&line)?;
         }
         talk.queue.remove(0);
+        talk.draft = draft;
         c.tell = false;
         c.used = dates::now();
         c.entries.push(Entry::You { message, turn: None });
@@ -999,6 +1051,9 @@ impl App {
                 self.assistant.links.look_again();
             }
         }
+        if std::mem::take(&mut talk.restart) {
+            talk.run = None;
+        }
         if let Err(why) = self.assistant.save(id) {
             self.error(why);
         }
@@ -1061,21 +1116,26 @@ fn ran(tool: &str, with: &Value, reply: &Value) -> Ran {
         .into_iter()
         .flatten()
         .map(|r| Row {
-            path: word(if r["path"].is_null() { &r["id"] } else { &r["path"] }),
+            path: word(if r["path"].as_str().is_none_or(str::is_empty) { &r["id"] } else { &r["path"] }),
             was: word(&r["was"]),
             now: word(&r["now"]),
             refused: r["refused"].as_str().map(str::to_owned),
         })
         .collect();
     let review = (tool == "call" && with["method"] == studio_proto::method::REVIEW_ADD).then(|| data["result"]["id"].as_u64()).flatten();
-    let changed = ((tool == "change" && !rows.is_empty() && data["dry_run"] != true) || review.is_some()).then(|| Changed {
-        subject: data["subject"].as_str().unwrap_or_default().to_owned(),
-        step: data["step"].as_u64(),
+    let refused = &reply["refused"];
+    let reason = refused["words"].as_str().map(str::to_owned).or_else(|| rows.iter().find_map(|r| r.refused.clone()));
+    let blocked = reason.is_some() || !refused.is_null() || reply["failed"] == true;
+    let protected = tool == "picture" && refused["why"] == "ai.disc_upload";
+    let edit = tool == "change" && (!rows.is_empty() || blocked) && data["dry_run"] != true && refused["owner"].is_null();
+    let changed = (edit || protected || review.is_some()).then(|| Changed {
+        subject: if protected { "Picture".into() } else { data["subject"].as_str().unwrap_or_default().to_owned() },
+        step: data["step"].as_u64().filter(|_| !blocked),
+        refused: blocked.then(|| reason.unwrap_or_else(|| "The requested edit could not be made".into())),
         review,
         rows,
         ..Changed::default()
     });
-    let refused = &reply["refused"];
     let owner = &refused["owner"];
     let yours = owner["method"].as_str().map(|method| Yours {
         why: word(&refused["words"]),

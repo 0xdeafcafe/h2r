@@ -2,6 +2,8 @@
 //! (docs/dev/build-speed.md, "The gate"; docs/dev/crate-structure.md,
 //! "Gates"). See README.md beside this crate.
 
+mod backtest;
+mod ci;
 mod builds;
 mod census_slots;
 mod crate_graph;
@@ -41,6 +43,9 @@ Commands:
   check      the desktop and host cargo checks, the crate rules, the crate
              table, and the docs check on changed docs
   affected   print the packages a branch can have changed, one per line
+  ci-plan    select unproven packages for a CI test build
+  ci-record  merge the build’s complete JUnit reports into its ledger
+  backtest   replay CI selection over recent commits and historical failures
   prune      sweep a target directory after a build: superseded workspace
              units, test executables no unit owns, orphan .dSYM bundles and
              idle incremental dirs (`cargo xtask prune [--dry-run]
@@ -211,6 +216,20 @@ fn parse_args(args: &[String]) -> Result<Opts> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.first().map(String::as_str), Some("ci-plan" | "ci-record" | "ci-summary" | "ci-docs" | "backtest")) {
+        let result = match args[0].as_str() {
+            "ci-plan" => load_workspace().and_then(|ws| ci::plan(&ws, &args[1..])),
+            "ci-docs" => ci::doc_failures(&args[1..]),
+            "ci-summary" => ci::failure_summary(&args[1..]),
+            "backtest" => load_workspace().and_then(|ws| backtest::run(&ws, &args[1..])),
+            _ => ci::record(&args[1..]),
+        };
+        if let Err(e) = result {
+            eprintln!("xtask: {e:#}");
+            std::process::exit(2);
+        }
+        return;
+    }
     if args.first().map(String::as_str) == Some("probe") {
         let code = match probe::run(&args[1..]) {
             Ok(true) => 0,

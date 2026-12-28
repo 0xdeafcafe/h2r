@@ -5,22 +5,18 @@ A person's own devices by name, the game on each, and the one button that plays 
 Code: `crates/apps/studio/src/ui/screens/devices/` (the page), `crates/apps/studio/src/ui/play_on.rs` (the choice beside Play), `crates/apps/studio/src/ui/kit/device.rs` (their pictures), `crates/apps/studio/src/app/device_hub.rs` (`Hub`, `Machine`), `crates/apps/device-play/src/board.rs` (`Board`, `Ask`), `crates/apps/studio/src/api/devices.rs`.
 Tests: `ui::screens::devices`, `app::device_hub`, `api::tests::devices_tests`, `ui::kit::device`.
 
-```text
- | + add  look again
-+--------------+----------------------------------+--------------------+
-| Here         | [photo]  Living Room             | The game on it     |
-| [] Living R. |          Apple TV 4K, tvOS 27.1  | || |> []  Debugger |
-| [] Sam's iPh.|          o On the network        | +----------------+ |
-| [] Quest 3   |          Older than here         | | its picture    | |
-| Not here     | [> Play on Living Room]          | +----------------+ |
-| [] Den Xbox  | Coagulation, Slayer              | 15.4 ms  ||||:|||| |
-|              | v--v--v--(o)-----o-----o         | 1390 MB  ----~---- |
-|              | Coagulation, 54 of 180 MB   58 s | [find] All Info .. |
-| [+ Add a     | What is on it        41 GB left  | 0:03 boot: ready   |
-|    device]   | [ ] Coagulation   Older, 180 MB  | 0:07 net: ...      |
-|              | > Details                        | [Crashes 2]        |
-+--------------+----------------------------------+--------------------+
-```
+| Devices | Game | What is on it |
+|---|---|---|
+| Name and status, model on hover | Transport, current game and live picture | Play latest and free space |
+| Other computers | Frame times and memory | Maps, packages and saves |
+| Connection and Details | Game log and Command | Crashes |
+
+When the game stops the document shows the device, Play and the stages of
+the last command. Details opens in that space too. The game log has its own
+search and level filter. Switching tabs or hiding a pane leaves the game alone.
+Each stage shows its last measured duration on that device when available.
+Those measurements can come from different runs. The installation date comes
+from the last app the computer actually put there.
 
 **Tools > Devices** opens it, and so do **A console, phone or headset** on Home,
 the box beside Play and `shell.open {page: "devices"}`. It is one page of the
@@ -35,6 +31,11 @@ starts nothing on a device, and leaving it stops nothing.
 | A | Adds a device, and goes back |
 | D | Opens and shuts Details |
 | R | Looks for devices again |
+| V | Switches between Game and Performance |
+| Left, Right, Home, End | Picks a second on the focused chart |
+| Esc | Follows the latest readings |
+| Shift F10 | Opens actions for the current row |
+| Cmd C | Copies selected lines or the open crash report |
 
 Tab and the arrows, or a controller, reach every control
 ([component kit](../component-kit.md#keyboard)).
@@ -58,7 +59,9 @@ can't reach devices here.
 ## A device's picture
 
 `kit::device::Model` draws every device, on one lighter plate, since many are
-black. It never draws a device by hand and never shows another model's picture.
+black. A linked computer has a plain frame. Studio never substitutes another
+model's picture. Other computers opens the remote game chooser or the linked
+game. It cannot install a build or change where Play goes.
 
 | Device | Picture |
 |---|---|
@@ -117,6 +120,15 @@ here shows there, and has the run while it is under way.
 | Frame times and memory of the last two minutes | Two lines of words in a low window |
 | Its log, by level and by the words that are in it | |
 
+**Performance** aligns the last two minutes of samples with the game log.
+The time is elapsed run time. A gap means no reading. Frame duration is
+an average derived from the reported frame rate. The lines show the 60
+and 30 fps display budgets. Choose a bar or drag along either graph to
+highlight lines from that second. A device must report a memory limit
+before Studio can show how much room is left. When the game ends, the
+last picture, readings and log remain available until restart or forget.
+The old readings have no live controls.
+
 **Crashes** has each time the game ended by itself, in words, with the call
 stack: the game's own functions bright, the system's dim.
 
@@ -130,7 +142,12 @@ that only the device has is asked about before it is removed.
 
 **Add a device** asks what kind it is, then has its steps (`Need::of`). A step
 ticks itself off when it is seen to be done. One that can't be seen from here
-waits for **It is done**, and is never ticked by a guess.
+waits for **It is done**. Checks shows the disc defaults and the outcome of each
+check. Setup history records elapsed time, the check name and its outcome.
+Only **Allow** grants game access. Trust is given on the unlocked phone.
+A manual team ID stays a draft until **Use this team** or Return. It takes
+ten letters or digits. Undo restores the previous choice. Xcode determines
+whether the signing team can provision the app.
 
 | Kind | Steps |
 |---|---|
@@ -167,18 +184,12 @@ device was built (`device_build::data_refusal`).
 | For | Signed with |
 |---|---|
 | Apple | The team picked, the Xcode project's, or a team ID that is typed. Without one a build is unsigned. Xcode sees to the provisioning |
-| Quest | This computer's Android debug key, `~/.android/debug.keystore`. The start of its SHA-256 shows |
+| Quest | The Android build tools on this computer |
 | Xbox | A development certificate in a folder outside Git, made when there is none. Updates need the same folder |
 
-A headset takes an update, and keeps its saves, only from the key that installed
-the app (`device_build::android_key`). To build updates on another computer,
-**Export key** there and **Import key** here. **Import key** checks that the
-file opens as a debug key and asks before it takes the place of this one, which
-is kept beside it as `debug.keystore.backup`. Other debug apps signed here then
-need installing again.
-
-An install refused with `INSTALL_FAILED_UPDATE_INCOMPATIBLE` says that another
-key signed the app on the headset, and how to bring that key here.
+A headset needs the same signing key for updates. The page leaves signing
+to the platform tools. The Apple team picker reads project IDs and accepts a
+manual team ID. Refresh reads the project settings again.
 
 ## For agents
 

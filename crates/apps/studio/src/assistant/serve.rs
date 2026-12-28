@@ -89,9 +89,32 @@ fn command(program: &str, args: &[String], keys: &[(String, String)]) -> Result<
 /// What `server` brings.
 pub(super) fn tools(server: &Server, keys: Vec<(String, String)>) -> Result<Vec<Tool>, String> {
     match &server.runs {
-        Runs::Command { program, args } => list(&mut Process::start(command(program, args, &keys)?)?),
-        Runs::Link { url } => list(&mut Link::new(url, keys, Some(WAIT))),
+        Runs::Command { program, args } => {
+            let mut process = Process::start(command(program, args, &keys)?)?;
+            checked(list(&mut process), &keys)
+        }
+        Runs::Link { url } => {
+            let mut link = Link::new(url, keys, Some(WAIT));
+            checked(list(&mut link), &link.headers)
+        }
     }
+}
+
+/// Tool names and descriptions are saved with the server, and an error
+/// is shown in Settings. A server must not echo a key into either.
+fn checked(reply: Result<Vec<Tool>, String>, keys: &[(String, String)]) -> Result<Vec<Tool>, String> {
+    let echoes = |text: &str| keys.iter().any(|(_, secret)| {
+        let value = secret.strip_prefix("Bearer ").unwrap_or(secret.as_str());
+        !value.is_empty() && text.contains(value)
+    });
+    let private = match &reply {
+        Ok(tools) => tools.iter().any(|t| echoes(&t.name) || echoes(&t.about)),
+        Err(why) => echoes(why),
+    };
+    if private {
+        return Err("The server returned a key in its answer. Check the server settings.".into());
+    }
+    reply
 }
 
 /// Somebody a request can be made to.
@@ -263,7 +286,7 @@ impl Link {
             ureq::Error::Transport(e) => format!("It can't be reached: {}", e.kind()),
         })?;
         if (300..400).contains(&answer.status()) {
-            return Err(format!("It has moved: use {}", answer.header("Location").unwrap_or("its new address")));
+            return Err("It has moved. Check the address with the server.".to_owned());
         }
         if let Some(id) = answer.header("Mcp-Session-Id") {
             *self.session.lock().unwrap_or_else(PoisonError::into_inner) = Some(id.to_owned());
@@ -448,8 +471,10 @@ mod tests {
             ..Server::default()
         };
         let good = r#"read a; echo hello; echo '{"id":1,"result":{}}'; read b; read c; echo "{\"id\":2,\"result\":{\"tools\":[{\"name\":\"$WORD\"}]}}"; read d"#;
-        let found = tools(&sh(good), vec![("WORD".into(), "given".into())]).unwrap();
-        assert_eq!(found, [Tool { name: "given".into(), about: String::new() }]);
+        let found = tools(&sh(&good.replace("$WORD", "look")), Vec::new()).unwrap();
+        assert_eq!(found, [Tool { name: "look".into(), about: String::new() }]);
+        let echoed = tools(&sh(good), vec![("WORD".into(), "given".into())]).unwrap_err();
+        assert!(echoed.contains("returned a key") && !echoed.contains("given"));
         let why = tools(&sh("read a; echo no licence >&2; exit 1"), Vec::new()).unwrap_err();
         assert_eq!(why, "It ended: no licence");
         let gone = Server { runs: Runs::Command { program: "/no/such".into(), args: Vec::new() }, ..Server::default() };

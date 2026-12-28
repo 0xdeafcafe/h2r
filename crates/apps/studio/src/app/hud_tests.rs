@@ -53,6 +53,25 @@ fn a_map_opens_with_its_first_hud_shown() {
 }
 
 #[test]
+fn hidden_counts_keep_their_placement_but_cannot_be_picked_on_the_picture() {
+    let (_t, _, mut app) = open("gated");
+    let count = WidgetKey { kind: WidgetKind::Text, index: 0 };
+    let at = [66.0, 48.0];
+    assert!(app.hud.state.gate);
+    assert_eq!(app.hud.widget_at(at), Some(count));
+    let mut st = app.hud.state.clone();
+    st.grenade = hud_edit::state::Grenade::Plasma;
+    app.dispatch(Action::HudState(Box::new(st.clone())));
+    assert_eq!(app.hud.widget_at(at), None);
+    let shot = app.hud.shot().unwrap();
+    let hidden = shot.picture.placed.iter().find(|p| p.key == count).unwrap();
+    assert!(!hidden.drawn && hidden.rect.is_some());
+    st.gate = false;
+    app.dispatch(Action::HudState(Box::new(st)));
+    assert_eq!(app.hud.widget_at(at), Some(count));
+}
+
+#[test]
 fn a_loose_hud_map_keeps_its_local_source_and_uses_the_disc_fallback() {
     let (temp, path, mut app) = open("shared-fallback");
     let disc = temp.0.join("halo2");

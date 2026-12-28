@@ -14,11 +14,11 @@ use crate::ui::kit::menu::{self, MenuRow};
 pub(crate) const NEW: &str = "New picture from references...";
 pub(crate) const NEW_DOES: &str = "Pick pictures to guide a new one";
 pub(crate) const BASED_ON: &str = "Make a new one based on this...";
-pub(crate) const BASED_ON_DOES: &str = "Open Make with this as a reference";
+pub(crate) const BASED_ON_DOES: &str = "Open Picture AI with this as a reference";
 pub(crate) const UPDATE: &str = "Update this one...";
-pub(crate) const UPDATE_DOES: &str = "Open Make to replace this in place";
+pub(crate) const UPDATE_DOES: &str = "Open Picture AI to change this picture in place";
 #[cfg(any(feature = "web", not(feature = "native")))]
-pub(crate) const BROWSER_OFF: &str = "Picture sources need the desktop app";
+pub(crate) const BROWSER_OFF: &str = "Picture AI needs the desktop app";
 
 #[cfg(not(feature = "native"))]
 #[derive(Clone)]

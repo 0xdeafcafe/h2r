@@ -26,6 +26,37 @@ struct PickedRow {
 }
 
 impl App {
+    /// Only a whole, mapped colour texture has model parts. A sprite or
+    /// a package-only reference still has its original flat view.
+    pub(crate) fn make_picture_model_target(&self) -> Option<(String, [u32; 2])> {
+        let draft = self.maker.ui.picture.as_ref()?;
+        let Target::Bitmap { bitmap, image: 0, package: None } = draft.target.as_ref()? else {
+            return None;
+        };
+        if draft.rect.is_some() {
+            return None;
+        }
+        let original = draft.original.as_ref()?;
+        let tag = format!("bitm:{}", bitmap.trim_start_matches("bitm:"));
+        Some((tag, [original.traits.width, original.traits.height]))
+    }
+
+    /// Share the same UV mask between the model, flat preview and Keep.
+    /// Resolve it first so an unavailable part leaves the previous pick intact.
+    pub(crate) fn make_picture_part(&mut self, part: Option<usize>) -> Result<(), String> {
+        let mask = if let Some(n) = part {
+            let (tag, size) = self.make_picture_model_target().ok_or("Choose a model's picture first")?;
+            Some(self.maker_part_mask(&tag, size, n)?)
+        } else {
+            None
+        };
+        let draft = self.maker.ui.picture.as_mut().ok_or("Open Picture AI first")?;
+        draft.part = part;
+        draft.mask = mask;
+        draft.before = false;
+        Ok(())
+    }
+
     /// A material/tag row has the keyboard, or has just been picked.
     pub(crate) fn pick_picture_maker_row(&mut self, target: Target) {
         if self.drawn_link() != self.frame.chain.current() {

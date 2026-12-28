@@ -11,7 +11,7 @@ Command pane, Make ───┬─ Installed?  codex --version
                          └─ Test        one 64 x 64 picture through the image source
 ```
 
-Codex is the default image source ([image generation](agent-api/agent-api-media.md#generating-images)): the CLI on the user's ChatGPT sign-in draws, with no API key. The link is Studio's side of that account. Studio asks the CLI who is signed in and tells it to sign in or out. It never opens `~/.codex` for credentials, never stores a token and prints none.
+Codex is the default [image source](agent-api/agent-api-media.md#generating-images). The CLI handles sign-in and draws on the user's ChatGPT allowance. Studio asks whether the CLI is signed in. It keeps only the state and a fixed account type. A status line can contain part of a key, so it never goes in the cache or an API reply. Studio never opens Codex's credentials.
 
 ## Pieces
 
@@ -32,7 +32,7 @@ Codex is the default image source ([image generation](agent-api/agent-api-media.
 | Sign out | `codex logout`, then a fresh status. Signed out already is not an error |
 | Missing or signed out | Every action that would draw (`asset.new`, `codex.test`) is refused before a job with `codex.missing` or `codex.signed_out` and the fix in the message and in `data.fix`. A job that fails later says why (`missing`, `unauthenticated`, `quota`, `no_image`) and the same fix |
 | Owner | `codex.sign_in`, `codex.sign_out` and `asset.new.keep` are `scope::OWNER_ONLY`: the assistant cannot change the owner's account |
-| An API key | `codex login status` for a key reads `api_key`; the menu says pictures need a ChatGPT sign-in |
+| An API key | A key reported by `codex login status` has the fixed label `API key` and kind `api_key`. Studio strips inherited provider keys and sign-in variables before starting the CLI. The separate OpenAI image source takes its key from the system password store. |
 | Tests | `CodexLink::default` under `cfg(test)` points at a program that does not exist; tests give it a fake `codex` script. No test runs Codex or opens a browser |
 
 ## Methods

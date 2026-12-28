@@ -7,7 +7,7 @@ use studio_proto::code;
 use texture_upscale::Settings;
 
 pub(super) struct Upscale;
-const STATUS: &str = r#"{"phase":"idle|checking|estimated|building|done|stopped|failed","enabled":"bool","settings":"object","excluded":"string[]","ready":"bool","progress":"object","report":"object|null","error":"string|null"}"#;
+const STATUS: &str = r#"{"phase":"idle|checking|estimated|building|done|stopped|failed","enabled":"bool","settings":"object","excluded":"string[]","ready":"bool","progress":"object","report":"object|null","error":"string|null","queued":"bool","proposal":"object|null","active_settings":"object|null"}"#;
 
 impl Provider for Upscale {
     fn methods(&self) -> Vec<MethodDef> {
@@ -56,8 +56,8 @@ impl Provider for Upscale {
             ),
             def(
                 "upscale.compare",
-                "Move the split on the open picture or model",
-                r#"{"view":"flat|model|off","line?":"number from 0.02 to 0.98"}"#,
+                "Compare the original and the local 2× and 4× copies",
+                r#"{"view":"flat|model|off","line?":"number from 0.02 to 0.98","ready?":"boolean","zoom?":"number from 1 to 32"}"#,
                 r#"{"view":"string","line":"number","sizes":"array|null"}"#,
                 r#"{"view":"model","line":0.5}"#,
             ),
@@ -117,17 +117,33 @@ fn answer(app: &mut App, method: &str, p: &Value) -> Reply {
                     .as_f64()
                     .filter(|n| (0.02..=0.98).contains(n))
                     .ok_or_else(|| bad("Line must be between 0.02 and 0.98"))?,
-                None => 0.5,
+                None => 1.0 / 3.0,
             };
+            let zoom = p.get("zoom").map(|v| {
+                v.as_f64().filter(|n| (1.0..=32.0).contains(n))
+                    .ok_or_else(|| bad("Zoom must be between 1 and 32"))
+            }).transpose()?;
+            if p.get("ready").is_some() && flag("ready")? {
+                if model.is_none() {
+                    return Err(bad("Choose flat or model to open a ready picture"));
+                }
+                let (name, image) = app.shown_map_name().and_then(|map| app.upscale.ready_frame(map))
+                    .ok_or_else(|| refused("No picture has finished for the open level".into()))?;
+                let id = app.resolve_bitmap(&name).map_err(refused)?;
+                app.open_upscale_picture(id, image).map_err(refused)?;
+            }
             let sizes = if let Some(model) = model {
                 let pictures = app
-                    .upscale_pair(model.then_some([800, 600]))
+                    .upscale_samples(model.then_some([800, 600]))
                     .map_err(refused)?;
-                Some(pictures.map(|pic| [pic.width, pic.height]))
+                Some(pictures.map(|pic| pic.map(|p| [p.width, p.height])))
             } else {
                 None
             };
             app.upscale_view(model, line as f32);
+            if let Some(zoom) = zoom.filter(|_| model.is_some()) {
+                app.upscale_zoom(Some(zoom as f32));
+            }
             return Ok(json!({"view":view,"line":line,"sizes":sizes}));
         }
         _ => return Err(err(code::METHOD_NOT_FOUND, "Unknown picture method")),
@@ -135,9 +151,13 @@ fn answer(app: &mut App, method: &str, p: &Value) -> Reply {
     let a = &app.upscale;
     let ready = a.ready();
     let job = a.job();
+    let proposal = job.proposal.as_ref().map(|j| json!({
+        "phase":j.phase,"settings":j.settings,"progress":j.progress,"report":j.report,"error":j.error
+    }));
     Ok(
         json!({"phase":job.phase,"enabled":a.selection.enabled,"excluded":a.selection.excluded,
-        "settings":a.settings,"ready":ready,"progress":job.progress,"report":job.report,"error":job.error}),
+        "settings":a.settings,"active_settings":job.settings,"proposal":proposal,"queued":job.queued,
+        "ready":ready,"progress":job.progress,"report":job.report,"error":job.error}),
     )
 }
 
@@ -163,6 +183,8 @@ mod tests {
             ("upscale.estimate", json!({"kinds":["skip"]})),
             ("upscale.estimate", json!({"network":"yes"})),
             ("upscale.compare", json!({"view":"model","line":1})),
+            ("upscale.compare", json!({"view":"flat","zoom":0})),
+            ("upscale.compare", json!({"view":"off","ready":true})),
             ("upscale.exclude", json!({"tag":"","exclude":true})),
         ] {
             assert_eq!(

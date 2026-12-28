@@ -303,6 +303,17 @@ pub struct Shot {
     pub serial: u64,
 }
 
+/// One second of the performance chart, on the clock used by the game log.
+/// A missed second has no readings; neither measurement implies the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sample {
+    /// Elapsed run time at the reading, or the start of an empty second.
+    pub at_s: f32,
+    /// Mean duration derived from the game's reported frame rate.
+    pub frame_ms: Option<f32>,
+    pub memory_mb: Option<f32>,
+}
+
 /// The game that runs on a device, as long as it answers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Live {
@@ -322,6 +333,8 @@ pub struct Live {
     /// Newest last. `first` is the number of the first that is kept.
     pub log: Vec<Line>,
     pub first: u64,
+    /// Last two minutes, one slot per second, oldest first, including gaps.
+    pub samples: Vec<Sample>,
     /// The last frame times in milliseconds, and memory in MB, a sample a
     /// second each, newest last.
     pub frame_ms: Vec<f32>,
@@ -540,6 +553,8 @@ impl SetUp {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Board {
     pub devices: Vec<Device>,
+    /// Last measured duration per stage, when there was work to do.
+    pub timings: std::collections::BTreeMap<String, Vec<(Stage, f32)>>,
     /// They are being looked for.
     pub looks: bool,
     /// At least one look has ended.
@@ -551,6 +566,8 @@ pub struct Board {
     pub runs: Vec<Run>,
     /// Those that run and answer.
     pub live: Vec<Live>,
+    /// Last ended game per device. Never used as a control target.
+    pub ended: Vec<Live>,
     /// By the device's id, newest first.
     pub crashes: Vec<(String, Vec<Crash>)>,
     pub stores: Vec<(String, Store)>,
@@ -558,6 +575,18 @@ pub struct Board {
 }
 
 impl Board {
+    /// Move the final readings, picture and log together, without copying
+    /// them or keeping a second, full-resolution capture.
+    pub fn finish_live(&mut self, device: &str) {
+        if let Some(at) = self.live.iter().position(|l| l.device == device) {
+            let mut last = self.live.remove(at);
+            last.still = Still::Unasked;
+            last.edits = false;
+            self.ended.retain(|l| l.device != device);
+            self.ended.push(last);
+        }
+    }
+
     pub fn device(&self, id: &str) -> Option<&Device> {
         self.devices.iter().find(|d| d.id == id)
     }

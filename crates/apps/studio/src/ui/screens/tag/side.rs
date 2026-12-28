@@ -44,7 +44,8 @@ pub(super) fn beside_bytes(curve: bool) -> Vec<Pane> {
 /// What the panes keep between frames.
 #[derive(Default)]
 pub(in crate::ui) struct Panes {
-    preview: preview::Preview,
+    pub(super) preview: preview::Preview,
+    pub(super) enlarged: bool,
     links: links::Links,
     history: history::History,
     changed: usize,
@@ -54,6 +55,7 @@ impl Panes {
     /// Read what the tabs count, of the tag `t` in front. Once a frame.
     pub(in crate::ui) fn sync(&mut self, cx: &mut Cx<'_, '_>, t: &TagEntry) {
         let key = TagKey::new(t.group, t.name.clone());
+        self.enlarged = self.preview.expanded(t.id) && !cx.app.frame.aside_folded && super::view_of(cx.app) == Some(super::View::Form);
         self.links.sync(cx.app, &mut cx.studio.tags, &key, t.id);
         // The Library's **What uses it** opened the tag.
         if std::mem::take(&mut cx.studio.library.show_uses) {
@@ -87,7 +89,7 @@ impl Panes {
     }
 }
 
-/// The curve that is open, still the older editor's drawing.
+/// The docked curve editor shared with Material.
 fn curve(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);

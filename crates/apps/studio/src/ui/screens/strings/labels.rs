@@ -55,7 +55,7 @@ impl Labels {
     /// A press on the level puts one there.
     fn place(cx: &mut Cx<'_, '_>) {
         cx.studio.viewport.arm_map_text(&*cx.app);
-        cx.actions.push(Action::OpenPage("world".into()));
+        cx.actions.push(Action::Go(crate::app::shell::Dest::Key("world".into())));
     }
 
     fn delete(&mut self, app: &mut App) {

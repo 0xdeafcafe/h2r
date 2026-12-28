@@ -15,9 +15,8 @@
 //! - [`CodexProvider`]: the same run as an `ai.*` provider (`codex`, kind
 //!   image), so `ai.providers` lists it and `ai.generate` can use it.
 //!
-//! Studio never reads Codex's credentials: it asks the CLI who is signed
-//! in and tells the CLI to sign in or out, nothing more. Tests give the
-//! link a fake program; none runs a real Codex.
+//! Studio asks the CLI whether it is signed in. Only the state and a
+//! fixed account type are kept. Tests give the link a fake program.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -50,11 +49,9 @@ pub struct Status {
     /// `codex-cli 0.172.0`.
     pub version: Option<String>,
     pub signed_in: bool,
-    /// What `codex login status` printed.
-    pub said: String,
     /// The account's kind when signed in: `chatgpt`, `api_key` or `other`.
     pub account: Option<String>,
-    /// How the CLI names it: `ChatGPT`.
+    /// A fixed name for the account type, never the CLI's status line.
     pub account_label: Option<String>,
     /// A failure of the check itself (not a missing program).
     pub problem: Option<String>,
@@ -84,28 +81,22 @@ impl Status {
     }
 }
 
-/// The account kind and label in a `codex login status` line
-/// (`Logged in using ChatGPT`, `Logged in using an API key`).
+/// Only a known label may reach the cache or the API. A CLI may append
+/// identifying information, including part of a key, to the status line.
 pub fn parse_account(said: &str) -> Option<(String, String)> {
-    let line = said.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let line = said.lines().map(str::trim).find(|l| l.starts_with("Logged in"))?;
     let lower = line.to_ascii_lowercase();
-    let at = lower.find("logged in using ")?;
-    let label = line[at + "logged in using ".len()..].trim().trim_end_matches('.').to_owned();
-    if label.is_empty() {
-        return None;
-    }
-    let l = label.to_ascii_lowercase();
-    let kind = if l.contains("chatgpt") {
-        "chatgpt"
-    } else if l.contains("api key") || l.contains("api-key") {
-        "api_key"
+    let (kind, label) = if lower.contains("chatgpt") {
+        ("chatgpt", "ChatGPT")
+    } else if lower.contains("api key") || lower.contains("api-key") {
+        ("api_key", "API key")
     } else {
-        "other"
+        ("other", "Other")
     };
-    Some((kind.to_owned(), label))
+    Some((kind.to_owned(), label.to_owned()))
 }
 
-/// Asks the program at `program` who it is and who is signed in. Blocks
+/// Asks the program at `program` its version and whether it is signed in. Blocks
 /// for as long as the two short commands take.
 pub fn probe(program: &Path) -> Status {
     let short = Duration::from_secs(30);
@@ -116,8 +107,8 @@ pub fn probe(program: &Path) -> Status {
             st.problem = Some(e.message().to_owned());
             return st;
         }
-        Ok((false, _, err)) => {
-            st.problem = Some(format!("`{} --version` failed: {}", program.display(), err.trim()));
+        Ok((false, _, _)) => {
+            st.problem = Some("Codex could not report its version".to_owned());
             return st;
         }
         Ok((true, out, _)) => {
@@ -127,11 +118,9 @@ pub fn probe(program: &Path) -> Status {
     }
     match run(program, &["login".into(), "status".into()], None, None, short) {
         Ok((ok, out, err)) => {
-            st.said = format!("{} {}", out.trim(), err.trim()).trim().to_owned();
-            st.signed_in = ok && !st.said.to_ascii_lowercase().contains("not logged in");
-            if st.signed_in
-                && let Some((kind, label)) = parse_account(&st.said)
+            if ok && let Some((kind, label)) = parse_account(&out).or_else(|| parse_account(&err))
             {
+                st.signed_in = true;
                 st.account = Some(kind);
                 st.account_label = Some(label);
             }
@@ -415,7 +404,11 @@ impl CodexLink {
                 "Codex's sign-in is already open in your browser: finish it there, or cancel it (codex.sign_in with cancel) and start again",
             ));
         }
-        let child = Command::new(&g.program)
+        let mut command = Command::new(&g.program);
+        for name in crate::app::rush_session::inherited_agent_env() {
+            command.env_remove(name);
+        }
+        let child = command
             .arg("login")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -460,7 +453,7 @@ impl CodexLink {
                 if !said.contains("not logged in") {
                     return Err(LinkError::new(
                         "codex.failed",
-                        format!("`codex logout` failed: {}", format!("{} {}", out.trim(), err.trim()).trim()),
+                        "Codex could not sign out. Try again in a terminal with `codex logout`.",
                     ));
                 }
             }
@@ -493,7 +486,6 @@ impl CodexLink {
             "signed_in": st.signed_in,
             "ready": st.ready(),
             "account": st.account.as_ref().map(|k| json!({"kind": k, "label": st.account_label})),
-            "said": st.said,
             "signing_in": self.signing_in(),
             "sign_in_note": self.login_note(),
             "model": {"chosen": chosen, "from": from, "suggested": SUGGESTED_MODELS},
@@ -512,9 +504,9 @@ fn env_model() -> Option<String> {
 fn say(e: GenError) -> GenError {
     match e {
         GenError::Missing(_) => GenError::Missing(format!("Codex is not installed: {INSTALL}.")),
-        GenError::Unauthenticated(m) => GenError::Unauthenticated(format!(
-            "Codex is signed out: search for \"Codex: Sign in\", or run `codex login` and sign in with ChatGPT ({m})"
-        )),
+        GenError::Unauthenticated(_) => GenError::Unauthenticated(
+            "Sign in with ChatGPT through Codex. Search for \"Codex: Sign in\" or run `codex login`.".into(),
+        ),
         other => other,
     }
 }

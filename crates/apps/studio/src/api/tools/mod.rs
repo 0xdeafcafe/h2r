@@ -239,17 +239,38 @@ pub(super) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
     let name = p.str("name")?;
     let tool = list::named(name).ok_or_else(|| err(code::INVALID_PARAMS, format!("no tool {name:?}: one of {}", list::names())))?;
     let given = p.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let conversation = p.opt_str("conversation")?;
     let mut work = || {
         let mut desk = Desk { api: &mut *api, app: &mut *app, owner: false, set: p.get("set").cloned() };
-        let told = match list::refusal(tool, &given) {
-            Some(why) => Err(err(code::INVALID_PARAMS, why)),
-            None => run(&mut desk, tool.name, &P(&given)),
+        let edits = match name {
+            "change" => true,
+            "history" => matches!(given["do"].as_str(), Some("undo" | "redo" | "offer")),
+            "call" => !given["method"].as_str().is_some_and(crate::app::agent_edit::inspection),
+            _ => false,
+        };
+        let told = match (list::refusal(tool, &given), conversation) {
+            (Some(why), _) => Err(err(code::INVALID_PARAMS, why)),
+            (None, Some(id)) if edits && desk.app.assistant_draft_changed(id) => {
+                Err(err(code::REFUSED, "A different level or package is open. Ask again in the draft you want to change."))
+            }
+            (None, Some(id)) if name == "change" && !copy::copies_here(&desk) => {
+                let before = crate::assistant::comparison::Before::take(desk.app, id, &given);
+                let answer = change::call(&mut desk, &P(&given));
+                if let Some(before) = before
+                    && let Ok(done) = &answer
+                    && let Some(step) = done.data["step"].as_u64()
+                {
+                    before.after(desk.app, id, step);
+                }
+                answer
+            }
+            (None, _) => run(&mut desk, tool.name, &P(&given)),
         };
         told.unwrap_or_else(|e| failed(&mut desk, tool.name, &given, &e))
     };
     // Studio's own assistant works for a conversation, and its edits are put
     // down to it; an outside agent's are to whoever called.
-    let answer = match p.opt_str("conversation")? {
+    let answer = match conversation {
         Some(_) => package_journal::as_by("chat", work),
         None => work(),
     };
@@ -326,16 +347,51 @@ fn refused(e: &RpcError) -> Value {
             "owner": {"method": data["method"], "params": data["params"], "words": data["button"], "where": data["owner"]},
         }),
         None => {
-            let why = e.data.as_ref().and_then(|data| data["why"].as_str()).filter(|why| *why == studio_proto::tools::IN_A_COPY);
+            let why = e.data.as_ref().and_then(|data| data["why"].as_str())
+                .filter(|why| matches!(*why, studio_proto::tools::IN_A_COPY | "ai.disc_upload"));
             json!({"why": why.unwrap_or("edit"), "words": e.message})
         }
     }
 }
 
-/// The answer to `picture` once the window has drawn it, from what
-/// `shell.capture` answers then.
-pub(super) fn window_picture(drawn: Value) -> Value {
-    picture::of_window(&drawn).json()
+/// Settings includes a local sample. A texture can also be visible in
+/// the resting half of a split even while the owner edits another page.
+pub(super) fn check_window(app: &App) -> Result<(), RpcError> {
+    use crate::app::graph::Address;
+    use crate::app::shell::{Doc, LinkPage, Page};
+    let protected = |page| match page {
+        Page::Link(LinkPage::Settings) => true,
+        // A run can still show a protected finish after its references
+        // have been removed from the request for the next run.
+        Page::Link(LinkPage::Make) => app.maker.ui.picture.as_ref().is_some_and(|draft| {
+            draft.original.iter().chain(&draft.references).any(|r| r.words_only)
+                || app.maker.pictures.iter().any(|r| Some(r.job) == draft.run && r.provenance["made_from_halo_picture"] == true)
+        }),
+        Page::Doc(Doc::Tag(id)) => ids::tag(app, id).starts_with("bitm:"),
+        Page::Tag => app.frame.chain.current().is_some_and(|link| {
+            matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"bitm")
+        }),
+        _ => false,
+    };
+    if protected(app.front_page()) || app.split().is_some_and(|split| protected(split.page)) {
+        let mut e = err(code::REFUSED, "This view can show local textures. Open a different page to share a window picture.");
+        e.data = Some(json!({"why":"ai.disc_upload"}));
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Check again in case the owner changed pages while the frame was pending.
+pub(super) fn window_picture(app: &App, drawn: Value) -> Value {
+    match check_window(app) {
+        Ok(()) => picture::of_window(&drawn).json(),
+        Err(e) => Answer {
+            refused: Some(refused(&e)),
+            says: e.message,
+            failed: true,
+            ..Default::default()
+        }.json(),
+    }
 }
 
 #[cfg(test)]

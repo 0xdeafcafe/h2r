@@ -316,7 +316,11 @@ impl Editor {
         (self.app.geometry_for_export(file), self.app.opened_package().is_none())
     }
 
-    /// The New scenario dialog.
+    /// Open the searchable list before choosing a file.
+    pub fn open_dialog(&mut self) {
+        self.studio.open_picker.open = true;
+    }
+
     pub fn new_map(&mut self) {
         self.app.dialogs.new_map.get_or_insert_default();
     }
@@ -626,6 +630,30 @@ impl Editor {
         true
     }
 
+    pub fn show_controls(&mut self) {
+        self.app.open_tool_page(LinkPage::Controls);
+    }
+
+    pub fn controls_in_front(&self) -> bool {
+        self.app.front_page() == Page::Link(LinkPage::Controls)
+    }
+
+    pub fn controls_dirty(&self) -> bool {
+        self.app.controls.dirty()
+    }
+
+    pub fn save_controls(&mut self) -> bool {
+        let front = self.controls_in_front();
+        if front && self.controls_dirty() {
+            self.app.dispatch(Action::SaveControls);
+        }
+        front
+    }
+
+    pub fn discard_controls(&mut self) {
+        self.app.controls_discard();
+    }
+
     /// The Fonts page, in front.
     pub fn show_fonts(&mut self) {
         self.app.open_tool_page(LinkPage::Fonts);
@@ -714,9 +742,9 @@ impl Editor {
         crate::app::App::takes_picture(name)
     }
 
-    /// The page a picture of the visitor's own begins on, in front.
+    /// Open New with Picture selected.
     pub fn new_picture(&mut self) {
-        self.app.open_tool_page(LinkPage::NewPicture);
+        self.app.dialogs.new_map.get_or_insert_default().route = 2;
     }
 
     /// Whether a picture that a package adds is in front.
@@ -747,9 +775,9 @@ impl Editor {
         self.app.front_sound().is_some()
     }
 
-    /// An empty sound, in front.
+    /// Open New with Sound selected.
     pub fn new_sound(&mut self) {
-        self.app.dispatch(Action::Mix(MixAction::New));
+        self.app.dialogs.new_map.get_or_insert_default().route = 3;
     }
 
     /// Ask the page for a sound's file, to open as one of its own.

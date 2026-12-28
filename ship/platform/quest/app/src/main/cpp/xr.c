@@ -777,11 +777,14 @@ static void screen_ahead(const XrPosef *view, float distance) {
     xm_screen_ahead(pos, quat, distance, g_screen_pos, g_screen_quat);
 }
 
+static const float stock_laser[4] = {0.45f, 0.85f, 1.0f, 0.9f};
+
 /// A thin beam turned to the eye. Draw the cursor separately so that it
 /// survives even when the beam is exactly end-on.
-void draw_laser(const int32_t viewport[4], const float eye_pos[3],
-                       const float eye_quat[4], const float fov[4],
-                       const float a[3], const float b[3], float ray_w) {
+static void draw_coloured_laser(const int32_t viewport[4], const float eye_pos[3],
+                                const float eye_quat[4], const float fov[4],
+                                const float a[3], const float b[3], float ray_w,
+                                const float laser[4]) {
     float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
     float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (len < 1e-4f) return;
@@ -807,8 +810,14 @@ void draw_laser(const int32_t viewport[4], const float eye_pos[3],
         m[12 + i] = mid[i];
     }
     m[15] = 1.0f;
-    static const float laser[4] = {0.45f, 0.85f, 1.0f, 0.9f};
     gl_draw_solid(viewport, eye_pos, eye_quat, fov, 0.05f, 100.0f, m, laser, false);
+}
+
+// Keep the headset's own overlay independent of the game's package.
+void draw_laser(const int32_t viewport[4], const float eye_pos[3],
+                const float eye_quat[4], const float fov[4],
+                const float a[3], const float b[3], float ray_w) {
+    draw_coloured_laser(viewport, eye_pos, eye_quat, fov, a, b, ray_w, stock_laser);
 }
 
 /// Destroys the instance (its session, spaces, swapchain, actions and
@@ -914,6 +923,8 @@ int xr_run(void) {
     uint64_t previous_pose_id = 0;
     struct view_panel panel = {0};
     struct cursor_state cursor = {0};
+    float menu_laser[4];
+    memcpy(menu_laser, stock_laser, sizeof menu_laser);
     bool pointer_live = false;
     // When this run's session started, for the settle window (view.h), and
     // whether the last frame showed an immersive picture.
@@ -1177,7 +1188,18 @@ int xr_run(void) {
             // An answer has no epoch on the wire. Do not let the last
             // panel override a recenter before a new posed frame arrives.
             bool old_pose = have_rec && rec.pose_id && rec.epoch != g_epoch;
-            bool panel_fresh = !old_pose && !recentered && stream_panel(answer, &cfg);
+            struct cursor_art art = {0};
+            bool panel_fresh = !old_pose && !recentered && stream_panel(answer, &cfg, &art);
+            if (art.changed) {
+                gl_update_cursor(&art);
+                free(art.png);
+                // Studio supplies sRGB. The swapchain takes linear colours.
+                for (int i = 0; i < 3; i++) {
+                    float c = art.rgb[i] / 255.0f;
+                    menu_laser[i] = art.mode == CURSOR_STOCK ? stock_laser[i]
+                        : c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+                }
+            }
             enum view_kind view = view_choose(&(struct view_in){
                 .have_record = have_rec,
                 .record_immersive = immersive,
@@ -1379,7 +1401,8 @@ int xr_run(void) {
                             scr_pos, scr_quat, scr_w,
                             scr_h, uv, pw, ph, tex_matrix, warp, &inset);
                 if (aim.laser)
-                    draw_laser(viewport, pos, quat, fov, aim.a, aim.b, panel.data[9]);
+                    draw_coloured_laser(viewport, pos, quat, fov, aim.a, aim.b,
+                                        panel.data[9], menu_laser);
                 if (aim.point.valid) {
                     mat4 model;
                     xm_pose_model(aim.b, scr_quat, model);

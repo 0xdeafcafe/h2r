@@ -1,7 +1,7 @@
 # Palettes for filling a level
 
 Status: Partly built. The catalogue, its sorting, `h2 palettes list`, and the editor's calls (finding, favourites, last placed, "more like this", the brush) are built, and the World's Paint lists it ([ground.md](ground.md#paints-two-sides)); the full panel is not.
-Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/studio/src/app/palettes.rs`, `crates/apps/studio/src/app/thing_pictures.rs`, `crates/apps/studio/src/api/palettes.rs`, `crates/tools/level-read/src/palettes.rs` (`read`), `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
+Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/studio/src/app/palettes.rs`, `crates/apps/studio/src/app/object_pictures.rs`, `crates/apps/studio/src/api/palettes.rs`, `crates/tools/level-read/src/palettes.rs` (`read`), `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
 Switch: none.
 
 A palette holds the things a level is filled with: rocks, trees, animals,
@@ -219,7 +219,9 @@ Console, and the rest is kept.
 
 ### Pictures
 
-The Library's Pieces and Place show a thing by the same picture as Paint does.
+The Library's Pieces and Place use the same picture as Paint.
+In [Objects](design/tags.md#objects), the model's cut-out uses Auto brightness
+and fills a 20 point square. Hover enlarges it. Missing models use a kind icon.
 Paint shows the things of a palette as tiles: a picture, the name, and the
 level it is from. Its second view is a list of the same words. A thing with no
 picture (a sound, or a tag that does not read) has its palette's icon.
@@ -231,15 +233,15 @@ picture (a sound, or a tag that does not read) has its palette's icon.
 | A ground cover or a decal | The bitmap it is drawn with, whole |
 | A material of the ground ([ground.md](ground.md#paints-two-sides)) | A quarter of the square the game repeats |
 
-`App::thing_picture` and `App::material_picture` ask for one
-(`crates/apps/studio/src/app/thing_pictures.rs`). A worker reads it off the
-disc, draws it on the CPU and keeps it in `<cache>/studio/thing-pictures`,
+`App::object_picture` and `App::material_picture` ask for one
+(`crates/apps/studio/src/app/object_pictures.rs`). A worker reads it off the
+disc, draws it on the CPU and keeps it in `<cache>/studio/object-pictures`,
 under a name made from the disc and the thing, so each is made once. Six wait
 at most, and only what is on screen is asked for. The worker keeps the map and
 the level it read last. `App::tag_picture` asks for any tag's, twice as large,
 for the command pane
 ([component-kit.md](component-kit.md#command-pane)). Tests draw invented triangles and a model with a child attached at a marker
-(`app::thing_pictures`, `app::attach::tests`).
+(`app::object_pictures`, `app::attach::tests`).
 
 ### The calls
 

@@ -137,6 +137,15 @@ pub struct Row {
     pub refused: Option<String>,
 }
 
+/// Two local level renders at the same camera. Stored only with the
+/// conversation, never as message attachments or tool results.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Comparison {
+    pub paths: [PathBuf; 2],
+    pub camera: Value,
+    pub size: [u32; 2],
+}
+
 /// What a tool of Studio's changed, as a card shows it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -144,6 +153,9 @@ pub struct Changed {
     /// The tag, or whatever else it is of.
     pub subject: String,
     pub rows: Vec<Row>,
+    pub comparison: Option<Comparison>,
+    /// A refused batch is atomic. None of its rows were applied.
+    pub refused: Option<String>,
     /// The undo step it made, while that step is there to take back.
     #[serde(skip)]
     pub step: Option<u64>,
@@ -153,6 +165,12 @@ pub struct Changed {
     pub undone: bool,
     /// The review it was put up as.
     pub review: Option<u64>,
+}
+
+impl Changed {
+    pub(crate) fn reason(&self) -> Option<&str> {
+        self.refused.as_deref().or_else(|| self.rows.iter().find_map(|r| r.refused.as_deref()))
+    }
 }
 
 /// A step of the owner's that a tool asked for and was refused.
@@ -166,6 +184,16 @@ pub struct Yours {
     pub params: Value,
     #[serde(default)]
     pub done: bool,
+}
+
+impl Yours {
+    /// A refusal card cannot stand in for the owner's choice of pictures
+    /// and press of Make. This applies to reopened conversations as well.
+    pub(crate) fn needs_make(&self) -> bool {
+        use studio_proto::method as m;
+        matches!(self.method.as_str(), m::MAKE_PICTURE_START | m::IMAGE_GENERATE | m::IMAGE_EDIT
+            | m::IMAGE_VARIATIONS | m::MAKE_LIKE | "ai.generate" | "asset.new" | "concept.generate")
+    }
 }
 
 /// One thing of a conversation, in the order it came.

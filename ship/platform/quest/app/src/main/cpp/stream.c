@@ -50,6 +50,7 @@ static struct ui_link g_link; // under g_fb_lock with the eye socket
 // the newest immersive sample, overwritten in place (never queued)
 static struct pose_slot g_slot;
 static struct cursor_settings g_cursor_settings; // under g_queue_lock with the panel
+static struct cursor_art g_art; // pending transfer to GL under the same lock
 static struct answer_state g_answer; // the newest answers' panel and rumble, under g_queue_lock
 
 // the pose queue: many producers (the render thread), one consumer
@@ -583,6 +584,13 @@ static ssize_t pose_reader_bytes(void *ctx, uint8_t *out, size_t n) {
 static int connect_pose(struct reader *r) {
     r->pos = r->len = 0;
     r->fd = connect_server(true);
+    if (r->fd >= 0) {
+        // A server without artwork support always uses the built-in pair.
+        pthread_mutex_lock(&g_queue_lock);
+        free(g_art.png);
+        g_art = (struct cursor_art){.changed = true, .mode = CURSOR_STOCK};
+        pthread_mutex_unlock(&g_queue_lock);
+    }
     return r->fd;
 }
 
@@ -636,6 +644,7 @@ static void *pose_loop(void *unused) {
                 char request[12544];
                 int rn = n > 0 ? snprintf(request, sizeof(request),
                                   "POST /pose HTTP/1.1\r\nhost: localhost\r\n"
+                                  "x-h2-cursor-art: 1\r\n"
                                   "content-type: application/json\r\n"
                                   "content-length: %d\r\n\r\n%.*s", n, n, body) : 0;
                 if (n > 0 && rn > 0 && rn < (int)sizeof(request) &&
@@ -663,7 +672,13 @@ static void *pose_loop(void *unused) {
                     response.cursor.first_pose = response.cursor.generation == g_cursor_settings.generation
                         ? g_cursor_settings.first_pose : imm.id;
                     g_cursor_settings = response.cursor;
+                    if (accepted && response.art.changed) {
+                        free(g_art.png);
+                        g_art = response.art;
+                        response.art.png = NULL;
+                    }
                     pthread_mutex_unlock(&g_queue_lock);
+                    free(response.art.png);
                     sent = accepted; // rejected requests keep their edges for retry
                 } else {
                     close(fd);
@@ -702,6 +717,7 @@ static void *pose_loop(void *unused) {
                                                             pose_reader_bytes,
                                                             &response_reader, &response);
                     posted = complete && pose_http_accepted(&response);
+                    free(response.art.png);
                     if (!complete) {
                         close(fd);
                         fd = -1;
@@ -771,6 +787,10 @@ void stream_stop(void) {
         pthread_join(g_pose_thread, NULL);
         g_pose_created = false;
     }
+    pthread_mutex_lock(&g_queue_lock);
+    free(g_art.png);
+    g_art = (struct cursor_art){0};
+    pthread_mutex_unlock(&g_queue_lock);
 }
 
 void stream_send_pose(float dyaw, float dpitch) {
@@ -810,12 +830,14 @@ bool stream_answered(void) {
     return answered;
 }
 
-bool stream_panel(float out[12], struct cursor_settings *cursor) {
+bool stream_panel(float out[12], struct cursor_settings *cursor, struct cursor_art *art) {
     pthread_mutex_lock(&g_queue_lock);
     bool valid = g_answer.panel_valid && view_panel_fresh(view_now_ms(), g_answer.panel_at_ms);
     if (valid) {
         memcpy(out, g_answer.panel, sizeof g_answer.panel);
         *cursor = g_cursor_settings;
+        *art = g_art;
+        g_art = (struct cursor_art){0};
     }
     pthread_mutex_unlock(&g_queue_lock);
     return valid;

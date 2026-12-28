@@ -284,7 +284,9 @@ status, and a second connection for the binary live mirror.
   plate show the largest issue count. Clicking the bar's count opens
   **Pending**. On a conflicted field, choose **Take the game's value**
   to put the game's value in the document or **Overwrite** to send the
-  document's value. The field badge shows when the game reads it.
+  document's value. In a narrow column the first link reads **Use game**.
+  Rest the pointer on **Changed in game** or **Refused** for the game's reason.
+  The field badge shows when the game reads it.
   Moving or turning a placement also moves its linked live object. Deleting
   a placement deletes that object. **Respawn now** applies creation-time
   edits using the loaded placement. Pending shows when a changed block or

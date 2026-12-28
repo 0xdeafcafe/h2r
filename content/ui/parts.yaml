@@ -27,3 +27,12 @@ parts:
         text: "What there is to know, in three lines or fewer."
         at: [0, -26]
         size: [220, 60]
+  caption:
+    words: "Caption"
+    does: "one line of text, also available on a settings dialog"
+    pieces:
+      words:
+        component: text.label
+        text: "Caption"
+        at: [0, 0]
+        size: [248, 24]

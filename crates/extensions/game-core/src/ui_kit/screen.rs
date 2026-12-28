@@ -846,6 +846,19 @@ impl KitScreen {
             block: block("settings.about", animation)?,
             right: false,
         });
+        if let Some(w) = doc.widget("caption")
+            && let (Some(c), Some(text), Some([x, y]), Some([width, height])) = (&w.component, &w.text, w.at, w.size)
+        {
+            let design = crate::ui_kit::data::active_design();
+            let (font, colour) = design.text_style(c)?;
+            let rect = [y, x, y.saturating_sub_unsigned(height), x.saturating_add_unsigned(width)];
+            lines.push(HeaderLine {
+                id: "caption".into(),
+                text: text.clone(),
+                block: TextBlock { rect, font, colour, animation },
+                right: design.component(c)?.justify() == crate::ui_kit::view::Justify::Right,
+            });
+        }
         self.header = Some(Header {
             icon: st.icon.as_deref().and_then(crate::ui_kit::dialog::icon::named),
             lines,
@@ -1787,6 +1800,26 @@ mod tests {
     /// A settings dialog's header is its doc's and the same whatever has
     /// the focus: its icon asked once, its lines panel texts, which take
     /// no row. Its help goes under the rows.
+    #[test]
+    fn a_settings_caption_round_trips_and_uses_the_same_place_in_preview_and_game() {
+        use crate::ui_kit::data;
+        let base = data::require("variant-quick").unwrap();
+        let (mut added, id) = base.with_part("caption", [-244, -80]).unwrap();
+        assert!(added.with_part("caption", [0, 0]).is_err());
+        added.widgets[&id].text = Some("Only the host can change these settings.".into());
+        let yaml = data::to_yaml(&added);
+        let read = data::ScreenDoc::parse("variant-quick", &yaml, data::design()).unwrap();
+        let spec = |d: &data::ScreenDoc| KitScreen::from_doc("t", "t", IDS, d).unwrap().spec();
+        let original = spec(&base);
+        let game = spec(&read);
+        let preview = data::present(&original, &read, data::design()).unwrap();
+        let line = |s: &crate::ui_kit::spec::ScreenSpec| s.texts.iter().filter(|t| t.id == id).map(|t| (t.text.clone(), t.rect)).collect::<Vec<_>>();
+        assert_eq!(line(&game), [("Only the host can change these settings.".to_owned(), [-80, -244, -104, 4])]);
+        assert_eq!(line(&game), line(&preview));
+        assert!(line(&data::present(&preview, &base, data::design()).unwrap()).is_empty());
+        assert_eq!(base.settings, read.settings);
+    }
+
     #[test]
     fn a_settings_dialogs_header_is_its_docs_whatever_has_the_focus() {
         use crate::ui_kit::dialog::{QUICK_NAME_TEXT, SETTINGS_ABOUT_TEXT, SETTINGS_HELP_TEXT, icon};

@@ -79,6 +79,18 @@ fn the_account_kind_is_read_from_the_login_line() {
 }
 
 #[test]
+fn a_status_line_never_goes_to_the_cache_or_an_agent() {
+    let t = Temp::new("private");
+    let link = CodexLink::new(fake_codex(&t.0, "echo 'Logged in using an API key - private-details' >&2"));
+    let status = link.status(None);
+    let json = link.json(&status);
+    assert_eq!(json["account"]["label"], "API key");
+    assert!(json.get("said").is_none());
+    assert!(!json.to_string().contains("private-details"));
+    assert!(!format!("{:?}", link.status_cached()).contains("private-details"));
+}
+
+#[test]
 fn a_missing_codex_says_how_to_install_it() {
     let st = probe(Path::new("/nonexistent/h2-no-codex"));
     assert!(!st.installed && !st.signed_in && !st.ready());

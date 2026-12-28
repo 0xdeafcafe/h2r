@@ -28,6 +28,8 @@ pub(super) mod picture_references;
 /// a file's (`app::commands::catalogue`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum New {
+    /// Choose Sound in the shared New dialog.
+    Sound,
     /// Pictures like one of the game's, on the Make page.
     Like,
     /// A picture or a sound from a script, on the Make page.
@@ -75,6 +77,7 @@ impl App {
     /// Starts `what`. The one that has nothing to start with says so.
     pub fn make_new(&mut self, what: New) {
         match what {
+            New::Sound => self.dialogs.new_map.get_or_insert_default().route = 3,
             New::Like | New::Code => {
                 self.make_show(if what == New::Like { View::Like } else { View::Code });
                 self.maker.ui.like = None;
@@ -896,7 +899,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![need(PACKAGE, f.package)];
         }
         (K::Model, R::Ai) => {
-            c.none = Some("ick has no model generator: ai.generate's model kind has no provider");
+            c.none = Some(super::model_view::blank::NO_MODEL_MAKER);
         }
         (K::Shader, R::Classic) => {
             c.maker = "New tag (shad), then the shader editor";

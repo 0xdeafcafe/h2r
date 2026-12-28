@@ -36,7 +36,7 @@ impl Connect {
             let [x, y] = ui.cursor_screen_pos();
             let x = x + space::EDGE;
             ui.set_cursor_screen_pos([x, y + space::WORD]);
-            let about = "The assistant is a program of your own, on your own account. ick starts it, gives it the editor's tools, and shows what it says.";
+            let about = "Choose who answers new conversations. Sign in with the program itself. Your sign-in stays there.";
             words::paragraph(ui, about, t::DIM, width);
             if !self.wrong.is_empty() {
                 self.down(cx, x);
@@ -97,7 +97,7 @@ impl Connect {
             bar::action_group_spaced(ui, space::icon(), |row| {
                 let off = used.then_some("New conversations are with it already");
                 if row.show(Button::new(&of("use"), "Use", "New conversations are with it").tone(Tone::Primary).off(off)) {
-                    self.wrong = Self::pick(cx, choice);
+                    self.wrong = cx.app.pick_default_assistant(choice).err().unwrap_or_default();
                 }
                 match standing {
                     Standing::Missing => {
@@ -126,22 +126,6 @@ impl Connect {
         });
     }
 
-    /// New conversations are with `choice`, and so is the one shown when
-    /// nothing was said in it yet.
-    fn pick(cx: &mut Cx<'_, '_>, choice: Choice) -> String {
-        let shown = cx.app.assistant.shown.clone().filter(|id| cx.app.assistant.get(id).is_some_and(|c| c.said_nothing()));
-        match shown {
-            Some(id) => {
-                let model = cx.app.assistant.settings().models.get(choice.id()).cloned();
-                cx.app.assistant_choose(&id, choice, model).err().unwrap_or_default()
-            }
-            None => {
-                cx.app.assistant_settings(|s| s.choice = choice);
-                String::new()
-            }
-        }
-    }
-
     /// The owner's own API key, which goes into the Keychain and is not
     /// shown again.
     fn key(&mut self, cx: &mut Cx<'_, '_>, choice: Choice, keyed: bool, width: f32) {
@@ -149,15 +133,15 @@ impl Connect {
         let id = choice.id();
         let of = |name: &str| format!("assistant-{id}-{name}");
         if keyed {
-            if Button::new(&of("key-out"), "Remove API key", "Takes your key out of the Keychain. Its own sign-in is used again").show(ui) {
+            if Button::new(&of("key-out"), "Remove API key", "Deletes this key from the Keychain. The program uses its own sign-in again").show(ui) {
                 self.wrong = cx.app.assistant_key(choice.runs, "").err().unwrap_or_default();
             }
             return;
         }
         let typed = self.keys.entry(choice.runs).or_default();
         let off = host_shell::can(host_shell::Offer::Vault).err();
-        let hint = "API key, instead of the sign-in";
-        let tip = Tip::new("API key", "Your own key, billed to your API account. It is kept in the Keychain and nowhere else");
+        let hint = "Optional API key";
+        let tip = Tip::new("API key", "Your API account pays for replies. ick keeps this key only in the Keychain");
         let button = Button::new("save", "Save", "").natural(ui).max(size::DIALOG_BUTTON[0] * 0.6);
         let [x, y] = ui.cursor_screen_pos();
         let field_width = (width - button - space::icon()).max(1.0);

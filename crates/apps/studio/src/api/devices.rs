@@ -30,8 +30,8 @@ impl Provider for Devices {
         vec![
             def(
                 m::DEVICE_TARGET,
-                "Where Play goes from now on, in the window too: a device of devices.list (`yours`), or `here` for this computer. Without `device` it says where that is. Nothing is started. REFUSED for a device that can't be played on from this computer, with why",
-                r#"{"device?":"string: a device's id, or here"}"#,
+                "Where Play goes from now on, in the window too: a device of devices.list (`yours`), or `here` for this computer. Without `device` it says where that is. With view, opens that device in Game or Performance without changing the Play destination. Nothing is started. REFUSED for a device that can't be played on from this computer, with why",
+                r#"{"device?":"string: a device's id, or here","view?":"game|performance (inspect only)"}"#,
                 r#"{"device":"string|null (null: this computer)","name":"string"}"#,
                 r#"{"device":"tv"}"#,
             ),
@@ -167,7 +167,18 @@ fn asked(app: &mut App, p: &P, ask: impl FnOnce(String) -> Ask) -> Reply {
 }
 
 fn target(app: &mut App, p: &P) -> Reply {
-    if let Some(device) = p.opt_str("device")? {
+    if let Some(view) = p.opt_str("view")? {
+        let device = which(app, p)?;
+        app.devices.performance = match view {
+            "game" => None,
+            "performance" => Some(device.clone()),
+            _ => return Err(wrong("view is game or performance")),
+        };
+        app.devices.picked = Some(device.clone());
+        app.devices.inspect = Some(device);
+        app.devices.adds = false;
+        app.dispatch(Action::Go(crate::app::shell::Dest::Key(LinkPage::Devices.key().into())));
+    } else if let Some(device) = p.opt_str("device")? {
         app.play_on(Some(device).filter(|d| *d != "here")).map_err(refused)?;
     }
     let name = app.devices.target_name().map_or_else(told::here, str::to_owned);
@@ -349,7 +360,7 @@ fn set_up(app: &mut App, p: &P) -> Reply {
             }
             app.ask_device(&Ask::SetUp { kind }).map_err(refused)?;
             app.devices.adds = true;
-            app.dispatch(Action::OpenPage(LinkPage::Devices.key().into()));
+            app.dispatch(Action::Go(crate::app::shell::Dest::Key(LinkPage::Devices.key().into())));
         }
         _ => return Err(wrong("op is status or open")),
     }

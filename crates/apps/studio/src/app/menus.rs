@@ -23,7 +23,6 @@ use super::map_pack::Picture;
 use super::pieces::{Fix, Front, Show};
 use super::screen_kit::ui_kit::input::Input;
 use super::shell::{Doc, Page};
-#[cfg(feature = "native")]
 use super::shell::LinkPage;
 use super::ui_screens::browse;
 use super::{Action, App, Pick};
@@ -133,6 +132,12 @@ pub struct Menus {
     pub picked: Option<Front>,
     /// Counts the picks, so the same one again is another.
     pub picks: u32,
+    /// Design was requested for a disc HUD before a level was opened.
+    pub needs_level: bool,
+    /// Flow button requested for the selected screen, as named in flow.graph.
+    pub flow_button: Option<String>,
+    /// A named pane requested with the next view change.
+    pub(crate) pane: Option<&'static str>,
     pub size: Size,
     /// How wide the window of one's own is, at 480 lines.
     pub own: u32,
@@ -156,7 +161,7 @@ pub struct Menus {
     /// Going through the menus as a player does.
     pub walk: walk::Walk,
     /// The words typed or saved over those of the tables.
-    pub(super) typed: texts::Kept,
+    pub(crate) typed: texts::Kept,
     /// The small pictures of the HUDs.
     pub huds: huds::Small,
     /// The large picture of the one picked.
@@ -177,6 +182,9 @@ pub struct Menus {
     level_icons: HashMap<String, (usize, Option<Arc<Picture>>)>,
     /// The Kit pane is to come in front, on this.
     pub kit: Option<kit::Ask>,
+    pub(crate) icon_preview: Option<kit::IconPreview>,
+    /// A focused Kit row can try the fixed header target without a pointer drag.
+    pub(crate) header_trial: Option<(usize, Front, String)>,
     /// How many icons were put on a piece.
     icons_put: u64,
 }
@@ -187,6 +195,9 @@ impl Default for Menus {
             view: View::default(),
             picked: None,
             picks: 0,
+            needs_level: false,
+            flow_button: None,
+            pane: None,
             size: Size::default(),
             own: 960,
             players: 1,
@@ -209,6 +220,8 @@ impl Default for Menus {
             layers: layers::Kept::default(),
             level_icons: HashMap::new(),
             kit: None,
+            icon_preview: None,
+            header_trial: None,
             icons_put: 0,
         }
     }
@@ -356,7 +369,6 @@ impl App {
     pub fn of_menus(&self, page: Page) -> bool {
         match page {
             Page::Doc(Doc::Ui | Doc::Hud) => true,
-            #[cfg(feature = "native")]
             Page::Link(LinkPage::Strings) => !self.menus_labels(),
             Page::Doc(Doc::Tag(id)) => self.tags.tag(id).is_some_and(|t| matches!(&t.group.0, b"nhdt" | b"wgit")),
             _ => false,
@@ -365,8 +377,8 @@ impl App {
 
     /// The labels of the map are up on the Strings page, and not its words.
     #[cfg(feature = "native")]
-    fn menus_labels(&self) -> bool {
-        self.map_text.front
+    pub(crate) fn menus_labels(&self) -> bool {
+        self.map_text.front || self.map_text.reveal
     }
 
     /// `pages` with one tab for all of the workspace's: that of the one in
@@ -400,6 +412,12 @@ impl App {
     /// What is picked, whichever view is up.
     pub fn menus_picked(&self) -> Option<Front> {
         self.menus_open().or_else(|| self.menus.picked.clone()).or_else(|| self.ui_screens.pick.as_ref().map(front_for))
+    }
+
+    /// The API and the picture must agree about whether there is an image.
+    pub(crate) fn menus_needs_level(&self, front: &Front) -> bool {
+        matches!(front, Front::Hud(_)) && self.loaded_map().is_none()
+            && (self.menus.needs_level || self.menus_hud_map().is_none())
     }
 
     /// The windows a picture is drawn in now: one, or all of them side by
@@ -558,6 +576,7 @@ impl App {
     /// `front` is picked in the view that is up. One of the menus is the one
     /// that is drawn.
     pub(crate) fn menus_pick(&mut self, front: Front) {
+        self.menus.needs_level = false;
         if let Some(pick) = pick_for(&front)
             && self.ui_screens.pick.as_ref().map(front_for).as_ref() != Some(&front)
         {
@@ -566,6 +585,7 @@ impl App {
         }
         if self.menus.picked.as_ref() != Some(&front) {
             self.menus.play.rest();
+            self.menus.flow_button = None;
         }
         self.menus.picked = Some(front);
         self.menus.picks = self.menus.picks.wrapping_add(1);
@@ -573,9 +593,11 @@ impl App {
 
     /// Another screen is drawn: it is the one picked, whoever picked it.
     pub(crate) fn menus_shown(&mut self) {
+        self.menus.needs_level = false;
         let front = self.ui_screens.pick.as_ref().map(front_for);
         if self.menus.picked != front {
             self.menus.play.rest();
+            self.menus.flow_button = None;
         }
         self.menus.picked = front;
         self.menus.picks = self.menus.picks.wrapping_add(1);
@@ -601,6 +623,18 @@ impl App {
 
 #[cfg(feature = "native")]
 impl App {
+    /// The word drafts are shared by Screens, Design and the strings table.
+    pub(crate) fn menus_save_words(&mut self) {
+        self.string_drafts.seal();
+        self.dispatch(crate::app::Action::SaveAllStrings);
+    }
+
+    /// Ask the normal map opener to return to this screen after the load.
+    pub(crate) fn menus_open_map(&mut self, tag: &str, map: &str, actions: &mut Vec<Action>) {
+        let screen = Address::tag(&TagKey::new(FourCC(*b"wgit"), tag));
+        actions.push(Action::OpenAsset { asset: screen.to_string(), map: Some(map.to_owned()) });
+    }
+
     /// The page with nothing open in it.
     pub(crate) fn menus_page(&mut self) -> Result<(), String> {
         self.frame.chain.restore(None);
@@ -631,9 +665,17 @@ impl App {
 
     /// HUD `name` of the level, or of the map its pictures are of.
     fn menus_hud(&mut self, name: &str) -> Result<(), String> {
-        self.menus.picked = Some(Front::Hud(name.to_owned()));
         let of = self.menus_hud_map();
-        if of.is_none() || of.as_deref() == self.loaded_map() {
+        let front = Front::Hud(name.to_owned());
+        if of.is_none() || (self.loaded_map().is_none() && self.hud.own().is_none()) {
+            // Browsing disc thumbnails does not open a level for editing.
+            self.menus_go(View::Screens)?;
+            self.menus_pick(front);
+            self.menus.needs_level = true;
+            return Ok(());
+        }
+        self.menus_pick(front);
+        if of.as_deref() == self.loaded_map() {
             return self.show_hud_tag(name);
         }
         let map = of.unwrap_or_default();
@@ -649,11 +691,24 @@ impl App {
 
 #[cfg(not(feature = "native"))]
 impl App {
+    pub(crate) fn menus_open_map(&mut self, tag: &str, map: &str, _actions: &mut Vec<Action>) {
+        let screen = Address::tag(&TagKey::new(FourCC(*b"wgit"), tag));
+        if let Err(why) = self.open_in(map, Some(&screen)) {
+            self.error(why);
+        }
+    }
+
     pub(crate) fn menus_page(&mut self) -> Result<(), String> {
         self.open_page("ui")
     }
 
     pub(crate) fn menus_design(&mut self, front: &Front) -> Result<(), String> {
+        if matches!(front, Front::Hud(_)) && self.loaded_map().is_none() {
+            self.menus_go(View::Screens)?;
+            self.menus_pick(front.clone());
+            self.menus.needs_level = true;
+            return Ok(());
+        }
         let address = match front {
             Front::Hud(name) => Address::tag(&TagKey::new(FourCC(*b"nhdt"), name)),
             Front::Package(name) => Address::Other { kind: "hud".into(), rest: format!("ui/{name}") },

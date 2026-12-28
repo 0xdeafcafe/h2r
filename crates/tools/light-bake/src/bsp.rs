@@ -1172,6 +1172,22 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
     let to_bake = input.pages.iter().filter(|p| baking(p.index)).count();
     let cores = crate::transport::threads();
     let mut done = Done::default();
+    // Both overlapped and synchronous groups are collected here in order.
+    // Borrow their finished mips only after joining the worker.
+    let report = crate::pace::page_reporter();
+    let collect = |done: &mut Done, f: Finished, phases: &mut Phases| {
+        let before = done.pages.len();
+        done.take(f, phases);
+        if let Some(report) = report {
+            report(crate::pace::PageGroup {
+                bsp: input.bsp,
+                tier,
+                pages: &done.pages[before..],
+                before,
+                total: to_bake,
+            });
+        }
+    };
     std::thread::scope(|s| {
         // The group before's last steps, running beside this group's.
         let mut behind: Option<std::thread::ScopedJoinHandle<'_, Finished>> = None;
@@ -1218,7 +1234,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                 let at = Instant::now();
                 let f = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
                 phases.waited += at.elapsed();
-                done.take(f, phases);
+                collect(done, f, phases);
             }
             let finishing = &finishing;
             if memory.overlap() && !last {
@@ -1229,7 +1245,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                 if last {
                     phases.last = f.wall;
                 }
-                done.take(f, phases);
+                collect(done, f, phases);
             }
         };
         // Pages wait in a group until their covered texels would pass
@@ -1308,7 +1324,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
             let at = Instant::now();
             let f = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
             phases.waited += at.elapsed();
-            done.take(f, &mut phases);
+            collect(&mut done, f, &mut phases);
         }
     });
     if let Some(w) = writer {

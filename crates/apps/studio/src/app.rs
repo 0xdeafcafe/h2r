@@ -62,7 +62,7 @@ pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod standing;
 pub(crate) mod structure_shelf;
-pub(crate) mod thing_pictures;
+pub(crate) mod object_pictures;
 pub(crate) mod new_map;
 pub(crate) mod replaced_map;
 pub mod notices;
@@ -139,6 +139,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod rendered_bsp;
+pub(crate) mod bsp_problems;
 pub mod bsp_build;
 pub mod bsp_edit;
 pub mod bsp_surface;
@@ -236,11 +237,14 @@ pub mod encounters_live;
 pub mod recording_check;
 pub mod recordings;
 pub mod script_edit;
+pub(crate) mod script_live;
+pub(crate) mod script_sample;
 pub mod scripts;
 pub mod shared_refs;
 pub mod effect_edit;
 pub mod fx;
 pub mod font_edit;
+pub mod controls;
 /// Films and screenshots: the browser, the film player and the screenshot
 /// viewer's document (docs/apps/studio/films.md).
 pub mod dates;
@@ -592,6 +596,7 @@ pub enum Action {
         title: String,
         kind: starter_map::Kind,
         template: &'static str,
+        modes: Option<Vec<starter_map::Mode>>,
         /// In place of the map of its name (`app::replaced_map`).
         replace: bool,
     },
@@ -835,6 +840,8 @@ pub enum Action {
     /// toolbar's Save, File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
+    /// Save the cursors, headset pointer settings and button sets together.
+    SaveControls,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
     SaveVr,
     /// Level > Forge: Forge mode on for the open level, with its variant
@@ -932,6 +939,8 @@ pub enum Action {
     /// Put every netgame flag the game leaves out in play, in one undo step
     /// (`app::flag_rules`).
     FixLeftOutFlags,
+    MoveBlockedStart(problems::Problem),
+    FixBsps(Option<String>),
     /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
     RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
@@ -1356,7 +1365,7 @@ pub struct App {
     pub(crate) standing: standing::Standing,
     /// The open level's picture as the game lists it.
     pub(crate) map_picture: map_picture::MapPicture,
-    pub(crate) thing_pictures: thing_pictures::ThingPictures,
+    pub(crate) object_thumbnails: object_pictures::ObjectPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
@@ -1404,6 +1413,7 @@ pub struct App {
     pub cinematic_drafts: cinematic_drafts::Drafts,
     /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     pub font_edit: font_edit::FontEdit,
+    pub controls: controls::Desk,
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
     /// What the package page shows and has picked.
@@ -1660,7 +1670,7 @@ pub struct App {
     pub workspace: workspace::Workspace,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
-    pub(crate) things: graph::things::Cache,
+    pub(crate) objects: graph::objects::Cache,
     /// The frame: the chain of hops (`app::frame`).
     pub frame: Box<frame::Frame>,
     /// Here's share per kind of bench (`app::bench_share`).
@@ -1811,7 +1821,7 @@ impl App {
             upscale: crate::upscale::Upscale::at(content::store::default_data_root()),
             standing: Default::default(),
             map_picture: Default::default(),
-            thing_pictures: Default::default(),
+            object_thumbnails: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),
@@ -1835,6 +1845,7 @@ impl App {
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
+            controls: controls::Desk::default(),
             films: films::Films::default(),
             changes_page: changes_view::ChangesPage::default(),
             map_text: map_text::MapText::default(),
@@ -1927,7 +1938,7 @@ impl App {
             command_panel: None,
             workspace: Default::default(),
             graph: Default::default(),
-            things: Default::default(),
+            objects: Default::default(),
             frame: Default::default(),
             bench_share: Default::default(),
             patch_state: Default::default(),
@@ -2566,10 +2577,15 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template, replace } => {
+            Action::NewMap { title, kind, template, replace, modes } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
-                    .and_then(|selected| self.start_new_map_with(&title, kind, replace, selected));
+                    .and_then(|mut selected| {
+                        if kind == starter_map::Kind::Multiplayer && let Some(modes) = modes {
+                            selected.multiplayer.modes = modes;
+                        }
+                        self.start_new_map_with(&title, kind, replace, selected)
+                    });
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
@@ -2617,7 +2633,9 @@ impl App {
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
+            Action::MoveBlockedStart(p) => self.show_placement_problem(&p, true),
             Action::FixLeftOutFlags => self.fix_left_out_flags(),
+            Action::FixBsps(one) => self.fix_bsps(one),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_tab(doc),
@@ -2760,6 +2778,11 @@ impl App {
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SaveControls => {
+                if let Err(why) = self.controls_save() {
+                    self.error(why);
+                }
+            }
             Action::SaveVr => {
                 if let Err(why) = self.save_vr() {
                     self.error(format!("VR did not save: {why}"));

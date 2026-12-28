@@ -245,7 +245,7 @@ impl Models {
         let ctx = self.open().drawn();
         let object = find_tag(ctx, p.str("tag")?)?;
         let pieces = ground_pieces(ctx, &mut map, &mut files, object, None, &mut Vec::new())?;
-        crate::app::thing_pictures::thumbnail_assembly(&mut map, &mut files, &pieces, false, size).map_err(failed)
+        crate::app::object_pictures::thumbnail_assembly(&mut map, &mut files, &pieces, false, size).map_err(failed)
     }
 
     /// Opens the map `p` asks for, unless it is the one open. `pogo`

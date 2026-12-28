@@ -272,6 +272,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::events::Events));
     // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     api.register(Box::new(super::fonts::Fonts));
+    api.register(Box::new(super::controls::Controls));
     // Films & Screenshots: the owner's films and screenshots, and the film
     // player (docs/apps/studio/films.md).
     api.register(Box::new(super::films::Films));

@@ -493,9 +493,13 @@ pub fn instance_surfaces(
     Ok(out)
 }
 
+mod location;
+pub use location::{Location, Locations};
+
 /// Every scenario BSP's collision surfaces, classified.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LevelCollision {
+    pub locations: Locations,
     /// The scenario's BSP tags, in order.
     pub bsps: Vec<TagId>,
     pub surfaces: Vec<CollisionSurface>,
@@ -513,7 +517,7 @@ impl LevelCollision {
             ..Self::default()
         };
         for (i, &id) in out.bsps.clone().iter().enumerate() {
-            type Got = (Option<Bsp>, crate::Result<Vec<CollisionSurface>>);
+            type Got = (Option<Bsp>, Vec<i16>, crate::Result<Vec<CollisionSurface>>);
             let read = (|| -> crate::Result<Got> {
                 let address = map
                     .tag(id)?
@@ -523,13 +527,17 @@ impl LevelCollision {
                 let bytes = map.read_tag_bytes(id)?;
                 Ok((
                     structure_collision(&bytes, address)?,
+                    TagView::new(&bytes, address).block(&bytes, 0x2c, 8)
+                        .unwrap_or_default().iter().map(|r| i16::from_le_bytes([r[0], r[1]])).collect(),
                     instance_surfaces(i, &bytes, address),
                 ))
             })();
             match read {
-                Ok((bsp, instances)) => {
+                Ok((bsp, clusters, instances)) => {
                     if let Some(bsp) = bsp {
                         out.surfaces.extend(surfaces_of(i, &bsp));
+                        let tree = Bsp { nodes: bsp.nodes, planes: bsp.planes, ..Default::default() };
+                        out.locations.trees.push((i, tree, clusters));
                     }
                     match instances {
                         Ok(s) => out.surfaces.extend(s),
@@ -539,6 +547,7 @@ impl LevelCollision {
                 Err(e) => out.errors.push((i, e.to_string())),
             }
         }
+        out.index_floors();
         classify(&mut out.surfaces, render);
         Ok(out)
     }
@@ -688,7 +697,7 @@ mod tests {
         let mut level = LevelCollision {
             bsps: vec![TagId(1)],
             surfaces: surfaces_of(0, &room()),
-            errors: Vec::new(),
+            ..Default::default()
         };
         classify(&mut level.surfaces, &room_render());
         let ray = Ray {

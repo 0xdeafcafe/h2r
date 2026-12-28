@@ -121,12 +121,12 @@ impl Told {
         let change = match lane {
             VrLane::Network | VrLane::Headset if self.stand_in => "The stand-in only pretends these. Change what it pretends, or measure with a headset",
             VrLane::Game if longest(&[VrHop::Pose, VrHop::Record, VrHop::Gpu, VrHop::Readback]) == Some(VrHop::Gpu) => {
-                "The GPU takes the longest. Lower Edge detail in the Stream pane: the middle stays as sharp"
+                "Lower Edge detail in Comfort to reduce GPU time. The centre stays sharp"
             }
             VrLane::Game => "The game's own work takes the longest, so fewer pixels will not help. Pick a late picture to see which part",
-            VrLane::Encoder => "Lower Edge detail in the Stream pane: fewer pixels are quicker to encode, and the middle stays as sharp",
-            VrLane::Network => "Lower Highest rate in the Stream pane, or use a cable where it is the network",
-            VrLane::Headset => "Lower Highest rate or Edge detail in the Stream pane: less is quicker to decode",
+            VrLane::Encoder => "Lower Edge detail in Comfort to shorten encoding. The centre stays sharp",
+            VrLane::Network => "Try a lower Highest rate in Comfort, or use a cable",
+            VrLane::Headset => "Lower Highest rate or Edge detail in Comfort to shorten decoding",
         };
         said(Some(false), Some(lane), line, change)
     }
@@ -164,8 +164,28 @@ struct Measuring {
     seen: bool,
 }
 
+/// One file operation, independent of the tuning history. Only a deleted
+/// measurement needs to retain its frame data.
+#[derive(Debug)]
+enum FileEdit {
+    Kept(Entry),
+    Renamed(Entry, String),
+    Removed(Entry, Rc<Run>),
+}
+
+#[derive(Debug)]
+struct Previous {
+    edit: FileEdit,
+    shown: Shown,
+    against: Option<String>,
+    picked: Option<u64>,
+    session: Option<u64>,
+    held: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Frames {
+    previous: Option<Previous>,
     live: Rc<Run>,
     /// The game read, by its session, and where to read on.
     session: Option<u64>,
@@ -308,6 +328,8 @@ impl Frames {
         (run.head.ended, run.head.pacing) = (now, pacing);
         run.head.name = format!("{}, {}", if run.head.stand_in { "Stand-in" } else { "Headset" }, crate::app::films::date_line(now));
         let id = self.runs.add(run)?;
+        let entry = self.runs.entry(&id).expect("just added").clone();
+        self.remember(FileEdit::Kept(entry));
         self.show(Shown::Kept(id.clone()));
         Ok(id)
     }
@@ -331,8 +353,62 @@ impl Frames {
         }
     }
 
+    fn remember(&mut self, edit: FileEdit) {
+        self.previous = Some(Previous {
+            edit, shown: self.shown.clone(), against: self.against.clone(),
+            picked: self.picked, session: self.session, held: self.held,
+        });
+    }
+
+    pub fn undo_name(&self) -> Option<&'static str> {
+        Some(match &self.previous.as_ref()?.edit {
+            FileEdit::Kept(_) => "Undo keeping the measurement",
+            FileEdit::Renamed(..) => "Undo renaming the measurement",
+            FileEdit::Removed(..) => "Restore the deleted measurement",
+        })
+    }
+
+    pub fn undo_measurement(&mut self) -> Result<(), String> {
+        let prev = self.previous.as_ref().ok_or("No measurement edit to undo")?;
+        match &prev.edit {
+            FileEdit::Kept(e) if self.runs.unchanged(e) => self.runs.delete(&e.id)?,
+            FileEdit::Renamed(e, name) if self.runs.unchanged(e) => self.runs.rename(&e.id, name)?,
+            FileEdit::Removed(e, run) => self.runs.restore(e, run)?,
+            _ => return Err("The measurement has changed on disk".into()),
+        }
+        self.shown = prev.shown.clone();
+        self.against = prev.against.clone();
+        self.picked = prev.picked.filter(|_| self.shown != Shown::Live || prev.session == self.session);
+        if prev.session == self.session {
+            self.held = prev.held;
+        }
+        self.previous = None;
+        self.told = None;
+        self.was = None;
+        Ok(())
+    }
+
+    pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let before = self.runs.entry(id).ok_or("Measurement not found")?.head.name.clone();
+        if before == name.trim() {
+            return Ok(());
+        }
+        self.runs.rename(id, name)?;
+        let entry = self.runs.entry(id).expect("just renamed").clone();
+        self.remember(FileEdit::Renamed(entry, before));
+        Ok(())
+    }
+
     pub fn delete(&mut self, id: &str) -> Result<(), String> {
+        let run = self.runs.get(id)?;
+        let entry = self.runs.entry(id).ok_or("Measurement not found")?.clone();
+        if !self.runs.unchanged(&entry) {
+            return Err("The measurement has changed on disk".into());
+        }
         self.runs.delete(id)?;
+        self.remember(FileEdit::Removed(entry, run));
+        self.told = None;
+        self.was = None;
         if self.shown == Shown::Kept(id.to_owned()) {
             self.show(Shown::Live);
         }

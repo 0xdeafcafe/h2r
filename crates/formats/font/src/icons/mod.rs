@@ -9,7 +9,7 @@
 //! ([`alias_unit`]), next to the retail glyphs, so one font holds every set
 //! and the runner picks one per character drawn ([`shown_unit`]).
 //!
-//! Every pixel here is computed from simple shapes and a 5x7 letter set made
+//! The built-in sets are computed from simple shapes and a 5x7 letter set made
 //! for this project. No retail glyph and no vendor artwork is stored or
 //! copied. `docs/platform/input/button-icons.md` has the design and the style rules.
 use std::collections::BTreeMap;
@@ -20,6 +20,8 @@ use crate::patch::Replacement;
 
 pub mod canvas;
 pub mod label;
+mod picture;
+pub use picture::{PICTURE_UNITS, picture, picture_replacement};
 
 use canvas::{
     Canvas, Rgba, both, circle, inner_outline, outline, polygon, round_rect, segment, white,
