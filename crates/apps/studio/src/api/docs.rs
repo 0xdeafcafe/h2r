@@ -343,9 +343,15 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     ),
                 ));
             }
+            // As a person's Close: with the level go the tabs of its tags, and
+            // the page they were on.
+            if t == ToolKind::Scenario && app.session.is_open() {
+                app.sync_tabs();
+                run(app, Action::CloseDoc(Doc::Map), p.bool("discard")?)?;
+                return Ok(json!({ "closed": true }));
+            }
+            // Drafts left of a level that is closed already go with "discard".
             if t == ToolKind::Scenario && p.bool("discard")? {
-                // Its sky, its words and its cutscenes too, as Discard in the
-                // window's question does.
                 app.pending_beyond_tools(&Action::CloseDoc(Doc::Map), true);
             }
             app.close_tool(t);

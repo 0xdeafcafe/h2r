@@ -401,6 +401,33 @@ impl App {
         Ok(())
     }
 
+    /// Brings the World's camera round to the front of a face, near enough to
+    /// see it by, where nothing of the level is in the way.
+    pub(crate) fn frame_inspected(&mut self, face: &Explained) {
+        use scenario_edit::geometry::{Ray, add, dot, scale, sub};
+        /// Of the picture the face takes: what it lies in is seen round it.
+        const ROOM: f32 = 1.6;
+        /// How far off the face its own surface is left behind.
+        const OFF: f32 = 0.05;
+        let (at, normal) = (face.face.positions, face.face.face_normal);
+        let middle: [f32; 3] = std::array::from_fn(|k| (at[0][k] + at[1][k] + at[2][k]) / 3.0);
+        let far = |a: [f32; 3], b: [f32; 3]| {
+            let d = sub(a, b);
+            dot(d, d).sqrt()
+        };
+        let radius = at.iter().map(|p| far(*p, middle)).fold(0.0, f32::max) * ROOM;
+        let from = add(middle, scale(normal, OFF));
+        let cam = crate::camera::facing(self.session.camera(), normal);
+        let to = crate::camera::frame_sphere_clear(&cam, middle, radius, |dir| {
+            // Behind the face there is no room at all.
+            if dot(dir, normal) <= 0.0 {
+                return Some(0.0);
+            }
+            Some(far(self.session.surface_hit(&Ray { origin: from, dir })?, from))
+        });
+        *self.session.camera_mut() = to;
+    }
+
     fn inspect_sync(&mut self) {
         let rev = Some(self.session.world_rev());
         if self.inspect_cache.rev == rev {

@@ -260,12 +260,17 @@ impl Painter {
 }
 
 impl App {
-    /// Starts over for another level. Once a frame.
-    pub(crate) fn pictures_follow(&mut self) {
+    /// Lets go of what is of the level that was open before.
+    fn pictures_of_this_level(&mut self) {
         let world = self.session.world_rev();
         if self.colours.pictures.world != world {
             self.colours.pictures = Pictures { world, ..Pictures::default() };
         }
+    }
+
+    /// Starts over for another level. Once a frame.
+    pub(crate) fn pictures_follow(&mut self) {
+        self.pictures_of_this_level();
         self.pictures_read_on();
         self.pictures_paint();
     }
@@ -446,6 +451,9 @@ impl App {
     }
 
     fn pictures_put(&mut self, recipes: &[(TagId, Recolour)], with: Option<u64>) -> Result<Vec<String>, String> {
+        // No frame may have been drawn since the level opened, and the next
+        // would drop this step with what the level before had.
+        self.pictures_of_this_level();
         let after: Vec<(TagId, Recolour)> = recipes
             .iter()
             .filter(|(tag, how)| self.recolour_kept(*tag).unwrap_or_default() != *how)

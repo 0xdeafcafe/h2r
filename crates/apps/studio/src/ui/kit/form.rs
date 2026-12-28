@@ -221,7 +221,7 @@ impl Property<'_> {
         let room = ui.content_region_avail()[0];
         let mut hit = RowHit::default();
         // The name's part has the space before the field in it.
-        let label_w = (size::LABEL_W + space::tab()).min(name_room(room - PROPERTY_TRAIL));
+        let label_w = property_label(room, NAMES.get());
         let field_h = size::field();
         let height = size::PROPERTY.max(field_h);
         let name = self.name(ui, x, label_w, height, true, &mut hit);
@@ -325,6 +325,31 @@ const MARK_HIT_PAD: f32 = 2.0;
 /// A page's rows stand a little further apart than a tag's, which are many.
 fn row_height() -> f32 {
     if on_page() { PAGE_ROW } else { size::form_row() }
+}
+
+thread_local! {
+    /// How wide the names of the rows being drawn are ([`names_whole`]).
+    static NAMES: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
+
+/// Draws [`Property`] rows called `names` in one name column that is wide
+/// enough for all of them, as far as the pane leaves the fields room.
+pub(crate) fn names_whole<'a, T>(ui: &Ui, names: impl IntoIterator<Item = &'a str>, draw: impl FnOnce() -> T) -> T {
+    struct Restore(f32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            NAMES.set(self.0);
+        }
+    }
+    let widest = names.into_iter().map(|name| ui.calc_text_size(name)[0]).fold(0.0_f32, f32::max);
+    let _restore = Restore(NAMES.replace(widest.ceil()));
+    draw()
+}
+
+/// A property row's name column in `room`, with the space before the field,
+/// when the widest of its names is `names`.
+fn property_label(room: f32, names: f32) -> f32 {
+    (size::LABEL_W.max(names) + space::tab()).min(name_room(room - PROPERTY_TRAIL))
 }
 
 /// The most a name takes of `room`: a pane too narrow for both cuts the
@@ -975,6 +1000,14 @@ mod tests {
             assert_eq!(value, 440.0);
         }
         assert_eq!(form_columns(500.0, 0), (208.0, 292.0));
+    }
+
+    #[test]
+    fn a_property_s_name_column_grows_for_long_names_and_leaves_the_field_a_place() {
+        assert_eq!(property_label(304.0, 0.0), 108.0);
+        assert_eq!(property_label(304.0, 60.0), 108.0, "short ones stand as everywhere");
+        assert_eq!(property_label(304.0, 140.0), 148.0);
+        assert_eq!(property_label(304.0, 900.0), name_room(288.0));
     }
 
     #[test]

@@ -13,8 +13,10 @@
 //! A snipped definition lives in the session's undo state. A save holds it
 //! as part of the rooms: [`GeometrySession::settle_pieces`] puts each
 //! placement into the cluster it was cut from, and until then a save is
-//! refused by name ([`SNIPPED_SAVE_REFUSAL`]).
+//! refused by name ([`SNIPPED_SAVE_REFUSAL`]). The level's picture has them
+//! there all the while ([`GeometrySession::changes_seen`]).
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 #[path = "surgery_join.rs"]
@@ -170,8 +172,9 @@ impl GeometrySession {
         self.state.snipped.iter().map(|d| d.placements.len()).sum()
     }
 
-    /// Each placement as faces of the cluster its piece was cut from.
-    fn settling(&self) -> Settling {
+    /// The steps that make each placement faces of the cluster its piece was
+    /// cut from.
+    fn set_in(&self) -> Vec<(Target, Vec<MeshOp>)> {
         let mut steps: Vec<(Target, Vec<MeshOp>)> = Vec::new();
         for d in &self.state.snipped {
             for p in &d.placements {
@@ -183,9 +186,46 @@ impl GeometrySession {
                 }
             }
         }
+        steps
+    }
+
+    /// `t`'s mesh with `ops` done.
+    fn with_ops(&self, t: Target, ops: &[MeshOp]) -> Result<Mesh, Error> {
+        let mut mesh = Mesh::clone(self.mesh(t).ok_or_else(|| Error::NotOpen(t.id()))?);
+        mesh.apply_all(ops).map_err(|(i, e)| Error::Op(i, e))?;
+        Ok(mesh)
+    }
+
+    /// What a picture of the level shows: [`Self::changes`], with each placed
+    /// piece as faces of the room it was cut from, as a save would hold it.
+    /// They are drawn where they stand, sealed or not, and the collision is
+    /// without them. For a copy that is only looked at.
+    pub fn changes_seen(&self) -> Result<Patches, Error> {
+        let steps = self.set_in();
+        let rooms = steps.iter().map(|(t, ops)| self.with_ops(*t, ops).map(|mesh| (*t, mesh)));
+        self.collect(false, &rooms.collect::<Result<Vec<_>, Error>>()?)
+    }
+
+    /// Changes when a picture of the placed pieces does; 0 with none.
+    pub fn placed_stamp(&self) -> u64 {
+        if self.placed_pieces() == 0 {
+            return 0;
+        }
+        let mut h = DefaultHasher::new();
+        for d in &self.state.snipped {
+            (Arc::as_ptr(&d.mesh) as usize, d.placements.len()).hash(&mut h);
+            for p in &d.placements {
+                (p.scale.to_bits(), p.basis.map(|v| v.map(f32::to_bits)), p.position.map(f32::to_bits)).hash(&mut h);
+            }
+        }
+        h.finish()
+    }
+
+    /// [`Self::set_in`], when the structures stay sealed with them.
+    fn settling(&self) -> Settling {
+        let steps = self.set_in();
         for (t, ops) in &steps {
-            let mut mesh = Mesh::clone(self.mesh(*t).ok_or_else(|| (Error::NotOpen(t.id()), None))?);
-            mesh.apply_all(ops).map_err(|(i, e)| (Error::Op(i, e), None))?;
+            let mesh = self.with_ops(*t, ops).map_err(|e| (e, None))?;
             let before = self.sealed(t.tag);
             let added = self.sealed_with(t.tag, Some((*t, &mesh))).added_since(&before, 0);
             if !added.is_sealed() {

@@ -31,7 +31,7 @@ use crate::ui::kit::pane_head::PaneHead;
 use crate::ui::kit::tile::Plate;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{across, disabled, scroll};
+use crate::ui::kit::touch::{across, disabled, over_bar, scroll};
 use crate::ui::kit::words::{self, Words};
 use crate::ui::kit::{bar, menu, row};
 use crate::ui::picture_actions;
@@ -437,11 +437,13 @@ impl Kit {
             let count = if short { common + 1 } else { all.len() };
             let pad = Pad { top: space::EDGE, ..Pad::sides(space::EDGE, space::GROUP) };
             layout::column(ui, |column| column.inset(pad, |strip| {
-                let labels = size::ROW + size::CAPTION_LINE;
-                let width = ((room[1] - pad.top - pad.bottom - labels) / 0.75).floor().clamp(size::VALUE_ROW_INLINE, VIEW_PICTURE);
+                let labels = size::row() + size::CAPTION_LINE;
+                let width_in = |tall: f32| ((tall - pad.top - pad.bottom - labels) / 0.75).floor().clamp(size::VALUE_ROW_INLINE, VIEW_PICTURE);
+                let gaps = count.saturating_sub(1).max(1) as f32;
+                let wide = width_in(room[1]).mul_add(count as f32, space::WORD * gaps) + pad.left + pad.right;
+                let width = width_in(over_bar(ui, room, wide));
                 let height = Plate::height(width) + size::CAPTION_LINE;
                 let cells = vec![Len::Is(width); count];
-                let gaps = count.saturating_sub(1).max(1) as f32;
                 let gap = ((strip.width() - width * count as f32) / gaps).max(space::WORD);
                 let total = width.mul_add(count as f32, gap * gaps);
                 strip.put(|_| layout::across(ui, [total, height], &cells, gap, |i, cell| {

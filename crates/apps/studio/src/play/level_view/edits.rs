@@ -39,6 +39,9 @@ pub(super) struct Painting {
 struct Mark {
     /// `Session::art_rev`.
     art: u64,
+    /// The pieces that were cut free and where they stand: no save writes
+    /// them, so the session does not count them.
+    pieces: u64,
     /// The lightmaps were replaced while the same level was open.
     bake: u64,
     /// Each edited bitmap that only a copy shows whole, at its stamp.
@@ -188,6 +191,7 @@ impl Edits {
         };
         Mark {
             art: app.session.art_rev(),
+            pieces: app.modeling.session.placed_stamp(),
             bake: self.bake,
             bitmaps: textures
                 .open
@@ -260,7 +264,7 @@ impl Edits {
         let Job { mut params, .. } = Job::of(app).ok_or("no level is open")?;
         let source = app.session.source().ok_or("no level is open")?.clone();
         let scenario = app.session.scenario().ok_or("the level has no scenario")?;
-        let snapshot = PreviewSnapshot::showing(scenario, &app.geometry_writes(), &app.bitmap_changes());
+        let snapshot = PreviewSnapshot::showing(scenario, &app.geometry_seen(), &app.bitmap_changes());
         self.copies += 1;
         let map = files.join(format!("edit-{}.map", self.copies));
         let last = self.file.replace(map.clone());

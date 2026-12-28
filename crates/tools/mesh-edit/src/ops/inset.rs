@@ -20,6 +20,9 @@ struct Side {
     corner_a: Corner,
     corner_b: Corner,
     laid: Laid,
+    /// Along the edge, and across it into the face.
+    along: Vec3,
+    into: Vec3,
     material: u16,
     group: u16,
 }
@@ -27,7 +30,7 @@ struct Side {
 /// How a face's pictures lie on it: what each coordinate gains for a move
 /// along `e1` and `e2`, two edges of the face's widest corner.
 #[derive(Copy, Clone, Default)]
-struct Laid {
+pub(super) struct Laid {
     e1: Vec3,
     e2: Vec3,
     uv: [Vec2; 2],
@@ -37,7 +40,7 @@ struct Laid {
 impl Laid {
     /// `corner` moved by `d` over the face, so the pictures stay where they
     /// lie. What `d` has off the face's plane counts for nothing.
-    fn slid(&self, corner: Corner, d: Vec3) -> Corner {
+    pub(super) fn slid(&self, corner: Corner, d: Vec3) -> Corner {
         let n = math::cross(self.e1, self.e2);
         let area = math::dot(n, n);
         if area == 0.0 || d == [0.0; 3] {
@@ -52,6 +55,18 @@ impl Laid {
             ..corner
         }
     }
+
+    /// `corner`, on the edge that runs along `edge`, carried off the face by
+    /// `d` up a side that stands on that edge. The picture turns the edge and
+    /// goes on up the side at its own size: the side shows what lay as far
+    /// `into` the face. The light has no place there yet and stays.
+    pub(super) fn up_a_side(&self, corner: Corner, edge: Vec3, into: Vec3, d: Vec3) -> Corner {
+        let edge = math::normalize(edge);
+        let along = math::scale(edge, math::dot(d, edge));
+        let height = math::length(math::sub(d, along));
+        let up = self.slid(corner, math::add(along, math::scale(into, height)));
+        Corner { lightmap: corner.lightmap, ..up }
+    }
 }
 
 impl Mesh {
@@ -63,9 +78,11 @@ impl Mesh {
     /// at most four times as far), and the region's verts move along the
     /// region's normal by `depth`. A side quad takes material and group from
     /// the face beside it. The pictures stay where they lay on the faces:
-    /// each moved corner takes the coordinates of its new place. Selects
-    /// the inset faces. Counts, for a region with border `B` and border
-    /// verts `Vb`: V +|Vb|, E +|B| + |Vb|, F +|B|.
+    /// each moved corner takes the coordinates of its new place, and on a
+    /// side of no `thickness`, which stands straight up, they go up it by its
+    /// height as `ExtrudeFaces`'s do. Selects the inset faces. Counts, for a
+    /// region with border `B` and border verts `Vb`: V +|Vb|,
+    /// E +|B| + |Vb|, F +|B|.
     pub(crate) fn inset(&mut self, thickness: f32, depth: f32, individual: bool) -> Result<(), MeshError> {
         if !thickness.is_finite() || thickness < 0.0 || !depth.is_finite() {
             return Err(MeshError::BadInput("thickness: not negative; depth: finite".into()));
@@ -88,7 +105,7 @@ impl Mesh {
         Ok(())
     }
 
-    fn laid(&self, f: FaceId) -> Laid {
+    pub(super) fn laid(&self, f: FaceId) -> Laid {
         let (at, corners) = (self.face_positions(f), self.face_corners(f));
         let mut widest = (0.0, Laid::default());
         for i in 0..at.len() {
@@ -147,19 +164,20 @@ impl Mesh {
             let (mut corner_a, mut corner_b) = (lp.attrs.fresh(), next.attrs.fresh());
             corner_a.normal = [0.0; 3];
             corner_b.normal = [0.0; 3];
+            // The face is to the left of a -> b, seen from its front.
+            let along = math::sub(self.position(next.v), self.position(lp.v));
+            let into = math::normalize(math::cross(self.face_normal(lp.f), along));
             let side = Side {
                 a: lp.v,
                 b: next.v,
                 corner_a,
                 corner_b,
                 laid: self.laid(lp.f),
+                along,
+                into,
                 material: face.material,
                 group: face.group,
             };
-            // The face is to the left of a -> b, seen from its front.
-            let n = self.face_normal(lp.f);
-            let along = math::sub(self.position(side.b), self.position(side.a));
-            let into = math::normalize(math::cross(n, along));
             if into != [0.0; 3] {
                 inward.entry(side.a).or_default().push(into);
                 inward.entry(side.b).or_default().push(into);
@@ -206,7 +224,10 @@ impl Mesh {
             self.rebuild_face(f, &poly)?;
         }
         for side in sides {
-            let inner = |v: &VertId, corner| side.laid.slid(corner, shift.get(v).copied().unwrap_or_default());
+            let inner = |v: &VertId, corner| {
+                let d = shift.get(v).copied().unwrap_or_default();
+                if thickness == 0.0 { side.laid.up_a_side(corner, side.along, side.into, d) } else { side.laid.slid(corner, d) }
+            };
             let poly = Poly {
                 verts: vec![side.a, side.b, copies[&side.b], copies[&side.a]],
                 corners: vec![side.corner_a, side.corner_b, inner(&side.b, side.corner_b), inner(&side.a, side.corner_a)],

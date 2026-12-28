@@ -199,7 +199,10 @@ plan draft, block-out document, edit-mode target or the map's timeline). A
 change of the level's own sky made with another tool in hand, as
 `skybox.arrange` does, goes before the ground's and the map's steps while it is
 newer than they are (`App::sky_next`, **Test**
-`undo_with_the_ground_in_hand_takes_a_later_change_of_the_sky_first`). The
+`undo_with_the_ground_in_hand_takes_a_later_change_of_the_sky_first`). So does
+a recolour of the level's pictures made with the ground, the geometry or the
+sky in hand (`App::recolour_next`, **Test**
+`a_recolour_is_undone_with_the_geometry_in_hand`). The
 Cinematics page in front is the cinematic's history alone
 (`EditOwner::Cinematic`, [cinematics.md](cinematics.md#undo)),
 never the session behind it. The game type page's Presets lens in front is

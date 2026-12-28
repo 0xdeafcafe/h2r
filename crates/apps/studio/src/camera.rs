@@ -489,6 +489,21 @@ pub fn frame_sphere(cam: &Camera, center: Vec3, radius: f32) -> Camera {
     }
 }
 
+/// `cam` where it sees the front of a surface that faces along `normal`: as it
+/// looks when it does, else turned round to it, and never straight up or down.
+pub fn facing(cam: &Camera, normal: Vec3) -> Camera {
+    /// The least of the front that is seen, as a cosine.
+    const SEEN: f32 = 0.5;
+    const STEEPEST: f32 = 0.96;
+    let to = Camera { exact: None, ..*cam };
+    if dot(to.forward(), normal) <= -SEEN {
+        return to;
+    }
+    let level = normal[0].hypot(normal[1]);
+    let yaw = if level > 0.1 { normal[1].atan2(normal[0]) } else { to.yaw };
+    Camera { yaw, pitch: normal[2].atan2(level).clamp(-STEEPEST, STEEPEST), ..to }
+}
+
 /// [`frame_sphere`] with nothing solid between the eye and the sphere's
 /// middle: from the way `cam` looks, else from the nearest way round that is
 /// clear, else as far back as there is room for. `room` is how far it is from
@@ -906,6 +921,16 @@ mod tests {
         let near = frame_sphere_clear(&c, [0.0; 3], 0.5, |_| Some(1.2));
         assert!((near.distance - 1.0).abs() < 1e-5 && near.yaw == plain.yaw);
         assert_eq!(frame_sphere_clear(&c, [0.0; 3], 0.5, |_| Some(0.1)), plain, "shut in all round");
+    }
+
+    #[test]
+    fn a_camera_turns_to_the_front_of_a_surface_it_sees_from_behind() {
+        let c = cam();
+        for n in [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, -0.6, 0.8], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]] {
+            let to = facing(&c, n);
+            assert!(dot(to.forward(), n) <= -0.5, "{n:?}: {:?}", to.forward());
+            assert_eq!(facing(&to, n), to, "one that sees it stays");
+        }
     }
 
     #[test]

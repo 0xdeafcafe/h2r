@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::attrs::Corner;
 use crate::error::MeshError;
 use crate::ids::{EdgeId, FaceId, VertId};
-use crate::math::Vec3;
+use crate::math::{self, Vec3};
 use crate::mesh::{Mesh, Poly, face_flags};
 use crate::ops::Affine;
 
@@ -40,7 +40,9 @@ impl Mesh {
     /// one. Each vert on `B` is copied, `S` is rewired to the copies (its
     /// faces keep their ids), and a quad joins each edge of `B` to its
     /// copy. Interior verts of `S` stay `S`'s. Copies and interior verts
-    /// then move by `offset`. Counts: V +|Vb|, E +|B| + |Vb|, F +|B|.
+    /// then move by `offset`. The picture on a side goes on from the edge it
+    /// stands on, up the side by its height. Counts: V +|Vb|, E +|B| + |Vb|,
+    /// F +|B|.
     ///
     /// No quad is made on an edge of `seam` (`ExtrudeAcross`): the region
     /// goes on past it in another mesh, whose copies land on these.
@@ -78,7 +80,12 @@ impl Mesh {
             let lp = self.l(l);
             let next = self.l(lp.next);
             let face = self.f(lp.f);
-            sides.push((lp.v, next.v, lp.attrs.fresh(), next.attrs.fresh(), face.material, face.group));
+            let along = math::sub(self.position(next.v), self.position(lp.v));
+            let into = math::normalize(math::cross(self.face_normal(lp.f), along));
+            let laid = self.laid(lp.f);
+            let low = [lp.attrs.fresh(), next.attrs.fresh()];
+            let high = low.map(|corner| laid.up_a_side(corner, along, into, offset));
+            sides.push((lp.v, next.v, low, high, face.material, face.group));
         }
 
         let mut copies = BTreeMap::new();
@@ -92,10 +99,10 @@ impl Mesh {
             self.rebuild_face(f, &poly)?;
         }
         let mut new_faces = Vec::new();
-        for (a, b, ca, cb, material, group) in sides {
+        for (a, b, low, high, material, group) in sides {
             let poly = Poly {
                 verts: vec![a, b, copies[&b], copies[&a]],
-                corners: vec![ca, cb, cb, ca],
+                corners: vec![low[0], low[1], high[1], high[0]],
                 material,
                 group,
                 flags: face_flags::LIGHTMAP_STALE,

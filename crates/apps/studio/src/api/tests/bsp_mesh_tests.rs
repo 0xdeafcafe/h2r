@@ -450,6 +450,10 @@ fn a_tree_snipped_to_an_instance_leaves_the_structure_sealed_and_a_copy_is_a_pla
     assert_eq!(s["collision"]["state"], "in_step");
     // It can be saved, but for the switch every geometry write waits on.
     assert_eq!(s["save_refusal"], crate::app::modeling::UNVERIFIED_REFUSAL);
+    // Until it is, the World's own copy has it where it stands.
+    let seen = app.geometry_seen();
+    assert_eq!((seen.refusal, seen.raw_appends.is_empty()), (None, false));
+    assert!(app.geometry_writes().refusal.is_some(), "no other copy has it");
 
     let s = call(
         &mut api,

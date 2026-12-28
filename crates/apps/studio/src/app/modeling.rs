@@ -597,11 +597,24 @@ impl App {
         GeometryChanges { from_disc: false, ..self.geometry_edits() }
     }
 
+    /// [`Self::geometry_writes`] with the pieces that were cut free where they
+    /// stand: the World's picture, which nothing walks on. Any other copy says
+    /// they are no part of the level yet.
+    #[cfg(feature = "native")]
+    pub(crate) fn geometry_seen(&self) -> GeometryChanges {
+        GeometryChanges { from_disc: false, ..self.geometry_edits_of(GeometrySession::changes_seen) }
+    }
+
     fn geometry_edits(&self) -> GeometryChanges {
+        self.geometry_edits_of(GeometrySession::changes)
+    }
+
+    /// The patches `made` gives of the open meshes, as the changes of a copy.
+    fn geometry_edits_of(&self, made: impl Fn(&GeometrySession) -> Result<geometry_edit::Patches, geometry_edit::Error>) -> GeometryChanges {
         let g = &self.modeling.session;
         let mut c = GeometryChanges::default();
         if g.has_changes() {
-            match g.changes() {
+            match made(g) {
                 Ok(p) => {
                     c.from_disc = p.from_disc;
                     // A grown section's dependent writes save as ordinary

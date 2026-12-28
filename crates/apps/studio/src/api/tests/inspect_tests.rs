@@ -177,6 +177,18 @@ fn a_face_is_explained_from_the_level_with_no_game() {
 
     let shown = call(&mut api, &mut app, m::INSPECT_FACE, json!({"address":v["address"],"show":true}));
     assert_eq!(shown, v);
+    // It is seen from its front and near, and choosing an edge of it does not
+    // move a camera that went elsewhere since.
+    let corner = |n: usize, k: usize| v["triangle"]["positions"][n][k].as_f64().unwrap() as f32;
+    let camera = *app.session.camera();
+    for k in 0..3 {
+        assert!((camera.target[k] - (corner(0, k) + corner(1, k) + corner(2, k)) / 3.0).abs() < 1e-3);
+    }
+    let toward: f32 = (0..3).map(|k| camera.forward()[k] * v["face_normal"][k].as_f64().unwrap() as f32).sum();
+    assert!(toward < -0.4, "{toward}");
+    app.session.camera_mut().distance = 77.0;
+    call(&mut api, &mut app, m::INSPECT_FACE, json!({"address":v["address"],"show":true,"edge":0}));
+    assert_eq!(app.session.camera().distance, 77.0);
     assert_eq!(app.world_tool(), crate::app::world_tool::WorldTool::Inspect);
     assert_eq!(app.pairing.inspect.landed.as_ref().unwrap().to_string(), "game:face/0/c0/0/1");
     assert!(app.pairing.inspect.on);

@@ -11,7 +11,7 @@ use crate::app::rules_edit::form::{Light, Read};
 use crate::ui::kit::button::{Button, Tone, tick};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number, Slider};
-use crate::ui::kit::form::{Property, RowHit};
+use crate::ui::kit::form::{self, Property, RowHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::bar;
 use crate::ui::kit::layout::{self, Area, Dock, Pad};
@@ -286,7 +286,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     rules.refresh();
     let mut asked = None;
     area.scroll(ui, "##rules-options", |col| {
-        col.put(|_| asked = rows(ui, side, &read, &was, &cx.app.rules));
+        let names = read.options.iter().map(|o| o.label.as_str()).chain(read.light.iter().map(|l| light_does(l.name).0));
+        col.put(|_| asked = form::names_whole(ui, names, || rows(ui, side, &read, &was, &cx.app.rules)));
         col.put(|_| check::requirements(cx, &mut side.requirements));
     });
     let rules = &mut cx.app.rules;

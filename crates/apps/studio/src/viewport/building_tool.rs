@@ -23,6 +23,7 @@ use crate::app::building::rooms::Picked;
 use crate::app::building::{BuildingTool, InHand, pulled};
 use crate::app::rays::axis_param;
 use crate::app::world_tool::BuildingView;
+use crate::camera::frame_sphere;
 use crate::theme;
 use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
 
@@ -323,6 +324,11 @@ impl ViewportView {
             let at = self.building_ground(stage, &before);
             stage.desk_mut().building.set_ghost(at.map(|at| Stand { at, turn: 0.0 }));
         }
+        if let Some((middle, radius)) = stage.desk_mut().building.first_seen() {
+            let to = Camera { exact: None, ..frame_sphere(stage.desk().session.camera(), middle, radius) };
+            self.camera.go_to(stage.desk_mut().session.camera_mut(), to);
+            crate::perf::keep_drawing("building in hand");
+        }
         if !free || !on_picture {
             return false;
         }
@@ -491,6 +497,29 @@ mod tests {
         let off = Pointer::at(camera([0.0; 3]), [1.2, 0.5], SIZE[0] / SIZE[1]);
         assert!(!frame(&mut app, &mut view, &off, Press::default()));
         assert!(app.building.ghost().is_some() && app.building.is_carried());
+    }
+
+    /// The camera goes to the whole of it, and is the person's from then on.
+    #[test]
+    fn the_camera_goes_once_to_one_that_comes_in_hand() {
+        let stand = [300.0, 40.0, 0.0];
+        let (mut app, mut view) = down(stand);
+        view.camera.smooth = false;
+        let off = Pointer::at(camera([0.0; 3]), [1.2, 0.5], SIZE[0] / SIZE[1]);
+        frame(&mut app, &mut view, &off, Press::default());
+        let hand = app.building.hand().unwrap().clone();
+        let (seen, ghost) = (*app.session.camera(), app.building.ghost().unwrap());
+        let size = hand.held.judged.size;
+        assert!((seen.target[0] - stand[0]).hypot(seen.target[1] - stand[1]) < size[0].hypot(size[1]));
+        for p in hand.lines.iter().flatten().filter(|p| p[2] >= 0.0) {
+            let on = seen.project(ghost.point(*p), SIZE[0] / SIZE[1]).expect("before the eye");
+            assert!(on.iter().all(|c| (0.0..=1.0).contains(c)), "{p:?} at {on:?}");
+        }
+
+        *app.session.camera_mut() = camera([0.0; 3]);
+        app.building.set_ghost(Some(Stand { at: [0.0; 3], turn: 90.0 }));
+        frame(&mut app, &mut view, &off, Press::default());
+        assert_eq!(*app.session.camera(), camera([0.0; 3]));
     }
 
     #[test]

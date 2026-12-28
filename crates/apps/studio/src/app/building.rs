@@ -174,6 +174,19 @@ impl Kept {
         }
     }
 
+    /// Round what of it stands above the ground, its middle over 0,0 and its
+    /// front to +x. None when nothing does.
+    fn sphere(&self) -> Option<(Vec3, f32)> {
+        let mass = match self {
+            Kept::Whole(hand) => &hand.held.mass,
+            Kept::Pieces(hand) => &hand.body.mass,
+        };
+        let ([low, high], _) = mass.standing()?;
+        let across: Vec3 = std::array::from_fn(|k| high[k] - low[k]);
+        let middle = std::array::from_fn(|k| (low[k] + high[k]) * 0.5);
+        Some((self.frame().point(middle), across.iter().map(|d| d * d).sum::<f32>().sqrt() * 0.5))
+    }
+
     /// Whether `next` can be this one changed: it goes where this one was.
     fn goes_on_as(&self, next: &Kept) -> bool {
         match (self, next) {
@@ -310,6 +323,8 @@ pub(crate) struct BuildingTool {
     ghost: Option<Stand>,
     /// The ghost goes with the pointer: a press puts it down.
     carried: bool,
+    /// It has just come in hand, and the camera has not gone to it.
+    unseen: bool,
     /// What the level has of the one in hand, and where.
     stood: Option<(Kept, Stand)>,
     /// The number of the one in hand in the map, and where the map's list had
@@ -589,6 +604,17 @@ impl BuildingTool {
         self.ghost = at;
     }
 
+    /// The middle and the size of one that has just come in hand and has a
+    /// place, once: the camera goes there.
+    pub(crate) fn first_seen(&mut self) -> Option<(Vec3, f32)> {
+        let (at, hand) = (self.ghost?, self.hand.as_ref()?);
+        if !std::mem::take(&mut self.unseen) {
+            return None;
+        }
+        let (middle, radius) = hand.sphere()?;
+        Some((at.point(middle), radius))
+    }
+
     /// Whether the ghost goes with the pointer.
     pub(crate) fn is_carried(&self) -> bool {
         self.carried && self.hand.is_some()
@@ -737,6 +763,7 @@ impl BuildingTool {
             Done::Opened { hand, name, file, standing } => {
                 let (stands, at) = (standing.map(|s| s.id), standing.map(|s| s.at));
                 self.take(Kept::Whole(Arc::new(*hand)), Some(Names { name, file, stands, at }));
+                self.unseen = true;
                 self.stood = standing.filter(|s| s.as_is).and_then(|s| Some((self.hand.clone()?, s.at)));
             }
             Done::Changed(hand) => self.take(Kept::Whole(Arc::new(*hand)), None),

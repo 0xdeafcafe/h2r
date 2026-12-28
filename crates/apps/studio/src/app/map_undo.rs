@@ -273,6 +273,32 @@ impl App {
         self.level_docs_next(false, made).is_some_and(|serial| serial > made && others.is_none_or(|other| serial < other))
     }
 
+    /// Whether the step Undo (`undo`), or Redo, takes next is a recolour of
+    /// the level's pictures while the tool in hand has steps of its own that
+    /// the map's are not among: the Textures pane and `bitmap.recolour` change
+    /// them whatever is held. It is then newer than what was done with the
+    /// tool, or older than what was undone with it. A tool whose steps have no
+    /// number on the map's counter takes its own first ([`App::edit_owner`]).
+    #[cfg(feature = "native")]
+    pub(super) fn recolour_next(&self, undo: bool) -> bool {
+        if self.front_page() != Page::World {
+            return false;
+        }
+        let Some((Stack::Pictures, serial)) = self.map_next(undo) else { return false };
+        let mesh = |undo| self.geometry_takes_undo().then(|| self.geometry_steps(undo).first().map(|step| step.0)).flatten();
+        let sheet = self.terrain.sheet().filter(|_| self.terrain.takes_undo());
+        let ground = |undo, made| sheet.and_then(|sheet| sheet.in_turn(undo, made).next()).map(number);
+        let sky = |undo| {
+            let next = if undo { self.sky_top() } else { self.sky_redo() };
+            next.filter(|_| self.environment_takes_undo()).map(|(_, serial)| serial)
+        };
+        let made = mesh(true).max(ground(true, 0)).max(sky(true)).unwrap_or(0);
+        if made >= serial {
+            return false;
+        }
+        undo || [mesh(false), ground(false, made), sky(false)].into_iter().flatten().all(|other| serial < other)
+    }
+
     /// The number of the step Undo takes next.
     pub(super) fn map_newest(&self) -> Option<u64> {
         self.map_top().map(|(_, serial)| serial)

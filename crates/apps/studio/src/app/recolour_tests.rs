@@ -84,3 +84,45 @@ fn what_a_picture_is_for_says_whether_it_has_colours() {
     assert!(why(Some(4), r"a\lit").unwrap().contains("the level's light"));
     assert!(why(Some(1), r"a\wall_multipurpose").unwrap().contains("channels"));
 }
+
+/// With the Geometry tool in hand Undo is the mesh's, which has no step for a
+/// recolour: it said there was nothing to undo, and the colour stayed.
+#[test]
+fn a_recolour_is_undone_with_the_geometry_in_hand() {
+    use crate::app::Action;
+    use crate::app::bsp_edit::BspAction;
+    use crate::app::bsp_whole::{WholeAction, WholeSelect};
+    use crate::app::world_tool::WorldTool;
+    use geometry_edit::mesh_edit::MeshOp;
+
+    let t = Temp::with("recolour-geometry", &fixture::fixture_with_textured_level());
+    let mut app = t.open();
+    app.sync_tags();
+    let id = floor(&app);
+    app.inline(|app| {
+        app.open_world().unwrap();
+        app.take_world_tool(WorldTool::Geometry).unwrap();
+        assert!(app.bsp.whole.is_some(), "the level's geometry is open");
+
+        app.pictures_change(&[(id, night())]).unwrap();
+        assert_eq!(app.edit_steps(true, 9), ["Recolour a picture"]);
+        app.dispatch(Action::Undo);
+        assert_eq!((app.recolour_kept(id), app.can_undo(), app.can_redo()), (None, false, true));
+        app.dispatch(Action::Redo);
+        assert_eq!((app.recolour_kept(id), app.can_redo()), (Some(night()), false));
+
+        // A change of the mesh made since is taken before it.
+        let whole = |app: &mut App, a| app.dispatch(Action::Bsp(BspAction::Whole(a)));
+        whole(app, WholeAction::Select(WholeSelect::All));
+        let up = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]];
+        whole(app, WholeAction::Op { ops: vec![MeshOp::Transform { matrix: up, pivot: None }], merge: None });
+        while app.recolour_kept(id).is_some() && app.can_undo() {
+            let first = app.geometry_can().0;
+            app.dispatch(Action::Undo);
+            assert_eq!(app.recolour_kept(id).is_some(), first, "the mesh's steps go first");
+        }
+        assert_eq!(app.recolour_kept(id), None);
+        app.dispatch(Action::Redo);
+        assert_eq!(app.recolour_kept(id), Some(night()), "and it is the first to come again");
+    });
+}

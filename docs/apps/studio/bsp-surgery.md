@@ -139,6 +139,12 @@ texture coordinates.
 `bsp.mesh.settle` and **Set them into the level** do it without a save. A
 save the format or the switch refuses leaves the placed pieces as they were.
 
+Until then the World's picture has them where they stand, with their
+materials: its copy of the level is written from
+`GeometrySession::changes_seen`, which puts each into its room without
+touching the draft, sealed or not. Its collision has them not. A running
+game and any other copy are not given them.
+
 ### Join two copies
 
 `bsp.mesh.sealed` lists the generated `caps` of each definition in index
@@ -311,7 +317,7 @@ walked into in the game.
 ## Not verified
 
 - Any surgery on a retail map; the tests use the invented level map.
-- The native world drawing a snipped instance (it draws as a wire only).
+- The native world drawing a snipped instance on a retail map.
 - The game colliding with a snipped instance (slice 6).
 
 ## Related
