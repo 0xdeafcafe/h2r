@@ -3,7 +3,7 @@
 Status: Partly built. What plays when, one clip on a timeline, and a face for
 a line. [Clip](#clip) is in, as [animation-editor.md](../animation-editor.md)
 has it with its limits, and so is [Lips](#lips), as [lips.md](../lips.md) has
-it with its; the graph is not. Drawn with the marine's
+it with its limits. The graph and table show the routes read from the tag. Drawn with the marine’s
 rifle clips, his grenade throw, Miranda's line and an empty clip.
 Code: `crates/apps/studio/src/ui/screens/clip/`, `crates/apps/studio/src/ui/screens/lips/`, `crates/apps/studio/src/app/lips.rs`, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/app/anim/player.rs`, `crates/apps/studio/src/app/lipsync.rs`, `crates/apps/studio/src/app/lipsync_face.rs`.
 Switch: none.

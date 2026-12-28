@@ -285,6 +285,14 @@ impl View {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        self.draw_mode(cx, s, false);
+    }
+
+    pub(super) fn preview(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        self.draw_mode(cx, s, true);
+    }
+
+    fn draw_mode(&mut self, cx: &mut Cx<'_, '_>, s: &Showing, preview: bool) {
         let (ui, room) = (cx.ui, cx.room);
         let corner = ui.cursor_screen_pos();
         let Some(c) = wearer(cx.app, s) else {
@@ -342,6 +350,26 @@ impl View {
             }
         };
         let seen = Seen { camera, size: room };
+        if preview {
+            let stage = Stage {
+                id: "clip-graph-preview",
+                tip: Tip::new("Preview", "Drag to turn the model. Scroll to zoom"),
+                picture: Some(texture),
+                icon: Icon::Players,
+                words: "",
+                busy: false,
+            };
+            let hit = stage.show(ui, room);
+            self.grip = None;
+            self.moved(ui, cx.app, s, &seen, &hit, corner);
+            let app = &mut *cx.app;
+            let frame = format!("frame {} of {}", app.anim.bench.frame(), s.frames.saturating_sub(1));
+            Over::new(corner, room).facts(ui, &c.name, &frame);
+            cx.studio.tags.keep_preview(RESTART, &OrbitRecord::from(app.anim.bench.view));
+            parts::left_out(cx, "clip-graph-left-out", corner, room, &lacks);
+            end_at(ui, [corner[0], corner[1] + room[1]]);
+            return;
+        }
         let app = &mut *cx.app;
         let here = keyed_here(app, s);
         let count = pose.nodes.len();
