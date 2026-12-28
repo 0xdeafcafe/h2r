@@ -1239,11 +1239,11 @@ impl Lay {
                 }
                 bar::gap(ui);
             }
-        } else if (!weapon || read.made.len() > 1) && has_room(wear_width + label_width("Material") + size::COMBO_MIN + bar::GAP) {
+        } else if (!weapon || read.made.len() > 1) && has_room(wear_width + label_width("Material") + size::WRAP_MATERIAL + bar::GAP) {
             let names: Vec<_> = read.made.iter().map(|m| if m.shader.is_empty() { "No material" } else { short(&m.shader) }).collect();
             let tip = Tip::new("Material", "The material whose texture is shown");
             bar::word(ui, "Material");
-            let to = Combo::new("model-lay-material-bar", tip, names[now], size::COMBO_MIN).icon(Icon::Material).bar().choose(ui, &names, now);
+            let to = Combo::new("model-lay-material-bar", tip, names[now], size::WRAP_MATERIAL).icon(Icon::Material).bar().choose(ui, &names, now);
             material = to.map(|n| read.made[n].material);
             bar::gap(ui);
         }

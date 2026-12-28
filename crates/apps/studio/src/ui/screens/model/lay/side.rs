@@ -22,7 +22,7 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
-use crate::ui::kit::piece::{PIECE, PieceCard};
+use crate::ui::kit::piece::{PIECE, PieceCard, PieceLayout};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -739,10 +739,10 @@ impl Lay {
         if width < PIECE[0] {
             return false;
         }
-        let gap = space::edge();
-        let cols = if footer { 10 } else { 5 };
-        // The number of cards in each clipped row is also the unit for reveal.
-        let across = (((width + gap) / (PIECE[0] + gap)) as usize).clamp(1, cols);
+        let gap = if footer { space::edge() } else { space::WRAP_GRID };
+        let cap = if footer { 10 } else { 5 };
+        // Keep the clipper and reveal using the same number of columns.
+        let across = layout::tile_columns(width, PIECE[0], gap, cap);
         let limit = across * if footer { 1 } else { COMPACT_ROWS };
         let mut shown: Vec<_> = shows.cards().iter().enumerate().filter(|(_, c)| c.wrong || !self.wrong_only).collect();
         if footer && matches!(self.card_order, CardOrder::Sharpness) {
@@ -763,7 +763,13 @@ impl Lay {
         let more = shown.len() > limit;
         let count = if self.all { shown.len() } else { shown.len().min(limit) };
         let mut taken = None;
-        let pitch = PIECE[1] + gap;
+        let layout = if self.weapon {
+            PieceLayout::Weapon
+        } else {
+            PieceLayout::Vehicle { coverage: "", faces: "", sharpness: "" }
+        };
+        let tall = layout.size(width)[1];
+        let pitch = tall + gap;
         let cells = vec![Len::at_least(PIECE[0]); across];
         let mut clip = ListClipper::new(count.div_ceil(across)).items_height(pitch).begin(ui);
         if let Some(i) = reveal {
@@ -774,14 +780,20 @@ impl Lay {
                 let start = row * across;
                 layout::across(ui, [width, pitch], &cells, gap, |col, cell| {
                     let Some((n, card)) = shown[..count].get(start + col) else { return };
-                    cell.stick(Stick::Top, PIECE).draw(ui, |_| {
+                    cell.stick(Stick::Top, [cell.width(), tall]).draw(ui, |cell| {
                         let name = format!("Piece {}", n + 1);
                         let faces = plural(card.face_count, "face", "faces");
                         let shares = (card.there > 1).then(|| format!(" {} pieces wear its place.", card.there)).unwrap_or_default();
                         let does = format!("{faces}, {}% of the picture, {} the usual sharpness.{shares} A press picks it, with Shift beside what is picked", tidy(100.0 * card.covers), card.words);
                         let id = format!("lay-piece-{}", card.piece);
-                        let card_view = PieceCard { id: &id, tip: Tip::new(&name, &does), picture, size: shows.laid.size, faces: &card.faces, ends: card.ends, words: &card.words, ink: card.ink, times: card.there, on: on(card) };
-                        let hit = card_view.show(ui);
+                        let coverage = format!("{}%", tidy(100.0 * card.covers));
+                        let layout = match layout {
+                            PieceLayout::Weapon => PieceLayout::Weapon,
+                            PieceLayout::Vehicle { .. } => PieceLayout::Vehicle { coverage: &coverage, faces: &faces, sharpness: &card.words },
+                        };
+                        let words = if self.weapon { &card.words } else { &name };
+                        let card_view = PieceCard { id: &id, tip: Tip::new(&name, &does), picture, size: shows.laid.size, faces: &card.faces, ends: card.ends, words, ink: card.ink, times: card.there, on: on(card) };
+                        let hit = card_view.show_in(ui, cell.width(), layout);
                         if hit.hovered {
                             self.next = Some(if card.there > 1 { What::Place(card.piece) } else { What::Piece(card.piece) });
                         }
