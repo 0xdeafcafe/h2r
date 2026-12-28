@@ -94,6 +94,81 @@ impl DayLine<'_> {
     }
 }
 
+/// A ground-light sample. The strip stays on one exposure and reports the
+/// unclipped linear value even when the colour chip saturates.
+pub(crate) fn ground(ui: &Ui, id: &str, width: f32, tip: Tip<'_>, light: Option<[f32; 3]>, selected: bool) -> super::touch::Touch {
+    let hit = touch(ui, &format!("##{id}"), [width, DAY], &tip);
+    let dl = theme::paint();
+    let [x, y] = hit.min;
+    fill(&dl, hit.min, hit.max, if selected { t::SELECTED_IDLE } else { hit.ease(t::WINDOW, t::LINE, t::ACCENT) });
+    let mut value = String::from("No light data");
+    if let Some([r, g, b]) = light {
+        let [red, green, blue] = [r, g, b].map(|c| c.clamp(0.0, 1.0).powf(1.0 / 2.2));
+        fill(&dl, [x + 4.0, y + 22.0], [hit.max[0] - 4.0, y + 41.0], [red, green, blue, 1.0]);
+        value = format!("{:.2} linear", 0.2126 * r + 0.7152 * g + 0.0722 * b);
+    }
+    text(ui, &dl, x + 5.0, y, 22.0, width - 10.0, t::TEXT, tip.name);
+    text(ui, &dl, x + 5.0, y + 42.0, 21.0, width - 10.0, t::DIM, &value);
+    hit.ring(ui, &dl, false);
+    hit
+}
+
+/// Drag the sun (across and up) or the wind vector (direction and length).
+/// Only commit on release. The picture follows the drag before then.
+pub(crate) fn direction(ui: &Ui, wind: bool, width: f32, mut value: [f32; 2], off: Option<&str>) -> Option<[f32; 2]> {
+    let (id, name, help) = if wind {
+        ("##day-wind", "Wind", "Drag the arrow to turn and change speed. Arrows adjust direction and speed")
+    } else {
+        ("##day-sun", "Sun", "Drag to place the sun. Near its arc it changes the hour. Arrows turn and raise it")
+    };
+    let _off = super::touch::disabled::off(ui, off);
+    let hit = touch(ui, id, [width, DAY], &Tip::new(name, help));
+    let [x, y] = hit.min;
+    let centre = [x + width * 0.5, y + 35.0];
+    let mut commit = false;
+    let limit = if wind { [0.0, 1000.0] } else { [-90.0, 90.0] };
+    if off.is_none() && super::touch::posed().is_none() {
+        let released = ui.is_item_deactivated() && ui.is_mouse_released(dear_imgui_rs::MouseButton::Left);
+        if (hit.held && !hit.focused) || released {
+            let [mx, my] = ui.io().mouse_pos();
+            let (dx, dy) = (centre[0] - mx, centre[1] - my);
+            value = if wind {
+                [dx.atan2(dy).to_degrees(), dx.hypot(dy) / 2.0]
+            } else {
+                [360.0 * ((mx - x) / width).clamp(0.0, 1.0), dy * 4.0]
+            };
+            commit = released;
+        }
+        for (key, axis, step) in [(Key::LeftArrow, 0, -1.0), (Key::RightArrow, 0, 1.0), (Key::UpArrow, 1, 1.0), (Key::DownArrow, 1, -1.0)] {
+            if hit.key(ui, key) {
+                value[axis] += if axis == 1 && wind { step * 0.1 } else { step };
+                commit = true;
+            }
+        }
+    }
+    value[0] = value[0].rem_euclid(360.0);
+    value[1] = value[1].clamp(limit[0], limit[1]);
+    let dl = theme::paint();
+    fill(&dl, hit.min, hit.max, hit.ease(t::WINDOW, t::LINE, t::SELECTED_IDLE));
+    let label = if wind { format!("Wind {:.0}° · {:.1} u/s", value[0], value[1]) } else { format!("Sun {:.0}° · {:.0}°", value[0], value[1]) };
+    text(ui, &dl, x + 4.0, y, 16.0, width - 8.0, t::TEXT, &label);
+    if wind {
+        let (s, c) = value[0].to_radians().sin_cos();
+        let length = (2.0 * value[1]).clamp(3.0, 20.0);
+        let point = |d: f32, side: f32| [centre[0] - s*d + c*side, centre[1] - c*d - s*side];
+        let end = point(length, 0.0);
+        for at in [centre, point(length - 5.0, 3.0), point(length - 5.0, -3.0)] {
+            dl.add_line(at, end, theme::ink(t::TEXT)).thickness(2.0).build();
+        }
+    } else {
+        let p = [x + value[0] * width / 360.0, centre[1] - value[1] / 4.0];
+        dl.add_line([x, centre[1]], [x + width, centre[1]], theme::ink(t::DIM)).build();
+        dl.add_circle(p, SUN, theme::ink(t::GOLD)).filled(true).build();
+    }
+    hit.ring(ui, &dl, false);
+    commit.then_some(value)
+}
+
 /// The hour `along` the part, 0 to 1. The next midnight is this one.
 fn hour_at(along: f32) -> f32 {
     let along = if along.is_finite() { along.clamp(0.0, 1.0) } else { 0.0 };

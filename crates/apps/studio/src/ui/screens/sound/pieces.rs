@@ -1,0 +1,232 @@
+//! The arrangement on the disc. Rehearsal has its own clock in the Timeline
+//! dock: repeating a piece there never repeats it in the source arrangement.
+use std::collections::BTreeMap;
+
+use map::TagId;
+use tags::repo::TagKey;
+use sound_edit::Looping;
+use crate::app::{App, lsnd, mixes::MixAction, tag_doc::Access};
+use crate::ui::kit::{
+    button::Button, icon::Icon, row::{Row, facts::kv}, timeline::{Clock, Clip, Hit, Item, Span, Timeline, Track, Wave, ink},
+    tokens::size, touch::scroll, words,
+};
+use crate::ui::shell::Cx;
+use crate::ui::sound::{self, Read, Take};
+use super::disc;
+
+type Pick = (usize, usize);
+pub(super) type Peaks = Result<(f64, Vec<[f32; 2]>), String>;
+pub(super) type Waves = BTreeMap<TagId, Peaks>;
+const DETAIL: usize = usize::MAX;
+const PIECES: [&str; 7] = ["Start", "Loop", "End", "Into the other loop", "Other loop", "Back again", "Other end"];
+
+pub(super) fn sound(m: &lsnd::Looping, (i, p): Pick) -> Option<TagId> {
+    let id = if i == DETAIL { m.details.get(p)?.sound } else { *m.tracks.get(i)?.pieces.get(p)? };
+    (id != TagId::NULL).then_some(id)
+}
+
+fn assigned(m: &lsnd::Looping) -> impl Iterator<Item = (Pick, TagId)> + '_ {
+    let tracks = m.tracks.iter().flat_map(|t| t.pieces.iter().enumerate().map(move |(n, &id)| ((t.index, n), id)));
+    tracks.chain(m.details.iter().map(|d| ((DETAIL, d.index), d.sound))).filter(|(_, id)| *id != TagId::NULL)
+}
+
+pub(super) fn ensure(m: &lsnd::Looping, pick: &mut Pick) {
+    if sound(m, *pick).is_none() {
+        *pick = assigned(m).next().map(|(p, _)| p).unwrap_or_default();
+    }
+}
+
+pub(super) fn read(app: &mut App, id: TagId) -> Read {
+    let Some(t) = app.shown_tags().tag(id) else { return Read::Failed("This level refers to a recording that is missing".into()) };
+    if t.group != lsnd::SND {
+        return Read::Failed("The reference in this level does not point to a sound".into());
+    }
+    if matches!(t.access, Access::None(_)) {
+        let key = TagKey::new(t.group, t.name.clone());
+        return sound::held(app, &key);
+    }
+    sound::read(app, id)
+}
+
+pub(super) fn measure(read: &Read, take: Take) -> Option<Peaks> {
+    let bank = match read {
+        Read::Ready(b) => b,
+        Read::Loading(_) => return None,
+        Read::Failed(why) => return Some(Err(why.clone())),
+    };
+    Some(bank.clip(take).map(|c| {
+        let ms = c.frames() as f64 * 1000.0 / f64::from(c.rate.max(1));
+        (ms, c.peaks(1024).into_iter().map(|v| v.map(|x| f32::from(x) / 32768.0)).collect())
+    }).map_err(str::to_owned))
+}
+
+/// The reader has one pending slot. Never evict the request that is still
+/// reading the picked piece. Other pieces keep just peaks and exact length.
+pub(super) fn collect(app: &mut App, m: &lsnd::Looping, pick: Pick, selected: Option<&Read>, waves: &mut Waves) {
+    if let (Some(id), Some(read)) = (sound(m, pick), selected) {
+        if matches!(read, Read::Loading(_)) { return; }
+        if let std::collections::btree_map::Entry::Vacant(slot) = waves.entry(id)
+            && let Some(result) = measure(read, (0, 0))
+        {
+            slot.insert(result);
+        }
+    }
+    if let Some((_, id)) = assigned(m).find(|(_, id)| !waves.contains_key(id)) {
+        if let Some(answer) = measure(&read(app, id), (0, 0)) { waves.insert(id, answer); }
+        crate::perf::keep_drawing("music");
+    }
+}
+
+fn name(i: usize, words: &str, kind: &str) -> String {
+    if words.is_empty() { format!("{kind} {}", i + 1) } else { words.replace('_', " ") }
+}
+
+pub(super) fn list(cx: &mut Cx<'_, '_>, m: &lsnd::Looping, pick: &mut Pick, waves: &Waves) {
+    let ui = cx.ui;
+    scroll(ui, "##sound-parts", cx.room, || {
+        let mut last = None;
+        for ((i, p), id) in assigned(m) {
+            if last != Some(i) {
+                let title = if i == DETAIL { "Occasional sounds".into() } else { name(i, &m.tracks[i].name, "Track") };
+                words::section(ui, title);
+                last = Some(i);
+            }
+            let title = if i == DETAIL { name(p, &m.details[p].name, "Sound") } else { PIECES[p].to_owned() };
+            let length = match waves.get(&id) {
+                Some(Ok((ms, _))) => format!("{:.2} s", ms * 0.001),
+                Some(Err(_)) => "Can't play".into(),
+                None => "Reading".into(),
+            };
+            let what = cx.app.shown_tags().tag(id).map(|t| t.name.as_str()).unwrap_or("Missing recording");
+            if Row::new(&format!("sound-piece-{i}-{p}"), &title).tree(1, None).icon(Icon::Wave)
+                .selected(*pick == (i, p), cx.focused).does(what).note(&length).show(ui).clicked
+            {
+                *pick = (i, p);
+            }
+        }
+        if last.is_none() { words::wrapped(ui, "There are no sounds assigned to this tag."); }
+    });
+}
+
+fn lanes(m: &lsnd::Looping) -> Vec<(String, Vec<Pick>)> {
+    let mut rows = Vec::new();
+    for t in &m.tracks {
+        let title = name(t.index, &t.name, "Track");
+        for (suffix, pieces) in [("", &[0, 1, 2][..]), (" · Other", &[3, 4, 6]), (" · Back", &[5])] {
+            let picks: Vec<_> = pieces.iter().filter(|&&p| t.pieces[p] != TagId::NULL).map(|&p| (t.index, p)).collect();
+            if !picks.is_empty() { rows.push((format!("{title}{suffix}"), picks)); }
+        }
+    }
+    for d in &m.details {
+        if d.sound != TagId::NULL { rows.push((name(d.index, &d.name, "Sound"), vec![(DETAIL, d.index)])); }
+    }
+    rows
+}
+
+pub(super) fn document(cx: &mut Cx<'_, '_>, m: &lsnd::Looping, pick: &mut Pick, span: &mut Span, waves: &Waves, chosen: Option<&Peaks>) -> bool {
+    let selected = *pick;
+    let peaks = |piece: Pick, id: TagId| if selected == piece { chosen.or_else(|| waves.get(&id)) } else { waves.get(&id) };
+    let rows = lanes(m);
+    let mut length = 0.0_f32;
+    let mut index = Vec::new();
+    let mut tracks = Vec::new();
+    let high = ((cx.room[1] - size::RULER) / rows.len().max(1) as f32).clamp(size::WAVE_TRACK, 176.0);
+    for (n, (name, picks)) in rows.iter().enumerate() {
+        let mut clips = Vec::new();
+        let mut from = 0.0;
+        for &piece in picks {
+            let Some(id) = sound(m, piece) else { continue };
+            let Some(Ok((ms, columns))) = peaks(piece, id) else { continue };
+            let to = from + (*ms * 0.001) as f32;
+            index.push(piece);
+            clips.push(Clip {
+                id: index.len() as u32, name: if piece.0 == DETAIL { name } else { PIECES[piece.1] },
+                does: "Pick this piece to see its takes. Double click to hear it", from, to,
+                wave: Some(Wave { over: [from, to], columns, picture: None }), colour: ink::SOUND,
+                ..Default::default()
+            });
+            from = to;
+        }
+        length = length.max(from);
+        tracks.push(Track { id: n as u32 + 1, name, high, icon: Some(Icon::Sound), clips, ..Default::default() });
+    }
+    if let Some(Err(why)) = sound(m, *pick).and_then(|id| peaks(*pick, id)) {
+        disc::problem(cx.ui, why);
+    }
+    if index.is_empty() {
+        if rows.is_empty() { words::wrapped(cx.ui, "This looping sound has no assigned pieces."); }
+        else if waves.is_empty() { crate::ui::states::loading_step(cx.ui, "Reading the music"); }
+        return false;
+    }
+    if !span.held() && let Some(n) = index.iter().position(|p| p == pick) {
+        let item = Item::Clip(n as u32 + 1);
+        if !span.picked.contains(&item) { span.pick(item); }
+    }
+    let timeline = Timeline {
+        id: "sound-pieces", length, step: 0.001, tracks: &tracks, clock: Clock::Seconds,
+        marks: &[], range: None, snap: false, takes: None, off: None,
+    };
+    let get = |n: u32| index.get(n.checked_sub(1)? as usize).copied();
+    let mut play = false;
+    for hit in timeline.show(cx.ui, cx.ui.content_region_avail().map(|n| n.max(1.0)), span) {
+        match hit {
+            Hit::Picked => if let Some(p) = span.picked.iter().find_map(|&item| match item {
+                Item::Clip(n) => get(n),
+                Item::Track(n) => rows.get(n.checked_sub(1)? as usize)?.1.first().copied(),
+                _ => None,
+            }) { *pick = p; },
+            Hit::Open(Item::Clip(n)) => if let Some(p) = get(n) {
+                *pick = p;
+                play = true;
+            },
+            Hit::Play => play = true,
+            _ => {}
+        }
+    }
+    play
+}
+
+#[cfg(feature = "native")]
+pub(super) fn tools(cx: &mut Cx<'_, '_>, id: TagId, pick: &mut Pick) {
+    cx.studio.music.tools(cx.ui, cx.app, id, pick);
+}
+
+#[cfg(feature = "native")]
+pub(super) fn timeline(cx: &mut Cx<'_, '_>, id: TagId, pick: &mut Pick, waves: &Waves) {
+    cx.studio.music.timeline(cx.ui, cx.app, id, pick, waves);
+}
+
+pub(super) fn properties(cx: &mut Cx<'_, '_>, root: TagId, m: &lsnd::Looping, pick: &mut Pick, take: Take) {
+    let ui = cx.ui;
+    let (i, p) = *pick;
+    let into = if i == DETAIL {
+        let Some(d) = m.details.get(p) else { return };
+        words::section(ui, "Occasional sound");
+        kv(ui, "Between plays", &format!("{:.1} to {:.1} s", d.period[0], d.period[1]));
+        kv(ui, "Volume", &format!("{:+.1} dB", d.gain_db));
+        Looping::detail(p)
+    } else {
+        let Some(t) = m.tracks.get(i) else { return };
+        #[cfg(not(feature = "native"))]
+        {
+            words::section(ui, name(i, &t.name, "Track"));
+            kv(ui, "Volume", &format!("{:+.1} dB", t.gain_db));
+            kv(ui, "Fade in", &format!("{:.2} s", t.fade_in));
+            kv(ui, "Fade out", &format!("{:.2} s", t.fade_out));
+            kv(ui, "Crossfade", &format!("{:.2} s", t.crossfade));
+            kv(ui, "Other fade", &format!("{:.2} s", t.alt_fade_out));
+        }
+        #[cfg(feature = "native")]
+        cx.studio.music.properties(ui, cx.app, root, pick);
+        if p == 5 { Looping::way_out(i) } else {
+            if t.pieces[if p >= 3 { 4 } else { 1 }] == TagId::NULL { return; }
+            Looping::track(i, p >= 3)
+        }
+    };
+    let single = i == DETAIL || p == 5;
+    let title = if single { "Open on tracks" } else { "Edit the whole loop" };
+    if Button::new("sound-whole-loop", title, "Opens the pieces together on editable tracks with their package destination").show(ui) {
+        let take = if single || matches!(p, 1 | 4) { take.1 } else { 0 };
+        cx.actions.push(super::act(MixAction::Loop { tag: root, into, take }));
+    }
+}

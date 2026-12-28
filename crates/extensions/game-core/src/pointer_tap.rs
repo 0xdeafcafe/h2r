@@ -3,7 +3,7 @@
 //! guest's own widget tree at each pad read and drives the retail focus with
 //! the d-pad and A/B, so every screen's own handlers run unchanged.
 //!
-//! Hover moves the focus only when the pointer moved, one d-pad step per
+//! Hover follows mouse motion or a new panel target, one d-pad step per
 //! press/release pair. A click holds A once the focus is on the hovered
 //! widget, and gives up after [`CLICK_MS`]. The wheel is one step; the
 //! hover rests until the pointer moves again.
@@ -47,6 +47,9 @@ pub struct PointerInput {
     /// Normalised to the presented frame, top-left origin; `None` when the
     /// pointer is off.
     pub pos: Option<[f32; 2]>,
+    /// A locally drawn headset pointer. It can arrive before the first
+    /// interactive pad read of a menu.
+    pub panel: bool,
     /// The pointer moved since the last read.
     pub moved: bool,
     /// A press (`Some(true)`) or release of the primary button since the
@@ -66,6 +69,7 @@ pub trait PointerSource: Send {
     fn output(&self) -> (u32, u32);
     /// `menu_up`: whether a guest menu takes the pad, published every read.
     fn publish_menu_up(&mut self, up: bool);
+    fn receiver_changed(&mut self) {}
 }
 
 /// [`PointerSource`] over `input::pointer`: the active slot's position,
@@ -85,18 +89,26 @@ impl InputPointer {
 impl PointerSource for InputPointer {
     fn read(&mut self) -> Option<PointerInput> {
         use input::pointer::{self, Button};
-        let id = pointer::active();
+        let hand = crate::pointer_cursor::panel_hand();
+        let id = hand.map_or_else(pointer::active, pointer::PointerId::Hand);
+        if hand.is_some() {
+            // A desktop press during the headset session must not emerge
+            // on the first mouse read after disconnect.
+            pointer::take_edges(pointer::PointerId::Mouse);
+            pointer::take_scroll(pointer::PointerId::Mouse);
+        }
         let seq = pointer::motion_seq(id);
         let moved = self.seen.is_some_and(|(i, s)| i != id || s != seq);
         self.seen = Some((id, seq));
-        let edges = pointer::take_edges(id);
+        let (edges, pos) = pointer::global().take_input(id);
         let edge = |b| match (edges.pressed(b), edges.released(b)) {
             (true, _) => Some(true),
             (false, true) => Some(false),
             _ => None,
         };
         Some(PointerInput {
-            pos: pointer::pos(id),
+            pos,
+            panel: hand.is_some(),
             moved,
             primary_edge: edge(Button::Primary),
             secondary_edge: edge(Button::Secondary),
@@ -110,6 +122,10 @@ impl PointerSource for InputPointer {
             // its render target. Each headset eye inherits the same fit.
             crate::render_aspect::layout_report().map_or_else(|| fallback(), |(size, _, _)| size)
         })
+    }
+
+    fn receiver_changed(&mut self) {
+        crate::pointer_cursor::receiver_changed();
     }
 
     fn publish_menu_up(&mut self, up: bool) {
@@ -194,6 +210,7 @@ pub fn frame_to_canvas(pos: [f32; 2], output: (u32, u32)) -> [f32; 2] {
 
 struct Cand {
     widget: u32,
+    bounds: u32,
     kind: Kind,
     list: Option<u32>,
     row: Option<u32>,
@@ -216,6 +233,7 @@ fn collect(m: &dyn GuestMemory, w: &Widget, parent: u32, out: &mut Vec<Cand>) {
             if handle != u32::MAX && list.is_some() {
                 out.push(Cand {
                     widget: w.at,
+                    bounds: row_bounds(m, w, parent),
                     kind: Kind::Row,
                     list,
                     row: Some(u32::from(DatumHandle(handle).index())),
@@ -224,6 +242,7 @@ fn collect(m: &dyn GuestMemory, w: &Widget, parent: u32, out: &mut Vec<Cand>) {
         }
         BUTTON => out.push(Cand {
             widget: w.at,
+            bounds: w.at,
             kind: Kind::Button,
             list: None,
             row: m
@@ -233,7 +252,7 @@ fn collect(m: &dyn GuestMemory, w: &Widget, parent: u32, out: &mut Vec<Cand>) {
                 .map(u32::from),
         }),
         TABS => {
-            out.push(Cand { widget: w.at, kind: Kind::Tabs, list: None, row: None });
+            out.push(Cand { widget: w.at, bounds: w.at, kind: Kind::Tabs, list: None, row: None });
             let selected = ptr(m, w.at, 0x70);
             for c in w.children.iter().filter(|c| Some(c.at) == selected) {
                 collect(m, c, w.at, out);
@@ -241,7 +260,22 @@ fn collect(m: &dyn GuestMemory, w: &Widget, parent: u32, out: &mut Vec<Cand>) {
         }
         _ => w.children.iter().for_each(|c| collect(m, c, w.at, out)),
     }
-    let _ = parent;
+}
+
+// custom_games::repitch moves the children of these two lists. The
+// container can still be on a different row, or have no area at all.
+fn row_bounds(m: &dyn GuestMemory, item: &Widget, list: u32) -> u32 {
+    let repitched = matches!(m.u32(list).ok(),
+        Some(crate::ui_kit::main_menu::VTABLE | crate::custom_games::HANDLER_VTABLE));
+    let usable = |at| rect_of(m, at).is_some_and(|[l, t, r, b]| l < r && t < b);
+    if repitched || !usable(item.at) {
+        for child in &item.children {
+            if child.enabled && child.kind == ui_audit::TEXT && usable(child.at) {
+                return child.at;
+            }
+        }
+    }
+    item.at
 }
 
 fn rect_of(m: &dyn GuestMemory, widget: u32) -> Option<[f32; 4]> {
@@ -288,7 +322,7 @@ pub fn hit(m: &dyn GuestMemory, pos: [f32; 2], output: (u32, u32)) -> Option<Und
     collect(m, &tree, 0, &mut cands);
     let [x, y] = frame_to_canvas(pos, output);
     cands.into_iter().rev().find_map(|c| {
-        let rect = rect_of(m, c.widget)?;
+        let rect = rect_of(m, c.bounds)?;
         (x >= rect[0] && x < rect[2] && y >= rect[1] && y < rect[3]).then(|| Under {
             target: owner.target.clone(),
             widget: c.widget,
@@ -345,6 +379,9 @@ pub struct PointerTap {
     gap: u32,
     queued: Option<u16>,
     screen: u32,
+    // React once per target, even on a stationary first sample. Noise
+    // inside one row must not restart a walk or defeat its step limit.
+    hover: Option<(u32, Option<u32>)>,
     shared: Arc<TapShared>,
 }
 
@@ -370,6 +407,7 @@ impl PointerTap {
             gap: 0,
             queued: None,
             screen: 0,
+            hover: None,
             shared: TapShared::global(),
         }
     }
@@ -391,6 +429,7 @@ impl PointerTap {
         self.hold = None;
         self.gap = 0;
         self.queued = None;
+        self.hover = None;
     }
 
     fn finish_pulse(&self, bits: u16) {
@@ -420,7 +459,15 @@ impl PointerTap {
     fn step(&mut self, m: &dyn GuestMemory) -> u16 {
         let input = self.source.read();
         let owner = ui_audit::pointed(m);
-        self.source.publish_menu_up(owner.is_some());
+        // A pending Pause screen still owns the headset pad. Keep the
+        // floating view through the transition, without dispatching input.
+        let panel = input.is_some_and(|p| p.panel);
+        let occupied = panel && crate::ui_watch::controller_has_screen(&crate::layout_glue::ReadGm(m), PORT);
+        self.source.publish_menu_up(owner.is_some() || occupied);
+        let changed = owner.as_ref().map_or(0, |o| o.target.screen) != self.screen;
+        if changed {
+            self.source.receiver_changed();
+        }
         let Some(owner) = owner else {
             self.reset();
             self.screen = 0;
@@ -443,7 +490,19 @@ impl PointerTap {
                 self.queued = Some(if p.scroll > 0 { Dir::Up } else { Dir::Down }.bits());
             }
             let under = p.pos.and_then(|pos| hit(m, pos, output));
-            if p.moved
+            let hover = under.as_ref().map(|u| (u.widget, u.row));
+            let left_panel = !p.panel && self.hover.is_some();
+            let acquire = if p.panel { self.hover != hover } else { p.moved && !left_panel };
+            self.hover = if p.panel { hover } else { None };
+            if left_panel || (p.panel && p.pos.is_none()) {
+                // A miss, a stick takeover or lost tracking cancels a walk.
+                self.goal = None;
+                self.queued = None;
+                if self.hold.is_some_and(|(bits, _)| bits & (A | B) == 0) {
+                    self.hold = None;
+                }
+            }
+            if acquire
                 && self
                     .goal
                     .as_ref()
@@ -454,7 +513,7 @@ impl PointerTap {
                     .filter(|u| !matches!(u.kind, Kind::Panel(_)))
                     .map(|u| Self::goal_of(u, None));
             }
-            if p.primary_edge == Some(true)
+            if p.primary_edge == Some(true) && !(p.panel && changed)
                 && let Some(u) = under
             {
                 if let Kind::Panel(command) = u.kind {
@@ -502,7 +561,9 @@ impl PointerTap {
             self.goal = None;
             return 0;
         }
-        let arrived = if goal.kind == Kind::Row && goal.list == Some(goal.widget) {
+        // Scrolling can rebind a visible widget while the pad walks.
+        // Confirm the logical row even when the widget address survived.
+        let arrived = if goal.kind == Kind::Row && goal.row.is_some() {
             owner.list == goal.list && owner.row == goal.row
         } else {
             focused(m, owner.leaf, goal.widget)

@@ -71,7 +71,7 @@ impl Why {
 /// [`scope::OWNER_ONLY`], and where the owner does it.
 pub(crate) const GATED: &[(&str, Why, &str)] = &[
     ("ai.accept", Why::Verdict, "Accept it where it was made"),
-    (m::COPY_TAKE, Why::Verdict, "choose on it in the Review panel"),
+    (m::COPY_TAKE, Why::Verdict, "choose on it in History"),
     ("forge.upload", Why::Publishing, "upload it from the Forge page"),
     ("map.share", Why::Publishing, "File > Share map"),
     ("live.sign_in", Why::Publishing, "Tools > Live account"),

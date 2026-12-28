@@ -52,9 +52,7 @@ pub enum Context {
     Sound,
     /// The Package screen: what is in a package, and its words.
     Package,
-    /// The Changes screen: what a package changes, and its history.
-    Changes,
-    /// The Git screen: a project's folder in Git.
+    /// The package's repository dialog.
     Versions,
     /// The History screen: everything that was done.
     History,
@@ -97,7 +95,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 37] = [
+    pub const ALL: [Context; 36] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -114,7 +112,6 @@ impl Context {
         Context::Skybox,
         Context::Sound,
         Context::Package,
-        Context::Changes,
         Context::Versions,
         Context::History,
         Context::Maker,
@@ -143,8 +140,6 @@ impl Context {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
             Context::Fog => Some(Context::Viewport),
-            // What a package changes is on its own page.
-            Context::Package => Some(Context::Changes),
             Context::Scene
             | Context::TagData
             | Context::Browser
@@ -154,7 +149,7 @@ impl Context {
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
-            | Context::Changes
+            | Context::Package
             | Context::Versions
             | Context::History
             | Context::Maker
@@ -217,7 +212,6 @@ impl Context {
             Context::Skybox => "skybox",
             Context::Sound => "sound",
             Context::Package => "package",
-            Context::Changes => "changes",
             Context::Versions => "versions",
             Context::History => "history",
             Context::Maker => "make",
@@ -260,8 +254,7 @@ impl Context {
             Context::Skybox => "Skybox",
             Context::Sound => "Sound",
             Context::Package => "Package",
-            Context::Changes => "Changes",
-            Context::Versions => "Git",
+            Context::Versions => "Keep in Git",
             Context::History => "History",
             Context::Maker => "Make",
             Context::Captures => "Captures",
@@ -862,27 +855,25 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
-    over(panel(key("Delete"), X::Package, "Take the item out")),
     panel(key("4"), X::Package, "What the package is made of"),
-    // The Changes screen (`ui::screens::changes`).
-    panel(key("Up"), X::Changes, "The change above"),
-    panel(key("Down"), X::Changes, "The change below"),
-    panel(key("Left"), X::Changes, "The card before, or the line between before and after"),
-    panel(key("Right"), X::Changes, "The card after, or the line between before and after"),
-    panel(shift("Up"), X::Changes, "Pick up to the change above"),
-    panel(shift("Down"), X::Changes, "Pick down to the change below"),
-    panel(cmd("A"), X::Changes, "Pick every change shown"),
-    panel(key("Enter"), X::Changes, "Open the change where it is edited"),
-    panel(key("M"), X::Changes, "Move the changes picked to another package"),
-    panel(key("O"), X::Changes, "Turn the changes picked on or off"),
-    panel(key("Delete"), X::Changes, "Take the changes picked out"),
-    panel(key("Escape"), X::Changes, "Pick no change"),
-    panel(key("1"), X::Changes, "What the package changes"),
-    panel(key("2"), X::Changes, "The package's history"),
-    panel(key("3"), X::Changes, "The levels the package reaches"),
-    panel(alt("Up"), X::Changes, "Load the package earlier"),
-    panel(alt("Down"), X::Changes, "Load the package later"),
-    // The Versions screen (`ui::screens::versions`).
+    panel(key("Up"), X::Package, "The change above"),
+    panel(key("Down"), X::Package, "The change below"),
+    panel(key("Left"), X::Package, "The card before, or the line between before and after"),
+    panel(key("Right"), X::Package, "The card after, or the line between before and after"),
+    panel(shift("Up"), X::Package, "Pick up to the change above"),
+    panel(shift("Down"), X::Package, "Pick down to the change below"),
+    panel(cmd("A"), X::Package, "Pick every change shown"),
+    panel(key("Enter"), X::Package, "Open the change where it is edited"),
+    panel(key("M"), X::Package, "Move the changes picked to another package"),
+    panel(key("O"), X::Package, "Turn the changes picked on or off"),
+    over(panel(key("Delete"), X::Package, "Take the changes or the item picked out")),
+    panel(key("Escape"), X::Package, "Pick no change"),
+    panel(key("1"), X::Package, "What the package changes"),
+    panel(key("2"), X::Package, "The package's history"),
+    panel(key("3"), X::Package, "The levels the package reaches"),
+    panel(alt("Up"), X::Package, "Load the package earlier"),
+    panel(alt("Down"), X::Package, "Load the package later"),
+    // The package's repository dialog.
     panel(key("Up"), X::Versions, "The file above"),
     panel(key("Down"), X::Versions, "The file below"),
     panel(key("S"), X::Versions, "Put the file in the next commit, or take it out"),
@@ -1398,6 +1389,38 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                 if !lines.contains(&line) {
                     lines.push(line);
                 }
+            }
+            // Focused kit controls share Return. These describe their local action
+            // without binding another command over the viewport.
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Structures: filter style, inspect a cut, follow matching ends or place at view centre".into()));
+            }
+            if context == Context::Skybox {
+                lines.push(("Arrows".into(), "Adjust the focused sun, wind or hour on the arc".into()));
+                lines.push(("Enter".into(), "Visit a ground sample".into()));
+                lines.push(("Shift+F10".into(), "Pin or reset a ground sample".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Material: frame a node or picture, choose a model, part or light".into()));
+                lines.push(("F".into(), "Fit the focused material preview".into()));
+                lines.push(("Shift+F10".into(), "Material preview: fit, show all parts or change model".into()));
+                lines.push(("Arrows".into(), "Inspect a Pulse sample and stop the previews at its time".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Vehicle: expand the trial, switch Drive, Damage or Fire, choose a weapon or course and start".into()));
+                lines.push(("Enter".into(), "Take control of the focused trial picture".into()));
+                lines.push(("Arrows".into(), "Inspect a speed sample. Tab to Freeze, Resume or Clear".into()));
+                lines.push(("Escape".into(), "End the trial and release the controls".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Effect: switch Preview or In the game, inspect missing tags, play the level or choose a marker".into()));
+                lines.push(("Enter".into(), "Pick the centre of the focused game picture on the level".into()));
+            }
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Geometry: choose Piece, move or copy, choose caps to join, frame a check or find a flat face".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Model: choose a starting point or fill a missing part".into()));
             }
             (!lines.is_empty()).then_some((context, lines))
         })

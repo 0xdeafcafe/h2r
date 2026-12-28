@@ -42,13 +42,13 @@ pub struct Thumbs {
 }
 
 impl Thumbs {
-    /// A store for `source`, its pictures in `<cache dir>/studio/pose-thumbs-studio`
+    /// A store for `source`, its pictures in `<cache dir>/studio/pose-thumbs-auto`
     /// (tests keep theirs in memory).
     fn of(source: Option<PathBuf>) -> Self {
         let cache = if cfg!(test) {
             ThumbCache::default()
         } else {
-            ThumbCache::at(agent_proto::cache_dir().join("studio").join("pose-thumbs-studio"))
+            ThumbCache::at(agent_proto::cache_dir().join("studio").join("pose-thumbs-auto"))
         };
         Self { source, asked: 0, cache }
     }

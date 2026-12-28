@@ -173,7 +173,7 @@ impl App {
             }),
             Source::Unsaved(_) => Err("Save it first: the name goes with what is saved".into()),
             Source::Review(_) => Err("Keep it first: the name goes with what is saved".into()),
-            Source::Commit { .. } => Err("A commit keeps the words it was made with".into()),
+            Source::Commit { .. } => Err("A version saved outside Studio keeps the words it was made with".into()),
             Source::Map(n) => self.past_map_rename(n, words),
         }
     }
@@ -478,7 +478,11 @@ impl App {
         self.past.page.then = None;
         self.past.reading.forget();
         self.past_follow();
-        let found = self.past.reading.journals.get(package).and_then(|k| k.holding(id)).map(|(entry, _)| entry.key.clone());
+        self.past_select_save(package, id);
+    }
+
+    pub(in crate::app) fn past_select_save(&mut self, package: &str, id: &str) {
+        let found = self.past_changes(package).holding(id).map(|(entry, _)| entry.key.clone());
         self.past.pick(Some(found.unwrap_or_else(|| key(package, id))));
     }
 

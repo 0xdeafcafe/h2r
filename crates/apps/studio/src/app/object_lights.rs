@@ -224,14 +224,14 @@ impl App {
     }
 
     pub(crate) fn light_key(&self) -> LightKey {
-        self.preview_light_key(self.model_view.backdrop, !self.lit())
+        self.preview_light_key(self.model_view.backdrop, !self.lit(), super::object_light::DEFAULT_BRIGHTNESS)
     }
 
-    pub(crate) fn preview_light_key(&self, backdrop: Backdrop, flat: bool) -> LightKey {
+    pub(crate) fn preview_light_key(&self, backdrop: Backdrop, flat: bool, metered: f32) -> LightKey {
         if flat {
             return LightKey::Flat;
         }
-        self.object_light_for(backdrop, self.preview_light.picked.as_deref()).key(self.preview_light.brightness, false)
+        self.object_light_for(backdrop, self.preview_light.picked.as_deref()).key(self.preview_light.brightness.resolve(metered), false)
     }
 
     pub(crate) fn preview_light_needs_level(&self, backdrop: Backdrop, picked: Option<&str>) -> bool {

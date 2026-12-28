@@ -43,7 +43,7 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         "\"extent\":[%u,%u],"
         "\"time\":%lld,\"id\":%llu,\"epoch\":%u,"
         "\"origin\":{\"yaw\":%.6f,\"p\":[%.5f,%.5f,%.5f]},"
-        "\"hands\":[%s,%s],\"pointers\":[%s,%s],"
+        "\"hands\":[%s,%s],\"pointers\":[%s,%s],\"cursor\":%u,\"press_id\":%llu,"
         "\"pad\":{\"b\":%u,\"edge\":%u,\"lx\":%.4f,\"ly\":%.4f,\"rx\":%.4f,\"ry\":%.4f,"
         "\"lt\":%.4f,\"rt\":%.4f,\"lg\":%.4f,\"rg\":%.4f,\"touch\":%u}}",
         i->head_q[0], i->head_q[1], i->head_q[2], i->head_q[3],
@@ -57,7 +57,7 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         i->extent[0], i->extent[1],
         (long long)i->time, (unsigned long long)i->id, i->epoch,
         i->origin_yaw, i->origin_p[0], i->origin_p[1], i->origin_p[2],
-        l, r, ptr[0], ptr[1],
+        l, r, ptr[0], ptr[1], i->cursor, (unsigned long long)i->press_id,
         p->b, p->edge, p->lx, p->ly, p->rx, p->ry, p->lt, p->rt, p->lg, p->rg, p->touch);
     if (n <= 0 || (size_t)n >= cap) return -1;
     if (i->motion_count > H2_MOTION_MAX) return -1;
@@ -86,16 +86,29 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
     return n;
 }
 
+// A coalesced edge must take its original target, even after release.
+static void carry_press(struct h2_immersive *to, int h, struct h2_pointer from, uint64_t id) {
+    struct h2_pointer *p = &to->pointers[h];
+    if (p->valid && !p->pressed && from.pressed) {
+        memcpy(p->pos, from.pos, sizeof p->pos);
+        p->pressed = true;
+        to->press_id = id;
+    }
+}
+
 void pose_slot_put(struct pose_slot *slot, const struct h2_immersive *s) {
     uint32_t edge = slot->carry;
     if (slot->pending)
         edge |= slot->s.pad.edge;
-    bool carry[2];
-    for (int h = 0; h < 2; h++)
-        carry[h] = s->pointers[h].valid && (slot->pointer_carry[h] ||
-            (slot->pending && slot->s.pointers[h].pressed));
-    for (int h = 0; h < 2; h++)
+    if (s->cursor != slot->s.cursor || s->epoch != slot->s.epoch)
+        pose_slot_clear_pointers(slot);
+    for (int h = 0; h < 2; h++) {
         if (!s->pointers[h].valid) slot->pointer_generation[h]++;
+        if (slot->pending && slot->s.pointers[h].pressed) {
+            slot->pointer_carry[h] = slot->s.pointers[h];
+            slot->carry_id = slot->s.press_id;
+        }
+    }
     struct h2_motion history[H2_MOTION_MAX];
     unsigned count = 0;
     if (slot->pending && slot->s.epoch == s->epoch && slot->s.id < s->id &&
@@ -114,8 +127,8 @@ void pose_slot_put(struct pose_slot *slot, const struct h2_immersive *s) {
     memcpy(slot->s.motion, history, count * sizeof history[0]);
     memcpy(slot->s.pointer_generation, slot->pointer_generation, sizeof slot->pointer_generation);
     for (int h = 0; h < 2; h++) {
-        slot->s.pointers[h].pressed |= carry[h];
-        slot->pointer_carry[h] = false;
+        carry_press(&slot->s, h, slot->pointer_carry[h], slot->carry_id);
+        slot->pointer_carry[h].pressed = false;
     }
     slot->s.pad.edge |= edge;
     slot->carry = 0;
@@ -134,8 +147,11 @@ void pose_slot_failed(struct pose_slot *slot, const struct h2_immersive *lost) {
     for (int h = 0; h < 2; h++) {
         if (lost->pointer_generation[h] != slot->pointer_generation[h]) continue;
         if (slot->pending) {
-            if (slot->s.pointers[h].valid) slot->s.pointers[h].pressed |= lost->pointers[h].pressed;
-        } else slot->pointer_carry[h] |= lost->pointers[h].pressed;
+            carry_press(&slot->s, h, lost->pointers[h], lost->press_id);
+        } else if (lost->pointers[h].pressed) {
+            slot->pointer_carry[h] = lost->pointers[h];
+            slot->carry_id = lost->press_id;
+        }
     }
     if (slot->pending)
         slot->s.pad.edge |= lost->pad.edge;
@@ -208,6 +224,91 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     out->touch = (in->ltt ? PAD_TOUCH_LTRIGGER : 0) | (in->lth ? PAD_TOUCH_LTHUMB : 0) |
                  (in->rtt ? PAD_TOUCH_RTRIGGER : 0) | (in->rth ? PAD_TOUCH_RTHUMB : 0);
     return recentre;
+}
+
+static float displacement_deg(const float a[2], const float b[2],
+                              const float panel[12], float distance) {
+    float metres = hypotf((a[0] - b[0]) * panel[7], (a[1] - b[1]) * panel[8]);
+    return atan2f(metres, distance) * 57.2957795f;
+}
+
+struct cursor_frame cursor_step(struct cursor_state *s, const struct cursor_settings *cfg,
+                                const float panel[12], const float head[3],
+                                const struct h2_hand *hand, const struct h2_pad *pad, int64_t time) {
+    struct cursor_frame frame = {0};
+    float trigger = panel[11] == 0 ? pad->lt : pad->rt;
+    if (!cfg->generation || hand->ok != 3 || !(trigger >= 0 && trigger <= 1)) {
+        *s = (struct cursor_state){0};
+        return frame;
+    }
+    float raw[2], hit[3];
+    bool inside;
+    xm_panel_ray(hand->aim_p, hand->aim_q, panel, panel + 3, panel[7], panel[8],
+                 frame.a, frame.b, hit, &inside, raw);
+    frame.laser = true;
+    if (!inside) {
+        // Never smooth across a miss or carry a pull in over an edge.
+        *s = (struct cursor_state){0};
+        return frame;
+    }
+    float distance = hypotf(hypotf(hit[0] - head[0], hit[1] - head[1]), hit[2] - head[2]);
+    bool fresh = s->generation != cfg->generation || time <= s->time ||
+                 time - s->time > H2_MOTION_WINDOW_NS;
+    if (fresh) {
+        *s = (struct cursor_state){.generation = cfg->generation};
+        memcpy(s->uv, raw, sizeof raw);
+    }
+    float dt = fresh ? 0 : (float)(time - s->time) * 1e-9f;
+    s->time = time;
+
+    // Leave the stick in charge until a deliberate movement from rest.
+    if (hypotf(pad->lx, pad->ly) >= cfg->stick) {
+        s->scrolling = true;
+        memcpy(s->rest, raw, sizeof raw);
+    } else if (s->scrolling &&
+               displacement_deg(raw, s->rest, panel, distance) >= cfg->resume_deg) {
+        s->scrolling = false;
+    }
+    if (s->scrolling) {
+        memcpy(s->uv, raw, sizeof raw);
+        s->armed = s->down = false;
+        s->hold_until = 0;
+        return (struct cursor_frame){0};
+    }
+
+    // Stop at the last displayed point as the trigger crosses release.
+    // A half pull times out. A full pull holds through to release.
+    if (trigger <= cfg->release) {
+        s->armed = true;
+        s->down = false;
+        s->hold_until = 0;
+    } else if (s->armed) {
+        if (!s->hold_until) s->hold_until = time + (int64_t)(cfg->hold_ms * 1e6f);
+        if (!s->down && trigger >= cfg->press) {
+            s->down = true;
+            frame.point.pressed = true;
+        }
+    }
+    if (dt > 0 && !s->down && time >= s->hold_until) {
+        // Exponential at rest, smoothly opening to exact tracking on a
+        // sweep. Measure in panel metres so aspect cannot bias one axis.
+        float speed = displacement_deg(raw, s->uv, panel, distance) / dt;
+        float gain = fminf(1, speed / cfg->fast_dps);
+        float slow = cfg->smooth_ms > 0 ? -expm1f(-1000 * dt / cfg->smooth_ms) : 1;
+        float alpha = slow + (1 - slow) * gain * gain;
+        for (int i = 0; i < 2; i++) s->uv[i] += alpha * (raw[i] - s->uv[i]);
+    }
+    frame.point.valid = true;
+    frame.point.down = s->down;
+    memcpy(frame.point.pos, s->uv, sizeof s->uv);
+    mat4 basis;
+    xm_pose_model(panel, panel + 3, basis);
+    for (int i = 0; i < 3; i++)
+        frame.b[i] = panel[i] + (s->uv[0] - 0.5f) * panel[7] * basis[i]
+                              + (0.5f - s->uv[1]) * panel[8] * basis[4 + i];
+    distance = hypotf(hypotf(frame.b[0] - head[0], frame.b[1] - head[1]), frame.b[2] - head[2]);
+    frame.size_m = 2 * distance * tanf(cfg->size_deg * 0.00872664626f);
+    return frame;
 }
 
 void pointer_step(struct h2_pointer *out, bool *trigger, bool active,

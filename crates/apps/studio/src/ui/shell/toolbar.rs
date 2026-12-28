@@ -481,7 +481,11 @@ fn history_rows(ui: &Ui, app: &mut App) {
     let mut go = None;
     for (i, link) in app.frame.chain.links.iter().enumerate().rev() {
         let name = crumbs::own_name(link, here.as_deref()).map_or_else(|| chain::display_name(&link.address, here.as_deref()), str::to_owned);
-        let row = MenuRow::new(&format!("history-{i}"), &name).does(crumbs::kind_word(&link.address)).radio(app.frame.chain.cursor == Some(i)).show(ui);
+        let row = MenuRow::new(&format!("history-{i}"), &name)
+            .note(crate::ui::tags::history_view(link))
+            .does(crumbs::kind_word(&link.address))
+            .radio(app.frame.chain.cursor == Some(i))
+            .show(ui);
         if row {
             go = Some(i);
         }

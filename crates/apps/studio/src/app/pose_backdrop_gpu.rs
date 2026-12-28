@@ -45,7 +45,7 @@ struct U {
     // the shadow's middle (x, y), its radius along and across the key
     shadow_at: vec4<f32>,
     // along the key's travel on the ground (x, y); whether the frame drew
-    // a shadow on its clear
+    // a shadow on its clear; and the object's shadow exposure gain
     shadow_dir: vec4<f32>,
     // the projection's off-centre shift (dx, dy); under a level, the
     // character's and the level's far planes (their W-buffer depths' scale)
@@ -271,6 +271,13 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
     return vec4<f32>(grid(pos.xy), 1.0);
 }
 
+// The colour attachment holds display values. Lift the shaded base while
+// leaving the brightest channel room below white, with a common RGB gain.
+fn lift_object(rgb: vec3<f32>) -> vec3<f32> {
+    let headroom = 1.0 - clamp(max(rgb.r, max(rgb.g, rgb.b)), 0.0, 1.0);
+    return rgb * (1.0 + u.shadow_dir.w * headroom * headroom);
+}
+
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let at = vec2<i32>(pos.xy);
     let f = textureLoad(colour, at, 0).rgb;
@@ -286,7 +293,7 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
         let l = textureLoad(sky, at, 0).rgb;
         let lz = textureLoad(level_depth, at, 0);
         if (z < 0.9999999 && z * u.shift.z <= lz * u.shift.w) {
-            return vec4<f32>(f, 1.0);
+            return vec4<f32>(lift_object(f), 1.0);
         }
         if (z < 0.9999999) {
             return vec4<f32>(l, 1.0);
@@ -295,7 +302,10 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
     }
     // The character, or under a sky or a level with none drawn yet the
     // frame whole.
-    if (z < 0.9999999 || (u.kind.x > 2.5 && u.kind.x < 4.5 && u.kind.y < 0.5)) {
+    if (z < 0.9999999) {
+        return vec4<f32>(lift_object(f), 1.0);
+    }
+    if (u.kind.x > 2.5 && u.kind.x < 4.5 && u.kind.y < 0.5) {
         return vec4<f32>(f, 1.0);
     }
     var b = vec3<f32>(0.0);
@@ -561,8 +571,27 @@ pub fn encode(
     background: &Background,
     scene: &Scene,
 ) {
+    encode_object(device, encoder, frame_colour, frame_depth, behind, target, format, size, background, scene, 1.0);
+}
+
+/// The backdrop pass with a highlight-preserving gain on the object.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn encode_object(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    frame_colour: &wgpu::Texture,
+    frame_depth: &wgpu::Texture,
+    behind: Option<Behind<'_>>,
+    target: &wgpu::TextureView,
+    format: wgpu::TextureFormat,
+    size: [u32; 2],
+    background: &Background,
+    scene: &Scene,
+    gain: f32,
+) {
     use wgpu::util::DeviceExt;
     let mut block = uniforms(background, scene, size);
+    block[10][3] = gain - 1.0;
     let (mut colour_behind, mut depth_behind) = (frame_colour, frame_depth);
     match (background.kind, behind) {
         (Kind::Sky, Some(Behind::Sky(sky, horizon))) => {

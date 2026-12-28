@@ -379,7 +379,7 @@ impl Panel {
     /// pane of the window's foot is `pane-window-` and its drawer.
     pub fn window_id(self, scope: Scope) -> String {
         match self {
-            Panel::Patches => return "pane-window-patches".to_owned(),
+            Panel::Patches => return "pane-running-game-edits".to_owned(),
             Panel::Log => return "pane-window-console".to_owned(),
             Panel::Problems => return "pane-window-problems".to_owned(),
             _ if !self.shared() => return self.id().to_owned(),

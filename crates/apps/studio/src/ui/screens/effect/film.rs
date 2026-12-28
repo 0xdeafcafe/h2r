@@ -258,6 +258,10 @@ impl Film {
         self.thing.as_ref().filter(|(of, _)| *of == from).map(|(_, got)| got)
     }
 
+    pub(super) fn refresh_markers(&mut self, app: &mut App) {
+        let _ = self.thing(app);
+    }
+
     /// The markers of the object it is fired from.
     pub(super) fn markers(&self) -> Vec<String> {
         match (&self.thing, self.from) {

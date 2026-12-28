@@ -171,7 +171,7 @@ preview is a query and not a guess.
 | Level geometry (`sbsp`), collision, portals, lightmaps (`ltmp`) | the Modeling tool on the mesh kernel | the viewport, collision and nav layers | writes per target | modeling; modeling-targets |
 | Render models (`mode`), collision and physics models (`coll`, `phmo`) | the Modeling tool (open, read, check) | the viewport, bind pose, first variant | variants and regions, markers, posed preview, the write | rich-editors M1; LE5 |
 | Objects (`hlmt`, `weap`, `vehi`, `bipd`, `scen`, `eqip`, `proj`) | the field panel; `model.*` reads and renders | `model.render` | one object editor: model, variants, markers, attachments, the tuning sheet with units | LE5 |
-| UV layouts (in `mode` and `sbsp` sections) | Modeling inspector, UV layout | `mesh.uv.*` | selected corners over the bound bitmap, island selection, move, rotate, scale, pin and project | LE4 |
+| UV layouts (in `mode` and `sbsp` sections) | Model → Wrap or World → Geometry → Wrap | `mesh.uv.*` | selected corners over the bound bitmap, island selection, move, rotate, scale, pin and project | LE4 |
 | Bitmaps (`bitm`) | `bitmap-edit`'s canvas (paint, PNG in and out) and the sprite editor (sequences, sprites) | thumbnails | none | modeling, "Texture editing"; LE3 |
 | Shaders (`shad`, `stem`, `spas`) | the field panel | none | the Material screen: a form or nodes, the preview, curves, code | rich-editors S1 to S6 |
 | Colours and gradients (colour fields, colour functions, colour tables) | the field panel | none | the picker, gradient strips, a table editor | rich-editors C1 to C3; LE6 |

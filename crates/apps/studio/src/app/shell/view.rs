@@ -43,14 +43,14 @@ impl LinkPage {
             | LinkPage::Games
             | LinkPage::Pose
             | LinkPage::Films
-            | LinkPage::Packages
+
             | LinkPage::Extract => {
                 Body::Page(self)
             }
             // A tool is a page of its own (docs/apps/studio/frame.md, "Tool pages").
             LinkPage::Make
             | LinkPage::History
-            | LinkPage::Git
+
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
@@ -97,7 +97,6 @@ impl Body {
             Body::Page(LinkPage::Games) => "page:games",
             Body::Page(LinkPage::Make) => "page:make",
             Body::Page(LinkPage::History) => "page:history",
-            Body::Page(LinkPage::Git) => "page:git",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
             Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Settings) => "page:settings",
@@ -412,6 +411,9 @@ impl App {
     /// The level's Scripts or Cinematics in front joins the strip too, and
     /// stays until it is closed.
     pub fn sync_pages(&mut self) {
+        if self.follow_package_link() {
+            return;
+        }
         let front = self.front_page();
         if matches!(front, Page::Scripts | Page::Cinematics | Page::Sky)
             && let Some(key) = self.level_tab_key()
@@ -456,6 +458,17 @@ impl App {
     /// A page already open comes forward: there is one of each. `Err`
     /// names a key no page has, or a page that cannot open now.
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
+        if matches!(key, "packages" | "changes" | "patches") {
+            self.open_working_package();
+            return Ok(());
+        }
+        if key == "review" {
+            self.open_review_history();
+            return Ok(());
+        }
+        if let Some(id) = key.strip_prefix("pkg:") {
+            return self.open_page(&format!("package:{id}"));
+        }
         if let Some(page) = LinkPage::from_key(key) {
             if page == LinkPage::Home {
                 self.dispatch(Action::ShowHome);
@@ -523,7 +536,8 @@ impl App {
     /// (World with no level open, a tag the open level lacks).
     pub fn is_page_key(&self, key: &str) -> bool {
         LinkPage::from_key(key).is_some()
-            || matches!(key, "tags" | "world")
+            || matches!(key, "tags" | "world" | "packages" | "changes" | "patches" | "review")
+            || key.starts_with("pkg:")
             || level_page(key).is_some()
             || single_doc(key).is_some()
             || self.tabs.list().iter().any(|t| self.doc_key(t.doc) == key)
@@ -531,6 +545,12 @@ impl App {
             || item_key(key).is_some()
             || key.starts_with("game-content:")
             || key.starts_with("game-type:")
+    }
+
+    /// Opens the running game's edit queue.
+    pub(crate) fn open_game_edits(&mut self) {
+        self.open_tool_page(LinkPage::Session);
+        self.frame.panes.edit("running").show("game-edits", crate::app::panes::Place::Below);
     }
 
     /// Go where a deep link points ([`Dest`]): every link of a Problems
@@ -672,6 +692,9 @@ impl App {
     /// `lens` (a reference followed in a tag, a row of a tag list): Home
     /// gives way and a link page it lands on joins the strip.
     pub fn hop_to(&mut self, address: Address, lens: &str) {
+        if self.open_package_link(&address, lens) {
+            return;
+        }
         self.leave_home();
         let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), None);
         self.frame.chain.hop(Link { address, lens: lens.into(), selection: None, scope });
@@ -822,7 +845,7 @@ impl App {
                     .films
                     .clips
                     .iter()
-                    .find(|c| c.id() == key)
+                    .find(|c| c.matches_id(key))
                     .cloned()
                     .ok_or_else(|| format!("no clip {key}: films.clips.list lists them"))?;
                 self.open_clip(&row)?;
@@ -990,7 +1013,7 @@ impl App {
             // The films' first open reads the folder too.
             None if page == LinkPage::Films => self.open_films(),
             None => {
-                let address = page.address(&self.write_target_name());
+                let address = page.address();
                 self.frame.chain.open(Link {
                     address,
                     lens: "primary".into(),

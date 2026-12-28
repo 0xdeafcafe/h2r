@@ -843,6 +843,7 @@ pub struct App {
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
     pub preview_light: object_light::PreviewLight,
+    pub(crate) preview_auto_brightness: f32,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
@@ -894,7 +895,7 @@ pub struct App {
     /// The package saves go to, as read last.
     edit_target_seen: working_package::Seen,
     pub(crate) patch_state: patch_store::PatchState,
-    /// What the Changes page shows and has picked.
+    /// What the package page shows and has picked.
     pub(crate) changes_page: changes_view::ChangesPage,
     /// Everything that was done, and what the History page shows of it.
     pub past: past::Past,
@@ -1004,6 +1005,7 @@ impl App {
             art_reads: Default::default(),
             object_clock: Default::default(),
             preview_light: Default::default(),
+            preview_auto_brightness: object_light::DEFAULT_BRIGHTNESS,
             disc_waits: Default::default(),
             model_view: Default::default(),
             preview_level: Default::default(),

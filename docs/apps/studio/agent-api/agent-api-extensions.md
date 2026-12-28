@@ -673,7 +673,7 @@ the window and the API stay one path.
   the Picture screen's Make). Apply, accept and discard write through the
   bitmap's own `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
 - **Reviews.** `api/review.rs` registers `ReviewApi`: `review.*` over
-  `App::reviews`, the Review panel's list; a verdict runs the command
+  `App::reviews`, History's list; a verdict runs the command
   `Action::Review` runs ([Reviews](agent-api-media.md#reviews)).
 
 ## AI ground
@@ -1165,7 +1165,7 @@ A block-out's plan, `sources/<map>/plan.yaml`, the Plan bench's draft (a calibra
 
 **Calibration.** `scale` is `{from: [column, row], to: [column, row], is}`: two distinct pixel centres inside the picture, row 0 at the top, and the world units between them. The lower-left pixel's centre sits on `origin` (default `[0, 0]`), image Y runs north, then the picture turns `turn` quarter turns anticlockwise about `origin` (`plan_gen::sketch`). A picture that does not decode or is too large, a pixel outside it, one pixel twice, a length that is not positive or a turn past 3 is `INVALID_PARAMS`.
 
-**The read.** A draft the socket has touched is an agent's read (`lineage: agent`): `plan.generate {draft}` is `REFUSED` until the owner approves its digest (sketch, calibration and marks together) through `review.add {kind: "plan_read", target: {draft}}` and the Review panel. Any edit of the draft takes the approval away, a hand edit in the window included; `review.resolve` cannot give it. A draft drawn only in the window is hand-drawn and needs none. The draft, the sheet and the approval write no package file.
+**The read.** A draft the socket has touched is an agent's read (`lineage: agent`): `plan.generate {draft}` is `REFUSED` until the owner approves its digest (sketch, calibration and marks together) through `review.add {kind: "plan_read", target: {draft}}` and History. Any edit of the draft takes the approval away, a hand edit in the window included; `review.resolve` cannot give it. A draft drawn only in the window is hand-drawn and needs none. The draft, the sheet and the approval write no package file.
 
 Accept is `REFUSED` when the proposal was refused, is already accepted or discarded, the block-out has changed since it was generated, or its draft has changed or lost its approval. A write that fails puts every file back; Undo and Redo restore all of them, and a file changed outside Studio since stops the step. A brush its mark made at the last Accept and a person has since changed or removed is never overwritten: the next proposal lists it in `conflicts`. An unknown proposal id is `INVALID_PARAMS`; no block-out document, plan or proposal is `NO_DOCUMENT`.
 

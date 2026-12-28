@@ -200,6 +200,20 @@ impl GeometrySession {
         Ok(steps)
     }
 
+    /// Cost of saving a room including any outstanding placements.
+    /// Use the same operations as settle, leaving undo and the draft alone.
+    pub fn saved_room_corners(&self, t: Target) -> Option<crate::Fill> {
+        let mut fill = self.room_corners(t)?;
+        if self.placed_pieces() == 0 { return Some(fill); }
+        if let Some((_, ops)) = self.settling().ok()?.into_iter().find(|(room, _)| *room == t) {
+            let mut mesh = Mesh::clone(self.mesh(t)?);
+            mesh.apply_all(&ops).ok()?;
+            let export = mesh.export();
+            fill.used = export.positions.len().max(export.triangles.len() * 3);
+        }
+        Some(fill)
+    }
+
     /// Why [`Self::settle_pieces`] would be refused now, but for what the
     /// level's collision says.
     pub fn settle_refusal(&self) -> Option<String> {
@@ -284,7 +298,11 @@ impl GeometrySession {
             self.surgery_refusal = Some(added);
             return Err(Error::Refused { target: t.id(), reason });
         }
-        self.apply(t, ops, None).map(|_| ())
+        if let Err(error) = self.apply(t, ops, None) {
+            self.refuse_rim(t, &[]);
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// After a kernel refusal of a snip: the rim that would have opened,

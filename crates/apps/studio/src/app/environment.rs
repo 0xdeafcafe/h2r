@@ -1565,7 +1565,10 @@ mod tests {
         let doc = EnvDoc { kind: CycleKind::Cycle, hour: Some(17.5), period_minutes: 12.0, start_hour: 5.25, strength: 1.4, ..EnvDoc::default() };
         s.save("ascension", &doc).unwrap();
         assert_eq!(s.load("ascension").unwrap(), Some(doc.clone()));
-        assert!(s.place("ascension").ends_with("environment/ascension.json"));
+        assert_eq!(
+            PathBuf::from(s.place("ascension")),
+            root.join("environment/ascension.json")
+        );
         let clouded = EnvDoc { clouds: [("coverage".to_owned(), 0.4)].into(), ..doc.clone() };
         sky_light::environment::save(&root, "ascension", &clouded).unwrap();
         s.save("ascension", &EnvDoc { start_hour: 9.0, ..clouded }).unwrap();

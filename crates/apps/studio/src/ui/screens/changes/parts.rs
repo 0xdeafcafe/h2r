@@ -30,7 +30,6 @@ pub(super) struct Pack {
     pub local: bool,
     /// Saves go to it.
     pub working: bool,
-    pub release: Option<String>,
 }
 
 impl Pack {
@@ -62,7 +61,6 @@ impl Pack {
                     fixed: l.always_on,
                     local: l.dir.is_some(),
                     working: l.id == working,
-                    release: of.and_then(|s| s.release.clone()),
                     id: l.id.clone(),
                 }
             })
@@ -195,7 +193,7 @@ pub(super) fn act(cx: &mut Cx<'_, '_>, on: &Touch, id: &str, key: &RowKey, all: 
 /// Room before the next thing in a pane.
 pub(super) fn below(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::EDGE]);
+    end_at(ui, [x, y + space::edge()]);
 }
 
 #[cfg(test)]

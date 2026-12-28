@@ -4,7 +4,6 @@
 8 fields/view_as_ui.rs # controller vectors and stick guides
 1 ui.rs # viewport toolbar fits a second group at the measured split
 1 ui/about.rs # modal shortcut grid keeps its measured half-column
-1 ui/areas/cells.rs # area grid balances the final row of size cells
 1 ui/campaign_evolved_scan.rs # package and entry panes scroll independently
 4 ui/console/ask.rs # separate inks within a request status line and before/after prose
 10 ui/console/terminal/paint.rs # terminal glyphs, selection and cursor
@@ -17,4 +16,3 @@
 1 ui/screens/skybox/open.rs # sky picker modal filter header under redesign
 1 ui/source_view.rs # source mesh wireframe projection
 1 ui/toolbar.rs # viewport menus anchored to a measured right edge
-2 ui/uv.rs # selected UV edges and pinned points
