@@ -119,3 +119,49 @@ fn the_registered_step_claims_halo_3_bipeds_only_and_is_unported() {
     assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
     assert!(matches!(steps.step(m, Kind::Biped, 1, &mut sim_objects::steps::NoHost), Step::Unported(_)));
 }
+
+/// A Halo 3 level, or Halo 3's physics picked by hand: Halo 3's step moves
+/// its players and AI, Halo 2's step drives its vehicles, and the Hornet
+/// and the Chopper have their own behaviours on top. Halo 2's physics runs
+/// none of it.
+#[test]
+fn a_halo_3_match_runs_its_bipeds_and_its_hornet_and_chopper() {
+    use crate::vehicle::{BUOYANT, CHOPPER, VTOL};
+    use sim_objects::movement::{Data, Kind, MovementModel, Route, route};
+    use sim_objects::vehicle_behaviour::VehicleBehaviours;
+    use std::sync::Arc;
+
+    let (h2, h3) = (MovementModel::Halo2, MovementModel::Halo3);
+    let mut steps = sim_objects::steps::MovementSteps::default();
+    steps.register(Arc::new(sim_objects::vehicle::Halo2Step));
+    crate::seam::register_in(&mut steps);
+    let mut behaviours = VehicleBehaviours::default();
+    behaviours.register(Arc::new(crate::seam::Halo3Vehicle));
+
+    // The Spartan by its own definition, another game's by the match's table.
+    let biped = |asked, format, globals| {
+        let physics = steps.whole(asked);
+        route(physics, Kind::Biped, Data { claim: steps.claim(physics, Kind::Biped, format), globals, native: false })
+    };
+    assert_eq!(biped(h3, TagFormat::Halo3, false), Route::Registered(h3));
+    assert_eq!(biped(h3, TagFormat::Halo2, true), Route::Registered(h3));
+    assert_eq!(biped(h2, TagFormat::Halo3, false), Route::Halo2);
+
+    let vehicle = |asked| {
+        let (driver, data) = steps.vehicle_claim(steps.whole(asked), 1, &mut sim_objects::steps::NoHost);
+        route(driver, Kind::Vehicle, data)
+    };
+    assert_eq!([vehicle(h2), vehicle(h3)], [Route::Native(h2); 2]);
+
+    // The definition's behaviour word, as the converter writes it.
+    let runs = |asked, bits: u32| {
+        behaviours
+            .for_vehicle(steps.whole(asked), TagFormat::Halo3)
+            .is_some_and(|b| b.applies(&|at| if at == 0x304 { bits } else { 0 }))
+    };
+    for (name, bits) in [("Hornet", VTOL), ("Chopper", CHOPPER)] {
+        assert!(runs(h3, bits), "{name}");
+        assert!(!runs(h2, bits), "{name} under Halo 2's physics");
+    }
+    assert!(!runs(h3, 0) && !runs(h3, BUOYANT), "a Warthog has none");
+}

@@ -1,4 +1,4 @@
-//! One game's physics moves everything in a match, whatever was chosen,
+//! One choice of physics moves everything in a match, whatever was chosen,
 //! whichever game the level is and wherever a thing came from
 //! (docs/games/h1/physics.md, "One physics for the match"). The choice goes
 //! the way a match's does: the sandbox mix, the level build's drives, then
@@ -68,7 +68,7 @@ fn biped(steps: &MovementSteps, physics: MovementModel, own: &TableGame, record:
 
 /// The game whose drive the level build leaves on `own`'s vehicle of
 /// `role`; `None` for a turret, which has no drive in any game.
-fn drive(games: &[TableGame], tags: &[LooseTag], m: &Mix, own: &TableGame, role: &'static str, steps: &MovementSteps) -> Option<MovementModel> {
+fn drive(games: &[TableGame], tags: &[LooseTag], m: &Mix, own: &TableGame, role: &'static str) -> Option<MovementModel> {
     let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
     let physics = games.iter().find(|g| g.id == m.physics).unwrap();
     let mut set = vec![physics.sandbox(None)];
@@ -87,7 +87,9 @@ fn drive(games: &[TableGame], tags: &[LooseTag], m: &Mix, own: &TableGame, role:
         return None;
     }
     match outcome.as_deref() {
-        None => Some(steps.whole(model(own))),
+        // At home: Halo 1's own record, or Halo 2's form, Halo 3's vehicles'.
+        None if model(own) == MovementModel::Halo1 => Some(MovementModel::Halo1),
+        None => Some(MovementModel::Halo2),
         Some(o) if o.starts_with("refit") => Some(MovementModel::Halo2),
         Some(o) if o.starts_with("made") => Some(MovementModel::Halo1),
         Some(o) => panic!("{path} under {}: {o}", m.id()),
@@ -95,7 +97,8 @@ fn drive(games: &[TableGame], tags: &[LooseTag], m: &Mix, own: &TableGame, role:
 }
 
 /// (chosen game) x (level's game) x (thing's game) x (what it is): every
-/// row runs one and the same game.
+/// row runs the one physics. Halo 3's moves its bipeds by its own step and,
+/// until `h3-sim` moves vehicles, everything else by Halo 2's.
 #[test]
 fn every_thing_in_a_match_runs_one_games_physics() {
     const DRIVEN: [(&str, &str); 5] = [
@@ -118,9 +121,9 @@ fn every_thing_in_a_match_runs_one_games_physics() {
     for chosen in [NATIVE, "h1", "h2", "h3"] {
         for level in &games {
             let asked = if chosen == NATIVE { level } else { games.iter().find(|g| g.id == chosen).unwrap() };
-            // Halo 3 moves no vehicles, so its physics is Halo 2's for both.
-            let want = if asked.id == "h1" { MovementModel::Halo1 } else { MovementModel::Halo2 };
             let physics = steps.whole(model(asked));
+            assert_eq!(physics, model(asked), "the one word every mover reads");
+            let rest = if physics == MovementModel::Halo3 { MovementModel::Halo2 } else { physics };
             for own in &games {
                 // Everything but the physics is the thing's own game's.
                 let m = Mix {
@@ -135,21 +138,22 @@ fn every_thing_in_a_match_runs_one_games_physics() {
                     ..mix()
                 }
                 .resolve_native(level.id);
-                let mut row = |thing: &str, runs: MovementModel| {
+                let mut row = |thing: &str, want: MovementModel, runs: MovementModel| {
                     rows += 1;
                     if runs != want {
                         wrong.push(format!("chosen {chosen}, level {}, {thing} of {}: {runs}, not {want}", level.id, own.id));
                     }
                 };
-                row("player", biped(&steps, physics, own, true));
-                row("AI", biped(&steps, physics, own, false));
+                row("player", physics, biped(&steps, physics, own, true));
+                // Halo 3's numbers come with the match, for every biped.
+                row("AI", physics, biped(&steps, physics, own, physics == MovementModel::Halo3));
                 for (thing, role) in DRIVEN {
-                    row(thing, drive(&games, &tags, &m, own, role, &steps).unwrap_or(physics));
+                    row(thing, rest, drive(&games, &tags, &m, own, role).unwrap_or(rest));
                 }
                 let launch = grenade_steps::launch_for(physics).map_or(MovementModel::Halo2, |l| l.model());
-                row("grenade", launch);
+                row("grenade", rest, launch);
                 let falls = gravity.factor(physics);
-                row("crate", if falls == halo1_falls { MovementModel::Halo1 } else { MovementModel::Halo2 });
+                row("crate", rest, if falls == halo1_falls { MovementModel::Halo1 } else { MovementModel::Halo2 });
             }
         }
     }

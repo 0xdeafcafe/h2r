@@ -1373,9 +1373,10 @@ impl Resolved {
             // Halo 3's damage table: how damage reads armour, as the
             // health model, follows the gameplay axis.
             damage: gameplay.damage.clone(),
-            // The player numbers follow the gameplay axis: the sheet holds
-            // the grenade slots beside the numbers a movement step reads.
-            player_globals: gameplay.player_globals.clone(),
+            // The numbers a movement step reads, so the physics axis's; the
+            // sheet holds the grenade slots too, which the gameplay axis
+            // asks for when the physics names no sheet.
+            player_globals: physics.player_globals.clone().or_else(|| gameplay.player_globals.clone()),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
             campaign_seats: bipeds.campaign_seats.clone(),

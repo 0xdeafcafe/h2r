@@ -1815,7 +1815,8 @@ impl<S: TagSource> SandboxSource<S> {
         self.install_numbers(tag, &key, &sheet)
     }
 
-    /// Only the gameplay axis supplies the movement extension.
+    /// The physics axis supplies the movement extension, else the gameplay
+    /// axis (`Resolved::compose`).
     fn install_numbers(&mut self, mut tag: LooseTag, key: &TagKey, sheet: &tags::repo::Tree) -> Result<LooseTag> {
         let Body::Tree(tree) = &mut tag.body else {
             return Ok(tag);

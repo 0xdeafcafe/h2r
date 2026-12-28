@@ -1368,6 +1368,22 @@ fn shipped_sandboxes_carry_their_movement() {
     }
 }
 
+/// Halo 3's physics brings the numbers its step moves another game's
+/// player by, whatever the gameplay is.
+#[test]
+fn halo_3s_physics_brings_its_player_numbers_under_any_gameplay() {
+    let mut all = shipped();
+    all.push(Sandbox::parse("halo3.sandbox.yaml", H3).unwrap());
+    let held: BTreeSet<_> = all.iter().flat_map(|s| s.named()).map(|(_, key)| key).collect();
+    let r = resolve(all, &held).unwrap();
+    let sheet = r.get("halo3").unwrap().player_globals.clone();
+    assert!(sheet.is_some());
+    for (gameplay, physics, want) in [("halo2", "halo3", &sheet), ("halo1", "halo3", &sheet), ("halo3", "halo2", &sheet), ("halo2", "halo1", &None)] {
+        let m = Mix { gameplay: gameplay.into(), physics: physics.into(), ..mix("halo2", "halo2", "halo2", "halo2") };
+        assert_eq!(&r.compose(&m).unwrap().player_globals, want, "gameplay {gameplay}, physics {physics}");
+    }
+}
+
 #[test]
 fn campaign_and_multiplayer_resolve_independent_player_models() {
     let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
