@@ -167,3 +167,51 @@ H1_ISO="$PWD/disc/halo1.iso" H2_DISC="$PWD/disc/halo2.iso" \
 | Weapons lie detached in the world while their unit is seated | open gap found 2026-12-05; no parity check | sim unit and weapon attach |
 | Vehicles (Scorpion, Ghost) draw partly depending on view angle | being fixed; a render gap, see [h1-shaders.md](../../engine/native-render/h1-shaders.md) | native render |
 | Campaign levels beyond a30 | no behaviour case; only the boot sweep covers them | `scripts/h1-parity.sh` |
+
+## Movement curves
+
+The runner places a stationary body on a clear test surface and claims
+a local player. The capture command needs the controller connection free.
+Use one fresh placement per case. Begin seated with full seat power for
+a drive. For a flip, stand beside the overturned vehicle within reach and
+supply its salted handle. For landing and fall damage start above the
+ground. Keep files local as they contain measurements from the import.
+
+```text
+h2 parity curve capture SUBJECT CASE SOCKET PROBE [VEHICLE]
+H1_ISO=ISO H1_CURVE_CAPTURE=PROBE H1_CURVE_EXPECTED=EXPECTED H1_CURVE_GROUND=Z cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_curves)'
+h2 parity curve check EXPECTED PROBE
+```
+
+| Subject | Cases |
+|---|---|
+| `warthog`, `rocket-warthog`, `ghost`, `banshee`, `scorpion`, `wraith` | `rest`, `throttle` (150 ticks), `turn25`, `turn50`, `turn100` (stick percentages), `ramp`, `coast` (120 powered and 170 neutral ticks), `slope`, `landing`, `flip` |
+| `player` | `rest`, `walk`, `run`, `crouch`, `jump`, `fall-damage` |
+
+`H1_CURVE_GROUND` is the ground height at the start X. For ramp and
+slope set `H1_CURVE_GRADE` in degrees uphill along +X. Ramp also takes
+the lip X (`H1_CURVE_LIP`) and flat landing Z (`H1_CURVE_LANDING`).
+The oracle changes plane when the centre of mass crosses the lip.
+`H1_PC_MAPS` supplies Timberland for the Rocket Warthog. The Xbox
+executable supplies the routines. The other vehicles use b40, the
+player a10. The oracle uses the initial pose and recorded control words.
+It never corrects the prediction towards a later observed pose.
+
+`h1_contract::physics::curve::compare` returns JSON with method
+`parity.curve`. Each `ticks[]` row carries the absolute `tick` and
+`expected` and `observed` samples. Both have `position` at the object
+origin, `forward`, `up`, yaw `turn` in radians and 3D `speed`. Use the
+basis for each ghost and the tick for both plotted lines. A difference
+at any tick fails. The maximum differences allowed are 1/64 world unit
+in position, one degree on either axis, 0.05 world units per second,
+0.02 crouch fraction and 0.01 landing damage scale. These are engineering
+limits for the host hand-off. They have no live calibration yet.
+Missing ticks, changed handles or missing Halo 1 state invalidate a run.
+
+The interpreter runs the vehicle update, with tail services and thruster
+effects stubbed as in the flying tests. For the player it runs orientation,
+facing, the movement block and jump. The port builds the block and handles
+landing and damage requests. The damage curve therefore checks integration
+only. Pad processing before the captured control words, mouse and keyboard
+curves, final loss of health, a full turning circle or stop beyond the
+290-tick probe limit and the Studio renderer need separate evidence.
