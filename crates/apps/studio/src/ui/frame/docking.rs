@@ -149,22 +149,9 @@ fn editor(app: &App) -> &'static str {
         };
     }
     match app.visible_doc() {
-        Some(Doc::Forge) => "forge",
         Some(Doc::SourceAsset(_)) => "source",
         _ => "document",
     }
-}
-
-fn forge(cx: &mut Cx<'_, '_>) {
-    if cx.app.forge_variants.open.is_none() {
-        return unavailable(cx);
-    }
-    next(room(cx));
-    let studio = &mut *cx.studio;
-    crate::ui::forge_variant::window(
-        cx.ui, cx.app, &mut studio.forge_variant, cx.actions,
-        &mut studio.forge_palette, cx.gpu, &mut studio.map_list,
-    );
 }
 
 fn tag(app: &App) -> bool {
@@ -197,11 +184,7 @@ impl Screen for Document {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = Vec::new();
         if world_beside(app) {
-            if self.id == "forge" {
-                panes.push(Pane::new("variant", "Forge variant", Icon::Settings, Place::Right).size(400.0));
-            } else {
-                panes.push(Pane::new("world", "World", Icon::Level, Place::Right).size(400.0));
-            }
+            panes.push(Pane::new("world", "World", Icon::Level, Place::Right).size(400.0));
         }
         if tag(app) {
             panes.extend(self.tag.panes(app));
@@ -212,7 +195,6 @@ impl Screen for Document {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "world" => level_panel::picture(cx),
-            "variant" => forge(cx),
             _ => self.tag.pane(id, cx),
         }
     }
@@ -230,9 +212,6 @@ impl Screen for Document {
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
-        if self.id == "forge" {
-            return if world_beside(cx.app) { level_panel::picture(cx) } else { forge(cx) };
-        }
         let ui = cx.ui;
         let at = room(cx);
         let app = &mut *cx.app;

@@ -12,14 +12,10 @@ use std::collections::{BTreeMap, HashMap};
 use dear_imgui_rs::Ui;
 use forge_doc::Value as FieldValue;
 
-use super::forge_palette::Palette;
-use super::map_list::MapListUi;
 use crate::app::forge_variants::{
     ForgeAction, Open, Origin, Thing, target_text, things, value_from_text, value_text,
 };
 use crate::app::{Action, App, Doc};
-use crate::theme::{self, icon};
-use crate::viewport::Gpu;
 
 /// A number control edited and not yet let go.
 struct Pending {
@@ -57,7 +53,7 @@ pub struct ForgeVariantUi {
 
 const OPEN_POPUP: &str = "Open a Forge variant###forge-open-dialog";
 
-fn header(ui: &Ui, app: &App, open: &Open, actions: &mut Vec<Action>) -> bool {
+fn files(ui: &Ui, open: &Open, actions: &mut Vec<Action>) -> bool {
     crate::ui::kit::bar::action_group(ui, |row| {
         if row.action_off("Save", "forge-save", (!open.dirty() && open.origin != Origin::Store).then_some("No edits since it was opened or saved")) {
             actions.push(Action::Forge(ForgeAction::Save));
@@ -77,13 +73,6 @@ fn header(ui: &Ui, app: &App, open: &Open, actions: &mut Vec<Action>) -> bool {
             }
         }
         tips::says(row.ui(), "Write the variant file to a path of your choice");
-        let on = app.forge_mode_on();
-        let width = crate::ui::kit::button::switch_width(row.ui(), "Forge mode");
-        let _off = touch::disabled::off_if(row.ui(), !on && app.session.map_name() != Some(open.map.as_str()), "Open the variant's level first");
-        if row.item(width, |ui| crate::ui::kit::button::switch(ui, "Forge mode", "forge-mode-switch", on)) {
-            actions.push(if on { Action::LeaveForge } else { Action::OpenForge });
-        }
-        tips::says(row.ui(), "On: the World edits this variant over the level, never the level itself");
         pick
     })
 }
@@ -179,16 +168,41 @@ fn status(app: &App) -> Status {
 }
 
 fn tools(cx: &mut Cx<'_, '_>) {
+    use crate::ui::kit::{button::{Button, Tool}, tabs, tokens::size};
     let ui = cx.ui;
     let Some(open) = &cx.app.forge_variants.open else { return };
-    let mut pick = false;
-    bar::tools(ui, "forge-more", cx.room[0], 350.0, |end, _| match end {
-        bar::End::Left => session::tools(ui, cx.app, cx.actions),
-        bar::End::Right => pick = header(ui, cx.app, open, cx.actions),
+    let ready = cx.app.session.map_name() == Some(open.map.as_str());
+    let on = cx.app.forge_mode_on();
+    let running = cx.app.forge_game();
+    let never = cx.app.pairing.game_never;
+    let off = (!ready).then_some("Open the variant's level first");
+    let selection = usize::from(on);
+    bar::tools(ui, "forge-more", cx.room[0], 0.0, |end, _| {
+        if end != bar::End::Left {
+            return;
+        }
+        let tips = ["Return to the level", "Edit the map variant over the level"];
+        if let Some(n) = bar::centred(ui, size::field(), || {
+            tabs::segmented_all(ui, &["Level", "Forge variant"], &tips, &[None, off], "forge-mode-switch", selection)
+        }).filter(|&n| n != selection) {
+            cx.actions.push(if n == 0 { Action::LeaveForge } else { Action::OpenForge });
+        }
+        bar::gap(ui);
+        if running {
+            if Tool::new("forge-live-refresh", Icon::Refresh, "Refresh placements", "Reads the game's placements and object pool again").show(ui) {
+                cx.actions.push(Action::Forge(ForgeAction::Refresh));
+            }
+        } else {
+            let why = off.or(never.then_some(crate::play::pair::GAME_NEVER));
+            if Button::new("forge-live-start", "Start in Forge", "Starts this level in Forge with the open variant")
+                .beside_field().icon(Icon::Play).off(why).show(ui)
+            {
+                cx.actions.push(Action::Forge(ForgeAction::Play));
+            }
+        }
+        bar::gap(ui);
+        crate::ui::screens::world::variant_looks(cx);
     });
-    if pick {
-        cx.app.forge_variants.picker = true;
-    }
 }
 
 fn document(cx: &mut Cx<'_, '_>) {
@@ -200,17 +214,13 @@ fn document(cx: &mut Cx<'_, '_>) {
         *st = ForgeVariantUi { shown: Some(asset), ..Default::default() };
     }
     let ready = cx.app.session.map_name() == Some(open.map.as_str());
-    let name = format!("{} · {}{}", open.doc.title, open.map, if open.dirty() { " · Unsaved" } else { "" });
-    let package = open.package().map(|p| p.to_string()).unwrap_or_else(|| "Saved in the game".into());
-    let by = &open.doc.author;
-    let detail = if by.is_empty() { package } else { format!("{package} · by {by}") };
-    words::body(ui, crate::ui::kit::overlay::fit_text(ui, &name, cx.room[0]));
-    tips::says(ui, tips::tooltip(&format!("{name}\n{detail}")));
+    let title = open.doc.title.clone();
+    let from = format!("Variant of {}", open.map);
     picker_dialog(ui, cx.app, st, cx.actions);
     let [x, y] = ui.cursor_screen_pos();
     let [w, h] = ui.content_region_avail();
     if !ready || !(cx.app.forge_mode_on() || cx.app.forge_game()) {
-        let hint = if ready { "Turn on Forge mode to see the variant over this level." }
+        let hint = if ready { "Choose Forge variant to see the edits over this level." }
             else { "Open the matching level to see the variant here." };
         feedback::empty(ui, "forge-empty", Icon::Crate, "Map variant", hint, None, [w, h]);
         return;
@@ -219,6 +229,8 @@ fn document(cx: &mut Cx<'_, '_>) {
     cx.studio.play.prepare_world(cx.app);
     let shown = cx.studio.take_world_picture(cx.app);
     cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+    let edge = crate::ui::kit::tokens::space::edge();
+    bar::facts(ui, [x + edge, y + h - edge], w - 2.0 * edge, &title, &from);
 }
 
 fn pane(id: &str, cx: &mut Cx<'_, '_>) {
@@ -231,35 +243,29 @@ fn pane(id: &str, cx: &mut Cx<'_, '_>) {
             cx.studio.forge_palette.inline(ui, cx.app, cx.gpu, &mut cx.studio.map_list);
         }
         "forge-variant" => {
+            if crate::ui::kit::disclosure::fold(ui, "Tools###forge-tools", true) {
+                session::tools(ui, cx.app, cx.actions);
+            }
             objects::draw(ui, cx.app, &mut cx.studio.forge_variant, cx.actions);
-            session::live(ui, cx.app, cx.actions);
-            if let Some(open) = &cx.app.forge_variants.open {
+            if crate::ui::kit::disclosure::fold(ui, "Variant###forge-files", true)
+                && let Some(open) = &cx.app.forge_variants.open
+            {
+                let package = open.package().map(|p| p.to_string()).unwrap_or_else(|| "Saved in the game".into());
+                let detail = if open.doc.author.is_empty() { package } else { format!("{package} · by {}", open.doc.author) };
+                words::note(ui, &detail, None);
                 match forge_doc::play_form(&open.doc).check_variant() {
-                    Ok(()) => words::muted(ui, "Ready to save or export"),
+                    Ok(()) => words::note(ui, "Ready to save or export", None),
                     Err(e) => {
                         words::muted(ui, "Fix the variant before saving or exporting");
                         tips::says(ui, tips::tooltip(&e.to_string()));
                     }
                 }
+                if files(ui, open, cx.actions) {
+                    cx.app.forge_variants.picker = true;
+                }
             }
+            session::live(ui, cx.app, cx.actions);
         }
         _ => {}
     });
-}
-
-/// The legacy dock still asks for an inspector. Share the placement pane.
-pub(super) fn window(
-    ui: &Ui,
-    app: &mut App,
-    st: &mut ForgeVariantUi,
-    actions: &mut Vec<Action>,
-    _palette: &mut Palette,
-    _gpu: &mut Gpu<'_>,
-    _pictures: &mut MapListUi,
-) {
-    if app.front_doc() != Some(Doc::Forge) || app.tool != app.doc_tool(Doc::Forge) {
-        return;
-    }
-    super::frame::pane(ui.window("Placement###forge-variant"), dear_imgui_rs::WindowFlags::empty())
-        .build(|| objects::draw(ui, app, st, actions));
 }

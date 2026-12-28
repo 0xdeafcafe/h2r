@@ -133,7 +133,6 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(Tools(LinkPage::GenerateLightmaps)),
         Box::new(Document::new("structure")),
         Box::new(Document::new("source")),
-        Box::new(Document::new("forge")),
         Box::new(Document::new("document")),
     ]
 }
