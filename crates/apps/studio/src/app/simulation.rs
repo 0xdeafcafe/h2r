@@ -25,6 +25,7 @@ use scenario_edit::nav_view::{BotNav, NavPick, SpotKind, SpotState};
 use serde_json::{Value, json};
 
 use super::App;
+use super::bot_nav::BotNavState;
 use crate::play::{
     pair,
     session::{Origin, Stamp},
@@ -322,6 +323,9 @@ pub struct Sim {
     job: Option<u32>,
     original: std::collections::BTreeMap<usize, SpotState>,
     map: String,
+    /// The level a Run was asked of while where its bots can walk is still
+    /// being read: it begins once that is there.
+    preparing: Option<u64>,
     pub phase: Phase,
     /// The line over the table: what the run waits for or has done.
     pub status: String,
@@ -372,6 +376,7 @@ impl Default for Sim {
             job: None,
             original: Default::default(),
             map: String::new(),
+            preparing: None,
             phase: Phase::Idle,
             status: String::new(),
             targets: Vec::new(),
@@ -398,6 +403,11 @@ impl Default for Sim {
 impl Sim {
     pub fn busy(&self) -> bool {
         self.phase.active() || self.inflight.is_some() || self.want.is_some()
+    }
+
+    /// What is done before the game is asked for the run; none once it is.
+    pub fn preparing(&self) -> Option<&str> {
+        self.preparing.map(|_| self.status.as_str())
     }
 
     /// Whether Save has verdicts to write: a finished run with a proven or
@@ -444,6 +454,7 @@ impl Sim {
     fn fail(&mut self, why: impl Into<String>) {
         self.want = None;
         self.inflight = None;
+        self.preparing = None;
         let why = why.into();
         self.trail.outcome = format!("failed: {why}");
         self.trail.seen_s = self.started.map(|t| t.elapsed().as_secs_f32());
@@ -795,6 +806,46 @@ impl App {
             .map_err(|e| e.message)
     }
 
+    /// [`Self::sim_run`], without waiting for where the bots can walk to be
+    /// read: the run is there at once, and begins behind it
+    /// ([`Self::poll_simulation`]). Why it never does is its `status`.
+    pub fn sim_ask(&mut self) -> Result<(), String> {
+        if self.sim.busy() || self.session.map_name().is_none() || self.session.bot_nav().is_some() {
+            return self.sim_run();
+        }
+        self.want_bot_nav();
+        let world = self.session.world_rev();
+        let sim = &mut self.sim;
+        (sim.preparing, sim.phase, sim.started) = (Some(world), Phase::Waiting, None);
+        sim.status = super::playtest::Step::Mesh.words().to_owned();
+        // What the run before it came to is not this one's.
+        (sim.done, sim.total, sim.saved, sim.highlight) = (0, 0, None, None);
+        sim.rows.clear();
+        Ok(())
+    }
+
+    /// Begins the run that waits for where the bots can walk, once that is
+    /// read.
+    fn prepare_simulation(&mut self, world: u64) {
+        if self.session.world_rev() != world {
+            return self.sim.fail("Another level was opened before the run began");
+        }
+        self.poll_bot_nav();
+        match self.bot_nav_state() {
+            BotNavState::Loading => {}
+            BotNavState::Ready => {
+                (self.sim.preparing, self.sim.phase) = (None, Phase::Idle);
+                if let Err(why) = self.sim_run() {
+                    self.sim.fail(why);
+                }
+            }
+            _ => {
+                let why = self.bot_nav_error().unwrap_or("it is not loaded").to_owned();
+                self.sim.fail(format!("Where the bots can walk could not be read: {why}"));
+            }
+        }
+    }
+
     /// Run the chosen spots with up to `seats` Spartans. Reuse a playing
     /// host on this map at the requested speed, or launch Superbounce.
     pub fn sim_run(&mut self) -> Result<(), String> {
@@ -952,7 +1003,8 @@ impl App {
                 self.sim.inflight = None;
                 self.sim.want = None;
                 self.sim.phase = Phase::Cancelled;
-                self.sim.status = "Cancelled before the game answered".into();
+                let prepared = self.sim.preparing.take().is_none();
+                self.sim.status = if prepared { "Cancelled before the game answered" } else { "Cancelled before it began" }.into();
             }
             Phase::Running => self.sim.want = Some(What::Cancel),
             _ => {}
@@ -1043,6 +1095,9 @@ impl App {
         self.sim.replay(dt.min(0.25));
         if !self.sim.busy() {
             return;
+        }
+        if let Some(world) = self.sim.preparing {
+            return self.prepare_simulation(world);
         }
         if self.sim.phase == Phase::Waiting
             && self.sim.inflight.is_none()

@@ -3927,6 +3927,12 @@ impl Play {
     }
 }
 
+/// Whether the running game takes what is added to `kind`, taken from it and
+/// moved in it, without loading the level again.
+pub(crate) fn placed_live(kind: BlockKind) -> bool {
+    objects::drive::placements::live(kind).is_some()
+}
+
 /// The one quiet line while Studio's engine prepares the live view of
 /// `level`: the World's pill, the bar's link and the Game panel say the
 /// same (docs/apps/studio/design-standards.md, "Editor words").

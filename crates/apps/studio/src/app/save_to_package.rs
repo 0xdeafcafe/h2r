@@ -177,7 +177,10 @@ impl App {
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             #[cfg(feature = "native")]
-            self.session.mark_saved();
+            {
+                self.session.mark_saved();
+                self.play_changes_saved();
+            }
             // The geometry is saved once its patch is in the package.
             #[cfg(not(feature = "native"))]
             self.session.mark_placed_saved();

@@ -24,6 +24,7 @@ pub(crate) struct Chrome {
     pub(super) said: Status,
     pub(super) pressed: Option<&'static str>,
     pub(super) panes: Panes,
+    pub(super) changes: super::changes::Folds,
 }
 
 /// A cell of the status bar and what pressing it does.

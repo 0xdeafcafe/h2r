@@ -292,6 +292,11 @@ pub mod method {
     // A package's journal: its changes, named, renamed and reverted
     // (api/changes.rs; docs/tools/workspace/package-journal.md).
     pub const CHANGE_LIST: &str = "change.list";
+    // What was changed in the open level during play (api/play_changes.rs;
+    // docs/apps/studio/studio-flow.md, "What was changed during play").
+    pub const CHANGE_DURING_PLAY: &str = "change.during_play";
+    pub const CHANGE_KEEP: &str = "change.keep";
+    pub const CHANGE_PUT_BACK: &str = "change.put_back";
     pub const CHANGE_READ: &str = "change.read";
     pub const CHANGE_RENAME: &str = "change.rename";
     pub const CHANGE_REVERT: &str = "change.revert";

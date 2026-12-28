@@ -178,6 +178,8 @@ script-names = { path = "../../tools/script-names" }
 script-steps = { path = "../../tools/script-steps" }
 # What is got ready in the background, and how fast (src/app/ready_work.rs).
 paced-work = { path = "../../tools/paced-work" }
+# Which changes were made during play (src/app/play_changes.rs).
+play-changes = { path = "../../tools/play-changes" }
 game-errors = { path = "../../tools/game-errors" }
 pathfind = { path = "../../formats/pathfind", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }

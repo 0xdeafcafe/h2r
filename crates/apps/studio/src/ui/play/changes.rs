@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use crate::app::play_changes::Listed;
 use crate::app::tag_api;
 use crate::app::tag_changes::Record;
 use crate::app::{Action, App, Doc, NavAction, ToolKind};
@@ -20,13 +21,29 @@ pub(in crate::ui) fn runs(play: &Play, app: &App) -> bool {
 }
 
 /// Every change the running game has spoken of, and those of `records`,
-/// the open level's unsaved tag changes, that it has not.
-pub(in crate::ui) fn facts(app: &App, play: &Play, records: &[Record]) -> Facts {
+/// the open level's unsaved tag changes, that it has not. Each says which
+/// of what was changed `during` play it is of.
+pub(in crate::ui) fn facts(app: &App, play: &Play, records: &[Record], during: &Listed) -> Facts {
     let view = play.displayed_link(app);
-    facts_of(app, &view, play.game_load().is_some(), records)
+    facts_of(app, &view, play.game_load().is_some(), records, during)
 }
 
-fn facts_of(app: &App, view: &LinkView, loading: bool, records: &[Record]) -> Facts {
+/// Where each change made `during` play stands in the game, as a word for a
+/// program and why; nothing with no game.
+pub(crate) fn states(app: &App, during: &Listed) -> Vec<Option<(&'static str, String)>> {
+    let told = app.pairing.link.as_deref().filter(|_| app.plays_now()).map(|view| facts_of(app, view, false, &[], during));
+    during.rows.iter().map(|row| {
+        let state = told.as_ref()?.of_played(row.id);
+        Some((state.id(), state.why().to_owned()))
+    }).collect()
+}
+
+fn facts_of(app: &App, view: &LinkView, loading: bool, records: &[Record], during: &Listed) -> Facts {
+    let of = |change: &Value| -> (Vec<u64>, bool) {
+        let of: Vec<u64> = during.rows.iter().filter(|row| row.reached.holds(app, change)).map(|row| row.id).collect();
+        let beside = !of.is_empty() && during.beside.holds(app, change);
+        (of, beside)
+    };
     let away = away(app, view, loading);
     let blocked = match &view.state {
         LinkState::Viewing { .. } => Some("Sending edits to the game is off".to_owned()),
@@ -45,6 +62,7 @@ fn facts_of(app: &App, view: &LinkView, loading: bool, records: &[Record]) -> Fa
         told.extend(record);
         let own = record.is_none() && level && matches!(doc, "scenario" | "object" | "geometry" | "level");
         placed |= own;
+        let (of, beside) = of(change);
         rows.push(Fact {
             id: format!("play-change-{doc}-{}-{path}", change["tag"]),
             name: pending_name(app, change, target),
@@ -52,6 +70,8 @@ fn facts_of(app: &App, view: &LinkView, loading: bool, records: &[Record]) -> Fa
             unsaved: own || record.is_some(),
             go: target.cloned(),
             stops: STOPS,
+            of,
+            beside,
         });
     }
     let waiting = told.clone();
@@ -69,6 +89,7 @@ fn facts_of(app: &App, view: &LinkView, loading: bool, records: &[Record]) -> Fa
         told.extend(record);
         let own = record.is_none() && level && in_level(app, change);
         placed |= own;
+        let (of, beside) = of(change);
         rows.push(Fact {
             id: format!("play-journal-{}-{}", change["id"], change["addr"]),
             name: journal_name(app, change),
@@ -76,10 +97,13 @@ fn facts_of(app: &App, view: &LinkView, loading: bool, records: &[Record]) -> Fa
             unsaved: own || record.is_some(),
             go: tag_api::lookup(&app.tags, &change["tag"]).ok().map(|tag| serde_json::json!({"tag": tag.0, "path": change["path"]})),
             stops: if view.own.is_some() { STOPS } else { "You choose when you unpair" },
+            of,
+            beside,
         });
     }
     for (_, record) in records.iter().enumerate().filter(|(n, _)| !told.contains(n)) {
         let (tag, path) = (record.addr.tag, record.addr.path.as_str());
+        let (of, beside) = of(&serde_json::json!({"tag": tag.0, "at": record.addr.at}));
         rows.push(Fact {
             id: format!("play-untold-{}-{path}", tag.0),
             name: format!("{} \u{b7} {}", app.doc_title(Doc::Tag(tag)), record.addr.path.words()),
@@ -87,14 +111,18 @@ fn facts_of(app: &App, view: &LinkView, loading: bool, records: &[Record]) -> Fa
             unsaved: true,
             go: Some(serde_json::json!({"tag": tag.0, "path": path})),
             stops: STOPS,
+            of,
+            beside,
         });
     }
     let any = rows.iter().any(|row| row.unsaved);
+    // Every unsaved step has a row of its own among those.
+    let all_told = !during.rows.is_empty() && !during.others;
     let beside = app.paths_unsaved() || app.mouths_unsaved(None) || app.own_shapes_unsaved();
     let needed = app.pairing.pending.iter().any(needs_reload) || app.changes_waiting().next().is_some();
     Facts {
         rows,
-        untold: level && !placed || beside || !any,
+        untold: beside || !all_told && (level && !placed || !any),
         silent: away.or(blocked).unwrap_or_else(|| SILENT.to_owned()),
         reload: (needed && view.paired).then(|| reload_refusal(view, needed, loading)),
     }
@@ -314,7 +342,7 @@ mod tests {
         app.pairing.pending.push(json!({"doc": "scenario", "path": "Vehicles", "effect": "now", "refused": true, "why": "there is no room for it"}));
         app.pairing.journal = vec![json!({"id": 1, "addr": "0x10", "holds": "1234", "live": true})];
         let view = editing(&app);
-        let told = facts_of(&app, &view, false, &[]);
+        let told = facts_of(&app, &view, false, &[], &Listed::default());
         let words: Vec<_> = told.rows.iter().map(|row| row.state.word()).collect();
         assert_eq!(words, ["Next load", "Refused", "Live"]);
         assert_eq!(told.rows[1].state, InGame::Refused("There is no room for it".into()));
@@ -327,11 +355,11 @@ mod tests {
         let mut app = App::new();
         let mut view = editing(&app);
         app.pairing.pending.push(json!({"doc": "scenario", "path": "Vehicles", "effect": "now"}));
-        assert_eq!(facts_of(&app, &view, false, &[]).reload, None);
+        assert_eq!(facts_of(&app, &view, false, &[], &Listed::default()).reload, None);
         app.pairing.pending.push(json!({"doc": "scenario", "path": "PlayerStarts", "effect": "reload"}));
-        assert_eq!(facts_of(&app, &view, false, &[]).reload, Some(None));
+        assert_eq!(facts_of(&app, &view, false, &[], &Listed::default()).reload, Some(None));
         view.reload_off = Some("The host cannot reload a play copy".into());
-        let off = facts_of(&app, &view, false, &[]).reload.flatten();
+        let off = facts_of(&app, &view, false, &[], &Listed::default()).reload.flatten();
         assert!(off.is_some_and(|why| !why.is_empty()), "off, and it says why");
         assert_eq!(app.pairing.pending.len(), 2, "looking changes nothing");
     }

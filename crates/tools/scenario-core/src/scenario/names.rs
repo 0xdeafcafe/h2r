@@ -101,6 +101,13 @@ pub struct ObjectNamed {
     text: Option<Vec<u8>>,
 }
 
+impl ObjectNamed {
+    /// The placement it named.
+    pub(crate) fn entry(&self) -> (BlockKind, usize) {
+        (self.kind, self.index)
+    }
+}
+
 /// Refuses a name a script could not spell: every byte must be one the
 /// reader keeps in a token, and the words it reads as values are not names.
 pub(crate) fn check_spelling(text: &str, limit: usize) -> Result<()> {

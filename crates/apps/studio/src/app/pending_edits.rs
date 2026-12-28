@@ -171,6 +171,11 @@ impl PendingEdit {
         matches!(self, Self::Tool(ToolKind::Scenario))
     }
 
+    /// Whether it is the level's sky, light and air.
+    pub fn is_sky(&self) -> bool {
+        matches!(self, Self::Environment { .. } | Self::Clouds { .. } | Self::World { .. })
+    }
+
     /// The row's words in the dialog and in a refusal.
     pub fn label(&self, app: &App) -> String {
         match self {

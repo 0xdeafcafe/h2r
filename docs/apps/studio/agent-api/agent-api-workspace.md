@@ -782,6 +782,21 @@ first`), or the place no longer holds what the change left. `tag.save`
 answers `change: {package, id, name}` for the change it recorded, null when
 it wrote nothing.
 
+### What was changed during play
+
+The group of that name in the Changes tab
+([what it holds](../studio-flow.md#what-was-changed-during-play)). These are
+unsaved edits of the open level, not changes of a package's journal. Code:
+`api/play_changes.rs`.
+
+| Method | Params | Result |
+|---|---|---|
+| `change.during_play` | none | `{changes: [{id, name, steps, in_game, why, put_back, off, again_by}], others}`, newest first. `in_game` is `live`, `next_load`, `not_sent`, `refused`, or null with no game. `off` is why it can't be put back now. `again_by` is `undo` or `redo`: what brings it again once it is put back |
+| `change.keep` | `{id}` or `{all: true}` | `{kept, left}` |
+| `change.put_back` | `{id}` or `{all: true}` | `{put_back, failed: [{name, why}], left}`. One that can't go back is `REFUSED` with why; with `all` it is in `failed` |
+
+### Changes on the package page
+
 The [package page](../design/package.md#what-it-changes) and
 [Saved entries](../design/history.md#saved-entries) have these calls
 (`api/change_rows.rs`, `api/change_page.rs`). A row there is a patch

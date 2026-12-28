@@ -365,6 +365,7 @@ the workspace checks are in
 | `perf-cli` | tools | Command handling and reports for h2 profile and h2 bench | [profiling.md](tools/perf/profiling.md) | done |
 | `perf-recording` | tools | A recording of the game's frames: read from the agent API's answers, a lab bench or a trace, what took the time in it, its hitches, and two side by side | [profiler.md](apps/studio/design/profiler.md) | in progress |
 | `plan-gen` | tools | Sketch to terrain: plan.yaml (regions, paths and points with tips) and the deterministic generator that turns it into a candidate block-out document and a receipt of what each mark made | [blockout.md](apps/studio/blockout.md) | in progress |
+| `play-changes` | tools | Which steps of a level were made during play, each a row with what it goes with | [play-changes.md](tools/play-changes/play-changes.md) | in progress |
 | `play-check` | tools | Unattended level checks and reports over the game agent API |  |  |
 | `reference-kit` | tools | The visual bible's reference cards: the card schema, its checks, the index revision, and a card joined with this machine's measures (docs/apps/studio/visual-bible.md) | [visual-bible.md](apps/studio/visual-bible.md) | in progress |
 | `scenario-core` | tools | A Halo 2 scenario as data: typed scnr placement blocks, undoable edits written as patched .map files, and the structure, markers and art a picture of it is made from |  |  |

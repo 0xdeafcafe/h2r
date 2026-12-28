@@ -782,6 +782,11 @@ One game session per Studio instance, launched or connected locally or through a
   `{"action":"run","kind":"drops","seats":2,"page_size":2,"speed":4}`
   tries 30 drops. The default and maximum depend on the trials per spot.
 
+  A run is answered at once. While where the bots can walk is still being
+  read, `preparing` says so and the state is `waiting`. The run begins
+  behind that. A run that never began is `failed`, with why in `status`.
+  `"wait": true` reads it before answering.
+
   Run page 0 to start a fresh list of unproven spots. Later pages keep
   the same order when earlier pages are saved. Out-of-range pages are
   refused. Responses include the run's `page`, `page_size` and total `pages`.

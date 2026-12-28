@@ -2126,6 +2126,15 @@ impl Scenario {
             .collect()
     }
 
+    /// Whether something is kept of the removed entry beside its bytes: its
+    /// script name, its area or its mark. [`Self::unremove`] brings those
+    /// back, and adding the bytes again does not.
+    pub(crate) fn removed_held_more(&self, removed: &Removed) -> bool {
+        removed.renamed.iter().any(|&(_, was)| usize::try_from(was).is_ok_and(|was| was == removed.index))
+            || self.areas.contains_key(&removed.id)
+            || self.labels.contains_key(&removed.id)
+    }
+
     /// Undo [`Self::remove`]: the moved element returns to the end and the
     /// removed one to its slot, byte for byte.
     pub fn unremove(&mut self, removed: &Removed) -> Result<()> {

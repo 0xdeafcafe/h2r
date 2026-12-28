@@ -92,6 +92,7 @@ mod cinematic_people_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod changes_tests;
+mod play_changes_tests;
 mod doc_save_tests;
 mod problems_tests;
 mod jobs_tests;

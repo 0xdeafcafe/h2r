@@ -258,6 +258,18 @@ impl<'a> Whole<'a> {
         self.soft_transform(Affine::translate(t).rows, None, radius, falloff)
     }
 
+    /// The selection laid onto one flat plane through its centre, across
+    /// its mean normal, the surround following by the falloff.
+    pub fn flatten(&self, radius: f32, falloff: Falloff) -> Steps {
+        let Some(centre) = self.centre() else { return Steps::new() };
+        let n = self.mean_normal();
+        let w = self.soft_weight(radius, falloff);
+        self.steps_by(|mi, v, p| {
+            let off = math::dot(math::sub(centre, p), n);
+            math::add(p, math::scale(n, off * w(mi, v, p)))
+        })
+    }
+
     /// The welded vertices of every cluster, with their neighbours.
     fn groups(&self) -> (Vec<Group>, Vec<Vec<usize>>) {
         let mut index: HashMap<Key, usize> = HashMap::new();

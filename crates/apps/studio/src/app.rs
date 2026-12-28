@@ -380,6 +380,9 @@ mod games_start;
 pub mod getting_ready;
 #[cfg(feature = "native")]
 pub(crate) mod ready_work;
+/// What was changed during play, to be kept or put back.
+#[cfg(feature = "native")]
+pub(crate) mod play_changes;
 pub mod home_attention;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
@@ -1765,6 +1768,9 @@ pub struct App {
     pub(crate) getting_ready: Box<getting_ready::GettingReady>,
     /// What is made of the disc before it is asked for (`app::ready_work`).
     pub(crate) ready_work: ready_work::ReadyWork,
+    /// What was changed during play (`app::play_changes`).
+    #[cfg(feature = "native")]
+    pub(crate) play_changes: play_changes::PlayChanges,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
     pub(crate) objects: graph::objects::Cache,
@@ -2057,6 +2063,8 @@ impl App {
             workspace: Default::default(),
             getting_ready: Default::default(),
             ready_work: Default::default(),
+            #[cfg(feature = "native")]
+            play_changes: Default::default(),
             graph: Default::default(),
             objects: Default::default(),
             frame: Default::default(),

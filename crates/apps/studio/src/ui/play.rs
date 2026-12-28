@@ -411,6 +411,7 @@ pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
 impl PlayUi {
     pub fn update(&mut self, app: &mut App) {
         self.play.update(app);
+        app.follow_play();
         app.poll_simulation();
         app.apart_tick(std::time::Instant::now());
     }
@@ -900,6 +901,7 @@ impl PlayUi {
             pane.put(|width| {
                 band(ui, "While playing", "While playing", "", &mut self.sections.during);
                 if self.sections.during {
+                    self.during_rows(ui, view);
                     pane::inset(ui, width, |width| {
                         self.edit_switch(ui, view);
                         if view.own.as_ref().is_some_and(|own| own.editor) {
@@ -1010,6 +1012,34 @@ impl PlayUi {
                 self.play.request(Request::Stop);
             }
         }));
+    }
+
+    /// What a change made now comes to in the running game.
+    fn during_rows(&self, ui: &Ui, view: &LinkView) {
+        use crate::ui::kit::{icon::Icon, row::Row, tokens as k};
+        // With sending off the game is told of none of it.
+        let sent = !view.paired || self.play.live_edits;
+        let starts = [scenario_edit::BlockKind::StartingLocations, scenario_edit::BlockKind::NetgameFlags].into_iter().all(play::placed_live);
+        let live = ("Live", k::OK);
+        let rows = [
+            ("play-during-lights", Icon::Light, "Lights and sky", live, "A change to a light, the sky or the air shows at once. A light that is new waits for the level to load again"),
+            ("play-during-move", Icon::Move, "Move objects", ("Free cam", k::DIM), "Things are moved from the free camera, with the round running"),
+            (
+                "play-during-starts",
+                Icon::Players,
+                "Starts and goals",
+                if starts { live } else { ("Next load", k::DIM) },
+                if starts { "The game has a moved start or goal at once, and uses it the next time one is needed" } else { "The game reads these as the level loads" },
+            ),
+        ];
+        for (id, icon, name, (word, ink), does) in rows {
+            let row = Row::new(id, name).list().icon(icon);
+            if sent {
+                row.state(word, ink).does(does).show(ui);
+            } else {
+                row.note("Not sent").does("Sending edits to the game is off").show(ui);
+            }
+        }
     }
 
     fn stop_details(&self, ui: &Ui, app: &mut App, view: &LinkView) {

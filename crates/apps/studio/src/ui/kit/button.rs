@@ -118,6 +118,12 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// A verb on a line of a table, as tall as the line.
+    pub(crate) fn in_row(mut self) -> Self {
+        (self.tone, self.height) = (Tone::Link, Some(size::row()));
+        self
+    }
+
     /// The one thing a page is there to do: a taller target with more room around its label.
     pub(crate) fn big(mut self) -> Self {
         (self.big, self.height) = (true, Some(size::dialog_button_height()));
