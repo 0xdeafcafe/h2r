@@ -644,7 +644,7 @@ fn group_for(name: &str) -> usize {
     }
 }
 
-fn weapon_name(name: &str) -> String {
+pub(super) fn weapon_name(name: &str) -> String {
     match name {
         "smg" => "SMG".to_owned(),
         _ => words(name),
