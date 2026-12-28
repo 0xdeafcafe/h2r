@@ -12934,6 +12934,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sky-weather"
+version = "0.1.0"
+dependencies = [
+ "key-curves",
+ "sky-edit",
+]
+
+[[package]]
 name = "skybox"
 version = "0.1.0"
 dependencies = [
@@ -13746,6 +13754,7 @@ dependencies = [
  "sky-clouds",
  "sky-edit",
  "sky-light",
+ "sky-weather",
  "skybox",
  "sound-clips",
  "sound-edit",

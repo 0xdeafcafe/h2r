@@ -1,3 +1,4 @@
+| `sky-weather` | tools | One picked weather, or plain words such as "raining at dusk", as the changes to a sky document that set its clouds, sun, sky light, fog, wind, rain, snow, lightning, sound and hour together, and the weather a document has | [sky-weather.md](apps/studio/sky-weather.md) |  |
 # Architecture
 
 Goal: Halo 2 (original Xbox, title `4D530064`) running natively, ending up as
@@ -362,6 +363,7 @@ the workspace checks are in
 | `shader-edit` | tools | The shader documents of h2studio: a retail shader tag as named slots, curves and passes that writes back the same bytes, and shaders of our own as nodes compiled to WGSL (docs/tools/shader-edit/shader-documents.md) | [shader-documents.md](tools/shader-edit/shader-documents.md), [shader-instances.md](formats/tags/shader-instances.md) | in progress |
 | `short-film` | tools | Portable short film documents, staging, camera and sound plans | [short-film.md](tools/short-film/short-film.md) | in progress |
 | `sky-edit` | tools | Studio's sky: a panorama or layers of gradient, sun, moon, planets, ring, stars, clouds, distant ground, and pieces cut from the game's own skies, each number keyed over the day and each edit invertible; the light and the fog colour it gives the map, fog areas, rain, snow, lightning and wind, and which of it the game draws | [water-and-sky.md](apps/studio/water-and-sky.md) | in progress |
+| `sky-weather` | tools | One picked weather, or plain words such as "raining at dusk", as the changes to a sky document that set its clouds, sun, sky light, fog, wind, rain, snow, lightning, sound and hour together, and the weather a document has | [sky-weather.md](apps/studio/sky-weather.md) |  |
 | `skybox` | tools | 3D skies for Studio: the game's own sky models read as pieces, cut, named and listed; a sky document's pieces placed at an hour; and all of it built into a sky model the game draws (docs/apps/studio/design/skybox.md) | [skybox.md](apps/studio/design/skybox.md) | in progress |
 | `sound-dsp` | tools | Block processors and signal generators for the sound workbench |  |  |
 | `sound-edit` | tools | Waveform edits as a list: trim, fades, gain, normalise, silence, and a sound's permutations as files (docs/apps/studio/studio-redesign.md, "The sound editor") | [studio-redesign.md](apps/studio/studio-redesign.md) | in progress |

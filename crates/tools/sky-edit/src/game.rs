@@ -36,7 +36,7 @@ const fn row(part: &'static str, shows: Shows, how: &'static str, needs: &'stati
 }
 
 /// Every part of a sky and what the game does with it.
-pub const ROWS: [Row; 19] = [
+pub const ROWS: [Row; 20] = [
     row(
         "day",
         Shows::Partly,
@@ -99,6 +99,7 @@ pub const ROWS: [Row; 19] = [
         "the same plates from this document, and the places kept dry",
     ),
     row("lightning", Shows::No, "nothing", "a flash on the sun's light, and thunder"),
+    row("sound", Shows::No, "nothing", "a looping sound that is heard all over the level"),
     row("wind", Shows::No, "nothing", "one wind that clouds, waves, fog, rain and snow read"),
     row(
         "keys",
@@ -242,6 +243,7 @@ impl Sky {
             "rain" => falls(&self.weather.rain.amount),
             "snow" => falls(&self.weather.snow.amount),
             "lightning" => falls(&self.weather.lightning.often),
+            "sound" => self.weather.sound.is_some(),
             "wind" => falls(&self.wind.speed),
             "keys" => self.dials(0.0).iter().any(|d| !d.keys.is_empty()),
             "day" | "sun" | "light" => true,
