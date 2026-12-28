@@ -151,17 +151,18 @@ impl Details {
     }
 
     /// The rows that say who signs the game for `kind`, on their own.
-    pub(super) fn sign(&mut self, cx: &mut Cx<'_, '_>, kind: Kind) {
+    pub(super) fn sign(&mut self, cx: &mut Cx<'_, '_>, kind: Kind, open_xcode: Option<Button<'_>>) -> bool {
         let ui = cx.ui;
         self.hold(cx.app, kind);
         let root = self.root().cloned();
-        self.signing.setup(ui, target_of(kind), cx.studio.dialogs, root.as_ref());
+        let open = self.signing.setup(ui, target_of(kind), cx.studio.dialogs, root.as_ref(), open_xcode);
         if !ui.is_any_item_active() {
             self.keep(cx.app);
         }
         if let Some(why) = &self.error {
             said(ui, Some(Level::Error), why);
         }
+        open
     }
 
     pub(super) fn signing_checks(&mut self, cx: &Cx<'_, '_>, root: Option<PathBuf>) {

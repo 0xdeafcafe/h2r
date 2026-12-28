@@ -3,7 +3,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::{Devices, PAD, content, copied, plays, said};
+use super::{Devices, PAD, content, copied, list::{edge_fact, fold_band}, plays, said};
 use crate::app::device_hub::told;
 use crate::devices::{Ask, Device, Kind, Mend, Reach, Run, Stage, Stands};
 use crate::ui::kit::bar;
@@ -11,8 +11,7 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::device::Model;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
-use crate::ui::kit::row::facts;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::stages::{self, Mark, Stop};
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -63,21 +62,16 @@ impl Devices {
         let Some(device) = cx.app.devices.shown().cloned() else { return };
         let ui = cx.ui;
         let area = Area::here(ui, cx.room);
-        let mut pane = Dock::new(ui, area);
-        if self.watching(cx.app, &device) {
-            // Keep Play in reach when there are more files than fit in the pane.
-            let footer = size::BAND + size::BUTTON + 3.0 * size::PROPERTY + 2.0 * space::EDGE;
-            pane.bottom(footer.min(area.height() * 0.5), |foot| {
-                foot.scroll(ui, "##device-next", |column| {
-                    column.put(|_| {
-                        if crate::ui::kit::view_head::page_section(ui, "device-next-start", "Next start", None, true) {
-                            self.next_start(cx, &device);
-                        }
-                    });
+        area.scroll(ui, "##device-contents", |column| {
+            column.put(|_| self.on_it(cx, &device));
+            if self.watching(cx.app, &device) {
+                column.put(|_| {
+                    if fold_band(ui, "device-next-start", "Next start", "", &mut self.next_start_folded) {
+                        self.next_start(cx, &device);
+                    }
                 });
-            });
-        }
-        pane.fill(|rest| rest.scroll(ui, "##device-contents", |column| { column.put(|_| self.on_it(cx, &device)); }));
+            }
+        });
     }
 
     fn next_start(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
@@ -86,16 +80,17 @@ impl Devices {
         let label = format!("Play latest on {}", device.name);
         let off = cx.app.devices.play_off(device);
         let does = "Builds what changed, sends what it lacks, starts it there and connects to it";
-        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |room| {
-            if matches!(plan, crate::devices::Play::Front)
-                && let Some(map) = cx.app.session.map_name()
-            {
-                facts::kv(ui, "Level", &cx.app.name_of_map(map));
-                let as_what = cx.studio.played_as(cx.app);
-                if !as_what.is_empty() {
-                    facts::kv(ui, "Game type", &as_what);
-                }
+        if matches!(plan, crate::devices::Play::Front)
+            && let Some(map) = cx.app.session.map_name()
+        {
+            edge_fact(ui, "Level", &cx.app.name_of_map(map));
+            let as_what = cx.studio.played_as(cx.app);
+            if !as_what.is_empty() {
+                edge_fact(ui, "Game type", &as_what);
             }
+            edge_fact(ui, "Package", &cx.app.working_summary().name);
+        }
+        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |room| {
             let button = Button::new("device-play", &label, does).icon(Icon::Play).tone(Tone::Primary).key(Bound::Own("P")).off(off.as_deref());
             if button.width(button.natural(ui).min(room)).show(ui) {
                 self.play(cx.app, device);

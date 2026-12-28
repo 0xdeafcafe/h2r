@@ -143,11 +143,13 @@ stack: the game's own functions bright, the system's dim.
 ## What is on it
 
 The **Contents** tab shows maps, packages and saves with their size, beside
-what is here, and the room left. What is ticked can be sent, removed or, for
+what is here, and the room left. Each category folds. A difference such as
+an older copy appears beneath the affected item's name. What is ticked can be sent, removed or, for
 saves, brought back. A save that only the device has is asked about before it
 is removed.
-**Next start** shows the open level and its game type when Play will send
-the level. **Play latest on** the device builds and sends changes, then
+**Next start**, under the transfer buttons, shows the open level, game type
+and working package when Play will send the level. **Play latest on** the
+device builds and sends changes, then
 starts the game there.
 
 ## Setting one up
@@ -155,7 +157,9 @@ starts the game there.
 With no devices listed, setup is available while discovery runs. The right
 pane shows how to connect each kind. With devices listed, **Add a device**
 opens the same choices. **Continue setup** returns to unfinished checks.
-The connection pane shows a single matching device or the confirmed one.
+The Connection pane under the Devices list shows a single matching device
+or the confirmed one. Its title can hide or close it. The Devices toolbar
+can reopen it. Measured build and install times are grouped in **Last install**.
 
 Choosing a kind opens its steps (`Need::of`). **Another kind…** returns to the device choices,
 and **Leave for later** keeps the progress. A step ticks itself off and shows

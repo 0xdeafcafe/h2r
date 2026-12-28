@@ -121,6 +121,13 @@ pub(in crate::ui) struct Devices {
     /// The document offers the kinds, or has the set-up of one, in place of
     /// the device that is picked.
     adding: bool,
+    here_folded: bool,
+    away_folded: bool,
+    computers_folded: bool,
+    connection_shut: bool,
+    connection_folded: bool,
+    timings_folded: bool,
+    next_start_folded: bool,
     setup: setup::State,
     holds: holds::State,
     details: details::Details,
@@ -417,9 +424,19 @@ impl Screen for Devices {
 
     fn status(&self, app: &App) -> Status {
         let hub = &app.devices;
+        let team_hint = hub.board.set_up.as_ref()
+            .filter(|setup| setup.next() == Some(crate::devices::Need::Signing))
+            .and_then(|setup| self.details.team_count(setup.kind))
+            .filter(|count| (1..10).contains(count))
+            .map(|count| {
+                let n = 10 - count;
+                let unit = if n == 1 { "character" } else { "characters" };
+                format!("Enter {n} more {unit} to complete the team ID.")
+            });
         let hint = match hub.shown() {
             _ if !hub.has_machine() => "Use the desktop app to connect a device.".to_owned(),
-            _ if self.adding && hub.board.set_up.is_some() => "Checks update as you complete each step.".to_owned(),
+            _ if self.adding && hub.board.set_up.is_some() =>
+                team_hint.unwrap_or_else(|| "Checks update as you complete each step.".to_owned()),
             _ if self.adding || hub.shown().is_none() => "Choose a device to start setup. R searches again.".to_owned(),
             Some(d) if self.performance(app, d) && hub.board.live(&d.id).is_some_and(|l| l.paused && l.steps_off.is_none()) => "K resumes the game. Full stop advances one tick.".into(),
             Some(d) if self.performance(app, d) => "Choose a second to see its log lines. Esc follows the latest reading. V returns to Game.".into(),
