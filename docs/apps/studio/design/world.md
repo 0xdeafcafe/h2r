@@ -154,10 +154,10 @@ The view keeps the way it looks.
 
 | Part | Does |
 |---|---|
-| A placement's row | Its whole name, then what it is in the room left |
-| A group's row | Its count. A group with none is grey, and one with no rows has no triangle |
+| A placement's row | Its name and kind on one line. The name shortens first. Hover for both in full |
+| A group's row | Its count lines up with the counts at every depth. **Only what the level has** starts on and hides empty groups. Counts from items and water still to be read stay visible. A group with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
-| The eye, on hover | Hides it here. The game still has it |
+| The eye, on hover or keyboard focus | Hides it here. The crossed eye stays visible until it is shown again. The game still has it |
 | Drag a row | Into a group; onto the World, a copy there |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |

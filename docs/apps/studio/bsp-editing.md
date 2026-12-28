@@ -269,8 +269,9 @@ squads in this structure. A single structure and play keep their usual
 picture.
 
 The plan at the left looks north (+Y) up. Its arrow follows the camera.
-Each row at the right shows a standing view and the structure's file
-name. Hover either side to preview a BSP on both sides and outline its
+Each row at the right shows a thumbnail, the structure's name or file
+name and its number. Hover the row for the larger standing view and full
+file name. Hover either side to preview a BSP on both sides and outline its
 visible surfaces in the World. Click to enter at the standing view and
 hold there. Repeat a click on overlapping floors to cycle the structures
 at that point. The arrows preview, Enter picks and Escape cancels the

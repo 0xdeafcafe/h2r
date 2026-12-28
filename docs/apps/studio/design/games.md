@@ -29,7 +29,7 @@ levels and the folders that hold them.
 
 | Size | Points |
 |---|---|
-| A game | 36, name over place |
+| A game | 22, name and state on one line, path in the tooltip |
 | A group's heading | 24 |
 | Levels pane | 238: two rows of cards |
 | A level's picture | 50 high |
@@ -285,7 +285,7 @@ its weapons and player. **See its files** lists what is in its containers in a
 
 | Where | Changes |
 |---|---|
-| A narrow list | The number of levels and the size go under the name, and the heads of the columns go |
+| A narrow list | Size moves to the tooltip first. With less room the level count follows and the column headings disappear. The action keeps its place |
 | A window under 900 points wide | There is no column at the right. The lower half is one part, with Levels, Details, Left out and Log as its tabs. Moving or closing a pane there leaves the wide window as it was |
 | Browser | The disc or folder that is open, its levels as on Home, and a row that says Halo and Halo 3 need ick on the computer. One disc is open at a time, so there is no list to keep. A pane at the right says that the disc stays on the computer, and what is only in the app |
 
