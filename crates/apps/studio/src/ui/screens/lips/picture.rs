@@ -51,7 +51,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing) {
         }
         if cx.app.lips.words_shown {
             let captions = area.pad(Pad { bottom: CAPTION_BOTTOM, ..Pad::sides(space::EDGE, 0.0) });
-            caption(ui, cx.app, s, captions);
+            caption(ui, &s.sheet.words, &s.sheet.text, f64::from(cx.app.lips.head * HZ), Stick::Bottom, captions);
         }
     });
 }
@@ -127,12 +127,12 @@ fn laid(widths: &[f32], gap: f32, room: f32) -> Vec<Range<usize>> {
     out
 }
 
-/// The sentence at the playhead, the word that is said in gold.
-fn caption(ui: &Ui, app: &App, s: &Showing, area: Area) {
-    let words = &s.sheet.words;
-    let (round, now) = sentence(words, f64::from(app.lips.head * HZ));
+/// The sentence at `tick`, at the `side` of `area`: the word that is said in
+/// gold. All of `whole` while no words are fitted.
+pub(in crate::ui::screens) fn caption(ui: &Ui, words: &[Word], whole: &str, tick: f64, side: Stick, area: Area) {
+    let (round, now) = sentence(words, tick);
     let first = round.start;
-    let shown: Vec<&str> = if words.is_empty() { s.sheet.text.split_whitespace().collect() } else { words[round].iter().map(|w| w.text.as_str()).collect() };
+    let shown: Vec<&str> = if words.is_empty() { whole.split_whitespace().collect() } else { words[round].iter().map(|w| w.text.as_str()).collect() };
     if shown.is_empty() {
         return;
     }
@@ -149,7 +149,7 @@ fn caption(ui: &Ui, app: &App, s: &Showing, area: Area) {
     let long = |line: &Range<usize>| widths[line.clone()].iter().sum::<f32>() + gap * (line.len() - 1) as f32;
     let wide = lines.iter().map(long).fold(0.0, f32::max).ceil() + 2.0 * space::EDGE;
     let tall = lines.len() as f32 * size::TOOL + 2.0 * space::ICON;
-    area.stick(Stick::Bottom, [wide, tall]).overlay(ui, |caption| {
+    area.stick(side, [wide, tall]).overlay(ui, |caption| {
         let ([left, top], end) = caption.corners();
         bar::glass(ui, caption.size());
         let dl = theme::paint();

@@ -732,6 +732,7 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `outline` | 2 points of accent round what is picked, 1 of grey round what the pointer is over |
 | `bones`, `points` | `tokens::BONE`, `tokens::POINT`. A point says its name when the pointer is near, or it is picked |
 | `skeleton` | A character's bones, each a long white diamond from the joint that turns it, 1.25 thick. A joint is 7 across and 20 to hit, filled once it has moved. The picked one is in the accent |
+| `landmarks` | Points a camera found, joined in their order with a ring round each: white, or gold and dashed where they are a guess |
 | `handle`, `held` | A diamond 10 across on a line to what turns to it, 20 to hit. A gold square round a hand or a foot that stays |
 | `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE` and one pixel of the screen wide, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
 | `wash`, `dashed`, `dots` | Faces filled in one colour, so that the picture shows through. The lines round what else lies where the picked faces do, in dashes of 4. Points that are picked, 7 across |

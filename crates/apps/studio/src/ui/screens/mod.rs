@@ -44,7 +44,12 @@ pub(in crate::ui) mod home;
 mod colour;
 mod lit_by;
 mod library;
+#[cfg(feature = "native")]
+mod live_picture;
 pub(in crate::ui) mod lips;
+/// The browser has no camera ick reads a face from.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod face;
 /// The browser build runs no script and asks for no picture.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod maker;
@@ -130,6 +135,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
         Box::new(lips::Lips::default()),
+        Box::new(face::Face::default()),
         Box::new(mocap::Mocap::default()),
         Box::new(camera_track::CameraTrack::default()),
         Box::new(strings::Strings::default()),

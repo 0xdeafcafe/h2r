@@ -209,6 +209,7 @@ const PLACES: &[PlaceRow] = &[
         PlaceRow::place(Context::Sound, Icon::Sound),
         PlaceRow::place(Context::Voice, Icon::Mic),
         PlaceRow::place(Context::Lips, Icon::Mouth),
+        PlaceRow::place(Context::Face, Icon::Camera),
     ]),
     PlaceRow::group("cinematics", "Cinematics", Icon::Film, &[
         PlaceRow::place(Context::Cinematic, Icon::Camera),

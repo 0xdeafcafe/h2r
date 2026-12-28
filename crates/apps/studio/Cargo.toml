@@ -39,7 +39,7 @@ native = [
     "dep:font", "dep:asset-flow", "dep:asset-compile",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio", "audio/device", "audio/snapshot", "audio/zstd",
-    "dep:wma", "dep:jma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:body-camera", "dep:mocap", "dep:mocap-desk", "dep:sound-edit", "dep:effect-edit", "dep:shader-edit", "dep:xiso", "dep:hs", "dep:xbe",
+    "dep:wma", "dep:jma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:body-camera", "dep:mocap-desk", "dep:face-desk", "dep:sound-edit", "dep:effect-edit", "dep:shader-edit", "dep:xiso", "dep:hs", "dep:xbe",
     "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:guest-layout", "dep:ab_glyph", "dep:serde", "dep:studio-director",
@@ -268,6 +268,9 @@ anim-edit = { workspace = true, optional = true }
 body-camera = { workspace = true, optional = true }
 mocap = { workspace = true, optional = true }
 mocap-desk = { workspace = true, optional = true }
+# Motion capture: the camera, the body or face it finds, and the take on the
+# bones or on a line. A line's sheet holds a face take on the web too.
+face-desk = { workspace = true, optional = true }
 # An effect tag as a timeline, and shaders as nodes and wires
 # (src/app/effect_edit.rs, src/app/shader_edit.rs).
 effect-edit = { path = "../../tools/effect-edit", optional = true }

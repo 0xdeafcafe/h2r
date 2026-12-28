@@ -6,8 +6,8 @@
 //! What it shows and does is the app's (`app::lips`), which `lips.view` and
 //! `lips.do` work on too.
 
-mod lines;
-mod picture;
+pub(in crate::ui::screens) mod lines;
+pub(in crate::ui::screens) mod picture;
 mod portrait;
 mod side;
 mod tracks;
@@ -48,9 +48,15 @@ const SPEAKER_W: f32 = 112.0;
 const SEEN_W: f32 = 68.0;
 const SHOW_W: f32 = 68.0;
 
-/// The two sides of a line's sound.
-pub(in crate::ui) const SIDES: [(&str, &str); 2] =
-    [("Wave", "The sound itself: its takes, how loud they are, and new lines. 1"), ("Lips", "The words and the mouth that says them. 2")];
+/// The sides of a line's sound: what they are called, and the lens of each.
+pub(in crate::ui) const SIDES: [(&str, &str); 3] = [
+    ("Wave", "The sound itself: its takes, how loud they are, and new lines. 1"),
+    ("Lips", "The words and the mouth that says them. 2"),
+    ("My face", "Your own lips on the line, from a camera or a video. 3"),
+];
+pub(in crate::ui) const LENSES: [&str; 3] = ["primary", "mouth", "face"];
+/// How many of them are here: the browser reads no camera.
+const HERE: usize = if cfg!(feature = "native") { 3 } else { 2 };
 
 /// Do `act` to the line. What came of it is in the status bar.
 fn act(app: &mut App, act: &Act) {
@@ -146,7 +152,7 @@ pub(in crate::ui) fn wave_has_keys(app: &App) -> bool {
 }
 
 /// Pick whose face says the line on the portrait toolbar.
-fn speaker(cx: &mut Cx<'_, '_>) {
+pub(in crate::ui::screens) fn speaker(cx: &mut Cx<'_, '_>) {
     let app = &mut *cx.app;
     let actors = app.lips_actors();
     // A character is a body with orders: the body has the face.
@@ -259,6 +265,10 @@ impl Lips {
         let app = &mut *cx.app;
         if pressed(ui, Key::Key1) {
             tag::show(app, "primary");
+            return;
+        }
+        if HERE > 2 && pressed(ui, Key::Key3) {
+            tag::show(app, LENSES[2]);
             return;
         }
         let Some(s) = s else { return };
@@ -424,10 +434,9 @@ fn let_go(app: &mut App) {
     }
 }
 
-/// The switch between the sound and its mouth. Whether the other was asked
-/// for.
+/// The switch between the sides of a sound. Which other one was asked for.
 pub(in crate::ui) fn switch(ui: &Ui, on: usize) -> Option<usize> {
-    tabs::switch(ui, "sound-side", &SIDES, on).filter(|n| *n != on)
+    tabs::switch(ui, "sound-side", &SIDES[..HERE], on).filter(|n| *n != on)
 }
 
 impl Screen for Lips {
@@ -523,8 +532,8 @@ impl Screen for Lips {
         };
         bar::tools(ui, "lips-more", cx.room[0], right, |end, _| match (end, shown) {
             (bar::End::Left, _) => {
-                if switch(ui, 1).is_some() {
-                    tag::show(cx.app, "primary");
+                if let Some(to) = switch(ui, 1) {
+                    tag::show(cx.app, LENSES[to]);
                 }
                 if let Some(s) = shown {
                     bar::gap(ui);

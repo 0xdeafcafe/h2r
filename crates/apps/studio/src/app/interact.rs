@@ -880,6 +880,9 @@ impl App {
         if self.make_picture_drop(&path) {
             return;
         }
+        if self.faces_file_drop(&path) {
+            return;
+        }
         if self.mocap_file_drop(&path) {
             return;
         }

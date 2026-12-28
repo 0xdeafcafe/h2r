@@ -102,7 +102,9 @@ fn every_group_of_the_bench_table_resolves_to_its_destination() {
 fn a_type_takes_its_own_lenses_and_no_others() {
     for (text, lens, ok) in [
         ("tag:snd!:sound\\line", "mouth", true),
+        ("tag:snd!:sound\\line", "face", true),
         ("tag:udlg:dialog\\line", "mouth", true),
+        ("tag:udlg:dialog\\line", "face", false),
         ("tag:bitm:objects\\pixels", "mouth", false),
         ("tag:mode:objects\\body", "rig", true),
         ("tag:hlmt:objects\\body", "rig", true),

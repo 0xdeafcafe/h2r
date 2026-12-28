@@ -57,7 +57,7 @@ impl Brow {
 }
 
 /// The side and the end of the brow bone named `name`.
-fn named(name: &str) -> Option<(bool, Part)> {
+pub(super) fn named(name: &str) -> Option<(bool, Part)> {
     let name = name.to_ascii_lowercase();
     let words: Vec<&str> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
     if !words.iter().any(|w| matches!(*w, "brow" | "eyebrow")) {

@@ -273,6 +273,24 @@ Notes on some:
   it is off. So is `pictures {keep: true}`: only a person keeps theirs. A
   video is read while the window draws. Times are seconds from the start of the take. `tour.mocap {step?}`
   puts an invented take on the page of an isolated serve.
+- **My face.** `face.view {}` answers what the page shows of the sound in
+  front ([face-page.md](../face-page.md)), which `lips.view {tag}` puts there:
+  the `step`, how the pictures stand (`view`, `blend`), the `cameras`, the
+  `microphone` and what is read (`from`, `looking`), the `state` of a recording
+  with its `seconds` and `frames`, what is seen of the face (`sees`), the
+  `takes`, and of the `take` in front its `guesses`, its `settings`, its `words`
+  and why it cannot go into the line (`off`). `reading` is true while a take is
+  read. `plays` says what a line drives in the game and whether that is proven.
+  `face.do {do, ...}` does what a press does: `step {step}`, `cameras`, `camera
+  {id}`, `look {on}`, `video {file}`, `record`, `stop`, `discard`, `hush {on}`,
+  `take {take}`, `best {take}`, `remove {take}`, `from {from, to, source,
+  weights?}`, `slice {at}`, `right {at}`, `words_for_guesses`, `set {set}`,
+  `words {text}`, `voice {voice}`, `only_open {on}`, `binding {binding}`, `put`,
+  `play`, `go {at}`, `head {document, node, first?, model?}`, `view {view}`,
+  `blend {to}`, `mirror {on}`, `points {on}`, `text {on}`. What would turn the
+  camera or the microphone on is `REFUSED`: `look {on: true}`, and `record`
+  while they are off. Stretches and guesses are in ticks of the take, 30 a
+  second. `go` is in seconds.
 - **Lipsync.** `lipsync.read` gives a voiced permutation's mouth curve as
   `keys` (`[{tick, value}]`: the fewest points whose lines redraw it
   within `tolerance`, default 0.02), the `shapes` each tick draws as

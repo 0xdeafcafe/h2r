@@ -518,7 +518,6 @@ impl Studio {
         app.poll_voice_batch();
         app.poll_mixes();
         app.poll_assets();
-        app.face_take_tick();
         app.poll_new_lines();
         app.poll_assistant();
         app.poll_bot_nav();
@@ -597,7 +596,6 @@ impl Studio {
         app.poll_voice_batch();
         app.poll_mixes();
         app.poll_assets();
-        app.face_take_tick();
         app.poll_new_lines();
         app.poll_assistant();
         app.poll_bot_nav();
@@ -743,6 +741,7 @@ impl Studio {
         if app.mocap_plays_level() {
             self.play.play_shortcut(app);
         }
+        app.faces_tick(ui.io().delta_time());
         self.modals(ui, app, &mut actions, gpu);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
@@ -953,6 +952,9 @@ impl Studio {
         }
         if screens::lips::has_keys(app) {
             return Context::Lips;
+        }
+        if screens::face::has_keys(app) {
+            return Context::Face;
         }
         if screens::mocap::has_keys(app) {
             return Context::Mocap;
@@ -1435,7 +1437,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Mocap | Context::Picture | Context::Fonts | Context::Controls | Context::Fog
+                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Face | Context::Mocap | Context::Picture | Context::Fonts | Context::Controls | Context::Fog
             )
             && self.viewport.hovered()
         {

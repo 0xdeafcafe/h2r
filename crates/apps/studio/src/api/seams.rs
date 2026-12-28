@@ -259,7 +259,9 @@ pub fn register(api: &mut Api) {
     // (docs/apps/studio/mocap.md).
     #[cfg(feature = "native")]
     api.register(Box::new(super::mocap::Mocap));
-    api.register(Box::new(super::face_take::FaceTake));
+    // A person's own lips on a line (docs/apps/studio/face-page.md).
+    #[cfg(feature = "native")]
+    api.register(Box::new(super::faces::Faces));
     api.register(Box::new(super::tags::TagGraph));
     // The Recordings tool (read): recording.list and recording.read.
     api.register(Box::new(super::recordings::Recordings));

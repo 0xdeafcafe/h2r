@@ -136,7 +136,8 @@ pub fn own_lenses(a: &Address) -> &'static [&'static str] {
         Address::Tag { key, .. } => {
             let group = fourcc_text(key.group);
             match group_name(&group).as_str() {
-                "snd!" | "udlg" => &["mouth"],
+                "snd!" => &["mouth", "face"],
+                "udlg" => &["mouth"],
                 "hlmt" | "mode" | "jmad" => &["rig"],
                 "vehi" | "bipd" => &["model"],
                 "weap" => &["model", "vr"],
@@ -188,7 +189,7 @@ const fn thing(id: &'static str, label: &'static str) -> KindTab {
 /// own (Tag data is its first tab).
 pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
     Some(match &group.0 {
-        b"snd!" => KindTab { views: &[("primary", "Wave"), ("mouth", "Lips")], ..kind("wave", "Wave") },
+        b"snd!" => KindTab { views: &[("primary", "Wave"), ("mouth", "Lips"), ("face", "My face")], ..kind("wave", "Wave") },
         b"lsnd" => kind("music", "Music"),
         b"udlg" => kind("lines", "Lines"),
         b"bitm" => kind("bitmap", "Picture"),

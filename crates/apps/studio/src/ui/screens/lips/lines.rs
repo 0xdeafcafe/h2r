@@ -42,7 +42,7 @@ struct Made {
 }
 
 #[derive(Default)]
-pub(super) struct Lines {
+pub(in crate::ui::screens) struct Lines {
     typed: String,
     /// The groups a press folded.
     folded: BTreeSet<String>,
@@ -145,7 +145,7 @@ impl Lines {
     }
 
     /// `s` is none while the sound in front can have no mouth.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, front: Option<TagId>, s: Option<&Showing>) {
+    pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, front: Option<TagId>, s: Option<&Showing>) {
         let (ui, room) = (cx.ui, cx.room);
         tools(ui, || self.tools(cx, front, s));
         crate::ui::kit::layout::pane_search(ui, room[0], |area| {
