@@ -795,9 +795,8 @@ fn edit(
         }
         if hovered {
             match app.pairing.view.mode() {
-                Mode::Player => tips::says(ui, "Choose Free cam to edit the level"),
                 Mode::Editor => tips::says(ui, "Waiting for Free cam"),
-                Mode::Free => {}
+                Mode::Player | Mode::Free => {}
             }
         }
         return false;

@@ -802,7 +802,10 @@ impl Screen for World {
             return (variant.status)(app);
         }
         if self.player_view(app) {
-            let hint = playing(app).unwrap_or("Click the picture to play, or choose Free cam to edit the level");
+            #[cfg(feature = "native")]
+            let hint = crate::ui::game_view::picture_tip(app, true).does;
+            #[cfg(not(feature = "native"))]
+            let hint = "Use the selected tool in the picture";
             return Status { hint: hint.to_owned(), cells: Vec::new() };
         }
         let hand = self.hand(app).status(app);
