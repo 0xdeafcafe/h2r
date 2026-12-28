@@ -16,6 +16,8 @@ use crate::asset_maker::references::{
 use crate::imagegen::{Alpha, GenError, RefOrigin, Reference as Attachment, Spec, Stop, fit};
 
 const MAX_PNG: u64 = 72 * 1024 * 1024;
+const NO_DRAFT: &str =
+    "Start a picture draft first: From words on the Make page, or make.picture.open";
 
 impl App {
     pub fn make_picture_open(
@@ -154,7 +156,7 @@ impl App {
     }
 
     fn picture_reference_room(&self) -> Result<(), String> {
-        let draft = self.maker.ui.picture.as_ref().ok_or("Open Make first")?;
+        let draft = self.maker.ui.picture.as_ref().ok_or(NO_DRAFT)?;
         if draft.references.len() >= MAX_REFERENCES {
             return Err(format!("Make takes up to {MAX_REFERENCES} references"));
         }
@@ -162,7 +164,7 @@ impl App {
     }
 
     fn push_picture_reference(&mut self, reference: Reference) -> Result<(), String> {
-        let draft = self.maker.ui.picture.as_mut().ok_or("Open Make first")?;
+        let draft = self.maker.ui.picture.as_mut().ok_or(NO_DRAFT)?;
         if draft.tag.is_empty() && reference.target.is_some() {
             draft.tag = suggested_path(&reference.name, false);
         }
@@ -425,7 +427,7 @@ impl App {
     }
 
     pub fn make_picture_quote(&mut self) -> Result<Value, String> {
-        let draft = self.maker.ui.picture.as_ref().ok_or("Open Make first")?;
+        let draft = self.maker.ui.picture.as_ref().ok_or(NO_DRAFT)?;
         let size = draft_size(draft)?;
         let alternatives = if matches!(&draft.target, Some(Target::Material { .. })) {
             0
@@ -497,7 +499,7 @@ impl App {
             .ui
             .picture
             .as_ref()
-            .ok_or("Open Make first")?
+            .ok_or(NO_DRAFT)?
             .clone();
         let size = draft_size(&draft)?;
         let candidates = draft

@@ -236,6 +236,11 @@ fn launcher_colour_ignores_maps_that_do_not_paint_the_model() {
 }
 
 fn ai(app: &mut App, before: &mut Saved, choice: Picture) -> Result<(), String> {
+    if !app.session.is_open() {
+        return Err("Open a level with a rocket launcher first, as Zanzibar".into());
+    }
+    // A level just opened has its tags read at the next frame.
+    app.sync_tags();
     let dir = before.files.path();
     let bitmap = app
         .tags
