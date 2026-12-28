@@ -19,7 +19,7 @@
 use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags, StyleColor, MouseButton, TextCallbackData, Ui, WindowFlags, sys};
 
 use super::icon::{self, Icon};
-use super::tokens::space;
+use super::tokens::{self as t, space};
 use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, Span};
 use crate::theme::{self, Fonts};
 
@@ -33,7 +33,6 @@ const POPUP_COLUMNS: f32 = 60.0;
 const NUMBER_LANE: f32 = 48.0;
 const MARK_LANE: f32 = 24.0;
 const MARK_SIZE: f32 = 14.0;
-const NUMBER_INK: [f32; 4] = theme::rgb(146, 146, 154);
 
 /// The text widget's callback: hands it the editor's pending edit or
 /// cursor move, takes the list's selected row on Enter or Tab, keeps the
@@ -242,10 +241,8 @@ pub(crate) fn numbered(
         let x = number_edge - ui.calc_text_size(&text)[0];
         let colour = if n == current {
             theme::TEXT
-        } else if theme::is_light() {
-            theme::FAINT
         } else {
-            NUMBER_INK
+            t::LINE_NUMBER
         };
         list.add_text([x, y], theme::ink(colour), &text);
         if let Some(severity) = worst[n] {

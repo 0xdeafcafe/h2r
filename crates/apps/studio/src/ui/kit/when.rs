@@ -10,8 +10,9 @@ use super::tokens::{self as t, space};
 use super::touch::{Touch, end_at, fill, label, text, tight, touch};
 use crate::theme;
 
-/// History reserves the full footer, including the space above and below the ruler.
-pub(crate) const WHEN: f32 = RULER + 2.0 * space::EDGE;
+/// Content inside History's four-point outer padding. The ruler has
+/// four points of clearance here as well, for a 60-point footer.
+pub(crate) const WHEN: f32 = RULER + 2.0 * space::FIELD;
 
 const RULER: f32 = 44.0;
 const NOW_RULE: f32 = 2.0;
@@ -104,7 +105,7 @@ impl When<'_> {
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<usize> {
         let [x, y] = ui.cursor_screen_pos();
         let width = width.max(1.0);
-        let ruler_width = (width - space::EDGE).max(1.0);
+        let ruler_width = width;
         let count = self.count;
         let scale = Scale::new(x, ruler_width, count);
         let over = scale.near(ui.io().mouse_pos()[0]);
@@ -113,7 +114,7 @@ impl When<'_> {
         let dl = theme::paint();
         fill(&dl, [x, y], [x + width, y + WHEN], t::PANE);
         fill(&dl, [x, y], [x + width, y + 1.0], t::LINE);
-        ui.set_cursor_screen_pos([x, y + space::EDGE]);
+        ui.set_cursor_screen_pos([x, y + space::FIELD]);
         let on = tight(ui, || touch(ui, &label("", self.id), [ruler_width, RULER], &tip));
         self.draw(ui, &on, &scale, over);
         let to = self.steer(ui, &on, over);
@@ -226,6 +227,11 @@ mod tests {
         assert_eq!(few.drawn().count(), 4);
         let drawn = Scale::new(0.0, 1000.0, 20_000).drawn().count();
         assert!((400..=1000).contains(&drawn), "{drawn} marks on a thousand points");
+    }
+
+    #[test]
+    fn ruler_and_host_leave_eight_points_on_each_side() {
+        assert_eq!((RULER, WHEN + 2.0 * space::ICON), (44.0, 60.0));
     }
 
     #[test]

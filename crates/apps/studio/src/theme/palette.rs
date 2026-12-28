@@ -99,6 +99,11 @@ palette! {
     0xb4b4b8 => 0x50535c, 0x2d2d30, 4.5; // Dialog label
     0xc25548 => 0xa32920, 0x3f3f46, 3.0; // Destructive outline
     0xffb4a8 => 0x841c16, 0x3f3f46, 4.5; // Destructive action
+    0x92929a => 0x535660, 0x1e1e1e, 4.5; // Editor line numbers
+    0x333333 => 0xc9cad1, 0x1e1e1e, 0.0; // Hex header rule
+    0x3c4652 => 0x3c4652, 0x141416, 0.0; // Headset panel
+    0x28292d => 0x28292d, 0x141416, 0.0; // Headset background
+    0x03152d => 0x03152d, 0x141416, 0.0; // Game menu preview
     0x71332f => 0xffe9e6, 0xf1f1f1, 0.0; // Full meter
     0x74612d => 0xfff2d2, 0xf1f1f1, 0.0; // Warning meter
     0xff9d8f => 0x962119, 0x2d2d30, 4.5; // Dialog error
@@ -327,6 +332,8 @@ mod tests {
         let kit_roles = [
             kit::GRIP, kit::GRIP_FOCUSED, kit::ON_ACCENT_HOVER, kit::SELECTED_CARD,
             kit::SELECTED_IDLE, kit::ROW_LIT, kit::ROW_HOVER, kit::PICKED, kit::VALUE, kit::LIMIT_FULL, kit::LIMIT_WARN,
+            kit::LINE_NUMBER, kit::BYTE_OFFSET, kit::ZERO_BYTE, kit::HEX_RULE, kit::PROMPT_MENU,
+            kit::HEADSET_EDGE, kit::HEADSET_CENTRE, kit::HEADSET_GROUND, kit::JOB_FACE,
             kit::LIST, kit::BAND_EDGE, kit::TRACK_SUB, kit::KEYFRAME,
             kit::wire::COLOUR, kit::wire::NUMBER, kit::wire::DIRECTION, kit::wire::PLACE,
             kit::ink::PARTICLE, kit::ink::SOUND, kit::ink::LIGHT, kit::ink::PICTURE,

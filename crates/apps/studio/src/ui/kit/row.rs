@@ -321,8 +321,12 @@ impl<'a> Row<'a> {
         let action = if self.trail.is_some() { size::row() } else { rows.action_width() };
         let mut grid = RowGrid::new(ui, x, w, level, action);
         let photo = self.landscape && grid.value - grid.icon >= size::OPEN_PICTURE[0] + space::WORD + size::ICON;
+        let plain = self.list && Rows::here(ui).is_none() && self.icon.is_none() && !self.picture_slot
+            && self.swatch.is_none() && self.tick.is_none() && self.open.is_none();
         if photo {
             grid.name = grid.icon + size::OPEN_PICTURE[0] + space::WORD;
+        } else if plain {
+            grid.name = x + space::edge();
         }
         let trail = self.trail.is_some() && grid.end > grid.action;
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
@@ -451,7 +455,7 @@ impl<'a> Row<'a> {
             cut_to(self.words, &crate::ui::kit::words::fit(ui, &shown, room));
             text(ui, &dl, at, y, height, room, label_ink, &shown)
         };
-        let of_at = at + name_w + space::icon();
+        let of_at = at + name_w + space::WORD;
         if !self.of.is_empty() && of_at < at + room {
             text(ui, &dl, of_at, y, height, at + room - of_at, note_ink, self.of);
         }
@@ -679,7 +683,8 @@ pub(crate) fn legend(ui: &Ui, change: Change, words: &str) {
 pub(crate) fn group(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let grid = RowGrid::new(ui, x, ui.content_region_avail()[0], 0, Rows::here(ui).unwrap_or_default().action_width());
-    text(ui, &theme::paint(), grid.name, y, size::row(), grid.value - grid.name, t::DIM, words);
+    let left = if Rows::here(ui).is_some() { grid.name } else { x + space::edge() };
+    text(ui, &theme::paint(), left, y, size::row(), grid.value - left, t::DIM, words);
     end_at(ui, [x, y + size::row()]);
 }
 

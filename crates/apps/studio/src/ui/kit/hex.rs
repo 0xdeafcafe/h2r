@@ -26,9 +26,6 @@ const ADDRESS_DIGITS: u32 = 6;
 const LEAD_INSET: f32 = space::EDGE;
 const TRAIL_INSET: f32 = space::EDGE * 2.0;
 const PICK_HEIGHT: f32 = 18.0;
-const OFFSET_INK: [f32; 4] = theme::rgb(119, 119, 124);
-const ZERO_INK: [f32; 4] = theme::rgb(106, 106, 110);
-const HEADER_RULE: [f32; 4] = theme::rgb(51, 51, 51);
 /// The ground under a byte that was changed, or that a search found.
 const CHANGED: f32 = 0.28;
 const FOUND: f32 = 0.34;
@@ -260,7 +257,7 @@ impl HexGrid<'_> {
                 let ink = if pointed.is_some_and(|p| p % self.cols == k) { t::TEXT } else { offset_ink() };
                 text(ui, &dl, left + geom.cell(k) + PAD, y, size::BAND, geom.step(), ink, &format!("{k:02X}"));
             }
-            let rule = if theme::is_light() { t::LINE } else { HEADER_RULE };
+            let rule = t::HEX_RULE;
             fill(&dl, [left, y + size::BAND - 1.0], [right, y + size::BAND], rule);
         }
         end_at(ui, [x, y + h]);
@@ -466,16 +463,16 @@ impl HexGrid<'_> {
 }
 
 fn offset_ink() -> [f32; 4] {
-    if theme::is_light() { t::DIM } else { OFFSET_INK }
+    if theme::is_light() { t::DIM } else { t::BYTE_OFFSET }
 }
 
 fn byte_ink(ink: [f32; 4]) -> [f32; 4] {
     if theme::is_light() {
         ink
     } else if ink == t::DISABLED {
-        ZERO_INK
+        t::ZERO_BYTE
     } else if ink == theme::BYTES_PAD {
-        OFFSET_INK
+        t::BYTE_OFFSET
     } else {
         ink
     }

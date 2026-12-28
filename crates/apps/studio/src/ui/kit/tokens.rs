@@ -221,6 +221,14 @@ pub(crate) fn wash(fill: [f32; 4]) -> ([f32; 4], [f32; 4]) {
 
 /// Glass over the picture. Small badges take its dark end alone.
 pub(crate) const GLASS: [f32; 4] = [40.0 / 255.0, 40.0 / 255.0, 44.0 / 255.0, 192.0 / 255.0];
+pub(crate) const LINE_NUMBER: [f32; 4] = rgb(146, 146, 154);
+pub(crate) const BYTE_OFFSET: [f32; 4] = rgb(119, 119, 124);
+pub(crate) const ZERO_BYTE: [f32; 4] = rgb(106, 106, 110);
+pub(crate) const HEX_RULE: [f32; 4] = rgb(51, 51, 51);
+pub(crate) const PROMPT_MENU: [f32; 4] = rgb(3, 21, 45);
+pub(crate) const HEADSET_EDGE: [f32; 4] = rgb(60, 70, 82);
+pub(crate) const HEADSET_CENTRE: [f32; 4] = rgb(40, 41, 45);
+pub(crate) const HEADSET_GROUND: [f32; 4] = rgb(20, 20, 22);
 pub(crate) const JOB_FACE: [f32; 4] = [GLASS[0], GLASS[1], GLASS[2], 240.0 / 255.0];
 pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
 pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
@@ -386,6 +394,9 @@ pub(crate) mod size {
     pub(crate) const WEAPON_SHEET: f32 = 628.0;
     pub(crate) const WRAP_MATERIAL: f32 = 108.0;
     pub(crate) const UV_PLOT: f32 = 152.0;
+    pub(crate) const FIELD_TREE: f32 = 264.0;
+    pub(crate) const CURVE_SPARK: f32 = 96.0;
+    pub(crate) const NODE_PICKER: f32 = 260.0;
     pub(crate) const TAG_PREVIEW: f32 = 316.0;
     pub(crate) const DRIVE_PANEL: f32 = 152.0;
     pub(crate) const DRIVE_GRAPH: f32 = 86.0;

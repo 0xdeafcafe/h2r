@@ -253,7 +253,7 @@ impl Splitter<'_> {
         rail[axis] += (size::PANE_GAP - 1.0) * 0.5;
         let mut end = on.max;
         end[axis] = rail[axis] + 1.0;
-        fill(&dl, rail, end, on.ease(theme::FLAT_BUTTON, t::LINE, t::ACCENT));
+        fill(&dl, rail, end, on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT));
         on.ring(ui, &dl, false);
         *value != was
     }

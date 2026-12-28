@@ -149,10 +149,10 @@ impl Open {
     fn near_tools(&mut self, ui: &Ui) {
         bar::word(ui, "Close to");
         let tip = Tip::new("Close to", "Shows only the colours near this one. Its picker has the eyedropper");
-        ColourField::new("colour-many-close", tip, size::field() * 1.6, Kept::Screen).show(ui, &mut self.close_to.0);
+        ColourField::new("colour-many-close", tip, if self.textures { 32.0 } else { 56.0 }, Kept::Screen).show(ui, &mut self.close_to.0);
         bar::next(ui);
         let tip = Tip::new("How near", "How far from it a colour can be. 100 shows them all");
-        Number::new("colour-many-near", tip, 72.0).ends([0.0, 100.0]).step(0.5, 0).unit("%").show(ui, &mut self.close_to.1);
+        Number::new("colour-many-near", tip, if self.textures { 72.0 } else { 84.0 }).ends([0.0, 100.0]).step(0.5, 0).unit("%").show(ui, &mut self.close_to.1);
     }
 
     fn scopes(&mut self, ui: &Ui) {
