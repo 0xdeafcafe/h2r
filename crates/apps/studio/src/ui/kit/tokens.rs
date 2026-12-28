@@ -363,6 +363,8 @@ pub(crate) mod size {
     pub(crate) const VITAL_STATE: f32 = 348.0;
     pub(crate) const WEAPON_STATE: f32 = 496.0;
     pub(crate) const SANDBOX_PROPERTIES: f32 = 264.0;
+    pub(crate) const SANDBOX_COMPARE_PIECES: f32 = 296.0;
+    pub(crate) const SANDBOX_COMPARE_COPY: f32 = 272.0;
     pub(crate) const MATRIX_COLUMNS: [f32; 2] = [172.0, 156.0];
 
     // Assistant, devices and performance.
