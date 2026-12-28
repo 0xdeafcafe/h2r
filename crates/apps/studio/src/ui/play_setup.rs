@@ -20,10 +20,6 @@ const FIELDS: [(&str, &str); 3] = [
 ];
 /// What an unset loadout field is called.
 const MODE_DEFAULT: &str = "Game mode default";
-/// A list longer than this has a search box.
-const SEARCH_OVER: usize = 8;
-/// The most choices listed at once; search narrows to the rest.
-const ROWS: usize = 10;
 /// The popup's width, less on a narrower screen.
 const WIDTH: f32 = 320.0;
 
@@ -37,9 +33,6 @@ struct Draft {
     saved: Setup,
     staged: Setup,
     multiplayer: bool,
-    /// The loadout field whose list is shown, instead of the form.
-    picking: Option<usize>,
-    query: String,
     error: Option<String>,
 }
 
@@ -81,18 +74,6 @@ fn name<'a>(choices: &'a [(String, String)], id: Option<&'a str>) -> &'a str {
         None => MODE_DEFAULT,
         Some(id) => choices.iter().find(|c| c.0 == id).map_or(id, |c| c.1.as_str()),
     }
-}
-
-/// The choices whose name holds every word of `query`.
-fn matching<'a>(choices: &'a [(String, String)], query: &str) -> Vec<&'a (String, String)> {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    choices
-        .iter()
-        .filter(|(_, label)| {
-            let label = label.to_lowercase();
-            words.iter().all(|w| label.contains(w.as_str()))
-        })
-        .collect()
 }
 
 /// Whether a draft read for `map` still belongs to the open map.
@@ -168,8 +149,6 @@ fn body(ui: &Ui, app: &mut App, map: String) {
                 saved: current.clone(),
                 staged: current,
                 multiplayer,
-                picking: None,
-                query: String::new(),
                 error: None,
             }
         }
@@ -177,13 +156,7 @@ fn body(ui: &Ui, app: &mut App, map: String) {
     let keep = CHOICES.with(|c| {
         let mut c = c.borrow_mut();
         let choices = c.get_or_insert_with(read_choices);
-        match draft.picking {
-            Some(field) => {
-                pick(ui, &mut draft, field, &choices[field]);
-                true
-            }
-            None => form(ui, app, &mut draft, choices),
-        }
+        form(ui, app, &mut draft, choices)
     });
     app.dialogs.show("play-setup", keep);
     if keep {
@@ -227,16 +200,21 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
         let column = crate::ui::kit::form::layout::field_column(ui, &FIELDS.map(|(_, label)| (label, "")));
         for (i, (field, label)) in FIELDS.iter().enumerate() {
             crate::ui::kit::form::layout::field_row(ui, label, "", column, |width| {
-                let full = name(&choices[i], value(&draft.staged, i).as_deref());
-                let shown = crate::ui::kit::overlay::fit_text(ui, full, (width - 36.0).max(40.0));
-                let tip = (shown != full).then(|| full.to_owned());
-                let clicked = crate::ui::kit::button::picker(ui, &shown, &format!("play-setup-{field}"));
-                if let Some(tip) = tip {
-                    tips::says(ui, tip);
-                }
-                if clicked {
-                    draft.picking = Some(i);
-                    draft.query.clear();
+                let current = value(&draft.staged, i).as_deref();
+                let shown = name(&choices[i], current);
+                let labels: Vec<_> = std::iter::once(MODE_DEFAULT)
+                    .chain(choices[i].iter().map(|(_, label)| label.as_str()))
+                    .collect();
+                let on = current.map_or(0, |id| {
+                    choices[i].iter().position(|(key, _)| key == id).map_or(labels.len(), |at| at + 1)
+                });
+                let tip = crate::ui::kit::tips::Tip::new(label, "Choose what the player starts with for the next game");
+                if let Some(pick) = crate::ui::kit::field::Combo::new(&format!("play-setup-{field}"), tip, shown, width)
+                    .choose(ui, &labels, on)
+                {
+                    let pick = pick.checked_sub(1).map(|at| choices[i][at].0.clone());
+                    set_value(&mut draft.staged, i, pick);
+                    draft.error = None;
                 }
             });
         }
@@ -276,45 +254,6 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
     keep
 }
 
-/// One loadout field's list, in place of the form.
-fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) {
-    let back = tips::told(ui, crate::ui::kit::button::ghost(ui, "Back", "play-setup-back"), "Goes back to the setup without choosing");
-    crate::ui::kit::words::section(ui, FIELDS[field].1);
-    if choices.len() > SEARCH_OVER {
-        crate::ui::kit::field::TextField::new("play-setup-search", crate::ui::kit::tips::Tip::new("Search", "Shows only the choices with these letters in their name"), "Search", ui.content_region_avail()[0]).show(ui, &mut draft.query);
-    }
-    let current = value(&draft.staged, field).clone();
-    let mut picked: Option<Option<String>> = None;
-    if draft.query.trim().is_empty() && row(ui, &format!("{MODE_DEFAULT}###play-setup-default"), current.is_none()) {
-        picked = Some(None);
-    }
-    let found = matching(choices, &draft.query);
-    if found.is_empty() {
-        crate::ui::kit::words::readout(ui, "Nothing matches", Some(theme::FAINT));
-    } else {
-        let line = crate::ui::kit::tokens::density::row_h();
-        let list = format!("##play-choices-{field}");
-        crate::ui::kit::pane::window::bounded(ui, &list, ui.content_region_avail()[0], line, found.len(), ROWS, || {
-            for (id, label) in found {
-                let active = current.as_ref() == Some(id);
-                if row(ui, &format!("{label}###play-setup-choice-{id}"), active) {
-                    picked = Some(Some(id.clone()));
-                }
-                if active && ui.is_window_appearing() {
-                    ui.set_scroll_here_y(0.5);
-                }
-            }
-        });
-    }
-    if let Some(id) = picked {
-        set_value(&mut draft.staged, field, id);
-        draft.error = None;
-        draft.picking = None;
-    } else if back {
-        draft.picking = None;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,12 +279,11 @@ mod tests {
     }
 
     #[test]
-    fn search_takes_every_word_in_any_case() {
+    fn a_loadout_keeps_saved_values_visible_when_no_choice_matches() {
         let all = choices();
-        let ids = |query| matching(&all, query).iter().map(|c| c.0.as_str()).collect::<Vec<_>>();
-        assert_eq!(ids(""), ["br", "smg", "br-h1"]);
-        assert_eq!(ids("RIFLE halo"), ["br-h1"]);
-        assert!(ids("sniper").is_empty());
+        assert_eq!(name(&all, None), MODE_DEFAULT);
+        assert_eq!(name(&all, Some("br")), "Battle Rifle");
+        assert_eq!(name(&all, Some("unknown")), "unknown");
     }
 
     #[test]
