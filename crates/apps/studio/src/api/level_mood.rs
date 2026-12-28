@@ -216,8 +216,9 @@ fn did(app: &mut App, done: Result<Done, String>) -> Reply {
 
 fn mood(app: &App, name: &str) -> Result<Which, agent_proto::RpcError> {
     let known = || {
-        let own = app.moods_own().iter().map(|own| own.key.as_str());
-        Mood::ALL.into_iter().map(Mood::key).chain(own).collect::<Vec<_>>().join(", ")
+        let mut keys: Vec<&str> = Mood::ALL.into_iter().map(Mood::key).collect();
+        keys.extend(app.moods_own().iter().map(|own| own.key.as_str()));
+        keys.join(", ")
     };
     app.mood_called(name).ok_or_else(|| invalid(format!("mood {name:?}: one of {}", known())))
 }
