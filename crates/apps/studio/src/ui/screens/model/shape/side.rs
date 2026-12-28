@@ -22,8 +22,9 @@ use crate::app::rig::bones::BoneEdit;
 use crate::app::{Action, App, tag_api};
 use crate::ui::kit::button::{Button, Tone, Tool, check};
 use crate::ui::kit::field::{Change, Combo, Vector};
-use crate::ui::kit::form::{Property, band, band_with, layout};
+use crate::ui::kit::form::{Property, band, band_with, layout as form};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout;
 use crate::ui::kit::{menu, popup_anchor};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -139,12 +140,32 @@ impl Shape {
             }
             return;
         };
-        self.place(cx, &now);
+        layout::column(ui, |column| {
+            column.put(|_| self.place(cx, &now));
+            column.put(|_| self.operation_band(cx, &now));
+            let read = self.side.read(cx.app, now.target.tag);
+            column.put(|_| self.material(cx, &now, &read));
+            column.put(|_| {
+                if self.side.menu_band(ui, "shape-part", "This part", "", "shape-lods") {
+                    self.which(cx, f, desk, Some(&now));
+                    self.part_of(cx, &now, &read);
+                }
+                if let Some(_popup) = menu::popup(ui, "shape-lods") {
+                    self.lower_lods(cx, &now);
+                }
+            });
+            column.put(|_| self.smooth(cx, &now));
+            column.put(|_| self.checks(cx, &now));
+        });
+    }
+
+    fn operation_band(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
+        let ui = cx.ui;
         let op = self.op;
         let done = self.again(cx.app, now.target).is_some_and(|(done, _)| done == op);
         let note = if done { "done" } else { "" };
         if self.side.menu_band(ui, "shape-op", op.words(), note, "shape-operations") {
-            self.operation(cx, &now, op);
+            self.operation(cx, now, op);
         }
         if let Some(_popup) = menu::popup(ui, "shape-operations") {
             let words = Op::ALL.map(Op::words);
@@ -157,17 +178,6 @@ impl Shape {
                 }
             });
         }
-        let read = self.side.read(cx.app, now.target.tag);
-        self.material(cx, &now, &read);
-        if self.side.menu_band(ui, "shape-part", "This part", "", "shape-lods") {
-            self.which(cx, f, desk, Some(&now));
-            self.part_of(cx, &now, &read);
-        }
-        if let Some(_popup) = menu::popup(ui, "shape-lods") {
-            self.lower_lods(cx, &now);
-        }
-        self.smooth(cx, &now);
-        self.checks(cx, &now);
     }
 
     /// Where what is picked is.
@@ -234,7 +244,7 @@ impl Shape {
         let off = op.off(&now.mesh, None);
         let button = Button::new("shape-do-it", op.words(), op.does()).tone(Tone::Primary).off(off);
         let button = op.key().map_or(button, |k| button.key(Bound::Own(k)));
-        if layout::action_row(ui, size::LABEL_W + space::tab(), |row| row.show(button)) {
+        if form::action_row(ui, size::LABEL_W + space::tab(), |row| row.show(button)) {
             self.near = None;
             self.run(cx, now, op);
         }
@@ -298,10 +308,16 @@ impl Shape {
         }
         let (mut again, mut open) = (false, false);
         let tip = Tip::new("Wrap", "How the picture sits on the faces");
-        Property { id: "shape-wrap-actions", tip, fixed: true, ..Property::default() }.show(ui, |_, _| {
-            crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
-                again = row.show(Button::new("shape-unwrap", "Unwrap", Op::Unwrap.does()).off(off));
-                open = row.show(Button::new("shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4"));
+        Property { id: "shape-wrap-actions", tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
+            let buttons = [
+                Button::new("shape-unwrap", "Unwrap", Op::Unwrap.does()).off(off),
+                Button::new("shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4"),
+            ];
+            let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+            layout::flow(ui, width, [space::FIELD; 2], &sizes, |n, area| {
+                if buttons[n].width(area.width()).show(ui) {
+                    if n == 0 { again = true; } else { open = true; }
+                }
             });
         });
         if again {
@@ -386,7 +402,7 @@ impl Shape {
         }
         self.numbers_of(cx, now, Op::Smooth);
         let off = Op::Smooth.off(&now.mesh, None);
-        if layout::action_row(ui, size::LABEL_W + space::tab(), |row| row.show(Button::new("shape-smooth-it", "Smooth", Op::Smooth.does()).off(off))) {
+        if form::action_row(ui, size::LABEL_W + space::tab(), |row| row.show(Button::new("shape-smooth-it", "Smooth", Op::Smooth.does()).off(off))) {
             self.run(cx, now, Op::Smooth);
         }
     }
