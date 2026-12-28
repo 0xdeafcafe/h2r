@@ -327,8 +327,7 @@ fn place(app: &mut App, p: &P) -> Reply {
     let placed = if let Some(asset) = tag {
         let mut placed = app.tool_options.piece(world, app.session.markers(), hit, keep.unwrap_or(false));
         if let Some(turn) = turn {
-            placed.ypr[0] += turn.to_radians();
-            placed.turned = true;
+            placed.turn_by(turn, app.tool_options.snap_normal);
         }
         apply(app, vec![Action::PlacePiece(asset.to_owned(), placed)])?;
         placed

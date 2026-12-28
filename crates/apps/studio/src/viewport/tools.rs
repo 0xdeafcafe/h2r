@@ -241,8 +241,7 @@ impl ViewportView {
             if self.snap.angle && self.snap.angle_step > 0.0 {
                 degrees = (degrees / self.snap.angle_step).round() * self.snap.angle_step;
             }
-            drag.current.ypr[0] += degrees.to_radians();
-            drag.current.turned = true;
+            drag.current.turn_by(degrees, stage.desk().tool_options.snap_normal);
         }
         if press.released {
             if let Some(asset) = self.placing_tag.clone() {

@@ -212,6 +212,19 @@ pub struct Placed {
     pub scale: f32,
 }
 
+impl Placed {
+    /// A turn about a sloping floor keeps the object's up direction.
+    pub(crate) fn turn_by(&mut self, degrees: f32, on_slope: bool) {
+        let up = geometry::rotation(self.ypr)[2];
+        self.ypr[0] += degrees.to_radians();
+        if on_slope && let Some([pitch, roll]) = tilt_to_normal(self.ypr[0], up) {
+            self.ypr[1] = pitch;
+            self.ypr[2] = roll;
+        }
+        self.turned = true;
+    }
+}
+
 /// Where a new entry goes and how it sits, from where the cursor met the
 /// level (`hit`) and the generator's `jitter` ([`ToolOptions::jitter`]).
 pub fn resolve(
@@ -545,6 +558,13 @@ mod tests {
         assert!((expected.ypr[1].to_degrees().abs() - 8.0).abs() < 1e-4);
         assert_eq!(expected.at[2], hit.point[2] - 0.1);
         assert_eq!(options.piece(&world, &[], hit, true).at, hit.point);
+        let mut turned = expected;
+        turned.turn_by(90.0, true);
+        let up = |placed: Placed| geometry::rotation(placed.ypr)[2];
+        for (now, before) in up(turned).into_iter().zip(up(expected)) {
+            assert!((now - before).abs() < 1e-5);
+        }
+        assert_eq!((turned.at, turned.scale), (expected.at, expected.scale));
     }
 
     #[test]
