@@ -11,6 +11,7 @@ use super::{size, space};
 pub(crate) struct Rows {
     rooted: bool,
     actions: bool,
+    pub(super) linked: bool,
     table_level: usize,
     table_width: Option<f32>,
 }
@@ -34,6 +35,11 @@ impl Rows {
 
     pub(crate) fn actions(mut self) -> Self {
         self.actions = true;
+        self
+    }
+
+    pub(crate) fn links(mut self) -> Self {
+        self.linked = true;
         self
     }
 

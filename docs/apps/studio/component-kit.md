@@ -497,6 +497,8 @@ is no card over it.
 
 Scrolling containers collect the open tree's geometry and paint its guides between the row faces and labels. For virtualized trees, `row::tree::clipped` takes the depth, disclosure and selection of every open row and submits widgets for the visible range. The last direct child ends its parent's guide, and the guide to each picked row uses the link colour. Guides are one device pixel wide at either display scale.
 
+The Level tree reserves a trailing gutter for `row::links::Links`. Gold connectors join the selected row to the rows it references, and a triangle marks each end beyond the scroll clip. The document supplies the targets and checks a drop before it submits the edit. The inspector uses the same relationships for its **Links** section.
+
 ## List columns
 
 `ui/kit/row/grid.rs` sets the columns for lists and trees. Start the list at
