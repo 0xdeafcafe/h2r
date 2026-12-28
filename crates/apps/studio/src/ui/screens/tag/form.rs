@@ -116,6 +116,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
         }
     }
     if !alone {
+        st.panel.beside_hits = found;
         let at = [x + left + space::ICON, top];
         let room = [(w - left - space::ICON).max(1.0), tall];
         fields_in(ui, app, st, t, at, room, restore, dialogs, actions);

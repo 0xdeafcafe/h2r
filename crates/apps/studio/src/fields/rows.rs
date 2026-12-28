@@ -9,6 +9,7 @@ use tags::registry::{Field, Kind, Layout};
 
 use super::cursor::Place;
 use super::{Compare, Cx, EMPTY_FOLD, Element, Row, RowAt, Selected, empty_list, form, level, picker, row, view_as};
+use crate::app::frame::plural;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::level_values::Reach;
 use crate::app::string_ids::Ask;
@@ -26,7 +27,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row as list_row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{finish, row_drawn, row_light};
 use crate::ui::tags::keys;
 
@@ -78,7 +79,22 @@ impl Cx<'_, '_> {
         let was = open;
         let id = format!("section-{at:x}-{name}");
         let count = named.len();
-        let note = if changed > 0 { format!("{count}, {changed} changed") } else { count.to_string() };
+        let lists = named.iter().filter(|r| matches!(r.field.kind, Kind::Block(_))).count();
+        let mut note = if open {
+            String::new()
+        } else if lists == 0 {
+            plural(count, "field", "fields")
+        } else if lists == count {
+            plural(lists, "list", "lists")
+        } else {
+            format!("{}, {}", plural(count - lists, "field", "fields"), plural(lists, "list", "lists"))
+        };
+        if changed > 0 {
+            if !note.is_empty() {
+                note.push_str(", ");
+            }
+            note.push_str(&format!("{changed} changed"));
+        }
         let names: Vec<_> = named.iter().filter(|r| plain(r)).map(|r| r.field.name.clone()).collect();
         let mut clip = pick::fields_clip();
         if let Some(group) = &mut clip {
@@ -192,8 +208,15 @@ impl Cx<'_, '_> {
     }
 
     pub(super) fn grid(&self) -> sheet::Grid {
-        let inset = (self.ui.cursor_screen_pos()[0] - self.body_x).max(0.0);
-        sheet::Grid::inset(self.ui.content_region_avail()[0], inset)
+        // A side list and Find leave less space for the label. Spend the
+        // difference as an inset so the kit still handles rails and stacking.
+        let (edge, label) = match self.entry_x {
+            Some(left) => (left, sheet::LEAD + 110.0),
+            None if self.st.beside_hits => (self.body_x, crate::ui::kit::form::RAIL + 128.0),
+            None => (self.body_x, sheet::label_width()),
+        };
+        let inset = (self.ui.cursor_screen_pos()[0] - edge).max(0.0);
+        sheet::Grid::inset(self.ui.content_region_avail()[0], inset + sheet::label_width() - label)
     }
 
     /// The line that shows or hides an element's empty lists (`empties`,
@@ -417,7 +440,11 @@ impl Cx<'_, '_> {
         let [x, top] = ui.cursor_screen_pos();
         let wx = ui.cursor_pos()[0];
         let grid = self.grid();
-        let place = grid.place();
+        let mut place = grid.place();
+        if self.st.beside_hits && self.entry_x.is_none() {
+            // Reserve the right of the search sheet for the old value.
+            place.w = place.w.min(300.0);
+        }
         let facts = self.facts(r);
         let change = self.change(r);
         // The value as `tag.set` takes it, so another row can.
@@ -478,7 +505,7 @@ impl Cx<'_, '_> {
         let (foot, cursor) = (ui.item_rect_max()[1], ui.cursor_screen_pos()[1]);
         let spaced = (cursor - foot - ui.clone_style().item_spacing()[1]).abs() < 0.5;
         let end = if spaced { foot + size::form_field() } else { cursor };
-        let mut x = row.x + row.place.x + row.place.w + 8.0;
+        let mut x = row.x + row.place.x + row.place.w + space::WORD;
         let right = row.x + row.grid.avail;
         if let Some(chip) = r.chip {
             let w = feedback::state_width(ui, chip);

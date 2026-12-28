@@ -56,9 +56,10 @@ the tag. Back returns to the view you left.
 | **Steer in 3D** beside a marker, a camera, a bone or a joint | Places it over the model ([below](#steer-in-3d)) |
 | ⌘C, ⌘V on rows | Copies fields by name, so they paste into another tag |
 
-The whole row darkens under the pointer. The value column keeps its width
-and flags line up in a grid. A deeper level takes its rail from the label's
-side. A number and its unit, a pair of limits or a vector share the column.
+The whole row darkens under the pointer. Values share a column up to
+440 points wide. Beside search results the label takes 128 points and
+the value up to 300. Beside a short list the entry has its own 110-point
+label column. A deeper level takes its rail from the label's side. A number and its unit, a pair of limits or a vector share the column.
 
 A block of 2–40 entries at least 720 pt wide shows the entries beside
 the fields. Narrower, longer and nested lists use the title's drop-down.
@@ -71,6 +72,10 @@ A blue bar is a change for every level. A gold bar is a change for this level
 alone, and the grey words after the field say what it is everywhere else.
 
 ### Flags
+
+Flags stand two to a line when the captions fit. The compact view shortens
+long vehicle and seat captions. Hover or expand to read the full names.
+Both searches use the full names.
 
 A field with more than ten named flags starts compact. It shows every
 named flag that is on or changed, then fills up to eight in definition

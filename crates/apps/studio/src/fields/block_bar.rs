@@ -24,6 +24,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::list::{BlockList, Entry, ListHit, Title};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::Touch;
 use crate::ui::tags::keys;
 
@@ -383,12 +384,12 @@ impl Cx<'_, '_> {
             }
         }
         self.depth += 1;
-        // Beside its list of entries an entry has a form of its own, so the
-        // room the list takes is not taken from the names.
-        let edge = self.body_x;
+        // BlockList indents the body by the actual width of the draggable
+        // list. Give that column its own label gutter, including nested rows.
+        let previous = self.entry_x;
         let here = self.ui.cursor_screen_pos()[0];
-        if here - edge >= size::LIST_SIDE_MIN {
-            self.body_x = here;
+        if self.depth == 1 && here - self.body_x >= size::LIST_SIDE_MIN {
+            self.entry_x = Some(here);
         }
         let view = self.st.settings.form.table(tag, &r.path);
         if table && let Some(i) = self.element_table(bar) {
@@ -399,7 +400,7 @@ impl Cx<'_, '_> {
         if !comparing {
             self.open_element(r, list, child, shown);
         }
-        self.body_x = edge;
+        self.entry_x = previous;
         self.depth -= 1;
     }
 

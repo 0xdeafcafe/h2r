@@ -391,6 +391,8 @@ struct Keep {
 pub struct PanelState {
     cursor: cursor::Cursor,
     pub(crate) block_keys: bool,
+    /// The search results occupy the column beside this form.
+    pub(crate) beside_hits: bool,
     pub(crate) play_reference: Option<TagId>,
     /// Section fold overrides, scoped to this tag and element.
     sections: HashMap<(TagId, u32, String), bool>,
@@ -812,6 +814,7 @@ pub(crate) fn panel_with_marks(
         mark_field,
         prefix: element_prefix(doc, tag, path),
         body_x: ui.cursor_screen_pos()[0],
+        entry_x: None,
         jump_y: None,
         depth: 0,
         form: true,
@@ -869,6 +872,8 @@ struct Cx<'a, 'm> {
     /// The form's left edge. What a section is inside comes out of its
     /// label column, never out of the fields' left edge.
     body_x: f32,
+    /// Left edge of the details beside a short list, after its splitter.
+    entry_x: Option<f32>,
     /// A target in a section scrolls the outer form.
     jump_y: Option<f32>,
     /// How many open elements the rows drawn now are inside.
@@ -2162,12 +2167,17 @@ group weap 0x10
                 let (speed, mode, item) = (rect(&h, "##v-0"), part(&h, "choice"), part(&h, "ref"));
                 assert!((speed[0] - mode[0]).abs() < 1.0, "{width}: {speed:?} {mode:?}");
                 if let Ok((edge, _)) = h.scene.find(&format!("##list-{:x}-{:x}-width", tag.0, root + 8)) {
-                    assert!(item[0] >= edge[2], "{width}: {item:?} crosses {edge:?}");
+                    assert!(item[0] >= edge[2] + 110.0, "{width}: the entry keeps its label: {item:?} {edge:?}");
+                    assert!(item[0] <= edge[2] + 124.0, "{width}: the entry leaves room for its value: {item:?} {edge:?}");
                 } else {
                     assert!((item[0] - mode[0]).abs() < 1.0, "{width}: an entry's field: {item:?} {mode:?}");
                 }
                 inside(&h, width);
             }
+            st.beside_hits = true;
+            draw_form(&mut h, &app.tags, &mut st, 560.0);
+            let mode = part(&h, "choice");
+            assert!((mode[2] - mode[0] - 300.0).abs() <= 1.0, "search keeps space for the old value: {mode:?}");
             let _ = std::fs::remove_dir_all(&dir);
         }
 
