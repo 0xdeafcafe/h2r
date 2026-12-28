@@ -278,6 +278,8 @@ pub(crate) mod size {
     pub(crate) const OBJECT_CLOCK: f32 = 84.0;
     pub(crate) const OBJECT_BACKDROP: f32 = 82.0;
     pub(crate) const AI_PROMPT: f32 = 132.0;
+    pub(crate) const AI_RESULTS: f32 = 116.0;
+    pub(crate) const AI_RESULT: [f32; 2] = [132.0, 84.0];
     pub(crate) const MAKE_PACKAGE_STRIP: f32 = 120.0;
     pub(crate) const PACKAGE_THUMB: [f32; 2] = [76.0, 76.0];
     pub(crate) const SURFACE_PICTURE: [f32; 2] = [64.0, 48.0];
@@ -409,9 +411,16 @@ pub(crate) mod size {
     pub(crate) const MATERIAL_FOOT: f32 = 448.0;
     pub(crate) const MATERIAL_SCOPE: f32 = 104.0;
     pub(crate) const MATERIAL_PREVIEW: f32 = 292.0;
+    pub(crate) const MATERIAL_BALL: f32 = 352.0;
     pub(crate) const MATERIAL_PICTURE: [f32; 2] = [96.0, 64.0];
     pub(crate) const MATERIAL_REPAIR: f32 = 232.0;
     pub(crate) const MATERIAL_PROBLEMS: f32 = 156.0;
+
+    pub(crate) const EFFECT_TIMELINE: f32 = 264.0;
+    pub(crate) const EFFECT_TIMELINE_EMPTY: f32 = 184.0;
+    pub(crate) const EFFECT_TIMELINE_LIVE: f32 = 280.0;
+    pub(crate) const EFFECT_TRACK_NAMES: f32 = 240.0;
+    pub(crate) const EFFECT_CURVE_TRACK: f32 = 56.0;
 
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
@@ -528,6 +537,17 @@ pub(crate) mod size {
     pub(crate) const STATUS: f32 = 24.0;
     /// A checkbox's box.
     pub(crate) const CHECK: f32 = 14.0;
+    /// Empty editor actions and the audio and motion panes (docs/apps/studio/design).
+    pub(crate) const START_CHOICES: f32 = 400.0;
+    pub(crate) const SOUND_TAKES: f32 = 220.0;
+    pub(crate) const SOUND_TAKE_ROW: f32 = 36.0;
+    pub(crate) const MUSIC_TIMELINE: f32 = 248.0;
+    pub(crate) const MUSIC_WAVE_ROW: f32 = 34.0;
+    pub(crate) const CINEMATIC_TIMELINE: f32 = 328.0;
+    pub(crate) const CINEMATIC_LENS: f32 = 64.0;
+    pub(crate) const RIG_MATCH_COLUMNS: [f32; 3] = [196.0, 204.0, 204.0];
+    pub(crate) const POSE_CARD: [f32; 2] = [100.0, 72.0];
+
     /// The timeline: its ruler, a track and a track with a waveform.
     pub(crate) const RULER: f32 = 20.0;
     pub(crate) const TRACK: f32 = 20.0;

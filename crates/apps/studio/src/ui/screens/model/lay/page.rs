@@ -25,7 +25,7 @@ fn sheet_width(room: f32, saved: Option<f32>, weapon: bool) -> Option<(f32, f32,
     if ends[0] > ends[1] {
         return None;
     }
-    let usual = if weapon { size::DIALOG_CREATION } else { (room * 0.5).round() };
+    let usual = if weapon { size::WEAPON_SHEET } else { (room * 0.5).round() };
     let usual = usual.clamp(ends[0], ends[1]);
     let width = saved.unwrap_or(usual).clamp(ends[0], ends[1]).round();
     Some((width, usual, ends))
@@ -132,7 +132,7 @@ mod tests {
         let gap = size::PANE_GAP;
         let width = |room, saved, weapon| sheet_width(room, saved, weapon).map(|split| split.0);
         assert_eq!(width(1200.0 + gap, None, false), Some(600.0));
-        assert_eq!(width(1000.0 + gap, None, true), Some(size::DIALOG_CREATION));
+        assert_eq!(width(1000.0 + gap, None, true), Some(size::WEAPON_SHEET));
         assert_eq!(width(600.0 + gap, None, true), Some(440.0));
         assert_eq!(width(1200.0 + gap, Some(2000.0), false), Some(1040.0));
         assert_eq!(width(300.0, None, false), None);

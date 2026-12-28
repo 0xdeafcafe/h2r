@@ -11,7 +11,7 @@ Switch: none.
  [Looks|Damage|Shape|Wrap|Bumps]  Model [In your hands|Held]  Wearing [Its picture|Squares|Stretch]
 +--+----------------------+-+------------------------------+  +-------------+
 |to|  the model           | |                              |  | Piece 1     |
-|ol|                      |=|  its picture, flat, 668 wide |  | Place       |
+|ol|                      |=|  its picture, flat, 628 wide |  | Place       |
 |s +----------------------+ |  with the faces over it      |  | This piece  |
 |  |  Stretch | Squares   | |                              |  | Check       |
 |  |                      | |  [Brighter 2.0x]             |  | Pieces      |
@@ -27,7 +27,7 @@ turns that off for the view only.
 | A model, **Wrap** | The model | The picture its material wears, with the faces over it |
 | A picture, **Paint** with **Both** | The picture | A model that wears it, picked from **Worn by** below |
 
-The Library folds away while **Wrap** is on. A weapon's sheet starts at 668
+The Library folds away while **Wrap** is on. A weapon's sheet starts at 628
 points wide, with the model and its comparison stacked beside it when tall
 enough. Other models share the width equally with the sheet. **Pieces** gets
 168 points below them when it fits. **Pick** can compare stretch and squares

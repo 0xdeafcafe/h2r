@@ -692,9 +692,12 @@ fn write_disk(dir: Option<&Path>, key: &ThumbKey, pic: &Picture) {
 /// A waveform as a picture, `width` by `height`: the peaks as bars over the
 /// centre line, in the card's well colours. `peaks` are `[low, high]` samples.
 pub fn waveform_picture(peaks: &[[i16; 2]], width: u32, height: u32) -> Picture {
+    waveform_picture_in(peaks, width, height, [0x1D, 0x1D, 0x1D, 0xFF], [0xCC, 0x79, 0xA7, 0xFF])
+}
+
+/// The same waveform raster with the inks resolved by its view.
+pub(crate) fn waveform_picture_in(peaks: &[[i16; 2]], width: u32, height: u32, back: [u8; 4], ink: [u8; 4]) -> Picture {
     let (w, h) = (width.max(1) as usize, height.max(2) as usize);
-    let back = [0x1D, 0x1D, 0x1D, 0xFF];
-    let ink = [0xCC, 0x79, 0xA7, 0xFF];
     let mut rgba = Vec::with_capacity(w * h * 4);
     for _ in 0..w * h {
         rgba.extend_from_slice(&back);

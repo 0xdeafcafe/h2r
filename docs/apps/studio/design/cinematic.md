@@ -27,7 +27,7 @@ What a row, a bar or a key is of shows in **Properties** at the right.
 
 | Size | Points |
 |---|---|
-| Timeline | 328 high, drags 160 to 600 |
+| Timeline | 328 high, 224 with no shots, with a 24-point ruler and 240-point name rail |
 | Black bars | As the game draws them, at the picture's size |
 | A shot's picture in the right pane | 84 high |
 

@@ -244,14 +244,24 @@ fn tool_spacing(gap: f32, draw: impl FnOnce()) {
     draw();
 }
 
+/// The space after a tool in the current toolbar.
+pub(crate) fn next_width() -> f32 {
+    TOOL_GAP.get()
+}
+
+/// The width of a group divider in the current toolbar.
+pub(crate) fn gap_width() -> f32 {
+    2.0 * (next_width() + RULE_MARGIN) + 1.0
+}
+
 /// Beside the last tool.
 pub(crate) fn next(ui: &Ui) {
-    ui.same_line_with_spacing(0.0, TOOL_GAP.get());
+    ui.same_line_with_spacing(0.0, next_width());
 }
 
 /// A line between two groups of a bar, beside the last tool.
 pub(crate) fn gap(ui: &Ui) {
-    divide(ui, TOOL_GAP.get() + RULE_MARGIN, size::TOOL);
+    divide(ui, next_width() + RULE_MARGIN, size::TOOL);
 }
 
 /// The room a divider and its margins take on a row of compact controls.

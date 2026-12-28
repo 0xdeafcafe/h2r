@@ -757,7 +757,7 @@ impl Picture {
         let ui = cx.ui;
         let choices = upscale::Page::choices_width(cx, model);
         let at_right = choices > 0.0 && cx.room[0] >= size::LEFT.0 + choices + size::TOOL;
-        let width = size::TOOL + if at_right { choices + bar::NEXT } else { 0.0 };
+        let width = size::TOOL + if at_right { choices + bar::next_width() } else { 0.0 };
         let mut to = None;
         bar::tools(ui, "picture-more", cx.room[0], width, |end, _| match end {
             bar::End::Left => {
@@ -810,7 +810,7 @@ impl Screen for Picture {
         }
         if let Some((model, _)) = app.upscale_showing() {
             if !app.upscale.desktop() { return Vec::new(); }
-            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right).size(size::RIGHT.0 + size::ICON)];
+            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right).size(size::UPSCALE_PANE)];
             if model {
                 panes.push(Pane::new("preview", "Preview", Icon::Show, Place::Below).size(PREVIEW_H));
             }
@@ -915,15 +915,15 @@ impl Screen for Picture {
         };
         let ui = cx.ui;
         let see_word = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON;
-        let see = tools::SEE_W + bar::NEXT + size::TOOL;
+        let see = tools::SEE_W + bar::next_width() + size::TOOL;
         let open = self.state == State::Open;
         if let Some((model, line)) = cx.app.upscale_showing().filter(|_| open && at.tag().is_some()) {
             self.upscale_tools(cx, model, line);
             return;
         }
         let two = open && self.view != View::Make;
-        let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
-        let right = tabs::switch_width(ui, views) + see + bar::GAP + sides;
+        let sides = if two { tabs::switch_width(ui, &SIDES) + bar::gap_width() } else { 0.0 };
+        let right = tabs::switch_width(ui, views) + see + bar::gap_width() + sides;
         // The brush's own choices come before a word its field's tooltip says too.
         let worded = open && cx.room[0] - right - see_word > STROKE_ROOM;
         let right = right + if worded { see_word } else { 0.0 };

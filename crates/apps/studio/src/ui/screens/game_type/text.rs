@@ -11,7 +11,7 @@ use crate::app::{Action, App, Doc};
 use crate::theme::{self, Fonts};
 use crate::ui::interact;
 use crate::ui::kit::code::{
-    Caret, byte_under, caret_menu, caret_point, code_width, current_line, doc_blocks, draw_notes, follow_caret, frame, gutter_width,
+    Caret, SCRIPT_GUTTER, byte_under, caret_menu, caret_point, code_width, current_line, doc_blocks, draw_notes, follow_caret, frame,
     highlight, line_numbers, note_width, paint, popup_width, underline,
 };
 
@@ -56,10 +56,10 @@ fn folded(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, view: Projection, changed
     r.menu = None;
     r.refresh();
     interact::document_text(false);
-    let code = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
+    let code = ui.push_font(fonts.editor_code);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
-    let gutter = gutter_width(ui, r.text.split('\n').count(), pad[0]);
+    let gutter = SCRIPT_GUTTER;
     let captions: Vec<_> = view.hidden.iter().map(|&(row, count)| rules_edit::LineNote {
         line: row,
         text: if count == 1 { "… 1 line".into() } else { format!("… {count} lines") },
@@ -159,7 +159,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
     let mut notes = Vec::new();
     // The text, its measures and the hit tests are in the code font; the
     // popups (the list, the hover) are drawn after it is popped.
-    let code_font = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
+    let code_font = ui.push_font(fonts.editor_code);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
     let lines = r.text.split('\n').count().max(1);
@@ -173,7 +173,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
             .fold(0.0f32, f32::max);
         rows.iter().map(|l| ui.calc_text_size(l)[0]).fold(noted, f32::max)
     };
-    let gutter = gutter_width(ui, lines, pad[0]);
+    let gutter = SCRIPT_GUTTER;
     let width = code_width(ui, gutter, widest, pad[0]);
     // At least the panel's height, and one line more than the text, so the
     // widget never scrolls itself: the panel scrolls, and the colouring
@@ -258,9 +258,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
             swallow,
             typed: &mut typed,
         };
-        ui.indent_by(gutter);
         crate::ui::kit::code::editor(ui, "##rules-text", &mut r.text, [width, height], caret);
-        ui.unindent_by(gutter);
     }
     r.typing = ui.is_item_active();
     interact::document_text(r.typing);

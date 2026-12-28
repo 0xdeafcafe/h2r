@@ -462,6 +462,11 @@ impl Card<'_> {
         self.small_with(ui, width.min(BUILDING_PICTURE[0]), BUILDING_PICTURE[1], "", true)
     }
 
+    /// How much vertical room to keep for a swatch and its caption.
+    pub(crate) const fn swatch_height(photo: f32) -> f32 {
+        photo + CAPTION_LINE + 2.0 * CAPTION_PAD
+    }
+
     /// One cropped picture with a single caption. The host chooses the
     /// picture size, including a narrower last column if space is tight.
     pub(crate) fn swatch(&self, ui: &Ui, [width, photo]: [f32; 2]) -> Touch {
@@ -469,10 +474,10 @@ impl Card<'_> {
     }
 
     fn small_with(&self, ui: &Ui, width: f32, photo: f32, nothing: &str, two_lines: bool) -> Touch {
-        let caption = if two_lines { PICK_WORDS } else { CAPTION_LINE + 2.0 * CAPTION_PAD };
+        let height = if two_lines { photo + PICK_WORDS } else { Self::swatch_height(photo) };
         if width <= 0.0 { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, photo + caption], &self.tip.key(Bound::Focused("Return")));
+        let on = touch(ui, &label(self.tip.name, self.id), [width, height], &self.tip.key(Bound::Focused("Return")));
         super::focus::row(ui);
         let dl = theme::paint();
         if self.selected {

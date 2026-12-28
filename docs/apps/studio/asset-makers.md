@@ -175,7 +175,7 @@ commands appear in the Library and command pane.
 
 The **Start** menu keeps the other ways to begin beside the preview.
 Describe the change in the single prompt under **What do you want?**. Choose the program just below **Make**. Drop pictures on the
-reference strip, paste them or use **+** to pick a file, an open picture
+reference strip, paste them or use **Drop pictures here, or pick** to choose a file, an open picture
 or a Library tag. Open a square to choose **Style**, **Shape**, **Colours**
 or **Words and measurements only**. The menu also undoes reference changes.
 

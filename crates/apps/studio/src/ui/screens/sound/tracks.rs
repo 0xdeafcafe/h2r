@@ -113,7 +113,7 @@ pub(super) struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { span: Span::sweeping(), highs: BTreeMap::new(), picked: Picked::default(), taken: None, points: Points::default(), made: None, pictured: false }
+        Self { span: Span::sweeping_ruler(), highs: BTreeMap::new(), picked: Picked::default(), taken: None, points: Points::default(), made: None, pictured: false }
     }
 }
 

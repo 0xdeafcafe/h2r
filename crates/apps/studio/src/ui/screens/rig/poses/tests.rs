@@ -77,7 +77,7 @@ fn shelf_controls_preview_then_apply_saved_pose_and_clip_in_one_undo_each() {
     let row = "Shelf test###pose-Shelf test";
     let clip = "combat, idle###pose-clip-combat:idle";
     let ([_, top, _, foot], _) = h.scene.find(row).unwrap();
-    assert!((20.0..=22.0).contains(&(foot - top)));
+    assert!((foot - top - Card::swatch_height(size::POSE_CARD[1])).abs() < 1.0);
     h.step(&mut app, &Step::Hover(row.into())).unwrap();
     assert_eq!(app.pose_local(1).unwrap(), working);
     assert_eq!(app.pose_serial(), serial);
@@ -93,11 +93,14 @@ fn shelf_controls_preview_then_apply_saved_pose_and_clip_in_one_undo_each() {
     assert!(app.pose_undo(false).unwrap());
     assert_eq!(app.pose_local(1).unwrap(), working);
 
+    h.step(&mut app, &Step::Move(row.into())).unwrap();
+    h.step(&mut app, &Step::Wheel(-6.0)).unwrap();
     h.step(&mut app, &Step::Click(clip.into(), Mouse::Left)).unwrap();
     assert_eq!(app.pose_step_title(true).as_deref(), Some("Apply combat, idle"));
     assert!(app.pose_undo(false).unwrap());
     assert_eq!(app.pose_local(1).unwrap(), working);
 
+    h.step(&mut app, &Step::Wheel(6.0)).unwrap();
     h.step(&mut app, &Step::Move(row.into())).unwrap();
     h.step(&mut app, &Step::Down).unwrap();
     h.step(&mut app, &Step::Move("###rig-picture".into())).unwrap();

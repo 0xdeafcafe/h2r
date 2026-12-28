@@ -28,7 +28,6 @@ use crate::ui::shell::Cx;
 const MENU: &str = "##material-menu";
 const ADD: &str = "##material-add";
 /// The list of nodes to add.
-const ADD_W: f32 = size::DIALOG_CAP;
 const ADD_ROWS: usize = 14;
 
 /// The program that worked last, what it was given and since when it has
@@ -259,7 +258,7 @@ impl Sheet {
         column: &mut Column<'_>,
         matches: &impl Fn(&str) -> bool,
     ) {
-        use crate::ui::kit::{card::{self, Card}, form};
+        use crate::ui::kit::{card::Card, form};
 
         let used = words::read(graph);
         let mut shown = std::collections::BTreeSet::new();
@@ -273,17 +272,16 @@ impl Sheet {
         column.put(|_| form::band(ui, "graph-pictures-in-use", "Pictures in use", &pictures_in_use.len().to_string(), &mut self.pictures_open));
         if self.pictures_open {
             column.inset(Pad::all(space::EDGE), |column| {
-                column.put(|width| {
-                    let sizes = vec![[size::SCREEN_THUMB[0], card::SMALL[1]]; pictures_in_use.len()];
-                    layout::flow(ui, width, [space::EDGE; 2], &sizes, |i, tile| {
-                        let (n, path) = pictures_in_use[i];
-                        let id = format!("graph-picture-{}", n.id.0);
-                        let tip = Tip::new(n.title(), path).note(words::leaf(path));
-                        let card = Card { id: &id, tip, note: "", icon: Icon::Picture, picture: pictures.get(&n.id).copied(), selected: self.view.picked.contains(&n.id.0), off: None };
-                        if card.small(ui, tile.width(), "").clicked {
-                            self.go(n.id);
-                        }
-                    });
+                let [width, height] = size::MATERIAL_PICTURE;
+                column.gap(space::EDGE);
+                column.cards(width, space::EDGE, pictures_in_use.len(), |i, tile| {
+                    let (n, path) = pictures_in_use[i];
+                    let id = format!("graph-picture-{}", n.id.0);
+                    let tip = Tip::new(n.title(), path).note(words::leaf(path));
+                    let card = Card { id: &id, tip, note: "", icon: Icon::Picture, picture: pictures.get(&n.id).copied(), selected: self.view.picked.contains(&n.id.0), off: None };
+                    if tile.put(|room| card.swatch(ui, [room.min(width), height])).clicked {
+                        self.go(n.id);
+                    }
                 });
             });
         }
@@ -611,7 +609,7 @@ impl Sheet {
 
         let pad = Pad::all(space::EDGE);
         let safe = area.pad(pad);
-        let width = size::LEFT.0.min(safe.width());
+        let width = size::MATERIAL_REPAIR.min(safe.width());
         let inner = safe.stick(Stick::TopLeft, [width, safe.height()]).pad(pad).width();
         if inner < 1.0 {
             return;
@@ -627,9 +625,8 @@ impl Sheet {
         };
         let buttons: Vec<_> = fix.iter().map(|(button, _)| *button).chain([pick]).collect();
         let sizes: Vec<_> = buttons.iter().map(|button| [button.natural(ui).min(inner), size::button()]).collect();
-        let wraps = matches!(sizes.as_slice(), [fix, pick] if fix[0] + space::WORD + pick[0] > inner);
-        let action_height = size::button() + if wraps { size::button() + space::GROUP } else { 0.0 };
-        let high = pad.top + pad.bottom + size::row() + lines.len() as f32 * ui.text_line_height()
+        let action_height = layout::flow_height(inner, [space::WORD, space::GROUP], &sizes);
+        let high = pad.top + pad.bottom + size::MESSAGE_ROW + lines.len() as f32 * ui.text_line_height()
             + action_height + 2.0 * space::GROUP;
         if high > safe.height() {
             return;
@@ -792,7 +789,7 @@ impl Sheet {
         if opening {
             ui.set_keyboard_focus_here();
         }
-        layout::column_wide(ui, ADD_W, |column| {
+        layout::column_wide(ui, size::NODE_PICKER, |column| {
             column.put(|width| search(ui, "material-find", Tip::new("Find a node", "Shows only the nodes with these words"), "Find a node", &mut self.typed, width));
         });
         let enter = !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
@@ -804,7 +801,7 @@ impl Sheet {
         let found = sg::find(&self.typed, loose);
         let mut picked = None;
         let row = |f: &sg::Found| MenuRow::new(&format!("add-{}", f.label), f.label).does(f.about).icon(words::icon(&f.kind)).off(words::full(&self.graph, &f.kind)).show(ui);
-        Area::here(ui, [ADD_W, ADD_ROWS as f32 * size::dialog_row()]).scroll(ui, "##material-kinds", |column| column.put(|_| {
+        Area::here(ui, [size::NODE_PICKER, ADD_ROWS as f32 * size::dialog_row()]).scroll(ui, "##material-kinds", |column| column.put(|_| {
             if found.is_empty() {
                 menu::group(ui, "No node by that name");
             } else if self.typed.trim().is_empty() {
@@ -867,7 +864,7 @@ pub(super) fn edit(id: u64, ops: Vec<Op>) -> Action {
 /// The same wave and phase as graph.wgsl. A connected input may depend on
 /// the pixel, so do not substitute its stored default.
 pub(super) fn pulse(ui: &Ui, graph: &Graph, node: &sg::Node, time: f32) -> Option<f32> {
-    use crate::ui::kit::{plot::{Plot, Point}, words as say};
+    use crate::ui::kit::{plot::{Plot, Point, Trace}, words as say};
     let Kind::Pulse { wave } = &node.kind else { return None };
     let [Some(low), Some(high), Some(speed), Some(offset)] = ["low", "high", "speed", "offset"].map(|port| {
         if graph.source(node.id, port).is_some() { return None; }
@@ -893,15 +890,21 @@ pub(super) fn pulse(ui: &Ui, graph: &Graph, node: &sg::Node, time: f32) -> Optio
     let chart = Plot {
         id: "pulse-trace", name: "Pulse", does: "Pick a sample to stop both previews at its time",
         points: &points, others: &[], level: None, ends: None, value: &|v| format!("{v:.2}"),
-        said: &|i| format!("{:.2} s · {:.3}", points[i].x, points[i].y), feet: ["−1 s", "+1 s"],
+        said: &|i| format!("{:.2} s · {:.3}", points[i].x, points[i].y), feet: ["", ""],
     };
-    let hit = chart.show(ui, [ui.content_region_avail()[0], 96.0], Some(48));
+    let trace = Trace::Pulse;
+    let area = Area::here(ui, [ui.content_region_avail()[0], trace.height()]);
+    let hit = area.draw(ui, |area| chart.show_trace(ui, area.width(), Some(48), trace))?;
     let elapsed = format!("{time:.2} s");
     let mut readers = graph.wires.iter().filter(|w| w.from.node == node.id);
     let reader = readers.next().filter(|_| readers.next().is_none());
     let label = reader.and_then(|w| graph.node(w.to.node)?.kind.input(&w.to.port)).map_or("Value", |port| port.label);
     let value = format!("{label} {:.2}", value(time));
-    crate::ui::kit::row::Row::new("pulse-reading", &elapsed).icon(Icon::Clock).note(&value).show(ui);
+    area.stick(Stick::Bottom, [area.width(), size::TOOL]).overlay(ui, |footer| {
+        footer.stick(Stick::Left, [footer.width(), size::ROW]).draw(ui, |line| {
+            crate::ui::kit::row::Row::new("pulse-reading", &elapsed).icon(Icon::Clock).note(&value).show_width(ui, line.width());
+        });
+    });
     hit.picked.map(|i| points[i].x)
 }
 
