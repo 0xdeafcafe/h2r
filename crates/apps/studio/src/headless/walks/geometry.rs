@@ -180,6 +180,9 @@ fn palette_choice(w: &mut Walk<'_>, id: &str, opener: &str, from: impl Fn(&App) 
     ensure!(current(w) == Some(next_index), "{id} did not write the chosen index");
     w.shortcut(Key::Z, false)?;
     ensure!(current(w) == Some(palette.current), "{id} did not undo in one step");
+    w.shortcut(Key::Z, true)?;
+    ensure!(current(w) == Some(next_index), "{id} did not redo in one step");
+    w.shortcut(Key::Z, false)?;
     Ok(())
 }
 
@@ -187,13 +190,20 @@ fn room_properties(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
     let ambience = |app: &App| properties::ambience(&app.tags, wall.room.tag, wall.room.index);
     if let Some(palette) = ambience(&w.app).filter(|p| !p.entries.is_empty() || p.current != -1) {
         if palette.current != -1 {
+            if let Some(tag) = palette.entries.iter().find(|e| e.index == palette.current).and_then(|e| e.tag) {
+                w.reveal(PANE, "##geometry-ambience-open")?;
+                w.click("##geometry-ambience-open")?;
+                ensure!(w.app.tabs().iter().any(|t| t.doc == Doc::Tag(tag)), "Open did not open the ambience tag");
+            }
             w.reveal(PANE, "##geometry-ambience-clear")?;
             w.click("##geometry-ambience-clear")?;
             ensure!(ambience(&w.app).is_some_and(|p| p.current == -1), "Clear did not take away the ambience");
+            palette_choice(w, "geometry-ambience", "##geometry-ambience-pick", ambience)?;
             w.shortcut(Key::Z, false)?;
             ensure!(ambience(&w.app).is_some_and(|p| p.current == palette.current), "ambience did not undo");
+        } else {
+            palette_choice(w, "geometry-ambience", "##geometry-ambience-pick", ambience)?;
         }
-        palette_choice(w, "geometry-ambience", "##geometry-ambience-pick", ambience)?;
     }
     let sound = |app: &App| {
         let slot = app.modeling.session.selected_collision_material(wall.room.tag)?;

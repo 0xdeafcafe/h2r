@@ -123,6 +123,11 @@ impl<T> UndoStack<T> {
         self.redo.last()
     }
 
+    /// A new edit on another stack sharing this history leaves no redo here.
+    pub fn discard_redo(&mut self) {
+        self.redo.clear();
+    }
+
     /// Forgets every step (a newly opened file).
     pub fn clear(&mut self) {
         self.undo.clear();

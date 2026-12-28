@@ -80,11 +80,15 @@ impl App {
     pub(super) fn geometry_steps(&self, undo: bool) -> Vec<(u64, &str, bool)> {
         let property = |&(_, label): &(u64, &str)| super::bsp_edit::properties::is_step(label);
         let whole = self.bsp.whole.is_some();
-        let tags = |undo| self.tags.steps(undo, None).filter(property).filter(move |_| whole);
         let mesh = &self.modeling.session;
-        let floor = if undo { 0 } else { mesh.step_serial().max(tags(true).map(number).max()).unwrap_or_default() };
+        let floor = if undo { 0 } else {
+            let tag_top = self.tags.steps(true, None).filter(property).map(number).max().filter(|_| whole);
+            mesh.step_serial().max(tag_top).unwrap_or_default()
+        };
+        let made = mesh.steps(true).chain(mesh.steps(false)).map(number).max().unwrap_or_default();
+        let tags = self.tags.steps_in_turn(undo, made).filter(property).filter(|_| whole);
         let mut steps: Vec<_> = mesh.steps(undo).map(|(serial, label)| (serial, label, false))
-            .chain(tags(undo).map(|(serial, label)| (serial, label, true)))
+            .chain(tags.map(|(serial, label)| (serial, label, true)))
             .filter(|&(serial, _, _)| serial > floor)
             .collect();
         steps.sort_by(|a, b| if undo { b.0.cmp(&a.0) } else { a.0.cmp(&b.0) });

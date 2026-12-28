@@ -166,7 +166,11 @@ impl App {
             BspAction::Whole(a) => self.run_whole(a),
             BspAction::Property(write) => {
                 self.sync_tags();
+                let before = self.tags.newest_step();
                 self.run_map_tag(TagAction::Write(write));
+                if self.tags.newest_step() != before {
+                    self.modeling.session.discard_redo();
+                }
                 Ok(())
             }
             BspAction::WholeTools(t) => {
