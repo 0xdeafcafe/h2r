@@ -11,6 +11,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::plot::{Legend, Level as Line, Plot, Point};
+use crate::ui::kit::row::TableRow;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, feedback, live, row, tabs, words};
@@ -28,6 +29,8 @@ const MEASURES: [(&str, &str); 2] = [
     ("Reward", "The starting bot's average reward above its opponent's, using the run's weights"),
     ("Wins", "The share of rounds the starting bot won. A draw counts as half a win"),
 ];
+
+const STEP_COLUMNS: [&str; 7] = ["Step", "Reward", "Either way", "Won", "Rounds", "Tries ahead", "After the step"];
 
 impl Measure {
     const ALL: [Measure; 2] = [Measure::Reward, Measure::Wins];
@@ -100,10 +103,10 @@ impl Steps {
             return;
         }
         let picked = training.shown().and_then(|s| run.steps.iter().position(|r| r.n == s.n));
-        page.top(size::PANE_TOOLS, |area| self.head(ui, area.width(), run));
+        page.top(size::PANE_TOOLS, |area| self.head(ui, area, run));
         let body = page.rest();
-        let table_min = size::BAND + 2.0 * size::row();
-        let height = size::DIALOG_PREVIEW.min(body.height() - table_min);
+        let table_min = size::BAND + 2.0 * TableRow::Dense.height();
+        let height = size::TRAINING_PLOT.min(body.height() - table_min);
         let mut body = Dock::new(ui, body);
         let mut to = if height >= size::VALUE_ROW_INLINE {
             body.top(height, |area| self.plot(ui, run, picked, area.size())).flatten()
@@ -120,23 +123,26 @@ impl Steps {
         }
     }
 
-    fn head(&mut self, ui: &Ui, w: f32, run: &Run) {
+    fn head(&mut self, ui: &Ui, area: Area, run: &Run) {
         let band = self.measure == Measure::Reward && run.steps.iter().any(|s| s.start.within.is_some());
         let legend = Legend {
             line: "Start of step",
             band: band.then_some("Uncertainty"),
             others: run.steps.iter().any(|s| !s.tries.is_empty()).then_some("Tries"),
         };
-        let width = legend.width(ui);
-        let fits = width + tabs::switch_width(ui, &MEASURES) + 2.0 * space::EDGE <= w;
-        bar::pane_tools(ui, w, if fits { width } else { 0.0 }, |end| match end {
-            bar::End::Left => {
-                if let Some(n) = tabs::switch(ui, "training-measure", &MEASURES, self.measure as usize) {
-                    self.measure = Measure::ALL[n];
-                }
+        let area = area.pad(Pad::sides(space::EDGE, 0.0));
+        let legend_width = legend.width(ui);
+        let mut tools = Dock::new(ui, area);
+        if area.width() >= legend_width + tabs::switch_width(ui, &MEASURES) + space::WORD {
+            tools.gap(space::WORD).right(Len::Is(legend_width), |area| {
+                area.stick(Stick::Right, [area.width(), size::TOOL]).draw(ui, |_| legend.show(ui));
+            });
+        }
+        tools.fill(|area| {
+            let at = area.stick(Stick::Left, [area.width(), size::TOOL]);
+            if let Some(n) = at.draw(ui, |_| tabs::switch(ui, "training-measure", &MEASURES, self.measure as usize)).flatten() {
+                self.measure = Measure::ALL[n];
             }
-            bar::End::Right if fits => legend.show(ui),
-            bar::End::Right => {}
         });
     }
 
@@ -185,7 +191,7 @@ fn summary(ui: &Ui, training: &Training, run: &Run, area: Area) {
         area.stick(Stick::Right, [right, size::TOOL]).draw(ui, |_| bar::said(ui, &rounds));
     });
     dock.fill(|area| {
-        area.stick(Stick::Left, [area.width(), size::row()]).draw(ui, |line| feedback::message(ui, level, &summary, line.width()));
+        feedback::message(ui, level, &summary, area.width());
     });
 }
 
@@ -228,19 +234,11 @@ impl Steps {
         let in_test = |s: &Step| training.versus.as_ref().is_some_and(|v| v.includes(&open.id, s.n));
         // Reserve the last column for the result of the update even in a
         // narrow document. The full scores remain in each row's tooltip.
-        let fields = [
-            ("Step", size::VALUE_ROW_NUMBER),
-            ("Reward", size::DIALOG_LABEL),
-            ("Either way", size::LABEL_W),
-            ("Won", size::COMBO_MIN),
-            ("Rounds", size::COMBO_MIN),
-            ("Tries ahead", size::LIST_SIDE_MIN),
-            ("After the step", 0.0),
-        ];
         let mut visible = vec![0, 1, 6];
-        let mut needed = fields[0].1 + fields[1].1 + size::FORM_VALUE_MIN;
+        let widths = size::TRAINING_STEPS;
+        let mut needed = widths[0] + widths[1] + size::FORM_VALUE_MIN;
         for i in [2, 3, 5, 4] {
-            needed += fields[i].1;
+            needed += widths[i];
             if area.width() >= needed {
                 visible.push(i);
             }
@@ -249,8 +247,7 @@ impl Steps {
         let columns: Vec<_> = visible
             .iter()
             .map(|&i| {
-                let (title, width) = fields[i];
-                row::Column { title, width, right: width > 0.0 }
+                row::Column { title: STEP_COLUMNS[i], width: widths[i], right: widths[i] > 0.0 }
             })
             .collect();
         let sorted = self.sorted.and_then(|(by, down)| visible.iter().position(|&i| i == by).map(|i| (i, down)));
@@ -287,8 +284,9 @@ impl Steps {
                 let info = format!("At the start, reward {} {} and {} won over {} rounds. {} tries beat it.", words[1], words[2], words[3], words[4], words[5]);
                 let tip = Tip::new(&name, "Pick to see the numbers after the step or drag to a test slot").note(&info);
                 let selected = current == Some(i);
-                let hit = row::drawn_row(ui, &id, &tip, &columns, selected, focused, |n, at, width, ink| {
-                    row::cell(ui, &columns[n], at, width, size::row(), ink, &words[visible[n]]);
+                let role = TableRow::Dense;
+                let hit = role.drawn(ui, &id, &tip, &columns, selected, focused, |n, at, width, ink| {
+                    row::cell(ui, &columns[n], at, width, role.height(), ink, &words[visible[n]]);
                 });
                 super::drag_player(ui, &hit, &format!("step:{}", s.n), &name);
                 crate::ui::interact::copy_row(ui, &words.each_ref().map(String::as_str));
