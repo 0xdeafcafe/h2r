@@ -153,13 +153,9 @@ fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut
         let picture = app.starter_picture(base).and_then(|pic| {
             pictures.picture(gpu, &format!("new-base-{base}"), &pic).map(|id| (id, [pic.width, pic.height]))
         });
-        let summary = match form.kind {
-            Kind::Multiplayer => format!("{} starts, {} goals, {} equipment spawners",
-                chosen.multiplayer.spawns.len(), chosen.multiplayer.flags.len(), chosen.multiplayer.items.len()),
-            Kind::Campaign => new_map::holds_line(chosen, form.kind),
-        };
+        let facts = new_map::starter_facts(chosen, form.kind);
         pick |= d.form("", |width| {
-            kit::form::source_card(ui, "new-base", width, picture, &app.name_of_map(base), [short(&chosen.description), &summary])
+            kit::form::source_card(ui, "new-base", width, picture, &app.name_of_map(base), [&facts[0], &facts[1]])
         });
         if form.kind == Kind::Multiplayer {
             let modes = form.modes.get_or_insert_with(|| chosen.multiplayer.modes.clone());
@@ -389,6 +385,76 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_dialog_layout_audit() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::script::{Button as Mouse, Step};
+        use crate::theme::{self, Theme};
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = crate::app::map_cards_tests::Temp::new("new-dialog-layout");
+        for palette in [Theme::Dark, Theme::Light] {
+            let _shot = theme::photograph(palette);
+            for width in [1000.0, 1440.0] {
+                let size = [width, 800.0];
+                let Ok(mut h) = Headless::new(size, 1.0) else { return };
+                let mut app = App::new();
+                app.set_data_root(temp.0.join("data"));
+                app.dialog_set("new-map", true, &serde_json::Value::Null, true).ok().unwrap();
+                h.frames(&mut app, 4).unwrap();
+                let frame = h.scene.find("win:###new-map").unwrap().0;
+                let saves = h.scene.find("###destination-package").unwrap().0;
+                assert!((frame[0] + frame[2] - width).abs() <= 2.0, "{frame:?}");
+                assert!(!app.dialogs.new_map.as_ref().unwrap().title.is_empty());
+                let mut grid = None;
+                for route in [0, 1, 2, 3, 4, 5, 6, 7, 0] {
+                    if grid.is_some() {
+                        h.step(&mut app, &Step::Click(format!("###new-kind-{route}"), Mouse::Left)).unwrap();
+                        h.frames(&mut app, 4).unwrap();
+                    }
+                    let id = if route == 1 { "###create-tag" } else { "###new-map" };
+                    assert_eq!(h.scene.find(&format!("win:{id}")).unwrap().0, frame, "kind {route}");
+                    if route == 1 {
+                        assert!(!app.edits.new_tag.as_ref().unwrap().path.is_empty());
+                    } else {
+                        assert_eq!(app.dialogs.new_map.as_ref().unwrap().route, route);
+                    }
+                    if route <= 1 {
+                        assert_eq!(h.scene.find("###destination-package").unwrap().0, saves);
+                    }
+                    let audit = kit::audit::forms();
+                    audit.assert_aligned();
+                    let mut count = 0;
+                    for (_, label, right, edges, actual) in audit.rows.iter().filter(|row| row.0.contains(id)) {
+                        assert_eq!(*grid.get_or_insert((*right, *edges)), (*right, *edges), "{label}");
+                        assert!((actual[1] - edges[1]).abs() <= 1.0, "{label}: {audit:?}");
+                        count += 1;
+                    }
+                    assert_eq!(count, match route { 0 => 6, 1 => 4, _ => 1 }, "kind {route}: {audit:?}");
+                    let issues: Vec<_> = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+                        .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
+                        .filter(|f| f.window.contains(id)).collect();
+                    assert!(issues.is_empty(), "{palette:?} {width} {route}: {issues:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_blank_level_explains_make_before_showing_an_error_on_return() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
+        let mut app = App::new();
+        let blank = serde_json::json!({"name": ""});
+        app.dialog_set("new-map", true, &blank, true).ok().unwrap();
+        h.frames(&mut app, 4).unwrap();
+        assert!(kit::audit::forms().errors.is_empty());
+        assert!(crate::probe::says("###new-map", "Enter a level name"));
+        h.step(&mut app, &crate::script::Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(kit::audit::forms().errors, ["Enter a level name"]);
+    }
 
     #[test]
     fn a_blank_name_explains_the_required_field_before_the_missing_base() {

@@ -452,7 +452,9 @@ impl App {
     pub(crate) const TAG_FORM: bool = false;
     pub(crate) const REPLACE_LEVEL: bool = false;
 
-    pub(crate) fn starter_picture(&self, _base:&str) -> Option<std::sync::Arc<super::map_pack::Picture>> { None }
+    pub(crate) fn starter_picture(&self, base: &str) -> Option<std::sync::Arc<super::map_pack::Picture>> {
+        self.campaign_level_picture("halo2", base)
+    }
 
     pub(crate) fn replace_refusal(&self, _name:&str) -> Option<String> {
         Some("Delete the existing level on Home or use another name".into())

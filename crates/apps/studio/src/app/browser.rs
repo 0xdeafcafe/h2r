@@ -389,7 +389,7 @@ pub(crate) mod xbox;
 pub(crate) mod new_map {
     mod form;
     pub use form::NewMapForm;
-    pub(crate) use form::holds_line;
+    pub(crate) use form::starter_facts;
 }
 #[path = "browser/geometry.rs"]
 mod geometry_page;

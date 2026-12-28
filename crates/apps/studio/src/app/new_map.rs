@@ -19,7 +19,7 @@ use super::{Action, App};
 mod form;
 
 pub use form::NewMapForm;
-pub(crate) use form::holds_line;
+pub(crate) use form::starter_facts;
 
 /// What a finished build wrote: `starter_map::write`'s answer.
 pub type Written = starter_map::Written;
