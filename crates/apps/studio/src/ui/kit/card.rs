@@ -386,7 +386,13 @@ impl Card<'_> {
             thumb_edge(&dl, a, b, self.selected);
             left = b[0] + space::word();
         }
-        self.lines_in(ui, &on, left, trail);
+        // A row that adds its level says so at its end.
+        let adds = matches!(format, PicturedChoice::CampaignSource) && self.off.is_none();
+        let kept = if adds { size::ICON + space::WORD } else { 0.0 };
+        if adds {
+            icon::draw_at(ui, Icon::Add, [on.max[0] - kept, mid(on.min[1], h, size::ICON)], size::ICON, 1.0);
+        }
+        self.lines_in(ui, &on, left, trail, kept);
         on.ring(ui, &dl, false);
         on
     }
@@ -437,13 +443,13 @@ impl Card<'_> {
 
     /// Its name and its note, one over the other, from `x`.
     fn lines(&self, ui: &Ui, on: &Touch, x: f32) {
-        self.lines_in(ui, on, x, "");
+        self.lines_in(ui, on, x, "", 0.0);
     }
 
-    fn lines_in(&self, ui: &Ui, on: &Touch, x: f32, trail: &str) {
+    fn lines_in(&self, ui: &Ui, on: &Touch, x: f32, trail: &str, kept: f32) {
         let dl = theme::paint();
         let _clip = dl.clip(on.min, on.max);
-        let end = on.max[0] - space::WORD;
+        let end = on.max[0] - space::WORD - kept;
         let mut room = end - x;
         let h = on.max[1] - on.min[1];
         if !trail.is_empty() {

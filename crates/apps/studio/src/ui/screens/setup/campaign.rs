@@ -2,7 +2,7 @@
 //! ([`missions`]), and at the right its name and what the mission picked is
 //! played on.
 
-use content::campaign_list::{CampaignManifest, DIFFICULTIES, LevelInfo, MAX_LEVELS};
+use content::campaign_list::{CampaignManifest, DIFFICULTIES, GAMES, LevelInfo, MAX_LEVELS};
 use content::skull_set::SkullSet;
 use dear_imgui_rs::{FocusedFlags, Key, PopupQueryFlags, Ui};
 use serde_json::{Value, json};
@@ -63,11 +63,14 @@ pub(in crate::ui) struct Campaigns {
     writing: bool,
     /// The bands that are open: the campaign, the mission, its ends.
     open: [bool; 3],
+    /// The games whose levels are listed.
+    games: [bool; GAMES.len()],
 }
 
 impl Default for Campaigns {
     fn default() -> Self {
         Self {
+            games: [true; GAMES.len()],
             saved: Kept::default(),
             place: Kept::default(),
             levels: None,
@@ -283,8 +286,8 @@ impl Campaigns {
         page.gap(space::EDGE);
         let saved = page.cut(Edge::Top, Len::Part { share: 0.45, least: 0.0, most: size::RIGHT.0 });
         let open = self.saved_entries(cx, saved);
-        let Self { levels, find, add, .. } = self;
-        missions::add_list(cx, page.rest(), levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default(), find, std::mem::take(add));
+        let Self { levels, find, add, games, .. } = self;
+        missions::add_list(cx, page.rest(), levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default(), find, std::mem::take(add), games);
         if let Some(open) = open {
             send(cx, open);
         }

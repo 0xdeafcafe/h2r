@@ -320,8 +320,8 @@ pub(super) fn has(l: &Pickable, typed: &str) -> bool {
 
 /// The lower half of the campaigns dock. Keep the search in sight while
 /// scrolling the games and the ways to open more levels.
-pub(super) fn add_list(cx: &mut Cx<'_, '_>, area: Area, levels: &[Pickable], typed: &mut String, focus: bool) {
-    use crate::ui::kit::{row, things};
+pub(super) fn add_list(cx: &mut Cx<'_, '_>, area: Area, levels: &[Pickable], typed: &mut String, focus: bool, games: &mut [bool; GAMES.len()]) {
+    use crate::ui::kit::{form, row, things};
 
     let ui = cx.ui;
     let mut dock = Dock::new(ui, area);
@@ -337,14 +337,23 @@ pub(super) fn add_list(cx: &mut Cx<'_, '_>, area: Area, levels: &[Pickable], typ
             ui.set_scroll_y(0.0);
         }
         let mut found = false;
-        for game in GAMES {
-            let mut heading = true;
-            for l in levels.iter().filter(|l| l.game == game && has(l, typed)) {
-                if heading {
-                    row::group(ui, game_name(game));
-                    heading = false;
-                    found = true;
-                }
+        for (game, open) in GAMES.into_iter().zip(games) {
+            let fits: Vec<_> = levels.iter().filter(|l| l.game == game && has(l, typed)).collect();
+            if fits.is_empty() {
+                continue;
+            }
+            found = true;
+            // A search shows what it found, folded or not.
+            let mut shown = *open || !typed.is_empty();
+            let band = format!("campaign-game-{game}");
+            let listed = form::band(ui, &band, game_name(game), &fits.len().to_string(), &mut shown);
+            if typed.is_empty() {
+                *open = shown;
+            }
+            if !listed {
+                continue;
+            }
+            for l in fits {
                 let there = mission_taken(&cx.app.game_setup.campaign.missions, &l.map);
                 let note = if there { "Already in this campaign" } else { state_word(&l.state).unwrap_or("Campaign") };
                 let why = l.state.why().unwrap_or_default();
