@@ -68,7 +68,7 @@ fn the_pixel_detail_opens_its_face_in_the_same_pane() {
     h.step(&mut app, &Step::Click("###pick-face".into(), Button::Left)).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(here(&app), "game:face/0/c0/0/1");
-    assert!(h.scene.find("bench-face>###face-area").is_ok());
+    assert!(h.scene.find("bench-face>###face-area-name").is_ok());
     assert!(h.scene.find("###pick-face").is_err());
     assert!(h.scene.find("win:##bench-head").is_err());
 }
