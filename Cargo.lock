@@ -5304,6 +5304,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-errors"
+version = "0.1.0"
+
+[[package]]
 name = "game-forge"
 version = "0.1.0"
 dependencies = [
@@ -13654,6 +13658,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "game-core",
+ "game-errors",
  "game-forge",
  "game-registry",
  "game-render",

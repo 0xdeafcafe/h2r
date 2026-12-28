@@ -20,6 +20,9 @@ pub fn install(agent: &Agent) {
     agent.add_game_method("hs.globals", Access::Read, |_, ctx| ctx.with_guest(|m| globals(m)));
     agent.add_game_method("hs.faults", Access::Read, |params, _| {
         let script = name_filter(&params, "script")?;
+        let since = fault_since(&params)?;
+        engine::hs_runtime::inspect(|vm| faults(vm, script.as_deref(), since))|params, _| {
+        let script = name_filter(&params, "script")?;
         engine::hs_runtime::inspect(|vm| faults(vm, script.as_deref()))
             .ok_or_else(|| unavailable("no map's scripts are loaded"))
     });
@@ -57,11 +60,47 @@ fn name_filter(params: &Value, key: &str) -> Result<Option<String>, RpcError> {
     }
 }
 
+/// `hs.faults`'s `since`: the `next` of an earlier answer.
+fn fault_since(params: &Value) -> Result<usize, RpcError> {
+    match params.get("since") {
+        None | Some(Value::Null) => Ok(0),
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "since: an earlier answer's next, 0 or more")),
+    }
+}
+
+/// Where `fault` is in the scripts' text: in the thread's own script, or in
+/// a static one it called. Writes the text of each script it looks in.
+fn fault_place(vm: &hs::vm::Vm<'_>, fault: &hs::vm::Fault) -> Option<ThreadAt> {
+    if fault.expression == hs::Datum::NULL {
+        return None;
+    }
+    let own = usize::from(fault.script?);
+    let scenario = vm.scenario();
+    let others = (0..scenario.scripts().len()).filter(|i| *i != own);
+    std::iter::once(own).chain(others).find_map(|i| {
+        let place = scenario.place(i, fault.expression)?;
+        Some(ThreadAt { token: place.token as u32, line: place.line, within: scenario.scripts()[i].name().ok()?.to_owned() })
+    })
+}
+
+/// The function `error` is about, as the map's scripts spell it.
+fn fault_function(vm: &hs::vm::Vm<'_>, error: &hs::vm::VmError) -> Option<String> {
+    use hs::vm::VmError as E;
+    let (E::NullEvaluator { index } | E::UnsupportedCustom { index } | E::Argument { index, .. } | E::Engine { index, .. }) = error else {
+        return None;
+    };
+    vm.catalog().function(*index).ok().and_then(|f| f.name()).map(str::to_owned)
+}
+
 /// Faults stay available to the game and other readers. The VM records
-/// the failing thread and expression but does not timestamp a fault.
-fn faults(vm: &hs::vm::Vm<'_>, filter: Option<&str>) -> Value {
+/// the failing thread and expression but does not timestamp a fault. Those
+/// before `since` were answered already.
+fn faults(vm: &hs::vm::Vm<'_>, filter: Option<&str>, since: usize) -> Value {
     let mut rows = Vec::new();
-    for fault in vm.faults() {
+    for fault in vm.faults().iter().skip(since) {
         let script = fault
             .script
             .and_then(|i| vm.scenario().scripts().get(usize::from(i)))
@@ -78,10 +117,12 @@ fn faults(vm: &hs::vm::Vm<'_>, filter: Option<&str>) -> Value {
             "script": script,
             "script_index": fault.script,
             "expression": expression,
+            "at": fault_place(vm, fault),
+            "builtin": fault_function(vm, &fault.error),
             "error": fault.error.to_string(),
         }));
     }
-    json!({"faults":rows})
+    json!({"faults":rows,"next":vm.faults().len()})
 }
 
 /// The calls `hs.calls` answers by default, and at most.
@@ -295,21 +336,24 @@ mod tests {
         let mut vm = Vm::new(&scenario, &catalog, &image);
         let mut engine = RecordingEngine::new(Policy::Neutral);
         vm.initialize(&mut engine).unwrap();
-        assert_eq!(faults(&vm, Some("bridge")), json!({"faults":[]}));
+        assert_eq!(faults(&vm, Some("bridge"), 0), json!({"faults":[],"next":1}));
         let thread = vm.script_thread(0).unwrap();
         vm.wake_script(0).unwrap();
         vm.update(&mut engine);
 
-        let all = faults(&vm, None);
+        let all = faults(&vm, None, 0);
         assert_eq!(all["faults"].as_array().unwrap().len(), 2);
         assert_eq!(all["faults"][0]["script"], Value::Null);
         assert_eq!(all["faults"][0]["script_index"], Value::Null);
         let script = name_filter(&json!({"script":"BRIDGE"}), "script").unwrap();
-        assert_eq!(faults(&vm, script.as_deref()), json!({"faults":[{
+        assert_eq!(faults(&vm, script.as_deref(), 0), json!({"faults":[{
             "thread":thread,"script":"bridge","script_index":0,"expression":null,
-            "error":"global index 0x0063 out of range"
-        }]}));
-        assert_eq!(faults(&vm, None), all);
+            "at":null,"builtin":null,"error":"global index 0x0063 out of range"
+        }],"next":2}));
+        assert_eq!(faults(&vm, None, 1)["faults"].as_array().unwrap().len(), 1, "since leaves out what was answered");
+        assert_eq!(faults(&vm, None, 2), json!({"faults":[],"next":2}));
+        assert!(fault_since(&json!({"since":-1})).is_err());
+        assert_eq!(faults(&vm, None, 0), all);
         assert!(name_filter(&json!({"script":3}), "script").is_err());
     }
 

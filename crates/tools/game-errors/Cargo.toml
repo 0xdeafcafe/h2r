@@ -1,0 +1,9 @@
+[package]
+name = "game-errors"
+description = "What a running game says is wrong, in plain words and one line for each complaint"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
