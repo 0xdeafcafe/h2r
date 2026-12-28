@@ -10,7 +10,7 @@ pub enum Way {
     /// A game of the type that is picked, from a spawn; a mission from its
     /// start.
     Round,
-    /// The level runs, seen from Studio's camera.
+    /// The level runs with nobody in it, seen from Studio's camera.
     Free,
 }
 
@@ -39,7 +39,8 @@ impl Way {
             Self::Walk => "Puts you in the level where the camera is",
             Self::Round if mission => "Starts the mission from its beginning",
             Self::Round => "Starts a round of the game type beside it",
-            Self::Free => "Things fall and doors move, and you keep the free camera",
+            Self::Free if mission => "The level runs with nobody in it, from the free camera. A script that waits for a player goes on waiting",
+            Self::Free => "Things fall, doors move and scripts run with nobody in the level, and you keep the free camera",
         }
     }
 

@@ -161,3 +161,60 @@ fn restart_is_the_same_game_at_the_size_there_is() {
     let asks = game.take_asks();
     assert!(matches!(asks.as_slice(), [Ask::Start(Start { size: [640, 480], way: Way::Round, .. })]), "{asks:?}");
 }
+
+#[test]
+fn a_level_that_runs_has_nobody_in_it() {
+    let mut game = running(Way::Free);
+    let place = place();
+    game.tick(1.0);
+    let (id, method, params) = only_call(&mut game);
+    assert_eq!((method, &params["exact"]), ("sim.state.set", &json!(true)), "over the level, where no plain placement goes");
+    assert!(params["pos"][2].as_f64().unwrap() > f64::from(place.pos[2]) + 100.0);
+    assert!(!game.nobody());
+    game.heard_answer(id, Ok(Value::Null), 1.1);
+    assert!(game.nobody());
+    let off = |on: bool| ["noclip", "god", "hidden", "hide_hud"].map(|name| json!({"name": name, "value": on}));
+    let asked = |game: &mut Game| {
+        let asks = game.take_asks();
+        asks.into_iter().filter_map(|ask| if let Ask::Call { method: "cheat.set", params, .. } = ask { Some(params) } else { None }).collect::<Vec<_>>()
+    };
+    assert_eq!(asked(&mut game), off(true));
+    game.see(View::Spartan);
+    assert_eq!((game.view(), game.take_asks()), (View::Free, Vec::new()), "there are no eyes to look through");
+
+    game.walk_here(place, 2.0);
+    game.take_asks();
+    game.tick(2.0);
+    let (id, _, params) = only_call(&mut game);
+    assert_eq!(params.get("exact"), None);
+    game.heard_answer(id, Ok(Value::Null), 2.1);
+    assert_eq!(asked(&mut game), off(false));
+    assert!(!game.nobody());
+}
+
+#[test]
+fn a_spartan_asked_for_while_he_is_on_his_way_out_comes_back() {
+    let mut game = running(Way::Free);
+    game.tick(1.0);
+    let (out, ..) = only_call(&mut game);
+    game.walk_here(place(), 1.0);
+    game.take_asks();
+    game.heard_answer(out, Ok(Value::Null), 1.1);
+    game.take_asks();
+    game.tick(1.2);
+    let (back, method, _) = only_call(&mut game);
+    assert_eq!(method, "sim.state.set");
+    game.heard_answer(back, Ok(Value::Null), 1.3);
+    assert!(!game.nobody());
+}
+
+#[test]
+fn a_level_that_runs_by_itself_does_not_end() {
+    let mut game = Game { way: Way::Free, ..Game::default() };
+    game.play(level(), place(), 0.0);
+    let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
+    assert_eq!(start.setup(), json!({"stem": "lockout", "variant": "slayer", "timeLimit": 0, "score": 0}));
+    game.play(Level { stem: "03a_oldmombasa".into(), mission: true }, place(), 0.0);
+    let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
+    assert_eq!(start.setup(), json!({"stem": "03a_oldmombasa"}), "a mission has no score to win");
+}

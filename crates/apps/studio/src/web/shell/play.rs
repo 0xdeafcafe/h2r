@@ -102,7 +102,7 @@ impl WebStudio {
             }
             Press::GoOn => self.editor.game().pause(false),
             Press::Walk => self.walk_here(ui),
-            Press::Focus => self.take_controls(),
+            Press::Focus => self.take_controls(ui),
         }
     }
 
@@ -127,7 +127,11 @@ impl WebStudio {
         game.focus(true);
     }
 
-    fn take_controls(&mut self) {
+    fn take_controls(&mut self, ui: &Ui) {
+        // Nobody is in a level that runs by itself: he is put in it.
+        if self.editor.game().nobody() {
+            return self.walk_here(ui);
+        }
         self.show_level();
         let game = self.editor.game();
         game.see(View::Spartan);
@@ -235,11 +239,15 @@ impl WebStudio {
         }
         let camera = MenuRow::new("web-free", "Free camera").does("The game goes on, seen from ick's own camera");
         if camera.icon(Icon::Camera).check(free).off(running).show(ui) {
-            self.editor.game().see(if free { View::Spartan } else { View::Free });
+            if free {
+                self.take_controls(ui);
+            } else {
+                self.editor.game().see(View::Free);
+            }
         }
         let take = MenuRow::new("web-take", "Take controls").does("Gives the game the mouse and keys. Escape gives them back");
         if take.icon(Icon::Controller).off(running).show(ui) {
-            self.take_controls();
+            self.take_controls(ui);
         }
         menu::rule(ui);
         let (icon, words) = if paused { (Icon::Play, "Resume") } else { (Icon::Pause, "Pause") };

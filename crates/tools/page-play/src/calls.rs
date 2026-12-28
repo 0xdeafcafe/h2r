@@ -38,22 +38,51 @@ impl Eye {
     }
 }
 
+/// What keeps the Spartan of a level that runs with nobody in it out of it
+/// (docs/extensions/debug-menu/cheats.md): nothing hurts him, the characters
+/// disregard him, he hangs where he was put, and his HUD is not drawn.
+pub(crate) const UNSEEN: [&str; 4] = ["noclip", "god", "hidden", "hide_hud"];
+/// How far over the camera he hangs then, in world units: over any level.
+const OVER: f32 = 200.0;
+
 /// A Spartan on his way to a place.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Walk {
-    pub place: Place,
+    place: Place,
+    /// Out of the level.
+    pub away: bool,
     pub next: f64,
     until: f64,
 }
 
 impl Walk {
     pub fn to(place: Place, now: f64) -> Self {
-        Self { place, next: now, until: now + PATIENCE }
+        Self { place, away: false, next: now, until: now + PATIENCE }
+    }
+
+    /// Out of the level, high over `place`.
+    pub fn away(place: Place, now: f64) -> Self {
+        let [x, y, z] = place.pos;
+        Self { away: true, ..Self::to(Place { pos: [x, y, z + OVER], ..place }, now) }
+    }
+
+    /// To the same place, however often it was asked.
+    pub fn goes_as(&self, other: &Self) -> bool {
+        self.place == other.place && self.away == other.away
+    }
+
+    pub fn params(&self) -> Value {
+        let mut params = self.place.params();
+        if self.away {
+            // A plain placement looks for room in the level and refuses this.
+            params["exact"] = json!(true);
+        }
+        params
     }
 
     /// The level is up only now.
     pub fn from(&mut self, now: f64) {
-        *self = Self::to(self.place, now);
+        *self = Self { away: self.away, ..Self::to(self.place, now) };
     }
 
     /// Whether he is asked for again.
@@ -68,7 +97,7 @@ pub(crate) enum Kind {
     Pause(bool),
     Look(Eye),
     Hour(Option<f32>),
-    Walk,
+    Walk(Walk),
     /// Anything else, by what a refusal calls it.
     Other(&'static str),
 }

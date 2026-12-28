@@ -43,16 +43,23 @@ pub struct Start {
     pub way: Way,
     /// The game type of a round, and none on a mission.
     pub variant: Option<&'static str>,
+    /// The round never ends: nobody plays it.
+    pub endless: bool,
     pub size: [u32; 2],
 }
 
 impl Start {
     /// The setup the host's `playOptions` takes (web/src/halo2/studioPlay.ts).
     pub fn setup(&self) -> Value {
-        match self.variant {
-            Some(variant) => json!({"stem": self.level.stem, "variant": variant}),
-            None => json!({"stem": self.level.stem}),
+        let mut setup = json!({"stem": self.level.stem});
+        if let Some(variant) = self.variant {
+            setup["variant"] = json!(variant);
         }
+        if self.endless {
+            setup["timeLimit"] = json!(0);
+            setup["score"] = json!(0);
+        }
+        setup
     }
 }
 
@@ -111,6 +118,8 @@ pub struct Game {
     last: Option<Way>,
     size: Option<[u32; 2]>,
     walk: Option<Walk>,
+    /// The Spartan is out of the level: it runs with nobody in it.
+    nobody: bool,
     calls: calls::Calls,
     asks: Vec<Ask>,
     said: Vec<Said>,
@@ -146,6 +155,11 @@ impl Game {
 
     pub fn view(&self) -> View {
         self.view
+    }
+
+    /// The level runs with nobody in it.
+    pub fn nobody(&self) -> bool {
+        self.running() && self.nobody
     }
 
     /// Whether the game's picture stands where the level's does.
@@ -192,7 +206,8 @@ impl Game {
 
     fn begin(&mut self, way: Way, level: Level, place: Place, now: f64) {
         let variant = (!level.mission && way != Way::Walk).then(|| self.game_type.name());
-        self.start(Start { level, way, variant, size: self.size.unwrap_or([1280, 720]) }, place, now);
+        let endless = !level.mission && way == Way::Free;
+        self.start(Start { level, way, variant, endless, size: self.size.unwrap_or([1280, 720]) }, place, now);
     }
 
     /// What `start` is made of is still on its way from the disc: it is asked
@@ -206,7 +221,11 @@ impl Game {
     fn start(&mut self, start: Start, place: Place, now: f64) {
         self.over();
         self.view = if start.way == Way::Free { View::Free } else { View::Spartan };
-        self.walk = (start.way == Way::Walk).then(|| Walk::to(place, now));
+        self.walk = match start.way {
+            Way::Walk => Some(Walk::to(place, now)),
+            Way::Free => Some(Walk::away(place, now)),
+            Way::Round => None,
+        };
         self.phase = Phase::Starting { words: "Starting the game".to_owned(), share: None };
         self.last = Some(start.way);
         self.asks.push(Ask::Start(start));
@@ -225,6 +244,7 @@ impl Game {
         self.paused = false;
         self.focused = false;
         self.walk = None;
+        self.nobody = false;
         self.calls = calls::Calls::default();
         // What was still to be asked of it goes with it.
         self.asks.clear();
@@ -245,8 +265,18 @@ impl Game {
         }
     }
 
+    /// Nobody meets the Spartan and nothing can hurt him, and he stays where
+    /// he was put; or he is as any other again.
+    fn unseen(&mut self, on: bool) {
+        for name in calls::UNSEEN {
+            self.call(Kind::Other("The empty level"), "cheat.set", json!({"name": name, "value": on}));
+        }
+    }
+
+    /// The Spartan's eyes, or Studio's camera. A level with nobody in it has
+    /// no eyes to look through: [`Self::walk_here`] puts him in first.
     pub fn see(&mut self, view: View) {
-        if !self.running() || view == self.view {
+        if !self.running() || view == self.view || (view == View::Spartan && self.nobody && self.walk.is_none()) {
             return;
         }
         self.view = view;
@@ -296,12 +326,12 @@ impl Game {
 
     /// Once a frame: a Spartan who was not there yet is asked for again.
     pub fn tick(&mut self, now: f64) {
-        if !self.running() || self.calls.waits(|kind| *kind == Kind::Walk) {
+        if !self.running() || self.calls.waits(|kind| matches!(kind, Kind::Walk(_))) {
             return;
         }
-        let Some(walk) = self.walk.as_ref().filter(|walk| now >= walk.next) else { return };
-        let params = walk.place.params();
-        self.call(Kind::Walk, "sim.state.set", params);
+        let Some(walk) = self.walk.filter(|walk| now >= walk.next) else { return };
+        let params = walk.params();
+        self.call(Kind::Walk(walk), "sim.state.set", params);
     }
 
     fn call(&mut self, kind: Kind, method: &'static str, params: Value) {
@@ -389,12 +419,25 @@ impl Game {
                     self.said.push(Said::Bad(format!("The game's sun stays where it was: {why}")));
                 }
             }
-            (Kind::Walk, Ok(_)) => self.walk = None,
-            (Kind::Walk, Err(why)) => {
+            (Kind::Walk(sent), Ok(_)) => {
+                let away = sent.away;
+                // One asked for since is still on its way.
+                if self.walk.is_some_and(|walk| walk.goes_as(&sent)) {
+                    self.walk = None;
+                }
+                // He is held out there before the next tick, and let go only
+                // once he stands in the level again.
+                if away != self.nobody {
+                    self.nobody = away;
+                    self.unseen(away);
+                }
+            }
+            (Kind::Walk(_), Err(why)) => {
                 // The Spartan is made some ticks into the level.
                 if self.walk.as_mut().is_some_and(|walk| !walk.again(now)) {
-                    self.walk = None;
-                    self.said.push(Said::Bad(format!("The Spartan could not be put at the camera: {why}")));
+                    let away = self.walk.take().is_some_and(|walk| walk.away);
+                    let what = if away { "taken out of the level" } else { "put at the camera" };
+                    self.said.push(Said::Bad(format!("The Spartan could not be {what}: {why}")));
                 }
             }
             (Kind::Pause(on), Err(why)) => {
