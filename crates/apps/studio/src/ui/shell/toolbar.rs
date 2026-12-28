@@ -16,21 +16,19 @@ use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Button, Split, Tool, ToolHit};
 use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, across};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, touch};
+use crate::ui::kit::bar;
 use crate::ui::native_menu::bound;
 use crate::ui::play::{PAUSE, launch_options::{Picker, setup_words}};
 use crate::ui::{Studio, package_bar, package_dialogs, play_on, rebuild};
 
-/// The setup's and the package's combos, and the setup's in a narrow window.
-const SETUP: f32 = 132.0;
-const SETUP_NARROW: f32 = 90.0;
-const PACKAGE: f32 = 168.0;
 /// Between "Saves to" and its box.
-const SAVES_GAP: f32 = bar::NEXT + 4.0;
-const PACKAGE_LEAST: f32 = 60.0;
+const SAVES_GAP: f32 = bar::NEXT + space::GROUP;
+/// Below this width the history and edit tools join the game tools.
+const FOLDED: f32 = 420.0;
 /// The window's width under which the setup's combo is narrow.
 const NARROW: f32 = 1100.0;
 /// Below this width the game tools open together, leaving room for Saves to.
@@ -64,11 +62,10 @@ enum Act {
 impl Studio {
     pub(super) fn toolbar(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
         row(ui, "##studio-bar", r, || {
-            let x = r.pos[0];
-            let w = r.size[0];
+            let w = Area::new(r.pos, r.size).width();
             bar::top(ui, bar::Top::Tools, w);
             bar::grip(ui);
-            let folded = w < 420.0;
+            let folded = w < FOLDED;
             if !folded {
                 self.history(ui, app, actions);
                 bar::gap(ui);
@@ -95,7 +92,9 @@ impl Studio {
                 self.game(ui, app, w, actions);
             }
             bar::gap(ui);
-            self.right(ui, app, x + w - space::icon(), actions);
+            let right = Area::here(ui, [ui.content_region_avail()[0], size::TOOL])
+                .pad(Pad { right: space::icon(), ..Pad::default() });
+            self.right(ui, app, right, actions);
             super::account::show(ui, app, actions);
             package_dialogs::import_dialog(ui, app);
         });
@@ -211,7 +210,7 @@ impl Studio {
             self.play_where(ui, app, actions);
         });
         bar::next(ui);
-        self.setup(ui, app, if compact { SETUP_NARROW } else { SETUP });
+        self.setup(ui, app, if compact { size::DIALOG_MIN_BUTTON } else { size::FACT_LABEL[1] });
         if width >= GAME_FLYOUT {
             crate::ui::play_setup::popup(ui, app);
         }
@@ -289,63 +288,63 @@ impl Studio {
         self.chrome.toolbar.setup.show(ui, app, &mut self.play.play, &shown, width, true, mission);
     }
 
-    /// What waits on you, then the package saves go to, against `edge`.
-    fn right(&mut self, ui: &Ui, app: &mut App, edge: f32, actions: &mut Vec<Action>) {
+    /// What waits on you, then the package saves go to, at the end of the bar.
+    fn right(&mut self, ui: &Ui, app: &mut App, area: Area, actions: &mut Vec<Action>) {
         const LABEL: &str = "Saves to";
-        let [left, top] = ui.cursor_screen_pos();
-        let room = (edge - left).max(0.0);
+        let room = area.width();
         let notices = self.notices(app);
         let buttons: Vec<Button<'_>> = notices.iter().map(|n| Button::new(&n.id, &n.words, &n.does).off(n.off)).collect();
-        let inline_width = buttons.iter().map(|b| b.natural(ui)).sum::<f32>() + bar::NEXT * buttons.len().saturating_sub(1) as f32;
+        let widths: Vec<_> = buttons.iter().map(|b| b.natural(ui)).collect();
+        let inline_width = widths.iter().sum::<f32>() + bar::NEXT * widths.len().saturating_sub(1) as f32;
 
         let reserve = if notices.is_empty() { 0.0 } else { size::TOOL + bar::NEXT };
         let package_room = (room - reserve).max(0.0);
-        let label_width = ui.calc_text_size(LABEL)[0].ceil() + SAVES_GAP;
-        let worded = package_room >= PACKAGE + label_width;
-        let label_width = if worded { label_width } else { 0.0 };
-        let package = (package_room - label_width).min(PACKAGE);
-        let package_width = if package >= PACKAGE_LEAST { package + label_width } else { 0.0 };
+        let label_width = ui.calc_text_size(LABEL)[0].ceil();
+        let worded = package_room >= size::LEVEL_CARD + label_width + SAVES_GAP;
+        let label_room = if worded { label_width + SAVES_GAP } else { 0.0 };
+        let package = (package_room - label_room).min(size::LEVEL_CARD);
+        let package_width = if package >= size::VALUE_ROW_INLINE { package + label_room } else { 0.0 };
 
         let notice_room = if package_width > 0.0 { room - package_width - bar::NEXT } else { room };
         let inline = inline_width <= notice_room;
         let notice_width = if inline { inline_width } else if notice_room >= size::TOOL { size::TOOL } else { 0.0 };
-        if notice_width == 0.0 && package_width == 0.0 {
-            return;
+        let mut dock = Dock::new(ui, area);
+        let package_area = dock.cut(Edge::Right, Len::Is(package_width));
+        if package_width > 0.0 {
+            dock.gap(bar::NEXT);
         }
-        let both = notice_width > 0.0 && package_width > 0.0;
-        let gap = if both { bar::NEXT } else { 0.0 };
-        ui.set_cursor_screen_pos([edge - package_width - gap - notice_width, top]);
 
         let mut pressed = None;
-        if inline {
-            for (i, (notice, button)) in notices.iter().zip(&buttons).enumerate() {
-                if i > 0 {
-                    bar::next(ui);
-                }
-                if bar::centred(ui, size::BUTTON, || button.show(ui)) {
-                    pressed = Some(notice.act);
-                }
-            }
-        } else if notice_width > 0.0 {
-            let open = Tool::new("bar-notices", Icon::More, "What waits on you", "Lists what there is no room for here").show(ui);
-            button::fly_out(ui, "bar-notices-list", open, || {
-                for n in &notices {
-                    if MenuRow::new(&n.id, &n.words).does(&n.does).off(n.off).show(ui) {
-                        pressed = Some(n.act);
+        dock.right(Len::Is(notice_width), |area| {
+            if inline {
+                let cells: Vec<_> = widths.into_iter().map(Len::Is).collect();
+                across(ui, area.size(), &cells, bar::NEXT, |i, _| {
+                    if bar::centred(ui, size::BUTTON, || buttons[i].show(ui)) {
+                        pressed = Some(notices[i].act);
                     }
-                }
-            });
-        }
-        if package_width > 0.0 {
-            if both {
-                bar::next(ui);
+                });
+            } else {
+                let open = Tool::new("bar-notices", Icon::More, "What waits on you", "Lists what there is no room for here").show(ui);
+                button::fly_out(ui, "bar-notices-list", open, || {
+                    for n in &notices {
+                        if MenuRow::new(&n.id, &n.words).does(&n.does).off(n.off).show(ui) {
+                            pressed = Some(n.act);
+                        }
+                    }
+                });
             }
+        });
+        package_area.draw(ui, |area| {
+            let mut dock = Dock::new(ui, area);
             if worded {
-                bar::said(ui, LABEL);
-                ui.same_line_with_spacing(0.0, SAVES_GAP);
+                dock.gap(SAVES_GAP).left(Len::Is(label_width), |_| {
+                    bar::said(ui, LABEL);
+                });
             }
-            package_bar::saves_to(ui, app, package, actions);
-        }
+            dock.fill(|area| {
+                package_bar::saves_to(ui, app, area.width(), actions);
+            });
+        });
         match pressed {
             Some(Act::Reload) => {
                 self.play.play.request(Request::Apply(Apply::Reload));
