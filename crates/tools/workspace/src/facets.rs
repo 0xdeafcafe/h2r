@@ -109,12 +109,13 @@ pub fn facet(name: &str) -> Option<&'static Facet> {
 }
 
 /// The model a sandbox runs an axis by: its `hud` for the hud axis, its
-/// `movement` for gameplay. The other axes have none: an object there is
-/// at home only in its own sandbox.
+/// `rules` for gameplay, its `movement` for physics. The
+/// other axes have none: an object there is at home only in its own sandbox.
 pub fn model(s: &Sandbox, axis: &str) -> Option<Game> {
     match axis {
         "hud" => Some(s.hud),
-        "gameplay" => Some(s.movement),
+        "gameplay" => Some(s.rules),
+        "physics" => Some(s.movement),
         _ => None,
     }
 }

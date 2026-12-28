@@ -2,14 +2,13 @@
 //! other than Halo 2 adds behaviours on top of a vehicle type's Halo 2
 //! physics through a [`VehicleBehaviour`] it registers at startup. The
 //! ground path ([`crate::vehicle::VehicleHost::game_behaviour`]) asks the
-//! registry for the behaviour of the vehicle's game
-//! ([`crate::movement::vehicle_game`]: the sandbox's Gameplay, or the
-//! definition's format when it is the level's own game) that claims the
-//! definition's format (the loaded map's table, rule 5, by content)
+//! registry for the behaviour of the match's physics
+//! ([`crate::movement::resolve_physics`]) that claims the definition's
+//! format (the loaded map's table, rule 5, by content)
 //! ([`VehicleBehaviours::for_vehicle`]) and, for one that applies, runs it
 //! after the type's physics. The lookup has no game arm: Halo 2 registers
 //! no behaviour (its behaviours are its vehicle update's), so under Halo
-//! 2's Gameplay, or for a definition without the game's data, the vehicle
+//! 2's physics, or for a definition without the game's data, the vehicle
 //! has the retail update alone.
 //!
 //! The values cross as plain data ([`Motion`], [`Tick`]) and the
@@ -126,8 +125,8 @@ impl VehicleBehaviours {
         self.0.iter().find(|b| b.claims(format)).map(|b| &**b)
     }
 
-    /// The behaviour a vehicle in `format` runs when its game is `game`
-    /// ([`crate::movement::vehicle_game`]): the one `game` registered, when
+    /// The behaviour a vehicle in `format` runs when the match's physics is
+    /// `game` ([`crate::movement::resolve_physics`]): the one `game` registered, when
     /// it claims the format. Every game crosses this one lookup, Halo 2's
     /// included: Halo 2 registers none, as its behaviours are its vehicle
     /// update's (`h2-game`'s `vehicle.behaviour` answer).
@@ -184,28 +183,20 @@ mod tests {
     }
 
     #[test]
-    fn a_vehicle_runs_the_behaviour_of_its_game_only_on_that_games_data() {
-        use crate::movement::vehicle_game;
+    fn a_vehicle_runs_the_behaviour_of_the_physics_only_on_that_games_data() {
         let mut all = VehicleBehaviours::default();
         all.register(Arc::new(Fake(MovementModel::Halo3, TagFormat::Halo3, 1.0)));
-        let pick = |model, own_game, format| {
-            all.for_vehicle(vehicle_game(model, own_game, format), format).map(|b| b.model())
-        };
+        let pick = |model, format| all.for_vehicle(model, format).map(|b| b.model());
         // Halo 2: it registers none, so none, whatever the format.
         for format in TagFormat::ALL {
-            assert_eq!(pick(MovementModel::Halo2, false, format), None);
+            assert_eq!(pick(MovementModel::Halo2, format), None);
         }
         // Halo 3: its behaviour on its data; the rest is Halo 2's.
-        assert_eq!(pick(MovementModel::Halo3, false, TagFormat::Halo3), Some(MovementModel::Halo3));
-        assert_eq!(pick(MovementModel::Halo3, false, TagFormat::Halo2), None);
-        assert_eq!(pick(MovementModel::Halo3, false, TagFormat::Halo1), None);
+        assert_eq!(pick(MovementModel::Halo3, TagFormat::Halo3), Some(MovementModel::Halo3));
+        assert_eq!(pick(MovementModel::Halo3, TagFormat::Halo2), None);
+        assert_eq!(pick(MovementModel::Halo3, TagFormat::Halo1), None);
         // Halo 1: no Halo 3 behaviour, even on Halo 3's data.
-        assert_eq!(pick(MovementModel::Halo1, false, TagFormat::Halo3), None);
-        // Its own game: by format, whatever the model.
-        for model in [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3] {
-            assert_eq!(pick(model, true, TagFormat::Halo3), Some(MovementModel::Halo3));
-            assert_eq!(pick(model, true, TagFormat::Halo2), None);
-        }
+        assert_eq!(pick(MovementModel::Halo1, TagFormat::Halo3), None);
     }
 
     #[test]

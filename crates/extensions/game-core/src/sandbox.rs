@@ -139,15 +139,6 @@ pub fn get() -> String {
     ACTIVE.get()
 }
 
-/// Whether the sandbox `id`'s Gameplay axis is the level's own game
-/// ([`NATIVE`]): each vehicle then runs the game of its format
-/// (`sim_objects::movement::vehicle_game`). A malformed id is not.
-pub fn gameplay_is_native(id: &str, campaign: bool) -> bool {
-    vfs::level_map::Mix::parse(id).is_ok_and(|m| {
-        if campaign { m.for_campaign().gameplay == NATIVE } else { m.gameplay == NATIVE }
-    })
-}
-
 /// The sandboxes the set offers, as the boot resolved them against the
 /// store (`boot::store_status::level_serve`); `None` until a boot says.
 static OFFERED: Mutex<Option<Vec<SandboxOffer>>> = Mutex::new(None);
@@ -408,9 +399,14 @@ pub struct Built {
     pub health: String,
     /// Its `hud` model word: the HUD the match shows ([`crate::hud::style_of`]).
     pub hud: String,
-    /// The sandbox's movement model word (`halo1`, `halo2`, `halo3`;
-    /// `sim_objects::movement`), empty for Halo 2's.
-    /// [`crate::loaded_map::republish`] starts the match with it.
+    /// The game whose rules the match runs (`halo1`, `halo2`, `halo3`):
+    /// shields, damage, melee and weapons, by the sandbox's Gameplay. Empty
+    /// for Halo 2's.
+    pub rules: String,
+    /// The game whose physics moves everything in the match (`halo1`,
+    /// `halo2`, `halo3`; `sim_objects::movement::physics`), by the sandbox's
+    /// Physics. Empty for Halo 2's. [`crate::loaded_map::republish`] starts
+    /// the match with both words.
     pub movement: String,
     /// The game the level is of when imported (`halo1`, `halo3`), empty
     /// for a Halo 2 level: what its nav key carries ([`nav_key`]).
@@ -438,14 +434,14 @@ pub fn record(name: &str, built: Option<Built>) {
 
 /// The game the loaded level `name` is of, as the word a sky preset routes by
 /// (`content::package::SKY_GAMES`, `game_registry::Game::level_word`): the
-/// game of the movement model of the sandbox its image was built for
+/// game of the rules of the sandbox its image was built for
 /// ([`loaded`]), else of its health model, when either is not the host's
 /// (`game_registry::of_models`); a level served from its own file is the
 /// host's. `None` with no game registered.
 pub fn game_word(name: &str) -> Option<&'static str> {
     let built = loaded(name);
-    let (movement, health) = built.as_ref().map_or(("", ""), |b| (b.movement.as_str(), b.health.as_str()));
-    game_registry::of_models(movement, health).map(|g| g.level_word())
+    let (rules, health) = built.as_ref().map_or(("", ""), |b| (b.rules.as_str(), b.health.as_str()));
+    game_registry::of_models(rules, health).map(|g| g.level_word())
 }
 
 /// The folder of the imported game the map file `name` is a level of
@@ -627,21 +623,22 @@ mod tests {
         register_stores();
         register_stores();
         assert_eq!(level_store::key::Game::from_dir("halo1").map(|g| g.map_name("a10")), Some("halo1_a10".into()));
-        let built = |health: &str, movement: &str| Built {
+        let built = |health: &str, rules: &str| Built {
             sandbox: "x".into(),
             health: health.into(),
             hud: "halo2".into(),
-            movement: movement.into(),
+            rules: rules.into(),
+            movement: String::new(),
             game: String::new(),
             formats: Default::default(),
         };
-        for (name, health, movement, word) in [
+        for (name, health, rules, word) in [
             ("t_h3", "halo2", "halo3", "h3"),
             ("t_h1", "halo1", "halo2", "h1"),
             ("t_h1m", "halo2", "halo1", "h1"),
             ("t_h2", "halo2", "halo2", "h2"),
         ] {
-            record(name, Some(built(health, movement)));
+            record(name, Some(built(health, rules)));
             assert_eq!(game_word(name), Some(word), "{name}");
             record(name, None);
         }
@@ -655,6 +652,7 @@ mod tests {
             sandbox: id.into(),
             health: "halo2".into(),
             hud: id.into(),
+            rules: id.into(),
             movement: id.into(),
             game: if id == "halo3" { "halo3".into() } else { String::new() },
             formats: Default::default(),
@@ -683,6 +681,7 @@ mod tests {
             sandbox: "halo1".into(),
             health: "halo1".into(),
             hud: "halo1".into(),
+            rules: String::new(),
             movement: String::new(),
             game: "halo1".into(),
             formats: Default::default(),
@@ -731,19 +730,6 @@ mod tests {
         set_run_override(None).unwrap();
         set(NATIVE);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_gameplay_axis_is_native_for_native_and_a_mix_naming_it() {
-        assert!(gameplay_is_native(NATIVE, false));
-        assert!(!gameplay_is_native("halo3", false));
-        let mix = |g: &str| format!("mix:hud=halo1,weapons=halo1,vehicles=halo3,bipeds=halo1,gameplay={g},campaign=halo1");
-        assert!(gameplay_is_native(&mix(NATIVE), false));
-        assert!(!gameplay_is_native(&mix("halo2"), false));
-        assert!(!gameplay_is_native("", false));
-        let id = format!("{},campaign_gameplay=native", mix("halo2"));
-        assert!(gameplay_is_native(&id, true));
-        assert!(!gameplay_is_native(&id, false));
     }
 
     #[test]

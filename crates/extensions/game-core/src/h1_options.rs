@@ -13,11 +13,12 @@ use std::sync::Arc;
 use settings::{Choice, Def, Store, Value};
 
 use crate::setting_defs::{
-    AXIS_CHOICES, CONTENT_AXIS_CHOICES, PRESET_CHOICES, SANDBOX_CUSTOM, SANDBOX_FOLLOW, GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
+    AXIS_CHOICES, CONTENT_AXIS_CHOICES, PHYSICS_CHOICES, PRESET_CHOICES, SANDBOX_CUSTOM, SANDBOX_FOLLOW, GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
     GAME_SANDBOX, GAME_SANDBOX_BIPEDS, GAME_SANDBOX_CAMPAIGN, GAME_SANDBOX_CHARACTERS,
     GAME_SANDBOX_CAMPAIGN_BIPEDS, GAME_SANDBOX_CAMPAIGN_GAMEPLAY, GAME_SANDBOX_CAMPAIGN_HUD,
     GAME_SANDBOX_CAMPAIGN_VEHICLES, GAME_SANDBOX_CAMPAIGN_WEAPONS,
-    GAME_SANDBOX_GAMEPLAY, GAME_SANDBOX_HUD, GAME_SANDBOX_VEHICLES, GAME_SANDBOX_WEAPONS,
+    GAME_SANDBOX_GAMEPLAY, GAME_SANDBOX_HUD, GAME_SANDBOX_PHYSICS, GAME_SANDBOX_VEHICLES,
+    GAME_SANDBOX_WEAPONS,
 };
 use crate::list_class::{ListClass, ListLayout, Rows, TextBlock};
 use crate::skulls_menu::{self, RowLegend};
@@ -59,7 +60,7 @@ impl std::fmt::Debug for OptionRow {
 }
 
 // Each pair has one player-facing name and explanation. The modes save
-// independent choices and only the campaign page adds Review Mission.
+// independent choices, except the one physics, and only the campaign page adds Review Mission.
 pub static SANDBOX: OptionRow = OptionRow {
     def: &GAME_SANDBOX,
     label: "All",
@@ -73,11 +74,19 @@ pub static CAMPAIGN_SANDBOX: OptionRow = OptionRow {
 pub static GAMEPLAY: OptionRow = OptionRow {
     def: &GAME_SANDBOX_GAMEPLAY,
     label: "Gameplay",
-    explain: "Choose movement, physics, damage and health rules. Halo 1 uses health packs. Halo 2 and Halo 3 have recharging health.",
+    explain: "Choose damage and health rules. Halo 1 uses health packs. Halo 2 and Halo 3 have recharging health.",
 };
 pub static CAMPAIGN_GAMEPLAY: OptionRow = OptionRow {
     def: &GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
     ..GAMEPLAY
+};
+
+/// The one row both pages share: a match has one physics
+/// ([`GAME_SANDBOX_PHYSICS`]), so either page shows and sets the same value.
+pub static PHYSICS: OptionRow = OptionRow {
+    def: &GAME_SANDBOX_PHYSICS,
+    label: "Physics",
+    explain: "How players, AI, vehicles, grenades and loose objects all move, in the campaign and in multiplayer. Halo 3 has no vehicle physics yet, so it moves everything as Halo 2 does.",
 };
 
 pub static HUD: OptionRow = OptionRow {
@@ -131,10 +140,10 @@ pub static AI_CHARACTERS: OptionRow = OptionRow {
 };
 
 pub static MULTIPLAYER: &[&OptionRow] = &[
-    &SANDBOX, &GAMEPLAY, &HUD, &WEAPONS, &VEHICLES, &BIPEDS, &MULTIPLAYER_CHARACTERS,
+    &SANDBOX, &GAMEPLAY, &PHYSICS, &HUD, &WEAPONS, &VEHICLES, &BIPEDS, &MULTIPLAYER_CHARACTERS,
 ];
 pub static CAMPAIGN: &[&OptionRow] = &[
-    &CAMPAIGN_SANDBOX, &CAMPAIGN_GAMEPLAY, &CAMPAIGN_HUD, &CAMPAIGN_WEAPONS,
+    &CAMPAIGN_SANDBOX, &CAMPAIGN_GAMEPLAY, &PHYSICS, &CAMPAIGN_HUD, &CAMPAIGN_WEAPONS,
     &CAMPAIGN_VEHICLES, &CAMPAIGN_BIPEDS, &AI_CHARACTERS,
 ];
 
@@ -144,6 +153,8 @@ pub fn choices(row: &OptionRow) -> &'static [Choice] {
         PRESET_CHOICES
     } else if row == &WEAPONS || row == &CAMPAIGN_WEAPONS || row == &BIPEDS || row == &CAMPAIGN_BIPEDS {
         CONTENT_AXIS_CHOICES
+    } else if row == &PHYSICS {
+        PHYSICS_CHOICES
     } else {
         AXIS_CHOICES
     }
@@ -351,7 +362,8 @@ pub fn choose(store: &Store, row: &OptionRow, i: usize) -> String {
     // Reapplying the stored game to a custom mix must also clear overrides.
     if row == &CAMPAIGN_SANDBOX && effective(store, row) == c.value {
         for axis in &CAMPAIGN[1..] {
-            write(axis.def, SANDBOX_FOLLOW);
+            // The one physics has no campaign value to follow.
+            write(axis.def, if *axis == &PHYSICS { c.value } else { SANDBOX_FOLLOW });
         }
     }
     let label = current_label(store, row);
@@ -496,14 +508,15 @@ mod tests {
     fn each_screen_lists_its_rows_with_their_defaults() {
         let s = Store::defaults(DEFS);
         let names = |rows: &[&OptionRow]| rows.iter().map(|r| r.label).collect::<Vec<_>>();
-        assert_eq!(names(MULTIPLAYER), ["All", "Gameplay", "HUD", "Weapons", "Vehicles", "Player", "AI Characters"]);
+        assert_eq!(names(MULTIPLAYER), ["All", "Gameplay", "Physics", "HUD", "Weapons", "Vehicles", "Player", "AI Characters"]);
         assert_eq!(names(CAMPAIGN), names(MULTIPLAYER));
         for (campaign, mp) in CAMPAIGN.iter().zip(MULTIPLAYER) {
             assert_eq!(campaign.explain, mp.explain);
             assert_eq!(choices(campaign), choices(mp));
-            assert_ne!(campaign.def.key, mp.def.key);
-            assert_eq!(current_label(&s, campaign), "Native");
-            assert_eq!(current_label(&s, mp), "Native");
+            let own = if *mp == &PHYSICS { "The level's own" } else { "Native" };
+            assert_eq!(campaign.def.key == mp.def.key, *mp == &PHYSICS, "only the physics is shared");
+            assert_eq!(current_label(&s, campaign), own);
+            assert_eq!(current_label(&s, mp), own);
         }
         assert_eq!(current(&s, &SANDBOX), 0);
         assert_eq!(current_label(&s, &SANDBOX), "Native");
@@ -516,7 +529,7 @@ mod tests {
             assert_eq!(names, ["native", "halo1", "halo2", "halo3", "campaign-evolved"]);
             assert_eq!(choices(row)[4].value, 6);
         }
-        for row in [&SANDBOX, &GAMEPLAY, &HUD, &VEHICLES, &MULTIPLAYER_CHARACTERS,
+        for row in [&SANDBOX, &GAMEPLAY, &PHYSICS, &HUD, &VEHICLES, &MULTIPLAYER_CHARACTERS,
             &CAMPAIGN_SANDBOX, &CAMPAIGN_GAMEPLAY, &CAMPAIGN_HUD, &CAMPAIGN_VEHICLES, &AI_CHARACTERS] {
             assert!(!choices(row).iter().any(|c| c.name == "campaign-evolved"), "{}", row.def.key);
         }
@@ -548,7 +561,7 @@ mod tests {
         // each YAML value list against the Def before filtering offers.
         let screen = page_with(Arc::clone(&store), offers);
         assert!(screen.slots() <= PAGE_IDS.len);
-        for (index, row) in [(3, &WEAPONS), (5, &BIPEDS)] {
+        for (index, row) in [(4, &WEAPONS), (6, &BIPEDS)] {
             assert_eq!(screen.press(index), Chosen::Open(crate::ui_kit::picker::NAME));
             let pick = crate::ui_kit::picker::current().expect("authored content picker");
             assert_eq!(pick.values, ["Native", "Halo 2", "Campaign Evolved tuning"]);
@@ -556,7 +569,7 @@ mod tests {
             assert_eq!(store.get(row.def.key), Some(Value::Int(6)));
             assert_eq!(screen.spec().rows[index as usize].shown_value().as_deref(), Some("Campaign Evolved tuning"));
         }
-        for index in [0, 1, 2, 4, 6] {
+        for index in [0, 1, 2, 3, 5, 7] {
             assert_eq!(screen.press(index), Chosen::Open(crate::ui_kit::picker::NAME));
             let pick = crate::ui_kit::picker::current().expect("authored other-axis picker");
             assert!(!pick.values.iter().any(|value| value == "Campaign Evolved tuning"));
@@ -618,7 +631,7 @@ mod tests {
             (strings[&text[0].1], strings[&text[1].1])
         };
         assert_eq!(page.title_text().as_deref(), Some(TITLE));
-        assert_eq!(page.count(), 8);
+        assert_eq!(page.count(), 9);
         assert_eq!(page.press(0), Chosen::Push(crate::skulls_screen::start::SCREEN));
         assert_eq!(page.texts(0), [(LABEL_SLOT, skulls_menu::REVIEW_ID)]);
         assert_eq!(page.description(0), Some(skulls_menu::REVIEW_DESCRIPTION_ID));
@@ -640,10 +653,39 @@ mod tests {
             assert_eq!(page.spec().rows[i + 1].shown_value().as_deref(), Some("Halo 2"));
         }
         assert_eq!(page.press(-1), Chosen::Nothing);
-        assert_eq!(page.press(8), Chosen::Nothing);
-        for row in MULTIPLAYER {
+        assert_eq!(page.press(9), Chosen::Nothing);
+        for row in MULTIPLAYER.iter().filter(|row| **row != &PHYSICS) {
             assert_eq!(current_label(&store, row), "Native");
         }
+        assert_eq!(current_label(&store, &PHYSICS), "Halo 2", "the match's one physics");
+    }
+
+    #[test]
+    fn the_physics_row_is_one_value_on_both_pages() {
+        let _g = crate::sandbox::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let store = Arc::new(Store::defaults(DEFS));
+        install_switches(&store);
+        let at = |list: &[&OptionRow]| list.iter().position(|row| *row == &PHYSICS).unwrap();
+        let campaign = CampaignPage(Arc::clone(&store));
+        let mp = page(Arc::clone(&store));
+        let shown = || {
+            let row = campaign.spec().rows[at(CAMPAIGN) + 1].shown_value();
+            assert_eq!(mp.spec().rows[at(MULTIPLAYER)].shown_value(), row);
+            row.unwrap()
+        };
+        for (i, label) in [(1, "Halo 1"), (2, "Halo 2"), (3, "Halo 3"), (0, "The level's own")] {
+            choose(&store, &PHYSICS, i);
+            assert_eq!(shown(), label);
+            let mix = crate::setting_defs::sandbox_mix(&store);
+            assert_eq!(mix.for_campaign().physics, mix.for_multiplayer().physics);
+        }
+        // Either page's All sets every row it lists, this one too.
+        choose(&store, &CAMPAIGN_SANDBOX, 1);
+        assert_eq!(shown(), "Halo 1");
+        choose(&store, &SANDBOX, 2);
+        assert_eq!(shown(), "Halo 2");
+        assert_eq!(current_label(&store, &CAMPAIGN_SANDBOX), "Custom");
+        crate::sandbox::set("native");
     }
 
     #[test]
@@ -812,7 +854,7 @@ mod tests {
         assert!(!CAMPAIGN_SANDBOX.explain.contains("Custom"));
         choose(&s, &CAMPAIGN_SANDBOX, 1);
         assert_eq!(current_label(&s, &SANDBOX), "Custom", "the preset does not follow the campaign's");
-        assert!(crate::sandbox::get().ends_with("gameplay=native,campaign=halo1,campaign_gameplay=halo1"));
+        assert!(crate::sandbox::get().ends_with("gameplay=native,campaign=halo1,campaign_gameplay=halo1,physics=halo1"));
         crate::sandbox::set("native");
     }
 
@@ -830,7 +872,7 @@ mod tests {
             (p.set)(p.values.iter().position(|v| v == name).unwrap());
         };
         select(0, "Halo 2");
-        select(6, "Halo 1");
+        select(7, "Halo 1");
         choose(&store, &CAMPAIGN_SANDBOX, 1);
         choose(&store, &AI_CHARACTERS, 3);
         for row in [ &SANDBOX, &CAMPAIGN_SANDBOX ] {
@@ -864,13 +906,13 @@ mod tests {
         ];
         let offers: Arc<Offers> = Arc::new(move |id, mode| crate::sandbox::offers_in(Some(&sources), id, mode));
         let store = Arc::new(Store::defaults(DEFS));
-        let all = ["Native", "Halo 1", "Halo 2", "Halo 3"];
+        let all = |row: &OptionRow| [if row == &PHYSICS { "The level's own" } else { "Native" }, "Halo 1", "Halo 2", "Halo 3"];
         for row in CAMPAIGN.iter().copied() {
             let pick = pick_with(&store, row, &*offers);
             if row == &CAMPAIGN_SANDBOX || row == &CAMPAIGN_BIPEDS {
                 assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2"], "{}", row.label);
             } else {
-                assert_eq!(pick.values, all, "{}", row.label);
+                assert_eq!(pick.values, all(row), "{}", row.label);
             }
         }
         let page = page_with(Arc::clone(&store), Arc::clone(&offers));
@@ -880,7 +922,7 @@ mod tests {
             if row == &SANDBOX || row == &BIPEDS {
                 assert_eq!(pick.values, ["Native", "Halo 2", "Halo 3"], "{}", row.label);
             } else {
-                assert_eq!(pick.values, all, "{}", row.label);
+                assert_eq!(pick.values, all(row), "{}", row.label);
             }
         }
 

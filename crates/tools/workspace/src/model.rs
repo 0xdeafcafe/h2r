@@ -187,7 +187,7 @@ fn apply_brought(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         None
     };
     if let Some((key, map)) = &source {
-        cx.take(key, map, None).map_err(|why| donor_refusal(why).to_string())?;
+        cx.take(key, map).map_err(|why| donor_refusal(why).to_string())?;
     }
     let donor = asset.map(|asset| {
         asset_compile::Donor::read(asset, cx.set, |id| cx.read_owned_block(id))

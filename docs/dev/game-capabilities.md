@@ -202,13 +202,13 @@ registration (`Capability::required`).
 |---|---|---|
 | `unit.dual_wield`, `hud.dual_wield` | Weapons: the weapon set offers dual wield and is balanced for it (`weapon.dual_wield`, which may be `off`) | let its bipeds hold two and its HUD draw two |
 | `unit.health`, `hud.health` | Gameplay (the sandbox's `health` word) | run its bipeds under any health model and show what the model needs (a health meter for a body that does not heal) |
-| `vehicle.drive` | Gameplay (the sandbox's `movement` word) | drive its vehicles under any game's physics, Halo 1's included |
-| `unit.movement` | Gameplay | move its bipeds under any game's movement |
+| `vehicle.drive` | Physics (the sandbox's `movement` word) | drive its vehicles under any game's physics, Halo 1's included |
+| `unit.movement` | Physics, the same word | move its bipeds under any game's movement |
 
 Halo 2's form is the hub for `vehicle.drive`. A game whose vehicles keep a
 record of their own (Halo 1's `h1mv`) registers a reader (its record into
 Halo 2's form) and a maker (Halo 2's form into its record) in
-`tags::facets`, so every vehicle reaches every gameplay's physics in at most
+`tags::facets`, so every vehicle reaches every physics in at most
 two hops and no game's code names another ([cross-game-data.md](cross-game-data.md#vehicledrive)).
 A game whose vehicles are in Halo 2's form (`host`, Halo 3's) is covered
 both ways with no code.
@@ -216,7 +216,7 @@ both ways with no code.
 ## What a match wants, and the bridge it gets
 
 The mix's axes state what the match wants of each capability (Weapons for
-dual wield, Gameplay for drive, health and movement). The resolver runs at
+dual wield, Gameplay for health, Physics for drive and movement). The resolver runs at
 the level build (cross-game-data decision 4a), once per object and
 capability:
 
@@ -418,8 +418,8 @@ unaffected. This list replaces its slice 5.
 
 ## Not verified
 
-- Slice 1 under each Gameplay in the headless behaviour suite. The route table and the vehicle update's routes are unit-tested (`sim_objects::movement::tests`, `sim_objects::vehicle::tests`, `h1_sim` `gameplay_and_the_definitions_record_pick_whether_halo_1s_step_moves_a_vehicle`).
-- Slice 5 in a running game: the seams' route tables and Halo 2's entries are unit-tested (`sim_objects::bridge`, each seam's `*_routes_by_the_shared_table`, `sim_objects::native::tests`); no match was played. That a gated seam's gaps are rare enough to read: a Halo 2 object under another game's gated seam is a named gap (a Halo 2 weapon, grenade table or projectile under Halo 3's gameplay; a Halo 2 object under Halo 1's gravity), and so is a Halo 3 biped hit under Halo 2's or Halo 1's gameplay.
+- Slice 1 under each Physics in the headless behaviour suite. The route table and the vehicle update's routes are unit-tested (`sim_objects::movement::tests`, `sim_objects::vehicle::tests`, `h1_sim` `gameplay_and_the_definitions_record_pick_whether_halo_1s_step_moves_a_vehicle`).
+- Slice 5 in a running game: the seams' route tables and Halo 2's entries are unit-tested (`sim_objects::bridge`, each seam's `*_routes_by_the_shared_table`, `sim_objects::native::tests`); no match was played. That a gated seam's gaps are rare enough to read: a Halo 2 object under another game's gated seam is a named gap (a Halo 2 weapon, grenade table or projectile under Halo 3's gameplay), and so is a Halo 3 biped hit under Halo 2's or Halo 1's gameplay.
 - The owed answers: `h2 games list` counts them per game; each note names what runs instead.
 - That the Halo 3 HUD draws two weapons: the wield gates and the crosshair split are unit-tested on invented collections (`h3-convert` `hud_tests.rs`), not run on the disc or rendered. The health meter fit on it is unit-tested (`workspace` `sandbox_health_tests.rs`, `halo1_health_with_the_halo3_hud_wraps_the_band_under_the_shield_border_at_the_shields_scale`).
 - Retargeted dual modes in a running game: the build half is tested on fixtures and on the disc store (Blood Gulch under Halo 1 bipeds and Halo 2 weapons: the cyborg takes 56 clips from masterchief, the Elite 93 from dervish; `real_store_dual_wield_follows_the_weapons`, ignored without the store). Playback, the aliased aim overlays and the dropped root motion were not seen.
@@ -433,4 +433,4 @@ unaffected. This list replaces its slice 5.
 | 1 | Where a game declares its answers | a Rust `match` in its own crate, no wildcard arm: a new capability fails every game's build until each answers |
 | 2 | Dual wielding | the weapon set's: the Weapons axis decides whether a match dual wields, since that is how a set is balanced; every biped and HUD must support it (`unit.dual_wield`, `hud.dual_wield` required) |
 | 3 | Health | match-wide like dual wield: the Gameplay axis picks the model; every biped and HUD must support it (`unit.health`, `hud.health` required) |
-| 4 | Halo 1's vehicle physics | match-wide: under Halo 1's gameplay every game's vehicles drive by it, through the hub (`vehicle.drive` required) |
+| 4 | Halo 1's vehicle physics | match-wide: under Halo 1's physics every game's vehicles drive by it, and every biped and loose object moves by it, through the hub (`vehicle.drive` required) |

@@ -744,7 +744,7 @@ pub const SANDBOX_NATIVE: i64 = 0;
 pub const SANDBOX_HALO1: i64 = 1;
 pub const SANDBOX_HALO2: i64 = 2;
 pub const SANDBOX_HALO3: i64 = 3;
-/// [`GAME_SANDBOX`] only: the six axes differ ([`GAME_SANDBOX_HUD`] and
+/// [`GAME_SANDBOX`] only: the seven axes differ ([`GAME_SANDBOX_HUD`] and
 /// the rest); multiplayer only.
 pub const SANDBOX_CUSTOM: i64 = 4;
 /// Take this campaign choice from the campaign sandbox.
@@ -824,7 +824,7 @@ const CAMPAIGN_CONTENT_CHOICES: &[Choice] = &[
 ];
 
 /// The sandbox a level loads in, as a preset: `native` (its own game's), a
-/// sandbox id of the set (`halo1`, `halo2`, `halo3`), or `custom` (the six
+/// sandbox id of the set (`halo1`, `halo2`, `halo3`), or `custom` (the seven
 /// axes differ). Choosing a preset sets every axis to it; changing an axis
 /// sets the preset to the axes' common value, or `custom`
 /// (`crate::sandbox::install`). The id in force is the axes' mix
@@ -849,6 +849,15 @@ pub static GAME_SANDBOX: Def = Def {
     // chosen per game.
     menu: None,
 };
+
+/// [`GAME_SANDBOX_PHYSICS`]'s choices: the same games, with the level's own
+/// said in full.
+pub(crate) const PHYSICS_CHOICES: &[Choice] = &[
+    Choice { label: "The level's own", ..AXIS_CHOICES[0] },
+    AXIS_CHOICES[1],
+    AXIS_CHOICES[2],
+    AXIS_CHOICES[3],
+];
 
 macro_rules! sandbox_axis {
     ($name:ident, $key:literal, $label:literal, $help:literal, $where:literal) => {
@@ -906,7 +915,7 @@ sandbox_axis!(
     GAME_SANDBOX_BIPEDS,
     "game.sandbox.bipeds",
     "Player",
-    "Which game's player units and falling damage a level plays with. Campaign Evolved tuning uses source player numbers with a borrowed host body.",
+    "Which game's player units a level plays with. Campaign Evolved tuning uses source player numbers with a borrowed host body.",
     "a multiplayer game's Sandbox Options page",
     CONTENT_AXIS_CHOICES
 );
@@ -921,7 +930,7 @@ sandbox_axis!(
     GAME_SANDBOX_GAMEPLAY,
     "game.sandbox.gameplay",
     "Gameplay",
-    "Whose movement, physics, damage and health rules a level plays with: Halo 1's (health has no body regeneration, with health packs and a health meter), Halo 2's or Halo 3's (shields with recharging health).",
+    "Whose damage and health rules a level plays with: Halo 1's (health has no body regeneration, with health packs and a health meter), Halo 2's or Halo 3's (shields with recharging health).",
     "a game's Sandbox page"
 );
 sandbox_axis!(
@@ -994,18 +1003,44 @@ campaign_axis!(
     GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
     "game.sandbox.campaign.gameplay",
     "Gameplay",
-    "movement, damage and health rules"
+    "damage and health rules"
 );
 
-/// The six axes the `game.sandbox` preset covers, in id order
+/// How everything in a match moves (`vfs::level_map::Mix::physics`,
+/// docs/games/h1/physics.md, "One physics for the match"). One value for
+/// the campaign and multiplayer; every page that shows it shows this one.
+pub static GAME_SANDBOX_PHYSICS: Def = Def {
+    key: "game.sandbox.physics",
+    label: "Physics",
+    help: "How everything moves: players, AI, every vehicle, thrown grenades, \
+           loose objects, jumps and falls, in the campaign and in multiplayer, \
+           whichever game each thing comes from. Native is the level's own \
+           game's. Halo 3 has no vehicle physics here, so choosing it moves \
+           players and vehicles alike with Halo 2's. Applies at the level's \
+           next load, or at once with the debug menu's Apply to this game \
+           (docs/games/h1/asset-store.md).",
+    kind: Kind::Choice(PHYSICS_CHOICES),
+    default: Value::Int(SANDBOX_NATIVE),
+    env: None,
+    flag: None,
+    aliases: &[],
+    parse_env: None,
+    apply: Apply::Live,
+    scope: Scope::Sim,
+    tier: Tier::User,
+    menu: None,
+};
+
+/// The seven axes the `game.sandbox` preset covers, in id order
 /// (`vfs::level_map::Mix::AXES`).
-pub static SANDBOX_AXES: [&Def; 6] = [
+pub static SANDBOX_AXES: [&Def; 7] = [
     &GAME_SANDBOX_HUD,
     &GAME_SANDBOX_WEAPONS,
     &GAME_SANDBOX_VEHICLES,
     &GAME_SANDBOX_BIPEDS,
     &GAME_SANDBOX_GAMEPLAY,
     &GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
+    &GAME_SANDBOX_PHYSICS,
 ];
 
 /// Every setting in mixed sandbox id order, including the campaign choices.
@@ -1023,6 +1058,7 @@ pub static SANDBOX_ALL: [&Def; vfs::level_map::Mix::AXES.len()] = [
     &GAME_SANDBOX_CAMPAIGN_BIPEDS,
     &GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
     &GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
+    &GAME_SANDBOX_PHYSICS,
 ];
 
 fn choice_name(def: &Def, store: &Store) -> &'static str {
@@ -1071,6 +1107,7 @@ pub fn sandbox_mix(store: &Store) -> vfs::level_map::Mix {
             bipeds: different(&GAME_SANDBOX_CAMPAIGN_BIPEDS, campaign),
             gameplay: different(&GAME_SANDBOX_CAMPAIGN_GAMEPLAY, gameplay),
         },
+        physics: choice_name(&GAME_SANDBOX_PHYSICS, store).to_owned(),
     }
 }
 
@@ -1381,6 +1418,7 @@ pub static ALL: &[&Def] = &[
     &GAME_SANDBOX_CAMPAIGN_BIPEDS,
     &GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
     &GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
+    &GAME_SANDBOX_PHYSICS,
     &SUPERBOUNCE_TUTORIAL_SEEN,
     &SUPERBOUNCE_FALL_ASSIST,
     &PLAYER_BOT,
@@ -2034,9 +2072,10 @@ mod tests {
                 "game.sandbox.campaign.bipeds",
                 "game.sandbox.campaign.gameplay",
                 "game.sandbox.multiplayer.characters",
+                "game.sandbox.physics",
             ]
         );
-        assert_eq!(SANDBOX_AXES.len(), 6, "the multiplayer preset covers six axes");
+        assert_eq!(SANDBOX_AXES.len(), 7, "the multiplayer preset covers seven axes");
         assert_eq!(GAME_SANDBOX.parse("custom").unwrap(), Value::Int(SANDBOX_CUSTOM));
         assert!(GAME_SANDBOX_HUD.parse("custom").is_err(), "an axis has no custom");
         for def in [&GAME_SANDBOX_WEAPONS, &GAME_SANDBOX_BIPEDS, &GAME_SANDBOX_CAMPAIGN_WEAPONS, &GAME_SANDBOX_CAMPAIGN_BIPEDS] {
@@ -2068,6 +2107,8 @@ mod tests {
         }
         s.set(GAME_SANDBOX_GAMEPLAY.key, Value::Int(SANDBOX_HALO2)).unwrap();
         s.set(GAME_SANDBOX_CAMPAIGN.key, Value::Int(SANDBOX_HALO3)).unwrap();
+        assert!(sandbox_id(&s).ends_with(",physics=native"), "the campaign's All leaves the one physics");
+        s.set(GAME_SANDBOX_PHYSICS.key, Value::Int(SANDBOX_HALO3)).unwrap();
         let base = sandbox_mix(&s);
         assert_eq!(base.for_campaign().id(), "halo3");
         for (d, value) in [

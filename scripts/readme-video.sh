@@ -42,9 +42,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 mix_names=(mix-oldmombasa mix-cartographer mix-guardian mix-coagulation)
 mix_levels=(03a_oldmombasa halo1_b30 halo3_guardian coagulation)
 mix_sets=(
-  "game.sandbox=halo1 game.sandbox.campaign=halo1"
+  "game.sandbox=halo1 game.sandbox.campaign=halo1 game.sandbox.physics=halo1"
   "game.sandbox.characters=halo2 game.sandbox.campaign.weapons=halo3"
-  "game.sandbox.hud=halo1 game.sandbox.gameplay=halo1"
+  "game.sandbox.hud=halo1 game.sandbox.gameplay=halo1 game.sandbox.physics=halo1"
   "game.sandbox.vehicles=halo3 game.sandbox.weapons=halo1"
 )
 names=(oldmombasa deltaapproach ascension "${scene_names[@]}" "${mix_names[@]}")

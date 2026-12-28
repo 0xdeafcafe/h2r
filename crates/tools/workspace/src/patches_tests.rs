@@ -219,25 +219,20 @@ fn a_take_applies_where_the_tag_is_lacking_and_lowers_to_a_take_file() {
     assert_eq!(receipt.maps["midship"].skips[0].why, "the map holds it already");
 }
 
+/// A vehicle has no physics of its own to name: the match's moves it.
 #[test]
-fn a_taken_vehicles_physics_are_in_its_file() {
-    let take = |tag: &str, drive: &str| {
-        let mut p = Patch::take("p-0001", tag, "halo1_bloodgulch", None, names(&["zanzibar"])).unwrap();
-        p.take.as_mut().unwrap().drive = Some(drive.into());
-        p
-    };
-    let jeep = take("vehi:halo1\\jeep", "vehi:v\\warthog");
-    jeep.check().unwrap();
-    let again = parse(&patches::text(std::slice::from_ref(&jeep)).unwrap()).unwrap();
-    assert_eq!(again[0].take, jeep.take);
-    assert!(take(BR, "vehi:v\\warthog").check().unwrap_err().contains("physics"), "a weapon has none");
-    assert!(take("vehi:halo1\\jeep", BR).check().unwrap_err().contains("physics"));
-
+fn a_take_that_names_a_vehicles_physics_is_an_unknown_key() {
     let read = |text: &str| crate::tagitem::taken(text.as_bytes());
-    let taken = read("take: 'halo1_bloodgulch'\ndrive: 'vehi:v\\warthog'\n").unwrap().unwrap();
-    assert_eq!(taken.drive.unwrap().path, "v\\warthog");
-    assert!(read("take: 'halo1_bloodgulch'\ndrive: 'weap:v\\gun'\n").unwrap().is_err());
+    assert_eq!(read("take: 'halo1_bloodgulch'\n").unwrap().from, "halo1_bloodgulch");
+    assert!(read("take: 'halo1_bloodgulch'\ndrive: 'vehi:v\\warthog'\n").is_none());
     assert!(read("like: 'vehi:v\\warthog'\n").is_none());
+
+    let jeep = Patch::take("p-0001", "vehi:halo1\\jeep", "halo1_bloodgulch", None, names(&["zanzibar"])).unwrap();
+    jeep.check().unwrap();
+    let said = patches::text(std::slice::from_ref(&jeep)).unwrap();
+    assert_eq!(parse(&said).unwrap()[0].take, jeep.take);
+    let why = serde_yaml_ng::from_str::<patches::TakeOp>("from: halo1_bloodgulch\ndrive: x\n").unwrap_err().to_string();
+    assert!(why.contains("drive"), "{why}");
 }
 
 #[test]

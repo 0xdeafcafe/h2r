@@ -13,7 +13,7 @@
 //! has it ([`super::place_bring`]), never its geometry.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 
@@ -146,10 +146,6 @@ pub struct Thing {
     /// The levels that have it, by stem. For a ready one, those that hold it
     /// cleanly, the one its picture and model are read from first.
     pub levels: Vec<String>,
-    /// For a ready vehicle, the Halo 2 vehicle whose physics it can run in
-    /// place of its own game's ([`super::place_bring`]), or why it has no
-    /// such choice.
-    pub physics: Option<Result<TagKey, String>>,
 }
 
 impl Thing {
@@ -246,9 +242,8 @@ struct Raw {
     levels: Vec<String>,
 }
 
-/// Reads `game`'s shelf from the tags tree at `root` and `sources`. `data`
-/// has the packages.
-fn read(game: Game, root: PathBuf, data: &Path, sources: &[Listed], registry: &Registry) -> Shelf {
+/// Reads `game`'s shelf from the tags tree at `root` and `sources`.
+fn read(game: Game, root: PathBuf, sources: &[Listed], registry: &Registry) -> Shelf {
     let store = read_kept(&root);
     let mut raw: BTreeMap<TagKey, Raw> = converted(game, &store);
     let mut problems = Vec::new();
@@ -278,14 +273,7 @@ fn read(game: Game, root: PathBuf, data: &Path, sources: &[Listed], registry: &R
             }
         }
     }
-    let mut things = named(game, raw);
-    let mut vehicles = things.iter_mut().filter(|t| t.kind == Kind::Vehicles && t.state == State::Ready).peekable();
-    if vehicles.peek().is_some() {
-        let (sandboxes, _) = ::workspace::sandbox::of_set(&super::assets::read_set(data).loaded());
-        for t in vehicles {
-            t.physics = Some(::workspace::take::halo2_physics(&root, &sandboxes, &t.key));
-        }
-    }
+    let things = named(game, raw);
     Shelf { things, problems }
 }
 
@@ -328,7 +316,7 @@ fn named(game: Game, raw: BTreeMap<TagKey, Raw>) -> Vec<Thing> {
         let mut things: Vec<Thing> = rows
             .into_iter()
             .zip(names)
-            .map(|((key, r), name)| Thing { id: format!("tag:{}", key_text(&key)), key, name, kind, state: r.state, levels: r.levels, physics: None })
+            .map(|((key, r), name)| Thing { id: format!("tag:{}", key_text(&key)), key, name, kind, state: r.state, levels: r.levels })
             .collect();
         things.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
         out.append(&mut things);
@@ -384,11 +372,11 @@ impl App {
     }
 
     fn read_other_game(&mut self, game: Game) {
-        let (root, data, sources) = (self.tags_root(), self.data_root(), self.other_sources(game));
+        let (root, sources) = (self.tags_root(), self.other_sources(game));
         let (tx, rx) = mpsc::channel();
         self.other_games.stale.remove(game.dir());
         let started = std::thread::Builder::new().name("studio-other-games".into()).spawn(move || {
-            let _ = tx.send(read(game, root, &data, &sources, &super::level_catalog::registry()));
+            let _ = tx.send(read(game, root, &sources, &super::level_catalog::registry()));
         });
         match started {
             Ok(_) => self.other_games.reading = Some((game, rx)),
@@ -502,14 +490,6 @@ impl App {
             return Ok((game, stem));
         }
         Ok((game, self.converted_tags().clean_donor(key, None)?.map.clone()))
-    }
-
-    /// Say `id` of `game`'s shelf can run the physics of `halo2` (tests).
-    #[cfg(test)]
-    pub(crate) fn other_games_physics_for_test(&mut self, game: Game, id: &str, halo2: &TagKey) {
-        let shelf = self.other_games.shelves.get_mut(game.dir()).expect("the shelf is read");
-        let thing = Arc::make_mut(shelf).things.iter_mut().find(|t| t.id == id).expect("it is on the shelf");
-        thing.physics = Some(Ok(halo2.clone()));
     }
 
     /// Waits for what is being read (tests).

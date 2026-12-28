@@ -153,34 +153,19 @@ fn what_cannot_be_taken_says_why() {
     }
 }
 
+/// No vehicle has physics of its own: the match's Physics moves them all.
 #[test]
-fn a_halo_1_vehicle_runs_its_own_physics_until_halo_2s_are_chosen() {
+fn a_taken_vehicle_has_no_physics_to_choose() {
     const CART: &str = "vehi:halo1\\vehicles\\cart\\cart";
     let t = Temp::new("other-games-physics");
     let (mut api, mut app) = level(&t, &[PISTOL, CART]);
-    let id = format!("tag:{CART}");
-    let ask = |set: Value| json!({"id": id, "set": set});
     halo1(&mut api, &mut app, json!({}));
     app.other_games_wait_for_test();
-    // The invented cart has no movement record, so it has nothing to choose.
-    assert_eq!(code_of(api.call(&mut app, m::OTHER_GAMES_PHYSICS, ask(json!("halo2")))), code::REFUSED);
-    assert_eq!(code_of(api.call(&mut app, m::OTHER_GAMES_PHYSICS, json!({"id": format!("tag:{PISTOL}")}))), code::REFUSED);
-
-    let warthog = ::workspace::edits::parse_key("vehi:v\\warthog").unwrap();
-    app.other_games_physics_for_test(h1_store::key::Game::Halo1, &id, &warthog);
-    let v = call(&mut api, &mut app, m::OTHER_GAMES_PHYSICS, json!({"id": id}));
-    assert_eq!((&v["physics"], &v["as"]), (&json!("own"), &json!("vehi:v\\warthog")), "{v}");
+    let methods: Vec<_> = super::super::other_games::OtherGamesApi.methods().iter().map(|m| m.name).collect();
+    assert_eq!(methods, [m::OTHER_GAMES_LIST, m::OTHER_GAMES_TAKE]);
     call(&mut api, &mut app, m::PLACE_SCATTER, stroke(item(CART), json!({"bring": true, "count": 1})));
-    let v = call(&mut api, &mut app, m::OTHER_GAMES_PHYSICS, ask(json!("halo2")));
-    assert!(v["physics"] == "halo2" && v["said"].as_str().unwrap().contains("Save"), "{v}");
-    assert!(takes(&app).is_empty(), "nothing is written before Save");
-
-    let drive = |app: &App| app.patches_read("br").unwrap()[0].take.as_ref().unwrap().drive.clone();
     app.dispatch(Action::Save);
-    assert_eq!((takes(&app), drive(&app).as_deref()), (vec![CART.to_owned()], Some("vehi:v\\warthog")));
-    // The take is there now, so its file changes at once.
-    let v = call(&mut api, &mut app, m::OTHER_GAMES_PHYSICS, ask(json!("own")));
-    assert_eq!((&v["physics"], drive(&app)), (&json!("own"), None), "{v}");
-    let v = call(&mut api, &mut app, m::OTHER_GAMES_PHYSICS, ask(json!("own")));
-    assert_eq!(v["said"], Value::Null, "it was so");
+    assert_eq!(takes(&app), [CART.to_owned()]);
+    let written = app.patches_read("br").unwrap()[0].take.clone().unwrap();
+    assert!(serde_json::to_value(&written).unwrap().get("drive").is_none());
 }

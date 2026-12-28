@@ -210,8 +210,20 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
             draft.error = None;
         }
     });
+    dialog_row(ui, "Physics", |width| {
+        let now = draft.staged.sandbox.physics();
+        let on = setup::PHYSICS.iter().position(|(id, _)| *id == now).unwrap_or(setup::PHYSICS.len());
+        let shown = setup::PHYSICS.get(on).map_or(now.as_str(), |p| p.1);
+        let tip = Tip::new("Physics", setup::PHYSICS_DOES);
+        if let Some(i) = Combo::new("play-setup-physics", tip, shown, width).choose(ui, &setup::PHYSICS.map(|p| p.1), on) {
+            match draft.staged.sandbox.with_physics(setup::PHYSICS[i].0) {
+                Ok(sandbox) => (draft.staged.sandbox, draft.error) = (sandbox, None),
+                Err(why) => draft.error = Some(why),
+            }
+        }
+    });
     let mix = dialog_row(ui, "", |_| {
-        Button::new("sandbox-mix", "Mix sources…", "Chooses the six parts for multiplayer and campaign").tone(Tone::Link).show(ui)
+        Button::new("sandbox-mix", "Mix sources…", "Chooses each part for multiplayer and campaign").tone(Tone::Link).show(ui)
     });
     if mix {
         return match super::sandbox::open_mixer(app, draft.staged.sandbox.id()) {
@@ -422,7 +434,7 @@ mod tests {
                 let audit = kit::audit::forms();
                 audit.assert_aligned();
                 let fields: Vec<_> = audit.rows.iter().filter(|r| !r.1.is_empty()).collect();
-                assert_eq!(fields.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), ["Sandbox", "Primary", "Secondary", "Grenades"]);
+                assert_eq!(fields.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), ["Sandbox", "Physics", "Primary", "Secondary", "Grenades"]);
                 for (_, label, _, edges, actual) in fields {
                     assert!((actual[1] - edges[1]).abs() <= 1.0, "{label}: {actual:?} vs {edges:?}");
                 }

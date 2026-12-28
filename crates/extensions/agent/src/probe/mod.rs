@@ -361,13 +361,13 @@ pub(crate) fn store_json(handle: u32) -> Option<Value> {
     Some(Value::Object(reports.iter().map(|(name, fields)| ((*name).to_owned(), fields_json(fields))).collect()))
 }
 
-/// `probe.move`'s `model` and `gaps`: the match's movement model and the
+/// `probe.move`'s `model` and `gaps`: the match's physics and the
 /// named gaps hit so far, the definitions that lack the model's data
 /// (`definition`) and the steps' `Unported` answers (`unported`).
 fn model_json() -> Value {
     use sim_objects::{movement, steps};
     json!({
-        "model": movement::model().to_string(),
+        "model": movement::physics().to_string(),
         "gaps": {
             "definition": movement::gaps().iter().map(|g| json!({
                 "model": g.model.to_string(),

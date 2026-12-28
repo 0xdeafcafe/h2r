@@ -1160,7 +1160,7 @@ impl Play {
         let mut setup = setup::Setup::default();
         if let Some(game) = physics {
             let mut mix = vfs::level_map::Mix::uniform("native");
-            mix.gameplay = game.name().to_owned();
+            mix.physics = game.name().to_owned();
             setup.sandbox = setup::Sandbox::from_mix(&mix)?;
         }
         let mut launch = self.prepare_with_copy(app, None, None, None, None, Some(setup))?;

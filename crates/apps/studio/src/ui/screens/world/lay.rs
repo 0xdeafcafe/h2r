@@ -194,9 +194,6 @@ impl Lay {
         if preview::show(ui, card, preview::Preview::Place(&facts)).is_some_and(|hit| hit.clicked || hit.return_pressed(ui)) {
             cx.app.world.pieces_asked = true;
         }
-        if model {
-            other_games::physics(cx, id);
-        }
     }
 
     fn like(&mut self, cx: &mut Cx<'_, '_>, id: &str) {

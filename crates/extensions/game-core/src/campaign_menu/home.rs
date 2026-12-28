@@ -522,10 +522,10 @@ mod tests {
             [
                 "Difficulty",
                 "Legendary",
-                "Skulls on",
-                "2",
                 "Gameplay",
                 "Halo 1",
+                "Physics",
+                "Halo 2",
                 "HUD",
                 "Halo 3",
                 "Weapons",

@@ -250,8 +250,6 @@ pub(crate) struct State {
     asset_hashes: BTreeMap<TagKey, Sha256>,
     /// What takes brought from converted levels.
     brought: crate::take::Brought,
-    /// The taken vehicles on another's physics, and on whose.
-    driven: BTreeMap<TagKey, TagKey>,
     /// Set just before an item fails in a way that is a refusal.
     refusal: Option<()>,
     report: Report,
@@ -341,16 +339,11 @@ impl Cx<'_> {
     }
 
     /// Add `key` as the map `from` holds it, and what it names that the map
-    /// lacks (`crate::take`), a vehicle on the physics of `drive`. A tag an
-    /// earlier take brought is there already, on the physics it was brought
-    /// with. One this machine cannot read, or the map cannot take, is a
-    /// refusal.
-    pub(crate) fn take(&mut self, key: &TagKey, from: &str, drive: Option<&TagKey>) -> Result<(), String> {
+    /// lacks (`crate::take`). A tag an earlier take brought is there already.
+    /// One this machine cannot read, or the map cannot take, is a refusal.
+    pub(crate) fn take(&mut self, key: &TagKey, from: &str) -> Result<(), String> {
         if self.find(key).is_some() {
-            return match self.state.driven.get(key) == drive {
-                true => Ok(()),
-                false => Err(format!("taking {key} from {from}: the map has it already, on other physics, and holds one of it")),
-            };
+            return Ok(());
         }
         let map = self.map;
         // Its sounds' rows join the map's gestalt.
@@ -362,14 +355,11 @@ impl Cx<'_> {
             self.touch(*id)?;
         }
         let taken = match self.assets.as_deref_mut() {
-            Some(assets) => assets.take(self.set, key, from, drive, map, &mut self.state.brought),
+            Some(assets) => assets.take(self.set, key, from, map, &mut self.state.brought),
             None => Err(crate::take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from"))),
         };
         match taken {
             Ok(taken) => {
-                if let Some(drive) = drive {
-                    self.state.driven.insert(key.clone(), drive.clone());
-                }
                 for k in taken.keys {
                     if let Some(id) = self.find(&k) {
                         self.note_added(&k, id);

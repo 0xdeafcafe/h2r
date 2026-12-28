@@ -389,8 +389,9 @@ A mixed sandbox ID starts with `mix:hud=A,weapons=B,vehicles=C,bipeds=D,gameplay
 | `hud` | `hud`, `player.alarms`, `scoreboard`, the announcer part of `globals`; the HUD of each player unit, Elite and weapon, by the role ladder (see below) |
 | `weapons` | roles `weapon.*` and `equipment.*`, `weapon_list`, `starting`, `player.arms`, `player.campaign_arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
-| `bipeds` | `player` units, the falling-damage and water-sound parts of `globals` |
-| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `player_globals`, the numbers the movement step reads from the globals; `movement`, whose game's biped and vehicle step and vehicle behaviours the match runs (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none; `native` runs each vehicle by its own format, [physics.md](physics.md#which-objects)); `materials`, Halo 3's ported global materials |
+| `bipeds` | `player` units, the water-sound part of `globals` |
+| `physics` | `movement`, the game whose physics moves players, AI, vehicles, grenades and loose objects ([physics.md](physics.md#one-physics-for-the-match)), and the falling-damage part of `globals`. One value for campaign and multiplayer, defaulting to `gameplay` in IDs that omit it |
+| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `player_globals`, the player numbers and grenade slots in the globals; `rules`, whose damage, shields, melee and weapon rules the match runs (the sandbox's `movement` word); `materials`, Halo 3's ported global materials |
 | `campaign` | the campaign preset |
 | `characters` | campaign AI bodies and character aliases, defaulting to `campaign` |
 | `campaign_hud`, `campaign_weapons`, `campaign_vehicles`, `campaign_bipeds` | the corresponding rows above, each defaulting to `campaign` |
@@ -568,13 +569,14 @@ Tests (`crates/extensions/game-core/src/map_copy/ready_tests.rs`): `a_held_copy_
 | `game.sandbox.hud` | `native` (default), `halo1`, `halo2`, `halo3`: the HUD style, HUD alarms and announcer | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.weapons` | the same: weapons, equipment, grenades and first-person arms | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.vehicles` | the same: vehicles | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
-| `game.sandbox.bipeds` | the same: player units, falling damage and water sounds | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.bipeds` | the same: player units and water sounds | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.multiplayer.characters` | the same: AI allies and enemies, including the Elite in [built-in Firefight kits](../../formats/firefight/firefight.md) | next multiplayer load |
-| `game.sandbox.gameplay` | the same: whose movement, physics, damage and health rules run. Halo 1 uses health packs and a health meter. Halo 2 and 3 recharge health and shields. During recorded motion and scripted hover, [vehicles use their own physics](physics.md#which-objects) | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.gameplay` | the same: whose damage and health rules run. Halo 1 uses health packs and a health meter. Halo 2 and 3 recharge health and shields | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.physics` | the same: whose physics moves everything in the match, campaign and multiplayer alike ([physics.md](physics.md#one-physics-for-the-match)) | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.campaign` | campaign preset, one of `native` (default), `halo1`, `halo2`, `halo3` | next campaign load or [sandbox.apply](#applying-to-the-game-in-play) |
 | `game.sandbox.campaign.hud`, `game.sandbox.campaign.gameplay`, `game.sandbox.campaign.bipeds`, `game.sandbox.characters`, `game.sandbox.campaign.weapons`, `game.sandbox.campaign.vehicles` | `sandbox` (inherit the campaign preset, default), `native`, `halo1`, `halo2`, `halo3` | next campaign load or [sandbox.apply](#applying-to-the-game-in-play) |
 
-**All** replaces all six choices for the current mode, even when the player picks the same game again. Changing one row leaves the others alone. **All** shows **Custom** when the rows differ. Campaign and multiplayer save separate choices.
+**All** replaces all seven choices for the current mode, even when the player picks the same game again. Changing one row leaves the others alone. **All** shows **Custom** when the rows differ. Campaign and multiplayer save separate choices, except **Physics**, which is one value both pages show and set.
 
 Campaign stores inherited choices as `sandbox`. Each row shows its effective game. **Native** uses the level's game.
 
@@ -583,6 +585,7 @@ preset unless the command names it separately. For command lines that
 set `--set game.sandbox.gameplay=<id>`, that choice applies to campaign
 too if the campaign Gameplay setting is absent from both file and flags.
 Changing multiplayer Gameplay in the menu leaves campaign Gameplay alone.
+Neither changes `game.sandbox.physics`; a full mix or preset ID does.
 
 `SandboxSource::character_unit` reads the character’s unit at `+0xc`.
 Rank-specific bipeds can share a model at `+0x34` with the base biped.
@@ -594,16 +597,16 @@ variant’s character identity, perception, promotion links and squad
 orders stay intact. A role marked `keep` retains its original body and
 graph. A role marked `none` cannot supply a required squad member.
 
-Both pages use **All**, **Gameplay**, **HUD**, **Weapons**, **Vehicles**,
+Both pages use **All**, **Gameplay**, **Physics**, **HUD**, **Weapons**, **Vehicles**,
 **Player** and **AI Characters** in that order (`game_core::h1_options`).
 
 | Page | Entry point |
 |---|---|
 | Multiplayer and Firefight | Game Setup → **Sandbox Options** (`game_core::h1_options_row`, `content/ui/screens/h1-options.yaml`) |
-| Campaign | Skulls → **Sandbox** (`skulls.sandbox`, `h1_options::CampaignPage`). **Review Mission** precedes the seven settings. |
+| Campaign | Skulls → **Sandbox** (`skulls.sandbox`, `h1_options::CampaignPage`). **Review Mission** precedes the eight settings. |
 
 A opens a picker with **Native** and the installed games. **All** and **Player** list games that supply a player for the current mode.
-The other five rows also list games installed for the other mode. A saved choice remains visible until the player changes it.
+The other six rows also list games installed for the other mode. A saved choice remains visible until the player changes it.
 
 The lobby shows "Sandbox: Other Game" when any multiplayer option differs from `native`.
 
@@ -669,7 +672,7 @@ and the HUD read the loaded level's record:
 | `health::model_for_map` (`model_of`) | the entry's `health` | Halo 2's |
 | `hud::style_for_map` (`style_of`) | the entry's `hud` | Halo 2's |
 | `loaded_map::republish` into `sim_tags::formats` | the entry's `formats` | by path (`loaded_map::carry`): `halo1\` and `halo3\` tags their game's, every other Halo 2's |
-| `loaded_map::republish` into `sim_objects::movement` | the entry's `movement` | Halo 2's |
+| `loaded_map::republish` into `sim_objects::movement` | the entry's `rules` and `movement` (the physics) | Halo 2's |
 
 `H2_HEALTH_MODEL` stays the debug override
 ([health.md](../h1-runtime/health.md), "The switch"). The

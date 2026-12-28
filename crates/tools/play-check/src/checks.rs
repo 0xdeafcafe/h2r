@@ -273,9 +273,7 @@ fn phase<E>(
 
 pub(crate) fn choose_physics<E>(run: &mut Checks<'_, E>, physics: Option<Game>) -> Result<(), Fault> {
     let choice = physics.map_or("native", Game::name);
-    for key in ["game.sandbox.gameplay", "game.sandbox.campaign.gameplay"] {
-        run.call("settings.set", json!({"key":key,"value":choice}))?;
-    }
+    run.call("settings.set", json!({"key":"game.sandbox.physics","value":choice}))?;
     Ok(())
 }
 

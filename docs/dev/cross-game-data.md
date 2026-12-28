@@ -37,7 +37,7 @@ rule that must hold: no code, in any crate, names two games.
 | Model | a game's way of running a facet, named by a word its crates register (`halo2` is the host's) |
 | Home | the model an object's facet was tuned for: its source game |
 | Role | the sandbox table's name for a slot (`weapon.rifle.automatic`, `player.multiplayer`) |
-| Axis | a part of a mix (`hud`, `weapons`, `vehicles`, `bipeds`, `gameplay`), each naming one sandbox |
+| Axis | a part of a mix (`hud`, `weapons`, `vehicles`, `bipeds`, `gameplay`, `physics`), each naming one sandbox |
 | Donor | the object another sandbox has in the same role, whose facet fills a gap |
 
 ## The facet
@@ -58,7 +58,7 @@ unchanged (**Design**).
 
 | Property of a facet | Values | Decides |
 |---|---|---|
-| Axis | `hud`, `weapons`, `vehicles`, `bipeds`, `gameplay` | which sandbox of the mix owns it |
+| Axis | `hud`, `weapons`, `vehicles`, `bipeds`, `gameplay`, `physics` | which sandbox of the mix owns it |
 | Fit | `portable`: numbers and references that do not depend on the body. `bound`: tied to the object's own model, skeleton, shapes or animations | whether a donor's value may be copied onto another object |
 | Absent | `none` is a value (a weapon with no lock-on); a missing facet is a gap | whether the build must act |
 | Field class | `feel` (numbers the step reads), `show` (sounds, effects, art), `link` (a tag reference) | a fill copies `feel` and `link`, never `show` |
@@ -80,7 +80,7 @@ whose sandbox gives them through its own tables.
 | Kind | Facet | Holds | Axis | Fit |
 |---|---|---|---|---|
 | unit | `unit.hud` | the HUD the unit draws (ladder) | `hud` | portable |
-| | `unit.movement` | jump, landing, slopes, crouch, gravity scale | `gameplay` | portable |
+| | `unit.movement` | jump, landing, slopes, crouch, gravity scale | `physics` | portable |
 | | `unit.vitality` | body and shield points, recharge, stun, the health model | `gameplay` | portable |
 | | `unit.melee` | reach, lunge, damage, the empty and clash blows | `gameplay` | portable |
 | | `unit.grenades` | slots, counts, throw launch | `weapons` | portable |
@@ -90,13 +90,13 @@ whose sandbox gives them through its own tables.
 | | `weapon.triggers` | triggers, barrels, charge, heat | `weapons` | bound |
 | | `weapon.aim` | aim assist, magnetism, lock-on | `weapons` | bound |
 | | `weapon.melee` | the weapon's own blows | `weapons` | bound |
-| vehicle | `vehicle.drive` | physics type, engine, gears, ground laws, friction points (ladder, refit: [below](#vehicledrive)) | `gameplay` | bound |
+| vehicle | `vehicle.drive` | physics type, engine, gears, ground laws, friction points (ladder, refit: [below](#vehicledrive)) | `physics` | bound |
 | | `vehicle.behaviour` | flight, hover, turret and detach rules | `vehicles` | bound |
 | | `vehicle.seats` | seats and their weapons | `vehicles` | bound |
 | HUD | `hud.parts` | named parts: shield meter, health meter, grenades, sensor frame, scoreboard | `hud` | portable |
 | | `hud.sensor` | the motion sensor's centre per screen mode | `hud` | portable |
 | | `hud.alarms` | warning sounds | `hud` | portable |
-| globals | `globals.grenades`, `.falling`, `.water`, `.announcer`, `.materials` | the globals sheet's parts | `weapons`, `bipeds`, `bipeds`, `hud`, `gameplay` | portable |
+| globals | `globals.grenades`, `.falling`, `.water`, `.announcer`, `.materials` | the globals sheet's parts | `weapons`, `physics`, `bipeds`, `hud`, `gameplay` | portable |
 
 Equipment has no facet and no fill: an `equipment.*` role stays `none` in
 every sandbox. A look is not a facet: a shader stays its own game's and is
@@ -195,13 +195,13 @@ Worked rows, all from the one ladder:
 | `hud=halo2,vehicles=halo3` | Halo 3's Warthog, `vehicle.prompts` | 2 | each prompt whose text no stored list holds: Halo 2's Warthog's, seat by seat of a kind; the rest its own, carried |
 | `hud=halo2,weapons=halo3` | Halo 3's turrets, `weapon.hud` | none-row | their own (Halo 2 says `none`) |
 | `hud=halo2,bipeds=halo3` | Halo 3's Elite, `unit.hud` | 2 | Halo 2's multiplayer Elite HUD |
-| `bipeds=halo2,gameplay=halo3` | Halo 2's Spartan, `unit.movement` | 2 | Halo 3's Spartan's numbers, Halo 3's step |
+| `bipeds=halo2,physics=halo3` | Halo 2's Spartan, `unit.movement` | 2 | Halo 3's Spartan's numbers, Halo 3's step |
 | the same | a Halo 2 Grunt, `unit.movement` | 4 | Halo 3's kind donor's numbers |
 | `hud=halo2,gameplay=halo1` | the HUD, `hud.parts.health_meter` | 2 | the part Halo 2's sandbox declares for a model that shows health |
 | `halo1` | the borrowed Elite, `unit.hud` | 4 | the multiplayer cyborg's (`unit.camera` and `unit.vitality` stay Elite row fields until slice 4) |
-| `vehicles=halo2,gameplay=halo3` | Halo 2's Warthog, `vehicle.drive` | 1 | its own (Halo 2's `homes`: `halo2`, `halo3`) |
-| `vehicles=halo2,gameplay=halo1` | Halo 2's Warthog, `vehicle.drive` | 2 | an `h1mv` record of its own friction points and Halo 1's Warthog's tuning ([below](#vehicledrive)) |
-| `vehicles=halo1,gameplay=halo2` | Halo 1's Warthog, `vehicle.drive` | 2 | Halo 2's Warthog's drive on Halo 1's own mass points ([below](#vehicledrive)) |
+| `vehicles=halo2,physics=halo3` | Halo 2's Warthog, `vehicle.drive` | 1 | its own (Halo 2's `homes`: `halo2`, `halo3`) |
+| `vehicles=halo2,physics=halo1` | Halo 2's Warthog, `vehicle.drive` | 2 | an `h1mv` record of its own friction points and Halo 1's Warthog's tuning ([below](#vehicledrive)) |
+| `vehicles=halo1,physics=halo2` | Halo 1's Warthog, `vehicle.drive` | 2 | Halo 2's Warthog's drive on Halo 1's own mass points ([below](#vehicledrive)) |
 
 A HUD part works the same way in both directions. A model declares the
 parts it needs drawn (`health_meter` for a model with lasting health). A
@@ -224,8 +224,8 @@ donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its it
 ### `vehicle.drive`
 
 A bound facet the build fills both ways (`sandbox_source/vehicle_drive.rs`).
-A vehicle whose drive is not at home under the gameplay axis's model
-climbs to a donor of its type: the gameplay sandbox's vehicle of its role
+A vehicle whose drive is not at home under the physics axis's model
+climbs to a donor of its type: the physics sandbox's vehicle of its role
 or alias, else its `donors.vehicle.type<N>` row. A role or alias donor of
 another type is skipped for the type row (a Mongoose aliased to Halo 1's
 Ghost takes no hover words).
@@ -238,24 +238,25 @@ movement step and by `boot::install_tag_definitions`
 (`boot::register_level_build`), which every binary that reads a tag calls
 first: the headless host, the lab, Studio and the desktop build alike.
 
-| Own model has a reader | Gameplay model has a maker | The build |
+| Own model has a reader | Physics model has a maker | The build |
 |---|---|---|
-| yes | - | refit: the donor's Halo 2 drive onto the vehicle's own points (a converted Halo 1 vehicle under Halo 2's or Halo 3's gameplay) |
-| no | yes | make: the gameplay model's record from the vehicle's own points (a Halo 2 or Halo 3 vehicle under Halo 1's gameplay) |
+| yes | - | refit: the donor's Halo 2 drive onto the vehicle's own points (a converted Halo 1 vehicle under Halo 2's or Halo 3's physics) |
+| no | yes | make: the physics model's record from the vehicle's own points (a Halo 2 or Halo 3 vehicle under Halo 1's physics) |
 | no | no | a build error naming the missing reader and maker |
 
 A maker with `prepare_for_override` runs for each reachable unit when
-its source is installed, whatever the gameplay axis. The build has the
+its source is installed, whatever the physics axis. The build has the
 donors and model markers available before a rule can switch physics.
 `SandboxSource::prepare_movement` keeps usable entries, shares the match's
 player entry with foreign bodies and makes vehicle entries after tag edits.
 `onto::build_sandbox_items` also processes the successful package set
 after `settle`, reading added and changed units from the laid-out image.
-An unlisted vehicle uses its type row. The outcome names the donor and
+An unlisted vehicle, one with no role, uses its type row both ways: an unlisted
+Halo 1 vehicle under Halo 2's physics is refit, or named as a gap. The outcome names the donor and
 `via donors.vehicle.type<N>`. With no usable geometry the complete donor
 record is shared with a warning. A missing required donor fails the build.
 
-| Type | Refit: a Halo 1 vehicle under Halo 2's or Halo 3's gameplay | Make: a Halo 2-form vehicle under Halo 1's gameplay | Rows |
+| Type | Refit: a Halo 1 vehicle under Halo 2's or Halo 3's physics | Make: a Halo 2-form vehicle under Halo 1's physics | Rows |
 |---|---|---|---|
 | 0 tread | the wheeled writer's friction points, none turning (a tank steers by its treads, `control` from the donor) (`tread.rs`) | as wheeled | `vehicle.type0: vehicle.scorpion` in all three |
 | 1 wheeled | friction points, front or rear turning (`wheeled.rs`) | one mass point per friction point, powered by the powered bit | `vehicle.type1: vehicle.warthog` in all three |
@@ -272,7 +273,7 @@ The Halo 1 preparation pass also covers these vehicles.
 the three local imports through the registry and
 `every_vehicle_type_of_every_game_ends_filled_claimed_or_named` walks
 every multiplayer vehicle type of the three games under each other
-game's gameplay.
+game's physics.
 
 Refit:
 
@@ -301,18 +302,17 @@ it with the level's tags. The reader's source (Halo 1's `h1mv`) is not
 changed. A wheeled vehicle with no donor of its type is a build error
 naming it, as is a friction point whose marker its render model lacks.
 
-At play the drive follows the gameplay model, by the data each
-definition carries ([physics.md](../games/h1/physics.md#which-objects)):
+At play every drive follows the match's one physics
+([physics.md](../games/h1/physics.md#one-physics-for-the-match)), whichever
+game the vehicle came from:
 
-| Gameplay | Vehicle | Runs |
+| Physics | Vehicle | Runs |
 |---|---|---|
-| any | a converted Halo 1 vehicle (Halo 1's format) whose definition has no complete Halo 2 body (no refit, or a turret) | Halo 1's step (pinned) |
-| `halo2`, `halo3` | a converted Halo 1 vehicle the refit gave a complete Halo 2 body (`sim_objects::vehicle_body`) | Halo 2's step, its update (`sim_objects::vehicle::Halo2Step`) |
-| `halo1` | a converted Halo 1 vehicle | Halo 1's step |
-| `halo1` | another, naming an `h1mv` entry, native or made | Halo 1's step |
-| `halo1` | driven vehicle with no readable record | build fault. The host still needs required-record dispatch to prevent a native update on stale images |
-| `halo2`, `halo3` | another | Halo 2's step, its update |
-| `halo2`, `halo3` | another game's record, no friction or hover points, type 0, 1 or 4 | a named gap, then Halo 2's update |
+| Halo 1 | one naming an `h1mv` entry, its own or made | Halo 1's step |
+| Halo 1 | a driven vehicle with no readable record | the game stops and names it: the level needs a rebuild |
+| Halo 2, Halo 3 | one with a whole Halo 2 body (`sim_objects::vehicle_body`), its own or refit | Halo 2's step, its update (`sim_objects::vehicle::Halo2Step`) |
+| Halo 2, Halo 3 | one with no Halo 2 drive (a dropship, which has no donor) | a named gap, then Halo 2's update |
+| any | a turret | no drive |
 
 Two vehicles that share a model and need different markers or masses are
 an error too. Known limits: a Halo 3 donor's friction material index is
@@ -510,17 +510,17 @@ A field count of Halo 1 and Halo 3 against the facets ([notes/2026-12-07-cross-g
 
 The survey ([How uniform the games are](#how-uniform-the-games-are)) covers Halo 1 and Halo 3: it favours **c**, with a promoted per facet once a second game fills the same extension field. Option a stays the end state if a third game's data shows the extension fields meeting. Chosen: **c**: per-game areas stay, a fill area is added, and a facet moves to an area of its own once two games fill the same field.
 
-### 2. A bound facet under another game's Gameplay
+### 2. A bound facet under another game's physics
 
-A Halo 1 Warthog in a match whose Gameplay is Halo 3.
+A Halo 1 Warthog in a match whose physics is Halo 2's.
 
 | Option | Plays as | Cost |
 |---|---|---|
-| a. Halo 2's update on its Halo 2 fields (today) | Halo 2's driving | none |
-| b. Its home game's step, always | Halo 1's driving inside a Halo 3 match | two games' vehicle rules in one match; Gameplay no longer means one thing |
-| c. The role donor's whole object (the match's own Warthog under this one's look) | Halo 3's driving | needs body and look to split; a large slice per kind |
+| a. The match's physics, on data the build fits to the vehicle | Halo 2's driving | a refit or a made record per type |
+| b. Its home game's step, always | Halo 1's driving inside a Halo 2 match | two games' vehicle rules in one match |
+| c. The role donor's whole object (the match's own Warthog under this one's look) | Halo 2's driving | needs body and look to split; a large slice per kind |
 
-Chosen: **a**, with `native` Gameplay giving b for players who want each object as its own game. A vehicle whose converted format has no usable Halo 2 drive requires its registered native step instead: Halo 1's `h1mv` vehicles take this path ([physics.md](../games/h1/physics.md#which-objects)). c may come later for vehicles only, if a mix is played enough to earn it.
+Chosen: **a**, for players, vehicles and everything else that moves at once, and with no way to have b ([physics.md](../games/h1/physics.md#one-physics-for-the-match)). A vehicle the build cannot fit is a named gap. c may come later for vehicles only, if a mix is played enough to earn it.
 
 ### 3. A portable gap with no role in the donor sandbox
 

@@ -77,10 +77,6 @@ struct TagFile {
     /// The donor's variant, when it is not the main content.
     #[serde(default)]
     hash: Option<String>,
-    /// A taken vehicle's physics: the Halo 2 vehicle (`vehi:<path>`) whose
-    /// drive it runs in place of its own game's.
-    #[serde(default)]
-    drive: Option<String>,
 }
 
 /// What a taking file says.
@@ -90,29 +86,15 @@ pub struct Taken {
     pub from: String,
     /// The donor's variant, when it is not the main content.
     pub hash: Option<String>,
-    /// The Halo 2 vehicle whose drive a taken vehicle runs.
-    pub drive: Option<TagKey>,
-}
-
-impl TagFile {
-    /// The tag `drive` names.
-    fn donor(&self) -> Result<Option<TagKey>, String> {
-        let Some(drive) = &self.drive else { return Ok(None) };
-        match crate::edits::parse_key(drive)? {
-            key if key.group == FourCC(*b"vehi") => Ok(Some(key)),
-            key => Err(format!("drive: {key} is not a vehicle")),
-        }
-    }
 }
 
 /// A `tag` item's file that takes a tag from another map instead of building
 /// one (`take: <map>`): what it says. `None` for a file that builds a tag,
-/// or that does not parse; a `drive` that names no vehicle is the error.
-pub fn taken(source: &[u8]) -> Option<Result<Taken, String>> {
+/// or that does not parse.
+pub fn taken(source: &[u8]) -> Option<Taken> {
     let text = std::str::from_utf8(source).ok()?;
     let file: TagFile = serde_yaml_ng::from_str(text).ok()?;
-    let from = file.take.clone()?;
-    Some(file.donor().map(|drive| Taken { from, hash: file.hash, drive }))
+    Some(Taken { from: file.take?, hash: file.hash })
 }
 
 const TAKEN_WHY: &str = "a taken tag is the tree's own, not one to author";
@@ -299,10 +281,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let (group, path, file) = parse(job)?;
     let key = Cx::key(group, &path);
     if let Some(from) = &file.take {
-        return cx.take(&key, from, file.donor()?.as_ref()).map_err(Failure::from);
-    }
-    if file.drive.is_some() {
-        return Err("`drive` is a taken vehicle's: this file has no `take`".into());
+        return cx.take(&key, from).map_err(Failure::from);
     }
     // An override takes the asset at `key`; anything else adds a free path.
     let over = match job.item.replaces.as_deref() {

@@ -29,38 +29,45 @@ rows:
     kind: value
     text: "Gameplay"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
-    help: "Movement, physics, damage and health."
+    help: "Damage and health."
     setting: game.sandbox.gameplay
-    explain: "Choose movement, physics, damage and health rules. Halo 1 uses health packs. Halo 2 and Halo 3 have recharging health."
+    explain: "Choose damage and health rules. Halo 1 uses health packs. Halo 2 and Halo 3 have recharging health."
   row.2:
+    kind: value
+    text: "Physics"
+    values: ["The level's own", "Halo 1", "Halo 2", "Halo 3"]
+    help: "How players, vehicles and objects all move."
+    setting: game.sandbox.physics
+    explain: "How players, AI, vehicles, grenades and loose objects all move, in the campaign and in multiplayer. Halo 3 has no vehicle physics yet, so it moves everything as Halo 2 does."
+  row.3:
     kind: value
     text: "HUD"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
     help: "Display, shield alerts and announcer."
     setting: game.sandbox.hud
     explain: "Choose the heads-up display, shield alerts and announcer. Native uses the map's own presentation."
-  row.3:
+  row.4:
     kind: value
     text: "Weapons"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3", "Campaign Evolved tuning"]
     help: "Weapons, equipment, grenades and arms."
     setting: game.sandbox.weapons
     explain: "Choose weapons, equipment, grenades and arms. Native uses the map's own. Campaign Evolved tuning uses source numbers with borrowed Halo 2 assets."
-  row.4:
+  row.5:
     kind: value
     text: "Vehicles"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
     help: "Vehicles available on the map."
     setting: game.sandbox.vehicles
     explain: "Choose which game supplies the vehicles. Native keeps the vehicles from the map's game."
-  row.5:
+  row.6:
     kind: value
     text: "Player"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3", "Campaign Evolved tuning"]
-    help: "Player model and falling damage."
+    help: "Player model."
     setting: game.sandbox.bipeds
     explain: "Choose the player independently of AI characters. Native uses the map's own. Campaign Evolved tuning uses source numbers with a borrowed Halo 2 body."
-  row.6:
+  row.7:
     kind: value
     text: "AI Characters"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]

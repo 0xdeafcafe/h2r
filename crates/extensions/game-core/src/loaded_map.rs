@@ -51,11 +51,10 @@ pub fn carry<'a>(tags: impl IntoIterator<Item = (&'a str, u32)>) {
 /// ([`carry`]). Every other tag is Halo 2's.
 fn install_formats(m: &dyn GuestMemory, name: &str) {
     let built = crate::sandbox::loaded(name);
-    // The match's movement model: its sandbox's (docs/games/h1/physics.md,
-    // "Which objects"); Halo 2's for a disc map. Under the level's own
-    // Gameplay each vehicle runs the game of its format.
-    let own_game = crate::sandbox::gameplay_is_native(&crate::sandbox::get(), crate::coop_players::is_campaign(m));
-    let movement = built.as_ref().map_or_else(String::new, |b| b.movement.clone());
+    // The match's rules and the one physics that moves everything in it:
+    // its sandbox's (docs/games/h1/physics.md, "One physics for the
+    // match"); Halo 2's for a disc map.
+    let (rules, movement) = built.as_ref().map_or_else(Default::default, |b| (b.rules.clone(), b.movement.clone()));
     let mut table = CARRIED.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for (datum, format) in built.map(|b| b.formats).unwrap_or_default().iter() {
         table.insert(datum, format);
@@ -66,9 +65,9 @@ fn install_formats(m: &dyn GuestMemory, name: &str) {
     sim_bridge::tag_store::install_formats(table);
     // Capture the match's table once, after format selection and before
     // building or loading the bots' navigation mesh.
-    let numbers = sim_bridge::tag_store::start_movement(m, &movement, own_game)
-        .map(|row| (row.jump_velocity, row.gravity_scale));
-    let profile = bots::movement::MovementProfile::of_model(&movement, numbers);
+    let (physics, table) = sim_bridge::tag_store::start_movement(m, &rules, &movement);
+    let numbers = table.map(|row| (row.jump_velocity, row.gravity_scale));
+    let profile = bots::movement::MovementProfile::of_model(physics.word(), numbers);
     if !profile.is_default() {
         logging::info!(target: "sandbox", "{name}: bots' movement profile {profile:?}");
     }
@@ -253,6 +252,7 @@ mod tests {
                 sandbox: "halo3".into(),
                 health: "halo2".into(),
                 hud: "halo3".into(),
+                rules: String::new(),
                 movement: String::new(),
                 game: "halo3".into(),
                 formats: table,

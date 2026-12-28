@@ -212,8 +212,8 @@ pub struct Definition {
     pub engine_top: f32,
     /// The block at `+2f4`, `+2f0` elements.
     pub blocks: Vec<Block>,
-    /// Its Halo 2 vehicle body's counts ([`crate::vehicle_body`]): whether
-    /// a pinning step keeps it ([`crate::steps::MovementSteps::vehicle_model`]).
+    /// Its Halo 2 vehicle body's counts ([`crate::vehicle_body`]): a
+    /// converted vehicle with none is a named gap under Halo 2's physics.
     pub body: crate::vehicle_body::Halo2Body,
 }
 
@@ -349,9 +349,8 @@ pub trait VehicleHost {
     fn create_vehicle_specific_effects(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     fn compute_airborne_ticks(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// A game's vehicle behaviours after the type's physics
-    /// ([`crate::vehicle_behaviour`]): `game`'s
-    /// ([`crate::movement::vehicle_game`]), for a definition whose format
-    /// its behaviour claims (`sim_tags::formats`). Not a retail call: the
+    /// ([`crate::vehicle_behaviour`]): those `game`, the match's physics,
+    /// registered, for a definition whose format its behaviour claims (`sim_tags::formats`). Not a retail call: the
     /// default does nothing, as for every retail vehicle.
     fn game_behaviour(
         &mut self,
@@ -398,22 +397,10 @@ pub trait VehicleHost {
         crate::steps::registered()
     }
 
-    /// The match's movement model; the first call of a match seals it
-    /// against a rules override ([`crate::movement`]).
+    /// The match's physics; the first call of a match seals it against a
+    /// rules override ([`crate::movement`]).
     fn movement_model(&mut self) -> crate::movement::MovementModel {
-        crate::movement::resolve()
-    }
-
-    /// Whether the match plays the level's own game: each vehicle then
-    /// runs the game of its format ([`crate::movement::vehicle_game`]).
-    fn own_game(&mut self) -> bool {
-        crate::movement::own_game()
-    }
-
-    /// The source format of the definition `datum` (the loaded map's
-    /// table, `sim_tags::formats`).
-    fn definition_format(&self, datum: u32) -> sim_tags::formats::TagFormat {
-        sim_tags::formats::of(datum)
+        crate::movement::resolve_physics()
     }
 
     /// Runs `f` over the loaded map's tags for a registered step
@@ -651,23 +638,14 @@ const JUMP_REQUEST: u32 = 1 << 1;
 /// [`VehiclePart::STATE`] bit 2: the hover hold ([`crate::steps::Control::hover`]).
 const HOVER: u8 = 1 << 2;
 
-/// A recording owns the vehicle's controls from 0x1fb48d until 0x1fb696
-/// (unit +0x134 bit 22). A scripted hover can outlive that playback.
-/// Both depend on the placed vehicle's physics even when the match has
-/// selected another movement model. The flags travel in saved game state.
-pub fn scripted_motion(unit_flags: u32, state: u8) -> bool {
-    unit_flags & (1 << 22) != 0 || state & HOVER != 0
-}
-
 /// Halo 2's vehicle step, registered under `halo2` like any game's
 /// (docs/dev/game-capabilities.md, "Vehicle physics"): its run is Halo 2's
 /// vehicle update ([`update`]), which the dispatch runs in place
 /// ([`crate::movement::Route::Native`]), so it costs no call and no
 /// allocation. It moves vehicles only; it claims every vehicle definition
 /// (Halo 2's form is the hub every game's drive meets), and [`update`]
-/// names the gap of one with no Halo 2 drive. It claims no biped format,
-/// so it never makes a format's vehicles ambiguous
-/// ([`crate::steps::MovementSteps::vehicle_model`]).
+/// names the gap of one with no Halo 2 drive. It claims no biped format:
+/// under it the bipeds run the engine's own update.
 pub struct Halo2Step;
 
 impl crate::steps::MovementStep for Halo2Step {
@@ -965,38 +943,30 @@ pub fn mover(object: u32) -> Option<(u32, crate::movement::MovementModel)> {
 pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32) -> u32 {
     let k = host.constants();
     let def = host.definition(body.field(ObjectCore::DEFINITION));
-    // A registered step moves the vehicle and answers `true` for the update
-    // (the shared dispatch, docs/games/h1/physics.md, "Which objects").
-    // A step that pins its format's vehicles keeps those whose definition
-    // has no complete Halo 2 body; otherwise Gameplay, or the definition's
-    // game under Native or scripted motion, selects the vehicle's game.
-    // The step claims the definition by the record it carries.
+    // The match's physics drives every vehicle, whatever game it came from
+    // and whoever controls it (the shared dispatch, docs/games/h1/physics.md,
+    // "Which objects"). The step claims the definition by the record it
+    // carries, moves the vehicle and answers `true` for the update.
     let datum = body.field(ObjectCore::DEFINITION).raw();
-    let format = host.definition_format(datum);
-    let model = host.movement_model();
-    let scripted = scripted_motion(body.unit_field(crate::UnitPart::FLAGS), body.part_field(VehiclePart::STATE));
+    let game = host.movement_model();
     let steps = host.movement_steps();
-    let required = def.kind != 6 && steps.for_model(model).is_some_and(|s| s.requires_records());
-    let game = if def.kind == 6 && steps.for_model(model).is_some_and(|s| s.requires_records()) {
-        crate::movement::vehicle_game(model, true, format)
-    } else {
-        steps.vehicle_model(model, host.own_game() || scripted, format, def.body.complete())
-    };
+    let turret = def.kind == 6;
+    let required = !turret && steps.for_model(game).is_some_and(|s| s.requires_records());
     let (driver, mut data) = with_view(host, body, game, datum, def.body.powered_seats, |view| steps.vehicle_claim(game, datum, view));
-    // Halo 2's step drives on the definition's Halo 2 drive. One with no
-    // friction and no hover points that carries another game's drive
-    // record has none of its own (a converted vehicle the level build refit
-    // no drive onto): it lacks the step's data, a named gap. Only the types
-    // that drive on points can be told this way (0 tread, 1 wheeled, 4
-    // hover): a flier, plane, boat or turret has no points in Halo 2's own
-    // definitions either.
-    if data.native && data.claim == crate::movement::Claim::Has && matches!(def.kind, 0 | 1 | 4) && def.blocks.is_empty() && def.contacts <= 0 {
+    // Halo 2's step drives on the definition's Halo 2 body. One whose body
+    // is not enough to drive ([`crate::vehicle_body`]) and that carries
+    // another game's drive record is a converted vehicle the level build
+    // refit no drive onto: it lacks the step's data, a named gap.
+    if data.native && data.claim == crate::movement::Claim::Has && !turret && !def.body.complete() {
         let other = with_view(host, body, driver, datum, def.body.powered_seats, |view| steps.vehicle_record(driver, datum, view));
         if other.is_some() {
             data.claim = crate::movement::Claim::Lacks;
         }
     }
     match crate::movement::route(driver, crate::movement::Kind::Vehicle, data) {
+        // A turret has no drive in any game: with no record there is
+        // nothing to move, and only its seat's part of the update runs.
+        crate::movement::Route::Gap(_) if turret => {}
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
             if let Some(eax) = registered(host, body, &steps, model, object, datum, &def, &k).await {
@@ -1008,7 +978,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         crate::movement::Route::Native(_) | crate::movement::Route::Halo2 => {}
     }
     if required {
-        panic!("{model} cannot drive vehicle {datum:#010x} (type {}). Rebuild the level with its movement records", def.kind);
+        panic!("{game} cannot drive vehicle {datum:#010x} (type {}). Rebuild the level with its movement records", def.kind);
     }
     note_mover(object, host.clock().tick, crate::movement::MovementModel::Halo2);
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);

@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use h1_store::key::Game;
 
-use super::land;
 use super::pieces::{FEW, Pieces, group, picture};
 use crate::app::App;
 use crate::app::level_catalog::{OpenWith, What};
@@ -83,23 +82,6 @@ pub(super) fn known(cx: &Cx<'_, '_>, id: &str) -> Option<Known> {
         let thing = cx.app.other_games.held(game)?.get(id)?;
         Some(Known { name: thing.name.clone(), from: from(cx.app, game, &thing.levels), icon: icon(thing.kind) })
     })
-}
-
-/// Whose physics the vehicle `id` runs: its own game's, or Halo 2's as a
-/// vehicle of its type. Nothing is drawn for a thing with one physics.
-pub(super) fn physics(cx: &mut Cx<'_, '_>, id: &str) {
-    let Some(p) = cx.app.physics_of(id) else { return };
-    let own = format!("{}'s own", p.game.label());
-    let note = format!("Halo 2's are those of its {}", crate::app::tag_tree::leaf(&p.halo2.path));
-    let does = "How it drives, and what it weighs. A level has one of each vehicle, so every one of this kind changes";
-    let tip = Tip::new("Physics", does).note(&note);
-    if let Some(n) = land::choice(cx.ui, "thing-physics", tip, &[&own, "Halo 2's"], usize::from(p.on)) {
-        match cx.app.set_physics(id, n == 1) {
-            Ok(Some(said)) => cx.app.info(said),
-            Ok(None) => {}
-            Err(why) => cx.app.error(why),
-        }
-    }
 }
 
 /// Where a thing is from: its first level and how many more.

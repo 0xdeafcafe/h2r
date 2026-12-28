@@ -220,9 +220,9 @@ pub async fn update<H: ItemHost>(host: &mut H, body: &mut ObjectRecord, object: 
     );
     let def = host.definition(body.field(ObjectCore::DEFINITION));
     let mut k = host.constants();
-    // A game's factor on the world's gravity for its definition (the
-    // gravity seam; 1 for Halo 2's tags, which leaves the scale as it is).
-    k.fall_scale = crate::gravity::scaled(k.fall_scale, body.field(ObjectCore::DEFINITION).raw());
+    // The match's physics' factor on the world's gravity (the gravity seam;
+    // 1 under Halo 2's, which leaves the scale as it is).
+    k.fall_scale = crate::gravity::scaled(k.fall_scale);
     let mut result = false;
     let shifted_flags = body.field(ObjectCore::BODY_FLAGS) >> 8;
     let in_world = shifted_flags & 1 != 0;

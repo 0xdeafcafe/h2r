@@ -1,7 +1,7 @@
 # Halo 1 and Halo 3 things on your level
 
-Status: Partly built. Studio finds, pictures, converts, takes and places the things of all three games, and each Halo 1 vehicle has a choice of physics. A level cannot name the physics of its whole match, and no one has looked at the finished picture in the game.
-Code: `crates/apps/studio/src/app/other_games.rs` (`Shelf`, `App::other_take`), `crates/tools/level-sources/src` (`Finder::things`), `crates/apps/studio/src/ui/screens/world/other_games.rs`, `crates/apps/studio/src/app/place_bring.rs`, `crates/apps/studio/src/app/place_bring/physics.rs`, `crates/apps/studio/src/api/other_games.rs`, `crates/tools/workspace/src/take.rs`, `crates/tools/workspace/src/sandbox_source/refit.rs`. Tests: `other_games_tests.rs` beside `app` and in `api/tests/`, `workspace::take`, `workspace::sandbox_vehicle_drive_tests`.
+Status: Partly built. Studio finds, pictures, converts, takes and places the things of all three games, and every one moves by the match's one physics. A level cannot name the physics of its match, and no one has looked at the finished picture in the game.
+Code: `crates/apps/studio/src/app/other_games.rs` (`Shelf`, `App::other_take`), `crates/tools/level-sources/src` (`Finder::things`), `crates/apps/studio/src/ui/screens/world/other_games.rs`, `crates/apps/studio/src/app/place_bring.rs`, `crates/apps/studio/src/api/other_games.rs`, `crates/tools/workspace/src/take.rs`, `crates/tools/workspace/src/sandbox_source/refit.rs`. Tests: `other_games_tests.rs` beside `app` and in `api/tests/`, `workspace::take`, `workspace::sandbox_vehicle_drive_tests`.
 Switch: none.
 
 A weapon, a vehicle, a character or a piece of scenery of Halo 1 or Halo 3
@@ -47,27 +47,28 @@ changes.
 
 ## Physics
 
-The game reads one thing for each vehicle: whether its definition has a
-whole Halo 2 body (`sim_objects::steps::MovementSteps::vehicle_model`). A
-Halo 1 vehicle has none as it converts, so it runs Halo 1's update on a
-Halo 2 level. **Physics** gives it one.
+A thing has no physics of its own to choose. One game's physics moves
+everything in a match: players, AI, vehicles, grenades and loose objects
+([physics.md](../../games/h1/physics.md#one-physics-for-the-match)). A Halo 1
+Warthog on a Halo 2 level drives as Halo 2's does, and as Halo 1's does in a
+match on Halo 1's physics, with the players and everything else.
 
-| Choice | What the vehicle runs | What the package says |
-|---|---|---|
-| Halo 1's own | Halo 1's update, with its own movement record | `take: 'halo1_bloodgulch'` |
-| Halo 2's | Halo 2's update: the drive of a Halo 2 vehicle, scaled to its own mass, on its own wheels and points | also `drive: 'vehi:objects\vehicles\warthog\warthog'` |
+| Where the Physics row is | What it sets |
+|---|---|
+| [Play setup](playtest.md#play-setup) | this run: Halo 1, Halo 2, Halo 3 or the level's own. `game.settings {physics}` |
+| the sandbox design's mixer | the design's match, one value for campaign and multiplayer. The `physics` row of `sandbox.design` |
+| the game's Sandbox pages | the player's own matches (`game.sandbox.physics`) |
 
-- The row is in Place for the vehicle in hand and in Properties for a
-  selected one. `other_games.physics` reads and sets it.
-- The Halo 2 vehicle is the one of its role in the sandboxes, else Halo 2's
-  for its type (`take::halo2_physics`): a Halo 1 Warthog runs as the
-  Warthog, a Banshee as the Banshee.
-- A map holds one of each vehicle, so the choice is for all of that kind on
-  the level. Before the first Save it is kept with the level; after, a
-  change writes the package at once, as a change with its own name.
-- There is no row where there is nothing to choose: a turret has no drive, a
-  Halo 3 or Halo 2 vehicle runs Halo 2's update as it is, and what the open
-  map holds itself is changed in its own tag.
+- A Halo 1 vehicle is given a Halo 2 drive as it is taken, scaled to its own
+  mass, on its own wheels and points. The Halo 2 vehicle it is fitted from is
+  the one of its role in the sandboxes, else Halo 2's for its type
+  (`sandbox_source::refit::Refit`). A sandbox on Halo 1's physics gives it
+  Halo 1's movement record.
+- A vehicle Halo 2 has none of the type of, a dropship, is refused by name.
+- Halo 3's physics runs Halo 2's for players and vehicles, because Halo 3's
+  own vehicles are not ported. The row's help says so.
+- A package with a `drive:` line on a take is refused: `drive` is an unknown
+  key, and the error names it.
 
 The refit is the one a level of one game makes for another's vehicles
 ([cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)).
@@ -88,7 +89,8 @@ converted, so it has the mark and every way out refuses it
 
 | Missing | What it needs |
 |---|---|
-| The physics of a level's whole match, kept with the level | A line in the package naming a gameplay sandbox, read where the game serves a level: `boot::store_status::serve_levels` records each level's `game::sandbox::Built`, whose `movement` starts the match's model (`game_core::loaded_map`). Play and Playtest have it for a run (`game.settings {sandbox}`), and a game type script can set it |
+| The physics of a level's match, kept with the level | A line in the package naming it, read where the game serves a level: `boot::store_status::serve_levels` records each level's `game::sandbox::Built`, whose `movement` is the match's physics (`game_core::loaded_map`) |
+| A game type script that sets the physics | A capability that calls `sim_objects::movement::rules_override`, which changes everything at once and has no caller |
 | The water of one Halo 3 level on another | The game reads a level's water pack by the checksum of its own BSP (`native_world_glue::halo3_water`), so another level cannot name it |
 | Another game's level laid onto this one | The recipe of its structure ([shared-recipes.md](shared-recipes.md)); a press on a level opens it |
 | Favourites among these things | The shelf keeps the palettes' ids only ([level-palettes.md](level-palettes.md)) |
@@ -97,4 +99,5 @@ converted, so it has the mark and every way out refuses it
 ## Not verified
 
 - A Halo 1 Warthog on a Halo 2 map, on either physics, driven in the game.
+- The Physics row in Play setup and in the mixer.
 - What the game draws for a taken thing beside the ghost Studio shows.

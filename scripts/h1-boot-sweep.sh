@@ -62,7 +62,7 @@ for stem in $stems; do
     if [ "$campaign" = yes ]; then
         H2_AGENT=$socket "$h2bin" play "$H2_DISC" --out "$H2_IMAGE" --data "$H2_DATA" \
             --level "halo1_$stem" --difficulty normal --no-import --no-movies --no-audio --no-gamepads --unpaced \
-            --set "game.sandbox.campaign=$sandbox" --set game.sandbox.characters=sandbox \
+            --set "game.sandbox.campaign=$sandbox" --set "game.sandbox.physics=$sandbox" --set game.sandbox.characters=sandbox \
             --set game.sandbox.campaign.hud=sandbox --set game.sandbox.campaign.gameplay=sandbox \
             --set game.sandbox.campaign.weapons=sandbox --set game.sandbox.campaign.vehicles=sandbox \
             --set game.sandbox.campaign.bipeds=sandbox >"$log" 2>&1 &

@@ -1,4 +1,5 @@
-//! Choose the six sandbox sources for each mode and try the result on the open level.
+//! Choose the sandbox sources for each mode, and the one physics both share, and
+//! try the result on the open level.
 
 use dear_imgui_rs::Ui;
 use vfs::level_map::{Mix, NATIVE, SandboxOffer};
@@ -39,6 +40,8 @@ enum Mode {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Axis {
     Gameplay,
+    /// One value for the match, the same in both modes.
+    Physics,
     Weapons,
     Vehicles,
     Players,
@@ -48,8 +51,9 @@ enum Axis {
 }
 
 impl Axis {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Gameplay,
+        Self::Physics,
         Self::Weapons,
         Self::Vehicles,
         Self::Players,
@@ -60,6 +64,7 @@ impl Axis {
     fn words(self) -> &'static str {
         match self {
             Self::Gameplay => "Gameplay",
+            Self::Physics => "Physics",
             Self::Weapons => "Weapons",
             Self::Vehicles => "Vehicles",
             Self::Players => "Players",
@@ -71,6 +76,7 @@ impl Axis {
     fn key(self) -> &'static str {
         match self {
             Self::Gameplay => "gameplay",
+            Self::Physics => "physics",
             Self::Weapons => "weapons",
             Self::Vehicles => "vehicles",
             Self::Players => "bipeds",
@@ -82,6 +88,7 @@ impl Axis {
     fn icon(self) -> Icon {
         match self {
             Self::Gameplay => Icon::Controller,
+            Self::Physics => Icon::Collide,
             Self::Weapons => Icon::Weapon,
             Self::Vehicles => Icon::Vehicle,
             Self::Players => Icon::Players,
@@ -92,17 +99,18 @@ impl Axis {
 
     fn does(self) -> &'static str {
         match self {
-            Self::Gameplay => "Chooses movement, damage and health rules",
+            Self::Gameplay => "Chooses damage, melee and health rules",
+            Self::Physics => setup::PHYSICS_DOES,
             Self::Weapons => "Chooses weapon and equipment roles, grenades and first-person arms",
             Self::Vehicles => "Chooses vehicle roles and placements",
-            Self::Players => "Chooses player bodies, cameras, falling damage and water sounds",
+            Self::Players => "Chooses player bodies, cameras and water sounds",
             Self::Characters => "Chooses the level’s AI cast",
             Self::Hud => "Chooses the HUD and its sound cues",
         }
     }
 
     fn allows_follow(self, mode: Mode) -> bool {
-        mode == Mode::Campaign || self == Self::Characters
+        self == Self::Characters || (mode == Mode::Campaign && self != Self::Physics)
     }
 }
 
@@ -152,6 +160,7 @@ impl Choices {
         let m = &self.mix;
         let c = &m.campaign_overrides;
         match (mode, axis) {
+            (_, Axis::Physics) => Some(&m.physics),
             (Mode::Multiplayer, Axis::Gameplay) => Some(&m.gameplay),
             (Mode::Multiplayer, Axis::Weapons) => Some(&m.weapons),
             (Mode::Multiplayer, Axis::Vehicles) => Some(&m.vehicles),
@@ -195,6 +204,7 @@ impl Choices {
         let m = &mut self.mix;
         let c = &mut m.campaign_overrides;
         match (mode, axis) {
+            (_, Axis::Physics) => m.physics = source.expect("physics has a source"),
             (Mode::Multiplayer, Axis::Gameplay) => {
                 m.gameplay = source.expect("gameplay has a source")
             }
@@ -1075,7 +1085,7 @@ fn rows(
     let [names, notes] = size::MATRIX_COLUMNS;
     let own_index = PRESETS.len();
     let choices: [(&str, &str); PRESETS.len() + 1] = std::array::from_fn(|i| match PRESETS.get(i).copied() {
-        Some((NATIVE, _, _)) => ("Map", "Uses the level’s own sandbox for this part"),
+        Some((NATIVE, _, _)) => ("Map", "Uses the level’s own game for this part"),
         Some((_, name, _)) => (name, "Uses this game’s sandbox for this part"),
         None => ("Own…", "Lists installed sandbox sources for this part"),
     });
@@ -1183,7 +1193,8 @@ fn rows(
 fn custom_source(ui: &Ui, offers: &[SandboxOffer], mode: Mode, axis: Axis, explicit: Option<&str>, own: &str) -> Option<RowEdit> {
     let mut any = false;
     for offer in offers {
-        if PRESETS.iter().any(|p| p.0 == offer.id) || !setup::supports_axis(&offer.id, axis.key()) {
+        // Physics is a game's, never a package's.
+        if axis == Axis::Physics || PRESETS.iter().any(|p| p.0 == offer.id) || !setup::supports_axis(&offer.id, axis.key()) {
             continue;
         }
         any = true;
@@ -1262,6 +1273,24 @@ fn multiplayer_gameplay_edits_preserve_the_campaign_source() {
         Mix::parse(&edit.id()).unwrap().for_campaign().gameplay,
         "halo1"
     );
+}
+
+#[test]
+fn the_physics_row_is_one_value_in_both_modes() {
+    let mut edit = Edit::open("halo2", None).unwrap();
+    edit.change(Mode::Campaign, RowEdit::Source(Axis::Physics, Some("halo1".into())));
+    for mode in [Mode::Multiplayer, Mode::Campaign] {
+        assert_eq!(edit.choices.explicit(mode, Axis::Physics), Some("halo1"));
+        assert!(edit.row_changed(mode, Axis::Physics) && !Axis::Physics.allows_follow(mode));
+        assert_eq!(edit.choices.source(mode, Axis::Vehicles), "halo2", "what appears stays");
+    }
+    let mix = Mix::parse(&edit.id()).unwrap();
+    assert_eq!((mix.for_campaign().physics, mix.for_multiplayer().physics), ("halo1".into(), "halo1".into()));
+    // Another part's source leaves the physics as chosen.
+    edit.change(Mode::Multiplayer, RowEdit::Source(Axis::Gameplay, Some("halo3".into())));
+    assert_eq!(Mix::parse(&edit.id()).unwrap().physics, "halo1");
+    edit.change(Mode::Multiplayer, RowEdit::Revert(Axis::Physics));
+    assert_eq!(edit.choices.source(Mode::Campaign, Axis::Physics), "halo2");
 }
 
 #[test]

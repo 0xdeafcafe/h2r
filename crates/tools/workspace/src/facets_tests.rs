@@ -97,6 +97,7 @@ fn mix(hud: &str, weapons: &str, bipeds: &str) -> Mix {
         bipeds: bipeds.into(),
         characters: bipeds.into(),
         gameplay: bipeds.into(),
+        physics: bipeds.into(),
         campaign: hud.into(),
     }
 }
@@ -130,7 +131,7 @@ fn the_catalogue_parses_and_names_each_facet_by_its_kind() {
     let hud = facet("unit.hud").unwrap();
     assert_eq!((hud.kind.as_str(), hud.axis.as_str(), hud.fit), ("unit", "hud", Fit::Portable));
     let drive = facet("vehicle.drive").unwrap();
-    assert_eq!((drive.axis.as_str(), drive.fit, drive.refit), ("gameplay", Fit::Bound, true));
+    assert_eq!((drive.axis.as_str(), drive.fit, drive.refit), ("physics", Fit::Bound, true));
     for (bad, why) in [
         ("kinds: [unit]\naxes: [hud]\nfacets:\n  - { name: unit.hud, kind: weapon, axis: hud, fit: portable, holds: x }\n", "kind"),
         ("kinds: [unit]\naxes: [hud]\nfacets:\n  - { name: unit.hud, kind: unit, axis: bipeds, fit: portable, holds: x }\n", "axis"),
@@ -351,7 +352,7 @@ fn explain_reports_each_step_and_the_tables() {
     assert_eq!(rep.target, m.id());
     assert!(rep.axes.contains(&("hud".into(), "bb".into())) && rep.axes.contains(&("weapons".into(), "aa".into())), "{:?}", rep.axes);
     assert!(rep.gaps.is_empty(), "{:?}", rep.gaps);
-    assert!(rep.tables.contains(&("unit.movement".into(), "gameplay".into(), "aa".into())), "{:?}", rep.tables);
+    assert!(rep.tables.contains(&("unit.movement".into(), "physics".into(), "aa".into())), "{:?}", rep.tables);
     assert!(!rep.tables.iter().any(|(f, _, _)| f == "unit.hud" || f == "weapon.hud"));
     let text = rep.to_string();
     for want in [
@@ -362,7 +363,7 @@ fn explain_reports_each_step_and_the_tables() {
         r"2 role    player.multiplayer           a\mp.bipd <- b\mp.bipd  [hud: bb, home halo1]",
         r"3 alias   weapon.pistol                a\pistol.weap <- b\rifle.weap",
         "not on the ladder yet",
-        "unit.movement      gameplay  aa",
+        "unit.movement      physics   aa",
     ] {
         assert!(text.contains(want), "{want:?} in\n{text}");
     }

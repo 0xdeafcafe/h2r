@@ -45,9 +45,8 @@ struct Add {
 }
 
 enum What {
-    /// As the map `from` has it. `drive` is the Halo 2 vehicle whose
-    /// physics it runs, when not its own.
-    Taken { from: String, drive: Option<String> },
+    /// As the map `from` has it.
+    Taken { from: String },
     /// All of it, in lines.
     Whole(TagEdit),
     /// The source of a tag a package would have added: a new light's.
@@ -125,13 +124,7 @@ fn package(map: &str, adds: &[Add], lines: &[TagEdit], docs: Vec<(Kind, String)>
         let source = format!("{n}/added.{}.yaml", add.group);
         let path = Some(add.path.clone());
         match &add.what {
-            What::Taken { from, drive } => {
-                let mut text = format!("take: '{from}'\n");
-                if let Some(drive) = drive {
-                    text += &format!("drive: '{drive}'\n");
-                }
-                items.push((Kind::Tag, source, path, text.into_bytes()));
-            }
+            What::Taken { from } => items.push((Kind::Tag, source, path, format!("take: '{from}'\n").into_bytes())),
             What::Mesh(glb, own) => {
                 items.push((Kind::Model, format!("{n}/added.glb"), path, glb.to_vec()));
                 for (k, edit) in own.iter().enumerate() {
@@ -381,12 +374,11 @@ impl App {
     /// The takes of the tags to come among `placed`, for a build to add.
     fn takes_to_add(&self, placed: &BTreeSet<TagId>) -> Vec<Add> {
         let coming = self.place_bring.coming.iter().filter(|(id, _)| placed.contains(id));
-        let drive_of = self.drives_now();
         coming
-            .map(|(_, c)| {
-                let drive = drive_of(&c.key).as_ref().map(key_text);
-                let what = What::Taken { from: c.from.clone(), drive };
-                Add { group: fourcc_text(c.key.group), path: c.key.path.clone(), what }
+            .map(|(_, c)| Add {
+                group: fourcc_text(c.key.group),
+                path: c.key.path.clone(),
+                what: What::Taken { from: c.from.clone() },
             })
             .collect()
     }

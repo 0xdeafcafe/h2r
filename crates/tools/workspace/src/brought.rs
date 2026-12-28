@@ -84,7 +84,7 @@ pub fn vehicle_marks(
     if let Some((key, map)) = disc_donor(&set, vec![vehicle.to_owned()], &mut disc).map_err(|why| why.to_string())? {
         content_kit::kit::make_index_room(&mut set);
         let level = set.name.clone();
-        disc.take(&mut set, &key, &map, None, &level, &mut crate::take::Brought::new()).map_err(|why| {
+        disc.take(&mut set, &key, &map, &level, &mut crate::take::Brought::new()).map_err(|why| {
             match why { crate::take::Why::Broke(words) | crate::take::Why::Refused(words) => words }
         })?;
     }
@@ -178,7 +178,7 @@ pub fn build_reusing(
             {
                 let first = set.slots.len();
                 let level = set.name.clone();
-                disc.take(&mut set, &key, &map, None, &level, &mut taken).map_err(|e| {
+                disc.take(&mut set, &key, &map, &level, &mut taken).map_err(|e| {
                     use crate::take::Why;
                     donor_refusal(match e {
                         Why::Broke(why) | Why::Refused(why) => why,

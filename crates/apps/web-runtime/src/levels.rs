@@ -268,6 +268,7 @@ pub fn serve(data: &Path, set: &crate::content::Packages) -> Result<vfs::level_m
             sandbox: e.sandbox.clone(),
             health: e.health.clone(),
             hud: e.hud.clone(),
+            rules: e.rules.clone(),
             movement: e.movement.clone(),
             game: game::sandbox::store_game_of(name),
             formats: e.format_table().unwrap_or_else(|why| {

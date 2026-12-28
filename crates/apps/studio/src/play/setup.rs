@@ -84,6 +84,32 @@ impl Sandbox {
     }
 }
 
+/// The games a match's physics can be, as every Physics row lists them
+/// (docs/games/h1/physics.md, "One physics for the match"): the source's id
+/// and its words.
+pub const PHYSICS: [(&str, &str); 4] =
+    [("halo1", "Halo 1"), ("halo2", "Halo 2"), ("halo3", "Halo 3"), (NATIVE, "The level's own")];
+/// What a Physics row says it does.
+pub const PHYSICS_DOES: &str = "One game's physics moves everything in the match: players, AI, vehicles, grenades and loose objects. \
+     Halo 3 moves as Halo 2 until its vehicles are ported";
+
+impl Sandbox {
+    /// The source of the match's physics.
+    pub fn physics(&self) -> String {
+        self.mix().physics
+    }
+
+    /// This sandbox with the whole match on the physics of `source`.
+    pub fn with_physics(&self, source: &str) -> Result<Self, String> {
+        if !PHYSICS.iter().any(|(id, _)| *id == source) {
+            return Err("Physics is halo1, halo2, halo3 or native, the level's own".into());
+        }
+        let mut mix = self.mix();
+        mix.physics = source.to_owned();
+        Self::from_mix(&mix)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Setup {
     pub sandbox: Sandbox,
@@ -180,6 +206,10 @@ impl Setup {
     pub fn patch(mut self, params: &Value) -> Result<Self, String> {
         if let Some(value) = params.get("sandbox") {
             self.sandbox = Sandbox::parse(value.as_str().ok_or("Choose a sandbox ID")?)?;
+        }
+        // After the sandbox: one call may choose both.
+        if let Some(value) = params.get("physics") {
+            self.sandbox = self.sandbox.with_physics(value.as_str().ok_or("Choose a game's physics")?)?;
         }
         if let Some(value) = params.get("loadout") {
             if value.is_null() {
@@ -372,6 +402,21 @@ mod tests {
             base.patch(&json!({"loadout":{"grenades":null}})).unwrap().loadout,
             Loadout::default()
         );
+    }
+
+    #[test]
+    fn the_physics_is_one_value_for_the_whole_match() {
+        let setup = Setup::default().patch(&json!({"sandbox":"halo3", "physics":"halo1"})).unwrap();
+        let mix = setup.sandbox.mix();
+        for mode in [&mix, &mix.for_campaign(), &mix.for_multiplayer()] {
+            assert_eq!((mode.physics.as_str(), mode.gameplay.as_str()), ("halo1", "halo3"));
+        }
+        assert_eq!(Sandbox::parse(setup.sandbox.id()).unwrap(), setup.sandbox);
+        let back = setup.patch(&json!({"physics":"halo3"})).unwrap();
+        assert_eq!(back.sandbox, Sandbox::Halo3, "the same as every other part");
+        for bad in [json!({"physics":"campaign-evolved"}), json!({"physics":"halo4"}), json!({"physics":1})] {
+            assert!(Setup::default().patch(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

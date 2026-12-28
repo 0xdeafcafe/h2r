@@ -110,7 +110,7 @@ impl MovementStep for Halo1Movement {
 
     fn requires_records(&self) -> bool { true }
 
-    fn player_record(&self, tags: &dyn TagBytes, datum: u32) -> bool {
+    fn biped_record(&self, tags: &dyn TagBytes, datum: u32) -> bool {
         crate::lookup::player_record(tags, datum)
     }
 
@@ -150,16 +150,6 @@ impl MovementStep for Halo1Movement {
         if let Some(store) = h1(host) {
             store.remember(definition, datum, read);
         }
-        true
-    }
-
-    /// A converted Halo 1 vehicle runs Halo 1's step under every gameplay
-    /// model until the level build has refit a complete Halo 2 body onto
-    /// it (friction points with their wheel phantom spheres, the lift box,
-    /// a powered seat: `sim_objects::vehicle_body`); then the gameplay's
-    /// game drives it (docs/games/h1/physics.md, "Which objects"). A
-    /// turret has no drive and stays here.
-    fn pins_vehicles(&self) -> bool {
         true
     }
 

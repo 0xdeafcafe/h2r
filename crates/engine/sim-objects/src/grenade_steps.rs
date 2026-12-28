@@ -395,8 +395,8 @@ pub struct Launch {
     pub velocity: [f32; 3],
 }
 
-/// A game's grenade release, routed by the thrower's definition's model
-/// word ([`launch_for`]).
+/// A game's grenade release, for every thrower of a match on its physics
+/// ([`launch_for`]).
 pub trait LaunchStep: Send + Sync {
     /// The model word this step is registered under.
     fn model(&self) -> MovementModel;
@@ -428,14 +428,11 @@ pub fn has_launches() -> bool {
     LAUNCHES.load().has_steps()
 }
 
-/// The launch step a thrower whose definition `definition` (its full
-/// datum) has its data in `data` takes under the match's `model` (the
-/// shared router, `grenade.launch`); `None` keeps the engine's release (the
-/// native entry's, or a named gap).
-pub fn launch_for(model: MovementModel, data: MovementModel, definition: u32) -> Option<Arc<dyn LaunchStep>> {
-    let all = LAUNCHES.load();
-    let (model, _) = bridge::step_of_data(all, Capability::GrenadeLaunch, model, data, definition)?;
-    all.step_arc(model)
+/// The launch step every throw takes under the match's `physics`,
+/// whatever game the thrower came from; `None` keeps the engine's release
+/// (Halo 2's, and a host's).
+pub fn launch_for(physics: MovementModel) -> Option<Arc<dyn LaunchStep>> {
+    LAUNCHES.load().step_arc(physics)
 }
 
 #[cfg(test)]
@@ -454,13 +451,11 @@ mod tests {
     }
 
     #[test]
-    fn a_launch_step_is_found_by_model_and_the_throwers_data() {
+    fn a_launch_step_is_the_physics_whoever_throws() {
         register_launch(Arc::new(Launcher));
         register_launch_entry(MovementModel::Halo2, Entry::Native);
-        assert!(launch_for(MovementModel::Halo1, MovementModel::Halo2, 1).is_none());
-        assert!(launch_for(MovementModel::Halo2, MovementModel::Halo1, 1).is_none());
-        assert!(launch_for(MovementModel::Halo2, MovementModel::Halo2, 1).is_none(), "the engine's release");
-        let step = launch_for(MovementModel::Halo1, MovementModel::Halo1, 1).expect("registered");
+        assert!(launch_for(MovementModel::Halo2).is_none(), "the engine's release");
+        let step = launch_for(MovementModel::Halo1).expect("registered");
         let t = Throwing {
             unit: 1,
             definition: 2,

@@ -315,10 +315,10 @@ fn sandbox_name(id: &str) -> &str {
 }
 
 /// The same resolved choices on Review Mission and Resume. The preset
-/// can differ from all six choices, so compare the effective values.
+/// can differ from every choice, so compare the effective values.
 pub(crate) fn selections(mix: &Mix) -> Vec<(&'static str, String)> {
     // Keep the order and wording from the two Sandbox pages.
-    let axes = [&mix.gameplay, &mix.hud, &mix.weapons, &mix.vehicles, &mix.bipeds, &mix.characters];
+    let axes = [&mix.gameplay, &mix.physics, &mix.hud, &mix.weapons, &mix.vehicles, &mix.bipeds, &mix.characters];
     let choices = crate::h1_options::CAMPAIGN[1..].iter()
         .zip(axes)
         .map(|(row, value)| (row.label, value));
@@ -326,7 +326,7 @@ pub(crate) fn selections(mix: &Mix) -> Vec<(&'static str, String)> {
         return vec![(crate::skulls_menu::SANDBOX, sandbox_name(&mix.hud).into())];
     }
     choices
-        .map(|(label, id)| (label, sandbox_name(id).into()))
+        .map(|(label, id)| (label, if label == "Physics" && id == "native" { "The level's own".into() } else { sandbox_name(id).into() }))
         .collect()
 }
 
@@ -550,7 +550,7 @@ mod tests {
         assert_eq!(
             resume_detail(&run),
             "The Silent Cartographer (Legendary). Saved checkpoint. 1 skull enabled. \
-             Gameplay (Halo 1). HUD (Halo 2). Weapons (Halo 2). Vehicles (Halo 2). \
+             Gameplay (Halo 1). Physics (Halo 2). HUD (Halo 2). Weapons (Halo 2). Vehicles (Halo 2). \
              Player (Halo 2). AI Characters (Native)."
         );
 

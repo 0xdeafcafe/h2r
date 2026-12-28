@@ -185,7 +185,7 @@ fn bring(cx: &mut Cx<'_>, falling: &Falling) -> Result<TagId, String> {
     let key = TagKey::new(WEAT, falling.tag.path);
     let disc = cx.another(falling.tag.map)?.read(&key).map_err(|e| e.to_string())?;
     let disc = disc.ok_or_else(|| format!("{} has no {key}", falling.tag.map))?;
-    cx.take(&key, falling.tag.map, None)?;
+    cx.take(&key, falling.tag.map)?;
     let id = cx.find(&key).ok_or_else(|| format!("{key} did not go into the map"))?;
     cx.touch(id)?;
     let mut tag = cx.read_owned_block(id)?;

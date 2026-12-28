@@ -1,13 +1,13 @@
 //! `vehicle.drive`'s writer (docs/dev/cross-game-data.md, "`vehicle.drive`"):
-//! a vehicle whose drive is not at home under the gameplay axis's model
+//! a vehicle whose drive is not at home under the physics axis's model
 //! climbs the ladder (`facets.yaml`: bound, `refit`) to a donor of its
-//! type: the gameplay sandbox's vehicle of its role or alias (one of
+//! type: the physics sandbox's vehicle of its role or alias (one of
 //! another type is skipped: a Mongoose aliased to a Ghost takes no hover
 //! drive), else that sandbox's donor of its type
 //! (`donors: { vehicle.type1: vehicle.warthog }`). Games register a reader
 //! of their vehicles' own drive and a maker of their own drive record
 //! ([`tags::facets::Drives`]), each by movement model word, so the build
-//! names no game. For a vehicle of own model `O` under gameplay model `T`:
+//! names no game. For a vehicle of own model `O` under the physics of `T`:
 //!
 //! | Registered | The build writes, at level build |
 //! |---|---|
@@ -19,7 +19,7 @@
 //! vehicle the fill has a step for ends one of four ways
 //! ([`SandboxSource::drive_outcome`]): refit, made, left by a named claim
 //! (a turret has no drive, [`TURRET`]; the reader finds no own drive,
-//! [`NO_OWN_DRIVE`]; the gameplay sandbox says it has no donor of its type,
+//! [`NO_OWN_DRIVE`]; the physics sandbox says it has no donor of its type,
 //! [`NO_TYPE_DONOR`]), or a build error naming it (no donor of its type:
 //! the missing `donors.vehicle.type<N>` row; an unknown type word; no
 //! reader or maker).
@@ -139,7 +139,7 @@ pub(super) enum Part {
     Mass(f32),
 }
 
-/// A made fill: the gameplay model's maker, run on the vehicle when it is
+/// A made fill: the physics's own maker, run on the vehicle when it is
 /// read (it marks the vehicle as naming the record) with the vehicle's
 /// own ground points and its donor.
 #[derive(Clone)]
@@ -173,18 +173,18 @@ pub(super) struct Plans {
 /// A turret (type 6) has no drive: Halo 1's turret runs no type control
 /// and no powered mass point, Halo 2's holds no wheels, treads, hover
 /// points or engine. There is nothing to refit or make, under any
-/// gameplay, so it is neither a gap nor an error.
+/// physics, so it is neither a gap nor an error.
 pub(super) const TURRET: &str = "a turret: no drive to refit or make";
 
 /// A vehicle its own model's reader finds no drive for (no movement
 /// entry: Halo 1 runs no physics for it).
 pub(super) const NO_OWN_DRIVE: &str = "no own drive (no movement record)";
 
-/// A vehicle of a type the gameplay sandbox says it has no donor for
+/// A vehicle of a type the physics sandbox says it has no donor for
 /// (`donors.vehicle.type<N>: none`, [`crate::sandbox::NO_DONOR`]): there
 /// is no tuning to refit or make its drive from, so it keeps its own
 /// record and update. A gap, named, not a build error.
-pub(super) const NO_TYPE_DONOR: &str = "a gap: the gameplay sandbox has no donor of its type (donors.vehicle.type<N>: none)";
+pub(super) const NO_TYPE_DONOR: &str = "a gap: the physics sandbox has no donor of its type (donors.vehicle.type<N>: none)";
 
 /// The vehi field of the wheels' circumference.
 const WHEEL_CIRCUMFERENCE: &str = "wheel_circumference";
@@ -314,15 +314,10 @@ fn donor_span(donor: &Record, by: f32) -> std::result::Result<Vec<(String, Val)>
 }
 
 impl<S: TagSource> SandboxSource<S> {
-    /// Plans each `vehicle.drive` fill of the ladder's steps (module docs):
-    /// a step with a donor, or one whose role the gameplay sandbox has no
-    /// object for (the type's donor then). A vehicle whose own model has
-    /// no reader and whose gameplay model has no maker fails the build,
-    /// naming the reader missing.
     /// What the `vehicle.drive` fill does to `vehicle`, planned when the
     /// source opened: `refit from <donor>`, `made from <donor>`, or why it
     /// is left as it is (a turret, no own drive, no donor of its type); `None` for a vehicle the
-    /// fill has no step for (its drive at home under the gameplay).
+    /// fill has no step for (its drive at home under the physics).
     pub fn drive_outcome(&self, vehicle: &TagKey) -> Option<String> {
         if let Some(plan) = self.drives.vehicles.get(vehicle) {
             let how = if plan.make.is_some() { "made" } else { "refit" };
@@ -332,6 +327,12 @@ impl<S: TagSource> SandboxSource<S> {
         self.drives.overrides.get(vehicle).cloned().or_else(|| self.drives.settled.get(vehicle).map(|why| (*why).to_owned()))
     }
 
+    /// Plans each `vehicle.drive` fill of the ladder's steps (module docs):
+    /// a step with a donor, or one whose role the physics sandbox has no
+    /// object for (the type's donor then). A vehicle whose own model has
+    /// no reader and whose physics has no maker fails the build,
+    /// naming the reader missing.
+    /// The vehicles with no step follow ([`Self::plan_unlisted`]).
     pub(super) fn plan_drives(&mut self) -> Result<()> {
         let steps: Vec<Step> = self
             .steps
@@ -386,12 +387,78 @@ impl<S: TagSource> SandboxSource<S> {
                 return Err(self.fail(
                     &step.object,
                     format!(
-                        "{FACET}: no drive reader is registered for its own model {own_model:?}, nor a drive maker for the gameplay's {target:?} (`tags::facets`, registered at start by the game's crate)"
+                        "{FACET}: no drive reader is registered for its own model {own_model:?}, nor a drive maker for the physics's {target:?} (`tags::facets`, registered at start by the game's crate)"
                     ),
                 ));
             }
         }
+        self.plan_unlisted()
+    }
+
+    /// The vehicles no role names (a script's own, a second variant) run the
+    /// match's physics as every other does, so each whose own model has a
+    /// reader is refit from the donor of its type. One that cannot be is a
+    /// gap named in the log and in [`Self::drive_outcome`], never a vehicle
+    /// left on its own game's physics.
+    fn plan_unlisted(&mut self) -> Result<()> {
+        let Some(target) = self.resolved.get(&self.target) else { return Ok(()) };
+        let axis = facets::axis_sandbox(&self.resolved, target, "physics").id.clone();
+        let mut vehicles = self.inner.keys();
+        vehicles.retain(|k| {
+            k.group == FourCC(*b"vehi") && !self.steps.iter().any(|s| s.facet == FACET && s.object == *k)
+        });
+        vehicles.sort();
+        vehicles.dedup();
+        for key in vehicles {
+            let (own_model, physics) = self.drive_models(&key, &axis);
+            if own_model == physics {
+                continue;
+            }
+            let Some(reader) = self.drive_set.reader(&own_model) else { continue };
+            let Some(tag) = self.inner.read(&key)? else { continue };
+            if tag.tree().is_none() {
+                continue;
+            }
+            let step = Step {
+                facet: FACET.into(),
+                object: key.clone(),
+                role: String::new(),
+                axis: "physics".into(),
+                sandbox: axis.clone(),
+                rung: Rung::Absent,
+                donor: None,
+                home: physics,
+            };
+            match self.plan_unlisted_one(&tag, reader, step.clone()) {
+                Ok(true) => self.steps.push(step),
+                Ok(false) => {}
+                Err(why) => {
+                    logging::log_once!(warn, target: "vehicle", "{key}: a gap: {why}");
+                    self.drives.overrides.insert(key, format!("a gap: {why}"));
+                }
+            }
+        }
         Ok(())
+    }
+
+    /// Plans the refit of one vehicle of no role; false for one with nothing
+    /// to refit, whose reason is settled.
+    fn plan_unlisted_one(&mut self, tag: &LooseTag, reader: &'static dyn DriveReader, step: Step) -> Result<bool> {
+        let Some(own) = self.own_drive(reader, tag)? else {
+            self.drives.settled.insert(tag.key.clone(), NO_OWN_DRIVE);
+            return Ok(false);
+        };
+        if own.kind == DriveKind::Turret {
+            self.drives.settled.insert(tag.key.clone(), TURRET);
+            return Ok(false);
+        }
+        let Some(step) = self.drive_donor(step, own.kind)? else {
+            logging::log_once!(warn, target: "vehicle", "{}: {NO_TYPE_DONOR}", tag.key);
+            self.drives.settled.insert(tag.key.clone(), NO_TYPE_DONOR);
+            return Ok(false);
+        };
+        self.refit_as(tag, &own, step)?;
+        Ok(true)
     }
 
     /// Finish the unit after every other writer. Only reachable units
@@ -490,7 +557,7 @@ impl<S: TagSource> SandboxSource<S> {
             let via = by_type.map(|k| format!(" via donors.vehicle.type{}", k.word())).unwrap_or_default();
             self.drives.overrides.insert(unit.key.clone(), format!("{how} from {key}{via}"));
             self.applied.fills.push(Step {
-                facet: FACET.into(), object: unit.key.clone(), role, axis: "gameplay".into(),
+                facet: FACET.into(), object: unit.key.clone(), role, axis: "physics".into(),
                 sandbox: axis, rung: if by_type.is_some() { Rung::Donor } else { Rung::Role },
                 donor: Some(key), home: maker.model().into(),
             });
@@ -519,13 +586,13 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     /// The movement model words of `object`'s own sandbox and of the
-    /// gameplay axis's sandbox `axis` (empty when it has none).
+    /// physics axis's sandbox `axis` (empty when it has none).
     fn drive_models(&self, object: &TagKey, axis: &str) -> (String, String) {
         let Some(x) = self.resolved.provider(axis).or_else(|| self.resolved.get(axis)) else {
             return (String::new(), String::new());
         };
         let own = facets::owner(&self.resolved, object, x);
-        let word = |s: &crate::sandbox::Sandbox| facets::model(s, "gameplay").map(|g| g.word().to_owned()).unwrap_or_default();
+        let word = |s: &crate::sandbox::Sandbox| facets::model(s, "physics").map(|g| g.word().to_owned()).unwrap_or_default();
         (word(own), word(x))
     }
 
@@ -547,7 +614,7 @@ impl<S: TagSource> SandboxSource<S> {
 
     /// The step with its donor: the ladder's when it is of the vehicle's
     /// type (a role or alias of another type is skipped: a Mongoose aliased
-    /// to a Ghost takes no hover drive), else the gameplay sandbox's donor
+    /// to a Ghost takes no hover drive), else the physics sandbox's donor
     /// of the vehicle's type (`donors.vehicle.type<N>`); `None` when that row
     /// is `none` ([`NO_TYPE_DONOR`]). No row is an error naming the vehicle,
     /// as is a type donor of another type.

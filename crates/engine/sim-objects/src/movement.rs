@@ -1,62 +1,49 @@
-//! The match's movement model and the one dispatch that picks a game's
-//! step for a biped or vehicle (docs/games/h1/physics.md and
-//! docs/games/h3/bipeds.md, "Which objects").
+//! The match's physics and the one dispatch that picks a game's step for a
+//! biped or vehicle (docs/games/h1/physics.md and docs/games/h3/bipeds.md,
+//! "Which objects").
 //!
-//! The sandbox's `movement` field sets the model at game start
-//! ([`start`]); a rules capability may replace it before the first tick
-//! ([`rules_override`]); the first dispatch seals it. Each object then
-//! asks [`route`] with the model and the data its definition has. The
-//! model words are the sandbox's keys, data the engine owns. Every game
-//! plugs its step in through [`crate::steps`], Halo 2's included: its
-//! vehicle step is the engine's own update ([`crate::vehicle::Halo2Step`],
-//! a native step, [`Route::Native`]); `h1-sim` and `h3-sim` register
-//! theirs. The router has no game arm:
+//! A match has two words, each set once at game start ([`start`]):
 //!
-//! | The model's registered step | A biped | A vehicle |
+//! | Word | What reads it |
+//! |---|---|
+//! | the rules ([`model`]) | shields, damage, melee, weapons, equipment, the grenade slots |
+//! | the physics ([`physics`]) | everything that moves: players, AI, every vehicle, the grenade throw, the gravity of loose objects |
+//!
+//! There is one physics for the whole match, whatever game each object
+//! came from: nothing here reads an object's own game to choose it. A rules
+//! capability may replace it before the first tick ([`rules_override`]);
+//! the first dispatch seals it.
+//!
+//! A game's physics is whole when it moves both players and vehicles. One
+//! whose step moves only bipeds (Halo 3) is never half used: a match that
+//! asks for it runs the native set, Halo 2's, for both
+//! ([`crate::steps::MovementSteps::whole`]).
+//!
+//! Each object then asks [`route`] with the physics and the data its
+//! definition has. Every game plugs its step in through [`crate::steps`],
+//! Halo 2's included: its vehicle step is the engine's own update
+//! ([`crate::vehicle::Halo2Step`], a native step, [`Route::Native`]) and its
+//! biped update is the one that runs when no step serves bipeds;
+//! `h1-sim` and `h3-sim` register theirs. The router has no game arm:
+//!
+//! | The physics' registered step | A biped | A vehicle |
 //! |---|---|---|
 //! | serves the kind, the definition has its data | that step ([`Route::Registered`]); a native step runs the engine's own update in place ([`Route::Native`]) | the same |
-//! | serves the kind, the definition lacks its data | that step on the match's numbers when the globals carry the model's table ([`Data::globals`]), else the actor rule below | a named gap, then Halo 2's update |
-//! | does not serve the kind | Halo 2's update, no gap | the native step's claim ([`crate::steps::MovementSteps::vehicle_claim`]: the game's vehicles are in Halo 2's form) |
+//! | serves the kind, the definition lacks its data | that step on the record the level build gave the unit, or on the match's numbers when the globals carry the game's table ([`Data::globals`]); else a named gap and it does not move | a named gap |
+//! | does not serve the kind | Halo 2's update, no gap | a named gap |
 //! | none registered | a named gap, then Halo 2's update | a named gap, then Halo 2's update |
 //!
-//! A biped's step reads "the object's numbers, else the match's": a
-//! definition without the model's game's data runs the step on the
-//! movement table the match's globals carry for that game
-//! ([`crate::steps::MovementTable`]), so Halo 2's Spartan moves by the
-//! model's numbers. A vehicle keeps its own numbers (the match's table is
-//! a biped's). Shields and damage follow the same model and the victim's
-//! data.
-//!
-//! When the selected step serves bipeds but lacks both the definition
-//! data and a match table, a unit bound to an actor and no player uses the
-//! one registered biped step that claims its format. Without a unique
-//! claim, or for a player or unattended unit, this remains a named gap
-//! followed by Halo 2's update. See [`crate::biped::update`].
-//!
-//! A vehicle asks with the game
-//! [`crate::steps::MovementSteps::vehicle_model`] picks: a sole registered
-//! step that pins its format's vehicles ([`crate::steps::MovementStep::pins_vehicles`])
-//! when the definition has no complete Halo 2 body
-//! ([`crate::vehicle_body::Halo2Body::complete`]), else [`vehicle_game`]'s: the match's model,
-//! or, when the sandbox's Gameplay is the level's own game
-//! ([`start`]'s `own_game`) or a recording or scripted hover controls the
-//! vehicle ([`crate::vehicle::scripted_motion`]), the definition's game. It
-//! picks both the step and the vehicle behaviours
-//! ([`crate::vehicle_behaviour`]). The step claims the definition by the
-//! record it carries, never by its format
-//! ([`crate::steps::MovementSteps::vehicle_claim`]):
-//!
-//! | Gameplay | A vehicle with that game's data | Without it |
-//! |---|---|---|
-//! | Halo 2 | Halo 2's step: its update | a named gap, then Halo 2's update |
-//! | a game with a vehicle step (Halo 1) | that game's step | a named gap, then Halo 2's update |
-//! | a game whose step moves bipeds only (Halo 3) | Halo 2's step, with the game's behaviours | a named gap, then Halo 2's update |
-//! | a game with no step registered | a named gap, then Halo 2's update | |
-//! | its own game | the game of its format, as above | |
+//! A level build gives every unit what its physics needs: Halo 1's record
+//! to every biped and vehicle, Halo 2's drive to every converted vehicle
+//! (docs/dev/cross-game-data.md, "`vehicle.drive`"). The step claims a
+//! vehicle by the record it carries, never by its format
+//! ([`crate::steps::MovementSteps::vehicle_claim`]). A turret has no drive in
+//! any game, so one with no record is no gap: only its seat's part of the
+//! update runs.
 //!
 //! Halo 2's data is its drive: a definition with no friction and no hover
-//! points that carries another game's record has none (no refit at level
-//! build), and is a named gap ([`crate::vehicle::update`]).
+//! points that carries another game's record has none, and is a named gap
+//! ([`crate::vehicle::update`]).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -65,7 +52,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use sim_tags::formats::TagFormat;
 
-/// Which game's movement the match runs.
+/// A game's word, for the rules and the physics a match runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MovementModel {
     Halo1,
@@ -178,19 +165,12 @@ pub fn route(model: MovementModel, kind: Kind, data: Data) -> Route {
         Claim::Has if data.native => Route::Native(model),
         Claim::Has => Route::Registered(model),
         Claim::Lacks if data.globals && kind == Kind::Biped => Route::Registered(model),
-        // The step does not move bipeds: Halo 2's update, no gap. A
-        // vehicle's game whose step moves no vehicles hands it to the
-        // native step before it asks ([`crate::steps::MovementSteps::vehicle_claim`]).
+        // The native set's bipeds run the engine's own update, no gap. A
+        // match never runs the physics of a game that moves only bipeds
+        // ([`crate::steps::MovementSteps::whole`]).
         Claim::NotServed if kind == Kind::Biped => Route::Halo2,
         Claim::NotServed | Claim::Lacks | Claim::NoStep => Route::Gap(model),
     }
-}
-
-/// The game whose step and behaviours a vehicle in `format` runs: the
-/// match's `model`, or, when the match plays the level's own game
-/// (`own_game`), the game of the definition's format.
-pub fn vehicle_game(model: MovementModel, own_game: bool, format: TagFormat) -> MovementModel {
-    if own_game { MovementModel::of_format(format) } else { model }
 }
 
 /// One gap: a definition that lacks the model's data.
@@ -237,47 +217,50 @@ pub struct Sealed;
 
 impl fmt::Display for Sealed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the movement model is fixed once the first tick has run")
+        f.write_str("the match's physics is fixed once the first tick has run")
     }
 }
 
 impl std::error::Error for Sealed {}
 
-/// One match's movement model: set at game start from the sandbox, open
-/// to a rules override until the first dispatch.
+/// One match's rules and physics: set at game start, the physics open to a
+/// rules override until the first dispatch.
 #[derive(Debug, Default)]
 pub struct Match {
     model: MovementModel,
+    /// What everything that moves runs, already whole
+    /// ([`crate::steps::MovementSteps::whole`]).
+    physics: MovementModel,
     /// Captured when the map is published, together with the bot profile.
     table: Option<(TagFormat, crate::steps::MovementTable)>,
-    /// The sandbox's Gameplay is the level's own game: a vehicle runs the
-    /// game of its format ([`vehicle_game`]).
-    own_game: bool,
     sealed: bool,
     gaps: Gaps,
 }
 
 impl Match {
-    /// A match starting with the sandbox's model; `own_game` when its
-    /// Gameplay is the level's own game.
-    pub fn start(model: MovementModel, own_game: bool) -> Self {
-        Match { model, own_game, ..Self::default() }
+    /// A match on `model`'s rules and the whole set `physics`.
+    pub fn start(model: MovementModel, physics: MovementModel) -> Self {
+        Match { model, physics, ..Self::default() }
     }
 
-    /// A rules capability replaces the model (every vehicle then follows
-    /// it too); refused after the first tick.
-    pub fn rules_override(&mut self, model: MovementModel) -> Result<(), Sealed> {
+    /// A rules capability replaces the physics of everything at once (a
+    /// whole set); refused after the first tick.
+    pub fn rules_override(&mut self, physics: MovementModel) -> Result<(), Sealed> {
         if self.sealed {
             return Err(Sealed);
         }
-        self.model = model;
-        self.own_game = false;
+        self.physics = physics;
         Ok(())
     }
 
-    /// The model, without sealing it (for display).
+    /// The rules' word, without sealing the physics.
     pub fn model(&self) -> MovementModel {
         self.model
+    }
+
+    /// The physics, without sealing it (for display).
+    pub fn physics(&self) -> MovementModel {
+        self.physics
     }
 
     fn table(&self, claims: &dyn Fn(TagFormat) -> bool) -> Option<crate::steps::MovementTable> {
@@ -285,15 +268,10 @@ impl Match {
         claims(format).then_some(table)
     }
 
-    /// Whether the match plays the level's own game.
-    pub fn own_game(&self) -> bool {
-        self.own_game
-    }
-
-    /// The model a dispatch uses: the first call seals it.
-    pub fn resolve(&mut self) -> MovementModel {
+    /// The physics a dispatch uses: the first call seals it.
+    pub fn resolve_physics(&mut self) -> MovementModel {
         self.sealed = true;
-        self.model
+        self.physics
     }
 
     pub fn gaps(&mut self) -> &mut Gaps {
@@ -303,72 +281,81 @@ impl Match {
 
 static MATCH: Mutex<Match> = Mutex::new(Match {
     model: MovementModel::Halo2,
+    physics: MovementModel::Halo2,
     table: None,
-    own_game: false,
     sealed: false,
     gaps: Gaps(BTreeSet::new()),
 });
 
-// The match's model, its own-game flag and its seal, mirrored after each
+// The match's rules, its physics and its seal, mirrored after each
 // change under the lock: a dispatch reads them once per object per seam
 // per tick, without the lock.
 static MODEL: AtomicU8 = AtomicU8::new(MovementModel::Halo2 as u8);
-static OWN_GAME: AtomicBool = AtomicBool::new(false);
+static PHYSICS: AtomicU8 = AtomicU8::new(MovementModel::Halo2 as u8);
 static SEALED: AtomicBool = AtomicBool::new(false);
 
 fn current_match<R>(f: impl FnOnce(&mut Match) -> R) -> R {
     let mut m = MATCH.lock().unwrap_or_else(|e| e.into_inner());
     let r = f(&mut m);
     MODEL.store(m.model as u8, Ordering::Release);
-    OWN_GAME.store(m.own_game, Ordering::Release);
+    PHYSICS.store(m.physics as u8, Ordering::Release);
     SEALED.store(m.sealed, Ordering::Release);
     r
 }
 
-fn mirrored_model() -> MovementModel {
-    match MODEL.load(Ordering::Acquire) {
+fn mirrored(word: &AtomicU8) -> MovementModel {
+    match word.load(Ordering::Acquire) {
         x if x == MovementModel::Halo1 as u8 => MovementModel::Halo1,
         x if x == MovementModel::Halo3 as u8 => MovementModel::Halo3,
         _ => MovementModel::Halo2,
     }
 }
 
-/// Game start: the sandbox's `movement` becomes the match's model, with
-/// `own_game` when its Gameplay is the level's own game, and the gap list
-/// is emptied.
-pub fn start(model: MovementModel, own_game: bool, table: Option<(TagFormat, crate::steps::MovementTable)>) {
-    current_match(|m| *m = Match { table, ..Match::start(model, own_game) });
+/// Game start: the match runs `model`'s rules and `physics`' whole set
+/// ([`crate::steps::MovementSteps::whole`]) for everything that moves, and
+/// the gap list is emptied. Returns the physics it runs.
+pub fn start(model: MovementModel, physics: MovementModel, table: Option<(TagFormat, crate::steps::MovementTable)>) -> MovementModel {
+    let physics = crate::steps::registered().whole(physics);
+    current_match(|m| *m = Match { table, ..Match::start(model, physics) });
     crate::steps::clear_unported();
     crate::bridge::clear_gaps();
+    physics
 }
 
-/// The fallback numbers for a biped lacking the match model's data.
+/// The fallback numbers for a biped lacking the physics' data.
 /// A rules override can only use a table its new step claims.
 pub fn table(claims: &dyn Fn(TagFormat) -> bool) -> Option<crate::steps::MovementTable> {
     MATCH.lock().unwrap_or_else(|e| e.into_inner()).table(claims)
 }
 
-/// A rules capability's override of the model, before the first tick.
-pub fn rules_override(model: MovementModel) -> Result<(), Sealed> {
-    current_match(|m| m.rules_override(model))
+/// A rules capability's override of the whole match's physics, before the
+/// first tick.
+pub fn rules_override(physics: MovementModel) -> Result<(), Sealed> {
+    let physics = crate::steps::registered().whole(physics);
+    current_match(|m| m.rules_override(physics))
 }
 
-/// The model the dispatch uses; the first call seals it.
-pub fn resolve() -> MovementModel {
-    if SEALED.load(Ordering::Acquire) {
-        return mirrored_model();
-    }
-    current_match(Match::resolve)
-}
-
-/// The model without sealing it.
+/// The match's rules: shields, damage, melee, weapons and equipment.
 pub fn model() -> MovementModel {
-    mirrored_model()
+    mirrored(&MODEL)
 }
 
-/// Whether the match plays the level's own game ([`vehicle_game`]).
-pub fn own_game() -> bool {
-    OWN_GAME.load(Ordering::Acquire)
+/// The rules as a step seam's dispatch asks for them ([`model`]).
+pub fn resolve() -> MovementModel {
+    model()
+}
+
+/// The physics everything that moves runs; the first call seals it.
+pub fn resolve_physics() -> MovementModel {
+    if SEALED.load(Ordering::Acquire) {
+        return mirrored(&PHYSICS);
+    }
+    current_match(Match::resolve_physics)
+}
+
+/// The physics without sealing it.
+pub fn physics() -> MovementModel {
+    mirrored(&PHYSICS)
 }
 
 /// Records and logs (once per definition and model) that `definition`
@@ -456,8 +443,7 @@ mod tests {
         }
     }
 
-    /// A game whose step moves bipeds only (as `h3-sim`'s): its vehicles
-    /// are in Halo 2's form.
+    /// A game whose step moves bipeds only (as `h3-sim`'s).
     struct BipedsOnly;
 
     impl MovementStep for BipedsOnly {
@@ -484,87 +470,64 @@ mod tests {
         steps
     }
 
-    /// The route of a vehicle in `format` under the sandbox's Gameplay
-    /// (`model`, `own_game`), with or without [`Record`]'s data.
-    fn vehicle_route(steps: &MovementSteps, model: MovementModel, own_game: bool, format: TagFormat, record: bool) -> Route {
-        let game = steps.vehicle_model(model, own_game, format, true);
+    /// The route of a biped in `format` in a match that asks for `asked`,
+    /// `given` when the level build gave it the game's record.
+    fn biped_route(steps: &MovementSteps, asked: MovementModel, format: TagFormat, given: bool) -> Route {
+        let physics = steps.whole(asked);
+        let data = Data { claim: steps.claim(physics, Kind::Biped, format), globals: given, native: false };
+        route(physics, Kind::Biped, data)
+    }
+
+    /// The route of a vehicle in a match that asks for `asked`, with or
+    /// without [`Record`]'s data. Its format is not asked.
+    fn vehicle_route(steps: &MovementSteps, asked: MovementModel, record: bool) -> Route {
         let definition = if record { RECORD | 1 } else { 1 };
-        let (driver, data) = steps.vehicle_claim(game, definition, &mut NoHost);
+        let (driver, data) = steps.vehicle_claim(steps.whole(asked), definition, &mut NoHost);
         route(driver, Kind::Vehicle, data)
     }
 
+    /// Players, actors and vehicles of every game run the match's one
+    /// physics: Halo 1's own, and Halo 2's for Halo 2 and for Halo 3, whose
+    /// step moves bipeds only.
     #[test]
-    fn gameplay_halo_2_runs_every_vehicle_through_halo_2s_registered_step() {
+    fn bipeds_and_vehicles_of_every_game_run_the_same_physics() {
         let steps = all();
-        for format in TagFormat::ALL {
-            for record in [false, true] {
-                assert_eq!(
-                    vehicle_route(&steps, MovementModel::Halo2, false, format, record),
-                    Route::Native(MovementModel::Halo2),
-                    "{format:?} {record}"
-                );
+        for (asked, runs) in [(MODELS[0], MODELS[0]), (MODELS[1], MODELS[1]), (MODELS[2], MODELS[1])] {
+            assert_eq!(steps.whole(asked), runs);
+            for format in TagFormat::ALL {
+                let (biped, vehicle) = (biped_route(&steps, asked, format, true), vehicle_route(&steps, asked, true));
+                if runs == MovementModel::Halo2 {
+                    assert_eq!((biped, vehicle), (Route::Halo2, Route::Native(runs)), "{asked} {format:?}");
+                } else {
+                    assert_eq!((biped, vehicle), (Route::Registered(runs), Route::Registered(runs)), "{asked} {format:?}");
+                }
             }
         }
     }
 
     #[test]
-    fn gameplay_halo_1_runs_its_step_on_every_vehicle_with_its_record_and_names_the_rest() {
+    fn a_unit_with_no_record_names_the_gap_under_a_game_that_needs_one() {
         let steps = all();
         let m = MovementModel::Halo1;
-        for format in TagFormat::ALL {
-            assert_eq!(vehicle_route(&steps, m, false, format, true), Route::Registered(m), "{format:?}, native or made");
-            assert_eq!(vehicle_route(&steps, m, false, format, false), Route::Gap(m), "{format:?}, no record");
+        assert_eq!(vehicle_route(&steps, m, false), Route::Gap(m));
+        assert_eq!(biped_route(&steps, m, TagFormat::Halo1, false), Route::Registered(m), "its own format carries it");
+        for format in [TagFormat::Halo2, TagFormat::Halo3] {
+            assert_eq!(biped_route(&steps, m, format, false), Route::Gap(m), "{format:?}");
         }
     }
 
     #[test]
-    fn a_game_whose_step_moves_no_vehicles_hands_them_to_halo_2s_step() {
-        let steps = all();
-        for format in TagFormat::ALL {
-            for record in [false, true] {
-                let r = vehicle_route(&steps, MovementModel::Halo3, false, format, record);
-                assert_eq!(r, Route::Native(MovementModel::Halo2), "{format:?} {record}");
-            }
-        }
-    }
-
-    #[test]
-    fn its_own_game_runs_each_vehicle_by_its_format() {
-        let steps = all();
-        for model in MODELS {
-            assert_eq!(vehicle_route(&steps, model, true, TagFormat::Halo1, true), Route::Registered(MovementModel::Halo1));
-            assert_eq!(vehicle_route(&steps, model, true, TagFormat::Halo1, false), Route::Gap(MovementModel::Halo1));
-            for format in [TagFormat::Halo2, TagFormat::Halo3] {
-                assert_eq!(vehicle_route(&steps, model, true, format, true), Route::Native(MovementModel::Halo2));
-            }
-        }
-    }
-
-    #[test]
-    fn without_halo_2s_step_halo_2s_and_hosted_vehicles_are_gaps() {
+    fn with_no_native_set_every_vehicle_a_game_cannot_move_is_a_gap() {
         let mut steps = MovementSteps::default();
         steps.register(Arc::new(Record));
         steps.register(Arc::new(BipedsOnly));
-        for format in TagFormat::ALL {
-            let r = vehicle_route(&steps, MovementModel::Halo2, false, format, false);
-            assert_eq!(r, Route::Gap(MovementModel::Halo2), "{format:?}");
-            let r = vehicle_route(&steps, MovementModel::Halo3, false, format, false);
-            assert_eq!(r, Route::Gap(MovementModel::Halo3), "{format:?}");
+        for asked in [MovementModel::Halo2, MovementModel::Halo3] {
+            assert_eq!(vehicle_route(&steps, asked, false), Route::Gap(asked));
         }
-    }
-
-    #[test]
-    fn with_no_game_registered_every_route_is_a_gap() {
-        let steps = MovementSteps::default();
-        for model in MODELS {
-            for format in TagFormat::ALL {
-                for own_game in [false, true] {
-                    let r = vehicle_route(&steps, model, own_game, format, true);
-                    assert!(matches!(r, Route::Gap(_)), "vehicle {model} {format:?} {own_game}: {r:?}");
-                }
-                let data = Data { claim: steps.claim(model, Kind::Biped, format), ..Data::default() };
-                assert_eq!(route(model, Kind::Biped, data), Route::Gap(model), "biped {model} {format:?}");
-            }
+        let none = MovementSteps::default();
+        for asked in MODELS {
+            assert_eq!(vehicle_route(&none, asked, true), Route::Gap(asked), "vehicle");
+            assert_eq!(biped_route(&none, asked, TagFormat::Halo2, false), Route::Gap(asked), "biped");
         }
     }
 
@@ -572,13 +535,10 @@ mod tests {
     fn halo_2s_step_moves_no_bipeds_so_a_biped_keeps_halo_2s_update_with_no_gap() {
         let steps = all();
         for format in TagFormat::ALL {
-            let claim = steps.claim(MovementModel::Halo2, Kind::Biped, format);
-            assert_eq!(claim, Claim::NotServed);
-            assert_eq!(route(MovementModel::Halo2, Kind::Biped, Data { claim, ..Data::default() }), Route::Halo2);
+            assert_eq!(steps.claim(MovementModel::Halo2, Kind::Biped, format), Claim::NotServed);
+            assert_eq!(biped_route(&steps, MovementModel::Halo2, format, false), Route::Halo2);
         }
-        // It claims no format, so a format's sole vehicle owner stays sole.
-        assert_eq!(steps.model_for(Kind::Vehicle, TagFormat::Halo1), Some(MovementModel::Halo1));
-        // And it carries no record: a definition's other record is never Halo 2's.
+        // It carries no record: a definition's other record is never Halo 2's.
         assert_eq!(steps.vehicle_record(MovementModel::Halo3, 1, &mut NoHost), None);
         assert_eq!(steps.vehicle_record(MovementModel::Halo2, RECORD | 1, &mut NoHost), Some(MovementModel::Halo1));
     }
@@ -596,20 +556,20 @@ mod tests {
     }
 
     #[test]
-    fn the_sandbox_model_starts_the_match_and_rules_may_override_it_before_the_first_tick() {
-        let mut m = Match::start(MovementModel::Halo3, true);
-        assert_eq!(m.model(), MovementModel::Halo3);
-        assert!(m.own_game());
+    fn a_match_starts_with_its_rules_and_physics_and_a_script_may_replace_the_physics_before_the_first_tick() {
+        let mut m = Match::start(MovementModel::Halo3, MovementModel::Halo2);
+        assert_eq!((m.model(), m.physics()), (MovementModel::Halo3, MovementModel::Halo2));
         assert_eq!(m.rules_override(MovementModel::Halo1), Ok(()));
-        assert!(!m.own_game(), "a rules override names the vehicles' game too");
-        assert_eq!(m.resolve(), MovementModel::Halo1);
+        assert_eq!(m.model(), MovementModel::Halo3, "the rules stay");
+        assert_eq!(m.resolve_physics(), MovementModel::Halo1);
         assert_eq!(m.rules_override(MovementModel::Halo2), Err(Sealed));
-        assert_eq!(m.resolve(), MovementModel::Halo1);
+        assert_eq!(m.resolve_physics(), MovementModel::Halo1);
     }
 
     #[test]
     fn a_match_with_no_sandbox_word_runs_halo_2() {
-        assert_eq!(Match::default().model(), MovementModel::Halo2);
+        let m = Match::default();
+        assert_eq!((m.model(), m.physics()), (MovementModel::Halo2, MovementModel::Halo2));
     }
 
     #[test]

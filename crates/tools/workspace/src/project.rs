@@ -808,13 +808,6 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
     let takes = authored::take_keys(&file.packages, &project.served())
         .map_err(|why| invalid(format!("the taken tags of {}: {why}", project.name)))?;
     let mut stamps: BTreeMap<TagKey, String> = BTreeMap::new();
-    if let Some((key, taken)) = takes.iter().find(|(_, t)| t.drive.is_some() && top.has_manifest(&t.from)) {
-        return Err(invalid(format!(
-            "taking {} from {}: a Halo 2 map's vehicles run Halo 2's physics, so `drive` says nothing",
-            edits::key_text(key),
-            taken.from
-        )));
-    }
     if takes.iter().any(|(_, t)| !top.has_manifest(&t.from)) {
         let held: BTreeMap<TagKey, Option<String>> = base_tags.iter().cloned().collect();
         let mut given: BTreeMap<TagKey, (String, Option<String>)> = BTreeMap::new();
@@ -823,14 +816,11 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
             if top.has_manifest(from) {
                 continue;
             }
-            let Some((layer, mut stamp)) =
+            let Some((layer, stamp)) =
                 donor::take_layer(&roots.tree, from, key, &project.base, &held).map_err(invalid)?
             else {
                 continue;
             };
-            if let Some(drive) = &taken.drive {
-                stamp = format!("{stamp} on {}", edits::key_text(drive));
-            }
             for (k, copy) in layer.copies() {
                 let copy = copy.map(str::to_owned);
                 match given.get(k) {
@@ -846,13 +836,8 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
                     }
                 }
             }
-            match &taken.drive {
-                Some(drive) => {
-                    let refit = Refit::of(&roots.tree, layer, key, drive);
-                    layered.push(Box::new(refit.map_err(|why| invalid(format!("taking {} from {from}: {why}", edits::key_text(key))))?));
-                }
-                None => layered.push(Box::new(layer)),
-            }
+            let refit = Refit::of(&roots.tree, layer);
+            layered.push(Box::new(refit.map_err(|why| invalid(format!("taking {} from {from}: {why}", edits::key_text(key))))?));
             lower.push(LayerInfo {
                 kind: "donor",
                 name: format!("{key} from {stamp}"),

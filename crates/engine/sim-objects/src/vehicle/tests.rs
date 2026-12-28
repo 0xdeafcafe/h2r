@@ -193,12 +193,8 @@ struct Fake {
     actions: bool,
     animation: bool,
     child: Option<Child>,
-    /// The match's movement model.
+    /// The match's physics.
     model: crate::movement::MovementModel,
-    /// The match plays the level's own game.
-    own_game: bool,
-    /// The definition's source format.
-    format: sim_tags::formats::TagFormat,
     /// The game `game_behaviour` was asked for.
     behaviour: Option<crate::movement::MovementModel>,
     /// The movement steps the host holds, the process's when `None`.
@@ -360,12 +356,6 @@ impl VehicleHost for Fake {
     fn movement_model(&mut self) -> crate::movement::MovementModel {
         self.model
     }
-    fn own_game(&mut self) -> bool {
-        self.own_game
-    }
-    fn definition_format(&self, _: u32) -> sim_tags::formats::TagFormat {
-        self.format
-    }
     async fn game_behaviour(&mut self, _: &mut ObjectRecord, _: u32, _: &Definition, game: crate::movement::MovementModel) {
         self.behaviour = Some(game);
     }
@@ -432,7 +422,7 @@ fn run(host: &mut Fake, body: &mut ObjectRecord) -> u32 {
 const RECORD: u32 = 0x0100_0000;
 
 /// A Halo 1 step for the vehicles whose definition carries its record,
-/// pinning Halo 1's format as `h1-sim`'s does: it hands the body a velocity.
+/// as `h1-sim`'s does: it hands the body a velocity.
 struct LiftHalo1;
 
 impl crate::steps::MovementStep for LiftHalo1 {
@@ -447,9 +437,6 @@ impl crate::steps::MovementStep for LiftHalo1 {
     }
     fn claims_vehicle(&self, definition: u32, _: &mut dyn crate::steps::StepHost) -> bool {
         definition & RECORD != 0
-    }
-    fn pins_vehicles(&self) -> bool {
-        true
     }
     fn step(&self, _: crate::movement::Kind, object: u32, host: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
         let Some(mut b) = host.body(object) else {
@@ -483,40 +470,30 @@ impl crate::steps::MovementStep for BipedsHalo3 {
     }
 }
 
-/// A ground vehicle of definition `datum` in `format`, run once under the
-/// sandbox's Gameplay (`model`, `own_game`) with [`LiftHalo1`] registered:
-/// the update's answer and the host.
-fn under(
-    model: crate::movement::MovementModel,
-    own_game: bool,
-    format: sim_tags::formats::TagFormat,
-    datum: u32,
-) -> (u32, Fake) {
-    under_def(model, own_game, format, datum, definition(2, 0))
-}
-
-/// [`under`] with the definition `def` (its friction points, say), with
-/// Halo 2's step, [`LiftHalo1`] and [`BipedsHalo3`] registered, as the
-/// composition root registers the games.
-fn under_def(
-    model: crate::movement::MovementModel,
-    own_game: bool,
-    format: sim_tags::formats::TagFormat,
-    datum: u32,
-    def: Definition,
-) -> (u32, Fake) {
+/// The registry the composition root fills: Halo 2's step, [`LiftHalo1`]
+/// and [`BipedsHalo3`].
+fn every_game() -> crate::steps::MovementSteps {
     let mut steps = crate::steps::MovementSteps::default();
     steps.register(std::sync::Arc::new(super::Halo2Step));
     steps.register(std::sync::Arc::new(LiftHalo1));
     steps.register(std::sync::Arc::new(BipedsHalo3));
-    under_steps(model, own_game, format, datum, def, steps)
+    steps
+}
+
+/// A ground vehicle of definition `datum`, run once in a match that asked
+/// for `physics`: the update's answer and the host.
+fn under(physics: crate::movement::MovementModel, datum: u32) -> (u32, Fake) {
+    under_def(physics, datum, definition(2, 0))
+}
+
+/// [`under`] with the definition `def` (its friction points, say).
+fn under_def(physics: crate::movement::MovementModel, datum: u32, def: Definition) -> (u32, Fake) {
+    under_steps(physics, datum, def, every_game())
 }
 
 /// [`under_def`] with the registry `steps`.
 fn under_steps(
-    model: crate::movement::MovementModel,
-    own_game: bool,
-    format: sim_tags::formats::TagFormat,
+    physics: crate::movement::MovementModel,
     datum: u32,
     def: Definition,
     steps: crate::steps::MovementSteps,
@@ -529,9 +506,7 @@ fn under_steps(
     let mut host = Fake {
         definition: def,
         gather: true,
-        model,
-        own_game,
-        format,
+        model: steps.whole(physics),
         steps: Some(std::sync::Arc::new(steps)),
         ..Default::default()
     };
@@ -539,13 +514,7 @@ fn under_steps(
     (eax, host)
 }
 
-/// A definition carrying a Halo 2 drive's friction points (a refit one)
-/// with no wheel phantom: an incomplete body.
-fn refit() -> Definition {
-    Definition { blocks: vec![Block { flags: 0, id: 1 }], ..definition(2, 0) }
-}
-
-/// A refit wheeled definition with its complete Halo 2 body: four friction
+/// A wheeled definition with its complete Halo 2 body: four friction
 /// points and their four phantom spheres.
 fn refit_body() -> Definition {
     let body = crate::vehicle_body::Halo2Body {
@@ -569,151 +538,91 @@ fn noted(datum: u32) -> usize {
 }
 
 #[test]
-fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
-    use crate::movement::MovementModel::Halo2;
-    use sim_tags::formats::TagFormat;
+fn a_recording_and_a_scripted_hover_keep_the_matchs_physics() {
+    use crate::movement::MovementModel::{Halo1, Halo2, Halo3};
 
     let datum = RECORD | 0x00f1_0002;
-    let mut body = vehicle();
-    body.set_field(ObjectCore::DEFINITION, Datum(datum));
-    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
-    let (_, mut host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit());
-    // A pinned Halo 1 vehicle runs Halo 1's step with or without them.
-    for (flags, state) in [(1 << 22, 0), (0, HOVER), (1 << 23, 0)] {
-        body.set_unit_field(crate::UnitPart::FLAGS, flags);
-        body.set_part_field(VehiclePart::STATE, state);
-        host.handed = None;
-        run(&mut host, &mut body);
-        assert!(host.handed.is_some(), "flags {flags:#x}, state {state}");
+    for (physics, halo_1) in [(Halo1, true), (Halo2, false), (Halo3, false)] {
+        let mut body = vehicle();
+        body.set_field(ObjectCore::DEFINITION, Datum(datum));
+        body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+        let (_, mut host) = under_def(physics, datum, refit_body());
+        for (flags, state) in [(0, 0), (1 << 22, 0), (0, HOVER), (1 << 23, 0)] {
+            body.set_unit_field(crate::UnitPart::FLAGS, flags);
+            body.set_part_field(VehiclePart::STATE, state);
+            host.handed = None;
+            run(&mut host, &mut body);
+            assert_eq!(host.handed.is_some(), halo_1, "{physics}: flags {flags:#x}, state {state}");
+        }
     }
-    // Changing the vehicle data changes which step owns the recording.
-    host.format = TagFormat::Halo2;
-    host.handed = None;
-    body.set_unit_field(crate::UnitPart::FLAGS, 1 << 22);
-    run(&mut host, &mut body);
-    assert!(host.handed.is_none());
 }
 
 #[test]
-fn gameplay_halo_2_keeps_halo_1_vehicles_on_halo_1s_step_and_the_rest_on_halo_2s_update() {
-    use crate::movement::MovementModel::Halo2;
-    use sim_tags::formats::TagFormat;
-    // A Halo 1 vehicle with no complete Halo 2 body is pinned.
-    let datum = RECORD | 0x00f1_0001;
-    let (eax, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit());
-    assert_eq!(eax, 1, "Halo 1's step ran");
-    assert!(host.handed.is_some() && host.behaviour.is_none());
-    assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the step");
-    assert!(!listed(datum));
-    // With its complete body it runs Halo 2's update, no gap; under Halo
-    // 1's gameplay it keeps Halo 1's step.
+fn the_matchs_physics_drives_every_vehicle_whatever_game_it_came_from() {
+    use crate::movement::MovementModel::{Halo1, Halo2, Halo3};
+    // With Halo 1's record and a Halo 2 body, as the level build leaves a
+    // vehicle of any game, the match's physics alone decides.
     let datum = RECORD | 0x00f1_0003;
-    let (_, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit_body());
-    assert!(host.handed.is_none());
-    assert_eq!(host.behaviour, Some(Halo2));
-    assert!(!listed(datum));
-    let (_, host) = under_def(crate::movement::MovementModel::Halo1, false, TagFormat::Halo1, datum, refit_body());
-    assert!(host.handed.is_some());
-    for (format, datum) in [(TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
-        let (_, host) = under(Halo2, false, format, datum);
-        assert!(host.handed.is_none(), "{format:?}");
-        assert_eq!(host.behaviour, Some(Halo2), "{format:?}: Halo 2's, no game's behaviour");
-        assert!(!listed(datum), "{format:?}: no gap");
+    let (eax, host) = under_def(Halo1, datum, refit_body());
+    assert_eq!(eax, 1, "Halo 1's step ran");
+    assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the step");
+    assert!(host.behaviour.is_none(), "nothing of Halo 2's update runs");
+    // Halo 3's step moves no vehicles, so its match is Halo 2's throughout.
+    for physics in [Halo2, Halo3] {
+        let (_, host) = under_def(physics, datum, refit_body());
+        assert!(host.handed.is_none(), "{physics}: Halo 2's update");
+        assert_eq!(host.behaviour, Some(Halo2), "{physics}");
+        // A vehicle with no other game's record, the same.
+        let (_, host) = under(physics, 0x00f2_0001);
+        assert!(host.handed.is_none() && host.behaviour == Some(Halo2), "{physics}");
+        assert!(!listed(0x00f2_0001));
     }
+    assert!(!listed(datum));
 }
 
 #[test]
-fn a_vehicle_with_another_games_record_and_no_halo_2_drive_is_a_named_gap() {
+fn a_vehicle_with_another_games_record_and_no_halo_2_body_is_a_named_gap_never_that_games_step() {
     use crate::movement::MovementModel::{Halo2, Halo3};
-    use sim_tags::formats::TagFormat;
-    // A vehicle of an unpinned format with another game's record reaches
-    // Halo 2's update.
-    for (model, datum) in [(Halo2, RECORD | 0x00fc_0001), (Halo3, RECORD | 0x00fc_0002)] {
-        let (_, host) = under_def(model, false, TagFormat::Halo2, datum, definition(1, 0));
-        assert!(host.handed.is_none(), "{model}: Halo 2's update runs");
-        assert_eq!(noted(datum), 1, "{model}: no friction or hover points");
+    for (physics, datum, kind) in [(Halo2, RECORD | 0x00fc_0001, 1), (Halo3, RECORD | 0x00fc_0002, 1), (Halo2, RECORD | 0x00fc_0003, 3)] {
+        let (_, host) = under_def(physics, datum, definition(kind, 0));
+        assert!(host.handed.is_none(), "{physics}: Halo 2's update runs");
+        assert_eq!(noted(datum), 1, "{physics}: no Halo 2 body to drive");
         assert!(crate::movement::gaps().iter().any(|g| g.definition == datum && g.model == Halo2));
     }
-    // Hover points are a Halo 2 drive too.
-    let datum = RECORD | 0x00fc_0003;
-    under_def(Halo2, false, TagFormat::Halo2, datum, Definition { contacts: 2, ..definition(1, 0) });
-    assert!(!listed(datum));
-    // A type that has no points in Halo 2's own definitions (type 2) is no gap.
+    // A turret has no drive in any game: no gap.
     let datum = RECORD | 0x00fc_0004;
-    under(Halo2, false, TagFormat::Halo2, datum);
+    under_def(Halo2, datum, definition(6, 0));
     assert!(!listed(datum));
 }
 
 #[test]
-fn a_vehicle_with_no_step_for_its_game_is_a_named_gap_and_runs_halo_2s_update() {
+fn a_vehicle_with_no_step_for_the_physics_is_a_named_gap_and_runs_halo_2s_update() {
     use crate::movement::MovementModel::{Halo2, Halo3};
-    use sim_tags::formats::TagFormat;
-    // Halo 2's step unregistered: a Halo 2 vehicle under Halo 2's gameplay,
-    // and a Halo 3 one its game hands to Halo 2's step, have none.
-    for (model, format, datum) in [(Halo2, TagFormat::Halo2, 0x00fd_0001), (Halo3, TagFormat::Halo3, 0x00fd_0002)] {
+    // Halo 2's step unregistered: neither physics has a whole set.
+    for (physics, datum) in [(Halo2, 0x00fd_0001), (Halo3, 0x00fd_0002)] {
         let mut steps = crate::steps::MovementSteps::default();
         steps.register(std::sync::Arc::new(LiftHalo1));
         steps.register(std::sync::Arc::new(BipedsHalo3));
-        let (_, host) = under_steps(model, false, format, datum, definition(2, 0), steps);
-        assert!(host.handed.is_none(), "{model}: Halo 2's update runs");
-        assert_eq!(noted(datum), 1, "{model}: no step to drive it");
-        assert!(crate::movement::gaps().iter().any(|g| g.definition == datum && g.model == model));
+        let (_, host) = under_steps(physics, datum, definition(2, 0), steps);
+        assert!(host.handed.is_none(), "{physics}: Halo 2's update runs");
+        assert_eq!(noted(datum), 1, "{physics}: no step to drive it");
+        assert!(crate::movement::gaps().iter().any(|g| g.definition == datum && g.model == physics));
     }
     // No game at all registered: every vehicle is a gap.
     let datum = 0x00fd_0003;
-    under_steps(Halo2, false, TagFormat::Halo2, datum, definition(2, 0), crate::steps::MovementSteps::default());
+    under_steps(Halo2, datum, definition(2, 0), crate::steps::MovementSteps::default());
     assert_eq!(noted(datum), 1);
 }
 
 #[test]
-fn gameplay_halo_1_runs_halo_1s_step_on_every_vehicle_with_a_record_and_names_the_rest() {
+fn a_vehicle_without_the_physics_record_is_a_gap_noted_once() {
     use crate::movement::MovementModel::Halo1;
-    use sim_tags::formats::TagFormat;
-    let (eax, host) = under(Halo1, false, TagFormat::Halo1, RECORD | 0x00f4_0001);
-    assert_eq!(eax, 1, "Halo 1's step ran");
-    assert!(host.handed.is_some() && host.behaviour.is_none(), "nothing of Halo 2's update runs");
-    // A Halo 2 vehicle whose level build made it a record.
-    let (eax, host) = under(Halo1, false, TagFormat::Halo2, RECORD | 0x00f4_0002);
-    assert_eq!(eax, 1, "Halo 1's step ran on the made record");
-    assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the step");
-    for (format, datum) in [(TagFormat::Halo2, 0x00f5_0001), (TagFormat::Halo3, 0x00f6_0001)] {
-        let (_, host) = under(Halo1, false, format, datum);
-        assert!(host.handed.is_none(), "{format:?}: Halo 2's update");
-        under(Halo1, false, format, datum);
-        assert_eq!(noted(datum), 1, "{format:?}: a vehicle lacking the record is a gap, noted once");
+    let datum = 0x00f5_0001;
+    for _ in 0..2 {
+        let (_, host) = under(Halo1, datum);
+        assert!(host.handed.is_none(), "Halo 2's update");
     }
-}
-
-#[test]
-fn gameplay_halo_3_asks_for_halo_3s_behaviours_on_halo_2s_update() {
-    use crate::movement::MovementModel::Halo3;
-    use sim_tags::formats::TagFormat;
-    let datum = RECORD | 0x00f7_0001;
-    let (eax, host) = under_def(Halo3, false, TagFormat::Halo1, datum, refit());
-    assert_eq!(eax, 1, "a Halo 1 vehicle runs Halo 1's step");
-    assert!(host.handed.is_some() && host.behaviour.is_none());
-    assert!(!listed(datum));
-    for (format, datum) in [(TagFormat::Halo3, 0x00f8_0001), (TagFormat::Halo2, 0x00f8_0002)] {
-        let (_, host) = under(Halo3, false, format, datum);
-        assert!(host.handed.is_none(), "{format:?}");
-        // The behaviours run only on Halo 3's data (VehicleBehaviours::for_vehicle).
-        assert_eq!(host.behaviour, Some(Halo3), "{format:?}");
-        assert!(!listed(datum), "{format:?}");
-    }
-}
-
-#[test]
-fn its_own_game_runs_each_vehicle_by_its_format() {
-    use crate::movement::MovementModel::{Halo1, Halo2, Halo3};
-    use sim_tags::formats::TagFormat;
-    let (eax, host) = under(Halo2, true, TagFormat::Halo1, RECORD | 0x00f9_0001);
-    assert_eq!(eax, 1, "a Halo 1 vehicle runs Halo 1's step");
-    assert!(host.handed.is_some());
-    let (_, host) = under(Halo1, true, TagFormat::Halo3, 0x00fa_0001);
-    assert_eq!(host.behaviour, Some(Halo3), "a Halo 3 vehicle asks for Halo 3's behaviours");
-    let (_, host) = under(Halo3, true, TagFormat::Halo2, 0x00fb_0001);
-    assert!(host.handed.is_none());
-    assert_eq!(host.behaviour, Some(Halo2), "a Halo 2 vehicle is Halo 2's");
+    assert_eq!(noted(datum), 1);
 }
 
 #[test]
@@ -955,8 +864,6 @@ fn a_registered_step_reads_the_body_and_control_and_its_body_is_placed() {
     assert_eq!(host.handed, Some(([0.5, -0.25, 0.0], [0.0, 0.0, 0.5])));
 
     // Recorded descent holds action 0 without setting the biped flag.
-    host.format = sim_tags::formats::TagFormat::Halo1;
-    host.model = crate::movement::MovementModel::Halo2;
     body.set_unit_field(crate::UnitPart::FLAGS, 1 << 22);
     body.set_unit_field(crate::UnitPart::CONTROL_FLAGS, 1);
     assert_eq!(run(&mut host, &mut body), 1);

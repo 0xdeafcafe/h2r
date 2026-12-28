@@ -10,6 +10,7 @@
 use guest_layout::entry::Cx;
 use guest_layout::{Datum, GuestMemory};
 use sim_objects::defs::GuestTags;
+use sim_objects::movement::MovementModel;
 use sim_objects::steps::{MovementGlobals, MovementTable};
 use sim_tags::formats::TagFormat;
 use sim_tags::TagBytes;
@@ -160,40 +161,43 @@ pub fn install_formats(table: sim_tags::formats::FormatTable) {
     }
 }
 
-/// Starts the match's movement model from the loaded map's sandbox word
-/// (`halo1`, `halo2`, `halo3`; empty or unknown is Halo 2's, the unknown
-/// one said), with `own_game` when the sandbox's Gameplay is the level's
-/// own game (each vehicle then runs the game of its format): rules may
-/// override it before the first tick (`sim_objects::movement`,
+/// Starts the match on the loaded map's sandbox words (`halo1`, `halo2`,
+/// `halo3`; empty or unknown is Halo 2's, the unknown one said): `rules` for
+/// shields, damage and weapons, `physics` for everything that moves, as the
+/// whole set of its game or the native one
+/// (`sim_objects::steps::MovementSteps::whole`). Rules may override the
+/// physics before the first tick (`sim_objects::movement`,
 /// docs/games/h1/physics.md, "Which objects").
-/// Call after [`install_formats`]. Returns the same table used by the
-/// simulation so navigation can derive its profile from the named fields.
-pub fn start_movement(m: &dyn GuestMemory, word: &str, own_game: bool) -> Option<MovementTable> {
-    let model = movement_model(word);
-    let layout = sim_objects::steps::registered().for_model(model).and_then(|step| step.globals());
+/// Call after [`install_formats`]. Returns the physics the match runs, with
+/// the same table used by the simulation so navigation can derive its
+/// profile from the named fields.
+pub fn start_movement(m: &dyn GuestMemory, rules: &str, physics: &str) -> (MovementModel, Option<MovementTable>) {
+    let steps = sim_objects::steps::registered();
+    let physics = steps.whole(movement_model(physics));
+    let layout = steps.for_model(physics).and_then(|step| step.globals());
     let table = layout.and_then(|layout| {
         movement_table(&GuestTags(m), layout)
             .unwrap_or_else(|e| {
-                logging::error!(target: "tags", "{model} movement table did not decode: {e:?}");
+                logging::error!(target: "tags", "{physics} movement table did not decode: {e:?}");
                 None
             })
             .map(|row| (layout.format, row))
     });
-    sim_objects::movement::start(model, own_game, table);
+    sim_objects::movement::start(movement_model(rules), physics, table);
     // A new map: the game stores a registered step holds start empty.
     sim_objects::steps::reset_stores();
-    table.map(|(_, row)| row)
+    (physics, table.map(|(_, row)| row))
 }
 
 /// The model a sandbox word names; empty or unknown is Halo 2's, the
 /// unknown one said.
-fn movement_model(word: &str) -> sim_objects::movement::MovementModel {
+fn movement_model(word: &str) -> MovementModel {
     if word.trim().is_empty() {
-        return sim_objects::movement::MovementModel::Halo2;
+        return MovementModel::Halo2;
     }
-    sim_objects::movement::MovementModel::from_word(word).unwrap_or_else(|| {
+    MovementModel::from_word(word).unwrap_or_else(|| {
         logging::warn!(target: "sandbox", "movement model {word:?} is not halo1, halo2 or halo3; Halo 2's runs");
-        sim_objects::movement::MovementModel::Halo2
+        MovementModel::Halo2
     })
 }
 
@@ -218,7 +222,8 @@ pub fn written(m: &dyn GuestMemory, tag: u32) {
 mod tests {
     use std::sync::Arc;
 
-    use sim_objects::movement::{MovementModel, vehicle_game};
+    use sim_objects::movement::MovementModel;
+    use sim_objects::steps::MovementSteps;
     use sim_objects::vehicle_behaviour::{Motion, Tick, VehicleBehaviour, VehicleBehaviours};
     use sim_tags::formats::TagFormat;
 
@@ -307,45 +312,23 @@ mod tests {
         }
     }
 
-    /// The game a vehicle in `format` runs under the loaded map's sandbox
-    /// word and Gameplay, and the behaviour the bridge's `game_behaviour`
-    /// picks for it.
-    fn pick(word: &str, own_game: bool, format: TagFormat) -> (MovementModel, Option<MovementModel>) {
+    /// The physics a match asked for `word` runs, and the behaviour the
+    /// bridge's `game_behaviour` picks for a vehicle in `format` under it.
+    fn pick(word: &str, format: TagFormat) -> (MovementModel, Option<MovementModel>) {
         let mut all = VehicleBehaviours::default();
         all.register(Arc::new(Halo3));
-        let game = vehicle_game(super::movement_model(word), own_game, format);
-        (game, all.for_vehicle(game, format).map(|b| b.model()))
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(sim_objects::vehicle::Halo2Step));
+        let physics = steps.whole(super::movement_model(word));
+        (physics, all.for_vehicle(physics, format).map(|b| b.model()))
     }
 
     #[test]
-    fn gameplay_halo_2_and_a_disc_map_run_no_games_vehicle_behaviour() {
-        for word in ["halo2", ""] {
+    fn a_vehicle_of_any_game_runs_no_behaviour_of_another_physics() {
+        for word in ["halo2", "", "halo3", "nonsense"] {
             for format in TagFormat::ALL {
-                assert_eq!(pick(word, false, format), (MovementModel::Halo2, None), "{word:?} {format:?}");
+                assert_eq!(pick(word, format), (MovementModel::Halo2, None), "{word:?} {format:?}");
             }
-        }
-    }
-
-    #[test]
-    fn gameplay_halo_3_runs_its_behaviour_on_its_vehicles_only() {
-        assert_eq!(pick("halo3", false, TagFormat::Halo3).1, Some(MovementModel::Halo3));
-        assert_eq!(pick("halo3", false, TagFormat::Halo2).1, None);
-        assert_eq!(pick("halo3", false, TagFormat::Halo1).1, None);
-    }
-
-    #[test]
-    fn gameplay_halo_1_names_halo_1_and_runs_no_halo_3_behaviour() {
-        for format in TagFormat::ALL {
-            assert_eq!(pick("halo1", false, format), (MovementModel::Halo1, None), "{format:?}");
-        }
-    }
-
-    #[test]
-    fn its_own_game_runs_each_vehicle_by_its_format() {
-        for word in ["halo1", "halo2", "halo3"] {
-            assert_eq!(pick(word, true, TagFormat::Halo1), (MovementModel::Halo1, None));
-            assert_eq!(pick(word, true, TagFormat::Halo2), (MovementModel::Halo2, None));
-            assert_eq!(pick(word, true, TagFormat::Halo3), (MovementModel::Halo3, Some(MovementModel::Halo3)));
         }
     }
 }

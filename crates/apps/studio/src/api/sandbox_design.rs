@@ -66,7 +66,7 @@ impl Provider for Design {
             def(
                 "sandbox.mixer",
                 "Open the mix on the current level. The draft stays separate from Play until applied.",
-                r#"{"sandbox?":"string","apply?":"boolean","mode?":"multiplayer|campaign","row?":"gameplay|weapons|vehicles|bipeds|characters|hud"}"#,
+                r#"{"sandbox?":"string","apply?":"boolean","mode?":"multiplayer|campaign","row?":"gameplay|physics|weapons|vehicles|bipeds|characters|hud"}"#,
                 r#"{"sandbox":"string","applied":"boolean"}"#,
                 r#"{"sandbox":"halo2"}"#,
             ),
