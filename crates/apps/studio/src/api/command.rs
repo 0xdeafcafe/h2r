@@ -288,8 +288,9 @@ pub(crate) fn route(text: &str, entries: &[Value]) -> Route {
 
 impl Api {
     /// `shell.command {text}`: the command pane's Enter on `text`
-    /// ([`route`]): the first result runs (`command.run`), anything
-    /// else goes to the assistant (`App::ask_assistant`).
+    /// ([`route`]): the first result runs (`command.run`). Words that match
+    /// nothing are refused; with `ask` they go to the assistant
+    /// (`App::ask_assistant`), which sends them off this computer.
     pub(super) fn shell_command(&mut self, app: &mut App, p: &P) -> Reply {
         let text = p.str("text")?.trim().to_owned();
         if text.is_empty() {
@@ -302,6 +303,11 @@ impl Api {
             let row = &entries[i];
             let result = self.call(app, m::COMMAND_RUN, json!({"id": row["id"], "query": text}))?;
             return Ok(json!({"ran": row["id"], "label": row["label"], "kind": row["kind"], "result": result["result"]}));
+        }
+        if !p.bool("ask")? {
+            let mut e = err(code::REFUSED, format!("Nothing matches \"{text}\". To send it to the assistant, add \"ask\": true"));
+            e.data = Some(json!({"why": "no_match"}));
+            return Err(e);
         }
         let shown = app.assistant.shown.clone();
         if shown.as_deref().and_then(|id| app.assistant.talk(id)).is_some_and(|t| !t.asks.is_empty()) {

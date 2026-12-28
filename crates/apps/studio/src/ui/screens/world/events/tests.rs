@@ -196,6 +196,6 @@ fn the_event_status_includes_the_chosen_bsp_and_level_wide_events() {
     app.areas.rendered.current = Some(0);
     assert_eq!(count(&app), "2 events");
     app.areas.rendered.current = Some(1);
-    assert_eq!(count(&app), "1 event");
+    assert_eq!(count(&app), "1 of 2 events");
     assert_eq!(scope::here(&app, &now.list.events), [0]);
 }

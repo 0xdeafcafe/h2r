@@ -574,7 +574,12 @@ pub(crate) fn label_sources(desk: &Desk<'_>, index: &[Annotation]) -> Vec<Label>
                     continue;
                 };
                 let game = Gameplay::of(desk.session.scenario(), marker);
-                let text = game.label().unwrap_or_else(|| {
+                // By its own name. Its number says nothing on the picture.
+                let named = || {
+                    let level = desk.session.scenario()?;
+                    level.tag_name(level.object_tag(block, i)?.id).map(str::to_owned)
+                };
+                let text = game.label().or_else(named).unwrap_or_else(|| {
                     format!("{} [{i}]", scenario_edit::layout::block(block).label)
                 });
                 let mut label = Label::new(

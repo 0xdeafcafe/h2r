@@ -560,9 +560,15 @@ impl Shape {
         Some((what, format!("{of}{}{}", bar::FACTS, ops::across(lo, hi))))
     }
 
-    /// The part in hand, whose mesh stands in place of an outline.
+    /// The part in hand.
     pub(super) fn part(&self) -> Option<String> {
         self.now().map(|n| n.part.clone())
+    }
+
+    /// Something of the part is picked: that has the outline, and not the
+    /// whole part.
+    pub(super) fn picks(&self) -> bool {
+        self.now().is_some_and(|n| !n.mesh.selection().is_empty())
     }
 
     /// The right-click menu of the picture. The part to go to, when that is
@@ -653,6 +659,12 @@ mod tests {
         }
         for (op, key) in [(Op::Pull, ToolKey::Extrude), (Op::Inset, ToolKey::Inset), (Op::Bevel, ToolKey::Bevel), (Op::Cut, ToolKey::LoopCut), (Op::Merge, ToolKey::Merge), (Op::Quads, ToolKey::TrisToQuads)] {
             assert_eq!(op.key(), Some(written(key).as_str()), "{op:?}");
+        }
+        for (chord, ours) in hand::OURS {
+            assert!(crate::viewport::mesh_tool::imgui_key(chord.key).is_some(), "{chord:?} is never heard");
+            if let hand::Ours::Op(op) = ours {
+                assert_eq!(op.key(), Some(chord.label().as_str()), "{op:?}");
+            }
         }
         // The benches have the plain numbers, and Fit has F.
         assert!(hand::OURS.iter().all(|(chord, _)| KEYMAP.iter().all(|(c, _)| c != chord)));

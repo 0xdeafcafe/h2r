@@ -167,9 +167,15 @@ fn level_fields(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, picture
         let picture = app.starter_picture(base).and_then(|pic| {
             pictures.picture(gpu, &format!("new-base-{base}"), &pic).map(|id| (id, [pic.width, pic.height]))
         });
-        let facts = new_map::starter_facts(chosen, form.kind);
+        // A starter that is not a level is named as itself. Its tags and the
+        // picture are the level's it stands on.
+        let mut facts = new_map::starter_facts(chosen, form.kind);
+        let level = app.name_of_map(base);
+        if level != chosen.title {
+            facts[1] = format!("Things and sky from {level}");
+        }
         pick |= d.form("", |width| {
-            kit::form::source_card(ui, "new-base", width, picture, &app.name_of_map(base), [&facts[0], &facts[1]])
+            kit::form::source_card(ui, "new-base", width, picture, &chosen.title, [&facts[0], &facts[1]])
         });
         if form.kind == Kind::Multiplayer {
             let modes = form.modes.get_or_insert_with(|| chosen.multiplayer.modes.clone());

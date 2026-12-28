@@ -49,7 +49,7 @@ caption. If the footer cannot fit, other models show their cards in
 | The picked piece | 18% blue over the picture, a white edge 2 wide |
 | The face under the pointer | 45% gold, a gold edge, in every view |
 | Pieces on the same place | 9% blue, a dashed edge |
-| **Brighter** | 1 to 4 times, on screen only and never saved. It starts where the middle of the picture is mid grey |
+| **Brighter** | 1 to 4 times, on screen only and never saved. It starts half way to where the middle of the picture is mid grey |
 
 The sheet shows **Colour**, **Bumps** or **Glow** when the material has them.
 **Compare** shows two at once with a line between to drag. One wrap serves

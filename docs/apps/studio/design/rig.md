@@ -55,7 +55,9 @@ and blinks where the character supports them.
 | Save as a clip | One frame, ready for [Animation](animation.md) |
 
 **Show** holds the bone overlay, views and a link to **Light and background**.
-The **Pose** bench puts light and background choices below the hands. The pose shelf uses compact rows when docked in a narrow pane.
+The **Pose** bench puts light and background choices below the hands. Each
+lamp there is a row: its colour, then its strength. The bones are lines with a
+ring at each joint, filled once it is moved. The pose shelf uses compact rows when docked in a narrow pane.
 **Turn about**, which follows the bone or the scene, **Look**, the variant he
 is drawn in, and the light he stands in are on the bar. **Changes**, **Used
 by**, **Uses** and **History** under **Properties** are his own tag's.

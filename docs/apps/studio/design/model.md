@@ -365,8 +365,15 @@ level that is open to edit. The rest of the model stands round it.
 | The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. A brush's size and strength |
 | Part | **Seen from** picks which copy is in hand |
 | Properties | Place, the operation and its numbers, Material, This part, Smooth, Check |
+| … by the operation, or a right click | Every operation, with **Slice**, **Mirror** and **Copy half** |
 
-- A click on another part takes that one in hand.
+- A click on another part takes that one in hand. Its lines are the brighter
+  ones, and it has the blue outline until something of it is picked. Then that
+  has it. What the rest of the model hides of it is not drawn.
+- **Cut** goes round faces with four sides. The game's shapes are all triangles:
+  **Join triangles** first, or **Slice**, which cuts any face straight through.
+- **Slice**, **Mirror** and **Copy half** go by a plane across X, Y or Z, through
+  the middle of what is picked or of the model, and moved from there.
 - An operation's numbers go on changing what was just done, until something
   else is done. After its key the first of them follows the pointer.
 - **Both sides** does moves, turns, sizes and brush strokes on the other side of
@@ -454,6 +461,7 @@ In Shape:
 | Q | Select |
 | G, R, S | Move, turn, size with the pointer. X, Y, Z keep it to a line, with ⇧ to a plane. A number is typed. Return or a click keeps it, Escape takes it back |
 | E, I, ⌘B, ⌘R, J, M, ⌥J | Pull out, inset, bevel, cut, bridge, merge, join triangles |
+| K, ⇧M, ⇧K | Slice, mirror, copy half |
 | ⇧D, X, ⌘X, ⌘T | Copy, delete, take the edges out, make triangles |
 | ⌥N, ⇧N | Turn inside out, face outwards |
 | A, ⌥A, ⌘I, L, ⌘=, ⌘- | Everything, nothing, the rest, what hangs together, more, less |

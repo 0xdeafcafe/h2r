@@ -88,8 +88,8 @@ const EDIT: MethodDef = def(
 
 const SELECT: MethodDef = def(
     "shader.graph.select",
-    "Select and reveal an existing node when its shader graph is drawn, and show its Properties. The node number is from shader.graph.read. problems also opens that graph's Problems pane",
-    r#"{"graph":"integer","node":"integer","problems?":"boolean"}"#,
+    "Select and reveal an existing node when its shader graph is drawn, and show its Properties. The node number is from shader.graph.read. problems also opens that graph's Problems pane. above puts the preview above the graph (true) or in the pane beside it (false)",
+    r#"{"graph":"integer","node":"integer","problems?":"boolean","above?":"boolean"}"#,
     r#"{"graph":"integer","node":"integer"}"#,
     r#"{"graph":1,"node":3}"#,
 );
@@ -342,7 +342,11 @@ fn select(app: &mut App, p: &P) -> Reply {
     let node = u32::try_from(p.u64("node")?)
         .map_err(|_| err(code::INVALID_PARAMS, "node: a number from shader.graph.read"))?;
     let problems = p.bool("problems")?;
+    let above = p.has("above").then(|| p.bool("above")).transpose()?;
     app.shader_graphs.pick(graph, NodeId(node), problems).map_err(refused)?;
+    if let Some(above) = above {
+        app.shader_graphs.stand_above(graph, above).map_err(refused)?;
+    }
     Ok(json!({"graph": graph, "node": node}))
 }
 

@@ -129,8 +129,8 @@ impl OrderLine {
 
     fn label(&self) -> String {
         let role = match self.set {
-            AreaSet::Primary => "Primary",
-            AreaSet::Secondary => "Secondary",
+            AreaSet::Primary => "Hold",
+            AreaSet::Secondary => "Fall back",
         };
         format!("{role} · {}", self.area)
     }
@@ -198,7 +198,150 @@ fn visible(desk: &Desk<'_>, zone: &enc::Zone, at: Vec3) -> bool {
         .or(fixed).is_none_or(|i| i == bsp)
 }
 
-/// Every spawn and firing position with where it is: what a click picks.
+/// One area the picture has.
+struct Shown {
+    zone: usize,
+    area: usize,
+    ink: [f32; 4],
+    /// Its firing points are drawn and can be pressed, not only its edge.
+    points: bool,
+}
+
+/// The areas the picture has for what is picked. A squad has those its order
+/// names, as they are linked: a campaign level's hundred others would bury
+/// them. With nothing picked every area is there.
+fn shown_areas(state: &EncounterState, selected: Option<Target>) -> Vec<Shown> {
+    let e = &state.now;
+    let zone_of = |z: usize, points: &dyn Fn(usize) -> bool| -> Vec<Shown> {
+        let areas = e.zones.get(z).map_or(0, |zone| zone.areas.len());
+        (0..areas).map(|area| Shown { zone: z, area, ink: area_colour(z, area), points: points(area) }).collect()
+    };
+    let ordered = |order: i16| -> Vec<Shown> {
+        let mut all: Vec<Shown> = Vec::new();
+        let Some(order) = usize::try_from(order).ok().and_then(|o| e.orders.get(o)) else { return all };
+        for (set, ink) in [(AreaSet::Primary, t::LINK), (AreaSet::Secondary, t::GOLD)] {
+            for r in order.set(set) {
+                let (Ok(zone), Ok(area)) = (usize::try_from(r.zone), usize::try_from(r.area)) else { continue };
+                if !all.iter().any(|had| (had.zone, had.area) == (zone, area)) {
+                    all.push(Shown { zone, area, ink, points: true });
+                }
+            }
+        }
+        all
+    };
+    match selected {
+        None => (0..e.zones.len()).flat_map(|z| zone_of(z, &|_| true)).collect(),
+        Some(Target::Squad(s) | Target::Start(s, _)) => {
+            let Some(squad) = e.squads.get(s) else { return Vec::new() };
+            let sent = ordered(squad.order());
+            match usize::try_from(squad.zone()) {
+                Ok(z) if sent.is_empty() => zone_of(z, &|_| true),
+                _ => sent,
+            }
+        }
+        Some(Target::Zone(z)) => zone_of(z, &|_| true),
+        Some(Target::Area(z, _) | Target::Position(z, _)) => {
+            let on = area_of(state, selected).map(|(_, a)| a);
+            zone_of(z, &|a| on == Some(a))
+        }
+        Some(Target::Order(o)) => ordered(i16::try_from(o).unwrap_or(-1)),
+        Some(target @ Target::Group(_)) => match e.get(target, "initial_orders") {
+            Ok(enc::Val::Int(order)) => ordered(order as i16),
+            _ => Vec::new(),
+        },
+    }
+}
+
+/// Whether firing point `p` of zone `z` is one of those `shown`. One that is
+/// in no area shows with its zone.
+fn shows_point(state: &EncounterState, shown: &[Shown], selected: Option<Target>, z: usize, p: usize) -> bool {
+    if selected == Some(Target::Position(z, p)) {
+        return true;
+    }
+    let Some(raw) = state.now.zones.get(z).and_then(|zone| zone.positions.get(p)) else { return false };
+    match usize::try_from(enc::position_area(raw)) {
+        Ok(area) => shown.iter().any(|s| s.points && (s.zone, s.area) == (z, area)),
+        Err(_) => matches!(selected, None | Some(Target::Zone(_))) && shown.iter().any(|s| s.zone == z),
+    }
+}
+
+/// Whether the finding about `target` is ringed: it is about something the
+/// picture has, and of the squad that is picked where one is.
+fn shows_finding(state: &EncounterState, shown: &[Shown], selected: Option<Target>, target: Option<Target>) -> bool {
+    match (target, squad_of(selected)) {
+        (Some(Target::Position(z, p)), _) => shows_point(state, shown, selected, z, p),
+        (Some(Target::Squad(s) | Target::Start(s, _)), Some(picked)) => s == picked,
+        _ => selected.is_none() || target == selected,
+    }
+}
+
+/// The area whose edge goes round `at` (pixels on a picture `size` large).
+fn area_under(desk: &Desk<'_>, state: &EncounterState, camera: &Camera, aspect: f32, size: [f32; 2], at: [f32; 2]) -> Option<Target> {
+    shown_areas(state, desk.encounter_selected()).into_iter().find_map(|s| {
+        let ring: Vec<[f32; 2]> = corners(desk, state, &s)
+            .into_iter()
+            .filter_map(|p| camera.project(p, aspect))
+            .map(|uv| [uv[0] * size[0], uv[1] * size[1]])
+            .collect();
+        (ring.len() >= 3 && inside(&ring, at)).then_some(Target::Area(s.zone, s.area))
+    })
+}
+
+/// The corners of an area's edge, of its points in the current structure.
+fn corners(desk: &Desk<'_>, state: &EncounterState, of: &Shown) -> Vec<Vec3> {
+    let Some(zone) = state.now.zones.get(of.zone) else { return Vec::new() };
+    let points: Vec<Vec3> = zone
+        .area_positions(of.area)
+        .into_iter()
+        .map(|p| enc::position_at(&zone.positions[p]))
+        .filter(|&p| visible(desk, zone, p))
+        .collect();
+    hull(&points)
+}
+
+/// `at` is inside the closed line round `ring`.
+fn inside(ring: &[[f32; 2]], at: [f32; 2]) -> bool {
+    let mut within = false;
+    let mut last = ring[ring.len() - 1];
+    for &p in ring {
+        if (p[1] > at[1]) != (last[1] > at[1]) && at[0] < (last[0] - p[0]) * (at[1] - p[1]) / (last[1] - p[1]) + p[0] {
+            within = !within;
+        }
+        last = p;
+    }
+    within
+}
+
+/// Where a picked squad's start has its number: over its place, in pixels.
+fn number_at([x, y]: [f32; 2]) -> [f32; 2] {
+    [x, y - size::TOOL]
+}
+
+/// What a press at `at` (pixels on a picture `size` large) picks: a start by
+/// its place or its number, or a firing point the picture has.
+fn under(desk: &Desk<'_>, state: &EncounterState, camera: &Camera, aspect: f32, size: [f32; 2], at: [f32; 2]) -> Option<Target> {
+    let selected = desk.encounter_selected();
+    let shown = shown_areas(state, selected);
+    let there = pickable(state).filter(|(t, at)| match *t {
+        Target::Position(z, p) => shows_point(state, &shown, selected, z, p) && visible(desk, &state.now.zones[z], *at),
+        _ => true,
+    });
+    nearest(there, camera, aspect, size, at).or_else(|| {
+        let s = squad_of(selected)?;
+        let numbers = state.now.squads.get(s)?.starts.iter().enumerate();
+        numbers
+            .filter_map(|(i, raw)| {
+                let uv = camera.project(enc::start_position(raw), aspect)?;
+                let [x, y] = number_at([uv[0] * size[0], uv[1] * size[1]]);
+                let d = (x - at[0]).hypot(y - at[1]);
+                (d <= PICK).then_some((Target::Start(s, i), d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(target, _)| target)
+    })
+}
+
+/// Every spawn and firing position with where it is.
 fn pickable(state: &EncounterState) -> impl Iterator<Item = (Target, Vec3)> + '_ {
     let e = &state.now;
     let starts = e.squads.iter().enumerate().flat_map(|(s, q)| {
@@ -212,10 +355,6 @@ fn pickable(state: &EncounterState) -> impl Iterator<Item = (Target, Vec3)> + '_
 
 /// The spawn or position nearest `at` (pixels on a picture `size` large)
 /// within [`PICK`], spawns winning a tie.
-pub fn pick(state: &EncounterState, camera: &Camera, aspect: f32, size: [f32; 2], at: [f32; 2]) -> Option<Target> {
-    nearest(pickable(state), camera, aspect, size, at)
-}
-
 fn nearest(
     of: impl Iterator<Item = (Target, Vec3)>,
     camera: &Camera,
@@ -232,7 +371,7 @@ fn nearest(
     .map(|(t, _)| t)
 }
 
-/// The squad with the member nearest `at`, as [`pick`] has it.
+/// The squad with the member nearest `at`, as [`nearest`] has it.
 pub fn pick_squad(state: &EncounterState, camera: &Camera, aspect: f32, size: [f32; 2], at: [f32; 2]) -> Option<usize> {
     let members = pickable(state).filter(|(t, _)| matches!(t, Target::Start(..)));
     squad_of(nearest(members, camera, aspect, size, at))
@@ -280,7 +419,7 @@ impl SquadInput {
         let aspect = w / h.max(1.0);
         let size = [w, h];
         let mouse = ui.io().mouse_pos();
-        let pointer = hover.then(|| pick(state, camera, aspect, size, [mouse[0] - x, mouse[1] - y])).flatten();
+        let pointer = hover.then(|| under(desk, state, camera, aspect, size, [mouse[0] - x, mouse[1] - y])).flatten();
         let selected = desk.encounter_selected();
         let start = |s: usize, i: usize| Some((enc::start_position(state.now.squads.get(s)?.starts.get(i)?), SPAWN_DOT));
         let points = |target| -> Vec<(Vec3, f32)> {
@@ -357,11 +496,14 @@ pub(crate) fn input(tool: &mut SquadInput, stage: &mut dyn Stage, pointer: &Poin
     if press.pressed && inside {
         let desk = stage.desk();
         let Some(state) = desk.session.encounters() else { return false };
-        let candidates = pickable(state).filter(|(t, at)| match *t {
-            Target::Position(z, _) => visible(&desk, &state.now.zones[z], *at),
-            _ => true,
-        });
-        let Some(target) = nearest(candidates, &pointer.camera, pointer.aspect, size, pixel) else {
+        let Some(target) = under(&desk, state, &pointer.camera, pointer.aspect, size, pixel) else {
+            if press.double
+                && desk.encounters.placing.is_none()
+                && let Some(area) = area_under(&desk, state, &pointer.camera, pointer.aspect, size, pixel)
+            {
+                stage.dispatch(StageAction::Encounter(EncounterAction::Select(Some(area))));
+                return true;
+            }
             return place(stage, pointer, press.double);
         };
         let was = match target {
@@ -508,26 +650,28 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
     let squad = squad_of(selected);
     let area = area_of(state, selected);
     let e = &state.now;
-    for (z, zone) in e.zones.iter().enumerate() {
-        for a in 0..zone.areas.len() {
-            let points: Vec<Vec3> = zone.area_positions(a).into_iter().map(|p| enc::position_at(&zone.positions[p])).filter(|&p| visible(desk, zone, p)).collect();
-            let corners = hull(&points);
-            let mut colour = area_colour(z, a);
-            let on = area == Some((z, a));
-            colour[3] = if on { 0.95 } else { 0.55 };
-            let width = if on { 2.0 } else { 1.0 };
-            if corners.len() >= 3 {
-                marks.polyline(&corners, true, colour, width);
-            } else if let [a, b] = corners[..] {
-                marks.line(a, b, colour, 1.0);
+    let shown = shown_areas(state, selected);
+    for s in &shown {
+        let corners = corners(desk, state, s);
+        let on = area == Some((s.zone, s.area));
+        let [r, g, b, _] = s.ink;
+        if corners.len() >= 3 {
+            if selected.is_some() && s.points {
+                for pair in corners[1..].windows(2) {
+                    marks.tri(corners[0], pair[0], pair[1], [r, g, b, AREA_FILL]);
+                }
             }
+            marks.polyline(&corners, true, [r, g, b, if on { 0.95 } else { 0.55 }], if on { 2.0 } else { 1.0 });
+        } else if let [from, to] = corners[..] {
+            marks.line(from, to, [r, g, b, 0.55], 1.0);
         }
-        for raw in &zone.positions {
-            if !visible(desk, zone, enc::position_at(raw)) { continue; }
+    }
+    for (z, zone) in e.zones.iter().enumerate() {
+        for (p, raw) in zone.positions.iter().enumerate() {
             let at = enc::position_at(raw);
-            let a = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
-            let colour = area_colour(z, a.min(64));
-            marks.dot(at, POSITION_DOT, colour);
+            if shows_point(state, &shown, selected, z, p) && visible(desk, zone, at) {
+                marks.dot(at, POSITION_DOT, point_ink(&shown, z, raw));
+            }
         }
     }
     for line in order_lines(state, selected) {
@@ -550,10 +694,10 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
             if !picked {
                 let yaw = enc::start_facing(raw)[0];
                 let tip = geometry::add(p, [yaw.cos() * FACING, yaw.sin() * FACING, 0.0]);
-                let colour = if mine { theme::TEXT } else { spawn_colour() };
+                let colour = if mine { theme::TEXT } else { start_ink(squad, s) };
                 marks.line(p, tip, colour, 1.5);
             }
-            marks.dot(p, SPAWN_DOT, spawn_colour());
+            marks.dot(p, SPAWN_DOT, start_ink(squad, s));
         }
     }
     if let Some(findings) = desk.encounter_findings_current() {
@@ -563,7 +707,7 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
                 enc::Severity::Warning => theme::WARN,
                 enc::Severity::Info => continue,
             };
-            if let Some(at) = f.at {
+            if let Some(at) = f.at.filter(|_| shows_finding(state, &shown, selected, f.target)) {
                 marks.ring(at, 0.3, colour, 1.5);
             }
         }
@@ -586,6 +730,22 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
 /// (glyphs: they grow with distance to keep their size on screen).
 const POSITION_DOT: f32 = 0.08;
 const SPAWN_DOT: f32 = 0.16;
+/// How strongly an area of what is picked is filled, and how strongly the
+/// starts of the squads that are not picked are drawn.
+const AREA_FILL: f32 = 0.12;
+const OTHERS: f32 = 0.45;
+
+/// The colour of a start of squad `s` with `squad` picked.
+fn start_ink(squad: Option<usize>, s: usize) -> [f32; 4] {
+    let [r, g, b, a] = spawn_colour();
+    [r, g, b, if squad.is_none_or(|picked| picked == s) { a } else { OTHERS }]
+}
+
+/// The colour of a firing point: its area's, as the picture has it.
+fn point_ink(shown: &[Shown], z: usize, raw: &[u8]) -> [f32; 4] {
+    let area = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
+    shown.iter().find(|s| (s.zone, s.area) == (z, area)).map_or_else(|| area_colour(z, area.min(64)), |s| s.ink)
+}
 
 /// Draw the encounters over the viewport image at `rect` (origin and size).
 pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by_game: bool) {
@@ -611,28 +771,32 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
     let _clip = dl.push_clip_rect([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], true);
     let e = &state.now;
     // Areas' hulls, then their positions.
-    for (z, zone) in e.zones.iter().enumerate() {
-        for a in 0..zone.areas.len() {
-            let points: Vec<Vec3> = zone.area_positions(a).into_iter().map(|p| enc::position_at(&zone.positions[p])).filter(|&p| visible(desk, zone, p)).collect();
-            let corners: Vec<[f32; 2]> =
-                hull(&points).into_iter().filter(|_| !by_game).filter_map(screen).collect();
-            let mut colour = area_colour(z, a);
-            let on = area == Some((z, a));
-            colour[3] = if on { 0.95 } else { 0.55 };
-            if corners.len() >= 3 {
-                let mut ring = corners.clone();
-                ring.push(corners[0]);
-                dl.add_polyline(ring, colour).thickness(if on { 2.0 } else { 1.0 }).build();
-            } else if let [a, b] = corners[..] {
-                dl.add_line(a, b, colour).thickness(1.0).build();
+    let shown = shown_areas(state, selected);
+    for s in shown.iter().filter(|_| !by_game) {
+        let corners: Vec<[f32; 2]> = corners(desk, state, s).into_iter().filter_map(screen).collect();
+        let on = area == Some((s.zone, s.area));
+        let [r, g, b, _] = s.ink;
+        let colour = [r, g, b, if on { 0.95 } else { 0.55 }];
+        if corners.len() >= 3 {
+            if selected.is_some() && s.points {
+                for pair in corners[1..].windows(2) {
+                    dl.add_triangle(corners[0], pair[0], pair[1], [r, g, b, AREA_FILL]).filled(true).build();
+                }
             }
+            let mut ring = corners.clone();
+            ring.push(corners[0]);
+            dl.add_polyline(ring, colour).thickness(if on { 2.0 } else { 1.0 }).build();
+        } else if let [from, to] = corners[..] {
+            dl.add_line(from, to, colour).thickness(1.0).build();
         }
+    }
+    for (z, zone) in e.zones.iter().enumerate().filter(|_| !by_game) {
         for (p, raw) in zone.positions.iter().enumerate() {
-            if !visible(desk, zone, enc::position_at(raw)) { continue; }
-            if by_game { continue }
             let at = enc::position_at(raw);
-            let area = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
-            let colour = area_colour(z, area.min(64));
+            if !shows_point(state, &shown, selected, z, p) || !visible(desk, zone, at) {
+                continue;
+            }
+            let colour = point_ink(&shown, z, raw);
             for tri in dot_triangles(at, POSITION_DOT * geometry::glyph_scale(cam.eye(), at)) {
                 let [Some(a), Some(b), Some(c)] = tri.map(screen) else { continue };
                 dl.add_triangle(a, b, c, colour).filled(true).build();
@@ -667,7 +831,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
                         picture.lines(&[tick], t::TEXT, true);
                     }
                 } else {
-                    let colour = if mine { theme::TEXT } else { spawn_colour() };
+                    let colour = if mine { theme::TEXT } else { start_ink(squad, s) };
                     picture.trace(&[Some(uv), Some(end)], colour, false);
                 }
             }
@@ -676,7 +840,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
             }
             for tri in dot_triangles(p, SPAWN_DOT * geometry::glyph_scale(cam.eye(), p)) {
                 let [Some(a), Some(b), Some(c)] = tri.map(screen) else { continue };
-                dl.add_triangle(a, b, c, spawn_colour()).filled(true).build();
+                dl.add_triangle(a, b, c, start_ink(squad, s)).filled(true).build();
             }
         }
         if mine && let Some(c) = q.centre().and_then(screen) {
@@ -691,7 +855,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
                 enc::Severity::Warning => theme::WARN,
                 enc::Severity::Info => continue,
             };
-            if let Some(at) = f.at.and_then(screen) {
+            if let Some(at) = f.at.filter(|_| shows_finding(state, &shown, selected, f.target)).and_then(screen) {
                 dl.add_circle(at, 9.0, colour).thickness(1.5).build();
             }
         }
@@ -731,9 +895,9 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
     if let Some((s, squad)) = squad.and_then(|s| e.squads.get(s).map(|q| (s, q))) {
         for (i, start) in squad.starts.iter().enumerate() {
             if let Some(uv) = project(enc::start_position(start)).filter(|&uv| on_picture(uv)) {
-                let [x, y] = pixels(uv);
-                let ink = if selected == Some(Target::Start(s, i)) { t::LINK } else { t::TEXT };
-                picture.chip(ui, [x + space::WORD, y + space::ICON], &(i + 1).to_string(), ink);
+                let at = pixels(uv);
+                let ink = if selected == Some(Target::Start(s, i)) { t::ACCENT } else { spawn_colour() };
+                picture.numbered(ui, at, number_at(at), &(i + 1).to_string(), ink);
             }
         }
     }
@@ -811,9 +975,9 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines.iter().all(|line| line.from == start));
         assert_eq!(lines[0].to, [20.0, 8.0, 0.0]);
-        assert_eq!(lines[0].label(), "Primary · back");
+        assert_eq!(lines[0].label(), "Hold · back");
         assert_eq!(lines[1].to, [10.5, 5.0, 0.0]);
-        assert_eq!(lines[1].label(), "Secondary · front");
+        assert_eq!(lines[1].label(), "Fall back · front");
         assert_eq!(order_lines(state, Some(Target::Squad(0)))[0].from, [11.0, 0.0, 0.0]);
         assert!(order_lines(state, Some(Target::Squad(1))).is_empty());
     }

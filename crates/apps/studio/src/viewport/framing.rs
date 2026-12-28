@@ -224,10 +224,20 @@ impl ViewportView {
         if !frame.hide_thirds {
             over.lines(&thirds(rect), MESH_EDGE, false);
         }
-        // Above its top left corner, or in it when the view ends there.
-        let corner = [origin[0] + rect[0] * size[0], origin[1] + rect[1] * size[1]];
+        // Above its top corners, or in them when the view ends there: the
+        // camera at the left, what the frame is at the right.
+        let top = origin[1] + rect[1] * size[1] - tokens::size::TOOL - tokens::space::ICON;
+        let [left, right] = [rect[0], rect[2]].map(|x| origin[0] + x * size[0]);
         let words = format!("Level picture  {PREVIEW_W} \u{d7} {PREVIEW_H}");
-        over.chip(ui, [corner[0], corner[1] - tokens::size::TOOL - tokens::space::ICON], &words, tokens::LABEL);
+        let wide = ui.calc_text_size(&words)[0].ceil() + 2.0 * tokens::space::WORD;
+        match &self.tools.camera.seen {
+            // Side by side while both have room.
+            Some(seen) if ui.calc_text_size(seen)[0] + wide + 4.0 * tokens::space::WORD < right - left => {
+                over.chip(ui, [left, top], seen, tokens::LABEL);
+                over.chip(ui, [right - wide, top], &words, tokens::LABEL);
+            }
+            _ => over.chip(ui, [left, top], &words, tokens::LABEL),
+        }
         true
     }
 }

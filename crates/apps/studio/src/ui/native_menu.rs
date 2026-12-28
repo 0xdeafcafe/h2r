@@ -313,6 +313,8 @@ fn group_icon(title: &str) -> Option<Icon> {
         "Layout" => Icon::Split,
         "Materials" => Icon::Material,
         "Theme" => Icon::Colour,
+        "Land" => Icon::Ground,
+        "People and events" => Icon::Squad,
         "Control" => Icon::Controller,
         "Live editing" => Icon::Paint,
         "Running game" => Icon::Level,
@@ -625,6 +627,22 @@ impl Studio {
         state_of(app, entry, |item| (self.item_off(item, app), self.item_checked(item, app)))
     }
 
+    /// Why Cut, Copy or Paste does nothing for the panel that has the keyboard.
+    fn clip_off(&self, ui: &Ui, app: &App, command: K) -> Option<&'static str> {
+        let context = interact::context();
+        // Resolving a group paste opens its review. An open menu only
+        // inspects the target, it must never start that operation.
+        let available = if context == Context::TagData && command == K::Paste {
+            interact::picked_field().is_some()
+        } else {
+            interact::model_edit(command, false) || self.clip_command(ui, app, command, context).is_some()
+        };
+        if available {
+            return None;
+        }
+        Some(if command == K::Paste { "Nothing copied that goes here" } else { "Pick something first" })
+    }
+
     /// What a row says on hover: why it is off, else what it does, for
     /// the panel that has the keyboard (Edit follows the focus).
     fn entry_line(&self, ui: &Ui, app: &App, entry: Entry) -> Option<String> {
@@ -647,17 +665,7 @@ impl Studio {
         }
         let off = match d.run {
             Run::Window(item) => catalogue::reference_off(app, d).or_else(|| self.item_off(item, app)).map(str::to_owned),
-            Run::Clip(command) => {
-                let context = interact::context();
-                // Resolving a group paste opens its review. Hover only
-                // inspects the target, it must never start that operation.
-                let available = if context == Context::TagData && command == K::Paste {
-                    interact::picked_field().is_some()
-                } else {
-                    interact::model_edit(command, false) || self.clip_command(ui, app, command, context).is_some()
-                };
-                (!available).then(|| "Nothing to do in the focused panel".to_owned())
-            }
+            Run::Clip(command) => self.clip_off(ui, app, command).map(str::to_owned),
             Run::System(_) => None,
             _ => catalogue::off(app, d),
         };
@@ -768,7 +776,10 @@ impl Studio {
                     if item.entry.id() == Some("play-headset") {
                         self.bots_row(ui, app);
                     }
-                    let state = self.native_state(app, item.entry);
+                    let mut state = self.native_state(app, item.entry);
+                    if let Some(Run::Clip(command)) = item.entry.run() {
+                        state.why = self.clip_off(ui, app, command).map(str::to_owned);
+                    }
                     let does = self.entry_line(ui, app, item.entry).unwrap_or_default();
                     let (id, key) = match item.entry {
                         Entry::Def(d) => (d.id.to_owned(), bound(d)),

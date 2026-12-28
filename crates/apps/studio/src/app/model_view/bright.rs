@@ -15,8 +15,9 @@ fn looks(p: &[u8]) -> usize {
     (usize::from(p[0]) * 54 + usize::from(p[1]) * 183 + usize::from(p[2]) * 19) / 256
 }
 
-/// How much brighter `picture` starts: as much as brings the middle one of
-/// its pixels to mid grey, by tenths. A bright one stays as it is.
+/// How much brighter `picture` starts, by tenths: half the way, as the eye has
+/// it, to where the middle one of its pixels is mid grey. All the way turns
+/// what is pale on a dark picture white. A bright one stays as it is.
 pub fn usual(picture: &Picture) -> f32 {
     let mut counts = [0usize; 256];
     for p in picture.rgba.chunks_exact(4) {
@@ -28,7 +29,7 @@ pub fn usual(picture: &Picture) -> f32 {
         sum += n;
         sum > half
     });
-    let by = MIDDLE / middle.unwrap_or(255).max(1) as f32;
+    let by = (MIDDLE / middle.unwrap_or(255).max(1) as f32).sqrt();
     ((by * 10.0).round() / 10.0).clamp(1.0, MOST)
 }
 
@@ -49,8 +50,9 @@ mod tests {
     }
 
     #[test]
-    fn the_middle_pixel_comes_to_mid_grey() {
-        assert_eq!(usual(&grey(&[4, 64, 250])), 2.0);
+    fn a_dark_picture_starts_half_way_to_mid_grey() {
+        assert_eq!(usual(&grey(&[4, 32, 250])), 2.0);
+        assert_eq!(usual(&grey(&[4, 88, 150])), 1.2);
         assert_eq!(usual(&grey(&[0, 2, 9])), MOST, "no more than that");
         assert_eq!(usual(&grey(&[200, 210, 220])), 1.0, "a bright one is not made darker");
         assert_eq!(usual(&grey(&[])), 1.0);

@@ -27,7 +27,7 @@ use super::model::free;
 use super::model::parts::short;
 use super::lit_by;
 use super::tag;
-use crate::app::anim::bench::{Act, Showing, Tool as Does};
+use crate::app::anim::bench::{Act, ClipPage, Showing, Tool as Does};
 use crate::app::anim::node_label;
 use crate::app::anim::view::Clip as Shown;
 use crate::app::pose::Angle;
@@ -235,6 +235,11 @@ impl Clip {
             self.graph = graph::Routes::default();
         }
         self.beside.sync(cx, &entry);
+        let page = cx.app.anim.bench.page;
+        if self.graph.mode() != page as usize && cx.app.clip_graph() == Some(entry.id) {
+            self.graph.show(page as usize);
+            cx.show_pane(if page == ClipPage::Clip { BONES } else { CLIPS });
+        }
         let ui = cx.ui;
         let app = &mut *cx.app;
         app.clip_follow(entry.id);
@@ -730,6 +735,7 @@ impl Screen for Clip {
                     self.show_menu(cx);
                     bar::gap(cx.ui);
                     if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
+                        cx.app.anim.bench.page = ClipPage::ALL[n];
                         self.graph.show(n);
                         if n == 0 {
                             cx.show_pane(BONES);
@@ -751,6 +757,7 @@ impl Screen for Clip {
             bar::End::Left => {
                 if graph.is_some() {
                     if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
+                        cx.app.anim.bench.page = ClipPage::ALL[n];
                         self.graph.show(n);
                         if n != 0 {
                             cx.show_pane(CLIPS);

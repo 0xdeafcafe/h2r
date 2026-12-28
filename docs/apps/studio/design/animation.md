@@ -54,6 +54,7 @@ step and Save keeps it with the animation graph tag.
 The character in the middle, his bones at the left, the kit's one
 [timeline](../component-kit.md#the-timeline) below. The bones, rings and tools
 are [Rig](rig.md)'s.
+Another clip that has him elsewhere is framed again, from the same side.
 
 The bar has who wears the clip, the weapon in his right hand and the light he
 stands in. What has no room is behind its arrow. **Preview settings** has the

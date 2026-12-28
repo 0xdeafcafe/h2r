@@ -9,7 +9,8 @@ use serde_json::json;
 use super::{
     App, Floor, Walk, aim, close, hand_level, park, picture_bounds, save_level, surface_click, walk,
 };
-use crate::app::{encounters::Placing, world_tool::WorldTool};
+use crate::app::{Action, EncounterAction, encounters::Placing, world_tool::WorldTool};
+use crate::script::Button;
 
 const MAP: &str = "05a_deltaapproach";
 
@@ -357,6 +358,87 @@ fn bind_firing_position() -> Result<()> {
         w.step("game", |w| hand_level(w, MAP, floor, json!({
             "zone": zone, "position": made.0, "bsp": made.1, "sector": made.2,
         }), "Inspect the point on the correct BSP. Assign a squad an order that uses this area and verify an actor can reach the point in play."));
+        Ok(())
+    })
+}
+
+/// The Squad tool on a campaign level with several BSPs: taking it arms
+/// nothing over a pick, a press on a member's mark picks it, its BSP is the
+/// one in view, and a double click inside an area picks that area.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn pick_members_and_areas_in_their_bsp() -> Result<()> {
+    const LEVEL: &str = "03a_oldmombasa";
+    walk("squad-picks", |run| {
+        let mut w = run.open()?;
+        w.level(LEVEL);
+        w.until("the level's collision", |w| w.app.bsps_told())?;
+        // One member alone in its place, so that nothing covers its mark.
+        let far = |app: &App, squad: usize, at: Vec3| {
+            read(app).is_ok_and(|e| !e.squads.iter().enumerate().any(|(s, q)| {
+                s != squad && q.starts.iter().any(|p| {
+                    let by = sub(encounters::start_position(p), at);
+                    dot(by, by) < 4.
+                })
+            }))
+        };
+        let squads: Vec<(usize, Vec3)> = read(&w.app)?.squads.iter().enumerate()
+            .filter(|(_, q)| q.starts.len() == 1)
+            .map(|(s, q)| (s, encounters::start_position(&q.starts[0])))
+            .collect();
+        let bsp_of = |app: &App, squad| app.encounter_bsp(Target::Squad(squad));
+        let first = squads.iter().copied().find(|&(s, at)| far(&w.app, s, at) && bsp_of(&w.app, s).is_some())
+            .context("no squad of one stands alone")?;
+        let second = squads.iter().copied()
+            .find(|&(s, at)| far(&w.app, s, at) && bsp_of(&w.app, s).is_some_and(|b| Some(b) != bsp_of(&w.app, first.0)))
+            .context("no lone squad in another BSP")?;
+        w.app.dispatch(Action::Encounter(EncounterAction::Select(Some(Target::Squad(first.0)))));
+        w.step("tool", |w| {
+            squad_tool(w, false)?;
+            ensure!(w.app.encounters.placing.is_none(), "the tool armed {:?} over a pick", w.app.encounters.placing);
+            Ok(())
+        });
+        w.step("press-members", |w| {
+            for (squad, at) in [first, second] {
+                w.app.dispatch(Action::Encounter(EncounterAction::Frame(Target::Squad(squad))));
+                w.input(super::Step::Wait(5))?;
+                ensure!(w.app.bsp_now() == bsp_of(&w.app, squad), "squad {squad} is shown in BSP {:?}", w.app.bsp_now());
+                surface_click(w, at)?;
+                ensure!(
+                    w.app.desk().encounter_selected() == Some(Target::Start(squad, 0)),
+                    "a press on the member picked {:?}", w.app.desk().encounter_selected()
+                );
+            }
+            Ok(())
+        });
+        w.step("double-click-area", |w| {
+            let e = read(&w.app)?;
+            // An area with room in its middle: a firing point there would
+            // take the press.
+            let (zone, area, middle) = e.zones.iter().enumerate().find_map(|(z, zone)| {
+                (0..zone.areas.len()).find_map(|a| {
+                    let of: Vec<Vec3> = zone.positions.iter()
+                        .filter(|p| encounters::position_area(p) == a as i16)
+                        .map(|p| encounters::position_at(p)).collect();
+                    if of.len() < 4 { return None }
+                    let middle = [0, 1, 2].map(|i| of.iter().map(|p| p[i]).sum::<f32>() / of.len() as f32);
+                    let clear = zone.positions.iter().all(|p| {
+                        let by = sub(encounters::position_at(p), middle);
+                        dot(by, by) > 2.25
+                    });
+                    clear.then_some((z, a, middle))
+                })
+            }).context("no area with room in its middle")?;
+            w.app.dispatch(Action::Encounter(EncounterAction::Frame(Target::Area(zone, area))));
+            w.app.dispatch(Action::Encounter(EncounterAction::Select(Some(Target::Zone(zone)))));
+            w.input(super::Step::Wait(5))?;
+            let at = super::point(w.project(middle)?);
+            w.input(super::Step::Click(at, Button::Double))?;
+            w.input(super::Step::Wait(3))?;
+            let picked = w.app.desk().encounter_selected();
+            ensure!(matches!(picked, Some(Target::Area(z, _)) if z == zone), "a double click in area {area} picked {picked:?}");
+            Ok(())
+        });
         Ok(())
     })
 }

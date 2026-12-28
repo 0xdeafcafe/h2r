@@ -71,6 +71,14 @@ pub(crate) struct Joint {
     pub moved: bool,
 }
 
+/// The colour of joint `n` and its bone.
+fn joint_ink(n: usize, picked: Option<usize>, near: Option<usize>) -> [f32; 4] {
+    if picked == Some(n) {
+        return t::ACCENT;
+    }
+    if near == Some(n) { t::STAGE_LINK } else { t::MARK }
+}
+
 /// A bone from `a` to `b`, in points: its two ends with a side each between
 /// them.
 fn diamond(a: [f32; 2], b: [f32; 2]) -> [[f32; 2]; 4] {
@@ -236,11 +244,6 @@ impl Over {
     pub(crate) fn skeleton(&self, joints: &[Joint], picked: Option<usize>, near: Option<usize>) {
         let dl = theme::paint();
         let _clip = dl.clip(self.min, self.max);
-        let ink = |n: usize| match n {
-            n if picked == Some(n) => t::ACCENT,
-            n if near == Some(n) => t::STAGE_LINK,
-            _ => t::MARK,
-        };
         // What is picked lies over the rest.
         for last in [false, true] {
             for joint in joints {
@@ -251,15 +254,24 @@ impl Over {
                 }
                 let mut round = diamond(self.at(from), self.at(to)).to_vec();
                 round.extend([round[0], round[1]]);
-                dl.add_polyline(round, theme::ink(ink(parent))).thickness(if last { LINE } else { EDGE }).build();
+                dl.add_polyline(round, theme::ink(joint_ink(parent, picked, near))).thickness(if last { LINE } else { EDGE }).build();
             }
         }
+        self.joints(joints, picked, near);
+    }
+
+    /// The ring at each joint of [`Over::skeleton`], over lines drawn for the
+    /// bones already.
+    pub(crate) fn joints(&self, joints: &[Joint], picked: Option<usize>, near: Option<usize>) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
         for (n, joint) in joints.iter().enumerate() {
             let Some(at) = joint.at.map(|p| self.at(p)) else { continue };
+            let ink = joint_ink(n, picked, near);
             let knob = if picked == Some(n) { KNOB + 1.0 } else { KNOB };
-            let inside = if joint.moved || picked == Some(n) { ink(n) } else { theme::STAGE };
+            let inside = if joint.moved || picked == Some(n) { ink } else { theme::STAGE };
             dl.add_circle(at, knob, theme::ink(inside)).filled(true).build();
-            dl.add_circle(at, knob, theme::ink(ink(n))).filled(false).thickness(EDGE).build();
+            dl.add_circle(at, knob, theme::ink(ink)).filled(false).thickness(EDGE).build();
         }
     }
 
@@ -430,6 +442,19 @@ impl Over {
             ink,
             words,
         );
+    }
+
+    /// A number in a disc of `ink` round `disc`, on a stem that stands at
+    /// `foot`. Both in points.
+    pub(crate) fn numbered(&self, ui: &Ui, foot: [f32; 2], disc: [f32; 2], words: &str, ink: [f32; 4]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let r = (size::TOOL * 0.5).floor() - 1.0;
+        dl.add_line(foot, disc, theme::ink(t::TEXT)).thickness(BONE).build();
+        dl.add_circle(disc, r, theme::ink(ink)).filled(true).build();
+        dl.add_circle(disc, r, theme::ink(t::TEXT)).filled(false).thickness(EDGE).build();
+        let w = ui.calc_text_size(words)[0];
+        text(ui, &dl, (disc[0] - w * 0.5).round(), disc[1] - r, 2.0 * r, w + 1.0, t::TEXT, words);
     }
 
     /// What a press on the picture does, at its top left.

@@ -237,7 +237,11 @@ impl Seen {
     }
 
     fn values_heading(&mut self, ui: &Ui, thing: &Thing, most: usize) -> bool {
-        let head = if thing.values.is_empty() { "Nothing else is known about it".to_owned() } else { plural(thing.values.len(), "value changed", "values changed") };
+        let head = match thing.values.len() {
+            0 => "Nothing else is known about it".to_owned(),
+            count if thing.values.iter().all(values::is_step) => plural(count, "step", "steps"),
+            count => plural(count, "value changed", "values changed"),
+        };
         let mut open = !self.values_shut;
         let words = if self.all { "Show fewer" } else { "Show all" };
         let more = (open && thing.values.len() > most).then(|| {

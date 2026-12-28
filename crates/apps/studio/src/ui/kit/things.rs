@@ -305,7 +305,6 @@ pub(crate) struct Banner<'a> {
 
 const BANNER_INSET: f32 = 12.0;
 const BANNER_PAD: f32 = 10.0;
-const BANNER_EDGE: f32 = 3.0;
 const BAR_H: f32 = 4.0;
 
 impl Banner<'_> {
@@ -347,8 +346,15 @@ impl Banner<'_> {
 
         let dl = theme::paint();
         let colour = self.level.colour();
-        fill(&dl, [x, y], [x + width, y + tall], theme::faded(colour, 0.16));
-        fill(&dl, [x, y], [x + BANNER_EDGE, y + tall], colour);
+        // Deep at night, and a wash of it by day.
+        let ground = [[x, y], [x + width, y + tall]];
+        if theme::is_light() {
+            fill(&dl, ground[0], ground[1], theme::faded(colour, 0.16));
+        } else {
+            fill(&dl, ground[0], ground[1], t::BLACK);
+            fill(&dl, ground[0], ground[1], theme::faded(colour, 0.3));
+        }
+        fill(&dl, [x, y + tall - 1.0], ground[1], t::LINE);
         let left = x + BANNER_INSET;
         let mut at = y + BANNER_PAD;
         if lead > 0.0 {

@@ -163,6 +163,13 @@ impl Material {
                     sheet.go(node);
                     cx.show_pane("problems");
                 }
+                if let Some(above) = cx.app.shader_graphs.take_above(id) {
+                    self.preview_above_graph = above;
+                    if above {
+                        cx.show_pane("nodes");
+                        cx.show_pane("graph");
+                    }
+                }
                 if let Some((node, problems)) = cx.app.shader_graphs.take_pick(id) {
                     sheet.view.pick([node.0]);
                     sheet.view.fit(false);

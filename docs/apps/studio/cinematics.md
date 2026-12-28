@@ -469,9 +469,11 @@ that would not check (a title past the end, a repeated name) is refused.
 A document that differs from what the package holds is a row of the
 unsaved-edits list ("Cinematic · <title> · <map> (package source,
 unsaved)"): its Save writes it, Discard puts back the package's (a new one
-goes), Review opens the page on it. The documents are read from the edit
-target (from Unsorted with none) when the map opens, and again when it is
-opened anew. Taking a saved change back (`change.revert`) reads them again too:
+goes), Review opens the page on it. The documents are read from every
+package that is on, and Unsorted, when the map opens, and again when it is
+opened anew: changing **Saves to** hides none of them. A script in two
+packages shows as the edit target has it, else as the later one in the load
+order does. Taking a saved change back (`change.revert`) reads them again too:
 one with edits of its own keeps them, any other is shown as the package has it.
 
 A JMA shot reads the file with the camera track import's reader

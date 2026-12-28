@@ -425,6 +425,10 @@ impl App {
                     .encounter_point(target)
                     .ok_or_else(|| Refusal::Params(format!("no {} there, or it has no place", target.kind())))?;
                 self.session.camera_mut().target = at;
+                // The camera went to it, not away: its structure stays.
+                if self.encounters.selected == Some(target) {
+                    self.note_encounter_pick();
+                }
                 return Ok(Some(target));
             }
             EncounterAction::Ground(target) => {

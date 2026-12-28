@@ -295,9 +295,12 @@ fn strip(cx: &mut Cx<'_, '_>) {
 
 fn document(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
+    let Some(asset) = cx.app.forge_variants.open.as_ref().map(crate::app::forge_variants::Open::asset) else { return };
+    if cx.studio.forge_variant.shown.as_deref() != Some(asset.as_str()) {
+        cx.show_pane("forge-palette");
+    }
     let Some(open) = &cx.app.forge_variants.open else { return };
     let st = &mut cx.studio.forge_variant;
-    let asset = open.asset();
     let ready = cx.app.session.map_name() == Some(open.map.as_str());
     if st.shown.as_deref() != Some(asset.as_str()) {
         *st = ForgeVariantUi { shown: Some(asset), ..Default::default() };
@@ -309,7 +312,7 @@ fn document(cx: &mut Cx<'_, '_>) {
         }
     }
     let title = open.doc.title.clone();
-    let from = format!("Variant of {}", open.map);
+    let from = format!("Variant of {}", cx.app.name_of_map(&open.map));
     picker_dialog(ui, cx.app, st, cx.actions);
     let area = Area::here(ui, ui.content_region_avail());
     area.draw(ui, |area| {

@@ -39,7 +39,7 @@ Agent docks on the right, opens from View or the toolbar and can move to a docum
 
 | Surface | Behaviour |
 |---|---|
-| Conversation | The [assistant](assistant.md#the-panel)'s own pane shows it. The command pane sends there what it does not run (`shell.command`). |
+| Conversation | The [assistant](assistant.md#the-panel)'s own pane shows it. The command pane sends there what it does not run. `shell.command` does so only with `ask`. |
 | Needs you | Show the affected map or package, proposed effect, reason and expiry. A Studio permission has Allow once and Deny. A review opens History. A Rush question opens the conversation. A dot on the tab marks outstanding items. |
 | Changes | Show admitted edits by document and turn, including committed partial work after Stop. A click selects the object. Builds, created files, game activity and provider charges have their own outcome. |
 | Renders and refusals | Show session-owned pictures from Studio's journal. A refused call shows the same reason as the CLI. Keep denied, expired and failed requests distinguishable from completed work. |

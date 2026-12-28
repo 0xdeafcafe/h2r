@@ -115,7 +115,7 @@ impl List {
             ("Name", size::FACT_LABEL[1]),
             ("When", size::LIST_SIDE_MIN),
             ("If", size::FACT_LABEL[1]),
-            ("After", size::VALUE_ROW_BAR),
+            ("After", size::VALUE_ROW_NUMBER),
             ("How often", size::VALUE_ROW_NUMBER),
             ("Do", 0.0),
         ]

@@ -116,6 +116,7 @@ impl Worn {
             whole.mesh.positions.extend(one.mesh.positions);
             whole.mesh.normals.extend(one.mesh.normals);
             whole.mesh.uvs.extend(one.mesh.uvs);
+            whole.mesh.clear.extend(one.mesh.clear.iter().map(|m| m | by));
             let triangles = one.mesh.triangles.into_iter();
             whole
                 .mesh

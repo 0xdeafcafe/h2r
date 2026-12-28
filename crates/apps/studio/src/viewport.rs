@@ -713,7 +713,14 @@ impl ViewportView {
         if self.volume_isolate {
             focus.isolated_volume = stage.desk().session.selected_volume();
         }
-        focus.preview_volume = self.volume_drag.as_ref().and_then(volume_faces::FaceDrag::changed_volume);
+        // The face handles draw their own box, in hand or not. So does the
+        // Event tool for the area of its event.
+        focus.preview_volume = if self.volume_faces {
+            volume_faces::selected(&stage.desk()).map(|(index, _)| index)
+        } else {
+            self.tools.event_area()
+        };
+        focus.isolated_volume = focus.isolated_volume.or(self.tools.event_area());
         // A tree that is not drawn any more says nothing.
         for (row, _) in self.listed.iter().flatten().filter(|(_, at)| frame.saturating_sub(*at) <= 2) {
             match row {

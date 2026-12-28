@@ -67,13 +67,17 @@ fn a_call_sets_the_bench_and_how_the_wrap_is_looked_at() {
     // How it wears its picture has a bench of its own.
     let there = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "wrap": "squares" }));
     assert_eq!((&there["bench"], &there["wrap"]), (&json!("wrap"), &json!("squares")));
+    call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "bench": "looks" }));
+    let there = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "piece": 2 }));
+    assert_eq!(there["bench"], "wrap", "a piece is of the wrap");
+    assert_eq!(app.model_view.state.piece_request, Some(2));
 }
 
 #[test]
 fn what_it_does_not_have_is_refused() {
     let t = Temp::new("refused");
     let (mut app, mut api) = open(&t);
-    for (name, value) in [("bench", json!("paint")), ("wrap", json!("checker")), ("brighter", json!(0.5)), ("brighter", json!(9))] {
+    for (name, value) in [("bench", json!("paint")), ("wrap", json!("checker")), ("brighter", json!(0.5)), ("brighter", json!(9)), ("piece", json!(0))] {
         let e = api.call(&mut app, m::MODEL_VIEW, json!({ "tag": BIPED, name: value })).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS, "{name}: {e}");
         assert!(e.message.starts_with(name), "{e}");
@@ -142,6 +146,19 @@ fn a_clip_picked_is_a_place_back_returns_from() {
     let shown = call(&mut api, &mut app, m::CLIP_VIEW, json!({ "clip": 1 }));
     assert_eq!(shown["clip"]["index"], json!(1));
     assert_eq!(app.nav_location().path.as_deref(), Some("animations[1].name"), "the inspector goes with it");
+}
+
+#[test]
+fn the_graph_and_the_table_come_in_front_when_asked() {
+    let t = Temp::new("page");
+    let (mut app, mut api) = open(&t);
+    assert_eq!(call(&mut api, &mut app, m::CLIP_VIEW, json!({ "tag": GRAPH }))["page"], "clip");
+    for page in ["graph", "table"] {
+        assert_eq!(call(&mut api, &mut app, m::CLIP_VIEW, json!({ "page": page }))["page"], page);
+    }
+    assert_eq!(call(&mut api, &mut app, m::CLIP_VIEW, json!({}))["page"], "table", "nothing said leaves it");
+    let e = api.call(&mut app, m::CLIP_VIEW, json!({ "page": "curves" })).unwrap_err();
+    assert!(e.message.starts_with("page"), "{e}");
 }
 
 #[test]

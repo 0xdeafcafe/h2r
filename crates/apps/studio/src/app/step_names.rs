@@ -42,6 +42,12 @@ impl App {
         self.owner_steps(owner, undo, most).iter().map(|name| capital(name)).collect()
     }
 
+    /// The steps the open level has had since it was saved, the newest first,
+    /// each with its number.
+    pub fn unsaved_level_steps(&self) -> impl Iterator<Item = (u64, String)> {
+        self.session.unsaved_steps().map(|(serial, name)| (serial, capital(name)))
+    }
+
     /// The name of the next step of `owner`, if it has one.
     pub(super) fn edit_step_title(&self, owner: EditOwner, undo: bool) -> Option<String> {
         self.owner_steps(owner, undo, 1).first().map(|name| capital(name))

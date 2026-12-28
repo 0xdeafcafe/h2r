@@ -795,6 +795,7 @@ impl Sheet {
         }).stick(Stick::TopLeft, [width, high]);
         let mut pick_picture = false;
         card.overlay_controls(ui, "##material-call", |card| {
+            let card = card.paint(t::PANE);
             bar::glass(ui, card.size());
             layout::column_wide(ui, card.width(), |column| {
                 column.inset(pad, |column| {
@@ -802,11 +803,9 @@ impl Sheet {
                         let _bold = say::push_bold(ui);
                         feedback::message(ui, if wrong.error { Level::Error } else { Level::Warning }, &wrong.short, width);
                     });
-                    column.put(|_| {
-                        for line in &lines {
-                            say::muted(ui, line);
-                        }
-                    });
+                    for line in &lines {
+                        column.put(|_| say::muted(ui, line));
+                    }
                     column.space(space::WORD);
                     column.put(|width| {
                         layout::flow(ui, width, gaps, &sizes, |i, cell| {

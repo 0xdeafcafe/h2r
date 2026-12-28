@@ -346,6 +346,8 @@ pub struct Mesh {
     pub uvs: Vec<[f32; 2]>,
     pub normals: Vec<[f32; 3]>,
     pub triangles: Vec<([u32; 3], Option<u16>)>,
+    /// The materials that are seen through, as a windscreen's is.
+    clear: Vec<u16>,
     /// The box of what is looked at, when more is there: whoever holds it.
     front: Option<([f32; 3], [f32; 3])>,
 }
@@ -363,6 +365,16 @@ impl Mesh {
                 std::array::from_fn(|k| hi[k].max(p[k])),
             )
         }))
+    }
+
+    /// The materials whose faces a picture of it leaves out, as nothing here
+    /// draws what is seen through: a windscreen would be a solid sheet. They
+    /// are drawn when the bitmap is on nothing else, or nothing else is there.
+    pub(super) fn left_out(&self, painted: &[u16]) -> &[u16] {
+        let clear = |m: &u16| self.clear.contains(m);
+        let alone = !painted.is_empty() && painted.iter().all(clear);
+        let bare = || self.triangles.iter().all(|(_, m)| m.as_ref().is_some_and(clear));
+        if self.clear.is_empty() || alone || bare() { &[] } else { &self.clear }
     }
 
     fn quad(&mut self, corners: [[f32; 3]; 4], uvs: [[f32; 2]; 4]) {
@@ -449,6 +461,10 @@ pub fn piece_mesh(piece: &Piece) -> Mesh {
         normals: model.vertices.iter().map(|v| v.normal).collect(),
         ..Mesh::default()
     };
+    let solid = |material| model.draws.iter().any(|d| d.material == material);
+    m.clear = model.transparents.iter().map(|d| d.material).filter(|m| !solid(*m)).collect();
+    m.clear.sort_unstable();
+    m.clear.dedup();
     for d in model.draws.iter().chain(&model.transparents) {
         let first = d.first_index as usize;
         let Some(range) = model.indices.get(first..first + d.index_count as usize) else {
@@ -468,7 +484,7 @@ fn surface_mesh(s: Surface) -> Mesh {
         uvs: s.uvs,
         normals: s.normals,
         triangles: s.triangles.into_iter().map(|(t, m)| (t, Some(m))).collect(),
-        front: None,
+        ..Mesh::default()
     }
 }
 
@@ -620,7 +636,12 @@ fn render_in(
         .collect();
     let forward = camera.forward();
     let (mut triangles, mut shown) = (0, 0);
+    // Every face has its place in the wrap, a windscreen's too.
+    let left_out: &[u16] = if tints.is_some() { &[] } else { mesh.left_out(painted) };
     for (n, &(t, material)) in mesh.triangles.iter().enumerate() {
+        if material.is_some_and(|m| left_out.contains(&m)) {
+            continue;
+        }
         let tint = tints.and_then(|t| t.get(n)).copied();
         let [a, b, c] = t.map(|i| i as usize);
         let (Some(Some(pa)), Some(Some(pb)), Some(Some(pc))) =
@@ -1675,6 +1696,17 @@ mod tests {
     }
 
     #[test]
+    fn a_windscreen_is_left_out_unless_the_picture_is_on_nothing_else() {
+        let face = |m| ([0, 1, 2], Some(m));
+        let car = Mesh { triangles: vec![face(1), face(2)], clear: vec![2], ..Mesh::default() };
+        assert_eq!(car.left_out(&[1, 2]), [2], "paint and glass wear one picture");
+        assert_eq!(car.left_out(&[]), [2], "another picture is painted");
+        assert!(car.left_out(&[2]).is_empty(), "a decal's own picture is seen");
+        let blade = Mesh { triangles: vec![face(2)], clear: vec![2], ..Mesh::default() };
+        assert!(blade.left_out(&[]).is_empty(), "all of it is seen through");
+    }
+
+    #[test]
     fn sampling_wraps_and_ignores_alpha() {
         let rgba = [255, 0, 0, 0, 0, 255, 0, 10, 0, 0, 255, 255, 9, 9, 9, 255];
         let t = Texels {
@@ -1753,7 +1785,7 @@ mod tests {
             uvs: vec![[0.5, 0.5]; 5],
             normals: Vec::new(),
             triangles: vec![([0, 1, 2], Some(0)), ([1, 3, 4], Some(1))],
-            front: None,
+            ..Mesh::default()
         };
         let red = [200u8, 0, 0, 255];
         let green = [0u8, 200, 0, 255];

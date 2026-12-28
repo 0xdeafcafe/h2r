@@ -11,7 +11,7 @@ use super::Shown as ShownClip;
 use super::super::model::parts::{property, words_in};
 use super::super::parts::fact;
 use super::super::rig::Bands;
-use crate::app::{Action, App, anim::find::event_words, shell::Dest};
+use crate::app::{Action, App, anim::{bench::ClipPage, find::event_words}, shell::Dest};
 use crate::ui::kit::{bar, button};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, Shown};
@@ -309,6 +309,7 @@ impl Routes {
                 Hit::Picture(id) => {
                     let Some((_, clip)) = net.states.get(id as usize) else { continue };
                     if self.select(cx.app, graph, *clip) {
+                        cx.app.anim.bench.page = ClipPage::Clip;
                         self.show(0);
                     } else if let Some(&parent) = usize::try_from(clip.graph).ok().filter(|_| clip.clip >= 0).and_then(|n| graph.parents.get(n)) {
                         match cx.app.shown_tags().tag(TagId(parent)) {

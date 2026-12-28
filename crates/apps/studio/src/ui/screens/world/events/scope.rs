@@ -32,6 +32,13 @@ pub(in crate::ui::screens::world) fn here(app: &App, events: &[Event]) -> Vec<us
     })
 }
 
+/// The trigger volume `event` happens in, while the level has it.
+pub(super) fn area(app: &App, event: &Event) -> Option<usize> {
+    let (Trigger::Enters { area, .. } | Trigger::Leaves { area, .. }) = &event.when else { return None };
+    app.session.volumes()?.triggers.iter()
+        .position(|v| v.in_world() && v.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(area)))
+}
+
 /// Level-wide events and events with an unresolved trigger stay in view.
 fn in_bsp(events: &[Event], bsp: u16, locate: impl Fn(&Trigger) -> Option<u16>) -> Vec<usize> {
     events.iter().enumerate().filter(|(_, event)| locate(&event.when).is_none_or(|at| at == bsp)).map(|(i, _)| i).collect()

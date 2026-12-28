@@ -140,7 +140,7 @@ pub(super) fn kinds(cx: &mut Cx<'_, '_>) -> Option<BlockKind> {
     let mut picked = None;
     for (kind, words) in PLACEABLE {
         let id = format!("piece-{}", kind.name());
-        let off = cx.app.session.add_refusal(kind);
+        let off = cx.app.session.add_refusal(kind).or_else(|| cx.app.blank_refusal(kind));
         if MenuRow::new(&id, words).does("Each press puts a new one down").radio(on == Some(kind)).off(off).show(ui) {
             picked = Some(kind);
         }
@@ -538,6 +538,8 @@ const VOLUME_MODES: [(&str, &str); 2] = [
 pub(super) struct Volume {
     face: Option<usize>,
     event: Option<(usize, String)>,
+    /// One is picked: the first pick puts the others out of the picture.
+    picked: bool,
 }
 
 impl Volume {
@@ -710,6 +712,7 @@ impl Hand for Volume {
         cx.studio.viewport.volume_isolate = false;
         self.face = None;
         self.event = None;
+        self.picked = false;
         cx.studio.viewport.disarm();
     }
 
@@ -729,6 +732,9 @@ impl Hand for Volume {
             if view.modal.is_none() && !view.tool_armed() && cx.app.session.volume_add_refusal(VolumeKind::Trigger).is_none() {
                 view.arm_volume();
             }
+        }
+        if !std::mem::replace(&mut self.picked, selected.is_some()) && selected.is_some() {
+            view.volume_isolate = true;
         }
         self.face = view.volume_faces.then_some(view.volume_face);
         self.event = selected.and_then(|i| super::properties::volume_event_name(cx.app, i).map(|name| (i, name)));
@@ -791,8 +797,10 @@ mod volume_tests {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected_volume_frame(), Some(frame));
 
-        press_tool(&mut h, &mut app, "###volume-isolate");
+        // The first pick left it alone in the picture.
         assert!(h.studio.viewport.volume_isolate);
+        press_tool(&mut h, &mut app, "###volume-isolate");
+        assert!(!h.studio.viewport.volume_isolate);
         press_tool(&mut h, &mut app, "###volume-box");
         assert!(!h.studio.viewport.volume_faces);
         assert_eq!(app.session.selected_volume(), selected);

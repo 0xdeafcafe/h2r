@@ -16,7 +16,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::layout::{self, Area, Dock, Len, Stick};
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::{bar, button, feedback, tabs};
 use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
 use content::controls::CursorSet;
@@ -195,7 +195,7 @@ impl Controls {
 
     fn view(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         match cx.app.controls.view {
-            View::Screen => self.desktop(cx, area),
+            View::Screen => self.desktop(cx, area.pad(Pad::all(space::LEVEL_CARD_INSET))),
             View::Headset => {
                 area.draw(cx.ui, |area| {
                     let d = &cx.app.controls;

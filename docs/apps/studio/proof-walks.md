@@ -28,6 +28,10 @@ and tests the picker, nearest match and removal of the broken overlay.
 It follows a full white warning back to the surface without changing it.
 `assets-weapon-wrap` checks the pick keys, whole-piece double click
 and Bumps on the sniper rifle. Picking leaves its UVs alone.
+`assets-model-shape` in `walks/assets/shape.rs` picks faces, edges and
+points of the grenade by hand, moves, turns and sizes one face by its arms
+and by key, does each operation from its key and takes it back with one
+Undo, reads why a cut is refused, and makes the plainer copies.
 
 `walks/geometry/ops.rs` keeps Inset, a tapered pull, Cut, Slice, Copy half,
 Mirror, Divide and Delete on the pulled wall, and takes each back with one

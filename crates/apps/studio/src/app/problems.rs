@@ -94,6 +94,12 @@ pub struct Problem {
 }
 
 impl Problem {
+    /// The message as the pane says it: without the call that would edit the
+    /// field, which is for an agent. The row goes to the field.
+    pub fn words(&self) -> &str {
+        self.message.split(" (tag.set path ").next().unwrap_or_default()
+    }
+
     pub fn json(&self) -> Value {
         let mut v = json!({
             "source": self.source,
@@ -182,6 +188,24 @@ impl Here {
 fn aside(f: &Finding) -> bool {
     f.severity == Severity::Note
         && (f.area == "ui" || f.code == "model.tag_memory" || (f.area == "hud" && f.code.ends_with(".skipped")))
+}
+
+/// What a weapon of the disc has none of on purpose: a turret has no
+/// first-person model, and a campaign weapon none for the Elite.
+const WEAPON_HAS_NONE: [&str; 4] =
+    ["model.no_model", "model.no_first_person", "model.first_person_no_model", "model.first_person_no_animations"];
+
+/// Whether `f` is about a tag nobody has edited, and is so because the game
+/// shipped with it that way. A marker is the render model's, so an edit of
+/// any model can take one away.
+fn as_shipped(tags: &super::tag_doc::TagDoc, f: &Finding) -> bool {
+    let marker = f.code == "model.missing_marker";
+    if !marker && !WEAPON_HAS_NONE.contains(&f.code.as_str()) {
+        return false;
+    }
+    let Some(id) = tag_api::find_tag(tags, &f.target) else { return false };
+    let model = |group: ::map::FourCC| matches!(&group.0, b"mode" | b"hlmt");
+    !tags.in_project(id) && !(marker && tags.tags().iter().any(|t| model(t.group) && tags.in_project(t.id)))
 }
 
 /// The list as last read, and what ran.
@@ -483,6 +507,9 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
                 if c.area == "encounters" && app.is_disc_level() {
                     let new = app.new_encounter_findings();
                     found.retain(|f| new.contains(&f.message));
+                }
+                if c.area == "models" && app.is_disc_level() {
+                    found.retain(|f| !as_shipped(&app.tags, f));
                 }
                 out.ran.push(json!({"source": src, "check": c.name, "findings": found.len()}));
                 out.rows

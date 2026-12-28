@@ -115,6 +115,8 @@ pub(crate) const SUBMENUS: &[(Menu, &str)] = &[
     (Menu::View, "Snapping"),
     (Menu::View, "Layout"),
     (Menu::View, "Theme"),
+    (Menu::Level, "Land"),
+    (Menu::Level, "People and events"),
     (Menu::Game, "Control"),
     (Menu::Game, "Live editing"),
     (Menu::Game, "Game types"),
@@ -645,9 +647,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("light-tool", M::Level, "Land", Some(Icon::Light), "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
     def("geometry-tool", M::Level, "Land", Some(Icon::Mesh), "Geometry", "Changes the level's own walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
     def("building-tool", M::Level, "Land", Some(Icon::Building), "Building", "Makes whole buildings and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
-    def("squad-tool", M::Level, "Match", Some(Icon::Squad), "Squad", "Puts characters in the level: where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
-    def("creature-tool", M::Level, "Match", Some(Icon::Creature), "Creature", "Puts flocks and herds in the level: how they go about", R::Tool(WorldTool::Creature)).key(K::Take(WorldTool::Creature)),
-    def("event-tool", M::Level, "Match", Some(Icon::Event), "Event", "Makes something happen when a player enters an area, say", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
+    def("squad-tool", M::Level, "People and events", Some(Icon::Squad), "Squad", "Puts characters in the level: where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
+    def("creature-tool", M::Level, "People and events", Some(Icon::Creature), "Creature", "Puts flocks and herds in the level: how they go about", R::Tool(WorldTool::Creature)).key(K::Take(WorldTool::Creature)),
+    def("event-tool", M::Level, "People and events", Some(Icon::Event), "Event", "Makes something happen when a player enters an area, say", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
     def("tags", M::Tag, "Library", Some(Icon::Folder), "Library", "Every tag of every level, beside the page in front", R::Page("tags")),
     def("all", M::Tag, "Library", Some(Icon::Filter), "Clear tag filters", "Show every tag in the Library", R::Row(Row::All)),
@@ -661,7 +663,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-hud", M::Tag, "Screens", Some(Icon::Target), "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
     def("play", M::Game, "Run", Some(Icon::Play), "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),
-    def("play-from-here", M::Game, "Run", Some(Icon::Camera), "Play from here", "Puts you in the level where the camera is", R::Window(W::PlayHere)).key(K::Row("play-from-here")),
+    def("play-from-here", M::Game, "Run", Some(Icon::Walk), "Play from here", "Puts you in the level where the camera is", R::Window(W::PlayHere)).key(K::Row("play-from-here")),
     def("play-setup", M::Game, "Run", Some(Icon::Players), "Play set-up\u{2026}", "The level's sandbox and what each player starts with", R::Window(W::PlaySetup)),
     def("pause", M::Game, "Hold", Some(Icon::Pause), "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
     def("resume", M::Game, "Hold", None, "Resume", "Let the paused game run again", R::Window(W::Resume)),
@@ -670,7 +672,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("rebuild-game", M::Game, "Hold", Some(Icon::Refresh), "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
     def("play-headset", M::Game, "Where", Some(Icon::Headset), "Play in the headset", "Sends the game's two eyes to a headset on USB, or stops", R::Window(W::PlayHeadset)),
     def("profiler", M::Game, "Look", Some(Icon::Profile), "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
-    def("take-picture", M::Game, "Look", Some(Icon::Picture), "Take a picture", "Keeps the game's picture in Captures", R::Window(W::TakePicture)).key(K::Row("take-picture")),
+    def("take-picture", M::Game, "Look", Some(Icon::Camera), "Take a picture", "Keeps the game's picture in Captures", R::Window(W::TakePicture)).key(K::Row("take-picture")),
     def("hand-controller", M::Game, "Control", Some(Icon::Controller), "Hand over the controller", "To the game you play, or back to the Free cam", R::Act(hand_over_controller)).when(controller_stays),
     def("take-over", M::Game, "Control", Some(Icon::Hand), "Get in or take over", "Drive or be what is picked, or what the player looks at", R::Act(take_over)).when(nobody),
     def("give-back", M::Game, "Control", Some(Icon::Undo), "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
@@ -1063,12 +1065,12 @@ mod tests {
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
-        assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
+        assert_eq!(level, ["Level", "Arrange", "Add", "Land", "People and events"]);
         assert_eq!(group(Menu::Level, "Land").unwrap(), [
             "ground-tool", "paint-tool", "place-water", "sky-tool", "skybox",
             "fog-tool", "light-tool", "geometry-tool", "building-tool",
         ]);
-        assert_eq!(group(Menu::Level, "Match").unwrap(), ["squad-tool", "creature-tool", "event-tool"]);
+        assert_eq!(group(Menu::Level, "People and events").unwrap(), ["squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "controls", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-mocap", "new-short-film", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "training", "blockout-materials", "concept-look", "allow-growth", "allow-unverified-geometry", "settings", "kit"]);

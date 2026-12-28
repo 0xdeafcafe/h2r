@@ -532,8 +532,11 @@ impl Hand for Camera {
         }
         let through = self.aimed.is_some();
         cx.app.cinematics.in_shot = through;
+        let framed = through && cx.studio.viewport.framing.is_some();
+        let seen = cx.app.level_camera().filter(|_| framed)
+            .map(|(_, point)| format!("{}  {:.0}\u{b0}", point.name, cx.app.camera_fov()));
         let input = &mut cx.studio.viewport.tools.camera;
-        (input.on, input.through) = (true, through);
+        (input.on, input.through, input.seen) = (true, through, seen);
         input.own.clear();
         input.own.extend(self.known.own.iter().map(|c| c.index));
     }
@@ -541,7 +544,7 @@ impl Hand for Camera {
     fn drawn(&mut self, cx: &mut Cx<'_, '_>) {
         // Another page's picture of the level has none of it.
         let input = &mut cx.studio.viewport.tools.camera;
-        (input.on, input.through) = (false, false);
+        (input.on, input.through, input.seen) = (false, false, None);
         cx.app.cinematics.in_shot = false;
         if let Some((index, aimed)) = self.aimed.take() {
             self.steer(cx, index, &aimed);

@@ -26,7 +26,9 @@ pub(super) struct Follow {
 enum WhySelected { Encounter, Placement, Volume, Room }
 
 impl Follow {
-    fn changed(&mut self, now: Picks, eye: Point) -> Option<WhySelected> {
+    /// `told` is whether the level can say where things stand yet. A pick
+    /// made before then holds until it can, wherever the camera went.
+    fn changed(&mut self, now: Picks, eye: Point, told: bool) -> Option<WhySelected> {
         let old = std::mem::replace(&mut self.last, now);
         let picked = if now.encounter.is_some() && (old.encounter != now.encounter
             || old.tool != now.tool && now.tool == Some(WorldTool::Squad)) {
@@ -40,6 +42,8 @@ impl Follow {
         } else { None };
         if picked.is_some() {
             self.selected = picked;
+            self.eye = Some(eye);
+        } else if !told && self.selected.is_some() {
             self.eye = Some(eye);
         } else if self.eye != Some(eye) || old.tool != now.tool {
             self.selected = None;
@@ -88,6 +92,12 @@ impl App {
         self.areas.rendered.only && self.bsp_now().is_some()
     }
 
+    /// The level's collision is read, which says what stands in which BSP.
+    /// It comes some seconds after the picture.
+    pub(crate) fn bsps_told(&self) -> bool {
+        self.session.collision().is_some()
+    }
+
     /// An explicit pick also counts when the user returns to the same
     /// row after flying away from it.
     pub(in crate::app) fn note_encounter_pick(&mut self) {
@@ -130,7 +140,8 @@ impl App {
             tool: Some(self.world_tool()),
         };
         let eye = self.session.camera().eye();
-        let kind = self.areas.rendered.tracking.changed(now, eye);
+        let told = self.bsps_told();
+        let kind = self.areas.rendered.tracking.changed(now, eye, told);
         let selected = match kind {
             Some(WhySelected::Encounter) => now.encounter.and_then(|t| self.encounter_bsp(t)),
             Some(WhySelected::Placement) => self.session.selected_transform().and_then(|t| self.bsp_at(t.position)),
@@ -181,6 +192,17 @@ mod tests {
         assert_eq!(r.current, Some(4));
         r.choose(None, Some(3), None, None);
         assert_eq!(r.current.zip(r.why), Some((2, Why::Picked)));
+    }
+
+    #[test]
+    fn a_pick_made_while_the_level_is_read_waits_for_it() {
+        let mut f = Follow::default();
+        let squad = Picks { encounter: Some(Target::Squad(3)), ..Picks::default() };
+        let (here, there) = ([0.0; 3], [9.0, 0.0, 0.0]);
+        assert!(matches!(f.changed(squad, here, false), Some(WhySelected::Encounter)));
+        assert!(matches!(f.changed(squad, there, false), Some(WhySelected::Encounter)), "the camera went to it");
+        assert!(matches!(f.changed(squad, there, true), Some(WhySelected::Encounter)));
+        assert!(f.changed(squad, here, true).is_none(), "and flew away from it");
     }
 
     #[test]

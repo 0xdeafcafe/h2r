@@ -41,7 +41,8 @@ or `world.tool {"menu":"show"}`. Middle click opens the selection menu at
 the pointer. Add uses the ground hit there. A middle drag still pans.
 Shift+N and Shift+O open the same precision controls.
 
-On desktop, Place includes Launcher even with no piece in hand. Select
+On desktop, Place includes Launcher even with no piece in hand. With one
+in hand it is there for a selected thing that pushes. Select
 a lift or pad, aim at a landing place, choose Up or Forward and set an
 apex or let the editor choose it. Aim writes the direction and impulse.
 Changes to shared physics affect the other copies. The map and the
@@ -246,7 +247,8 @@ ground creates a trigger. **Box** moves the whole volume. Its heading holds **Go
 enter a signed distance and press **Move face**. Positive goes outwards.
 **Keep opposite** holds the far side still. Untick it to grow or shrink
 both sides equally. Each length stops at 0.01 units. **Isolate** hides other
-trigger outlines. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
+trigger outlines, and goes on with the first pick. The picked box is gold
+with its name over it, and its picked side is blue. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
 picks the far face. Sides 0 to 5 are near, far, right, left, bottom and top.
 
 The picture gives the box dimensions and the first linked event, with a

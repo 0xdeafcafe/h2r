@@ -64,6 +64,9 @@ fn graph_selection_is_validated_and_delivered_once() {
     assert_eq!(error.code, code::REFUSED);
     assert_eq!(app.shader_graphs.take_pick(id), Some((NodeId(node), false)));
     assert_eq!(app.shader_graphs.take_pick(id), None);
+    assert_eq!(app.shader_graphs.take_above(id), None, "the preview stays where it is");
+    call(&mut api, &mut app, method, json!({"graph": id, "node": node, "above": true}));
+    assert_eq!(app.shader_graphs.take_above(id), Some(true));
     assert!(!app.shader_graphs.get(id).unwrap().is_changed());
 }
 

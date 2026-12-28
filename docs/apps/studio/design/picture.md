@@ -211,7 +211,7 @@ else where edits of the tag go. It is the `maps` of the picture's patch
 
 A thing wears a material, and a material is made of several pictures. The page
 reads the one the picture is in (`app/picture_material.rs`): the material it
-was opened from, or the first of what is shown.
+was opened from, or the one of what is shown with the most to paint beside it.
 
 | | |
 |---|---|

@@ -66,7 +66,7 @@ impl Work {
             "canyon_grass", "sandstone",
         ];
         for i in 0..8_420 {
-            let path = names.get(i).map_or_else(|| format!("stand-in/{i}"), |name| format!("textures/{name}"));
+            let path = names.get(i).map_or_else(|| format!("stand-in/{i}"), |name| format!("textures\\{name}"));
             let tag = format!("bitm:{path}");
             let status = match i {
                 1 => "74%",

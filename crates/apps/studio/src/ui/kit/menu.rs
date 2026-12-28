@@ -281,6 +281,12 @@ pub(crate) fn field_popup<'ui>(ui: &'ui Ui, id: &str, anchor: Rect, width: f32) 
     begin_popup(ui, id)
 }
 
+/// [`popup`] around a small form, whose fields stand clear of its border.
+pub(crate) fn form_popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
+    popup_anchor::place_next_popup(ui, id);
+    begin_popup_inset(ui, id, [space::edge() + 1.0; 2])
+}
+
 fn begin_popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     begin_popup_inset(ui, id, POPUP_INSET)
 }
@@ -539,10 +545,10 @@ impl<'a> MenuRow<'a> {
         let marked = self.checked || self.picked;
         let grid = picker.then(|| super::row::RowGrid::new(ui, left, w, 0, more));
         let icon_alpha = if disabled { 0.35 } else { 1.0 };
-        if let Some(icon) = self.icon.or(marked.then_some(Icon::Done)) {
-            let at = grid.map_or(left + 4.0 + (ICON_COLUMN - size::ICON) * 0.5, |g| g.icon);
-            let at = [at, mid(y, height, size::ICON)];
-            if marked && self.icon.is_some() {
+        let mark_x = grid.map_or(left + 4.0 + (ICON_COLUMN - size::ICON) * 0.5, |g| g.icon);
+        if let Some(icon) = self.icon {
+            let at = [mark_x, mid(y, height, size::ICON)];
+            if marked {
                 let mut edge = t::LINK;
                 edge[3] = icon_alpha;
                 line(&dl, [at[0] - 2.0, at[1] - 2.0], [at[0] + 18.0, at[1] + 18.0], edge);
@@ -558,6 +564,10 @@ impl<'a> MenuRow<'a> {
         } else {
             t::TEXT
         };
+        if marked && self.icon.is_none() {
+            let at = [mark_x + (size::ICON - size::CHECK) * 0.5, mid(y, height, size::CHECK)];
+            super::field::tick_mark(&dl, at, ink);
+        }
         let underline = (ui.io().key_alt() || super::keys::labels() || on.focused || (ui.is_window_focused() && super::keys::steering())).then(|| letter.map(|(at, _)| at)).flatten();
         let dim = if lit {
             t::ON_SELECTED

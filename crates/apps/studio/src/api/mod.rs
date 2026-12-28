@@ -1378,10 +1378,10 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_COMMAND,
-        "Type `text` into the command pane and press Return: the first matching row runs and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the assistant, in the conversation shown or a new one, as the pane's Ask row sends it, and answers `sent` {conversation, new, queued (an answer is under way), panel}. The reply shows in the Assistant. REFUSED when no program answers there, and for the assistant's own socket. Empty text is INVALID_PARAMS",
-        r#"{"text":"string"}"#,
+        "Type `text` into the command pane and press Return: the first matching row runs and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's). Words that match nothing are REFUSED (`no_match`) and go nowhere; with `ask` they go to the assistant, in the conversation shown or a new one, as the pane's Ask row sends it, and answers `sent` {conversation, new, queued (an answer is under way), panel}. The reply shows in the Assistant. REFUSED too when no program answers there, and for the assistant's own socket. Empty text is INVALID_PARAMS",
+        r#"{"text":"string","ask?":"bool"}"#,
         r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{conversation,new,queued,panel}"}"#,
-        r#"{"text":"Which tags does this level use most?"}"#,
+        r#"{"text":"Which tags does this level use most?","ask":true}"#,
     ),
     def(
         m::SHELL_DIALOGS,

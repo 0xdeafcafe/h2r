@@ -14,10 +14,11 @@ use super::super::Desk;
 use super::ops::{self, Op, Seed, Slot};
 use super::{About, Hand, Now, Shape, step};
 use crate::app::mesh_tool::{self, Chord, KEYMAP, ToolKey, adjust_drag};
-use crate::app::model_view::depth::{Depth, Place};
+use crate::app::model_view::depth::Place;
 use crate::app::model_view::project;
 use crate::app::modeling::ModelAction;
 use crate::app::{Action, Doc};
+use crate::fields::model_view::selection::Around;
 use crate::theme;
 use crate::ui::kit::marks::{self, Arms, Edge, Over};
 use crate::ui::kit::run;
@@ -51,11 +52,14 @@ const fn chord(key: &'static str, shift: bool) -> Chord {
     Chord { key, ctrl: false, shift, alt: false }
 }
 
-pub(super) const OURS: [(Chord, Ours); 5] = [
+pub(super) const OURS: [(Chord, Ours); 8] = [
     (chord("1", true), Ours::Tool(ToolKey::Vert)),
     (chord("2", true), Ours::Tool(ToolKey::Edge)),
     (chord("3", true), Ours::Tool(ToolKey::Face)),
     (chord("J", false), Ours::Op(Op::Join)),
+    (chord("K", false), Ours::Op(Op::Slice)),
+    (chord("M", true), Ours::Op(Op::Mirror)),
+    (chord("K", true), Ours::Op(Op::CopyHalf)),
     (chord("Q", false), Ours::Select),
 ];
 
@@ -218,7 +222,8 @@ impl Shape {
 
     /// Everything over the picture: what the pointer and the keys do, then
     /// the mesh as that leaves it. `under` is the part the pointer is on.
-    pub(in crate::ui::screens::model) fn draw(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, eye: &Eye, touch: &Touch, over: &Over, under: Option<String>) {
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::ui::screens::model) fn draw(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, eye: &Eye, touch: &Touch, over: &Over, around: &Around, under: Option<String>) {
         let ui = cx.ui;
         let Some(now) = self.now() else {
             if let Some(not) = self.not() {
@@ -244,7 +249,7 @@ impl Shape {
                 self.menu(cx, &now, touch);
             }
         }
-        self.paint(ui, &now.mesh, eye, touch, over);
+        self.paint(ui, &now.mesh, eye, touch, over, around);
         // While one arm is held it goes along, and the others are gone.
         let held = match &self.drag {
             Some(Drag::Grab(g)) => g.arm.map(|(k, _)| (k, g.modal.apply(g.modal.pivot))),
@@ -606,7 +611,7 @@ impl Shape {
     }
 
     /// The mesh over the picture, as what is under way leaves it.
-    fn paint(&self, ui: &Ui, mesh: &Mesh, eye: &Eye, touch: &Touch, over: &Over) {
+    fn paint(&self, ui: &Ui, mesh: &Mesh, eye: &Eye, touch: &Touch, over: &Over, around: &Around) {
         let sel = mesh.selection();
         let mut moved: BTreeMap<u32, Vec3> = BTreeMap::new();
         if let Some(Drag::Grab(g)) = &self.drag {
@@ -618,14 +623,15 @@ impl Shape {
         let place = |v: VertId| project(&eye.camera, eye.aspect, moved.get(&v.0).copied().unwrap_or_else(|| mesh.position(v)));
         let places: HashMap<u32, Place> = mesh.vert_ids().filter_map(|v| Some((v.0, place(v)?))).collect();
         let at = |v: VertId| places.get(&v.0).map(|(p, _)| *p);
-        // What is behind the part is left out: through it the lines of its
+        // What is behind the model is left out: through it the lines of its
         // far side would cover the picture.
         let triangles = mesh.face_ids().flat_map(|f| {
             let corners: Option<Vec<Place>> = mesh.face_verts(f).iter().map(|v| places.get(&v.0).copied()).collect();
             let c = corners.unwrap_or_default();
             (2..c.len()).map(|n| [c[0], c[n - 1], c[n]]).collect::<Vec<_>>()
         });
-        let depth = Depth::new(eye.aspect, triangles);
+        let depth = around.depth.with(triangles);
+        let beside: Vec<Edge> = around.edges.iter().filter(|e| depth.sees_middle(&e[..])).map(|e| e.map(|(p, _)| p)).collect();
         let shows = |of: &[VertId]| {
             let corners: Option<Vec<Place>> = of.iter().map(|v| places.get(&v.0).copied()).collect();
             corners.is_some_and(|c| depth.sees_middle(&c))
@@ -659,7 +665,7 @@ impl Shape {
             _ => Vec::new(),
         };
         let near = self.near.filter(|&e| mode == SelectMode::Edge && self.drag.is_none() && mesh.is_edge(e)).and_then(line);
-        over.mesh(ui, &marks::Mesh { edges: &edges, points: &points, picked_faces: &picked_faces, picked_edges: &picked_edges, picked_points: &picked_points, near });
+        over.mesh(ui, &marks::Mesh { around: &beside, edges: &edges, points: &points, picked_faces: &picked_faces, picked_edges: &picked_edges, picked_points: &picked_points, near });
 
         let mouse = ui.io().mouse_pos();
         match &self.drag {

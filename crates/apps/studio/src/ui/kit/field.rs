@@ -197,6 +197,14 @@ fn tick_colours(state: Tick, hovered: bool, disabled: bool) -> ([f32; 4], [f32; 
     (face, edge)
 }
 
+/// The tick alone, in a square of [`size::CHECK`] at `a`: in a box, and beside
+/// a menu's row that is on.
+pub(super) fn tick_mark(dl: &Paint, a: [f32; 2], ink: [f32; 4]) {
+    let at = |x: f32, y: f32| [a[0] + BORDER + x, a[1] + BORDER + y];
+    let points = vec![at(2.5, 6.0), at(5.0, 8.5), at(9.5, 3.5)];
+    dl.add_polyline(points, theme::ink(ink)).thickness(1.8).build();
+}
+
 /// Paint a 14 point tick box. Its caller owns the row hit area and focus.
 pub(crate) fn tick_face(dl: &Paint, a: [f32; 2], state: Tick, hovered: bool, disabled: bool) {
     let b = a.map(|v| v + size::CHECK);
@@ -206,11 +214,7 @@ pub(crate) fn tick_face(dl: &Paint, a: [f32; 2], state: Tick, hovered: bool, dis
     let ink = if disabled { t::DISABLED } else { t::TEXT };
     match state {
         Tick::Off => {}
-        Tick::On => {
-            let at = |x: f32, y: f32| [a[0] + BORDER + x, a[1] + BORDER + y];
-            let points = vec![at(2.5, 6.0), at(5.0, 8.5), at(9.5, 3.5)];
-            dl.add_polyline(points, theme::ink(if disabled { ink } else { t::ON_SELECTED })).thickness(1.8).build();
-        }
+        Tick::On => tick_mark(dl, a, if disabled { ink } else { t::ON_SELECTED }),
         Tick::Mixed => {
             let at = a.map(|v| mid(v, size::CHECK, MIXED_SIDE));
             fill(dl, at, at.map(|v| v + MIXED_SIDE), ink);

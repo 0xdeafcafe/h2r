@@ -127,7 +127,7 @@ impl FaceDrag {
     }
 }
 
-fn selected(desk: &Desk<'_>) -> Option<(usize, Frame)> {
+pub(super) fn selected(desk: &Desk<'_>) -> Option<(usize, Frame)> {
     let index = desk.session.selected_volume()?;
     let frame = desk.session.selected_volume_frame()?;
     let editable = frame.axes().is_some()
@@ -258,7 +258,7 @@ impl ViewportView {
         if !self.volume_faces {
             return Vec::new();
         }
-        let Some((_, stored)) = selected(desk) else { return Vec::new() };
+        let Some((index, stored)) = selected(desk) else { return Vec::new() };
         let frame = self.volume_drag.as_ref().map_or(stored, |drag| drag.preview);
         let Some(corners) = frame.corners() else { return Vec::new() };
         let over = marks::Over::new(picture.origin, picture.size);
@@ -275,12 +275,6 @@ impl ViewportView {
                 let original = face_corners(drag.face).map(|i| project_to_picture(start[i]));
                 over.dashed(&edges(original), tokens::LABEL);
             }
-            if let Some(outline) = frame.edges() {
-                let lines: Vec<_> = outline.into_iter().filter_map(|[a, b]| {
-                    Some([project_to_picture(a)?, project_to_picture(b)?])
-                }).collect();
-                over.lines(&lines, tokens::LINK, false);
-            }
             if let Some((from, normal)) = centre_and_normal(&drag.before, drag.face)
                 && let Some((to, _)) = centre_and_normal(&drag.preview, drag.face)
                 && let (Some(a), Some(b)) = (project_to_picture(from), project_to_picture(to))
@@ -289,6 +283,20 @@ impl ViewportView {
                 let direction = if delta < 0.0 { "In" } else { "Out" };
                 over.measure(ui, a, b, &format!("{direction} {:.2} units", delta.abs()));
             }
+        }
+        if let Some(outline) = frame.edges() {
+            let lines: Vec<_> = outline.into_iter().filter_map(|[a, b]| {
+                Some([project_to_picture(a)?, project_to_picture(b)?])
+            }).collect();
+            over.lines(&lines, tokens::GOLD, false);
+        }
+        // The name stands over its highest corner.
+        let top = projected.iter().flatten().min_by(|a, b| a[1].total_cmp(&b[1]));
+        if let Some(volumes) = desk.session.volumes()
+            && let Some(top) = top.filter(|uv| uv.iter().all(|v| (0.0..=1.0).contains(v)))
+        {
+            let at = [0, 1].map(|i| picture.origin[i] + top[i] * picture.size[i]);
+            over.chip(ui, [at[0], at[1] - tokens::size::TOOL - tokens::space::ICON], &volumes.label(index), tokens::TEXT);
         }
         let face = self.volume_face.min(5);
         let quad = face_corners(face).map(|i| projected[i]);

@@ -41,9 +41,11 @@ impl Seen {
         self.value_columns(ui, thing, room, VALUES, [row_height(), space::HISTORY_VALUES_GAP], |n, area| {
             let value = &thing.values[n];
             let id = format!("history-value-{n}");
-            let does = format!("Puts {} back to {}", value.name, nothing(&value.was));
+            // A step has a name and no value on either side.
+            let step = is_step(value);
+            let does = if step { format!("Takes this back: {}", value.name) } else { format!("Puts {} back to {}", value.name, nothing(&value.was)) };
             let off = value.off.as_deref().or(value.undone.then_some("It is as it was already"));
-            let restore = Button::new(&id, RESTORE, &does).tone(Tone::Link).off(off).key(Bound::Focused("Return"));
+            let restore = Button::new(&id, if step { "Undo it" } else { RESTORE }, &does).tone(Tone::Link).off(off).key(Bound::Focused("Return"));
             let mut back = false;
             area.pad(Pad::sides(space::edge(), 0.0)).draw(ui, |area| {
                 let lengths = [
@@ -58,6 +60,8 @@ impl Seen {
                         cell.stick(Stick::Left, [cell.width(), size::button()]).draw(ui, |cell| {
                             back = restore.width(cell.width()).show(ui);
                         });
+                    } else if step && column > 0 {
+                        // Its name says all there is.
                     } else if column == 2 {
                         let side = size::CAPTION_LINE.min(cell.width());
                         let (at, _) = cell.stick(Stick::Centre, [side; 2]).corners();
@@ -81,6 +85,12 @@ impl Seen {
             back
         })
     }
+}
+
+/// Whether `value` is something that was done, which nothing is known of but
+/// its name.
+pub(super) fn is_step(value: &Value) -> bool {
+    value.was.is_empty() && value.is.is_empty()
 }
 
 fn row_height() -> f32 {
