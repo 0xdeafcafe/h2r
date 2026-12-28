@@ -82,7 +82,7 @@ impl Pixels {
         Ok(true)
     }
 
-    fn rgba(&self) -> Result<Vec<u8>, String> {
+    fn read_rgba(&self) -> Result<Vec<u8>, String> {
         let data = self.bytes.slice(..).get_mapped_range().map_err(|why| why.to_string())?;
         let out = data.chunks_exact(self.stride).flat_map(|row| row[..self.width * 4].iter().copied()).collect();
         drop(data);
@@ -125,9 +125,9 @@ fn download(st: &mut PoseUi, app: &mut App, gpu: &mut Gpu<'_>, drawn: Drawn) -> 
                 return Ok(None);
             }
         }
-        let mut rgba = copies[0].rgba()?;
+        let mut rgba = copies[0].read_rgba()?;
         if let Some(white) = copies.get(1) {
-            rgba = pose_background::matte(&rgba, &white.rgba()?);
+            rgba = pose_background::matte(&rgba, &white.read_rgba()?);
         }
         let mut png = Vec::new();
         image::codecs::png::PngEncoder::new(&mut png)
