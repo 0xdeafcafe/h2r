@@ -737,6 +737,9 @@ impl Play {
 
     /// Once a frame.
     pub(super) fn try_update(&mut self, app: &mut App, now: Instant) {
+        if crate::api::tour_state::advance_drive(app) {
+            return;
+        }
         let view = &mut app.pairing.trying;
         view.unseen = view.unseen.saturating_add(1);
         let left = view.pane && view.unseen > UNSEEN;

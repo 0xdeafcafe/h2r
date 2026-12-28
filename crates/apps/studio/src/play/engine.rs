@@ -461,9 +461,6 @@ impl Play {
     /// passes go to it, and the passes and timing are read again when the
     /// bench was read (`wanted`) and the last read is old.
     pub fn engine_pump(&mut self, app: &mut App, now: Instant) {
-        if crate::api::tour_state::game_readings() {
-            return;
-        }
         #[cfg(test)]
         if app.pairing.engine_live.posed() {
             return;
@@ -475,8 +472,10 @@ impl Play {
             .then(|| app.pairing.resolver.current())
             .flatten()
             .map(|s| (s.nonce, s.endpoint.clone()));
-        app.pairing.engine_live.pump(session, now);
-        app.pairing.engine.refresh(now);
+        if !crate::api::tour_state::game_readings() {
+            app.pairing.engine_live.pump(session, now);
+            app.pairing.engine.refresh(now);
+        }
         app.pairing.engine.pump_sun(now);
         crate::app::environment::sync_world(app);
         self.live_pump(app);
