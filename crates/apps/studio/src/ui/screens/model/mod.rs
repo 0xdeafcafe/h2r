@@ -581,7 +581,7 @@ impl Model {
             Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || {
                 self.show_rows(cx, f);
                 menu::rule(ui);
-                if !f.setup.target.alone() && MenuRow::new("model-bench-3", "Wrap").does(BENCHES[3].1).key(Bound::Own("4")).show(ui) {
+                if !f.setup.target.alone() && MenuRow::from_label("Wrap###model-bench-3").does(BENCHES[3].1).key(Bound::Own("4")).show(ui) {
                     self.go_to(cx.app, Bench::Wrap);
                 }
                 Settings::popup(ui, "model-settings", || self.settings(cx, bench));
