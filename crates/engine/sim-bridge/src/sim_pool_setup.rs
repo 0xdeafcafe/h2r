@@ -53,7 +53,7 @@ impl Limits {
     pub const fn at(sizes: Sizes) -> Self {
         match sizes {
             Sizes::Original => Self::RETAIL,
-            Sizes::Here => Self { effects: EffectLimits::RAISED, ..Self::RETAIL },
+            Sizes::Here => Self { effects: EffectLimits::RAISED, particles: ParticleLimits::RAISED, ..Self::RETAIL },
         }
     }
 }
