@@ -900,7 +900,7 @@
       ["world.tool",{"tool":"select"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Draft face can be selected and inspected. Pixel colour and Other hits need a paused game pick with no colour sample and a second hit."]},
+    "reference": {"theme":"dark","gaps":["The Face lens shows Neighbours, but has no Pixel colour band. Its Other hits also needs a second hit from a paused pick."]},
     "width": 1440,
     "height": 900
   },
@@ -919,7 +919,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true,"focus":"calls"}},
-    "reference": {"theme":"dark","gaps":["The script and Calls pane are available. In the game needs an active script sample to populate the drawing’s Watch rows."]},
+    "reference": {"theme":"dark","gaps":["Studio can select the script and show Calls. The live pane groups sampled threads and globals, but has no Watch group for selected expressions."]},
     "width": 1440,
     "height": 900
   },

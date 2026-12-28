@@ -785,6 +785,20 @@ mod tests {
     }
 
     #[test]
+    fn tour_pose_validates_package_move_dialog_intent() {
+        for (request, valid) in [
+            (json!({"package_move": {"from": "a", "to": "b"}}), true),
+            (json!({"package_move": {"from": "a", "new_name": "A package"}}), true),
+            (json!({"package_move": {"from": "a"}}), false),
+            (json!({"package_move": {"from": "a", "to": "b", "new_name": "A package"}}), false),
+            (json!({"package_move": {"from": "a", "to": "b"}, "close_level": true}), false),
+        ] {
+            let pose: Pose = serde_json::from_value(request).unwrap();
+            assert_eq!(pose.validate().is_ok(), valid);
+        }
+    }
+
+    #[test]
     fn tour_pose_rejects_unknown_fields_and_duplicate_folds() {
         assert!(serde_json::from_value::<Pose>(json!({"focus": "level", "typo": true})).is_err());
         let pose: Pose = serde_json::from_value(json!({"folds": [
