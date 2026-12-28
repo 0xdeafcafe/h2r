@@ -343,7 +343,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             crate::assistant::tests::Fakes::install(app);
         }
         super::spark::SHOW => {
-            let id = "wick-example/example".to_owned();
+            let id = "spark-example/example".to_owned();
             app.spark.screen = vec![spark_guide::look::Control { id, name: "Example".into(), rect: [0.0, 0.0, 9.0, 9.0], ..Default::default() }];
         }
         super::assistant::ASK | "assistant.read" | "assistant.stop" | "assistant.answer" => {

@@ -1,5 +1,5 @@
-//! Asking Wick with a made-up assistant: he answers, shines on three real
-//! controls one after another, waits until each is really pressed, and stops.
+//! Asking Guilty Spark with a made-up assistant: he answers, shines on three
+//! real controls one after another, waits until each is really pressed, and stops.
 //! No disc, no game, no program is started.
 
 use anyhow::{Result, ensure};
@@ -35,8 +35,8 @@ fn open(run: &mut Run) -> Result<(Walk<'_>, Fakes)> {
 
 #[test]
 #[ignore = "a proof walk"]
-fn wick_answers_and_guides() -> Result<()> {
-    walk_bare("wick-guides", |run| {
+fn spark_answers_and_guides() -> Result<()> {
+    walk_bare("spark-guides", |run| {
         let (mut w, fake) = open(run)?;
         w.step("here", |w| {
             w.input(Step::Wait(40))?;
@@ -69,19 +69,19 @@ fn wick_answers_and_guides() -> Result<()> {
             Ok(())
         });
         w.step("second", |w| {
-            w.click("###wick-often-0")?;
+            w.click("###spark-often-0")?;
             w.until("the second step", |w| step_is(w, 2))?;
             w.check(w.app.spark.choices().often == Often::Rarely, "Rarely was not really pressed");
             Ok(())
         });
         w.step("third", |w| {
-            w.click("###wick-often-2")?;
+            w.click("###spark-often-2")?;
             w.until("the third step", |w| step_is(w, 3))?;
             w.check(w.app.spark.choices().often == Often::Often, "Often was not really pressed");
             Ok(())
         });
         w.step("done", |w| {
-            w.click("###wick-all")?;
+            w.click("###spark-all")?;
             w.until("the end of the walk", |w| w.app.spark.tour.is_none())
         });
         w.step("stopped", |w| {

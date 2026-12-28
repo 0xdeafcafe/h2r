@@ -117,7 +117,7 @@ pub(crate) mod waveform;
 pub(crate) mod when;
 pub(crate) mod weight;
 #[cfg(feature = "native")]
-pub(crate) mod wick;
+pub(crate) mod spark;
 pub(crate) mod words;
 pub(crate) mod works;
 

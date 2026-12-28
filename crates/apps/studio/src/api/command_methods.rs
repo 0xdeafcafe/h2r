@@ -18,7 +18,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
         method.name,
         m::UI_PALETTE // The bar's own compatibility entry point.
             | m::STATUS | m::METHODS | m::LOG
-            // Wick is asked from Help, and pointed by a program.
+            // Guilty Spark is asked from Help, and pointed by a program.
             | "spark.look" | "spark.show" | "spark.say" | "spark.state" | "spark.stop"
             // An assistant's way in, held to what an assistant may do.
             | m::TOOLS_LIST | m::TOOLS_CALL

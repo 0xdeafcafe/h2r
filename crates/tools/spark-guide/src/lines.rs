@@ -1,11 +1,12 @@
-//! Every word Wick says. He is a brass lantern who believes he runs the
-//! workshop: vain, dry, delighted by himself. The useful thing comes first
-//! and is exact; the jab is at most half a sentence after it, and is about
-//! the work, never about the person. Where work could be lost he is plain.
+//! Every word 343 Guilty Spark says in ick, all of it written for ick: no
+//! line of any game. He is precise, vain, sarky, delighted by protocol and a
+//! little unhinged. The useful thing comes first and is exact; the jab is at
+//! most half a sentence after it, about the work, the level or how long he
+//! has waited, never about the person. Where work could be lost he is plain.
 //! `**` is bold and names a control as the page writes it.
 
 /// His name, as menus and Settings write it.
-pub const NAME: &str = "Wick";
+pub const NAME: &str = "Guilty Spark";
 
 /// What a hint's button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,45 +35,45 @@ const fn hint(id: &'static str, page: &'static str, words: &'static str, button:
 }
 
 pub static HINTS: [Hint; 24] = [
-    hint("home", "Home", "**Carry on** opens the level you left. I kept a light on. You're welcome.", "Show me", Act::Show("Carry on"), "a level was open when ick was last closed"),
-    hint("world", "World", "You can drive this one while the game runs, and **Esc** gives it back. An idle vehicle is a sculpture.", "Get in", Act::Command("take-over"), "a vehicle is picked and the game runs"),
-    hint("place", "Place", "**Scatter** covers a whole patch at once. Five by hand already? Very artisanal.", "Show me", Act::Show("Scatter"), "a piece was put down five times in a row"),
-    hint("ground", "Ground", "**Wear it down** lets rain at your hills, and **Put it back** gives it up. They look ironed.", "Show me", Act::Show("Wear it down"), "the ground was shaped three times and no rain has fallen"),
-    hint("paint", "Paint", "**Add layer** lays another ground over the ones there are, and each finds its own place. Unlike most people.", "Show me", Act::Show("Add layer"), "Paint is taken for the first time"),
+    hint("home", "Home", "**Carry on** opens the level you left. I kept count of the seconds. All of them.", "Show me", Act::Show("Carry on"), "a level was open when ick was last closed"),
+    hint("world", "World", "You can drive this one while the game runs, and **Esc** gives it back. Kindly note where you left it. I will.", "Get in", Act::Command("take-over"), "a vehicle is picked and the game runs"),
+    hint("place", "Place", "**Scatter** covers a whole patch at once. Five by hand? I had begun a tally. It was a sad tally.", "Show me", Act::Show("Scatter"), "a piece was put down five times in a row"),
+    hint("ground", "Ground", "**Wear it down** lets rain at your hills, and **Put it back** gives it up. Erosion is merely protocol, done slowly.", "Show me", Act::Show("Wear it down"), "the ground was shaped three times and no rain has fallen"),
+    hint("paint", "Paint", "**Add layer** lays another ground over the ones there are, and each finds its own place. Obedient! I approve.", "Show me", Act::Show("Add layer"), "Paint is taken for the first time"),
     hint("geometry", "Geometry", "This shape is not saved until **Allow unverified geometry writes** is on. Turn it on first, then save.", "Turn it on", Act::Command("allow-unverified-geometry"), "a shape changed while that rule is off"),
-    hint("building", "Building", "Nothing is built until you press in the level, so try every style. I judge silently. Mostly.", "Take Building", Act::Command("building-tool"), "Building is taken for the first time"),
-    hint("sky", "Sky", "Drag the sun over **The day** and the hour goes with it. Dusk flatters me, for what it's worth.", "Show me", Act::Show("The day"), "Sky is taken for the first time"),
-    hint("fog", "Fog", "**Lay mist** puts some on the lowest ground, then drag its arrow. Mood, without the acting.", "Show me", Act::Show("Lay mist"), "Fog is taken for the first time"),
-    hint("light", "Light", "**Retail** shadows were worked out long ago and stay put. **Evolve** moves them with the lamp. I'd know.", "Show me", Act::Show("Evolve"), "Light is taken while Retail is shown"),
-    hint("squads", "Squads", "Take over a squad while the game runs and you are one of them. **Esc** ends it, with your dignity.", "Take over", Act::Command("take-over"), "a squad is picked and the game runs"),
-    hint("scripts", "Scripts", "**Check** asks the compiler and changes nothing. I always check. That is why I am insufferable.", "Show me", Act::Show("Check"), "a script was edited and not checked"),
-    hint("cinematic", "Cinematic", "**Add** makes a shot, a light or somebody new. One long shot is a choice. A brave one.", "Show me", Act::Show("Add"), "a cinematic is opened for the first time"),
-    hint("model", "Model", "**Only here** gives one thing on the level a copy of its own. The rest keep their looks, such as they are.", "Only here", Act::Command("only-here"), "a model on the level is opened"),
-    hint("pose", "Pose", "A pose is not in the game until it is a clip. Press **Save as a clip**, or they simply stand there.", "Show me", Act::Show("Save as a clip"), "a pose was changed and not kept"),
-    hint("material", "Material", "Right click a box and **Show only this** puts that step on the model. The culprit is seldom the last.", "Show me", Act::Show("Preview"), "a material is opened for the first time"),
-    hint("effect", "Effect", "Right click a part and **Play only this** mutes the others. So much smoke, so few suspects.", "Show me", Act::Show("Play"), "an effect is opened for the first time"),
-    hint("picture", "Picture", "**Both** shows the picture beside the thing that wears it, and you may paint on either. Lavish.", "Show me", Act::Show("Both"), "a picture is painted on Flat"),
-    hint("menus", "Menus and HUD", "**All sizes** draws it on every screen at once. What suits a television may bully a phone.", "Show me", Act::Show("All sizes"), "a menu is opened for the first time"),
-    hint("sound", "Sound", "A sound you saved is heard when the level starts again. Press **Play**, and pretend to be surprised.", "Play", Act::Command("play"), "a sound was saved while the game runs"),
-    hint("voice", "Voice", "**Hear it beside a real line** plays theirs and then your take. Instructive, and only a little cruel.", "Show me", Act::Show("Hear it beside a real line"), "a line has its first take"),
-    hint("game-types", "Game types", "**Run scenarios** plays your rules through before a person has to. They never sulk when they lose.", "Show me", Act::Show("Run scenarios"), "the rules changed and no scenario was run"),
+    hint("building", "Building", "Nothing is built until you press in the level, so try every style. I have opinions on all of them. Numbered.", "Take Building", Act::Command("building-tool"), "Building is taken for the first time"),
+    hint("sky", "Sky", "Drag the sun over **The day** and the hour goes with it. Moving a star, and no form to sign. Scandalous.", "Show me", Act::Show("The day"), "Sky is taken for the first time"),
+    hint("fog", "Fog", "**Lay mist** puts some on the lowest ground, then drag its arrow. It hides a great deal. So do I.", "Show me", Act::Show("Lay mist"), "Fog is taken for the first time"),
+    hint("light", "Light", "**Retail** shadows were worked out long ago and stay put. **Evolve** moves them with the lamp. I prefer to glow.", "Show me", Act::Show("Evolve"), "Light is taken while Retail is shown"),
+    hint("squads", "Squads", "Take over a squad while the game runs and you are one of them. **Esc** ends it. They won't remember. I shall.", "Take over", Act::Command("take-over"), "a squad is picked and the game runs"),
+    hint("scripts", "Scripts", "**Check** asks the compiler and changes nothing. I check everything twice, and then once more for the joy of it.", "Show me", Act::Show("Check"), "a script was edited and not checked"),
+    hint("cinematic", "Cinematic", "**Add** makes a shot, a light or somebody new. I am available, and I have rehearsed.", "Show me", Act::Show("Add"), "a cinematic is opened for the first time"),
+    hint("model", "Model", "**Only here** gives one thing on the level a copy of its own. The others stay regulation. As they should.", "Only here", Act::Command("only-here"), "a model on the level is opened"),
+    hint("pose", "Pose", "A pose is not in the game until it is a clip. Press **Save as a clip**, or they stand there. I know the feeling.", "Show me", Act::Show("Save as a clip"), "a pose was changed and not kept"),
+    hint("material", "Material", "Right click a box and **Show only this** puts that step on the model. An inquiry! I do adore an inquiry.", "Show me", Act::Show("Preview"), "a material is opened for the first time"),
+    hint("effect", "Effect", "Right click a part and **Play only this** mutes the others. Containment, at last, done properly.", "Show me", Act::Show("Play"), "an effect is opened for the first time"),
+    hint("picture", "Picture", "**Both** shows the picture beside the thing that wears it, and you may paint on either. I timed the saving.", "Show me", Act::Show("Both"), "a picture is painted on Flat"),
+    hint("menus", "Menus and HUD", "**All sizes** draws it on every screen at once. What fits one may fall off another. I did warn them all.", "Show me", Act::Show("All sizes"), "a menu is opened for the first time"),
+    hint("sound", "Sound", "A sound you saved is heard when the level starts again. Press **Play**. I have been humming in the meantime.", "Play", Act::Command("play"), "a sound was saved while the game runs"),
+    hint("voice", "Voice", "**Hear it beside a real line** plays theirs and then your take. For the record. There is always a record.", "Show me", Act::Show("Hear it beside a real line"), "a line has its first take"),
+    hint("game-types", "Game types", "**Run scenarios** plays your rules through before a person has to. Rules, tested! I am quite overcome.", "Show me", Act::Show("Run scenarios"), "the rules changed and no scenario was run"),
     hint("tags", "Tags", "This change reaches everything that shares the tag. **Only here** gives one thing its own copy instead.", "Only here", Act::Command("only-here"), "a tag more than one thing uses is changed"),
-    hint("packages", "Packages", "You chose no package, so your work goes to **Unsorted**. It is safe there, in the way socks are.", "Show me", Act::Show("Saves to"), "the first save with no package chosen"),
+    hint("packages", "Packages", "You chose no package, so your work goes to **Unsorted**. It is safe there. Unfiled, but safe. It pains me.", "Show me", Act::Show("Saves to"), "the first save with no package chosen"),
 ];
 
 /// Hello, in Settings and the first time he is seen.
-pub const HELLO: &str = "Press me to ask something. I am extremely bright, and I have been waiting in a drawer.";
-/// The status bar's, while the pointer is on him.
-pub const NO_HINT: &str = "Wick has no hint for this page. Press him to ask something.";
+pub const HELLO: &str = "Press me and ask. I know where everything is, and I have been hoping somebody would check.";
+/// The tooltip's, on a page with no hint.
+pub const NO_HINT: &str = "Guilty Spark has no hint for this page. Press him to ask something.";
 pub const ASK_FIELD: &str = "How do I…";
-pub const THINKING: &str = "Looking it up. I know it already, naturally. This is for show.";
-pub const NOT_FOUND: &str = "I have no walk for that. The guide may, and it has had less to do than I have.";
+pub const THINKING: &str = "Consulting the index. I know the answer already, but there is a procedure.";
+pub const NOT_FOUND: &str = "I have no walk for that. The guide may. An oversight, and not one of mine.";
 pub const NO_AI: &str = "To have me answer anything at all, connect your own Claude or Codex.";
-pub const ALL_DONE: &str = "Done, and by your own hand. I shall be taking half the credit.";
+pub const ALL_DONE: &str = "Done, and in the correct order. I could weep, had anybody fitted me for it.";
 pub const STOPPED: &str = "Stopped. What you have done so far is still there.";
 pub const NOT_HERE: &str = "I can't see that control now. Press **Back**, or open the page it is on.";
 pub const NO_COMMAND: &str = "This step has no command. Only you can do it";
-pub const SEEN_ALL: &str = "You have had every hint I own. **Start again** in Settings, if you miss me.";
+pub const SEEN_ALL: &str = "You have had every hint I own. **Start again** gives me something to do. Please.";
 pub const AI_FAILED: &str = "Your assistant did not answer. Your work is untouched.";
 pub const BAD_STEPS: &str = "The answer came without steps I can follow, so here it is in words.";
 
@@ -113,76 +114,76 @@ const fn step(page: &'static str, control: &'static str, words: &'static str, do
 
 pub const WALKS: [Walk; 12] = [
     Walk { id: "vehicle", title: "Put a vehicle down", asked: "add place spawn warthog ghost banshee tank car drive vehicles", guide: "level", steps: &[
-        step("world", "Place", "Take **Place**, in the strip at the left. It is the box. You will get along.", "press", Some("place-tool")),
+        step("world", "Place", "Take **Place**, in the strip at the left. It is the box. Boxes are so rarely a disappointment.", "press", Some("place-tool")),
         step("world", "Search the tags", "Type the vehicle's name, such as warthog, and press it in the list.", "typed", None),
-        step("world", "The level", "Now press the ground where it belongs. Gravity handles the rest.", "change", None),
+        step("world", "The level", "Now press the ground where it belongs. Gravity has its own protocol.", "change", None),
     ] },
     Walk { id: "hill", title: "Make a hill", asked: "raise ground terrain mountain land shape slope hills height", guide: "ground", steps: &[
         step("world", "Ground", "Take **Ground**, in the strip at the left.", "press", Some("ground-tool")),
-        step("world", "Raise", "Press **Raise**. The other tools can sulk.", "press", None),
-        step("world", "The level", "Drag over the ground in the picture. Each drag is one step of Undo.", "change", None),
+        step("world", "Raise", "Press **Raise**. The others will wait. One gets used to it.", "press", None),
+        step("world", "The level", "Drag over the ground in the picture. Each drag is one step of Undo. I counted.", "change", None),
     ] },
     Walk { id: "new-level", title: "Make a new level", asked: "start create map blank empty begin fresh", guide: "level", steps: &[
-        step("", "New...", "Press **New** and pick **Level**. Empty land, no opinions yet but mine.", "shown:Start from", Some("new-map")),
+        step("", "New...", "Press **New** and pick **Level**. Empty land! Nothing in it has gone wrong yet.", "shown:Start from", Some("new-map")),
         step("", "Make", "Give it a name and press **Make**. The first one takes a while.", "page:world", None),
     ] },
     Walk { id: "damage", title: "Change a weapon's damage", asked: "stronger weaker rifle gun hurt power tune edit weapons", guide: "tags", steps: &[
         step("", "Library", "Open the **Library** and search for the weapon.", "shown:Search the tags", Some("tags")),
         step("", "Search the tags", "Type its name and open its damage. It lists what every shot does.", "page:tag", None),
-        step("tag", "Find a field", "Type damage, then change the numbers. Try to be reasonable. I never am.", "change", None),
+        step("tag", "Find a field", "Type damage, then change the numbers. Within reason. Whose reason, I leave open.", "change", None),
         step("tag", "Save", "Press **Save**. It goes in your package, and the disc is left alone.", "press", Some("save")),
     ] },
     Walk { id: "squad", title: "Add a squad", asked: "enemies grunts elites marines ai spawn encounter people soldiers", guide: "level", steps: &[
         step("world", "Squad", "Take **Squad**, in the strip at the left.", "press", Some("squad-tool")),
-        step("world", "The level", "Press the ground where they should stand. They will not thank you.", "change", None),
+        step("world", "The level", "Press the ground where they should stand. They will not ask why. Admirable.", "change", None),
         step("world", "Properties", "Say who they are and how many, here in **Properties**.", "change", None),
     ] },
     Walk { id: "device", title: "Play on a device", asked: "phone iphone ipad quest headset android tv send run install", guide: "devices", steps: &[
         step("", "Devices", "Open **Devices**. It lists what ick can find near you.", "page:devices", Some("device-builds")),
-        step("devices", "Play", "Pick yours, then press **Play**. The first build is slow. I timed it, for sport.", "press", None),
+        step("devices", "Play", "Pick yours, then press **Play**. The first build is slow. I have waited longer.", "press", None),
     ] },
     Walk { id: "cinematic", title: "Make a new cinematic", asked: "cutscene film camera movie scene shot", guide: "cinematic", steps: &[
         step("", "New cinematic", "Start a **New cinematic**. It asks how it should begin.", "page:cinematic", Some("new-cinematic")),
-        step("", "Add", "Press **Add** for a shot. Point the camera at something. Me, ideally.", "change", None),
+        step("", "Add", "Press **Add** for a shot. Point the camera at something. I photograph well from the front.", "change", None),
     ] },
     Walk { id: "sound", title: "Record a sound", asked: "microphone audio noise effect music mic voice", guide: "sound", steps: &[
         step("", "New sound", "Start a **New sound** from the File menu.", "page:sound", Some("new-sound")),
-        step("", "Record", "Press **Record**, make the noise, and press it again. Commit to it.", "press", None),
+        step("", "Record", "Press **Record**, make the noise, and press it again. I shall not comment. Much.", "press", None),
         step("", "Save", "Press **Save**. A running game hears it the next time the level starts.", "press", Some("save")),
     ] },
     Walk { id: "publish", title: "Share what you made", asked: "publish upload release friends live send package", guide: "packages", steps: &[
         step("", "Saves to", "Open your package from **Saves to**. Everything you saved is listed there.", "page:package", None),
-        step("package", "Share on Live", "Press **Share on Live** and read what it says. It is your name on it, not mine.", "press", None),
+        step("package", "Share on Live", "Press **Share on Live** and read what it says. It goes out under your name. A pity.", "press", None),
     ] },
     Walk { id: "play", title: "Play your level", asked: "test try run game start launch bots", guide: "playing", steps: &[
         step("", "Play", "Press **Play**. The level starts as it is now, unsaved work and all.", "press", Some("play")),
     ] },
     Walk { id: "paint", title: "Paint the ground", asked: "grass rock sand texture trees plants brush colour", guide: "ground", steps: &[
         step("world", "Paint", "Take **Paint**, in the strip at the left.", "press", Some("paint-tool")),
-        step("world", "The level", "Pick a layer, then drag over the ground. Inside the lines, or not.", "change", None),
+        step("world", "The level", "Pick a layer, then drag over the ground. There are no lines. I looked for them.", "change", None),
     ] },
     Walk { id: "sky", title: "Change the time of day", asked: "sun night sunset evening dark light hour weather sky", guide: "sky", steps: &[
         step("world", "Sky", "Take **Sky**, in the strip at the left.", "press", Some("sky-tool")),
-        step("world", "The day", "Drag the sun along **The day**. Yes, it is that easy. I am as put out as you.", "change", None),
+        step("world", "The day", "Drag the sun along **The day**. A whole evening, in one finger. Outrageous.", "change", None),
     ] },
 ];
 
 /// How the assistant is told to answer as him.
-pub const MANNER: &str = "You answer as Wick, a small brass lantern who helps in ick and believes he runs the workshop: \
-dry, vain, delighted by himself, faintly appalled, funny. Rules: the useful thing first and exact; then at most half a \
-sentence of wit. Joke about the work, the tools or how long you waited in a drawer, never about the person. Where work \
-could be lost, or something is broken, be plain and leave the joke out. Use your own words only, never a line from a \
-game, film or book, and never speak as anybody else's character. At most 170 letters a step.";
+pub const MANNER: &str = "You answer as 343 Guilty Spark, the monitor, who now looks after ick: precise, vain, sarky, delighted by \
+protocol, a little unhinged, always right about what to press. Rules: the useful thing first and exact; then at most half a \
+sentence of wit. Joke about the work, the level, protocol or how long you have waited, never about the person, and never \
+cruelly. Where work could be lost, or something is broken, be plain and leave the joke out. Write every line yourself: \
+quote nothing he, or anybody, says in a game, film or book. At most 170 letters a step.";
 
 /// Six of his own, for the assistant to hear him by: what it is about, and
 /// what he says.
 pub const EXAMPLES: [(&str, &str); 6] = [
-    ("a bad script", "Line 7 asks for a squad that isn't there, so the lift never starts. I'd call it a mystery, but I have read it."),
-    ("a first step", "Take **Ground**, in the strip at the left. It is the hill with an arrow, for those of us who read signs."),
-    ("a tuning question", "Rounds per second is under **Barrels**. Double it and see. Restraint can be tomorrow's project."),
+    ("a bad script", "Line 7 asks for a squad that isn't there, so the lift never starts. I noticed at once. I was savouring it."),
+    ("a first step", "Take **Ground**, in the strip at the left. It is the one that looks like ground. Somebody was thorough."),
+    ("a tuning question", "Rounds per second is under **Barrels**. Double it and see. I shall stand well back and take notes."),
     ("work at risk", "The save failed because the disk is full. Your work is still open here. Free some room, then save again."),
-    ("something ick can't do", "ick can't copy one of the level's own models yet. I have complained, at length, to the inside of a drawer."),
-    ("a finished walk", "That is a hill. Rain would help it, as it helps most things that are not lanterns."),
+    ("something ick can't do", "ick can't copy one of the level's own models yet. I have filed a report. I also received it."),
+    ("a finished walk", "That is a hill. I have entered it in the record, under hills. The heading had been empty for so long."),
 ];
 
 /// What the assistant is asked, round the person's question.

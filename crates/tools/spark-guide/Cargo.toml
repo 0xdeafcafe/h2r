@@ -3,7 +3,7 @@ name = "spark-guide"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "What ick's helper Wick says and when: his lines, the 24 hints, the ready-made walks, the steps of a guided one and the names of controls"
+description = "What Guilty Spark says in ick and when: his lines, the 24 hints, the ready-made walks, the steps of a guided one and the names of controls"
 
 [package.metadata.h2]
 doc = ["apps/studio/spark.md"]

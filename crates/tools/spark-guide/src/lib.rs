@@ -1,4 +1,4 @@
-//! What Wick, ick's helper, says and when (docs/apps/studio/spark.md). All
+//! What Guilty Spark says in ick and when (docs/apps/studio/spark.md). All
 //! his words are in [`lines`], for the owner to read and change. The rest
 //! decides: when a hint may come ([`pace`]), what the controls on screen are
 //! called ([`look`]), which ready-made walk answers a question ([`ask`]) and

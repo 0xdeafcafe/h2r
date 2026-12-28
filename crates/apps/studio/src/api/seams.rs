@@ -341,7 +341,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::asset_maker::AssetMaker));
     // The assistant's conversations, and its questions for the owner.
     api.register(Box::new(super::assistant::AssistantApi));
-    // Wick, who points at what is on screen (app::spark).
+    // Guilty Spark, who points at what is on screen (app::spark).
     api.register(Box::new(super::spark::SparkApi));
     // The link to the user's Codex account, and New asset made with it.
     api.register(Box::new(super::codex::CodexApi));

@@ -111,7 +111,7 @@ impl Studio {
             About => None,
             GameWarmsUp => (app.pairing.game_start() != GameStart::Auto).then_some("Only when the game starts when needed"),
             NewMap | NewAsset | NewMade | DeviceBuilds | CommandBar | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | AskWick | CheatSheet | Back | Forward => None,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | AskSpark | CheatSheet | Back | Forward => None,
         }
     }
 
@@ -212,7 +212,7 @@ impl Studio {
                 }
             }
             Assistant => self.toggle_assistant(app),
-            AskWick => {
+            AskSpark => {
                 #[cfg(feature = "native")]
                 app.spark.call();
             }

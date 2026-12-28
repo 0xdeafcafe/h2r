@@ -12,14 +12,14 @@ const RESTLESS: f32 = 6.0;
 /// How long the last of the swing takes to die down.
 const SETTLE: f32 = 1.5;
 
-/// What his flame says.
+/// What his eye says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mood {
     #[default]
     Calm,
     /// It flickers with the words.
     Speaking,
-    /// The shutters narrow.
+    /// His eye narrows.
     Thinking,
     /// It is red.
     Wrong,
@@ -45,11 +45,11 @@ pub struct Pose {
     pub yaw: f32,
     pub pitch: f32,
     pub roll: f32,
-    /// The flame, 0 to about 1.2.
+    /// The light in his eye, 0 to about 1.2.
     pub glow: f32,
-    /// How open the shutters are, 0 to 1.
+    /// How wide his eye is open, 0 to 1: it narrows as he thinks.
     pub open: f32,
-    /// How red the flame is, 0 to 1.
+    /// How red it is, 0 to 1.
     pub red: f32,
 }
 
@@ -146,7 +146,7 @@ impl Body {
         [(dx / 420.0).atan().clamp(-1.1, 1.1), (dy / 420.0).atan().clamp(-0.6, 0.6)]
     }
 
-    fn flame(want: &Want) -> [f32; 3] {
+    fn eye(want: &Want) -> [f32; 3] {
         match want.mood {
             Mood::Calm => [0.8, 0.85, 0.0],
             Mood::Speaking => [1.0, 1.0, 0.0],
@@ -159,7 +159,7 @@ impl Body {
         self.at[0].put(want.at[0]);
         self.at[1].put(want.at[1]);
         let [yaw, pitch] = self.aims(want);
-        let [glow, open, red] = Self::flame(want);
+        let [glow, open, red] = Self::eye(want);
         for (spring, to) in [
             (&mut self.yaw, yaw), (&mut self.pitch, pitch), (&mut self.roll, 0.0), (&mut self.glow, glow),
             (&mut self.open, open), (&mut self.red, red), (&mut self.sway, 0.0),
@@ -178,7 +178,7 @@ impl Body {
         self.pitch.step(pitch, 7.0, 0.8);
         // He hangs: he leans against the way he goes, and swings out of it.
         self.roll.step((self.at[0].v / 900.0).clamp(-0.5, 0.5), 6.0, 0.35);
-        let [glow, open, red] = Self::flame(want);
+        let [glow, open, red] = Self::eye(want);
         self.glow.step(glow, 9.0, 0.9);
         self.open.step(open, 9.0, 0.9);
         self.red.step(red, 6.0, 1.0);

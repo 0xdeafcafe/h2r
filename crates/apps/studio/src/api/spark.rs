@@ -1,4 +1,4 @@
-//! `spark.*`: Wick, ick's helper (docs/apps/studio/spark.md, "The API").
+//! `spark.*`: Guilty Spark, ick's helper (docs/apps/studio/spark.md, "The API").
 //! `spark.look` is what is on screen, by id; `spark.show` shines on one of
 //! those ids and no other. Nothing here presses anything.
 
@@ -28,14 +28,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         SHOW,
-        "Wick shines on `control`, an id `spark.look` gives (or a name only one control has), and says `words`. `step` and `of` number it in a walk. `done_when` is press (the default), typed, change, page:ID or shown:CONTROL: `spark.state` says `done` once the person did it. REFUSED, with the nearest ids, when nothing on screen has that id",
+        "Guilty Spark shines on `control`, an id `spark.look` gives (or a name only one control has), and says `words`. `step` and `of` number it in a walk. `done_when` is press (the default), typed, change, page:ID or shown:CONTROL: `spark.state` says `done` once the person did it. REFUSED, with the nearest ids, when nothing on screen has that id",
         r#"{"control":"string","words":"string","step?":"integer","of?":"integer","done_when?":"string"}"#,
         r#"{"control":"string"}"#,
-        r#"{"control":"wick-example/example","words":"Press this one."}"#,
+        r#"{"control":"spark-example/example","words":"Press this one."}"#,
     ),
-    def(SAY, "Wick says `words`, at most 170 letters, with nothing to point at. `**` round a word makes it bold", r#"{"words":"string"}"#, NOW, r#"{"words":"The level is saved."}"#),
-    def(STATE, "What Wick says and points at now, and whether the last `spark.show` was done", "{}", NOW, "{}"),
-    def(STOP, "Wick puts his box and his light away, and any walk ends", "{}", NOW, "{}"),
+    def(SAY, "Guilty Spark says `words`, at most 170 letters, with nothing to point at. `**` round a word makes it bold", r#"{"words":"string"}"#, NOW, r#"{"words":"The level is saved."}"#),
+    def(STATE, "What Guilty Spark says and points at now, and whether the last `spark.show` was done", "{}", NOW, "{}"),
+    def(STOP, "Guilty Spark puts his box and his light away, and any walk ends", "{}", NOW, "{}"),
 ];
 
 impl Provider for SparkApi {

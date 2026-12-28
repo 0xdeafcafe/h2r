@@ -1,7 +1,7 @@
-//! Wick, who helps (docs/apps/studio/spark.md): what he says now, what he
+//! Guilty Spark, who helps (docs/apps/studio/spark.md): what he says now, what he
 //! points at, where somebody is in a guided walk, which hints they have had,
 //! and the question an assistant is answering for him. How he looks is
-//! `ui::kit::wick`, his words are `spark_guide::lines`.
+//! `ui::kit::spark`, his words are `spark_guide::lines`.
 
 use std::io;
 use std::path::Path;
@@ -20,9 +20,9 @@ use super::world_tool::WorldTool;
 use crate::assistant::conversation::Entry;
 use crate::assistant::wire::Message;
 
-const FILE: &str = "wick.json";
+const FILE: &str = "spark.json";
 
-/// The person's own choices, `<data>/studio/wick.json`.
+/// The person's own choices, `<data>/studio/spark.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Choices {
@@ -98,6 +98,8 @@ pub(crate) struct Spark {
     /// A command the person asked him to run.
     pub(crate) runs: Option<String>,
     fault: Option<String>,
+    /// His model from Halo 1.
+    pub(crate) model: super::spark_model::Slot,
 }
 
 impl Default for Spark {
@@ -126,6 +128,7 @@ impl Spark {
             typing: false,
             runs: None,
             fault: None,
+            model: Default::default(),
         }
     }
 
@@ -173,7 +176,7 @@ impl Spark {
         self.typing = true;
     }
 
-    /// Help > Ask Wick and its key: he is back, and listens. Pressed again
+    /// Help > Guilty Spark and its key: he is back, and listens. Pressed again
     /// it puts his box away.
     pub(crate) fn call(&mut self) {
         match self.talk {
@@ -480,7 +483,7 @@ impl App {
                 }
             }
             Some(Err(why)) => {
-                self.log_only(format!("Wick's steps were not followed: {why}"));
+                self.log_only(format!("Guilty Spark's steps were not followed: {why}"));
                 self.spark.asked.answer = format!("{}\n{words}", lines::BAD_STEPS);
             }
             None => self.spark.asked.answer = words,

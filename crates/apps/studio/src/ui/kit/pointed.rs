@@ -39,8 +39,8 @@ pub(super) fn saw(name: &str, does: &str, off: Option<String>, min: [f32; 2], ma
         (sys::igGetItemID(), sys::igIsItemVisible(), sys::igIsItemDeactivated(), sys::igIsItemDeactivatedAfterEdit(), sys::igIsItemHovered(0))
     };
     let window = crate::probe::current_window();
-    // Wick's own box is not something he points at.
-    if window.starts_with(super::wick::WINDOW) {
+    // Guilty Spark's own box is not something he points at.
+    if window.starts_with(super::spark::WINDOW) {
         return;
     }
     // SAFETY: as above. A press by mouse ends over the part; one by the

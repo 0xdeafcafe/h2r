@@ -6,8 +6,8 @@ use crate::{Shape, mix};
 /// `[left, top, right, bottom]` in points.
 pub type Rect = [f32; 4];
 
-const WARM: [f32; 3] = [1.0, 0.76, 0.36];
-const CORE: [f32; 3] = [1.0, 0.95, 0.82];
+const BLUE: [f32; 3] = [0.30, 0.66, 1.0];
+const CORE: [f32; 3] = [0.84, 0.95, 1.0];
 const PARTS: usize = 10;
 const MOTES: usize = 9;
 
@@ -48,7 +48,7 @@ pub fn shine(from: [f32; 2], on: Rect, time: f32, out: f32, still: bool) -> Beam
     let at = |t: f32, off: f32| [from[0] + way[0] * t + side[0] * off, from[1] + way[1] * t + side[1] * off];
     let half = |t: f32| mix(1.5, lands, t);
     let shimmer = |t: f32| 1.0 + 0.16 * (t * 9.0 - time * 1.9).sin() + 0.08 * (t * 23.0 + time * 1.1).sin();
-    for (width, solid, ink) in [(1.5, 0.10, WARM), (1.0, 0.20, WARM), (0.22, 0.42, CORE)] {
+    for (width, solid, ink) in [(1.5, 0.10, BLUE), (1.0, 0.20, BLUE), (0.22, 0.42, CORE)] {
         for i in 0..PARTS {
             let [a, b] = [i, i + 1].map(|i| out * i as f32 / PARTS as f32);
             // It fades with the way, and its edges are clear.
@@ -82,7 +82,7 @@ pub fn shine(from: [f32; 2], on: Rect, time: f32, out: f32, still: bool) -> Beam
 /// none on its words.
 fn pool([l, t, r, b]: Rect, bright: f32, out: &mut Vec<Shape>) {
     let wide = 16.0;
-    let [near, far] = [faded(WARM, 0.30 * bright), faded(WARM, 0.0)];
+    let [near, far] = [faded(BLUE, 0.30 * bright), faded(BLUE, 0.0)];
     let inner = [[l, t], [r, t], [r, b], [l, b]];
     let outer = [[l - wide, t - wide], [r + wide, t - wide], [r + wide, b + wide], [l - wide, b + wide]];
     for i in 0..4 {

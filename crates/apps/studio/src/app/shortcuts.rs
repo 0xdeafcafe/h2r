@@ -611,7 +611,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("P"), X::Global, C::CommandBar, "Command pane"),
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
     shell(key("F1"), X::Global, C::Row("guide"), "The guide"),
-    shell(shift("F1"), X::Global, C::Row("ask-wick"), "Ask Wick"),
+    shell(shift("F1"), X::Global, C::Row("ask-spark"), "Guilty Spark"),
     shell(cmd(","), X::Global, C::Row("settings"), "Settings"),
     shell(cmd("O"), X::Global, C::OpenSource, "Open a level, tag, package or recent level"),
     shell(cmd("N"), X::Global, C::Row("new-map"), "Choose what to create"),

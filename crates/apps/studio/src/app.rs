@@ -340,6 +340,8 @@ pub(crate) mod assistant_notes;
 pub(crate) mod assistants;
 #[cfg(feature = "native")]
 pub(crate) mod spark;
+#[cfg(feature = "native")]
+pub(crate) mod spark_model;
 pub mod agent_edit;
 pub mod rush_session;
 pub mod rush_bin;
@@ -1262,7 +1264,7 @@ pub struct App {
     pub(crate) together: together::Groups,
     /// How assistants work here (`app::assistants`).
     pub(crate) assistants: assistants::Assistants,
-    /// Wick, who helps (`app::spark`).
+    /// Guilty Spark, who helps (`app::spark`).
     #[cfg(feature = "native")]
     pub(crate) spark: spark::Spark,
     /// How the change set in History stands (`app::change_sets`).

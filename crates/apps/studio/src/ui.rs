@@ -92,7 +92,7 @@ mod cinematic_drafts;
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 
 pub(crate) mod toast;
-/// The browser build has no assistant to ask through him, and no Wick.
+/// The browser build has no assistant to ask through him, and no Guilty Spark.
 #[cfg(feature = "native")]
 pub(crate) mod spark;
 
@@ -190,7 +190,7 @@ fn slow_step(action: &Action, background: bool) -> Option<String> {
 pub struct Studio {
     console: console::ConsoleUi,
     #[cfg(feature = "native")]
-    wick: spark::Wick,
+    spark: spark::SparkUi,
     /// The scope this frame draws: [`App::scope`] when the frame began.
     scope: Scope,
     /// The scope the frame before drew.
@@ -405,7 +405,7 @@ impl Studio {
         Self {
             console: Default::default(),
             #[cfg(feature = "native")]
-            wick: Default::default(),
+            spark: Default::default(),
             scope: Scope::Project,
             previous_scope: None,
             popup_was_open: false,
@@ -764,7 +764,7 @@ impl Studio {
         }
         toast::draw(ui);
         #[cfg(feature = "native")]
-        self.wick_frame(ui, app, &mut actions);
+        self.spark_frame(ui, app, gpu, &mut actions);
         // The status bar has shown the step for one frame.
         if let Some(held) = &mut self.held {
             held.shown = true;

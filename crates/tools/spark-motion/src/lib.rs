@@ -1,12 +1,12 @@
-//! Wick, the brass lantern that helps in ick, as numbers: where he hangs,
-//! how he is turned, how bright his flame is ([`Body`]), the faces he is
-//! drawn with ([`lantern`]) and the light he points with ([`beam`])
+//! 343 Guilty Spark as numbers: where he hovers, how he is turned, how bright
+//! his eye is ([`Body`]), where that eye is on the window and the ball that
+//! stands in for him ([`monitor`]), and the light he points with ([`beam`])
 //! (docs/apps/studio/spark.md). Nothing here knows a window or a clock: the
 //! same steps give the same pose.
 
 pub mod beam;
 mod body;
-pub mod lantern;
+pub mod monitor;
 
 pub use body::{Body, FRAME, Mood, Pose, Want};
 

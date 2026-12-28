@@ -2312,6 +2312,12 @@ impl NativeModel {
         Self { object, model, base: HashMap::new(), base_value: HashMap::new() }
     }
 
+    /// The same, with `image` on `material`.
+    pub fn with_base(mut self, material: u16, image: Image) -> Self {
+        self.base.insert(material, image);
+        self
+    }
+
     /// The base map material `material` is drawn with (a material with
     /// none decoded has the preview's grey): Studio's CPU pictures read
     /// it (the Pixels bench's 3D preview).
