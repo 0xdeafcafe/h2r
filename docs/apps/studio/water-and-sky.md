@@ -1,7 +1,7 @@
 # Water and sky for a new map
 
 Status: Partly built. Studio keeps, edits, draws and builds both documents, through `level_sky.*` and `level_water.*`. The World screen's Water and Sky tools make and change them.
-Code: the documents `crates/tools/sky-edit` (`Sky::apply`, `Sky::at`, `Now::light`) and `crates/tools/water-edit` (`Waters::apply`, `Waters::lay`, `Laid::mesh`); in Studio `crates/apps/studio/src/app/environment/` (`level_docs.rs`, `level_sky.rs`, `level_water.rs`) and `crates/apps/studio/src/api/level_sky.rs`, `level_water.rs`; the Water tool `crates/apps/studio/src/app/pools.rs`, `crates/apps/studio/src/viewport/pool_tool.rs` and `crates/apps/studio/src/ui/screens/world/water.rs`; the Sky tool `crates/apps/studio/src/ui/screens/world/sky.rs`; the picture `crates/tools/level-picture/src/dress.rs`; the build `crates/tools/starter-map/src/sky.rs`; the game's water `crates/formats/level-packs/src/water_sheets.rs` and `crates/extensions/game-render/src/native_water_authored/sheets.rs`. Tests: `src/tests/` in the two documents' crates, `*_tests.rs` beside Studio's files and in `api/tests/`.
+Code: the documents `crates/tools/sky-edit` (`Sky::apply`, `Sky::at`, `Now::light`) and `crates/tools/water-edit` (`Waters::apply`, `Waters::lay`, `Laid::mesh`); in Studio `crates/apps/studio/src/app/environment/` (`level_docs.rs`, `level_sky.rs`, `level_water.rs`) and `crates/apps/studio/src/api/level_sky.rs`, `level_water.rs`; the Water tool `crates/apps/studio/src/app/pools.rs`, `crates/apps/studio/src/viewport/pool_tool.rs` and `crates/apps/studio/src/ui/screens/world/water.rs`; the Sky tool `crates/apps/studio/src/ui/screens/world/sky.rs`; the picture `crates/tools/level-picture/src/dress.rs`; the build `crates/tools/starter-map/src/sky.rs`; the game's water `crates/formats/level-packs/src/water_sheets.rs` and `crates/extensions/level-water/src/sheets.rs`. Tests: `src/tests/` in the two documents' crates, `*_tests.rs` beside Studio's files and in `api/tests/`.
 Switch: none.
 
 An author puts water and a sky on ground they have made. Each is one document
@@ -372,8 +372,9 @@ nothing for Halo 3's, which is what water is until it is told otherwise.
 | **All water in this level** ticked | a pick is for all of it and for what is made next, as one step of Undo (`App::water_all_is`) |
 | "halo 3 water" in the search, `level_water.of` | the same |
 
-Water the level came with is part of it once a running game has listed it, and
-the status line says when it has not. A look that is drawn with one of the
+Water the level came with is part of it
+([water.md](water.md#the-levels-own-water)), and the status line says when its
+list is short. A look that is drawn with one of the
 level's own materials has no Halo of its own; a pick for all of the water sets
 such a look back to its numbers. The row **Water** in the level's list says
 whose it is when all of it is one's.

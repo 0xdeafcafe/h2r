@@ -1,7 +1,7 @@
 # Water: a placement tool for any level
 
 Status: Built (the tool, the package item, the loader and the agent methods); the live check in a running game is not run.
-Code: `crates/apps/studio/src/app/water.rs` (state, edits, Undo), `crates/apps/studio/src/viewport/water_tool.rs` (the pointer, outlines, handles), `crates/apps/studio/src/ui/screens/world/water.rs` (the options and the pane), `crates/apps/studio/src/api/water.rs` (`water.*`), `crates/apps/studio/src/play/water.rs` (the game calls), `crates/formats/level-packs/src/water_authored.rs` (the document and its loader half), `crates/tools/workspace/src/water.rs` (the builder), `crates/extensions/game-render/src/native_water_authored.rs` (the game's side). `crates/apps/studio/src/viewport/water_picture.rs` makes it pools for the browser's picture. Tests: `api/tests/water_tests.rs`, `app::water::tests`, `water_authored::tests`, `game_render::native_water_authored::tests`.
+Code: `crates/apps/studio/src/app/water.rs` (state, edits, Undo), `crates/apps/studio/src/app/water/own.rs` (the level's own water, read from its tags), `crates/apps/studio/src/viewport/water_tool.rs` (the pointer, outlines, handles), `crates/apps/studio/src/ui/screens/world/water.rs` (the options and the pane), `crates/apps/studio/src/api/water.rs` (`water.*`), `crates/apps/studio/src/play/water.rs` (the game calls), `crates/formats/level-packs/src/water_authored.rs` (the document and its loader half), `crates/tools/workspace/src/water.rs` (the builder), `crates/extensions/game-render/src/native_water_authored.rs` (the game's side). `crates/apps/studio/src/viewport/water_picture.rs` makes it pools for the browser's picture. Tests: `api/tests/water_tests.rs`, `app::water::tests`, `water_authored::tests`, `game_render::native_water_authored::tests`.
 Switch: none.
 
 **Water**, in the World's strip, is in hand on any open level: a converted Halo 1 map, a retail Halo 2 map, a Halo 3 map or a block-out map. `water.add` places a rectangle, the author drags its height by a handle and picks a look, and the water is in the game's picture at once. What the pointer draws with the same tool is the level's own water ([water-and-sky.md](water-and-sky.md#the-water-tool)), which a map made here carries in its build. The rule that must hold: the water is a package item the game's loader reads, so what Studio shows is what the game draws, and the package carries it.
@@ -39,7 +39,7 @@ flowchart LR
 
 A gesture changes the document only when it lets go, as one undo step. The outline and the handles are Studio's; the water is the game's.
 
-The pane has the picked water over the list of them all. Nothing of the tool stands over the picture but its outlines and handles. Its looks are the level's own first, then `plain`. The level's own water is asked of the game when the level opens (`App::water_keep_up`), whatever tool is in hand, so the Level pane's Water row has its count; until the game answers the row says so. `water.tool` and `water.list` answer the same state; `water.list` is the read that needs no tool in hand, and `water.tool` answers the same object so a caller that switched the tool does not need a second call.
+The pane has the picked water over the list of them all. Nothing of the tool stands over the picture but its outlines and handles. Its looks are the level's own first, then `plain`. The level's own water is listed when the level opens (`App::water_keep_up`), whatever tool is in hand and with no game running ([The level's own water](#the-levels-own-water)), so the Level pane's Water row has its count. `water.tool` and `water.list` answer the same state; `water.list` is the read that needs no tool in hand, and `water.tool` answers the same object so a caller that switched the tool does not need a second call.
 
 The tool is off with a reason when no level is open (`Open a level first: water is placed on it`) or the level has no name to keep its water under. Any level that is open can take water.
 
@@ -50,19 +50,31 @@ To use Halo 3 water on a Halo 1 or Halo 2 map, take **Water** and choose **Halo 
 | Scope | Control | Studio API |
 |---|---|---|
 | A single surface | Click a surface or its row, then pick **Halo 3** at **Water of** | `water.tool {"select":"water-1","style":"halo3"}` |
-| Every built-in part in the loaded area, including a lake split into many parts | **The level's own > Halo 3** in the bar | `water.tool {"built_in_style":"halo3"}` |
+| Every built-in part that is listed, including a lake split into many parts | **The level's own > Halo 3** in the bar | `water.tool {"built_in_style":"halo3"}` |
 | Rectangles placed after it | none | `water.tool {"new_style":"halo3"}` |
 | A single new rectangle | Set the style directly in the add call | `water.add {"rect":[0,0,8,6],"height":1.5,"style":"halo3"}` |
 
 The choices are Original, Halo 1, Halo 2 and Halo 3. Original removes the override in this package and keeps the underlying look. A repeated choice writes nothing. Removing a placed surface removes its style.
 
-**The level's own** uses the surfaces listed by the game for the current area. It preserves placed surfaces and other areas and takes one undo step. `new_style` is a preference for the open water document. It resets to Original on a document change. Each `water.add` saves the new surface and its style in one undo step. An explicit `water.add` style applies to that rectangle alone.
+**The level's own** uses the surfaces that are listed: the whole level's, or those of the area a running game is in. It preserves placed surfaces and what is not listed, and takes one undo step. `new_style` is a preference for the open water document. It resets to Original on a document change. Each `water.add` saves the new surface and its style in one undo step. An explicit `water.add` style applies to that rectangle alone.
 
-The API also accepts `water.tool {"built_in_style":"freshwater"}` for the loaded area. This retains each part’s own ripple and reflection images. The bed stays visible in shallow water and fades into blue-green with depth. Use Original to clear the treatment.
+The API also accepts `water.tool {"built_in_style":"freshwater"}` for what is listed. This retains each part’s own ripple and reflection images. The bed stays visible in shallow water and fades into blue-green with depth. Use Original to clear the treatment.
 
-The pane has each surface's package style. A water of the level's own says the style the game last loaded, which can differ while the world reloads or when another package sets a style. Studio reads these rows from `water.state` and drops answers for other maps.
+The pane has each surface's package style. With a game running, a water of the level's own says the style the game last loaded, which can differ while the world reloads or when another package sets a style.
 
-A built-in water can be picked and styled, not moved, resized or removed. One water is picked at a time (`selected` or `builtin_selected`). A click that hits no placed surface and draws none leaves its ray in `Water::pick_ray`, for the game to say which built-in water it meets.
+## The level's own water
+
+Water the level came with can be picked and styled, not moved, resized or removed. One water is picked at a time (`selected` or `builtin_selected`).
+
+| | No game | A running game |
+|---|---|---|
+| Listed from | the level's tags, every structure (`scenario_core::water::Body`) | `water.state`: the structure the game is in. Answers for other maps are dropped |
+| A click that hits no placed surface | meets the nearest body that the level does not hide (`LevelWater::hit`) | goes to the game as a ray (`Water::pick_ray`) |
+| Its style shows | in the World, drawn by the level view ([level-view.md](level-view.md#the-levels-own-water)) | in the game too, once it has loaded the world again |
+
+Both name a water `bsp:<structure checksum>:<index>`, eight hexadecimal digits and its place among the structure's see-through water parts, so a style set with no game is the one the game reads. When the game goes, the list is the tags' again and the pick stays.
+
+`water.list` answers `loaded_style` as null for what no game has listed. The row **Water** and the pane say why a list is short: the tags do not read, or the level is a Halo 3 one, whose water is numbered in its pack.
 
 ## Looks
 
@@ -71,7 +83,7 @@ A look is a water look of the level, by name, or `plain`.
 | Look | From | On |
 |---|---|---|
 | a water shader of the level | each material whose shader's template is a water one (Studio reads them from the open level's materials; the game reports its pack's looks in `water.state`, which names a Halo 3 level's) | the level's own looks come first |
-| `plain` | `native_water_h2::plain_look`: a flat, clear water with no bump or reflection map | every level |
+| `plain` | `level_water::h2::plain_look`: a flat, clear water with no bump or reflection map | every level |
 
 A surface whose look the loaded level lacks is left out of the load and named in `water.state`'s `skipped`; the document keeps it.
 
@@ -114,8 +126,9 @@ On the game, `water.state` (read) answers the looks its level has and what the l
 - Water is flat and axis-aligned: a rectangle at one height. A river's run downhill or a shaped lake is several rectangles.
 - It adds no collision and no swim volume: the simulation's water is the level's own (`sim-core::water`). Placed water draws, refracts and reflects; a player does not swim in it.
 - The renderer lights it with the level's mean light (Halo 3) or white (Halo 2), as a surface with no lightmap page.
+- Open water, the sea drawn round the camera, is not in the list, with a game or without.
 - Studio reads the level's own looks from its materials; a Halo 3 level's come from the game once it has loaded the BSP.
 
 ## Not verified
 
-The look of placed water in a running game on a converted Halo 1 level, a retail Halo 2 level, a Halo 3 level and a block-out map; the reload under a drag's release on a large level.
+The look of placed water in a running game on a converted Halo 1 level, a retail Halo 2 level, a Halo 3 level and a block-out map; the reload under a drag's release on a large level. The list, the click and the styles of a level's own water with no game, on a retail level.

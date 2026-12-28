@@ -19,7 +19,8 @@ better as the rest comes. `h2` has the simulation, and starts when
    │      └─> level-view   native-render + level-frame                │  no simulation
    │            level.open, level.look, level.place, level.image,     │  no guest, no game crate
    │            level.dress, level.air, level.ground, level.plants,   │
-   │            level.life, level.bodies, level.eyes, level.spare     │
+   │            level.life, level.bodies, level.eyes, level.water,    │
+   │            level.spare                                           │
    │                                                                  │
    └────────> h2           lifted game + native-render  <─────────────┘  started when needed
 ```
@@ -49,8 +50,8 @@ Without it the crate is the layers of a level's scene (`scene.rs`,
 
 Out come the renderer's frame, the names of its stages and what they could
 not draw. `level_picture::GAPS` is what every level lacks; `NO_SKY_GAP`,
-`NO_OBJECTS_GAP`, `NO_DECALS_GAP` and `NO_DECORATORS_GAP` are what it lacks
-without those layers.
+`NO_OBJECTS_GAP`, `NO_DECALS_GAP`, `NO_DECORATORS_GAP` and `NO_WATER_GAP` are
+what it lacks without those layers.
 
 ### Structure groups
 
@@ -119,7 +120,8 @@ on show:
   the readers run at a higher priority.
 - If the materials do not read, the sketch stays and the reason is among
   the gaps.
-- The sky model, the lit objects, the decals and the plants are read on
+- The sky model, the lit objects, the decals, the plants and the level's own
+  water are read on
   threads of their own once the objects' models are, and join the picture that
   is on show when they are ready.
 - An edited copy shows no sketch: the picture before it stays until the
@@ -265,6 +267,29 @@ built ground, in every look.
 A material with no picture stays white, and `level.status` names it with the
 cause in its gaps. An edited copy keeps the ground; another level starts with
 none.
+
+### The level's own water
+
+`water.rs` draws the pools and lakes a level came with, in the Game look, over
+the lit world and under the screen fog. It lifts them from the structure's
+see-through parts by the code the game uses
+([water.md](../../engine/native-render/water.md), the crate `level-water`), and
+the world's transparent layer leaves those parts out. `level.water` gives each
+its style by its ID, so Halo 1, 2 and 3 water shows here with no game.
+
+| Left out | What it needs |
+|---|---|
+| Mirrors in it | a second picture of the level under the water's plane: water reflects its own cube map |
+| A Halo 3 level's own water | its pack, which only the game's data folder has |
+| Open water, the sea round a level | the grid round the camera, which the game builds in its memory |
+
+The waves are where the picture's clock has them, so they move when the picture
+is drawn again and stand when nothing asks for one. The browser's Studio does
+not draw this layer: it is behind `process`.
+
+**Tests:** `a_picture_of_some_structures_has_their_water_alone`,
+`a_level_has_the_water_styles_it_is_given_until_another_opens`,
+`the_levels_own_water_is_told_its_styles`.
 
 ### The screen fog
 
@@ -506,9 +531,10 @@ not drawn have a line for each reason, with one part and how many it holds for.
 | The ground's own shading: what each place sees of sky and sun, shadows on it, and its colour in the Lighting looks | the game traces rays for it (`built_light` in `game-render`) | the trace in a crate with no game |
 | Weather | the rain and snow particles are the simulation's; the fog and the sky's colour are drawn | none planned |
 | Dynamic lights | the light table is filled by the game | scenario light placements as typed rows |
+| Open water, and a Halo 3 level's own | the sea's grid is built in the game's memory, the pack is in its data folder ([above](#the-levels-own-water)) | the grid from a camera and the definition's tags; the pack's folder in `level.open` |
 | Decals the game throws: bullet holes, scorches, blood | the simulation makes them | none planned |
 | Plants of a set the open level does not have | its models and shaders are not in the map | a build with the set in it |
-| Water and mirrors | their passes take the game's camera stack | `World::water` planes as stages |
+| Mirrors, in water too | their passes take the game's camera stack | `World::water` planes as stages |
 | Bloom and screen effects | read from the game's post state; the screen fog is drawn | the sky's and scenario's values as a struct |
 
 ### The same picture, checked
@@ -602,6 +628,7 @@ level. The status can arrive before the picture it describes.
 | `level.bsp_picture` | `{"name":"03a_oldmombasa","bsp":0,"eye":[0,0,1],"forward":[1,0,0]}` draws a 192 × 108 single-structure view. Add `"overhead":[centreX,centreY,span,cutZ]` for a 360 × 360 plan. Returns `rgba` in lowercase hex, row-major from the top left. Requires the named level fully loaded. Uses separate render targets and leaves the published camera and frame alone. |
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
 | `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear. `mist`, a `level_mist::Shown`, is the level's mists and the hour they are drawn at, as volumes. Retail's lighting draws none of them |
+| `level.water` | the styles of the level's own water, for the open its `serial` names: `styles`, `original`, `halo1`, `halo2`, `halo3` or `freshwater` by the water's ID. A water with none is drawn as it was made |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |
 | `level.plants` | plants laid on the level, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`), `held` for the stroke in hand and `built` for those the level may have been built with, which it does not draw of its own. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid, without the `built` |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
@@ -676,7 +703,7 @@ level. The status can arrive before the picture it describes.
 - What of a process's CPU and GPU time each takes: `game.cost` has neither.
 - The time from an edit to its picture.
 - The ground beside the game's, on any map.
-- The decals and the plants beside the game's, on any map.
+- The decals, the plants and the level's own water beside the game's, on any map.
 - A run of the simulation in a window: its models, its poses and how smoothly
   it goes from one moment to the next.
 - A real build of the renderer by `game.rebuild`.

@@ -1,7 +1,7 @@
 # Water surfaces
 
 Status: Partly built. Halo 3's water (`rmw `) and Halo 2's water (a structure part of a `water` shader template) draw through it. Halo 3's draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. Its ripples draw (stamp and step passes before the water), and the underwater view draws (the eye under a surface). Not checked in a running game yet.
-Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `ripple.rs` with its two passes, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/extensions/game-render/src/native_water_h2.rs` (the Halo 2 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/formats/level-packs/src/water_authored.rs` (placed water), `crates/extensions/game-render/src/native_water_authored.rs`, `native_water_authored/styles.rs` (the presets), `crates/games/h3-render/src/water/style.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `water/ripple_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`, `native_water_h2.rs` (its `tests`), `native_water_authored/styles.rs`, `h3-render/src/water/style.rs`, `h1-render/src/lib.rs` (`the_preset_ripples_cross_and_climb`).
+Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `ripple.rs` with its two passes, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/extensions/level-water/src/h2.rs` (the Halo 2 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/formats/level-packs/src/water_authored.rs` (placed water), `crates/extensions/game-render/src/native_water_authored.rs`, `crates/extensions/level-water/src/styles.rs` (the presets), `crates/games/h3-render/src/water/style.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `water/ripple_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`, `level-water/src/h2.rs` (its `tests`), `level-water/src/styles.rs`, `h3-render/src/water/style.rs`, `h1-render/src/lib.rs` (`the_preset_ripples_cross_and_climb`).
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
 A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game: each game feeds it a pack and a light (Halo 3's from the converter, Halo 2's from the loaded BSP). The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
@@ -51,7 +51,7 @@ The base scroll occupies the unused slope range (`NORMAL_SCROLL`), and the detai
 
 ### Halo 2
 
-Halo 2 has no water pack file: the load lifts the water out of the BSP it has read (`native_world_glue`, beside the Halo 3 pack's install). A transparent part whose material's shader names a template in a `water` folder (`world::is_water_template`: `water_pool`, `water_pool_static`, the lakes') is a water surface. `native_water_h2::discover` reads each such shader's compiled postprocess and decodes its maps through the world's stage decoder; `build` makes the `Pack` and an in-memory texture pack from them. A converted Halo 1 `swat` lands on `water_pool` (`h1_contract::shader::is_water_template`), so a Halo 1 level's water takes the same path.
+Halo 2 has no water pack file: the load lifts the water out of the BSP it has read (`native_world_glue`, beside the Halo 3 pack's install). A transparent part whose material's shader names a template in a `water` folder (`world::is_water_template`: `water_pool`, `water_pool_static`, the lakes') is a water surface. `level_water::h2::discover` reads each such shader's compiled postprocess and decodes its maps through the world's stage decoder; `build` makes the `Pack` and an in-memory texture pack from them. A converted Halo 1 `swat` lands on `water_pool` (`h1_contract::shader::is_water_template`), so a Halo 1 level's water takes the same path.
 
 | Halo 2 | Water look |
 |---|---|
@@ -65,7 +65,7 @@ Halo 2 has no water pack file: the load lifts the water out of the BSP it has re
 
 Halo 2's pass is `r0 = t3.a * t1` (the Fresnel weighing the reflection), then the refraction `t2`, with no waves, foam, colour or lightmap, so the look is a clear still body: the scene behind, bent by the bump, and the reflection by Fresnel. The adapter's light is the lightmap page at the surface's lightmap coordinates (`water_light`; the look's weights for it are zero, as retail's pass reads no lightmap); `water_dynamic` is zero and `water_fog` leaves the colour as it is, since Halo 2's authored fog is the frame's fog pass, which draws over the water's depth.
 
-The parts leave the old path where the water has them: the sorted layer 15 skips them (`native_layers_glue::frame::draw`, `Ready::h2_water_parts`), the layer 6 edge blend never takes their materials (`native_water_glue::load`'s `foreign` set), and the same first stage of the sorted list (`H3WaterStage`) draws them with `native_water_h2::draw`. A water shader with no bump map draws a flat body, and one whose shader library does not read keeps its parts on the old path; each logs its cause once.
+The parts leave the old path where the water has them: the sorted layer 15 skips them (`native_layers_glue::frame::draw`, `Ready::h2_water_parts`), the layer 6 edge blend never takes their materials (`native_water_glue::load`'s `foreign` set), and the same first stage of the sorted list (`H3WaterStage`) draws them with `level_water::h2::draw`. A water shader with no bump map draws a flat body, and one whose shader library does not read keeps its parts on the old path; each logs its cause once.
 
 Halo 2's refraction is `Options::refraction` 2, not Halo 3's 1. Retail's pass is a bump-environment fetch (`texbem` on stages 1 and 2): the screen position moved by the bump's texel through the matrix the structure's parameter block sets (`structure_parameters`: the view-turned rotation times the block's `+0x68`, `-(+0x6c)`, `+0x70`), with no term for the water's thickness or the distance. Option 2 in `water.wgsl` takes `refraction_texcoord_shift * slope` as the offset with no `saturate(3 thickness)` or `saturate(2 / distance)` (Halo 3's two terms, which stretch the ground along depth contours over a shallow pool: the shift ramps from none to full across the first 0.3 units of depth) and no extinction (the pass shows the scene whole); the fallback to the unmoved pixel where the moved one is in front stays.
 
@@ -75,7 +75,7 @@ Approximated (**S**): the bump's strength (`SLOPE_RANGE`), its scroll (`SLOPE_SC
 
 ### Halo 1
 
-A Halo 1 `swat` converts to a `water\water_pool` shader under a `halo1\` tag name (`h1_convert::shad::swat_water`), so it takes the Halo 2 path above with a Halo 1 look (`native_water_h2::Shader::h1`, set where the tag name starts `halo1\`). Two things differ.
+A Halo 1 `swat` converts to a `water\water_pool` shader under a `halo1\` tag name (`h1_convert::shad::swat_water`), so it takes the Halo 2 path above with a Halo 1 look (`level_water::h2::Shader::h1`, set where the tag name starts `halo1\`). Two things differ.
 
 **Reflection.** Halo 1 retail draws the cube through its four-layer ripple and no planar mirror ([h1-shaders.md](h1-shaders.md), "`swat`"). The look's `Options::cube_reflection` is 1, so:
 
@@ -105,7 +105,7 @@ The Xbox draws the water in three passes (`0x64f90`):
 | reflection (`0x6542d`) | colour only: `mix(cube^8, cube, tint)` | `DESTALPHA`, `ONE`, add (`ONE`, `ONE` unmasked) |
 
 The renderer does the same in one pass (`water.wgsl`, `reference::painted`).
-It multiplies the undistorted scene by the base map's colour where the look's `watercolor` is 1 (flag bit 1, `native_water_h2::H1Water::background`).
+It multiplies the undistorted scene by the base map's colour where the look's `watercolor` is 1 (flag bit 1, `level_water::h2::H1Water::background`).
 It then adds the reflection weighed by the ramp's opacity and the base map's alpha, saturating at 1.
 The reflection never covers the scene, so a shader with opacity 1 keeps its bed in view.
 
@@ -125,7 +125,7 @@ at four and fades each level towards a flat normal by
 the fade at the last authored level for the rest of the texture chain.
 The slope sampler applies the bias (`0x65841`), which defaults to zero for other looks.
 
-**Slope layers.** A look holds up to four slope layers beside the aux slope (`param::LAYER`, `LAYER_FLOATS` 7 each: scale x and y, offset x and y, scroll x and y, weight); `water.wgsl` adds each layer's slope, weighted, to the aux and detail slopes. The converter carries a `swat`'s root ripple and ripples block on vectors after the tile (`h1_contract::shaders::water::RIPPLE_VECTOR`: `[angle, velocity, scale, count]`, then `[contribution, angle, velocity, repeats]` per ripple, then two UV offsets per vector) and `native_water_h2::h1_slopes` maps them:
+**Slope layers.** A look holds up to four slope layers beside the aux slope (`param::LAYER`, `LAYER_FLOATS` 7 each: scale x and y, offset x and y, scroll x and y, weight); `water.wgsl` adds each layer's slope, weighted, to the aux and detail slopes. The converter carries a `swat`'s root ripple and ripples block on vectors after the tile (`h1_contract::shaders::water::RIPPLE_VECTOR`: `[angle, velocity, scale, count]`, then `[contribution, angle, velocity, repeats]` per ripple, then two UV offsets per vector) and `level_water::h2::h1_slopes` maps them:
 
 | Halo 1 | Look |
 |---|---|
@@ -148,23 +148,23 @@ refraction offset. A shader carrying only the tile has one layer at
 
 ### Placed water
 
-A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add surfaces to the level's water: flat rectangles an author places in Studio ([water.md](../../apps/studio/water.md)). The BSP load reads the package stack for its map and lays each surface into the pack before it is bound (`game_render::native_water_authored::lay` from `native_world_glue`): into the Halo 3 pack, or into the Halo 2 pack, which is built for every BSP and is empty for a level with no water shader. A surface takes the look of the pack that has its name; `plain` (`native_water_h2::plain_look`: no bump, no reflection map, the Halo 2 refraction) is added to the pack when a surface asks for it. A surface is four vertices facing up and two triangles, lit by no page (the Halo 3 mean light, white for Halo 2), and gives the simulation no waves. `water.reload` loads the world again for new water ([agent-api.md](../../extensions/agent/agent-api.md), "water").
+A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add surfaces to the level's water: flat rectangles an author places in Studio ([water.md](../../apps/studio/water.md)). The BSP load reads the package stack for its map and lays each surface into the pack before it is bound (`game_render::native_water_authored::lay` from `native_world_glue`): into the Halo 3 pack, or into the Halo 2 pack, which is built for every BSP and is empty for a level with no water shader. A surface takes the look of the pack that has its name; `plain` (`level_water::h2::plain_look`: no bump, no reflection map, the Halo 2 refraction) is added to the pack when a surface asks for it. A surface is four vertices facing up and two triangles, lit by no page (the Halo 3 mean light, white for Halo 2), and gives the simulation no waves. `water.reload` loads the world again for new water ([agent-api.md](../../extensions/agent/agent-api.md), "water").
 
 ### Presets
 
-The `freshwater` treatment for built-in parts (`game_render::native_water_authored::surfaces::freshwater`) keeps each source look’s maps and mesh. It layers a finer ripple from the same slope image over the original and uses refraction mode 1. Scene depth controls absorption from shore to deep water. It adds no displacement or simulation volume.
+The `freshwater` treatment for built-in parts (`game_render::level_water::surfaces::freshwater`) keeps each source look’s maps and mesh. It layers a finer ripple from the same slope image over the original and uses refraction mode 1. Scene depth controls absorption from shore to deep water. It adds no displacement or simulation volume.
 
 On a pool with layered slopes, depth refraction and no displacement map, `water::look_block` enables continuous river reflections in `reflect.z`. Cube-only looks and displaced waves keep their own reflection paths. The river’s surface normal sets the Fresnel weight even under Full. Ripples bend the image and the look’s reflection coefficient scales both baked and live reflections.
 
-Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo2` or `halo3` (`game_render::native_water_authored::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
+Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo2` or `halo3` (`level_water::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
 
 | Preset | Built by | Draws through | Maps |
 |---|---|---|---|
-| `halo1` | `native_water_h2::look_of` of a Halo 1 shader, the ripples from `h1_render::preset_water_ripples` through `h1_slopes` | four slope layers scrolling at their own angles and speeds over the aux slope; refraction 0 with bank alpha 1 over a constant depth (water value 1), so a teal tint covers the scene behind at 0.62 and nothing bends; the cube by the look's Fresnel (`FRESNEL_COEFFICIENT` 0.3, power 2.5); `cube_reflection`, so never a mirror | a 128 ripple bump, a 32 cube of a cool, hazy sky |
-| `halo2` | `native_water_h2::look_of` of a Halo 2 pool shader, unchanged | refraction 2 (the fixed bump offset), a clear body, the cube by Halo 2's linear ramp; no waves, no colour | a 256 bump of tighter crossing ripples, a 32 cube of a warm late sky |
+| `halo1` | `level_water::h2::look_of` of a Halo 1 shader, the ripples from `h1_render::preset_water_ripples` through `h1_slopes` | four slope layers scrolling at their own angles and speeds over the aux slope; refraction 0 with bank alpha 1 over a constant depth (water value 1), so a teal tint covers the scene behind at 0.62 and nothing bends; the cube by the look's Fresnel (`FRESNEL_COEFFICIENT` 0.3, power 2.5); `cube_reflection`, so never a mirror | a 128 ripple bump, a 32 cube of a cool, hazy sky |
+| `halo2` | `level_water::h2::look_of` of a Halo 2 pool shader, unchanged | refraction 2 (the fixed bump offset), a clear body, the cube by Halo 2's linear ramp; no waves, no colour | a 256 bump of tighter crossing ripples, a 32 cube of a warm late sky |
 | `halo3` | `h3_render::water::style::make` | normalized amplitude `sqrt(2) / 10` over the displacement array with crests about 0.12 units high, pulled forward (choppiness 1.3, 0.7, 0.9); the main, aux (another tile, scrolled) and detail slopes; foam from 0.55 of the crests' height; refraction 1, lost with depth (murkiness 0.45); the cube with a sun spot (alpha over the cut of 0.8) | displacement 32 and slope 128 arrays of 16 slices, foam 128, foam detail 64, a 64 cube |
 
-For a flat lake with the Halo 3 preset, `native_water_authored::surfaces::paint`
+For a flat lake with the Halo 3 preset, `level_water::surfaces::paint`
 uses world XY at `UV_PER_UNIT` with the same tangent frame as placed
 rectangles. Adjacent parts share the wave phase and displacement direction
 even across seams in their source textures.
@@ -181,7 +181,7 @@ Limits: the vertex values are constant over a surface, so there is no bank fade 
 
 ### Sheets
 
-A `water` item may also hold bodies with a mesh of their own (`level_packs::water_sheets::Sheet`): the seas, lakes and rivers Studio lays on a map's ground ([water-and-sky.md](../../apps/studio/water-and-sky.md)). `game_render::native_water_authored::sheets::lay` puts each into the pack after the rectangles, as a surface under a look of its own. That look is the `halo3` preset with the sheet's numbers. A sheet whose `look.style` is `halo1` or `halo2` has that preset instead: flat, with the ripples' strength, Halo 1's tint and the way it flows from the sheet, and the map's own sky in its cube.
+A `water` item may also hold bodies with a mesh of their own (`level_packs::water_sheets::Sheet`): the seas, lakes and rivers Studio lays on a map's ground ([water-and-sky.md](../../apps/studio/water-and-sky.md)). `level_water::sheets::lay` puts each into the pack after the rectangles, as a surface under a look of its own. That look is the `halo3` preset with the sheet's numbers. A sheet whose `look.style` is `halo1` or `halo2` has that preset instead: flat, with the ripples' strength, Halo 1's tint and the way it flows from the sheet, and the map's own sky in its cube.
 
 | Of a sheet | In the pack |
 |---|---|
@@ -243,7 +243,7 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 
 ### Drawing
 
-`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. `Ready::uses_h3_water_pack` selects the adapter matching the installed lighting bindings. Imported water packs use `h3_render::water::draw`, and Halo 1 and Halo 2 use `native_water_h2::draw` even on a dry level with only Studio placements. Both use `GpuWorld::level_water` → `Water::encode`.
+`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. `Ready::uses_h3_water_pack` selects the adapter matching the installed lighting bindings. Imported water packs use `h3_render::water::draw`, and Halo 1 and Halo 2 use `level_water::h2::draw` even on a dry level with only Studio placements. Both use `GpuWorld::level_water` → `Water::encode`.
 
 The stage copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
 
