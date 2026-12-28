@@ -2,7 +2,7 @@
 //! timeline, and those of what is on the timeline.
 
 use anim_edit::Interp;
-use anim_edit::graph::{EVENTS, EventList};
+use anim_edit::graph::{CHANGE_POINTS, EVENTS, EventList};
 use dear_imgui_rs::Ui;
 
 use super::{act, duplicate, go};
@@ -69,10 +69,11 @@ pub(super) fn bone(ui: &Ui, app: &mut App, s: &Showing) {
 fn moments(ui: &Ui, app: &mut App, s: &Showing, frame: usize) {
     menu::group(ui, &format!("At frame {frame}"));
     let off = s.retail().is_none().then_some("A new clip gets its moments once it is saved and built into the graph");
-    for event in 0..EVENTS.len() as i16 {
+    for event in (0..EVENTS.len() as i16).chain(CHANGE_POINTS) {
         let words = event_words(event);
         let id = format!("clip-moment-{event}");
-        if MenuRow::new(&id, &words).does("The game does this when the clip gets here").icon(Icon::Flag).off(off).show(ui) {
+        let does = if CHANGE_POINTS.contains(&event) { "A way to another state can wait for this" } else { "The game does this when the clip gets here" };
+        if MenuRow::new(&id, &words).does(does).icon(Icon::Flag).off(off).show(ui) {
             act(app, &Act::Moment { starts: Starts::Event(event), frame: Some(frame) });
         }
     }

@@ -300,7 +300,7 @@ impl Sheet {
             .flat_map(|n| {
                 n.ports.iter().enumerate().filter_map(move |(row, p)| {
                     let to = p.to?;
-                    Some(Wire { from: End { node: from(n), row, gives: true }, to: End { node: to, row: 0, gives: false }, bends: &[], broken: p.broken })
+                    Some(Wire { from: End { node: from(n), row, gives: true }, to: End { node: to, row: 0, gives: false }, bends: &[], broken: p.broken, words: "" })
                 })
             })
             .collect()

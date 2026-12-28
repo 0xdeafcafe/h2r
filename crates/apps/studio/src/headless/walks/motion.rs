@@ -270,6 +270,22 @@ fn animation_draws_a_transition_and_reopens_the_graph() -> Result<()> {
             ensure!(transition(&w.app, tag, pair)? == Some(ClipRef::own(0)), "the chosen clip did not join the states");
             let after = w.app.anim_graph(tag).map_err(anyhow::Error::msg)?;
             ensure!(before.clips == after.clips, "assigning a route edited a clip");
+            // The way just made is the one shown: what it waits for is one edit.
+            let link = |w: &Walk<'_>| -> Result<Option<u8>> {
+                let graph = w.app.anim_graph(tag).map_err(anyhow::Error::msg)?;
+                let (_, kind) = graph.set(&pair.set).context("the edited animation set is missing")?;
+                Ok(kind.transitions.iter().filter(|row| row.state == pair.states[0]).flat_map(|row| &row.to)
+                    .find(|way| way.mode == pair.set.mode && way.state == pair.states[1]).map(|way| way.link))
+            };
+            w.until("what the way waits for", |w| w.h.scene.find("###clip-route-waits").is_ok())?;
+            w.click("###clip-route-waits")?;
+            w.click("###clip-route-waits-2")?;
+            ensure!(link(w)? == Some(2), "Waits for did not tie the way to change point B");
+            w.shortcut(Key::Z, false)?;
+            ensure!(link(w)? == Some(0), "Undo did not let the way go at any time");
+            for off in ["###clip-graph-joins-at-field", "###clip-graph-joins-on-field"] {
+                w.h.scene.find(off)?;
+            }
             w.shortcut(Key::Z, false)?;
             ensure!(w.app.anim_graph(tag).map_err(anyhow::Error::msg)? == before, "Undo did not take back the whole route");
             w.shortcut(Key::Z, true)?;

@@ -49,11 +49,11 @@ impl Default for ClipForm {
 
 /// The bands folded or opened by hand; the others are as they start.
 #[derive(Default)]
-pub(super) struct Bands(BTreeMap<&'static str, bool>);
+pub(in crate::ui::screens) struct Bands(BTreeMap<&'static str, bool>);
 
 impl Bands {
     /// A band, and whether what is under it shows.
-    pub(super) fn show(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, starts: bool) -> bool {
+    pub(in crate::ui::screens) fn show(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, starts: bool) -> bool {
         let mut open = self.0.get(id).copied().unwrap_or(starts);
         if band(ui, id, words, note, &mut open) {
             self.0.insert(id, open);

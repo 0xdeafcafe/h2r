@@ -346,7 +346,7 @@ impl Disc {
             .filter_map(|w| {
                 let row = view.wires_to(&w.to).position(|other| other == w)?;
                 let from = End { node: index(&w.from)? as u32, row: 0, gives: true };
-                Some(Wire { from, to: End { node: index(&w.to)? as u32, row, gives: false }, bends: &[], broken: false })
+                Some(Wire { from, to: End { node: index(&w.to)? as u32, row, gives: false }, bends: &[], broken: false, words: "" })
             })
             .collect();
         let joins = |_: End, _: End| Err(OFF.to_owned());

@@ -591,13 +591,16 @@ impl Screen for Clip {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let Some(entry) = tag::entry(app) else { return Vec::new() };
         if self.graph.showing() {
-            return vec![
+            let mut panes = vec![
                 Pane::new(CLIPS, "Clips", Icon::Film, Place::Left),
                 Pane::new(BONES, "Bones", Icon::Bone, Place::Left),
                 Pane::new(PREVIEW, "Preview", Icon::Show, Place::Right),
                 Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Below).size(graph::PROPERTIES_HEIGHT),
                 Pane::new(ALSO_PLAYS, "Also plays", Icon::Film, Place::Foot).size(graph::LIST_HEIGHT),
             ];
+            // Beside Properties, under the preview.
+            panes.extend(tag::side::panes(entry.group, false).into_iter().filter(|pane| pane.place == Place::Below));
+            return panes;
         }
         let empty = self.front.as_ref().is_some_and(|(_, front)| match front.as_ref() {
             Front::Here(s) => s.tag == entry.id && nothing_keyed(app, s),

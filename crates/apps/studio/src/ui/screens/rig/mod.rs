@@ -17,6 +17,8 @@ pub(super) mod picture;
 mod poses;
 mod side;
 
+pub(in crate::ui::screens) use side::Bands;
+
 use std::collections::BTreeSet;
 use std::rc::Rc;
 

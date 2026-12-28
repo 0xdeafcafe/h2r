@@ -181,12 +181,16 @@ pub(crate) struct Wire<'a> {
     pub bends: &'a [[i32; 2]],
     /// Drawn broken: it may not be so.
     pub broken: bool,
+    /// Said in the middle of it, over the sheet.
+    pub words: &'a str,
 }
 
 /// Nodes framed together under a name.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Group<'a> {
     pub name: &'a str,
+    /// Said at the right of its title, faint.
+    pub note: &'a str,
     pub nodes: &'a [u32],
 }
 
@@ -782,7 +786,7 @@ impl Canvas<'_> {
         for (g, on) in &frames {
             self.paint_group(ui, &dl, &place, *g, on, named);
         }
-        self.paint_wires(&dl, &place, view, sheet.hovered.then_some(at));
+        self.paint_wires(ui, &dl, &place, view, sheet.hovered.then_some(at));
         for (i, on) in touches.iter().rev() {
             self.paint_node(ui, &dl, &place, &self.nodes[*i], on, view, named);
         }
@@ -1374,11 +1378,18 @@ impl Canvas<'_> {
                 icon::draw_at(ui, Icon::FolderOpen, [x + 18.0 * z, a[1] + 4.0 * z], t::size::ICON * z, 1.0);
                 x += 38.0 * z;
             }
-            text(ui, dl, x, a[1], title * z, b[0] - x - 6.0 * z, t::LABEL, self.groups[g].name);
+            let (room, note) = (b[0] - x - 6.0 * z, self.groups[g].note);
+            let wide = if note.is_empty() { 0.0 } else { ui.calc_text_size(note)[0] };
+            // The name has the room first.
+            let named = ui.calc_text_size(self.groups[g].name)[0] + 12.0 * z;
+            if wide > 0.0 && named + wide <= room {
+                text(ui, dl, x + room - wide, a[1], title * z, wide, t::DIM, note);
+            }
+            text(ui, dl, x, a[1], title * z, room, t::LABEL, self.groups[g].name);
         }
     }
 
-    fn paint_wires(&self, dl: &Paint, place: &Place, view: &View, pointer: Option<[f32; 2]>) {
+    fn paint_wires(&self, ui: &Ui, dl: &Paint, place: &Place, view: &View, pointer: Option<[f32; 2]>) {
         let moving = matches!(view.hand, Hand::Move { by: Some(_), .. });
         let near = NEAR / place.zoom;
         let under = pointer.filter(|_| moving || view.hand == Hand::None).and_then(|p| self.wire_under(p, near)).map(|(w, _)| self.known(w));
@@ -1396,6 +1407,9 @@ impl Canvas<'_> {
             let colour = self.dot(w.from).map_or(t::DIM, |d| d.colour);
             let (ink, wide) = view.wire_style(w, colour, picked, under == Some(known));
             self.paint_line(dl, place, &curves, ink, wide, w.broken);
+            if !w.words.is_empty() && place.zoom >= WORDS {
+                self.paint_wire_words(ui, dl, place, &curves, ink, w.words);
+            }
             if picked || under == Some(known) {
                 for b in w.bends {
                     let c = place.to(b.map(|v| v as f32));
@@ -1404,6 +1418,18 @@ impl Canvas<'_> {
                 }
             }
         }
+    }
+
+    /// `words` half way along `curves`, with the sheet behind them.
+    fn paint_wire_words(&self, ui: &Ui, dl: &Paint, place: &Place, curves: &[[[f32; 2]; 4]], ink: [f32; 4], words: &str) {
+        let Some(c) = curves.get(curves.len() / 2) else { return };
+        let by = if curves.len() % 2 == 0 { [1.0, 0.0, 0.0, 0.0] } else { [0.125, 0.375, 0.375, 0.125] };
+        let at = place.to([0, 1].map(|k| (0..4).map(|j| by[j] * c[j][k]).sum()));
+        let size = ui.calc_text_size(words);
+        let pad = 4.0 * place.zoom;
+        let start = [0, 1].map(|k| at[k] - size[k] * 0.5);
+        fill(dl, [start[0] - pad, start[1]], [start[0] + size[0] + pad, start[1] + size[1]], t::DOCUMENT);
+        text(ui, dl, start[0], start[1], size[1], size[0] + pad, ink, words);
     }
 
     fn paint_line(&self, dl: &Paint, place: &Place, curves: &[[[f32; 2]; 4]], ink: [f32; 4], wide: f32, broken: bool) {
@@ -1853,7 +1879,7 @@ mod tests {
     }
 
     fn wire(from: End, to: End) -> Wire<'static> {
-        Wire { from, to, bends: &[], broken: false }
+        Wire { from, to, bends: &[], broken: false, words: "" }
     }
 
     fn canvas<'a>(nodes: &'a [Node<'a>], wires: &'a [Wire<'a>]) -> Canvas<'a> {
