@@ -56,7 +56,7 @@ impl Words {
 
     /// `text` in this style, at the cursor, on one line.
     pub(crate) fn show(self, ui: &Ui, fonts: &theme::Fonts, text: &str) {
-        let line = || ui.text_colored(self.colour(), text);
+        let line = || coloured(ui, self.colour(), text);
         match self {
             Words::Hero => theme::hero(ui, fonts, text),
             Words::Title => theme::title(ui, fonts, text),
@@ -77,15 +77,40 @@ impl Words {
     }
 }
 
+/// Body text in the active font and ink, on the current line.
+pub(crate) fn body(ui: &Ui, text: impl AsRef<str>) {
+    ui.text(text);
+}
+
+/// A quiet label, hint or secondary value in the active font.
+pub(crate) fn muted(ui: &Ui, text: impl AsRef<str>) {
+    ui.text_disabled(text);
+}
+
+/// Body text wrapped at the active wrap width or at the pane edge.
+pub(crate) fn wrapped(ui: &Ui, text: impl AsRef<str>) {
+    ui.text_wrapped(text);
+}
+
+/// A line whose status or content supplies its ink.
+pub(crate) fn coloured(ui: &Ui, colour: [f32; 4], text: impl AsRef<str>) {
+    ui.text_colored(theme::look_colour(colour), text);
+}
+
+/// A warning in the active font.
+pub(crate) fn warning(ui: &Ui, text: impl AsRef<str>) {
+    coloured(ui, t::WARN, text);
+}
+
 /// `text` in the body style, wrapped to `width`.
 pub(crate) fn paragraph(ui: &Ui, text: &str, colour: [f32; 4], width: f32) {
     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    ui.text_colored(colour, crate::plain::shown(text));
+    coloured(ui, colour, crate::plain::shown(text));
 }
 
 /// A status read-out: text with no frame. `colour` None is the dim text.
 pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
-    ui.text_colored(colour.unwrap_or(theme::DIM), text);
+    coloured(ui, colour.unwrap_or(t::DIM), text);
     super::audit::record(super::audit::Kind::Readout, text);
 }
 

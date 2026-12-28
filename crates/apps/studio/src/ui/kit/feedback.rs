@@ -39,25 +39,44 @@ pub(crate) fn progress(ui: &Ui, width: f32, done: Option<f32>) {
 
 /// [`progress`], `h` tall.
 pub(super) fn progress_of(ui: &Ui, width: f32, h: f32, done: Option<f32>) {
+    progress_labelled(ui, [width, h], done, t::ACCENT, "");
+}
+
+/// A progress bar with a status ink and an optional label.
+pub(crate) fn progress_labelled(ui: &Ui, [width, height]: [f32; 2], done: Option<f32>, colour: [f32; 4], words: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    progress_at(ui, [x, y], [x + width, y + h], done);
-    ui.dummy([width, h]);
+    let end = [x + width, y + height];
+    progress_in(ui, [x, y], end, done, colour);
+    if !words.is_empty() {
+        let inset = space::icon();
+        let words_w = ui.calc_text_size(words)[0];
+        let filled = width * done.unwrap_or(0.0).clamp(0.0, 1.0);
+        let at = (filled + inset).min(width - words_w - inset).max(inset);
+        let dl = theme::paint();
+        let _clip = dl.clip([x, y], end);
+        text(ui, &dl, x + at, y, height, (width - at - inset).max(0.0), t::TEXT, words);
+    }
+    ui.dummy([width, height]);
 }
 
 /// A progress part inside a row or over a picture, without taking layout space.
 pub(crate) fn progress_at(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f32>) {
+    progress_in(ui, min, max, done, t::ACCENT);
+}
+
+fn progress_in(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f32>, colour: [f32; 4]) {
     let [x, y] = min;
     let width = max[0] - x;
     let dl = theme::paint();
     fill(&dl, min, max, t::FIELD);
     match done {
-        Some(done) => fill(&dl, min, [x + width * done.clamp(0.0, 1.0), max[1]], t::ACCENT),
+        Some(done) => fill(&dl, min, [x + width * done.clamp(0.0, 1.0), max[1]], colour),
         None => {
             let reduced = theme::motion::reduced();
             let along = if reduced { 0.5 } else { (ui.time() % 1.6 / 1.6) as f32 };
             let part = width * 0.25;
             let at = x - part + (width + part) * along;
-            fill(&dl, [at.max(x), y], [(at + part).min(max[0]), max[1]], t::ACCENT);
+            fill(&dl, [at.max(x), y], [(at + part).min(max[0]), max[1]], colour);
             if !reduced {
                 crate::perf::keep_drawing("progress");
             }

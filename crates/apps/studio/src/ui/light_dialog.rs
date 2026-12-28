@@ -5,9 +5,10 @@
 //! memory profile. Once started it shows each map's bar and the whole
 //! queue's; closing it leaves the queue running. Opened from the
 //! Level menu.
+use crate::ui::kit::words;
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{StyleColor, Ui};
+use dear_imgui_rs::Ui;
 
 use crate::app::App;
 use crate::app::light_queue::{Dialog, Item, ItemState, Scope, Section};
@@ -257,7 +258,7 @@ fn queue_view(ui: &Ui, app: &mut App) -> bool {
     });
     ui.separator();
     if active {
-        ui.text_disabled("The queue keeps running after you close this window. Follow it in Jobs.");
+        words::muted(ui, "The queue keeps running after you close this window. Follow it in Jobs.");
     }
     let mut close = false;
     if active {
@@ -289,9 +290,9 @@ fn item_row(ui: &Ui, item: &Item) {
         ItemState::Cancelled => ("cancelled".to_owned(), theme::WARN),
     };
     let width = ui.content_region_avail()[0];
-    ui.text(crate::ui::kit::overlay::fit_text(ui, &item.map, width - 118.0));
+    words::body(ui, crate::ui::kit::overlay::fit_text(ui, &item.map, width - 118.0));
     ui.same_line_with_pos(width - 110.0);
-    ui.text_colored(colour, &word);
+    words::coloured(ui, colour, &word);
     if let ItemState::Failed(why) = &item.state {
         tips::says(ui, why);
     }
@@ -300,10 +301,5 @@ fn item_row(ui: &Ui, item: &Item) {
 
 /// A bar `fraction` full, in `colour`.
 fn bar(ui: &Ui, fraction: f32, width: f32, height: f32, colour: [f32; 4], overlay: Option<String>) {
-    let _bar = ui.push_style_color(StyleColor::PlotHistogram, colour);
-    let b = ui.progress_bar(fraction.clamp(0.0, 1.0)).size([width, height]);
-    match overlay {
-        Some(text) => b.overlay_text(text).build(),
-        None => b.overlay_text("").build(),
-    }
+    crate::ui::kit::feedback::progress_labelled(ui, [width, height], Some(fraction), colour, overlay.as_deref().unwrap_or(""));
 }

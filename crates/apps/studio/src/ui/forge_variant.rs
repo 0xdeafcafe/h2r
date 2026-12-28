@@ -7,11 +7,12 @@
 //! switch, a number, a row of numbers, a text box for a text. A number
 //! sets the field when the control is let go ([`ForgeAction::Set`]); the
 //! header's Undo, Redo and Save act on the document (`app::forge_variants`).
+use crate::ui::kit::words;
 use crate::app::shortcuts::Command;
 use crate::ui::kit::tips::{self, Bound};
 use std::collections::{BTreeMap, HashMap};
 
-use dear_imgui_rs::{StyleColor, Ui};
+use dear_imgui_rs::Ui;
 use forge_doc::Value as FieldValue;
 
 use super::forge_palette::Palette;
@@ -87,7 +88,7 @@ const OPEN_POPUP: &str = "Open a Forge variant###forge-open-dialog";
 /// A dim line cut to the column, whole in its tooltip when it was cut.
 fn dim_line(ui: &Ui, text: &str) {
     let shown = crate::ui::kit::overlay::fit_text(ui, text, ui.content_region_avail()[0]);
-    ui.text_disabled(&shown);
+    words::muted(ui, &shown);
     if shown != text {
         tips::says(ui, crate::ui::kit::tips::tooltip(text));
     }
@@ -110,7 +111,7 @@ struct Head {
 /// Whether Open variant was clicked.
 fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
     let width = ui.content_region_avail()[0];
-    ui.text(crate::ui::kit::overlay::fit_text(ui, &format!("{} {}", icon::MAP, head.title), width));
+    words::body(ui, crate::ui::kit::overlay::fit_text(ui, &format!("{} {}", icon::MAP, head.title), width));
     let mut by = String::new();
     if !head.author.is_empty() {
         by = format!(" by {}", head.author);
@@ -242,7 +243,7 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             |t| format!("{} things, {} changed", t.len(), state.changed()),
         );
         let room = ui.content_region_avail()[0] - 32.0;
-        ui.text_disabled(crate::ui::kit::overlay::fit_text(ui, &format!("Own game in Forge: {listed}"), room));
+        words::muted(ui, crate::ui::kit::overlay::fit_text(ui, &format!("Own game in Forge: {listed}"), room));
         ui.same_line();
         if crate::ui::kit::button::ghost(ui, icon::ROTATE, "forge-live-refresh") {
             actions.push(Action::Forge(ForgeAction::Refresh));
@@ -309,7 +310,7 @@ fn capital(text: &str) -> String {
 /// the error ink past it.
 fn bar(ui: &Ui, label: &str, used: u64, limit: u64) {
     let fraction = if limit == 0 { 0.0 } else { used as f32 / limit as f32 };
-    ui.text_disabled(label);
+    words::muted(ui, label);
     let colour = if used > limit {
         theme::ERROR
     } else if fraction > 0.8 {
@@ -317,11 +318,9 @@ fn bar(ui: &Ui, label: &str, used: u64, limit: u64) {
     } else {
         theme::OK
     };
-    let _bar = ui.push_style_color(StyleColor::PlotHistogram, colour);
-    ui.progress_bar(fraction.clamp(0.0, 1.0))
-        .size([ui.content_region_avail()[0], 12.0])
-        .overlay_text(format!("{used} of {limit}"))
-        .build();
+    crate::ui::kit::feedback::progress_labelled(
+        ui, [ui.content_region_avail()[0], 12.0], Some(fraction), colour, &format!("{used} of {limit}"),
+    );
 }
 
 /// The folded Budget: a bar for each category the variant or the map puts
@@ -350,7 +349,7 @@ fn budget_fold(ui: &Ui, app: &App, open: &Open) {
         rows.push(("Object pool".to_owned(), used as u64, limit as u64));
     }
     if rows.is_empty() {
-        ui.text_disabled("Nothing is in use yet.");
+        words::muted(ui, "Nothing is in use yet.");
     }
     for (label, used, limit) in rows {
         bar(ui, &label, used, limit);
@@ -407,7 +406,7 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
         }
         return;
     }
-    ui.text_disabled(crate::ui::kit::overlay::fit_text(ui, field, width));
+    words::muted(ui, crate::ui::kit::overlay::fit_text(ui, field, width));
     if let Some(now) = numbers_of(value) {
         let entry = st.numbers.entry(key.clone()).or_insert_with(|| (now.clone(), now.clone()));
         if entry.0 != now {
@@ -451,7 +450,7 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
         }
         FieldValue::Tag(tag) => {
             let leaf = tag.as_ref().map_or_else(|| "None".into(), forge::palette::tag_label);
-            ui.text(crate::ui::kit::overlay::fit_text(ui, &leaf, width));
+            words::body(ui, crate::ui::kit::overlay::fit_text(ui, &leaf, width));
             if let Some(tag) = tag {
                 tips::says(ui, crate::ui::kit::tips::tooltip(&format!("{}: {}", tag.group, tag.path)));
             }
@@ -503,7 +502,7 @@ pub(crate) fn properties(
     };
     // One row of chips: `none` clears, the rest set a value.
     let chips = |ui: &Ui, title: &str, key: &str, does: &str, options: &[String], current: Option<usize>| -> Option<Option<usize>> {
-        ui.text_disabled(title);
+        words::muted(ui, title);
         let mut picked = None;
         crate::ui::kit::bar::action_group(ui, |row| {
             for (i, text) in std::iter::once("None".to_owned()).chain(options.iter().cloned()).enumerate() {
@@ -538,7 +537,7 @@ pub(crate) fn properties(
             }
         }
         b if OBJECT_BLOCKS.contains(&b) => {
-            ui.text_disabled("Game types");
+            words::muted(ui, "Game types");
             let set_now = now.games.unwrap_or(GameSet::ALL);
             crate::ui::kit::bar::action_group(ui, |row| {
                 for (index, name) in ENGINES {
@@ -652,7 +651,7 @@ pub(super) fn window(
                 crate::ui::kit::field::Search::new("forge-placement-search", "Find a placement", width).show(ui, &mut st.placement_query, &mut false).0;
                 let visible: Vec<_> = rows.iter().filter(|thing| placement_matches(thing, &st.placement_query)).collect();
                 if visible.is_empty() {
-                    ui.text_disabled(if rows.is_empty() { "This variant places and edits nothing." } else { "No placements match." });
+                    words::muted(ui, if rows.is_empty() { "This variant places and edits nothing." } else { "No placements match." });
                 }
                 theme::bounded_list(ui, "##forge-placement-list", width, theme::row_h(), visible.len(), 6, || {
                     for thing in &visible {
