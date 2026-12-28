@@ -134,9 +134,9 @@ pub const GATED: &[Gated] = &[
         instead: "File > Save patched copy downloads <map>.edited.map",
     },
     Gated {
-        name: "The check for the original Xbox as you change a level",
-        why: "it lays the whole level out again each time, which takes some four times the level's size in memory",
-        instead: "File > Export map for the original Xbox does it when you ask, and lists the same things before you save the file",
+        name: "The check for the original Xbox before you save",
+        why: "it is made from what is saved, and lays the whole level out again each time, in some four times the level's size of memory",
+        instead: "Check after each save, in File > Export map for the original Xbox, does it in the background and lists the same things",
     },
     Gated {
         name: "Play and pair",

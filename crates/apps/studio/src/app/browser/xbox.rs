@@ -5,7 +5,7 @@
 //! the visitor saves it. Nothing is begun before the window has said what it
 //! takes.
 
-use ::workspace::xbox::{self, Check};
+use ::workspace::xbox::{self, Check, Fate};
 use serde_json::json;
 use timeline::host_clock::Instant;
 
@@ -18,8 +18,11 @@ use crate::web::start::Ask;
 
 #[path = "../xbox/made.rs"]
 mod result;
+#[path = "xbox_watch.rs"]
+mod watch;
 use result::{record, save_name};
 pub(crate) use result::{Made, State};
+use watch::{Now, Watch};
 
 /// The path of the level's geometry among the files the worker gets
 /// (`h2_web::xbox::GEOMETRY`).
@@ -56,6 +59,10 @@ pub(crate) struct Xbox {
     stage: Stage,
     /// How the last one ended, unless it was stopped.
     went: Option<bool>,
+    /// The check after each save, and since when it is on.
+    watch: Option<(Instant, Watch)>,
+    /// The one at work, or the last one, began by itself.
+    by_itself: bool,
 }
 
 impl Xbox {
@@ -149,8 +156,66 @@ impl App {
         maps.iter().find(|m| m.file().eq_ignore_ascii_case(file)).map(|m| m.bytes)
     }
 
+    /// Whether the level is checked after each save.
+    pub(crate) fn xbox_watched(&self) -> bool {
+        self.xbox.watch.is_some()
+    }
+
+    /// Has the level checked after each save, and now if it is saved, or not
+    /// any more.
+    pub(crate) fn watch_xbox(&mut self, on: bool) {
+        let checked = matches!(self.xbox.stage, Stage::Over { made: Ok(_), .. });
+        self.xbox.watch = on.then(|| {
+            let mut watch = Watch::default();
+            if !checked {
+                watch.soon(0.0);
+            }
+            (Instant::now(), watch)
+        });
+    }
+
+    /// Lets go of what a check that began by itself found, or stops it.
+    fn drop_xbox_check(&mut self) {
+        if self.xbox.by_itself && !matches!(self.xbox.stage, Stage::Offered) {
+            self.xbox.stage = Stage::Offered;
+            self.xbox.went = None;
+            self.start.ask(Ask::StopXbox);
+        }
+    }
+
+    /// Checks the level a moment after a save. Nothing begins while the
+    /// export's window is up: what it shows stays.
+    fn poll_xbox_watch(&mut self) {
+        if self.xbox.asks || !self.session.is_open() {
+            return;
+        }
+        let Some(file) = self.start.file.clone() else { return };
+        let Some((since, watch)) = &mut self.xbox.watch else { return };
+        let at = since.elapsed().as_secs_f32();
+        if !watch.looks(at) {
+            return;
+        }
+        // A file that was asked for is not made again under whoever waits
+        // for it.
+        let asked = !self.xbox.by_itself && !matches!(self.xbox.stage, Stage::Offered);
+        let (edited, busy) = (self.xbox_waits().is_some(), asked || self.new_map_running().is_some());
+        let opened = self.level;
+        let Some((_, watch)) = &mut self.xbox.watch else { return };
+        match watch.step(at, &file, opened, edited, busy) {
+            Now::Nothing => {}
+            Now::Drop => self.drop_xbox_check(),
+            Now::Begin => {
+                self.xbox.by_itself = true;
+                if let Err(why) = self.start_xbox() {
+                    self.xbox_failed(why);
+                }
+            }
+        }
+    }
+
     /// Has the page make the file of the level as it is saved.
     pub(crate) fn begin_xbox(&mut self) {
+        self.xbox.by_itself = false;
         if let Err(why) = self.start_xbox() {
             self.xbox_failed(why);
         }
@@ -214,15 +279,23 @@ impl App {
             Err(why) => return self.xbox_failed(why),
         };
         self.xbox.went = Some(made.check.fits());
-        self.info(match made.check.fits() {
-            true => format!("{map} is made for the original Xbox: save the file"),
-            false => format!("{map} is not made for the original Xbox yet: the window lists what has to change"),
+        self.info(match (made.check.fits(), self.xbox.by_itself) {
+            (true, false) => format!("{map} is made for the original Xbox: save the file"),
+            (false, false) => format!("{map} is not made for the original Xbox yet: the window lists what has to change"),
+            (true, true) => format!("{map} as saved fits on the original Xbox"),
+            (false, true) => {
+                let count = made.check.of(Fate::Stops).count();
+                let things = if count == 1 { "1 thing has".to_owned() } else { format!("{count} things have") };
+                format!("{things} to change in {map} for the original Xbox: File > Export map for the original Xbox lists them")
+            }
         });
         self.xbox.stage = Stage::Over { made: Ok(made), map };
     }
 
     fn xbox_failed(&mut self, why: String) {
-        self.error(format!("The level was not made for the original Xbox: {why}"));
+        // It would fail after every save.
+        let off = if self.xbox.by_itself && self.xbox.watch.take().is_some() { ". The check after each save is off" } else { "" };
+        self.error(format!("The level was not made for the original Xbox: {why}{off}"));
         self.xbox.went = Some(false);
         self.xbox.stage = Stage::Over { made: Err(why), map: String::new() };
     }
@@ -273,6 +346,7 @@ impl App {
         if matches!(self.xbox.stage, Stage::Working { disc, .. } if disc != self.start.discs) {
             self.xbox_failed("another disc was opened".into());
         }
+        self.poll_xbox_watch();
     }
 }
 
