@@ -10,6 +10,28 @@ use base64::engine::general_purpose::STANDARD;
 /// The largest picture that is sent or kept.
 const MAX_BYTES: u64 = 10 * 1024 * 1024;
 
+/// Never put a local texture pack on the wire, even as a file name or
+/// through a link outside the pack. Check again when a queued message runs.
+pub(super) fn attachment(app: &crate::app::App, path: &Path) -> Result<(), String> {
+    use crate::asset_maker::references::{Media, Send, access};
+    let pack = app.data_root().join(texture_upscale::DIR);
+    if path.starts_with(&pack) || matches!((pack.canonicalize(), path.canonicalize()), (Ok(dir), Ok(file)) if file.starts_with(dir)) {
+        return Err("Upscaled textures stay on this computer".into());
+    }
+    if !is_picture(path) {
+        return Ok(());
+    }
+    let missing = || "The picture could not be opened. Remove it or pick it again.".to_owned();
+    let path = path.canonicalize().map_err(|_| missing())?;
+    if path.metadata().map_err(|_| missing())?.len() > MAX_BYTES {
+        return Err("Pick a picture under 10 MB".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|_| missing())?;
+    access(app.picture_file_origin(&path), &bytes, Media::Picture, Send::Api)
+        .map(|_| ())
+        .map_err(|_| "This picture stays on this computer. To use it as a reference, pick it in Studio and press Make.".into())
+}
+
 /// The kinds both programs take, by their first bytes.
 fn kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     Some(match bytes {

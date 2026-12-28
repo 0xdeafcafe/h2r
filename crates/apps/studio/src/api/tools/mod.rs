@@ -239,17 +239,38 @@ pub(super) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
     let name = p.str("name")?;
     let tool = list::named(name).ok_or_else(|| err(code::INVALID_PARAMS, format!("no tool {name:?}: one of {}", list::names())))?;
     let given = p.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let conversation = p.opt_str("conversation")?;
     let mut work = || {
         let mut desk = Desk { api: &mut *api, app: &mut *app, owner: false, set: p.get("set").cloned() };
-        let told = match list::refusal(tool, &given) {
-            Some(why) => Err(err(code::INVALID_PARAMS, why)),
-            None => run(&mut desk, tool.name, &P(&given)),
+        let edits = match name {
+            "change" => true,
+            "history" => matches!(given["do"].as_str(), Some("undo" | "redo" | "offer")),
+            "call" => !given["method"].as_str().is_some_and(crate::app::agent_edit::inspection),
+            _ => false,
+        };
+        let told = match (list::refusal(tool, &given), conversation) {
+            (Some(why), _) => Err(err(code::INVALID_PARAMS, why)),
+            (None, Some(id)) if edits && desk.app.assistant_draft_changed(id) => {
+                Err(err(code::REFUSED, "A different level or package is open. Ask again in the draft you want to change."))
+            }
+            (None, Some(id)) if name == "change" && !copy::copies_here(&desk) => {
+                let before = crate::assistant::comparison::Before::take(desk.app, id, &given);
+                let answer = change::call(&mut desk, &P(&given));
+                if let Some(before) = before
+                    && let Ok(done) = &answer
+                    && let Some(step) = done.data["step"].as_u64()
+                {
+                    before.after(desk.app, id, step);
+                }
+                answer
+            }
+            (None, _) => run(&mut desk, tool.name, &P(&given)),
         };
         told.unwrap_or_else(|e| failed(&mut desk, tool.name, &given, &e))
     };
     // Studio's own assistant works for a conversation, and its edits are put
     // down to it; an outside agent's are to whoever called.
-    let answer = match p.opt_str("conversation")? {
+    let answer = match conversation {
         Some(_) => package_journal::as_by("chat", work),
         None => work(),
     };
@@ -326,7 +347,8 @@ fn refused(e: &RpcError) -> Value {
             "owner": {"method": data["method"], "params": data["params"], "words": data["button"], "where": data["owner"]},
         }),
         None => {
-            let why = e.data.as_ref().and_then(|data| data["why"].as_str()).filter(|why| *why == studio_proto::tools::IN_A_COPY);
+            let why = e.data.as_ref().and_then(|data| data["why"].as_str())
+                .filter(|why| matches!(*why, studio_proto::tools::IN_A_COPY | "ai.disc_upload"));
             json!({"why": why.unwrap_or("edit"), "words": e.message})
         }
     }

@@ -345,6 +345,26 @@ fn a_bitmaps_tab_undoes_its_own_steps_and_the_map_keeps_its_own() {
 }
 
 #[test]
+fn map_texture_is_exported_locally_but_never_returned_to_an_assistant() {
+    let t = Temp::new("bitmap-local");
+    let (mut api, mut app) = bitmaps(&t);
+    let of = r"bitm:levels\test\bitmaps\floor";
+    let args = json!({"name":"picture","arguments":{"of":of}});
+    let answer = api.call_as_chat(&mut app, m::TOOLS_CALL, args, None).unwrap();
+    assert_eq!(answer["refused"]["why"], "ai.disc_upload", "{answer}");
+    assert!(answer["picture"].is_null());
+    let out = t.path("out/floor.png");
+    call(&mut api, &mut app, m::BITMAP_EXPORT, json!({"bitmap":"floor", "out":out}));
+    assert!(::content::disc_mark::holds(&std::fs::read(&out).unwrap()));
+    app.assistant_attach(out);
+    assert!(app.assistant.draft.is_empty());
+    let own = t.path("own.png");
+    std::fs::write(&own, bitmap_edit::encode_png(1, 1, &[10, 20, 30, 255]).unwrap()).unwrap();
+    app.assistant_attach(own.clone());
+    assert_eq!(app.assistant.draft.pictures, [own]);
+}
+
+#[test]
 fn bitmap_import_resamples_and_export_writes_a_png() {
     let t = Temp::new("bitmaps-png");
     let (mut api, mut app) = bitmaps(&t);

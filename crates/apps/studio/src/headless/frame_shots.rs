@@ -1724,6 +1724,12 @@ fn the_assistant_is_asked_and_answers() {
     it.shot("00-nothing-said");
     it.step(Step::Type("make the warthog heavier".into()));
     it.frames(2);
+    it.h.ctx.io_mut().add_key_event(Key::ModShift, true);
+    it.key(Key::Enter);
+    it.h.ctx.io_mut().add_key_event(Key::ModShift, false);
+    it.frames(2);
+    assert!(it.fake.sent().is_empty());
+    assert!(it.app.assistant.draft.text.ends_with('\n'));
     it.shot("01-typed");
     it.key(Key::Enter);
     it.frames(3);
@@ -1757,10 +1763,69 @@ fn the_assistant_is_asked_and_answers() {
 
     it.step(Step::Click("###assistant-keep-t1".into(), Button::Left));
     it.frames(2);
+    assert!(it.app.assistant.get(&id).unwrap().entries.iter().any(|e| {
+        matches!(e, crate::assistant::conversation::Entry::Used { changed: Some(c), .. } if c.kept && !c.undone)
+    }));
     assert!(!it.has("###assistant-keep-t1") && it.has("###assistant-card-t1"), "an accepted change is one line");
     it.chord(Key::Period, false);
     assert!(it.app.assistant.talk(&id).unwrap().stopping, "Cmd and a full stop end it");
     it.shot("04-stopping");
+}
+
+#[test]
+fn assistant_scope_and_refusals_stay_with_the_draft() {
+    use crate::app::assistants::WorksIn;
+    use crate::assistant::conversation::Entry;
+    use crate::assistant::tests::{done, init, uses};
+    use dear_imgui_rs::Key;
+    use serde_json::json;
+    let Some(mut it) = Asked::new("scope", [1440.0, 900.0]) else { return };
+    it.chord(Key::J, true);
+    for (n, to, label) in [(1, WorksIn::Copy, "Work in a copy"), (0, WorksIn::Live, "Edit this draft")] {
+        it.step(Step::Click("###assistant-scope".into(), Button::Left));
+        it.frames(2);
+        it.step(Step::Click(format!("###menu-assistant-scope-{n}"), Button::Left));
+        it.frames(4);
+        assert_eq!(it.app.assistants.works_in(), to);
+        assert!(it.has(&format!("{label}###assistant-scope")));
+    }
+    it.app.ask_assistant("Move the flag").unwrap();
+    let id = it.shown();
+    let args = json!({"label": "Flag move", "edits": [{"id": "flags[0]"}]});
+    let why = "The flag must stay inside the room";
+    let reply = json!({"failed": true, "refused": {"words": why}, "data": {"rows": [{"path":"position", "refused":why}]}});
+    it.app.assistant_ran(&json!({"conversation": id, "name": "change", "arguments": args}), &reply);
+    it.says(&[init("s"), uses("t1", "mcp__studio__change", args), done()]);
+    assert!(matches!(it.app.assistant.get(&id).unwrap().entries.last(),
+        Some(Entry::Used { changed: Some(c), .. }) if c.refused.as_deref() == Some(why) && c.step.is_none()));
+    assert!(it.app.assistant_keep(&id, "t1").is_err());
+    assert!(!it.has("###assistant-keep-t1") && !it.has("###assistant-undo-t1"));
+    let y = |part: &str| it.h.scene.items.iter().find(|i| i.label.contains(part)).unwrap().rect[1];
+    assert!(y("###assistant-you-0") > y("##assistant-list") + 100.0, "a short thread sits by the box");
+    assert!(y("###assistant-you-0") < y("##assistant-say"));
+
+    // The test map's blaster has a real, editable speed. Use the same
+    // change reply as the assistant, then press the card's own Undo.
+    let mut api = crate::api::Api::new();
+    let tag = r"weap:objects\test\blaster";
+    let read = json!({"name":"read", "arguments":{"id":tag, "path":"speed"}});
+    let speed = |api: &mut crate::api::Api, app: &mut App| {
+        api.call(app, "tools.call", read.clone()).unwrap()["data"]["value"].clone()
+    };
+    let was = speed(&mut api, &mut it.app);
+    it.app.assistant_send(&id, crate::assistant::wire::Message::text("Double the blaster speed")).unwrap();
+    let args = json!({"label":"Double speed","edits":[{"id":tag,"path":"speed","times":2}]});
+    let mut call = json!({"name":"change","arguments":args});
+    let reply = api.call(&mut it.app, "tools.call", call.clone()).unwrap();
+    assert!(reply["data"]["step"].is_u64(), "{reply}");
+    call["conversation"] = json!(id);
+    it.app.assistant_ran(&call, &reply);
+    it.says(&[uses("t2", "mcp__studio__change", args), done()]);
+    assert_ne!(was, speed(&mut api, &mut it.app));
+    it.step(Step::Click("###assistant-undo-t2".into(), Button::Left));
+    it.frames(4);
+    assert_eq!(was, speed(&mut api, &mut it.app));
+    assert!(it.has("###assistant-card-t2") && !it.has("###assistant-keep-t2"));
 }
 
 /// More of an answer keeps the end in view, and leaves the page alone once
