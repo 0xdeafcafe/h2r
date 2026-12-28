@@ -383,8 +383,10 @@ Escape puts it back. An edge that opens the level to the void is red, with
 ### Building
 
 **Buildings**, at the bottom, makes some in a style and shows them as cards.
-The one in hand is in the right pane, with what is wrong with it in words, and
-goes over the ground as lines until a press puts it down. Its parts:
+The left outline lists floors and open edges. The right pane has the
+shape, chosen floor and checks. **Pieces that fit** opens matching cards
+below the picture. The building appears as lines over the ground until a
+press puts it down. Its parts:
 [the Building tool](../building-tool.md#the-tool).
 
 ### Colours
