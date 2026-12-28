@@ -1007,9 +1007,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             .0;
             app.audition.headless = true;
         }
-        // The first call only starts the window the example reads.
+        // The first call starts the example's window on hosts that can sample.
         m::STUDIO_THREADS => {
-            let _ = api.call(app, m::STUDIO_THREADS, json!({}));
+            assert_eq!(
+                code_of(api.call(app, m::STUDIO_THREADS, json!({}))),
+                agent_proto::code::UNAVAILABLE,
+            );
         }
         // A finished scan of the examples' containers, with no install
         // read: the examples' asset and file are indexed in it.
@@ -1259,8 +1262,27 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             );
         }
         n if n.starts_with("make.") => asset_maker_tests::setup(api, app, t, n),
-        #[cfg(unix)]
-        n if n.starts_with("codex.") || n.starts_with("asset.new") => new_asset_tests::setup(api, app, t, n),
+        "codex.status" | "codex.model" | "codex.sign_in" | "codex.sign_out" => {
+            #[cfg(unix)]
+            new_asset_tests::link(app, t, crate::codex_link::tests::SIGNED_IN);
+            #[cfg(not(unix))]
+            app.codex.set_program(t.path("missing-codex"));
+        }
+        "codex.test" => image_gen_tests::fake(app, t),
+        n if n.starts_with("asset.new") => {
+            image_gen_tests::fake(app, t);
+            import_tests::package(&t.path("data/packages/mine"), "mine");
+            if matches!(n, "asset.new.result" | "asset.new.keep") {
+                let made = call(
+                    api,
+                    app,
+                    "asset.new",
+                    json!({"kind": "icon", "prompt": "a round blue badge"}),
+                );
+                let id = made["id"].as_u64().unwrap();
+                assert!(app.imagegen.wait(id, std::time::Duration::from_secs(20)));
+            }
+        }
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
             // Playlists are a Live admin's tool.
@@ -2719,6 +2741,23 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 assert_eq!(e.data.unwrap()["lane"], lane);
             }
             (Some(_), Ok(v)) => panic!("{} is planned but answered {v}", d.name),
+            // Only macOS and Linux have the per-thread sampler.
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            (None, result) if d.name == m::STUDIO_THREADS => {
+                let e = result.expect_err("the host has no thread sampler");
+                assert_eq!(e.code, agent_proto::code::UNAVAILABLE);
+                assert_eq!(e.message, "this host cannot list its threads' CPU");
+            }
+            // The fake CLI is a Unix script. Where it cannot run, exercise
+            // the refusal and the installation instructions.
+            #[cfg(not(unix))]
+            (None, result) if matches!(d.name, "codex.sign_in" | "codex.sign_out") => {
+                let e = result.expect_err("the fixture has no Codex CLI");
+                assert_eq!(e.code, code::REFUSED);
+                let data = e.data.unwrap();
+                assert_eq!(data["error"], "codex.missing");
+                assert!(data["fix"].as_str().unwrap().contains("npm install -g @openai/codex"));
+            }
             // Each example starts with no estimate, active job or built picture.
             (None, Err(e))
                 if matches!(d.name, "upscale.start" | "upscale.stop" | "upscale.compare")
