@@ -671,8 +671,8 @@ impl Model {
                 drop(disabled);
                 bar::gap(ui);
                 bar::word(ui, "Look");
-                let tip = Tip::new("Look", "What the picture wears");
-                Combo::new("model-look", tip, "None", size::FORM_INLINE_MIN).bar().off(off).choose(ui, &[], 0);
+                let tip = Tip::new("Look", "What the picture wears. Until another is made it is the usual one, default");
+                Combo::new("model-look", tip, "default", size::FORM_INLINE_MIN).bar().off(off).choose(ui, &[], 0);
                 bar::next(ui);
                 bar::centred(ui, size::BUTTON, || {
                     Button::new("model-new-look", "New from this", "Makes a look of what the picture shows")
@@ -725,6 +725,9 @@ impl Screen for Model {
         if bench != Bench::Wrap {
             panes.extend([foot("clips", "Clips", Icon::Film), foot("port", "Bring clips", Icon::Download)]);
         }
+        if whole && bench == Bench::Damage && blank_tag(app).is_none() {
+            panes.push(foot("problems", "Problems", Icon::Warning));
+        }
         panes.push(Pane::new("properties", "Properties", Icon::Settings, Place::Right));
         if let Some((_, key)) = tag::front(app) {
             // The model is the document: it needs no preview.
@@ -745,7 +748,7 @@ impl Screen for Model {
         let f = self.last().filter(|f| Some(f.tag) == tag::entry(app).map(|t| t.id))?;
         let n = match id {
             "looks" => f.setup.variants.len(),
-            "damage" => self.damage.warnings().len(),
+            "problems" => self.damage.warnings().len(),
             _ => return self.beside.note(id),
         };
         (n > 0).then(|| n.to_string())
@@ -782,7 +785,7 @@ impl Screen for Model {
             let Some(tag) = blank_tag(cx.app) else { return };
             return match (id, blank::foot(id)) {
                 ("model", _) => self.blank.tree(cx.ui, cx.room[0]),
-                ("looks", Some(words)) => blank::looks(cx.ui, cx.room[0], words),
+                ("looks", Some(words)) => self.blank.looks(cx.ui, cx.room[0], words),
                 (_, Some(words)) => parts::words_in(cx.ui, words),
                 _ => self.blank.side(cx, &mut self.desk, tag),
             };
@@ -792,6 +795,7 @@ impl Screen for Model {
             "model" => self.tree.draw(cx, f, &mut self.desk, &mut self.view),
             "looks" => self.looks.draw(cx, f, &mut self.desk),
             "damage" => self.damage.draw(cx, f, &mut self.desk),
+            "problems" => self.damage.problems(cx, f, &mut self.desk),
             "bumps" => {
                 // Its table can stay open over another bench.
                 if self.bench(cx.app) != Bench::Bumps {

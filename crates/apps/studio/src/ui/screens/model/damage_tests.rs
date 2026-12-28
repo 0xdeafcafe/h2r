@@ -27,6 +27,18 @@ fn a_step_that_comes_with_the_whole_is_made_again_when_it_gets_a_number() {
 }
 
 #[test]
+fn a_step_dragged_onto_another_trades_when_they_come() {
+    let plan = cart();
+    // The hull shows major at half and medium at a quarter.
+    assert_eq!(plan.out_of_order("hull"), [State::Medium, State::Major]);
+    let edits = traded(&plan, "hull", State::Major, State::Medium);
+    let left: Vec<_> = edits.iter().map(|e| (step_of(e).state, step_of(e).left)).collect();
+    assert_eq!(left, [(Some(State::Major), Some(0.25)), (Some(State::Medium), Some(0.5))]);
+    assert!(traded(&plan, "hull", State::Major, State::Destroyed).is_empty(), "there is no step there");
+    assert!(traded(&plan, "wheel", State::Destroyed, State::Medium).is_empty(), "that one comes with the whole");
+}
+
+#[test]
 fn a_number_moves_the_step_where_it_is() {
     let plan = cart();
     let edits = comes_at(&plan, Some("wheel"), State::Medium, 0.6);

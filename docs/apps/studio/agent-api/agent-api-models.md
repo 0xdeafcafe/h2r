@@ -572,8 +572,8 @@ Code: `api/anim/player.rs`.
 `model.view` sets the bend angle (`bends`, 1 to 180 degrees) and requested
 spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
 `flat` operation.
-| `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
-| `model.start` | `{tag, from}` | `{hlmt, copied}` |
+| `model.needs` | `{tag}` | `{blank, needs: [{what, has}], drives, off}` |
+| `model.start` | `{tag, from, drives?}` | `{hlmt, copied}`. `drives: true` takes only how `from` drives, and `hlmt` is null where there is no model |
 | `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |
 | `model.file.take` | `{tag, file, up?, metres?, mass?, bones?}` | `{hlmt, changes}` |
 | `model.build.parts` | `{from}` | `{parts: [{name, triangles}], of_the_disc}` |

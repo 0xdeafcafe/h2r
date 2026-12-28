@@ -78,6 +78,7 @@ mod weapon_modes;
 pub use dual_wield::{DualBiped, DualModes, DualWield, Retargeted};
 pub use prompt_text::PromptGap;
 pub use templates::PinnedTemplate;
+pub use vehicle_drive::{DRIVE_SPAN, GROUND_SPAN};
 use templates::TemplatePins;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};

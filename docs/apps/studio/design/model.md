@@ -112,6 +112,8 @@ the part is down to so much.
 | See it | Click a part in the picture to hit it. **Hit with** and **Left** on the bar set the hit and the object's health. ⇧ click mends a part |
 | Change a part's health | Type in its row. The others keep theirs |
 | Change when | Drag the number in a cell |
+| Put steps in order | Drag a cell by its words onto another step of its part. The two trade when they come, in one undo step. Only steps out of order can be dragged |
+| See what is wrong | **Problems**, beside **Damage** at the foot, has a line for each warning. The line goes to its cell, and **Fix it** puts it right where the program can |
 | Change what shows | Click the cell and pick |
 | Change what else happens | Pick the cell. The right pane has the effect, where, the hurt it does, what breaks off, who is thrown out and what stops |
 | Keep the wreck | **Keep what you see as a look** |
@@ -477,6 +479,13 @@ step of Undo.
 `make.kinds` reports no model generator. The right pane checks the actual model links,
 including shots, movement, clips and seats where the object needs them.
 
+The Properties of a vehicle with no model say how it drives. **Drives like**
+names the level's vehicle that has the same speeds, turning, gears and grip,
+and takes another: those are copied from it in one step of Undo, and its
+seats, size and look stay. Each need says where what it has came from
+(`app/model_view/blank.rs`, `drives.rs`). **Name** and **Kind** are off: both
+are fixed when the thing is made.
+
 **Bring in a model** asks for a `.glb`, `.gltf` or `.obj` and shows it where
 the starting points were (`ui/screens/model/bring.rs`). Nothing changes until
 **Bring it in**, which is one step of Undo.
@@ -503,6 +512,7 @@ card says why it is disabled. Extract reads the pieces in `h2studio`.
 |---|---|
 | **Pieces** | Those there are. A click picks one, the cross takes it out |
 | **Take a piece** | Lists the level's models. **Parts of** the one picked are under it: a part, or **All of it** as one piece |
+| **Add a box** | A box one unit across, in the middle. The page starts with one |
 | **Draw one** | A click on the ground is a corner, on a square of the ground. Return or a click on the first corner closes it. Backspace takes the last corner out, Escape leaves it |
 | The one picked | **Place**, **Turn**, **Size**, **Tall** for one that is drawn. **Another like it**, **Take it out** |
 | **Build it** | Makes the model and goes to [Shape](#shape), as one step of Undo |

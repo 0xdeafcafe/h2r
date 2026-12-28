@@ -276,10 +276,27 @@ impl Body {
         self.put(Piece { name, mesh, materials: from.parts.materials.clone(), of_the_disc: from.of_the_disc, drawn: None, at: [0.0; 3], turn: 0.0, size: 1.0 });
     }
 
+    /// Pieces to start from: a box, one unit across, on the ground.
+    pub(crate) fn boxed() -> Self {
+        let mut body = Self::default();
+        body.add_box();
+        body
+    }
+
+    /// Adds a box one unit across, in the middle. It is picked.
+    pub(crate) fn add_box(&mut self) {
+        let round = vec![[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+        let n = self.pieces.iter().filter(|p| p.name.starts_with("box ")).count() + 1;
+        self.put_drawn(format!("box {n}"), Drawn { round, tall: 1.0 }).expect("a square is an outline");
+    }
+
     /// Adds an outline pulled up. It is picked.
     pub(crate) fn draw_piece(&mut self, drawn: Drawn) -> Result<(), String> {
-        let n = self.pieces.iter().filter(|p| p.drawn.is_some()).count() + 1;
-        let name = format!("drawn {n}");
+        let n = self.pieces.iter().filter(|p| p.name.starts_with("drawn ")).count() + 1;
+        self.put_drawn(format!("drawn {n}"), drawn)
+    }
+
+    fn put_drawn(&mut self, name: String, drawn: Drawn) -> Result<(), String> {
         let mesh = Arc::new(drawn.mesh(&name)?);
         self.put(Piece { name, mesh, materials: self.plain.clone(), of_the_disc: false, drawn: Some(drawn), at: [0.0; 3], turn: 0.0, size: 1.0 });
         Ok(())
