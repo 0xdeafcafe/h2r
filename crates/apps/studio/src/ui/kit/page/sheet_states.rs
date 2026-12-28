@@ -21,7 +21,7 @@ const NAME_WIDTH: f32 = 120.0;
 const SAMPLE: f32 = 176.0;
 const HEADER: f32 = 20.0;
 const LINE: [f32; 4] = t::SHEET_RULE;
-pub(super) const HEIGHT: f32 = 773.0;
+pub(super) const HEIGHT: f32 = 777.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {

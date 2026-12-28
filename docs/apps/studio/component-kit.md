@@ -395,7 +395,7 @@ bar can open the same rows from its **Preview settings** button.
 |---|---|---|---|---|
 | `.sys` `.panel` | Sheet and panel | 1440, document, inset 32 and 40, panel window with 1 line | 1440 × 4540, 1360 content, 314 × 338 pane example including surround | `page/sheet.rs:30`, `page/sheet_panes.rs:28` |
 | `.sys h1` `.sys h2` `.sys h3` `.sys p` | Hierarchy | 28/36, 16/20 after 32 gap and 1 line plus 12, 12/16 strong with 16 and 8 gaps. Prose 760 maximum, 8 below | Explicit section positions, 13 after rule, 760 opening prose, kit fonts and wrapping | `page/sheet.rs:19`, `page/sheet.rs:71` |
-| `.st` `.st th` `.st td` `.st tr` | Specimen table | Full width, headings dim regular with 4 below, cells padded 6 vertically and 8 right, 1 bottom 2a2a2d | 1360 × 773, headings 20, six state columns, 21 specimen rows with 6 each side vertically plus 1 line | `page/sheet_states.rs:75` |
+| `.st` `.st th` `.st td` `.st tr` | Specimen table | Full width, headings dim regular with 4 below, cells padded 6 vertically and 8 right, 1 bottom 2a2a2d | 1360 × 777, headings 20, six state columns, 21 specimen rows with 6 each side vertically plus 1 line | `page/sheet_states.rs:75` |
 | `.call` `.dim-v` `.dim-h` `.numb` | Drawing annotations | ffd36b on 1e1e1ee0 at 11/14 with 4 sides, 5 brackets with 1 rule, numbered circles 20 | Reference annotations only. No interactive counterpart or extra overlay in the capture | `page/sheet.rs:30` |
 
 ## Motion
