@@ -102,6 +102,40 @@ fn a_model_comes_in_turns_and_is_undone_in_one_step_each() {
 }
 
 #[test]
+fn a_cut_is_made_whole_or_not_at_all() {
+    let t = Temp::new("asset-cut");
+    let mut app = app(&t);
+    let id = app.asset_make("mine", "truck", Kind::Vehicle, Start::Scratch).unwrap();
+    app.asset_model_file(id, &t.path("truck.obj")).unwrap();
+    let was = app.asset_docs.get(id).unwrap().asset().clone();
+    let steps = app.asset_docs.get(id).unwrap().history.steps();
+    // A box has the fewest triangles there are already.
+    let why = app.asset_cut(id, 10).unwrap_err();
+    assert!(why.contains("left as it is") && why.contains("60 triangles"), "{why}");
+    let open = app.asset_docs.get(id).unwrap();
+    assert_eq!((open.asset(), open.history.steps()), (&was, steps));
+
+    // A roof of two flat halves, 12 squares by 12.
+    let mut roof = String::from("o roof\n");
+    for n in 0..13 * 13 {
+        let (x, z) = (n % 13, n / 13);
+        roof.push_str(&format!("v {x} {} {z}\n", x.min(12 - x)));
+    }
+    for n in 0..12 * 12 {
+        let a = n / 12 * 13 + n % 12 + 1;
+        roof.push_str(&format!("f {a} {} {} {}\n", a + 13, a + 14, a + 1));
+    }
+    std::fs::write(t.path("roof.obj"), roof).unwrap();
+    app.asset_model_file(id, &t.path("roof.obj")).unwrap();
+    let steps = app.asset_docs.get(id).unwrap().history.steps();
+    app.asset_cut(id, 100).unwrap();
+    app.asset_model_turn(id);
+    let open = app.asset_docs.get(id).unwrap();
+    assert!((1..=100).contains(&open.loaded().unwrap().triangles()));
+    assert_eq!(open.history.steps(), steps + 1);
+}
+
+#[test]
 fn a_sheet_finds_its_views_and_takes_its_scale_from_one_line() {
     let t = Temp::new("asset-sheet");
     let mut app = app(&t);

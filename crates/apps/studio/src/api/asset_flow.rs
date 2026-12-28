@@ -131,7 +131,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "asset.model.shape",
-        "Change the model that is there: `turn` it a quarter round, take loose pieces `apart` into parts, `split` one part off what it is joined to, or `cut` it down to a number of triangles. One of them",
+        "Change the model that is there: `turn` it a quarter round, take loose pieces `apart` into parts, `split` one part off what it is joined to, or `cut` it down to a number of triangles. One of them. A model that does not go that low is left as it is, and the refusal says how low it goes",
         r#"{"id?":"integer","turn?":"boolean","apart?":"boolean","split?":"string (a part)","cut?":"integer (triangles)"}"#,
         STATE,
         r#"{"turn":true}"#,

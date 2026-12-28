@@ -252,7 +252,7 @@ impl App {
     }
 
     /// Fewer triangles: down to `most`, shared between the parts by how many
-    /// each has.
+    /// each has. A model that does not go that low is left as it is.
     pub(crate) fn asset_cut(&mut self, id: u64, most: usize) -> Result<(), String> {
         let loaded = self.asset_loaded(id)?;
         let all = loaded.triangles();
@@ -270,11 +270,10 @@ impl App {
         }
         scene.meshes.retain(|m| !m.triangles.is_empty());
         let now = scene.triangles();
-        self.asset_put_model(id, &scene, loaded.of_the_disc, None, "Fewer triangles")?;
         if now > most {
-            return Err(format!("It is down to {now} triangles, and no more go without changing its shape. Join or take out small parts to go lower"));
+            return Err(format!("It was left as it is: {now} triangles is as low as it goes without changing its shape, and {most} were asked for. Join or take out small parts to go lower"));
         }
-        Ok(())
+        self.asset_put_model(id, &scene, loaded.of_the_disc, None, "Fewer triangles")
     }
 
     /// Makes `part` a part of its own: the loose piece of the model that is
