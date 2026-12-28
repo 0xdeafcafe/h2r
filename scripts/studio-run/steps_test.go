@@ -180,3 +180,20 @@ func TestAPlaceMayBeNamedByAPathWithBrackets(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestAnotherMapInThePlaceOfTheDiscIsSeen(t *testing.T) {
+	for _, c := range []struct {
+		answer any
+		is     bool
+	}{
+		{map[string]any{"source": "/d/halo2.iso"}, true},
+		{map[string]any{"source": "/d/../d/halo2.iso"}, true},
+		{map[string]any{"source": "/out/zan-mix.map"}, false},
+		{map[string]any{"source": nil}, false},
+		{nil, false},
+	} {
+		if got := isSource(c.answer, "/d/halo2.iso"); got != c.is {
+			t.Errorf("%v: %v", c.answer, got)
+		}
+	}
+}
