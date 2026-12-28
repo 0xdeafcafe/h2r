@@ -10,6 +10,7 @@
 //!   is done, missing, can wait or is borrowed, and each fault with its fix.
 //!
 //! - [`shape`]: what the model's file measures: boxes, triangles, holes.
+//! - [`cut`]: fewer triangles, and the pieces that touch nothing.
 //! - [`guess`]: a first guess at the marks, from the parts.
 //! - [`sheet`]: the model sheet's views, and its scale from one length.
 //! - [`set`]: any field by its path. [`history`]: undo.
@@ -17,6 +18,7 @@
 //! The crate opens no file, starts no thread and knows no window. Files are
 //! named by their path in the package, under [`Asset::folder`].
 
+pub mod cut;
 pub mod doc;
 pub mod guess;
 pub mod history;

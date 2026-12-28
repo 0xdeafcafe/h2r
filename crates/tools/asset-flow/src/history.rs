@@ -55,6 +55,12 @@ impl History {
         true
     }
 
+    /// Puts `next` in place of the document without a step of its own: the
+    /// rest of the step just made.
+    pub fn amend(&mut self, next: Asset) {
+        self.now = next;
+    }
+
     /// The drag was let go of: the next one is another step.
     pub fn end_run(&mut self) {
         self.run = None;
@@ -77,6 +83,13 @@ impl History {
         self.past.push((words.clone(), std::mem::replace(&mut self.now, after)));
         self.run = None;
         Some(words)
+    }
+
+    /// The names of the steps undo takes back, or redo puts back, the next
+    /// one first.
+    pub fn names(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let side = if undo { &self.past } else { &self.ahead };
+        side.iter().rev().map(|p| p.0.as_str())
     }
 
     /// How many steps back there are.

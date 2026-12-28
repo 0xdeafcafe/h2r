@@ -136,6 +136,9 @@ fn step(asset: &Asset, facts: Option<&Facts>, id: StepId) -> Step {
             let sheet = asset.concept.sheet.is_some();
             rows.push(("Main picture".into(), state(asset.picture().is_some(), true)));
             rows.push(("Front, side, back and top".into(), state(sheet, asset.model.way == Way::Ai)));
+            if let Some(s) = &asset.concept.sheet {
+                rows.push(("Its real size".into(), state(s.scale > 0.0, asset.model.way == Way::Ai)));
+            }
             // A model from anywhere else needs no picture.
             asset.picture().is_some() || asset.model.file.is_some()
         }
