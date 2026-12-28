@@ -18,6 +18,7 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
@@ -193,8 +194,8 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
     let rows: Vec<sky_list::Row> = cx.app.sky_rows();
     let mut over = None;
     let picked = cx.app.sky_picked().clone();
-    let [x, top] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
+    let (top, _) = Area::here(ui, [w, 0.0]).corners();
     let mut act = None;
     for row in &rows {
         let on = picked.has(&row.item);
@@ -272,8 +273,8 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
             crate::perf::keep_drawing("sky layer rename");
         }
     }
-    let foot = ui.cursor_screen_pos()[1];
-    let dropped = drag::land_between(ui, [x, top], [x + w, foot], size::ROW, |c| match &c.what {
+    let (_, foot) = Area::here(ui, [w, 0.0]).corners();
+    let dropped = drag::land_between(ui, top, foot, size::ROW, |c| match &c.what {
         Cargo::Entry { of, .. } if of == LIST => Some(Ok("Put it here: higher is nearer".into())),
         _ => None,
     });

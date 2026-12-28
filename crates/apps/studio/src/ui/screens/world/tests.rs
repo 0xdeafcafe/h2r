@@ -618,7 +618,6 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
         let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
         assert!((hour(app) - 12.0).abs() < 0.2, "{}", hour(app));
         press(h, app, "pane-world-sky>###sky-settings");
-        press(h, app, "pane-world-sky>###sky-sun");
         press(h, app, "pane-world-sky>##sky-sun-glow-key");
         let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "sun.glow").unwrap().keys.len();
         assert_eq!(keys(app), 1);
@@ -742,8 +741,6 @@ fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
         press(h, app, "pane-world-sky>###sky-start-night-under-the-ring");
         let names = |app: &App| app.level_sky().unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
         let was = names(app);
-        press(h, app, "pane-world-sky>###sky-settings");
-        press(h, app, "pane-world-sky>###sky-layers");
         press(h, app, "pane-world-sky>###sky-layer-moon");
         assert!(h.scene.find("pane-world-sky>###sky-place").is_ok(), "a moon's own numbers");
         press(h, app, "pane-world-sky>###sky-further");

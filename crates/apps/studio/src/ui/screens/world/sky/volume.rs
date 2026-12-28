@@ -20,16 +20,16 @@ use crate::app::environment::{self as env, SunAt};
 use crate::app::{App, clouds_hands, sky_pick};
 use crate::fields::colour::STRONGEST;
 use crate::play::engine::Lighting;
-use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::Card;
+use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, Pad, column, flow, solve};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
 
@@ -118,19 +118,13 @@ fn hour_of(now: f32) -> Option<usize> {
 
 /// `cards` cards `across`, one after another: `draw` has each one's number and
 /// width.
-fn grid(ui: &Ui, cards: usize, across: usize, mut draw: impl FnMut(usize, f32)) {
-    let gap = space::FIELD;
-    let w = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - (across - 1) as f32 * gap) / across as f32).floor().max(1.0);
-    ui.indent_by(space::EDGE);
-    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([gap; 2]));
-    for first in (0..cards).step_by(across) {
-        bar::action_group_spaced(ui, gap, |row| {
-            for n in first..(first + across).min(cards) {
-                row.item(w, |_| draw(n, w));
-            }
-        });
-    }
-    ui.unindent_by(space::EDGE);
+fn grid(ui: &Ui, cards: usize, across: usize, height: impl Fn(f32) -> f32, draw: impl FnMut(usize, Area)) {
+    column(ui, |body| body.inset(Pad::sides(space::EDGE, 0.0), |grid| grid.put(|width| {
+        let gap = space::FIELD;
+        let widths = solve(&vec![Len::REST; across], width, gap);
+        let w = widths.into_iter().map(|(_, width)| width).fold(width, f32::min);
+        flow(ui, width, [gap; 2], &vec![[w, height(w)]; cards], draw);
+    })));
 }
 
 impl Volume {
@@ -239,18 +233,19 @@ impl Volume {
             (None, None) => [(clouds::WAS.to_owned(), seen.saved), now],
         };
         let mut look = None;
-        grid(ui, two.len(), 2, |n, w| {
+        let picture_height = |width: f32| (width * 0.59).round();
+        grid(ui, two.len(), 2, |w| picture_height(w) + size::ROW, |n, area| {
             let (name, layer) = &two[n];
             let id = if n == 0 { "clouds-was" } else { "clouds-is" };
             let does = if n == 0 { "Hold it to see these in the level" } else { "The clouds from the ground, in the light they have now" };
             let picture = self.pictures.show(cx.gpu, id, layer, seen.light, true);
             let card = Card { id, tip: Tip::new(name, does), note: "", picture, icon: Icon::Volume, selected: false, off: None };
-            ui.group(|| {
-                if card.plain(ui, [w, (w * 0.59).round()]).held && n == 0 {
+            column(ui, |cell| {
+                if cell.put(|_| card.plain(ui, [area.width(), picture_height(area.width())])).held && n == 0 {
                     look = Some(*layer);
                 }
                 let _small = crate::ui::kit::words::push_caption(ui);
-                crate::ui::kit::words::muted(ui, crate::ui::kit::words::fit(ui, name, w));
+                cell.put(|_| crate::ui::kit::words::muted(ui, crate::ui::kit::words::fit(ui, name, area.width())));
             });
         });
         look
@@ -262,7 +257,7 @@ impl Volume {
         let ui = cx.ui;
         let on = clouds_style::matching(&seen.now);
         let (mut look, mut pressed) = (None, None);
-        grid(ui, STYLES.len(), 3, |n, w| {
+        grid(ui, STYLES.len(), 3, |_| SMALL[1], |n, area| {
             let style = &STYLES[n];
             let layer = clouds_style::styled(&seen.now, style);
             let id = format!("clouds-ready-{}", style.name);
@@ -276,7 +271,7 @@ impl Volume {
                 selected: on == Some(style.name),
                 off: seen.stays,
             };
-            let hit = card.small(ui, w, "");
+            let hit = card.small(ui, area.width(), "");
             if hit.hovered && seen.stays.is_none() {
                 look = Some(layer);
             }
@@ -297,14 +292,14 @@ impl Volume {
         let on = hour_of(super::hour(cx.app));
         let mut go = None;
         let layer = seen.now;
-        grid(ui, HOURS.len(), 4, |n, w| {
+        grid(ui, HOURS.len(), 4, |_| SMALL[1], |n, area| {
             let (hour, name) = HOURS[n];
             let light = daylight(cx.app, Some(hour), &layer);
             let (id, clock) = (format!("clouds-hour-{n}"), env::clock(hour));
             let picture = self.pictures.show(cx.gpu, &id, &layer, light, false);
             let card =
                 Card { id: &id, tip: Tip::new(&clock, "The level goes to this hour"), note: name, picture, icon: Icon::Clock, selected: on == Some(n), off };
-            if card.small(ui, w, "").clicked {
+            if card.small(ui, area.width(), "").clicked {
                 go = Some(hour);
             }
         });
@@ -338,14 +333,13 @@ impl Volume {
         // One that is out of the ends already can stay there.
         let ends = [dial.ends[0].min(shown), dial.ends[1].max(shown)];
         let off = seen.stays.or_else(|| dial.off(seen.placed));
-        let top = ui.cursor_screen_pos();
         let mut moved = false;
+        let mut hovered = false;
         let back = land::property(ui, dial.id, tip, was.as_deref(), |w| {
             moved = Number::new(dial.id, tip, w).step(0.0, dial.places()).ends(ends).unit(dial.unit).off(off).show(ui, &mut shown);
+            hovered = ui.is_item_hovered();
         });
-        let foot = [top[0] + ui.content_region_avail()[0], ui.cursor_screen_pos()[1]];
-        let at = ui.io().mouse_pos();
-        if off.is_none() && ui.is_window_hovered() && (0..2).all(|n| (top[n]..foot[n]).contains(&at[n])) {
+        if off.is_none() && hovered {
             self.over = Some(dial);
         }
         if back {
