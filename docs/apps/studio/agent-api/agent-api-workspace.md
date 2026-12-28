@@ -489,12 +489,12 @@ available pane ids. Both methods are in `api/layout.rs`.
 |---|---|
 | `workspace`, `locked` | The workspace in front (`map` or `repository`) and whether its layout is locked |
 | `screen` | The saved layout key. Editable and raw levels share `world` |
-| `panes` | `[{id, label, place, moves, open, docked, shown, rect}]`, every pane the page can have, in the order of their tabs. `moves` is false for the window's own, which stay at the foot. `open` is false once closed, `docked` false while its place is put away, `shown` whether the last frame drew it, at `rect` |
+| `panes` | `[{id, label, place, moves, open, docked, shown, rect, size}]`, every pane the page can have, in the order of their tabs. `moves` is false for the window's own, which stay at the foot. `open` is false once closed, `docked` false while its place is put away, `shown` whether the last frame drew it, at `rect`. `size` is its saved drawer width or height, or null |
 | `pane_sizes` | `{left, right, below, foot}`: the size each was given, points; null follows the window |
 | `put_away` | The places put away to the window's edge |
 | `side`, `side_open`, `side_width` | Saved side settings. Use `panes` and `pane_sizes` to arrange the visible docks |
 | `drawer` | The window's own pane docked at the foot. The IDs are `problems`, `jobs` (Output), `changes`, `review`, `console` and `chat`. The value is null with all six put away. |
-| `drawer_height` | The foot's pinned height, points; null for the default share. `pane_sizes.foot` is the same |
+| `drawer_height` | The requested height of the foot pane in front, or the shared setting if none is in front. Null uses its usual height |
 | `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`, `sky`); null with no level open |
 | `world_beside` | The Structure document's **World beside** switch. False removes the World pane |
 | `library` | `{open, width, scope}` of the Library beside the page in front: whether it shows, the width it was given in points (null for its usual one), and `scenario`, `all`, `changed` or `favourites` |
@@ -511,13 +511,13 @@ changes the layout and answers `layout.get`:
 | Key | Result |
 |---|---|
 | `panes: {id: to}` | Each pane of the page in front to a place (`"left"`, `"right"`, `"below"`, `"foot"`), or `"open"` or `"closed"`. `INVALID_PARAMS` for a pane the page has not, naming those it has; `REFUSED` to move one of the window's own |
-| `pane_sizes: {place: points}` | How wide a place is, how tall for `below` and `foot`; null gives its usual size back |
+| `pane_sizes: {place: points}` | Replaces the saved sizes at a place with a shared width, or height for `below` and `foot`. Null restores usual sizes |
 | `put_away: {place: true}` | Puts a place's panes away to the window's edge; `false` docks them again |
 | `library_open` | `true` opens the Library beside the page in front, `false` closes it there |
 | `library_width` | Positive width in points, the same as `pane_sizes` of the place it is at. `null` gives the usual one back |
 | `side`, `side_open`, `side_width` | Store the side settings with the workspace |
 | `drawer: id` or `null` | Docks that pane of the window's under the current page, or puts them away |
-| `drawer_height: points` or `null` | Pins the foot's height, or gives it back to the default share |
+| `drawer_height: points` or `null` | Sets a shared height for the foot panes. Null restores their usual heights |
 | `world_mode: id` | Picks a level tool. On a raw Halo 1 map, `encounters` opens Characters and `cinematics` opens Camera tracks. `REFUSED` with no level open |
 | `world_beside: true`, `false` or `null` | Sets Structure's **World beside** switch |
 
@@ -528,6 +528,9 @@ changes nothing. A locked layout refuses `side`, `side_open: false`,
 with `REFUSED`. The same lock applies to `chain.layout` when setting `library.width`.
 `chain.layout {drawer, level_tab, here}` sets the same pane, tool and
 share.
+
+`shell.panel {panel, pinned?, size?}` changes the pin and size of one pane
+using its own title and grip's settings.
 
 ```sh
 h2 studio layout.set '{"pane_sizes":{"left":420}}'

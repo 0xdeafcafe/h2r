@@ -121,6 +121,7 @@ enum Ask {
     Fill(usize),
     PutAway(Place),
     Pin(usize),
+    Resize(Part),
     /// Its pin lifts it off the page.
     Float(usize),
     Move(usize, Place),
@@ -343,9 +344,10 @@ impl Shell {
     fn follow(&mut self, cx: &Cx<'_, '_>, id: &'static str) {
         let popup = popup_open(cx.ui);
         match focus::holder() {
-            Holder::At(at) => {
-                if let Some(part) = focus::part_at(&self.parts, at) {
-                    self.has = part;
+            Holder::At(window, _) if Some(window) == self.out_window => self.has = Part::Out,
+            Holder::At(_, at) => {
+                if let Some((part, _)) = self.parts.iter().find(|(part, area)| *part != Part::Out && focus::inside(at, *area)) {
+                    self.has = *part;
                 }
             }
             Holder::Nothing if !popup => self.has = Part::Document,
@@ -355,7 +357,9 @@ impl Shell {
         let now = (id, cx.page);
         if self.page != Some(now) {
             self.page = Some(now);
-            (self.filled, self.out) = (None, None);
+            self.filled = None;
+            self.out = self.out.filter(|id| window_panes::shows_work(cx, id));
+            self.resize_focus = None;
             self.parts.clear();
             if !matches!(self.has, Part::Pane(_)) && !matches!(self.want, Some((Part::Pane(_), _))) {
                 self.has = Part::Document;
@@ -367,7 +371,7 @@ impl Shell {
         }
         if let Some((to, tries)) = self.want.filter(|(to, _)| *to != Part::Out) {
             let at = self.parts.iter().find(|(part, _)| *part == to).map(|(_, r)| *r);
-            if at.is_some_and(|r| focus::take(cx.ui, r)) {
+            if at.is_some_and(|r| focus::take(cx.ui, r, self.out_window)) {
                 self.has = to;
                 self.want = None;
                 // The arrows are a pane's rows' at once; in the World they
@@ -381,7 +385,7 @@ impl Shell {
         }
         // Keyboard focus can move during a press or a drag. A drawer only
         // goes away on an actual outside press or an explicit command.
-        if !popup && focus::pointed()
+        if self.out.is_some() && !popup && focus::pointed()
             && [MouseButton::Left, MouseButton::Right].into_iter().any(|button| cx.ui.is_mouse_clicked(button))
             && focus::part_at(&self.parts, cx.ui.io().mouse_pos()) == Some(Part::Document)
             && !self.out.is_some_and(|id| window_panes::shows_work(cx, id))
@@ -530,6 +534,7 @@ impl Shell {
         let mut asks = Vec::new();
         self.halves.clear();
         self.parts.clear();
+        self.out_window = None;
         let mut seen: Vec<(usize, Area)> = Vec::new();
 
         if let Some((g, on)) = filled {
@@ -540,7 +545,14 @@ impl Shell {
             seen.push((i, r));
         } else {
             self.filled = None;
-            let placed = sized(cx, id, &items, &docked, r, locked);
+            let focus = match self.resize_focus {
+                Some(Part::Pane(place)) => {
+                    self.resize_focus = None;
+                    Some(place)
+                }
+                _ => None,
+            };
+            let placed = sized(cx, id, &items, &docked, r, locked, focus);
             for (nth, g) in (1..).zip(&docked) {
                 let Some(at) = placed.at(g.place) else { continue };
                 self.parts.push((Part::Pane(g.place), at));
@@ -762,6 +774,7 @@ impl Shell {
         let p = item.pane;
         let over = if let Look::Out { fresh, .. } = look { Some(fresh) } else { None };
         let me = if over.is_some() { Part::Out } else { Part::Pane(g.place) };
+        let resize_focus = over.is_some() && self.resize_focus.take_if(|part| *part == Part::Out).is_some();
         let has = self.has == me;
         let n = self.now;
         let foot = if g.here.len() > 1 { size::FOOT_TAB } else { 0.0 };
@@ -776,7 +789,7 @@ impl Shell {
         };
         let seek = self.seek.is_some() && me == Part::Pane(Place::Left);
         let mut found = false;
-        let (screens, shared) = (&mut self.screens, &mut self.shared);
+        let (screens, shared, out_window) = (&mut self.screens, &mut self.shared, &mut self.out_window);
         let said = match item.kind {
             Kind::Shared(i) => shared[i].title(),
             Kind::Own => n.and_then(|n| screens[n].pane_title(cx.app, p.id)),
@@ -784,6 +797,9 @@ impl Shell {
         };
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
+            if over.is_some() {
+                *out_window = Some(focus::drawer_window(!popup_open(ui)));
+            }
             let mut dock = Dock::new(ui, r);
             if let Look::Out { grip, .. } = look {
                 let edge = match g.place {
@@ -795,6 +811,9 @@ impl Shell {
                 let mut to = places::extent(r, grip.place);
                 let locked = cx.app.frame.panel.locked;
                 let grip_id = format!("drawer-grip-{}", p.id);
+                if resize_focus && !locked {
+                    crate::ui::kit::focus::next(ui);
+                }
                 if grip.show(ui, &grip_id, rail, &mut to, locked) {
                     resize(cx.app, id, item, grip.place, grip.saved_size(to));
                 }
@@ -880,6 +899,10 @@ impl Shell {
         let place = |cx: &Cx<'_, '_>, i: usize| place_of(&cx.app.frame.panes.layout(id), &items[i]);
         match ask {
             Ask::Keys(part) => self.want = (part != Part::Out).then_some((part, TRIES)),
+            Ask::Resize(part) => {
+                self.resize_focus = Some(part);
+                keys::take();
+            }
             Ask::Pin(i) => {
                 let item = &items[i];
                 let at = place(cx, i).drawer_size();
@@ -889,6 +912,7 @@ impl Shell {
                     resize(cx.app, id, item, at, Some(places::extent(*area, at)));
                 }
                 self.show(cx, id, item);
+                self.filled = None;
                 self.want = Some((Part::Pane(place(cx, i)), TRIES));
             }
             Ask::Front(i) => {
@@ -992,7 +1016,7 @@ impl Shell {
     /// Escape: a pane gives the keyboard back to the document, and one
     /// that slid out goes away. Whether there was one.
     pub(in crate::ui) fn step_out(&mut self) -> bool {
-        let inside = self.has != Part::Document;
+        let inside = self.has != Part::Document || self.out.is_some();
         if inside {
             self.go(Go::Document);
             self.stepped = true;
@@ -1032,7 +1056,7 @@ fn place_of(layout: &Layout, item: &Item) -> Place {
 }
 
 /// The page cut up, after what was dragged this frame.
-fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Area, locked: bool) -> Placed {
+fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Area, locked: bool, focus: Option<Place>) -> Placed {
     let has = |place| docked.iter().any(|g| g.place == place);
     let cut = |app: &App| {
         let layout = app.frame.panes.layout(id);
@@ -1050,9 +1074,15 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Are
             usual: if *place == Place::Below { usual(items, docked, *place, r.height()) } else { usual_pane(item, *place) },
         };
         let gap_id = format!("splitter-{}", place.id());
+        let window = format!("###{gap_id}");
         let mut to = now;
         let mut changed = false;
-        part(cx, &format!("###{gap_id}"), *gap, false, None, |cx| {
+        part(cx, &window, *gap, false, None, |cx| {
+            let owner = if *place == Place::Right && !has(Place::Right) { Place::Below } else { *place };
+            if focus == Some(owner) && !locked {
+                cx.ui.set_window_focus(Some(&window));
+                crate::ui::kit::focus::next(cx.ui);
+            }
             changed = grip.show(cx.ui, &gap_id, *gap, &mut to, locked);
         });
         if changed {
@@ -1117,6 +1147,20 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
     }
     menu::rule(ui);
     let filled = matches!(look, Look::Filled);
+    let resize_off = if locked {
+        Some("The layout is locked: unlock it in View, Layout first")
+    } else if filled {
+        Some("Return the pane to its place to resize it")
+    } else {
+        None
+    };
+    if MenuRow::new("pane-resize", "Resize pane")
+        .does("Focuses the grip. Use the arrow keys to resize it or Return for its usual size")
+        .off(resize_off)
+        .show(ui)
+    {
+        asks.push(Ask::Resize(me));
+    }
     let (fill, does) = if filled {
         ("Back to its place", "Shows the rest of the page again")
     } else {

@@ -259,7 +259,10 @@ impl Splitter<'_> {
             }
             let (more, less) = if self.upright { (Key::RightArrow, Key::LeftArrow) } else { (Key::DownArrow, Key::UpArrow) };
             let step = f32::from(i8::from(on.key(ui, more)) - i8::from(on.key(ui, less)));
-            *value += step * STEP * sign;
+            if step != 0.0 {
+                super::focus::stay(ui);
+                *value += step * STEP * sign;
+            }
             if reset || *value != was {
                 *value = value.clamp(self.ends[0], self.ends[1].max(self.ends[0]));
             }

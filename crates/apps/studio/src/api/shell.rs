@@ -283,6 +283,9 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
+            if p.has("pinned") || p.has("size") {
+                return super::layout::edit_pane(app, id, p);
+            }
             if let Some(query) = p.opt_str("query")? {
                 if id != "console" || query.len() > 4096 || query.chars().any(char::is_control) {
                     return Err(err(code::INVALID_PARAMS, "query takes one line of at most 4096 bytes for the console panel"));

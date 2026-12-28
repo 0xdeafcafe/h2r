@@ -97,6 +97,14 @@ pub(crate) fn stay(_ui: &Ui) {
     unsafe { sys::igNavMoveRequestCancel() };
 }
 
+/// Give the next control the keyboard and show its focus ring.
+pub(crate) fn next(ui: &Ui) {
+    super::keys::take();
+    ui.set_keyboard_focus_here();
+    // SAFETY: this changes the navigation cursor of the current UI context.
+    unsafe { sys::igSetNavCursorVisible(true) };
+}
+
 /// Record the last item as a row, in drawing order within its list window.
 pub(crate) fn row(ui: &Ui) {
     if crate::ui::kit::touch::posed().is_some() {

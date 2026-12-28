@@ -1345,9 +1345,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_PANEL,
-        "Focus a dock panel and show its scope. The command pane lists panel ids. Changes, review-drawer and chat open at the foot of the current page; review opens History. For assistant, open Connections or an existing conversation from assistant.list without sending a message. For console, query fills the Game prompt without running it. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
-        r#"{"panel":"string","connections?":"boolean","conversation?":"string","query?":"console only, a Game draft without running it"}"#,
-        r#"{"panel":"string","scope":"string"}"#,
+        "Focus a dock panel and show its scope. The command pane lists panel ids. With pinned or size, use the pane's pin or grip settings. Changes, review-drawer and chat open at the foot of the current page; review opens History. For assistant, open Connections or an existing conversation from assistant.list without sending a message. For console, query fills the Game prompt without running it. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
+        r#"{"panel":"string","connections?":"boolean","conversation?":"string","query?":"console only, a Game draft without running it","pinned?":"boolean","size?":"number or null"}"#,
+        r#"{"panel":"string","scope?":"string","place?":"string","size?":"number or null","pin_queued?":"boolean or null"}"#,
         r#"{"panel":"outliner"}"#,
     ),
     def(
