@@ -114,6 +114,57 @@ fn random_segments_match_brute_force_on_a_two_sided_sheet() {
 }
 
 #[test]
+fn two_sided_sheets_back_to_back_are_each_seen_from_their_own_side() {
+    // As the disc's levels draw an invisible cliff: every sheet twice, the
+    // second wound the other way, on corners of its own.
+    let mut polys = sheet();
+    let up = polys.len();
+    for i in 0..up {
+        let mut back = polys[i].clone();
+        back.points.reverse();
+        polys.push(back);
+    }
+    let c = compile(&polys);
+    assert!(c.bsp.leaves.iter().all(|l| l.flags & 1 == 1));
+    let hit = |a, b| c.surface_source[vector(&c.bsp, a, b).hit.expect("a sheet is in the way").surface];
+    for [x, y] in [[0.7, 0.3], [0.3, 0.7], [1.5, 0.5], [0.5, 1.5]] {
+        let (above, below) = ([x, y, 2.0], [x, y, 0.0]);
+        let (from_above, from_below) = (hit(above, below), hit(below, above));
+        assert!(from_above < up, "({x}, {y}) from above: {from_above}");
+        assert_eq!(from_below, from_above + up, "({x}, {y}) from below");
+    }
+    // One a side is what a tree can tell apart: a third is still refused.
+    polys.push(polys[0].clone());
+    assert!(matches!(build(&polys).unwrap_err(), Error::Overlap { .. }));
+}
+
+#[test]
+fn a_wall_under_a_two_sided_pair_stays_solid_and_is_met_as_the_pair() {
+    // A climbable box drawn round a solid one, as on Headlong.
+    let mut polys = cube([-1.0; 3], [1.0; 3]);
+    let mut front = polys[5].clone().two_sided();
+    front.material = 1;
+    let mut back = front.clone();
+    back.points.reverse();
+    polys.extend([front, back]);
+    let c = compile(&polys);
+    assert!(locate(&c.bsp, [0.1, 0.2, 0.0]).is_none(), "the box is solid");
+    let hit = vector(&c.bsp, [0.1, 0.2, 3.0], [0.1, 0.2, 0.0]).hit.expect("the top");
+    assert_eq!(c.surface_source[hit.surface], 6);
+}
+
+#[test]
+fn a_surface_with_no_material_is_no_problem() {
+    let mut polys = cube([-1.0; 3], [1.0; 3]);
+    polys[2].material = crate::NO_MATERIAL;
+    let bsp = build(&polys).unwrap().bsp;
+    assert!(verify::invalid(&bsp, 1).is_empty());
+    polys[2].material = 1;
+    let bsp = build(&polys).unwrap().bsp;
+    assert_eq!(verify::invalid(&bsp, 1).len(), 1);
+}
+
+#[test]
 fn every_reference_is_on_its_leafs_side_and_every_centroid_walks_home() {
     // `compile` runs `verify::check`; here a broken BSP must fail it.
     let mut c = build(&l_room()).unwrap();

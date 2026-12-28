@@ -327,7 +327,7 @@ impl Level {
             planes.push(at as u32);
         }
         opts.limits.check("plane", new.planes.len())?;
-        if let Some(problem) = new.validate(self.materials).into_iter().next() {
+        if let Some(problem) = verify::invalid(&new, self.materials).into_iter().next() {
             return Err(Error::Invalid(format!("the rebuilt level does not validate: {problem}")));
         }
 

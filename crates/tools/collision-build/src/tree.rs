@@ -275,9 +275,8 @@ pub(crate) fn build(p: &mut Prepared, limits: &Limits) -> Result<Tree> {
             if solid[usize::from(side)] {
                 continue;
             }
-            let want = if side { Facing::Front } else { Facing::Back };
             for (f, facing) in &rec.kept {
-                if *facing == want || *facing == Facing::Both {
+                if sees(p, f.surface as usize, *facing, n, side) {
                     seen[usize::from(side)].push(Seen {
                         node: at,
                         side,
@@ -447,6 +446,20 @@ fn facing(p: &Prepared, s: usize, n: V3) -> Facing {
         Facing::Front
     } else {
         Facing::Back
+    }
+}
+
+/// Whether surface `s`, which faces `facing` at a node of normal `n`, is
+/// seen from the node's front (`side`) or its back. One of two that lie back
+/// to back is seen from its own open side, and a wall under them not at all.
+fn sees(p: &Prepared, s: usize, facing: Facing, n: V3, side: bool) -> bool {
+    if p.surfaces[s].covered {
+        return false;
+    }
+    match facing {
+        Facing::Front => side,
+        Facing::Back => !side,
+        Facing::Both => !p.surfaces[s].backed || (geom::dot(p.open_normal(s), n) >= 0.0) == side,
     }
 }
 
