@@ -26,6 +26,7 @@ pub(crate) mod inlets;
 pub(crate) mod interaction;
 
 pub(crate) use level_water::surfaces::water_maps;
+use level_water::shore::Ground;
 use level_water::styles;
 use level_water::surfaces::{self, Unchosen};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -117,17 +118,18 @@ pub fn read(map: &str) -> authored::Resolved {
 /// Lays the placed water of `map` into `pack` (which may have no looks or
 /// surfaces: a level with no water of its own), `plain` making the look
 /// every level offers. Records [`state`] and logs what was left out and
-/// what did not read, once a load.
-pub fn lay(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look) -> (Appended, Vec<Texture>) {
-    let (done, extra, _) = lay_with_mesh(map, pack, plain, Unchosen::AsMade);
+/// what did not read, once a load. Water with no painted shore gets one from
+/// `ground`.
+pub fn lay(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look, ground: &Ground) -> (Appended, Vec<Texture>) {
+    let (done, extra, _) = lay_with_mesh(map, pack, plain, Unchosen::AsMade, ground);
     (done, extra)
 }
 
 /// Keep the same immutable triangles for Studio picking and for contacts
 /// with this particular BSP. A background reload can replace STATE early.
-pub(crate) fn lay_h2(map: &str, built: &mut crate::native_water_h2::Built) -> (Option<interaction::Interactions>, Laid) {
+pub(crate) fn lay_h2(map: &str, built: &mut crate::native_water_h2::Built, ground: &Ground) -> (Option<interaction::Interactions>, Laid) {
     let unchosen = unchosen();
-    let (_, extra, rows) = lay_with_mesh(map, &mut built.pack, &crate::native_water_h2::plain_look, unchosen);
+    let (_, extra, rows) = lay_with_mesh(map, &mut built.pack, &crate::native_water_h2::plain_look, unchosen, ground);
     built.textures.textures.extend(extra);
     let follows = rows.iter().any(surfaces::BuiltIn::follows_lighting);
     let laid = Laid { unchosen: follows.then_some(unchosen), ..Laid::fixed() };
@@ -139,10 +141,11 @@ fn lay_with_mesh(
     pack: &mut Pack,
     plain: &dyn Fn() -> Look,
     unchosen: Unchosen,
+    ground: &Ground,
 ) -> (Appended, Vec<Texture>, Arc<[surfaces::BuiltIn]>) {
     let found = read(map);
     let looks: Vec<String> = pack.looks.iter().map(|l| l.name.clone()).collect();
-    let (done, built_in, extra) = surfaces::apply(pack, &found.doc, plain, unchosen);
+    let (done, built_in, extra) = surfaces::apply(pack, &found.doc, plain, unchosen, Some(ground));
     for why in found.problems.iter().chain(&done.skipped) {
         logging::warn!(target: "native_world", "placed water of {map}: {why}");
     }

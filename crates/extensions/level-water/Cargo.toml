@@ -20,6 +20,8 @@ map.workspace = true
 native-render = { path = "../../engine/native-render" }
 serde_json.workspace = true
 tags-material.workspace = true
+# The shore of Halo 3's water, measured from the level's own ground.
+water-shore = { path = "../../formats/water-shore" }
 wgpu = "30"
 
 [dev-dependencies]

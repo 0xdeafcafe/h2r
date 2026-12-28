@@ -8199,6 +8199,7 @@ dependencies = [
  "serde_json",
  "shaders",
  "tags-material",
+ "water-shore",
  "wgpu 30.0.2",
 ]
 

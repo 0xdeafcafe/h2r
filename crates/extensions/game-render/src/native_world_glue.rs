@@ -2217,10 +2217,11 @@ fn load_ready(
         // game's pack (`native_water_authored`, docs/engine/native-render/water.md,
         // "Placed water").
         let imported_water = halo3_water(key, checksum);
+        let ground = level_water::shore::ground_of(&world);
         uses_h3_water_pack = imported_water.is_some();
         if let Some(mut water) = imported_water {
             let maps = h3_pack.clone().or_else(|| halo3_textures(key, checksum).map(Arc::new));
-            let (_, extra) = crate::native_water_authored::lay(&key.map, &mut water, &crate::native_water_h2::plain_look);
+            let (_, extra) = crate::native_water_authored::lay(&key.map, &mut water, &crate::native_water_h2::plain_look, &ground);
             let combined = crate::native_water_authored::water_maps(&water, maps.as_deref(), extra);
             h3_render::water::install(&mut set, &device, &queue, &water, combined.as_ref().or(maps.as_deref()), h3_bundle.as_deref(), &water_atmosphere);
         } else {
@@ -2228,7 +2229,7 @@ fn load_ready(
             if built.dropped > 0 {
                 logging::info!(target: "native_world", "{} BSP {}: {} water triangles name vertices the world lacks and are left out", key.map, key.index, built.dropped);
             }
-            (freshwater, own_water) = crate::native_water_authored::lay_h2(&key.map, &mut built);
+            (freshwater, own_water) = crate::native_water_authored::lay_h2(&key.map, &mut built, &ground);
             if agent::hot::region::is_incursion(Some(&key.map)) {
                 inlets = Some(crate::native_water_authored::inlets::Inlets::bind(
                     &mut built.pack, &mut built.textures.textures,
