@@ -16,13 +16,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use sky_edit::{GameCut, Kind, Layer, Op, Piece, Sky};
+use sky_edit::{Cut, GameCut, Kind, Layer, Op, Piece, Sky};
 use skybox::scene::Paint;
 use skybox::{Camera, Canvas, Cutter, Entry, Files, Opened, Picture, Scene, Sources, draw, edit, library, open};
 use starter_map::sky as built;
 
 use super::App;
-use super::art_reads::{MapKey, is_reading};
+use super::art_reads::{MapKey, READING, is_reading};
+use super::kept_read::Kept;
 
 /// Reads a map of the disc by its file's name.
 type Whole = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send>;
@@ -56,6 +57,8 @@ struct Held {
     library: BTreeMap<String, Arc<Vec<Entry>>>,
     /// The pieces that were asked for as they stand in their own skies.
     homes: BTreeMap<GameCut, Piece>,
+    /// The sky that was opened last, by its map and the path asked for.
+    opened: Option<((String, Option<String>), (Opened, String))>,
 }
 
 /// The pieces of a sky at an hour, with what each is drawn with.
@@ -127,6 +130,7 @@ impl Skies {
             own: Arc::default(),
             library: BTreeMap::new(),
             homes: BTreeMap::new(),
+            opened: None,
         };
         Skies { held: Mutex::new(held), landed: AtomicU64::new(0) }
     }
@@ -230,7 +234,13 @@ impl Skies {
     /// The sky `path` of `map` as a document of pieces, or the map's first,
     /// and that sky's path.
     pub fn open(&self, map: &str, path: Option<&str>) -> Result<(Opened, String), String> {
-        self.with(1, None, |cutter, sources| opened(cutter, sources, map, path))
+        let of = (map.to_owned(), path.map(str::to_owned));
+        if let Some((_, known)) = self.lock().opened.as_ref().filter(|(was, _)| *was == of) {
+            return Ok(known.clone());
+        }
+        let read = self.with(1, None, |cutter, sources| opened(cutter, sources, map, path))?;
+        self.lock().opened = Some((of, read.clone()));
+        Ok(read)
     }
 
     /// The same with its pieces as they stand at `hour`, for a look at them.
@@ -263,6 +273,32 @@ impl Skies {
         let piece = piece.map_err(|e| e.to_string())?;
         self.lock().homes.insert(cut.clone(), piece.clone());
         Ok(piece)
+    }
+
+    /// Reads and cuts what `what` is made of, so that it can be done to `own`
+    /// without the disc.
+    fn read_for(&self, what: &Deed, own: Option<&(Sky, Arc<built::Loaded>)>, hour: f32) -> Result<(), String> {
+        let put = |cut: &GameCut| -> Result<(), String> {
+            let alone = alone(self.at_home(cut)?);
+            self.with(1, None, |cutter, sources| drop(shown(cutter, sources, &alone, hour)));
+            Ok(())
+        };
+        match (what, own) {
+            (Deed::Add { new: New::Game(cut), .. }, _) => put(cut),
+            (Deed::Swap { id, cut }, own) => {
+                // The one it takes the place of is measured too, if it can be.
+                if let Some(Kind::Piece(was)) = own.and_then(|(sky, _)| sky.layer(id)).map(|layer| &layer.kind)
+                    && let Cut::Game(was) = &was.from
+                {
+                    let _ = put(was);
+                }
+                put(cut)
+            }
+            (Deed::Split(id), Some((sky, _))) => self.split(sky, id).map(|_| ()),
+            (Deed::Face { id, on }, Some((sky, loaded))) => self.faced(sky, &loaded.files, id, *on, hour).map(|_| ()),
+            (Deed::Take { map: Some(map), path }, _) => self.open(map, path.as_deref()).map(|_| ()),
+            _ => Ok(()),
+        }
     }
 
     /// The changes that take the piece `id` apart.
@@ -344,6 +380,8 @@ pub struct State {
     disc: u32,
     /// What waits for the disc, and the level it was done to.
     waiting: (MapKey, Vec<Deed>),
+    /// What the first of them needs of the disc, read on a thread.
+    read: Kept<(MapKey, Deed), Result<(), String>>,
 }
 
 /// Something done to the level's sky that may have to read the disc first.
@@ -404,7 +442,7 @@ impl App {
     /// Does `what`, or has it wait for the disc: [`App::sky_waits_tick`] does
     /// it once the level it needs is read, and says what became of it.
     pub fn sky_do(&mut self, what: Deed) -> Result<(), String> {
-        match self.sky_did(&what) {
+        match self.sky_reads_for(&what).and_then(|()| self.sky_did(&what)) {
             Err(why) if is_reading(&why) => {
                 let level = self.art_map();
                 let (of, waiting) = &mut self.sky_scene.waiting;
@@ -417,6 +455,35 @@ impl App {
                 Ok(())
             }
             done => done,
+        }
+    }
+
+    /// Reads what `what` needs of the disc, on a thread for a window that is
+    /// drawn: it is [`super::art_reads::READING`] until that is in, and the
+    /// deed after it finds all of it read.
+    fn sky_reads_for(&mut self, what: &Deed) -> Result<(), String> {
+        if !self.reads_kept_aside() {
+            return Ok(());
+        }
+        // One that cannot be done says why itself.
+        let Some(skies) = self.skies() else { return Ok(()) };
+        let own = self.sky_and_files().ok();
+        let hour = self.sky_hour();
+        let what = match what {
+            Deed::Take { map, path } => match self.sky_of(map.as_deref(), path.as_deref()) {
+                Ok((map, path)) => Deed::Take { map: Some(map), path },
+                Err(_) => return Ok(()),
+            },
+            what => what.clone(),
+        };
+        let key = (self.art_map(), what);
+        let what = key.1.clone();
+        let read = &mut self.sky_scene.read;
+        let read_now = read.get(&key, true, || move || skies.read_for(&what, own.as_ref(), hour));
+        match read_now.filter(|(of, _)| **of == key).map(|(_, done)| (**done).clone()) {
+            Some(done) => done,
+            None if read.stopped(&key) => Err("Reading the level it is from stopped".to_owned()),
+            None => Err(READING.to_owned()),
         }
     }
 
@@ -498,6 +565,12 @@ impl App {
     /// is given, the map's first when the path is not.
     pub fn sky_open(&mut self, map: Option<&str>, path: Option<&str>) -> Result<Opened, String> {
         let skies = self.need_skies()?;
+        let (map, path) = self.sky_of(map, path)?;
+        skies.open(&map, path.as_deref()).map(|(opened, _)| opened)
+    }
+
+    /// The map, and the path when it is known, that [`App::sky_open`] opens.
+    fn sky_of(&self, map: Option<&str>, path: Option<&str>) -> Result<(String, Option<String>), String> {
         let own = super::light_sets::map_of(self);
         let map = map.map(str::to_owned).or_else(|| own.clone()).ok_or("Open a level, or name one")?;
         let first = || {
@@ -505,7 +578,7 @@ impl App {
             own.then(|| self.pairing.environment.own.sky_tags().first().cloned()).flatten()
         };
         let path = path.map(str::to_owned).or_else(first);
-        skies.open(&map, path.as_deref()).map(|(opened, _)| opened)
+        Ok((map, path))
     }
 
     /// The pieces of the level's own sky at `hour`, the hour it stands at

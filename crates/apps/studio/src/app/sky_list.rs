@@ -697,7 +697,7 @@ impl App {
             // A piece is drawn over all paint, and over the pieces behind it
             // in the list, however far off either is.
             if sky.pieces().next().is_some()
-                && let Ok(shown) = self.sky_shown(Some(hour))
+                && let Ok(shown) = if self.reads_kept_aside() { self.sky_seen() } else { self.sky_shown(Some(hour)).map(std::sync::Arc::new) }
             {
                 let hits: Vec<&String> =
                     shown.scene.hits(&shown.paints, way).iter().map(|(i, _)| &shown.scene.pieces[*i].id).collect();

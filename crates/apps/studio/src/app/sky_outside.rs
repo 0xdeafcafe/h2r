@@ -14,6 +14,8 @@ use skybox::{Camera, Canvas, Scene, Shape, draw};
 use starter_map::sky::shown as display;
 
 use super::App;
+use super::art_reads::READING;
+use super::kept_read::Kept;
 use super::map_pack::Picture;
 use super::sky_scene::Shown;
 use super::sky_screen::{Outsides, same_face};
@@ -144,25 +146,77 @@ fn face(sky: &Sky, layer: &Layer, pictures: sky_edit::Pictures<'_>) -> Option<Pi
     Some(picture_of(&canvas))
 }
 
+/// What a picture of the sky is drawn of.
+#[derive(Clone, Debug)]
+pub(super) struct Of {
+    paint: Arc<skybox::Picture>,
+    shown: Arc<Shown>,
+    camera: Camera,
+    size: [usize; 2],
+    /// Why its pieces are not in it.
+    trouble: Option<String>,
+}
+
+impl PartialEq for Of {
+    fn eq(&self, other: &Of) -> bool {
+        Arc::ptr_eq(&self.paint, &other.paint)
+            && (self.camera, self.size) == (other.camera, other.size)
+            && self.trouble == other.trouble
+            && same(&self.shown, &other.shown)
+    }
+}
+
+impl Of {
+    fn outside(&self, radius: f32) -> Outside {
+        let canvas = draw_outside(&self.paint, &self.shown, &self.camera, radius, self.size, None);
+        let missing = self.shown.scene.missing.iter();
+        let mut notes: Vec<String> = missing.map(|(id, why)| format!("{}: {why}", super::pools::words(id))).collect();
+        notes.extend(self.trouble.clone());
+        Outside { camera: self.camera, radius, size: self.size, picture: Arc::new(picture_of(&canvas)), notes }
+    }
+}
+
 impl App {
+    /// Lets go of the pictures of another level, and of why the paint could
+    /// not be made once the files of the sky were read again.
+    pub(super) fn sky_pictures_follow(&mut self) {
+        let environment = &self.pairing.environment;
+        let made = &mut self.sky_screen.outsides;
+        if made.map != environment.map {
+            *made = Outsides { map: environment.map.clone(), ..Outsides::default() };
+        }
+        let files = environment.own.loaded();
+        if !made.files.as_ref().is_some_and(|was| Arc::ptr_eq(was, files)) {
+            made.files = Some(Arc::clone(files));
+            if made.paint.last().is_some_and(|(_, paint)| paint.is_err()) {
+                made.paint = Kept::default();
+            }
+        }
+    }
+
     /// The paint of the level's own sky at the hour it stands at, made again
-    /// only when it changed.
+    /// only when it changed; the last there was while it is.
     fn sky_paint(&mut self, rows: usize) -> Result<Arc<skybox::Picture>, String> {
+        self.sky_pictures_follow();
         let hour = self.sky_hour_drawn();
         let mut sky = self.level_sky().cloned().ok_or(super::environment::level_sky::NONE)?;
         sky.layers.retain(|l| !matches!(l.kind, Kind::Piece(_)));
-        let made = &self.sky_screen.outsides;
-        if let Some((_, _, _, paint)) = made.paint.as_ref().filter(|p| p.0 == sky && p.1 == hour && p.2 >= rows) {
-            return Ok(Arc::clone(paint));
-        }
+        let aside = self.reads_kept_aside();
         let loaded = Arc::clone(self.pairing.environment.own.loaded());
-        let paint = Arc::new(paint_of(&sky, hour, loaded.pictures(), rows)?);
-        self.sky_screen.outsides.paint = Some((sky, hour, rows, Arc::clone(&paint)));
-        Ok(paint)
+        let paint = &mut self.sky_screen.outsides.paint;
+        if let Some((_, made)) = paint.last().filter(|((of, at, fine), _)| *of == sky && *at == hour && *fine >= rows) {
+            return (**made).clone();
+        }
+        let key = (sky, hour, rows);
+        let of = key.0.clone();
+        let job = || move || paint_of(&of, hour, loaded.pictures(), rows).map(Arc::new);
+        let made = paint.get(&key, aside, job).map(|(_, made)| (**made).clone());
+        made.unwrap_or_else(|| Err(on_its_way(paint.stopped(&key))))
     }
 
     /// The level's own sky from outside of it, `size` in pixels. `quick`: it
-    /// is dragged, and the next one is wanted at once.
+    /// is dragged, and the next one is wanted at once. Until that is drawn,
+    /// the last one there was, which says where it is seen from.
     pub fn sky_outside(&mut self, size: [usize; 2], quick: bool) -> Result<Arc<Outside>, String> {
         let paint = self.sky_paint(ROWS[usize::from(quick)])?;
         // A sky whose pieces cannot be cut is painted all the same.
@@ -172,39 +226,27 @@ impl App {
         };
         let radius = reach(&shown);
         let camera = camera(self.sky_screen.orbit, self.sky_screen.far, radius);
-        let Outsides { last, .. } = &self.sky_screen.outsides;
-        if let Some((of, by, out)) = last
-            && Arc::ptr_eq(of, &paint)
-            && same(by, &shown)
-            && out.camera == camera
-            && out.size == size
-        {
-            return Ok(Arc::clone(out));
-        }
-        let canvas = draw_outside(&paint, &shown, &camera, radius, size, None);
-        let mut notes: Vec<String> = shown.scene.missing.iter().map(|(id, why)| format!("{}: {why}", super::pools::words(id))).collect();
-        notes.extend(trouble);
-        let out = Arc::new(Outside { camera, radius, size, picture: Arc::new(picture_of(&canvas)), notes });
-        self.sky_screen.outsides.last = Some((paint, shown, Arc::clone(&out)));
-        Ok(out)
+        let aside = self.reads_kept_aside();
+        let key = Of { paint, shown, camera, size, trouble };
+        let of = key.clone();
+        let last = &mut self.sky_screen.outsides.last;
+        let made = last.get(&key, aside, || move || of.outside(radius)).map(|(_, out)| Arc::clone(out));
+        made.ok_or_else(|| on_its_way(last.stopped(&key)))
     }
 
     /// The level's own sky from its own eye with no level in it, for a level
-    /// that has no picture yet.
-    pub fn sky_by_itself(&mut self, camera: &Camera, size: [usize; 2]) -> Result<Arc<Picture>, String> {
+    /// that has no picture yet, and the camera it was drawn from: that of the
+    /// last one until the next is drawn.
+    pub fn sky_by_itself(&mut self, camera: &Camera, size: [usize; 2]) -> Result<(Camera, Arc<Picture>), String> {
         let paint = self.sky_paint(ROWS[0])?;
         let shown = self.sky_seen().unwrap_or_default();
-        if let Some((of, by, from, picture)) = &self.sky_screen.outsides.alone
-            && Arc::ptr_eq(of, &paint)
-            && same(by, &shown)
-            && from == camera
-            && [picture.width as usize, picture.height as usize] == size
-        {
-            return Ok(Arc::clone(picture));
-        }
-        let picture = Arc::new(from_the_eye(&paint, &shown, camera, size));
-        self.sky_screen.outsides.alone = Some((paint, shown, *camera, Arc::clone(&picture)));
-        Ok(picture)
+        let aside = self.reads_kept_aside();
+        let key = Of { paint, shown, camera: *camera, size, trouble: None };
+        let of = key.clone();
+        let alone = &mut self.sky_screen.outsides.alone;
+        let job = || move || from_the_eye(&of.paint, &of.shown, &of.camera, of.size);
+        let made = alone.get(&key, aside, job).map(|(of, picture)| (of.camera, Arc::clone(picture)));
+        made.ok_or_else(|| on_its_way(alone.stopped(&key)))
     }
 
     /// The original pictures behind this layer, before thumbnail rendering.
@@ -230,27 +272,51 @@ impl App {
 
     /// A small picture of the layer `id` as it is now, and the name it goes
     /// by where the window keeps its pictures. Made again when its look
-    /// changes, and not while it is dragged.
+    /// changes, and not while it is dragged; the one it had stands until the
+    /// next is made, one layer at a time.
     pub fn sky_small_picture(&mut self, id: &str) -> Option<(String, Arc<Picture>)> {
+        self.sky_pictures_follow();
         // The mark after it: no name begins with another's key.
         let key = format!("sky-face-{id}#");
         let layer = self.level_sky()?.layer(id)?.clone();
         let held = self.sky_holds();
-        if let Some((_, face)) = self.sky_screen.outsides.faces.get(id).filter(|(was, _)| held || same_face(was, &layer)) {
-            return Some((key, Arc::clone(face)));
+        let had = |app: &Self| app.sky_screen.outsides.faces.get(id).cloned();
+        if let Some((_, face)) = had(self).filter(|(was, _)| held || same_face(was, &layer)) {
+            return Some((key, face?));
         }
+        let aside = self.reads_kept_aside();
+        let of = (id.to_owned(), layer.clone());
         let made = if matches!(layer.kind, Kind::Piece(_)) {
             let shown = self.sky_seen().ok()?;
-            let at = shown.scene.pieces.iter().position(|p| p.id == id)?;
-            tile_of(&Shown { scene: Scene { pieces: vec![shown.scene.pieces[at].clone()], ..Scene::default() }, paints: vec![shown.paints[at].clone()], ..Shown::default() })?
+            // The pieces of the sky before this change have the look it had.
+            let at = shown.scene.pieces.iter().position(|p| p.id == id).filter(|_| self.sky_seen_now());
+            let Some(at) = at else { return Some((key, had(self)?.1?)) };
+            let tile = move || {
+                let scene = Scene { pieces: vec![shown.scene.pieces[at].clone()], ..Scene::default() };
+                tile_of(&Shown { scene, paints: vec![shown.paints[at].clone()], ..Shown::default() }).map(Arc::new)
+            };
+            let face = &mut self.sky_screen.outsides.face;
+            face.get(&of, aside, || tile).map(|(of, made)| (of.clone(), (**made).clone()))
         } else {
             let loaded = Arc::clone(self.pairing.environment.own.loaded());
-            face(self.level_sky()?, &layer, loaded.pictures())?
+            let (sky, painted) = (self.level_sky()?.clone(), layer.clone());
+            let small = move || face(&sky, &painted, loaded.pictures()).map(Arc::new);
+            let face = &mut self.sky_screen.outsides.face;
+            face.get(&of, aside, || small).map(|(of, made)| (of.clone(), (**made).clone()))
         };
-        let made = Arc::new(made);
-        self.sky_screen.outsides.faces.insert(id.to_owned(), (layer, Arc::clone(&made)));
-        Some((key, made))
+        // What came in may be another layer's, which asked before this one.
+        if let Some(((whose, of), made)) = made
+            && self.level_sky()?.layer(&whose).is_some_and(|now| same_face(now, &of))
+        {
+            self.sky_screen.outsides.faces.insert(whose, (of, made));
+        }
+        Some((key, had(self)?.1?))
     }
+}
+
+/// Why there is no picture yet.
+fn on_its_way(stopped: bool) -> String {
+    if stopped { "Drawing it stopped".to_owned() } else { READING.to_owned() }
 }
 
 /// Whether they are the same pieces: most often they are the same ones.

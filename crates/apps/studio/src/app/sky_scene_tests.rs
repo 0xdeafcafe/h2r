@@ -53,3 +53,29 @@ fn a_piece_whose_level_is_still_read_is_not_left_out_of_the_sky() {
     let why = skies.at_home(&cut).unwrap_err();
     assert!(is_reading(&why), "what is done with it waits: {why}");
 }
+
+#[cfg(feature = "native")]
+#[test]
+fn a_piece_that_is_put_in_has_its_level_read_off_the_windows_thread() {
+    use crate::perf::{reads_files, watched::watch};
+    let mut app = App::new();
+    app.loads.background = true;
+    app.sky_scene.skies = Some(Arc::new(Skies::new(Box::new(|map: &str| {
+        reads_files("a whole level");
+        Err(format!("the disc has no {map}"))
+    }))));
+    let cut = GameCut { map: "yard".into(), model: "m".into(), section: 0, part: 0, bit: None, shader: "s".into() };
+    let add = Deed::Add { new: New::Game(cut), goes: Goes::default() };
+    let click = watch(|| app.sky_do(add).expect("it waits for its level"));
+    assert_eq!(click.reads, [""; 0], "the click reads nothing itself");
+    assert!(app.sky_waits());
+    for _ in 0..5_000 {
+        let tick = watch(|| app.sky_waits_tick());
+        assert_eq!(tick.reads, [""; 0], "nor does a frame after it");
+        if !app.sky_waits() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the level was never read");
+}

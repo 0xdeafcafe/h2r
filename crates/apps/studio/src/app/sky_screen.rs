@@ -14,6 +14,7 @@ use sky_edit::{GameCut, Kind, Layer, Op, Piece, Place, Sky, Worth, angles, day};
 
 use super::App;
 use super::art_reads::READING;
+use super::kept_read::Kept;
 use super::map_pack::Picture;
 use super::sky_list::{Item, NO_PICK};
 use super::sky_outside::Outside;
@@ -91,14 +92,24 @@ struct Rework {
 }
 
 /// The pictures of the sky Studio draws itself, each with what it is of
-/// ([`super::sky_outside`]).
+/// ([`super::sky_outside`]). They are made on a thread, and the last one
+/// stands until the next is in.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Outsides {
+    /// The level they are of.
+    pub map: Option<String>,
+    /// The files of the sky the paint was last made with.
+    pub files: Option<Arc<starter_map::sky::Loaded>>,
     /// The paint of a sky without its pieces at an hour, so many rows of it.
-    pub paint: Option<(Sky, f32, usize, Arc<skybox::Picture>)>,
-    pub last: Option<(Arc<skybox::Picture>, Arc<Shown>, Arc<Outside>)>,
-    pub alone: Option<(Arc<skybox::Picture>, Arc<Shown>, skybox::Camera, Arc<Picture>)>,
-    pub faces: std::collections::HashMap<String, (Layer, Arc<Picture>)>,
+    pub paint: Kept<(Sky, f32, usize), Result<Arc<skybox::Picture>, String>>,
+    /// The pieces of the sky at an hour, for a window that does not stop for
+    /// a level to be read; one that has no thread has them in [`Seen`].
+    pub cut: Kept<(Sky, f32), Shown>,
+    pub last: Kept<super::sky_outside::Of, Outside>,
+    pub alone: Kept<super::sky_outside::Of, Picture>,
+    /// The small pictures of the layers, and the one that is made now.
+    pub faces: std::collections::HashMap<String, (Layer, Option<Arc<Picture>>)>,
+    pub face: Kept<(String, Layer), Option<Arc<Picture>>>,
 }
 
 /// Whether two layers have one look, wherever either stands.
@@ -668,10 +679,16 @@ impl App {
     }
 
     /// The pieces of the level's own sky at the hour it stands at, cut again
-    /// only when either changed, or when a level that one is of came in.
+    /// only when either changed, or when a level that one is of came in. A
+    /// window that is drawn has them cut on a thread, which reads the levels
+    /// they are of: until then the last ones stand, and with none yet each is
+    /// being read.
     pub fn sky_seen(&mut self) -> Result<Arc<Shown>, String> {
         let hour = self.sky_hour_drawn();
         let sky = self.level_sky().cloned().ok_or(super::environment::level_sky::NONE)?;
+        if self.reads_kept_aside() {
+            return self.sky_seen_aside(sky, hour);
+        }
         let landed = |app: &mut Self| app.skies().map_or(0, |skies| skies.landed());
         let seen = self.sky_screen.seen.as_ref().filter(|s| s.hour == hour && s.sky == sky);
         let seen = seen.map(|s| (Arc::clone(&s.shown), s.landed));
@@ -692,6 +709,34 @@ impl App {
         let shown = Arc::new(shown);
         self.sky_screen.seen = Some(Seen { sky, hour, landed, shown: Arc::clone(&shown) });
         Ok(shown)
+    }
+
+    fn sky_seen_aside(&mut self, sky: Sky, hour: f32) -> Result<Arc<Shown>, String> {
+        if sky.pieces().next().is_none() {
+            return Ok(Arc::default());
+        }
+        self.sky_pictures_follow();
+        let skies = self.need_skies()?;
+        let loaded = Arc::clone(self.pairing.environment.own.loaded());
+        let key = (sky, hour);
+        let (sky, hour) = key.clone();
+        let cut = &mut self.sky_screen.outsides.cut;
+        let job = || move || skies.shown(&sky, &loaded.files, hour);
+        if let Some(shown) = cut.get(&key, true, job).map(|(_, shown)| Arc::clone(shown)) {
+            return Ok(shown);
+        }
+        if cut.stopped(&key) {
+            return Err("cutting them from their levels stopped".to_owned());
+        }
+        let reading = key.0.pieces().map(|(layer, _)| layer.id.clone()).collect();
+        Ok(Arc::new(Shown { reading, ..Shown::default() }))
+    }
+
+    /// Whether [`App::sky_seen`] answers of the sky as it is now, at whatever
+    /// hour.
+    pub(super) fn sky_seen_now(&self) -> bool {
+        let cut = &self.sky_screen.outsides.cut;
+        !self.reads_kept_aside() || cut.last().is_some_and(|((of, _), _)| self.level_sky() == Some(of))
     }
 
     /// Which way what is picked is, from the eye.

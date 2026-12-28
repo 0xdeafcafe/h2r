@@ -11,6 +11,7 @@ use editor_core::map_groups::MapGroup;
 use sky_edit::Kind;
 
 use super::{LOOKED, told};
+use crate::app::kept_read::Kept;
 use crate::app::map_pack::Picture;
 use crate::app::sky_outside::{camera, draw_outside, reach};
 use crate::app::sky_place::{self, Bring, TakeTo};
@@ -69,15 +70,15 @@ enum Does {
     Keep,
 }
 
-/// The picture from outside, and what it was drawn of.
-struct Drawn {
+/// What the picture from outside is drawn of.
+#[derive(Clone, PartialEq)]
+struct Of {
     map: String,
     hour: Option<u8>,
     orbit: [f32; 2],
     far: f32,
     alone: Option<String>,
     size: [usize; 2],
-    picture: Arc<Picture>,
 }
 
 pub(super) struct Open {
@@ -105,7 +106,7 @@ pub(super) struct Open {
     orbit: [f32; 2],
     far: f32,
     side: Option<f32>,
-    drawn: Option<Drawn>,
+    drawn: Kept<Of, Picture>,
     folded: [bool; 2],
 }
 
@@ -129,7 +130,7 @@ impl Default for Open {
             orbit: [35.0, 14.0],
             far: 2.6,
             side: None,
-            drawn: None,
+            drawn: Kept::default(),
             folded: [false; 2],
         }
     }
@@ -511,19 +512,22 @@ impl Open {
         }
     }
 
-    /// The picture from outside, drawn again when something of it is another.
+    /// The picture from outside, drawn again on a thread when something of it is
+    /// another: the one before stands until that is in, unless it is of another
+    /// level.
     fn outside(&mut self, cx: &mut Cx<'_, '_>, looked: &Looked, room: [f32; 2]) -> Option<dear_imgui_rs::TextureId> {
         let size = room.map(|v| v.round().max(16.0) as usize);
         // The one the pointer was on in the frame before.
         let alone = self.alone.clone().filter(|id| looked.shown.scene.pieces.iter().any(|p| p.id == *id));
-        let same = |d: &Drawn| d.map == looked.map && d.hour == looked.hour && d.orbit == self.orbit && d.far == self.far && d.alone == alone && d.size == size;
-        if !self.drawn.as_ref().is_some_and(same) {
-            let radius = reach(&looked.shown);
-            let canvas = draw_outside(&looked.paint, &looked.shown, &camera(self.orbit, self.far, radius), radius, size, alone.as_deref());
-            let picture = Arc::new(picture_of(&canvas));
-            self.drawn = Some(Drawn { map: looked.map.clone(), hour: looked.hour, orbit: self.orbit, far: self.far, alone, size, picture });
-        }
-        let picture = Arc::clone(&self.drawn.as_ref()?.picture);
+        let key = Of { map: looked.map.clone(), hour: looked.hour, orbit: self.orbit, far: self.far, alone, size };
+        let of = key.clone();
+        let (paint, shown) = (Arc::clone(&looked.paint), Arc::clone(&looked.shown));
+        let job = || move || {
+            let radius = reach(&shown);
+            picture_of(&draw_outside(&paint, &shown, &camera(of.orbit, of.far, radius), radius, of.size, of.alone.as_deref()))
+        };
+        let drawn = self.drawn.get(&key, cx.app.reads_kept_aside(), job).filter(|(of, _)| of.map == looked.map);
+        let picture = Arc::clone(drawn?.1);
         cx.studio.map_list.picture(cx.gpu, "skybox-open-outside#", &picture)
     }
 
