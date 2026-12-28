@@ -252,12 +252,16 @@ fn strip(cx: &mut Cx<'_, '_>) {
     if Tool::new("forge-strip-level", Icon::Level, "Level", "Leaves Forge and returns to the level").show(ui) {
         cx.actions.push(Action::LeaveForge);
     }
-    for (id, icon, name, does) in [
-        ("forge-strip-links", Icon::Link, "Links", "Connect placed objects"),
-        ("forge-strip-nav", Icon::Path, "Nav", "Build and inspect the navigation mesh"),
-        ("forge-strip-ai", Icon::Encounter, "AI", "Set up AI encounters"),
+    use agent_proto::forge::Tool as MonitorTool;
+    for (kind, id, icon, name, does) in [
+        (MonitorTool::Links, "forge-strip-links", Icon::Link, "Links", "Connect placed objects"),
+        (MonitorTool::Nav, "forge-strip-nav", Icon::Path, "Nav", "Build and inspect the navigation mesh"),
+        (MonitorTool::Ai, "forge-strip-ai", Icon::Encounter, "AI", "Work with AI markers"),
     ] {
-        Tool::new(id, icon, name, does).off(Some("Use this tool in the game's Forge session")).show(ui);
+        let off = (!cx.app.forge_game()).then_some("Start this level in Forge to use the monitor's tools");
+        if Tool::new(id, icon, name, does).off(off).on(cx.app.forge_variants.live.tool == Some(kind)).show(ui) {
+            cx.actions.push(Action::Forge(ForgeAction::Tool(kind)));
+        }
     }
     let lit = cx.app.lighting == scenario_edit::native_view::Lighting::Game;
     if Tool::new("forge-strip-light", Icon::Light, "Light", "Switches the level lighting").switch(lit).show(ui) {

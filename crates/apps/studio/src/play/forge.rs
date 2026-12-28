@@ -8,8 +8,8 @@
 
 use std::time::{Duration, Instant};
 
-use agent_proto::forge::method;
-use serde_json::Value;
+use agent_proto::forge::{Tool, method};
+use serde_json::{Value, json};
 
 use super::link::Purpose;
 use super::{Play, launch};
@@ -45,6 +45,27 @@ impl Play {
         }
     }
 
+    pub(super) fn forge_tool(&self, app: &mut App, tool: Tool) {
+        if self.on_own_game(app) {
+            if let Err(why) = self.require_method(method::TOOL) {
+                app.error(why);
+                return;
+            }
+            self.call(method::TOOL, json!({ "tool": tool }), Purpose::ForgeTool);
+        }
+    }
+
+    pub(super) fn forge_tool_answer(&self, app: &mut App, method: &str, result: Result<Value, agent_proto::RpcError>) {
+        match result {
+            Ok(reply) => {
+                app.forge_variants.live.tool = reply.get("tool")
+                    .and_then(|tool| serde_json::from_value::<Tool>(tool.clone()).ok());
+            }
+            Err(error) if method == method::TOOL => app.error(error.message),
+            Err(_) => app.forge_variants.live.tool = None,
+        }
+    }
+
     /// [`pair::Request::ForgeThings`]: the own game's things again.
     pub(super) fn forge_things(&mut self, app: &mut App) {
         if self.on_own_game(app) {
@@ -74,10 +95,14 @@ impl Play {
         let running = app.forge_game();
         if !running {
             app.forge_variants.live.pool = None;
+            app.forge_variants.live.tool = None;
         }
         if let Some(next) = pool_due(running, now, self.next_forge_pool) {
             self.next_forge_pool = next;
             self.call(method::CAPACITY, Value::Null, Purpose::ForgeCapacity);
+            if self.has_method(method::TOOL) {
+                self.call(method::STATUS, Value::Null, Purpose::ForgeTool);
+            }
         }
     }
 

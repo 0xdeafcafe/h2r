@@ -2607,6 +2607,16 @@ impl Editor {
         sheet::link(&self.endpoint(from), &self.endpoint(to), &writes)
     }
 
+    pub(super) fn choose_tool(&mut self, tick: u32, tool: ToolKind) -> Result<(), String> {
+        if self.busy() {
+            return Err("Wait for the current Forge action to finish.".into());
+        }
+        if self.area.is_some() || self.tool.draft.is_some() {
+            return Err("Finish or cancel the current resize first.".into());
+        }
+        self.choose(tick, Choice::Tool(tool))
+    }
+
     /// A screen's choice.
     fn choose(&mut self, tick: u32, choice: Choice) -> Result<(), String> {
         self.recent.remember(&choice, &self.prefabs);

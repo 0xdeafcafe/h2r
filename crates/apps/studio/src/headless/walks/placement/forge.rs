@@ -205,7 +205,12 @@ fn forge_spawn_variant() -> Result<()> {
                 "launch": "Start h2 play with the same disc, --offline, --data pointing to this game folder, --level coagulation --editor --forge and --map-variant pointing to the variant above.",
                 "calls": [
                     ["session.wait", {"until": {"phase":"gameplay", "map_ticks":30}, "timeout_ms":120000}],
-                    ["forge.things", {}], ["render.capture", {}]
+                    ["forge.things", {}],
+                    ["forge.tool", {"tool":"links"}], ["forge.status", {}],
+                    ["forge.tool", {"tool":"nav"}], ["forge.status", {}],
+                    ["forge.tool", {"tool":"ai"}], ["forge.status", {}],
+                    ["forge.tool", {"tool":"objects"}], ["forge.status", {}],
+                    ["render.capture", {}]
                 ]
             }))
         });

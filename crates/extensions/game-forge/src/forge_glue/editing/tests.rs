@@ -558,6 +558,22 @@ fn tools_and_settings_open_and_their_choices_set_the_tool() {
     assert_eq!(e.status()["axes"], "local");
 }
 
+#[test]
+fn remote_monitor_tool_choices_leave_the_variant_alone() {
+    let mut e = editor();
+    let before = e.session.head();
+    for (tool, name) in [
+        (ToolKind::Links, "links"),
+        (ToolKind::Nav, "nav"),
+        (ToolKind::Ai, "ai"),
+        (ToolKind::Objects, "objects"),
+    ] {
+        e.choose_tool(1, tool).unwrap();
+        assert_eq!(e.status()["tool"], name);
+        assert_eq!(e.session.head(), before);
+    }
+}
+
 /// Back's command opens the Forge menu while the monitor flies, on the
 /// tab it was left on; in the player's body it is refused by name.
 #[test]

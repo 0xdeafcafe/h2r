@@ -285,6 +285,7 @@ pub enum Request {
     /// A Forge document edit for the own game in Forge: `forge.propose`.
     ForgePropose(forge_doc::Op),
     ForgeProposeBatch(Vec<forge_doc::Op>),
+    ForgeTool(agent_proto::forge::Tool),
     /// The own game in Forge's things: `forge.things`.
     ForgeThings,
     /// `stage.open`: the own game, in editor mode, on the content stage's
@@ -385,7 +386,7 @@ impl Request {
             | Self::TryMix { .. } | Self::Launch(_) | Self::LaunchSimulation { .. } if !link.can_play => {
                 Some("open a scenario first, and wait for the game link and any playtest to finish")
             }
-            Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings
+            Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeTool(_) | Self::ForgeThings
                 if !link.own.as_ref().is_some_and(|o| o.forge && o.running) =>
             {
                 Some("the editor has no own game in Forge: start one from the Game panel (Forge) or with game.start {forge: true}")

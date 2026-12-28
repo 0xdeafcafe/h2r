@@ -95,6 +95,8 @@ pub enum Purpose {
     Forge,
     /// The own game in Forge's `forge.things` (`play::forge`).
     ForgeThings,
+    /// The own game's monitor tool, selected or read (`play::forge`).
+    ForgeTool,
     /// The own game in Forge's `forge.capacity`: its object pool (`play::forge`).
     ForgeCapacity,
     /// One `vr.grip.set` or `vr.grip.reset` of the grip inspector (`play::grip`).

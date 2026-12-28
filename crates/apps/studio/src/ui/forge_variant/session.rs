@@ -4,6 +4,7 @@ use crate::app::live_account::LiveAction;
 use crate::app::forge_variants::parse_target;
 use crate::theme;
 use crate::ui::kit::{bar as kit_bar, button, feedback, overlay, tips, words};
+use agent_proto::forge::Tool as MonitorTool;
 
 pub(super) fn budget(ui: &Ui, app: &App, open: &Open, state: &mut ForgeVariantUi) {
     if !band(ui, state, "forge-budget", "Budget", "This variant", true) {
@@ -188,21 +189,34 @@ pub(super) fn tools(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         None
     };
 
+    let remote_off = (!app.forge_game()).then_some("Start this level in Forge to use the monitor's tools");
     let kinds = [
         (Icon::Crate, "Objects", "forge-tool-objects", "Open the variant's object editor in Studio", objects_off),
-        (Icon::Link, "Links", "forge-tool-links", "Connect placed objects", Some("Choose Links in the game's Forge tools")),
-        (Icon::Path, "Nav", "forge-tool-nav", "Build and inspect the navigation mesh", Some("Choose Nav in the game's Forge tools")),
-        (Icon::Encounter, "AI", "forge-tool-ai", "Set up AI encounters", Some("Choose AI in the game's Forge tools")),
+        (Icon::Link, "Links", "forge-tool-links", "Connect placed objects in the Forge session", remote_off),
+        (Icon::Path, "Nav", "forge-tool-nav", "Build and inspect the navigation mesh in the Forge session", remote_off),
+        (Icon::Encounter, "AI", "forge-tool-ai", "Work with AI markers in the Forge session", remote_off),
         (Icon::Volume, "Volumes", "forge-tool-volumes", "Place barriers and triggers", Some("Forge variants cannot store editable barriers or triggers")),
         (Icon::Effect, "Emitters", "forge-tool-emitters", "Place projectile emitters", Some("Forge variants cannot store projectile emitters")),
         (Icon::Mesh, "Shape", "forge-tool-shape", "Edit level geometry", Some("Forge variants cannot store mesh or collision edits")),
         (Icon::Paint, "Paint", "forge-tool-paint", "Paint level surfaces", Some("Forge variants cannot store surface paint")),
     ];
-    let tiles = kinds.map(|(icon, name, id, does, off)| crate::ui::kit::tile::Tile {
-        id, icon, tip: tips::Tip::new(name, does), on: id == "forge-tool-objects" && editing, off,
+    let tools = [MonitorTool::Objects, MonitorTool::Links, MonitorTool::Nav, MonitorTool::Ai];
+    let picked = app.forge_variants.live.tool.or(editing.then_some(MonitorTool::Objects));
+    let tiles: [crate::ui::kit::tile::Tile<'_>; 8] = std::array::from_fn(|i| {
+        let (icon, name, id, does, off) = kinds[i];
+        crate::ui::kit::tile::Tile {
+            id, icon, tip: tips::Tip::new(name, does), on: tools.get(i).is_some_and(|&tool| Some(tool) == picked), off,
+        }
     });
-    if crate::ui::kit::tile::grid(ui, 4, &tiles) == Some(0) {
-        actions.push(Action::OpenForge);
+    if let Some(i) = crate::ui::kit::tile::grid(ui, 4, &tiles)
+        && let Some(&tool) = tools.get(i)
+    {
+        if tool == MonitorTool::Objects {
+            actions.push(Action::OpenForge);
+        }
+        if app.forge_game() {
+            actions.push(Action::Forge(ForgeAction::Tool(tool)));
+        }
     }
 }
 
@@ -211,6 +225,43 @@ mod tests {
     use super::*;
     use crate::headless::{Headless, ONE_CONTEXT};
     use dear_imgui_rs::Condition;
+    use crate::play::{OwnGame, Play};
+
+    #[test]
+    fn paired_tools_send_the_monitor_choice() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([640.0, 480.0], 1.0).unwrap();
+        let mut app = App::new();
+        let mut link = Play::new().displayed_link(&app).as_ref().clone();
+        link.own = Some(OwnGame {
+            level: "coagulation".into(),
+            socket: "test".into(),
+            editor: true,
+            forge: true,
+            running: true,
+        });
+        app.pairing.link = Some(link.into());
+        let mut actions = Vec::new();
+        let mut draw = |h: &mut Headless, actions: &mut Vec<Action>| {
+            h.draw(|ui| {
+                ui.window("Forge tools").size([420.0, 360.0], Condition::Always)
+                    .build(|| tools(ui, &app, actions));
+            }).unwrap();
+        };
+        draw(&mut h, &mut actions);
+        for (id, tool) in [
+            ("###forge-tool-links", MonitorTool::Links),
+            ("###forge-tool-nav", MonitorTool::Nav),
+            ("###forge-tool-ai", MonitorTool::Ai),
+        ] {
+            let (_, at) = h.scene.find(id).unwrap();
+            for down in [false, false, true, false, false] {
+                h.mouse(at, down);
+                draw(&mut h, &mut actions);
+            }
+            assert_eq!(std::mem::take(&mut actions), [Action::Forge(ForgeAction::Tool(tool))]);
+        }
+    }
 
     #[test]
     fn upload_starts_folded_and_sign_in_opens_the_live_menu() {

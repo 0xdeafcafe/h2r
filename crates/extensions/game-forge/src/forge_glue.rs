@@ -962,6 +962,15 @@ impl LocalApi for Backend {
         controls::enqueue(input)
     }
 
+    fn tool(&self, m: &dyn guest_layout::GuestMemory, tick: u32, tool: agent_proto::forge::Tool) -> Result<(), String> {
+        let mut driver = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !driver.loaded.as_ref().is_some_and(|loaded| loaded.matches(m)) {
+            return Err("Forge tools need the active local session.".into());
+        }
+        let editor = driver.editor.as_mut().ok_or("Forge tools need an open session.")?;
+        editor.choose_tool(tick, tool)
+    }
+
     fn propose(&self, tick: u32, op: Op, was: Option<Sha256>) -> Result<ProposalReply, String> {
         let mut driver = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let Some(e) = driver.editor.as_mut() else {

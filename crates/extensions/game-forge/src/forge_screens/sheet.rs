@@ -290,14 +290,7 @@ pub enum Prop {
 }
 
 /// A tool of the Tools picker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tool {
-    Objects,
-    Links,
-    Nav,
-    /// Aims at the AI ground's markers only.
-    Ai,
-}
+pub use agent_proto::forge::Tool;
 
 /// One row of the Coordinates editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

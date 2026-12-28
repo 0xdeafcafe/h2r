@@ -794,6 +794,10 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#the-browser).
 
 ### Forge variants and items
 
+Use `forge.tool {"tool":"links"}` to queue a monitor tool choice for the
+own game running in Forge. The other tool values are `objects`, `nav` and
+`ai`. The Forge Tools pane reports the confirmed choice.
+
 Edit the open scenario as a map variant with `forge.mode`; turning it off brings the World tool forward, also when the variant stays open as a tab. Browse the Studio picker with `forge.palette`. Save and place selections with
 `forge.prefab.save` and `forge.prefab.place`. See [Forge variants and items](agent-api-workspace.md#forge-variants-and-items).
 

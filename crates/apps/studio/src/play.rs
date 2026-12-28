@@ -2615,6 +2615,7 @@ impl Play {
                 },
                 Request::ForgePropose(op) => self.forge_propose(app, json!({"op": op})),
                 Request::ForgeProposeBatch(ops) => self.forge_propose(app, json!({"ops": ops})),
+                Request::ForgeTool(tool) => self.forge_tool(app, tool),
                 Request::ForgeThings => self.forge_things(app),
                 Request::StartStage => {
                     if let Err(why) = self.start_stage(app) {
@@ -3241,6 +3242,7 @@ impl Play {
             (Purpose::Profiler(jump), result) => self.profiler_answer(app, &jump, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
+            (Purpose::ForgeTool, result) => self.forge_tool_answer(app, method, result),
             (Purpose::ForgeCapacity, result) => self.forge_capacity_answer(app, result),
             (Purpose::Film(what), result) => self.film_answer(app, what, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}
