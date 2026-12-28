@@ -90,6 +90,17 @@ pub struct Made {
     pub sheets: Vec<Sheet>,
 }
 
+/// Of the materials that have a picture, the one most of what `piece` draws
+/// is made of. The first of two that are even.
+pub fn most_worn(piece: &Piece, made: &[Made]) -> Option<u16> {
+    let mut faces: HashMap<u16, usize> = HashMap::new();
+    for (.., material) in triangles(piece) {
+        *faces.entry(material).or_default() += 1;
+    }
+    let worn = |m: &Made| faces.get(&m.material).copied().unwrap_or(0);
+    made.iter().filter(|m| !m.sheets.is_empty()).rev().max_by_key(|m| worn(m)).map(|m| m.material)
+}
+
 /// The triangles `piece` draws, each once: its number, its corners and its
 /// material.
 pub(super) fn triangles(piece: &Piece) -> Vec<(u32, [u32; 3], u16)> {

@@ -46,6 +46,18 @@ fn a_material_has_its_own_faces_and_they_hang_together() {
 }
 
 #[test]
+fn the_material_most_of_the_model_is_made_of_comes_first() {
+    let sheet = || Sheet { name: "Base map".into(), bitmap: TagId(3), image: 0, tile: None };
+    let made = |material, sheets| Made { material, shader: String::new(), sheets };
+    let mut piece = piece();
+    assert_eq!(most_worn(&piece, &[made(0, vec![sheet()]), made(1, vec![sheet()])]), Some(0), "the first of two that are even");
+    piece.model.model.draws[0].index_count = 3;
+    assert_eq!(most_worn(&piece, &[made(0, vec![sheet()]), made(1, vec![sheet()])]), Some(1));
+    assert_eq!(most_worn(&piece, &[made(0, vec![sheet()]), made(1, Vec::new())]), Some(0), "one with no picture has nothing to lay");
+    assert_eq!(most_worn(&piece, &[]), None);
+}
+
+#[test]
 fn a_press_on_the_picture_finds_the_face_there() {
     let laid = Laid::new(&piece(), 0, Tile::default(), [64, 64]);
     // The corner at y -0.5, z -0.5 is at the picture's bottom left.

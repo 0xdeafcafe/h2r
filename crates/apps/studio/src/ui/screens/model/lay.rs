@@ -32,7 +32,7 @@ use crate::app::model_view::bright;
 use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::points::{Loose, Mode, Spot};
 use crate::app::model_view::laid::points::project::Seen;
-use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile, others};
+use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile, most_worn, others};
 use crate::app::model_view::wearers::Wearers;
 use crate::app::model_view::wrap_edit::{Done, Fits, Named, PINNED, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
@@ -190,6 +190,8 @@ struct Read {
     piece: Arc<Piece>,
     tags: u64,
     made: Vec<Made>,
+    /// The one most of the piece is made of.
+    most: Option<u16>,
 }
 
 /// A picture of the material, flat.
@@ -531,7 +533,7 @@ impl Default for Lay {
 }
 
 /// The material to show: the one that is kept while the piece has it, else
-/// the one with the most to it.
+/// the first with a picture.
 fn settled(kept: Option<u16>, made: &[Made]) -> Option<usize> {
     let kept = kept.and_then(|k| made.iter().position(|m| m.material == k));
     kept.or_else(|| made.iter().position(|m| !m.sheets.is_empty())).or_else(|| (!made.is_empty()).then_some(0))
@@ -1153,7 +1155,8 @@ impl Lay {
                 self.material = made.iter().find(|m| Some(&m.shader) == shader.as_ref()).map(|m| m.material);
                 (self.kept, self.again) = (None, false);
             }
-            (self.read, anew) = (Some(Read { piece: piece.clone(), tags, made }), true);
+            let most = most_worn(piece, &made);
+            (self.read, anew) = (Some(Read { piece: piece.clone(), tags, made, most }), true);
         }
         if self.part != desk.part {
             let mut waits = false;
@@ -1173,6 +1176,8 @@ impl Lay {
         self.material = self.goes_to.take().or(self.material);
         (self.tag, self.off) = (Some(f.tag), cx.app.wrap_off(f.tag));
         let Some(read) = &self.read else { return };
+        let has = |material: &u16| read.made.iter().any(|m| m.material == *material);
+        self.material = self.material.filter(has).or(read.most);
         let Some(made) = settled(self.material, &read.made).map(|n| &read.made[n]) else {
             self.shows = None;
             return;

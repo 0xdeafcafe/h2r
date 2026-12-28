@@ -201,12 +201,12 @@ fn pictures(tag: &ShaderTag, names: &Names, find: impl Fn(&str) -> Option<TagId>
     all
 }
 
-/// Which of the materials of `user` is meant: the one that was in front, the
-/// one the picture was come to from, or its first.
+/// Which of the materials of `user` is meant: the one that was in front, or
+/// the one the picture was come to from.
 fn which<'a>(user: &'a User, kept: Option<&str>, from: &[String]) -> Option<&'a String> {
     let all = &user.shaders;
     let came = |s: &&String| from.iter().any(|f| f.strip_prefix("shad:").is_some_and(|f| f.eq_ignore_ascii_case(s)));
-    all.iter().find(|s| Some(s.as_str()) == kept).or_else(|| all.iter().find(came)).or(all.first())
+    all.iter().find(|s| Some(s.as_str()) == kept).or_else(|| all.iter().find(came))
 }
 
 /// What was read of the material last, and of which state of the tags.
@@ -216,6 +216,9 @@ type Read = ((MapKey, u64, String, String), Got<Arc<Material>>);
 pub(crate) struct PictureMaterial {
     /// The one in front, by path.
     kept: Option<String>,
+    /// The one that is meant while none was asked for, of which map, picture
+    /// and thing.
+    best: Option<((MapKey, String, String), String)>,
     read: Option<Read>,
 }
 
@@ -241,7 +244,10 @@ impl App {
         };
         let user = on.or(users.first()).ok_or("Nothing in this level wears it, so it is in no material")?;
         let from = self.bitmap_preview_from();
-        let path = which(user, self.picture_material.kept.as_deref(), &from).ok_or("What wears it has no material")?.clone();
+        let path = match which(user, self.picture_material.kept.as_deref(), &from) {
+            Some(path) => path.clone(),
+            None => self.best_material(&tag, user)?,
+        };
         let key = (self.art_map(), self.shown_tags().rev(), tag, path);
         if let Some((k, read)) = &self.picture_material.read
             && *k == key
@@ -254,6 +260,36 @@ impl App {
         }
         self.picture_material.read = Some((key, read.clone()));
         read
+    }
+
+    /// The material of `user` that has the most to paint beside the picture in
+    /// `front`: a car's paint, and not the glass that takes its mask from the
+    /// same picture. The first of those that are even.
+    fn best_material(&mut self, front: &str, user: &User) -> Got<String> {
+        let first = user.shaders.first().ok_or("What wears it has no material")?;
+        if user.shaders.len() == 1 {
+            return Ok(first.clone());
+        }
+        let key = (self.art_map(), front.to_owned(), user.key());
+        if let Some((k, path)) = &self.picture_material.best
+            && *k == key
+        {
+            return Ok(path.clone());
+        }
+        let mut best = (0, first);
+        for path in &user.shaders {
+            let has = match self.read_material(front, path) {
+                Ok(made) => made.on.map_or(0, |_| made.paints().len()),
+                Err(why) if is_reading(&why) => return Err(why),
+                Err(_) => 0,
+            };
+            if has > best.0 {
+                best = (has, path);
+            }
+        }
+        let path = best.1.clone();
+        self.picture_material.best = Some((key, path.clone()));
+        Ok(path)
     }
 
     fn read_material(&self, front: &str, path: &str) -> Got<Material> {
@@ -370,10 +406,10 @@ mod tests {
             weapon: None,
             surface: None,
         };
-        let is = |kept, from: &[&str]| which(&user, kept, &from.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()).cloned().unwrap();
-        assert_eq!(is(None, &["weap:mace"]), "a\\head");
-        assert_eq!(is(None, &["shad:a\\haft", "weap:mace"]), "a\\haft");
-        assert_eq!(is(Some("a\\head"), &["shad:a\\haft"]), "a\\head");
-        assert_eq!(is(Some("b\\other"), &[]), "a\\head");
+        let is = |kept, from: &[&str]| which(&user, kept, &from.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()).cloned();
+        assert_eq!(is(None, &["weap:mace"]), None, "none was asked for");
+        assert_eq!(is(None, &["shad:a\\haft", "weap:mace"]).as_deref(), Some("a\\haft"));
+        assert_eq!(is(Some("a\\head"), &["shad:a\\haft"]).as_deref(), Some("a\\head"));
+        assert_eq!(is(Some("b\\other"), &[]), None);
     }
 }
