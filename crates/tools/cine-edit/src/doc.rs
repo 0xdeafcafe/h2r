@@ -691,6 +691,7 @@ impl Cinematic {
             walks: Vec::new(),
             held: Vec::new(),
             limits: Vec::new(),
+            lamps: Vec::new(),
         }
     }
 }
