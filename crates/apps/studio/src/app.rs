@@ -176,6 +176,8 @@ pub mod clouds;
 pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
+/// Where the clouds a person changes are kept.
+pub mod clouds_home;
 pub mod clouds_view;
 pub mod sky_tags;
 pub mod world_tag;

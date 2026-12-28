@@ -96,21 +96,21 @@ impl To {
         }
     }
 
-    /// The first layer of clouds is the weather's. One more covers no more of
-    /// the sky than that does.
+    /// The nearest layer of clouds is the weather's. One more covers no more
+    /// of the sky than that does.
     fn clouds(&mut self, made: &Made) {
-        let mut first = true;
-        for layer in &mut self.sky.layers {
+        let is = |hidden: bool| self.sky.layers.iter().rposition(|l| l.hidden == hidden && matches!(l.kind, Kind::Clouds(_)));
+        let lead = is(false).or_else(|| is(true));
+        for (n, layer) in self.sky.layers.iter_mut().enumerate() {
             let Kind::Clouds(clouds) = &mut layer.kind else { continue };
-            if first {
+            if Some(n) == lead {
                 *clouds = made.clouds(clouds);
                 layer.hidden = false;
-                first = false;
             } else if sky_edit::day::at(&clouds.cover, self.hour) > made.cover {
                 clouds.cover = number(made.cover);
             }
         }
-        if first && made.cover > 0.0 {
+        if lead.is_none() && made.cover > 0.0 {
             let id = self.sky.free_id(CLOUDS);
             self.sky.layers.push(Layer::new(id, Kind::Clouds(made.clouds(&Clouds::default()))));
         }

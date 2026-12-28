@@ -10,7 +10,7 @@ level's sky document ([water-and-sky.md](water-and-sky.md), "The sky"):
 | Row | What a weather sets | What stays |
 |---|---|---|
 | Hour | only when the words name one | how the clock runs, the sun's way |
-| Clouds | cover, height, size, raggedness and drift of the first layer of clouds, which is added when there is none | its tint, its seed, stars, moon, ring and pieces |
+| Clouds | cover, height, size, raggedness and drift of the nearest layer of clouds, which is added when there is none | its tint, its seed, stars, moon, ring and pieces |
 | Sun | strength and the glow round it | colour, size, reddening |
 | Sky light | the gradient, with a horizon that is warm under a low sun in fair weather; the light from above and below | a picture behind the sky, which is dimmed and tinted, and a plain colour |
 | Fog | the fog that is everywhere, added when there is none | every fog with a place of its own |
