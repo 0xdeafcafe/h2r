@@ -693,14 +693,14 @@ Code: `api/forge_variants.rs`.
 |---|---|---|
 | `forge.variant.list {query?, limit?}`, `forge.variant.read {asset?}` | read | the variants of every map, and one variant's things with the fields it writes |
 | `forge.variant.set {target, field, value}` | act | a field the variant writes in one undo step. For `games`, use ascending distinct engine indices, at least one of 1, 2, 3, 4, 7, 8, 9. This selects the scenery object, crate or machine and appends its game property. `forge.variant.read` returns the effective `games` array on those objects and null elsewhere |
-| `forge.variant.place {block, item, at}` or `{marker, at}` (a spawn or a goal), `forge.variant.move {target, at}`, `forge.variant.rotate {target, ypr}`, `forge.variant.delete {target}` | act | an op of the open variant; one undo step, sent to the own game in Forge |
+| `forge.variant.place {item, at, block?}` (the block the palette uses without one) or `{marker, at}` (a spawn or a goal), `forge.variant.move {target, at}`, `forge.variant.rotate {target, ypr}`, `forge.variant.delete {target}` | act | an op of the open variant; one undo step, sent to the own game in Forge |
 | `forge.variant.save {package?}` | act | the open variant as a `map-variant` item of a package |
 | `forge.mode {on?}` | act | the open scenario edited as a map variant. `on` true starts it (the open variant of that map, else a new one); false ends it with the scenario as it was and closes the Forge tab unless the variant has unsaved edits; no `on` reads `{on, variant, things}` (the open variant's name and how many things it holds). While on, a call that edits the scenario, its BSP, blocks, tags or scripts is refused `REFUSED` with `Forge mode: <reason>` |
 | `forge.budget` | read | the open variant against the limits: `{on, map, asset, dirty, budget, pool, blocks, hidden}` (`blocks` is each limited block's `left` and `limit`, as the game's budget gives them; `pool` is `{known: true, used, limit}` from the paired game's `forge.capacity`, else `{known: false}` and only the blocks bind; `hidden` lists each area Forge mode does not offer, with its reason). The panel's folded Budget draws the blocks in use from the same counts |
 | `forge.variant.picker {open?}` | act | shows or closes the Open variant dialog of the Forge document (searchable, grouped by map; `forge.variant.list` has its rows and `shell.open {asset}` picks one); `REFUSED` with no variant open; answers `{open}` |
 | `forge.export {path}` | act | the open variant as a variant file at `path` (`.h2mapvariant` added to a path with no extension), after the variant checks and a read back |
 | `forge.palette {category?, query?}`, `forge.items {query?, map?, custom?, limit?}` | read | `forge.palette` returns display `label` alongside canonical `name`, excludes debris and gib tags and accepts `weapons`, `vehicles`, `equipment`, `scenery`, `crates`, `machines`, `spawns`, `goals`, `blockout` (Structure), `natural` or `prefabs`. Omit `category` for all groups. The window opens on Weapons |
-| `forge.prefab.place {name, at}`, `forge.prefab.save {name}` | act | a saved group of items |
+| `forge.prefab.place {name, at}`, `forge.prefab.save {name, targets?}` | act | a saved group of items: those selected, or `targets` |
 
 `session.methods` gives each method's params and result.
 

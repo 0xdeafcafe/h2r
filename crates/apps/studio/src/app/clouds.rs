@@ -264,6 +264,12 @@ pub fn wrote(app: &mut App) {
 /// it. Nothing to do with no draft, or with the tag in the open map (its
 /// edits are the tag document's).
 pub fn discard_draft(app: &mut App) -> Result<(), String> {
+    if crate::app::light_sets::map_of(app).is_none() {
+        // The level was closed: there is nothing to put the source's on.
+        reset_live(app);
+        app.pairing.environment.draft.clouds.clear();
+        return Ok(());
+    }
     let t = find(app)?;
     let (None, Some(saved)) = (t.doc, t.saved) else { return Ok(()) };
     if app.pairing.environment.draft.clouds.is_empty() {

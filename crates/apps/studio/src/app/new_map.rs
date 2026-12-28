@@ -14,6 +14,7 @@ use starter_map::{Kind, Request, Template};
 
 use super::package_journal::{self, as_by};
 use super::past::MapChange;
+use super::ready_work::Kind as ReadyKind;
 use super::world_tool::WorldTool;
 use super::{Action, App};
 
@@ -658,10 +659,18 @@ impl App {
     /// weapons, if it cannot.
     pub(crate) fn bases_refusal(&mut self, template: &Template, kind: Kind) -> Option<String> {
         let level = self.name_of_map(template.common(kind).base);
-        match self.structure_shelf() {
-            Ok(pack) => starter_map::bring::off(template, kind, &level, pack.as_deref().map(|p| &p.index)),
-            Err(why) => Some(why),
+        let pack = match self.structure_shelf() {
+            Ok(pack) => pack,
+            Err(why) => return Some(why),
+        };
+        let index = pack.as_deref().map(|p| &p.index);
+        let why = starter_map::bring::off(template, kind, &level, index)?;
+        if !starter_map::bring::lacks_pack(template, kind, index) {
+            return Some(why);
         }
+        // They may be on their way, a level at a time.
+        self.ready_work.wants(ReadyKind::Structures);
+        self.ready_work.structures_to_come().or(Some(why))
     }
 
     pub(crate) fn starter_picture(&self, base: &str) -> Option<std::sync::Arc<super::map_pack::Picture>> {

@@ -86,10 +86,16 @@ pub fn off(template: &Template, kind: Kind, level: &str, pack: Option<&Index>) -
         return Some(format!("{} has a floor of its own, with no room for them. Start from Ground", template.title));
     }
     let Some(pack) = pack else {
-        return Some("You have no structures yet. Build them from your disc first".into());
+        return Some("You have no structures yet. ick makes them from your disc in the background, and `h2 structures pack` makes them at once".into());
     };
     let base = template.common(kind).base;
     (of_level(pack, base).next().is_none()).then(|| format!("Your structures have none from {level}"))
+}
+
+/// Whether the source's structures are all that `template` lacks.
+pub fn lacks_pack(template: &Template, kind: Kind, pack: Option<&Index>) -> bool {
+    let has = pack.is_some_and(|pack| of_level(pack, template.common(kind).base).next().is_some());
+    kind != Kind::Campaign && template.land.is_some() && !has
 }
 
 /// What the choice does, and what it leaves.

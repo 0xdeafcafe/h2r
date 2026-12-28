@@ -112,6 +112,18 @@ pub(crate) fn turns(app: &mut App, from: Instant, n: u64) -> Instant {
 }
 
 #[test]
+fn a_level_the_disc_has_not_is_said_before_the_run_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), Fake::new().0);
+    app.maps = vec!["Lockout".into(), "midship".into()];
+    app.training.form.maps = vec!["lockout".into(), "halo2/midship".into(), "halo3/guardian".into()];
+    assert_eq!(app.training_off(), None);
+    app.training.form.maps.push("no_such_level".into());
+    let why = app.training_start().unwrap_err();
+    assert_eq!(why, "There is no level called no_such_level: pick one under Maps");
+}
+
+#[test]
 fn a_run_plays_its_steps_and_is_done() {
     let dir = tempfile::tempdir().unwrap();
     let (fake, log) = Fake::new();

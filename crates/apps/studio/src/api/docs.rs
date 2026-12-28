@@ -343,6 +343,11 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     ),
                 ));
             }
+            if t == ToolKind::Scenario && p.bool("discard")? {
+                // Its sky, its words and its cutscenes too, as Discard in the
+                // window's question does.
+                app.pending_beyond_tools(&Action::CloseDoc(Doc::Map), true);
+            }
             app.close_tool(t);
             app.sync_tabs();
             Ok(json!({ "closed": true }))

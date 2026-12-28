@@ -121,6 +121,12 @@ pub fn discard_draft(app: &mut App) -> Result<(), String> {
     if app.pairing.environment.world_draft.is_none() {
         return Ok(());
     }
+    if crate::app::light_sets::map_of(app).is_none() {
+        // The level was closed: there is nothing to put the source's on.
+        app.pairing.environment.world_draft = None;
+        app.pairing.environment.world = None;
+        return Ok(());
+    }
     let t = find(app)?;
     let (None, Some(saved)) = (t.doc, t.saved) else { return Ok(()) };
     if set(app, saved, true).is_err() {

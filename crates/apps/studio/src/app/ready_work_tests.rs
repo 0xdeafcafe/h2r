@@ -56,6 +56,22 @@ fn a_kind_put_first_takes_what_it_needs_and_one_that_is_done_is_refused() {
     assert_eq!(keys(&app)[2], "plans");
 }
 
+#[test]
+fn a_person_who_needs_structures_is_told_how_far_they_are() {
+    let mut app = App::new();
+    assert_eq!(app.ready_work.structures_to_come(), None, "none are being made");
+    app.ready_work.hold(&[(Kind::Structures, 3, 14, "Lockout")]);
+    assert_eq!(
+        app.ready_work.structures_to_come().unwrap(),
+        "The structures of your disc are still being made, 3 of 14 levels done: ask again in a little"
+    );
+    app.ready_work.pause(true);
+    assert!(app.ready_work.structures_to_come().unwrap().contains("press Go on"));
+    app.ready_work.pause(false);
+    app.ready_work.hold(&[(Kind::Structures, 14, 14, "")]);
+    assert_eq!(app.ready_work.structures_to_come(), None);
+}
+
 /// The choice is the person's: it is there in the next ick.
 #[test]
 fn when_things_are_got_ready_is_kept() {

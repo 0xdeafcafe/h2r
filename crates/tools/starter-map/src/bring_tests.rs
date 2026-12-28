@@ -122,6 +122,9 @@ fn it_is_off_with_its_reason() {
     assert!(why("courtyard", Kind::Multiplayer, Some(&none)).unwrap().contains("Start from Ground"));
     assert!(why(crate::FIRST, Kind::Multiplayer, None).unwrap().contains("no structures yet"));
     assert_eq!(why(crate::FIRST, Kind::Multiplayer, Some(&none)).unwrap(), "Your structures have none from Coagulation");
+    let lacks = |t: &str, kind, pack| lacks_pack(&Template::named(t).unwrap(), kind, pack);
+    assert!(lacks(crate::FIRST, Kind::Multiplayer, None) && lacks(crate::FIRST, Kind::Multiplayer, Some(&none)));
+    assert!(!lacks(crate::FIRST, Kind::Campaign, None) && !lacks("courtyard", Kind::Multiplayer, None));
 }
 
 #[test]

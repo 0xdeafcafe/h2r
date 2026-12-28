@@ -211,7 +211,7 @@ fn setup(app: &mut App, p: &P<'_>) -> Reply {
         "name": app.training.name,
         "at_once": app.training.at_once(),
         "rounds_a_step": form.rounds_a_step(),
-        "problems": form.problems(),
+        "problems": app.training_problems(form),
         "choices": {
             "maps": maps,
             "game_types": clanker::game_types().map(|g| g.name()).collect::<Vec<_>>(),

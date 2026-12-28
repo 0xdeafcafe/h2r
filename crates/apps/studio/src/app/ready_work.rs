@@ -268,6 +268,23 @@ impl ReadyWork {
         self.shared.desk.look().rows()
     }
 
+    /// What to tell a person who needs structures the pack has not got: how
+    /// far the pack is, or what keeps it. None when no more are to come.
+    pub(crate) fn structures_to_come(&self) -> Option<String> {
+        let row = self.rows().into_iter().find(|row| row.key == Kind::Structures.key())?;
+        match row.state {
+            State::Done => None,
+            State::Failed(why) => Some(format!("The structures of your disc could not be made: {why}")),
+            _ if self.is_paused() => {
+                Some("The structures of your disc are not all made, and that work is paused: press Go on in Getting ready".into())
+            }
+            _ => {
+                let far = if row.of == 0 { String::new() } else { format!(", {} of {} levels done", row.done, row.of) };
+                Some(format!("The structures of your disc are still being made{far}: ask again in a little"))
+            }
+        }
+    }
+
     /// The kind that is being done among those with no task of their own in
     /// `App::activity`. A worker that rests between two units has not
     /// stopped.
