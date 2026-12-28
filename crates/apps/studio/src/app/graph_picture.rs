@@ -1026,6 +1026,40 @@ pub(crate) fn read_image(
     native_render::load::decode_first(map, files, id)
 }
 
+/// One mark of bitmap `id`, as a decal lays it: its first sequence's first
+/// sprite, cut out of the image it is in. A bitmap with no sprites is a mark
+/// as it is.
+pub(crate) fn read_mark(
+    map: &mut AnyMap,
+    files: &mut assets::ResourceFiles,
+    id: TagId,
+) -> Option<Image> {
+    let sprite = match tags::DecodedTag::read(map, id).ok()?.data {
+        tags::TagData::Bitmap(b) => b.sequences.first().and_then(|s| s.sprites.first()).map(|p| (p.image_index, p.bounds)),
+        _ => None,
+    };
+    let Some((index, bounds)) = sprite else {
+        return read_image(map, files, id);
+    };
+    let image = native_render::load::decode_image(map, files, id, usize::try_from(index).unwrap_or(0))?;
+    Some(cut_out(&image, bounds))
+}
+
+/// The part of `image` in `[left, right, top, bottom]`, each from 0 to 1. The
+/// whole image when that is no part of it.
+fn cut_out(image: &Image, bounds: [f32; 4]) -> Image {
+    let at = |v: f32, size: u32| (v.clamp(0.0, 1.0) * size as f32).round() as u32;
+    let [left, right] = [bounds[0], bounds[1]].map(|v| at(v, image.width));
+    let [top, bottom] = [bounds[2], bounds[3]].map(|v| at(v, image.height));
+    if left >= right || top >= bottom {
+        return image.clone();
+    }
+    let row = image.width as usize * 4;
+    let across = left as usize * 4..right as usize * 4;
+    let rgba = image.rgba.chunks_exact(row).take(bottom as usize).skip(top as usize).flat_map(|r| &r[across.clone()]).copied().collect();
+    Image::from_rgba(right - left, bottom - top, rgba, Vec::new())
+}
+
 /// The model of `object` as a shape, with the shaders it has now.
 pub(crate) fn read_mesh(
     map: &mut AnyMap,

@@ -79,6 +79,7 @@ pub(crate) type LookKey = (TagId, u64, Shape, LightKey);
 pub(crate) struct ArtReads {
     of: MapKey,
     images: Reads<String, Image>,
+    marks: Reads<String, Image>,
     meshes: Reads<TagId, Mesh>,
     looks: Reads<LookKey, DiscLook>,
     systems: Reads<(TagId, u64), render::System>,
@@ -129,9 +130,23 @@ impl App {
 
     /// The bitmap at `path`, its first image, once it is read.
     pub(crate) fn art_image(&mut self, path: &str) -> Option<Got<Image>> {
+        self.art_picture(path, |art| &mut art.images, graph_picture::read_image)
+    }
+
+    /// One mark of the bitmap at `path`, as a decal lays it, once it is read.
+    pub(crate) fn art_mark(&mut self, path: &str) -> Option<Got<Image>> {
+        self.art_picture(path, |art| &mut art.marks, graph_picture::read_mark)
+    }
+
+    fn art_picture(
+        &mut self,
+        path: &str,
+        of: fn(&mut ArtReads) -> &mut Reads<String, Image>,
+        read: fn(&mut super::edited_map::AnyMap, &mut assets::ResourceFiles, TagId) -> Option<Image>,
+    ) -> Option<Got<Image>> {
         self.art_read(
             &path.to_owned(),
-            |art| &mut art.images,
+            of,
             |app| {
                 let id = tag_api::find_tag(app.shown_tags(), &format!("bitm:{path}"))
                     .ok_or_else(|| format!("this map has no picture {path}"))?;
@@ -141,7 +156,7 @@ impl App {
                 let path = path.to_owned();
                 Ok(move || {
                     let (mut map, mut files) = map.open()?;
-                    graph_picture::read_image(&mut map, &mut files, id)
+                    read(&mut map, &mut files, id)
                         .ok_or_else(|| format!("{path} did not decode"))
                 })
             },
