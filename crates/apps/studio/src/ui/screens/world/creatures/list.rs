@@ -35,17 +35,17 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String, naming: &mut Option<
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
     let none = picked.is_none().then_some("Pick a flock first");
     let copy = Tool::new("flocks-copy", Icon::Duplicate, "Duplicate", "Puts one like it beside it, with an area of its own").off(none);
-    if let Some(pick) = picked.filter(|_| copy.show(ui)) {
+    if copy.show(ui) && let Some(pick) = picked {
         acts.push(Do::Copy(pick.flock()));
     }
     bar::next(ui);
     let go = Tool::new("flocks-go", Icon::Fit, "Go to it", "Brings the camera to what is picked").key(Bound::Own("F")).off(none);
-    if let Some(pick) = picked.filter(|_| go.show(ui)) {
+    if go.show(ui) && let Some(pick) = picked {
         acts.push(Do::Frame(pick));
     }
     bar::next(ui);
     let delete = Tool::new("flocks-delete", Icon::Delete, "Delete", "Takes what is picked out").key(Bound::Own("Delete")).off(none);
-    if let Some(pick) = picked.filter(|_| delete.show(ui)) {
+    if delete.show(ui) && let Some(pick) = picked {
         acts.push(Do::Remove(pick));
     }
     let from = x + w - space::ICON - SEARCH_W;
@@ -184,6 +184,8 @@ mod tests {
             Ok(())
         }).unwrap();
         app.creature_apply(Do::Select(None)).unwrap();
+        let screen = app.frame.panes.key();
+        app.frame.panes.edit(screen).show("flocks", crate::app::panes::Place::Left);
         h.frames(&mut app, 3).unwrap();
         let entry_row = "Entry 2###flocks-0-entry-1";
         let exit_row = "Exit 1###flocks-0-exit-0";
