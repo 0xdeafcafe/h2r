@@ -1116,7 +1116,7 @@ fn a_volume_is_worked_on_in_the_same_pane() {
         app.dispatch(Action::SelectVolume(Some(0)));
         frames(h, app, 3);
         assert_eq!(app.session.selected_volume(), Some(0));
-        for part in ["###volume", "###volume-middle", "###volume-size", "###volume-go", "###volume-uses"] {
+        for part in ["###volume", "###volume-middle", "###volume-size", "###volume-go", "###volume-delete", "###volume-uses", "###volume-find-events"] {
             assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
         }
         let size = |app: &App| app.session.volumes().unwrap().triggers[0].frame.size;
