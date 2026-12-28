@@ -14,6 +14,7 @@ use crate::script::{Button, Step};
 mod geometry;
 mod picture;
 mod world;
+mod workspace;
 
 const SIZE: [f32; 2] = [1440., 900.];
 const OPEN: &str = "##studio-bar>##bar-maps";
