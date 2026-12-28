@@ -20,9 +20,9 @@ use crate::ui::shell::Cx;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS};
 
 /// Search at the right end of the tables under the World.
-pub(super) const SEARCH_W: f32 = size::LIST_SIDE_MIN + size::FIELD;
+pub(super) const SEARCH_W: f32 = size::SHELF_SEARCH;
 
-const GRID_W: f32 = size::VALUE_ROW_BAR + size::ICON;
+const GRID_W: f32 = size::MOVE_FIELD;
 const ANGLE_W: f32 = size::PANE_TOOLS + size::TOOL;
 const AXES_W: f32 = super::view::SHOW_W;
 
