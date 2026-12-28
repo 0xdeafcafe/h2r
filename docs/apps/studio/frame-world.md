@@ -8,13 +8,13 @@ Switch: [Switches](../../runtime/switches.md).
 
 ## One World
 
-The World is one view that edits and plays. It shows the open map's game,
-at rest while editing (`Play::drive_rest`, its simulation unmounted) and
-running in Play. While no game shows the level, the renderer's own process
-draws it with the same tools ([level-view.md](level-view.md)). Studio's
-window itself draws no picture of the level. **Play**, **Walk here** and **Launch** mount
-the simulation in the same game; **Stop** unmounts it and the World stays
-the game's picture at the same camera (`Play::back_to_map`). **Play here**
+The World is one view that edits and plays. While editing, ick draws the level
+itself, in each frame from that frame's camera, whether or not a game rests
+behind it (`Play::drive_rest`, its simulation unmounted). In Play it shows the
+running game's picture, with the same tools
+([level-view.md](level-view.md#who-draws)). **Play**, **Walk here** and **Launch** mount
+the simulation in the same game; **Stop** unmounts it and the World is
+ick's own picture again at the same camera (`Play::back_to_map`). **Play here**
 in Block-out brings the test forward at the camera's ground point. The
 Cinematics page's stage is the one view that draws before the game's first
 frame: Studio's overlays alone, the cutscene's path and the playhead's
@@ -134,8 +134,7 @@ nothing selected leaves Block-out.
 Esc in a text field drops its focus first; a second Esc leaves the mode.
 
 With `game.settings {game_start: "play"}` (tests) the editor waits for
-Play or an explicit launch. Where the renderer's process has no picture
-either, the World says why and offers **Draw it with the game**.
+Play or an explicit launch. Where ick has no picture either, the World says why and offers **Draw it with the game**.
 
 **One editor camera.** Studio's viewport camera is the only editor
 camera. The game is sent its pose and lens every frame it changes (outside Play it is the only camera: no

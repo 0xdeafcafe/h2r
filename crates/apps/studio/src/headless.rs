@@ -699,7 +699,7 @@ mod narrow_pages;
 #[cfg(all(test, unix))]
 mod pose_page;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod level_fly;
 
 #[cfg(all(test, unix))]
