@@ -181,7 +181,7 @@ impl Volume {
         let mut look = None;
         if compact {
             for dial in BANDS.iter().flat_map(|band| band.lines).filter_map(|line| match line {
-                Line::Dial(dial) if matches!(dial.id, COVER | "clouds-height" | "clouds-speed") && dial.there(&seen.now) => Some(dial),
+                Line::Dial(dial) if matches!(dial.id, dials::COVER | "clouds-height" | "clouds-speed") && dial.there(&seen.now) => Some(dial),
                 _ => None,
             }) {
                 done = done.and(self.dial(cx, dial, &seen));
@@ -317,7 +317,7 @@ impl Volume {
         let _off = crate::ui::kit::touch::disabled::off(cx.ui, seen.stays);
         for line in band.lines {
             let result = match line {
-                Line::Dial(dial) if dial.there(&seen.now) && !(compact && matches!(dial.id, COVER | "clouds-height" | "clouds-speed")) => {
+                Line::Dial(dial) if dial.there(&seen.now) && !(compact && matches!(dial.id, dials::COVER | "clouds-height" | "clouds-speed")) => {
                     self.dial(cx, dial, seen)
                 }
                 Line::Tint(tint) => self.tint(cx, tint, seen),

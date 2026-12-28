@@ -158,6 +158,8 @@ impl App {
             checksum: header.checksum,
             kind: header.cache_type,
             game_types,
+            solid,
+            objectives,
         })
     }
 
@@ -182,6 +184,8 @@ impl App {
     /// How near the open level is to its limits, from the `facts` held of it.
     pub(crate) fn level_limits(&mut self, facts: &MapFacts) -> LevelLimits {
         use map::limits::Limits;
+        let structure = self.inspected_structure();
+        let rooms = structure.and_then(|(_, tag)| self.bsp_groups().iter().find(|g| g.tag == tag).map(|g| [g.clusters.len(), ROOMS]));
         let items = self.session.scenario().map_or(0, |s| s.block(scenario_edit::BlockKind::NetgameEquipment).len());
         LevelLimits {
             faces: structure.and_then(|(index, _)| facts.solid_faces(index)).map(|n| [n, geometry_edit::collision_build::Limits::STRUCTURE.surfaces]),
