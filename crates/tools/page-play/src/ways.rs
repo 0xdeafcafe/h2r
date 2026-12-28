@@ -1,7 +1,7 @@
 //! What a press of Play does, and the game types a round is of.
 
 /// A way to play the level that is open. The desktop's are the same, with the
-/// bots' watch and Forge, which a page lacks.
+/// watch over bots and Forge, which a page lacks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Way {
     /// In the level, where the camera is.
@@ -91,4 +91,53 @@ impl GameType {
             Self::Territories => "Territories",
         }
     }
+}
+
+/// How well the bots play, as the game's Clankers page has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Skill {
+    Easy,
+    #[default]
+    Normal,
+    Heroic,
+    Legendary,
+    /// Normal, Heroic and Easy in turn.
+    Mixed,
+}
+
+impl Skill {
+    pub const ALL: [Self; 5] = [Self::Easy, Self::Normal, Self::Heroic, Self::Legendary, Self::Mixed];
+
+    /// The name the game parses (`game::editor_bots::Difficulty::parse`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Easy => "easy",
+            Self::Normal => "normal",
+            Self::Heroic => "heroic",
+            Self::Legendary => "legendary",
+            Self::Mixed => "mixed",
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Easy => "Easy",
+            Self::Normal => "Normal",
+            Self::Heroic => "Heroic",
+            Self::Legendary => "Legendary",
+            Self::Mixed => "Mixed",
+        }
+    }
+}
+
+/// The bots of a round.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Bots {
+    pub count: u8,
+    pub skill: Skill,
+}
+
+impl Bots {
+    /// Sixteen machines in a game, and the person has one.
+    pub const MOST: u8 = 15;
 }

@@ -69,9 +69,19 @@ pub fn start_with(
     if let Some(first) = first {
         handle.want(&first);
     }
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     let spawned = background::spawn("bots-nav", move || {
         worker.run();
     });
+    // The page has one thread and no disk: the worker takes a turn between
+    // frames, and holds the page while it builds the level's one mesh.
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    let spawned = {
+        let mut turn = worker.in_memory(true).log(|line| logging::info!(target: "bots", "{line}")).turns();
+        background::every("bots-nav", std::time::Duration::from_millis(250), move || {
+            if turn() { background::Flow::Continue } else { background::Flow::Stop }
+        })
+    };
     if let Err(e) = spawned {
         logging::info!(target: "bots", "nav meshes not built: {e}");
         return None;

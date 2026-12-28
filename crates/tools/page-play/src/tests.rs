@@ -329,3 +329,46 @@ fn a_call_apart_gives_its_answer_to_whoever_made_it() {
     game.stop();
     assert!(game.take_apart().is_empty(), "an answer of a game that ended is nobody's");
 }
+
+#[test]
+fn a_round_with_bots_runs_once_they_have_joined_it() {
+    let bots = Bots { count: 7, skill: Skill::Heroic };
+    let mut game = Game { way: Way::Round, bots, ..Game::default() };
+    game.play(level(), place(), 0.0);
+    let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
+    assert_eq!(start.setup(), json!({"stem": "lockout", "variant": "slayer", "bots": 7, "skill": "heroic"}));
+    game.tick(0.5);
+    assert!(game.take_asks().is_empty(), "nothing answers before the first picture");
+    game.heard_started(true, 1.0);
+    assert!(!game.running(), "the menu is what the first picture shows");
+    game.tick(1.0);
+    let (id, method, _) = only_call(&mut game);
+    assert_eq!(method, "session.status");
+    game.heard_answer(id, Ok(json!({"phase": "menu"})), 1.1);
+    game.tick(1.2);
+    assert!(game.take_asks().is_empty(), "not at once");
+    game.tick(1.7);
+    let (id, ..) = only_call(&mut game);
+    game.heard_answer(id, Ok(json!({"phase": "gameplay"})), 1.8);
+    assert!(game.running());
+    assert!(matches!(game.take_asks()[..], [Ask::Focus(true)]));
+}
+
+#[test]
+fn bots_play_rounds_alone_and_one_that_never_begins_is_said() {
+    let bots = Bots { count: 3, skill: Skill::Easy };
+    let mut game = Game { bots, ..Game::default() };
+    game.play(level(), place(), 0.0);
+    let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
+    assert_eq!(start.bots, None, "you walk alone");
+    game.stop();
+    game.way = Way::Round;
+    game.play(level(), place(), 0.0);
+    game.heard_started(true, 1.0);
+    game.take_asks();
+    game.tick(1.0);
+    let (id, ..) = only_call(&mut game);
+    game.heard_answer(id, Err("not yet".into()), 1.0 + calls::LOBBY + 1.0);
+    assert_eq!(*game.phase(), Phase::Off);
+    assert!(matches!(&game.take_said()[..], [Said::Bad(why)] if why.contains("bots")));
+}

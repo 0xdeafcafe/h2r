@@ -5,7 +5,7 @@
 
 use dear_imgui_rs::TextureId;
 
-pub use page_play::{Ask, Eye, Game, GameType, Level, Phase, Place, Said, Start, View, Way};
+pub use page_play::{Ask, Bots, Eye, Game, GameType, Level, Phase, Place, Said, Skill, Start, View, Way};
 
 use crate::app::App;
 use crate::app::environment::SunAt;

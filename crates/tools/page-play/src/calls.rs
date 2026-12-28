@@ -10,6 +10,10 @@ pub(crate) const RETRY: f64 = 0.5;
 /// seconds.
 pub(crate) const PATIENCE: f64 = 30.0;
 
+/// How long the bots' round may take to begin after the menu's first picture, in
+/// seconds: the level loads, and where they can walk is worked out.
+pub(crate) const LOBBY: f64 = 240.0;
+
 /// Where a Spartan is put: his eyes, and the way he looks in degrees, as
 /// `sim.state.set` takes them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -102,6 +106,8 @@ pub(crate) enum Kind {
     Walk(Walk),
     /// A step of what is tried ([`crate::Trial`]).
     Trial,
+    /// Whether the round the bots join has begun.
+    Lobby,
     /// Somebody else's, who takes the answer.
     Apart,
     /// Anything else, by what a refusal calls it.

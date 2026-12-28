@@ -80,7 +80,7 @@ const METHODS: &[&str] = &[
 /// tick. None of them touches a file, a thread or std's clock.
 const GROUPS: &[&str] = &[
     "sim.", "hs.", "ui.", "ai.", "pools.", "havok.", "collision.", "anim.", "actors.", "net.", "firefight.", "cheat.",
-    "player.",
+    "player.", "bots.",
 ];
 
 /// Why a method the browser does not answer is refused.
@@ -146,6 +146,7 @@ mod tests {
             "sim.players",
             "ui.stack",
             "hs.eval",
+            "bots.add",
             "profile.trips",
             "profile.faults",
             "profile.stores",

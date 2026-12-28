@@ -6,7 +6,7 @@ use dear_imgui_rs::Ui;
 
 use super::{GameSays, Request, WebStudio};
 use crate::app::shortcuts;
-use crate::play::game::{Ask, GameType, Level, Phase, Picture, Said, Start, View, Way, hour_of, place_of};
+use crate::play::game::{Ask, Bots, GameType, Level, Phase, Picture, Said, Skill, Start, View, Way, hour_of, place_of};
 use crate::play::{page_sync, try_it};
 use crate::ui::interact;
 use crate::ui::kit::button::{self, Split, Stands, Tool};
@@ -25,7 +25,7 @@ const PAUSE_HERE: &str = "Resume the game with your character at the camera";
 /// Why the level's own rows rest while a tag is tried.
 const TRIED: &str = "A tag is tried in the range. End it, and play the level";
 
-const NO_BOTS: &str = "Bots join through a System Link game, which a page has no sockets for. The desktop app has them";
+const ALONE: &str = "Bots play a round. A mission has none";
 
 /// What a press of the Play button does as things stand.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -219,6 +219,26 @@ impl WebStudio {
         }
     }
 
+    fn bot_rows(&mut self, ui: &Ui) {
+        let game = self.editor.game();
+        for n in 0..=Bots::MOST {
+            let words = if n == 0 { "None".to_owned() } else { n.to_string() };
+            if MenuRow::new(&format!("web-bots-{n}"), &words).does("Bots in a round, in this page alone").radio(n == game.bots.count).show(ui) {
+                game.bots.count = n;
+            }
+        }
+    }
+
+    fn skill_rows(&mut self, ui: &Ui) {
+        let game = self.editor.game();
+        for skill in Skill::ALL {
+            let row = MenuRow::new(skill.name(), skill.words()).does("Mixed is Normal, Heroic and Easy in turn");
+            if row.radio(skill == game.bots.skill).show(ui) {
+                game.bots.skill = skill;
+            }
+        }
+    }
+
     /// The ways to play, what can be done in the game that runs, and its end.
     /// They are the Game menu's too.
     pub(super) fn play_rows(&mut self, ui: &Ui) {
@@ -238,7 +258,10 @@ impl WebStudio {
         menu::sub_with_icon(ui, "web-play-types", "Game type", "What a round is played as, from the next start", own_type, Some(Icon::Flag), || {
             self.type_rows(ui);
         });
-        menu::sub_with_icon(ui, "web-play-bots", "Bots", "How many play, and how well", Some(NO_BOTS), Some(Icon::Bot), || {});
+        let alone = mission.then_some(ALONE);
+        menu::sub_with_icon(ui, "web-play-bots", "Bots", "How many play a round with you, from its next start", alone, Some(Icon::Bot), || self.bot_rows(ui));
+        let none = alone.or((self.editor.game().bots.count == 0).then_some("Add a bot first"));
+        menu::sub(ui, "web-play-skill", "Skill of the bots", "How well they play, from the next start", none, || self.skill_rows(ui));
         menu::rule(ui);
         let game = self.editor.game();
         let (running, stop) = (game.running_off(), game.stop_off());

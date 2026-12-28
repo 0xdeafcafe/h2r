@@ -761,3 +761,31 @@ fn a_scan_that_panics_or_fails_leaves_a_marker_and_is_not_repeated() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+/// The page's worker: one mesh a map however often it is asked for, each turn
+/// only what was asked since the last, and not a file.
+#[test]
+fn a_worker_in_memory_builds_once_a_turn_and_writes_nothing() {
+    let dir = tmp("in-memory");
+    let builds: Log = Arc::default();
+    let maps = Arc::new(Mutex::new(vec![("rooms".to_owned(), MP, 21)]));
+    let (worker, handle) = Worker::new(dir.clone(), Box::new(Vec::new));
+    let mut scan = scan_of(Arc::clone(&maps), Arc::clone(&builds));
+    let mut turn = worker.in_memory(true).on_demand(move |name, _| scan().into_iter().find(|s| s.key() == name)).turns();
+    assert!(turn());
+    assert!(builds.lock().unwrap().is_empty(), "nothing was asked for");
+    handle.want("rooms");
+    assert!(turn());
+    // The map loads: the mesh made ahead of it is the one it gets.
+    handle.want_active("rooms", None, u64::MAX);
+    assert!(turn());
+    assert_eq!(*builds.lock().unwrap(), ["rooms"]);
+    // Another build of the level is another mesh.
+    maps.lock().unwrap()[0].2 = 22;
+    handle.want("rooms");
+    assert!(turn());
+    assert_eq!(builds.lock().unwrap().len(), 2);
+    handle.stop();
+    assert!(!turn());
+    assert!(!dir.exists() || std::fs::read_dir(&dir).unwrap().next().is_none(), "no file was written");
+}

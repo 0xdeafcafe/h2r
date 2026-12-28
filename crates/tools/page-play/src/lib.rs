@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 pub use calls::{Eye, Place};
 pub use trial::{Tag, Trial, TrialOp, Trying};
-pub use ways::{GameType, Way};
+pub use ways::{Bots, GameType, Skill, Way};
 
 use calls::{Kind, Sent, Walk};
 use try_range::Kind as TryKind;
@@ -47,6 +47,8 @@ pub struct Start {
     pub way: Way,
     /// The game type of a round, and none on a mission.
     pub variant: Option<&'static str>,
+    /// Who else plays the round: it is hosted as a lobby they join.
+    pub bots: Option<Bots>,
     /// The round never ends: nobody plays it.
     pub endless: bool,
     /// The grid room is played, made over the level for what is tried.
@@ -61,6 +63,10 @@ impl Start {
         let mut setup = json!({"stem": stem});
         if let Some(variant) = self.variant {
             setup["variant"] = json!(variant);
+        }
+        if let Some(bots) = self.bots {
+            setup["bots"] = json!(bots.count);
+            setup["skill"] = json!(bots.skill.name());
         }
         if self.endless {
             setup["timeLimit"] = json!(0);
@@ -111,6 +117,16 @@ pub enum Said {
     Bad(String),
 }
 
+/// The wait between the menu and the round the bots join.
+#[derive(Clone, Copy, Debug, Default)]
+struct Lobby {
+    /// The World was in front as the first picture came.
+    in_view: bool,
+    next: f64,
+    /// None before the first picture.
+    until: Option<f64>,
+}
+
 #[derive(Debug, Default)]
 pub struct Game {
     phase: Phase,
@@ -118,6 +134,8 @@ pub struct Game {
     /// What a press of Play does.
     pub way: Way,
     pub game_type: GameType,
+    /// The bots of the next round; none of them is no bots.
+    pub bots: Bots,
     view: View,
     paused: bool,
     focused: bool,
@@ -127,6 +145,9 @@ pub struct Game {
     walk: Option<Walk>,
     /// The Spartan is out of the level: it runs with nobody in it.
     nobody: bool,
+    /// The first picture came, and it is the menu's: the bots are still to
+    /// join the round it starts.
+    lobby: Option<Lobby>,
     /// What is tried in the grid room, which is the game that runs then.
     trial: Option<Trial>,
     /// Why the last one ended by itself.
@@ -228,7 +249,8 @@ impl Game {
     fn begin(&mut self, way: Way, level: Level, place: Place, now: f64) {
         let variant = (!level.mission && way != Way::Walk).then(|| self.game_type.name());
         let endless = !level.mission && way == Way::Free;
-        self.start(Start { level, way, variant, endless, range: None, size: self.pixels() }, place, now);
+        let bots = (!level.mission && way == Way::Round && self.bots.count > 0).then_some(self.bots);
+        self.start(Start { level, way, variant, bots, endless, range: None, size: self.pixels() }, place, now);
         self.last = Some(way);
     }
 
@@ -239,7 +261,7 @@ impl Game {
     /// Try a tag in the grid room, over what `level` is now. The room is a
     /// game of its own: the one that runs ends.
     pub fn try_it(&mut self, level: Level, trying: Trying, now: f64) {
-        let start = Start { endless: !level.mission, level, way: Way::Walk, variant: None, range: Some(trying.room()), size: self.pixels() };
+        let start = Start { endless: !level.mission, level, way: Way::Walk, variant: None, bots: None, range: Some(trying.room()), size: self.pixels() };
         self.start(start, Place::default(), now);
         self.walk = None;
         self.ended = None;
@@ -291,6 +313,7 @@ impl Game {
             Way::Free => Some(Walk::away(place, now)),
             Way::Round => None,
         };
+        self.lobby = start.bots.map(|_| Lobby::default());
         self.phase = Phase::Starting { words: "Starting the game".to_owned(), share: None };
         self.asks.push(Ask::Start(start));
     }
@@ -309,6 +332,7 @@ impl Game {
         self.focused = false;
         self.walk = None;
         self.nobody = false;
+        self.lobby = None;
         self.trial = None;
         self.calls = calls::Calls::default();
         self.apart.clear();
@@ -403,6 +427,9 @@ impl Game {
             }
             return;
         }
+        if self.lobby.is_some_and(|lobby| lobby.until.is_some() && now >= lobby.next) && !self.calls.waits(|kind| *kind == Kind::Lobby) {
+            self.call(Kind::Lobby, "session.status", json!({}));
+        }
         if !self.running() || self.calls.waits(|kind| matches!(kind, Kind::Walk(_))) {
             return;
         }
@@ -465,12 +492,37 @@ impl Game {
         if !self.starting() {
             return;
         }
+        // A round with bots starts at the menu: its lobby is made there.
+        if let Some(lobby) = &mut self.lobby {
+            *lobby = Lobby { in_view, next: now, until: Some(now + calls::LOBBY) };
+            self.phase = Phase::Starting { words: "The bots join".to_owned(), share: None };
+            return;
+        }
+        self.runs(in_view, now);
+    }
+
+    fn runs(&mut self, in_view: bool, now: f64) {
         self.phase = Phase::Running;
         if let Some(walk) = &mut self.walk {
             walk.from(now);
         }
         if in_view && self.view == View::Spartan && self.trial.is_none() {
             self.focus(true);
+        }
+    }
+
+    /// Whether the round the bots joined has begun.
+    fn heard_lobby(&mut self, got: &Result<Value, String>, now: f64) {
+        let Some(lobby) = &mut self.lobby else { return };
+        if got.as_ref().is_ok_and(|status| status["phase"] == "gameplay") {
+            let in_view = lobby.in_view;
+            self.lobby = None;
+            return self.runs(in_view, now);
+        }
+        lobby.next = now + calls::RETRY;
+        if lobby.until.is_some_and(|until| now > until) {
+            self.said.push(Said::Bad("The round with bots did not start. Play it without them, or try again".to_owned()));
+            self.stop();
         }
     }
 
@@ -536,6 +588,7 @@ impl Game {
                 self.said.push(Said::Bad(format!("The game would not {what}: {why}")));
             }
             (Kind::Apart, got) => self.apart.push((id, got)),
+            (Kind::Lobby, got) => self.heard_lobby(&got, now),
             (Kind::Trial, got) => {
                 let Some(trial) = &mut self.trial else { return };
                 let was = trial.live();

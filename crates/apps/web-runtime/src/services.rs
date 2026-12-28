@@ -110,6 +110,8 @@ mod enabled {
         agent: Option<agent::relay::Relay>,
         /// The Live client, when the page gave a server.
         live: Option<Arc<live_hle::Hle>>,
+        /// What works out where the bots can walk, while a round has any.
+        _nav: Option<bots::autonav::RunningWorker>,
         /// `xapi::service_input` calls that failed.
         input_errors: u64,
     }
@@ -278,9 +280,19 @@ mod enabled {
         let view = render.has_renderer().then(|| game::plan::View { size: draw::output(), ui_layout: render.ui_layout.clone() });
         #[cfg(not(feature = "draw"))]
         let view = None;
-        let live = live.map(|l| install_live(&runtime, &kernel, l)).transpose()?.flatten();
+        let bots = options.play.as_ref().map(bots_asked).transpose()?.flatten();
+        let live = match (&bots, live) {
+            (Some((_, seed)), _) => install_lobby(&runtime, &kernel, *seed)?,
+            (None, Some(live)) => install_live(&runtime, &kernel, live)?,
+            (None, None) => None,
+        };
+        let bots = bots.map(|(request, _)| request);
         let agent = AGENT_WANTED.with(std::cell::Cell::get);
-        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level, played_size)?;
+        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level, played_size, bots)?;
+        let nav = bots.and_then(|_| {
+            let first = options.play.as_ref().map(|play| play.stem.clone());
+            game::bots_nav_auto::start(std::path::Path::new(""), kernel.vfs()?, first)
+        });
         let agent = game.late.agent.as_ref().map(|glue| agent::relay::Relay::new(glue.agent.clone()));
         // The localized-string lookup's providers and the variant list's
         // additions, as boot installs them after its plan: our strings
@@ -309,6 +321,7 @@ mod enabled {
                 game,
                 agent,
                 live,
+                _nav: nav,
                 input_errors: 0,
             })
         });
@@ -753,6 +766,27 @@ mod enabled {
         game::live_glue::install_configured(rt, k, &config, Some(network), None, None).map_err(|e| format!("live: {e:#}"))
     }
 
+    /// The bots a level starts with, and the seed of their lobby's keys.
+    fn bots_asked(play: &crate::options::Play) -> Result<Option<(game::editor_bots::Request, [u8; 32])>, String> {
+        let (Some(count), Some(seed)) = (play.bots, play.seed) else { return Ok(None) };
+        let difficulty = play.skill.as_deref().map(game::editor_bots::Difficulty::parse).transpose()?.unwrap_or_default();
+        Ok(Some((game::editor_bots::Request::new(count, difficulty)?, seed)))
+    }
+
+    /// The network of a level played with bots, as boot gives Studio's own
+    /// game with bots: System Link on loopback, with no server and no
+    /// account. The sockets are the page's in-memory ones, which reach
+    /// nothing outside it (`live_hle`'s `host_memory`), so any port block
+    /// is free.
+    fn install_lobby(rt: &Arc<Runtime>, k: &kernel::Kernel, seed: [u8; 32]) -> Result<Option<Arc<live_hle::Hle>>, String> {
+        live_hle::seed_random(seed);
+        let here = std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 24000);
+        let mut network = live_hle::NetworkConfig::new(here);
+        network.loopback_peers.push(here);
+        let config = live_hle::LiveConfig { enabled: true, ..Default::default() };
+        game::live_glue::install_with_network(rt, k, &config, network, None).map_err(|e| format!("the bots' lobby: {e:#}"))
+    }
+
     /// The feature plan: a player's game from the functions boot builds
     /// its plan with (`game::plan::register_game` over
     /// `game::registration`'s `register_core` and `register_late`, the
@@ -777,6 +811,7 @@ mod enabled {
         menu: Option<crate::levels::Menu>,
         level: Option<game::level_boot::Request>,
         played_size: u64,
+        bots: Option<game::editor_bots::Request>,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let rt = web.runtime();
         let k = web.kernel();
@@ -793,6 +828,8 @@ mod enabled {
                 .map_err(|e| format!("map cache: {e:#}"))?;
             web.grow_caches(cfg.extra_cache_bytes);
         }
+        // With bots the level goes to the lobby's host, not to the level boot.
+        let (level, hosted) = if bots.is_some() { (None, level) } else { (level, None) };
         let nowhere = std::path::Path::new("");
         let served = menu.as_ref().map(|m| m.data.as_path()).unwrap_or(nowhere);
         // First-person and world objects sample the active map through
@@ -831,6 +868,10 @@ mod enabled {
         }
         #[cfg(not(feature = "draw"))]
         let _ = view;
+        if let (Some(request), Some(level)) = (bots, hosted) {
+            game::editor_bots::request(request)?;
+            game::editor_bots::host::install(&mut features, level, request).map_err(|e| format!("{e:#}"))?;
+        }
         let plan = features.build(&hooks::Base).map_err(|conflicts| {
             let c: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
             format!("feature plan refused: {}", c.join("; "))
