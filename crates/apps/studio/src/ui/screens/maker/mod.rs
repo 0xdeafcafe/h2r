@@ -178,7 +178,8 @@ impl Maker {
         }
         let by = isize::from(ui.is_key_pressed(Key::RightArrow)) - isize::from(ui.is_key_pressed(Key::LeftArrow));
         if pressed(Key::Key1) {
-            self.start(cx.app, if cx.app.maker.ui.picture.is_some() { 2 } else { 3 });
+            let picture = if cx.app.maker.ui.picture.is_some() { 2 } else { 3 };
+            self.start(cx.app, picture);
         } else if pressed(Key::Key2) {
             cx.app.make_show(View::Code);
         } else if pressed(Key::Key3) {
