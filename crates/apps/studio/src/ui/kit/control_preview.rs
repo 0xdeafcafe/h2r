@@ -12,20 +12,17 @@ const MENU_SIZE: [f32; 2] = [640.0, 480.0];
 const REFERENCE_STAGE_WIDTH: f32 = 880.0;
 const REFERENCE_FOCAL: f32 = 960.0;
 const REFERENCE_LIFT: f32 = 14.0;
-const PANEL_EDGE: [f32; 4] = theme::rgb(60, 70, 82);
 const SHADOW_OFFSET: f32 = 12.0;
 const SHADOW_BLUR: f32 = 32.0;
 const SHADOW_OPACITY: f32 = 0.6;
-const GROUND_CENTRE: [f32; 4] = theme::rgb(40, 41, 45);
-const GROUND_EDGE: [f32; 4] = theme::rgb(20, 20, 22);
 const GROUND_SEGMENTS: usize = 32;
 
 fn ground(dl: &Paint, on: Touch) {
     let _clip = dl.clip(on.min, on.max);
     let centre = [0, 1].map(|i| (on.min[i] + on.max[i]) * 0.5);
     let half = [0, 1].map(|i| (on.max[i] - on.min[i]) * 0.5);
-    let middle = theme::value_ink(GROUND_CENTRE);
-    let edge = theme::value_ink(GROUND_EDGE);
+    let middle = theme::value_ink(t::HEADSET_CENTRE);
+    let edge = theme::value_ink(t::HEADSET_GROUND);
     // The ellipse reaches the far corners of the stage. Give the
     // rectangle's rim the colour of the ellipse where it crosses it.
     let rim: [_; GROUND_SEGMENTS + 1] = std::array::from_fn(|i| {
@@ -189,7 +186,7 @@ impl Canvas {
                 bar::drop_shadow(frame_min, frame_max, SHADOW_OFFSET, SHADOW_BLUR, SHADOW_OPACITY, |a, b, ink| {
                     touch::fill_value(&dl, a, b, ink);
                 });
-                touch::line(&dl, frame_min, frame_max, PANEL_EDGE);
+                touch::line(&dl, frame_min, frame_max, t::HEADSET_EDGE);
             }
             dl.image(menu, eye.origin, end, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
             let hit = eye.at(aim);

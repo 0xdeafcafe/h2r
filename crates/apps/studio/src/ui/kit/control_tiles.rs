@@ -23,7 +23,6 @@ const PROMPT_HEIGHT: f32 = 76.0;
 const PROMPT_EDGE: f32 = 1.0;
 const PROMPT_INSET: f32 = 20.0;
 const PROMPT_BOTTOM: f32 = 24.0;
-const PROMPT_MENU: [f32; 4] = theme::rgb(3, 21, 45);
 const PICKUP_SHADE: f32 = 1.0 / 3.0;
 const INSPECT_WELL: f32 = 240.0;
 
@@ -420,7 +419,7 @@ fn draw_prompts(ui: &Ui, at: [f32; 2], [w, h]: [f32; 2], prompts: &[Prompt<'_>])
                 size[0],
                 size[1],
                 match i {
-                    0 => PROMPT_MENU,
+                    0 => t::PROMPT_MENU,
                     1 => t::WELL,
                     _ => t::DOCUMENT,
                 },
