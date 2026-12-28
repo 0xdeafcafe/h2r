@@ -1572,7 +1572,16 @@ impl Studio {
         string_ids::draw(ui, app, &mut self.string_ids, actions);
         // Unsaved changes. Its Save can ask about the playlists first.
         let mut pending = app.pending().is_some() && app.edits.picker.is_none() && app.playlist_table.ask.is_none();
-        crate::ui::kit::dialog::Dialog::new(UNSAVED).show(ui, &mut pending, |d| {
+        let unsaved = crate::ui::kit::dialog::Dialog::new(UNSAVED);
+        let title = match app.pending() {
+            Some(Action::CloseDoc(Doc::Ui)) => Some("Close UI Screens?".to_owned()),
+            Some(Action::CloseDoc(doc)) => Some(format!("Close {}?", app.doc_title(*doc))),
+            Some(Action::Quit) => Some("Quit ick?".to_owned()),
+            Some(Action::RestartStudio) => Some("Restart ick?".to_owned()),
+            _ => None,
+        };
+        let unsaved = if let Some(title) = &title { unsaved.title(title) } else { unsaved };
+        unsaved.show(ui, &mut pending, |d| {
             // An exit or a map change: every unsaved edit, one list.
             if app.pending_list().is_some() {
                 pending_edits::draw(ui, d, app);
@@ -1592,7 +1601,7 @@ impl Studio {
                     | Action::OpenAsset { .. }
                     | Action::OpenFields { .. },
                 ) => {
-                    Some("opening another scenario")
+                    Some("opening another level")
                 }
                 Some(Action::OpenPackageEntry(_)) => Some("opening another package"),
                 Some(Action::OpenSource(_) | Action::DropFile { .. } | Action::Drop { .. }) => {
@@ -1610,12 +1619,12 @@ impl Studio {
             let who = match app.pending() {
                 Some(Action::CloseDoc(doc)) => app.doc_title(*doc),
                 _ => match tool {
-                    Surface::Scene => app.loaded_map().unwrap_or("The scenario").to_owned(),
+                    Surface::Scene => app.loaded_map().unwrap_or("The level").to_owned(),
                     Surface::Playlists => "The playlist file".to_owned(),
                     Surface::UiScreens => "The UI screen".to_owned(),
                     Surface::Hud => "The HUD map".to_owned(),
-                    Surface::Tags => "The scenario's tags".to_owned(),
-                    Surface::Scripts => "The scenario's scripts".to_owned(),
+                    Surface::Tags => "The level's tags".to_owned(),
+                    Surface::Scripts => "The level's scripts".to_owned(),
                     Surface::Package => "The package".to_owned(),
                 },
             };
@@ -1668,7 +1677,7 @@ impl Studio {
                 let save = Button::from_label(label, ButtonKind::Primary).does(tip);
                 d.buttons(&[(Foot::Does, save), (Foot::Other, discard), (Foot::Leaves, cancel)])
             } else {
-                d.buttons(&[(Foot::Leaves, cancel), (Foot::Other, discard)])
+                d.buttons(&[(Foot::Other, discard), (Foot::Leaves, cancel)])
             };
             let answer = match picked {
                 Some(Foot::Leaves) => Some(Answer::Cancel),
@@ -1821,6 +1830,79 @@ mod slow_step_tests {
 mod package_dialog_tests {
     use crate::headless::Headless;
     use crate::script::Step;
+
+    #[test]
+    fn package_name_errors_wait_for_submit_and_search_never_creates_a_package() {
+        use crate::script::Button;
+        use crate::ui::kit::audit;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
+        let t = crate::app::map_cards_tests::Temp::new("new-package-duplicate");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        crate::app::package_doc::new(&app.data_root(), "review", "Review").unwrap();
+        app.packages_changed();
+        app.edits.open_picker();
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Type("Review".into())).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        assert!(audit::forms().errors.is_empty());
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        assert!(!audit::forms().errors.is_empty());
+        h.step(&mut app, &Step::Click("##edit-target-find".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Type("missing".into())).unwrap();
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        let picker = app.edits.picker.as_ref().unwrap();
+        assert_eq!(picker.new_name, "Review");
+        assert!(!picker.creating && picker.selected.is_none());
+        assert!(picker.refusal(&app).is_some());
+        assert!(audit::forms().errors.is_empty());
+    }
+
+    #[test]
+    fn bring_and_package_picker_fit_both_themes_without_initial_errors() {
+        use crate::theme::{self, Theme};
+        use crate::ui::kit::audit;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let t = crate::app::map_cards_tests::Temp::new("bring-layout");
+        for palette in [Theme::Dark, Theme::Light] {
+            let _shot = theme::photograph(palette);
+            for width in [1000.0, 1440.0] {
+                let size = [width, 800.0];
+                let Ok(mut h) = Headless::new(size, 1.0) else { return };
+                let mut app = crate::App::new();
+                app.set_data_root(t.0.join("data"));
+                let mut draw = |app: &mut crate::App, popup: &str| {
+                    for _ in 0..4 {
+                        h.frame(app, 1.0 / 60.0).unwrap();
+                    }
+                    let audit = audit::forms();
+                    audit.assert_aligned();
+                    let issues: Vec<_> = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+                        .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
+                        .filter(|f| f.window.contains(popup))
+                        .collect();
+                    assert!(issues.is_empty(), "{palette:?} {width} {issues:?}");
+                    audit
+                };
+                for copy in [false, true] {
+                    app.patch_state.ask_bring(r"jpt!:invented\test", copy, None);
+                    let audit = draw(&mut app, "###bring-dialog");
+                    let field = if copy { "New tag path" } else { "Take it from" };
+                    for label in [field, "Saves to"] {
+                        let (_, _, _, expected, actual) = audit.rows.iter().find(|r| r.1 == label).unwrap();
+                        assert!((actual[1] - expected[1]).abs() <= 1.0, "{label}: {audit:?}");
+                    }
+                }
+                app.patch_state.bring = None;
+                app.edits.open_picker();
+                draw(&mut app, "###edit-target");
+                assert!(h.scene.find("##edit-target-find").is_ok());
+                assert!(h.scene.find("##edit-target-name").is_ok());
+            }
+        }
+    }
 
     /// New package's name takes the keyboard as the picker opens, and
     /// Enter creates the package and sends edits there.
