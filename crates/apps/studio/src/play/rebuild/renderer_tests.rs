@@ -160,7 +160,7 @@ fn a_renderer_that_does_not_start_gives_the_old_one_back() {
     let r = &v["result"];
     assert_eq!((&v["state"], &r["stage"], &r["running"]), (&json!("failed"), &json!("start"), &json!("old")), "{v}");
     let why = r["why"].as_str().unwrap();
-    assert!(why.contains("renderer ended") && why.contains("from before the build runs again"), "{why}");
+    assert!(why.contains("Drawing the level stopped (exit status: 3)") && why.contains("from before the build runs again"), "{why}");
     assert_eq!((shade(&r["before"]), &r["after"]), (40, &Value::Null));
     let kept = rig.root().join("target/release/level-view-before");
     assert_eq!(rig.runs_instead(Part::Renderer), Some(kept.canonicalize().unwrap()));

@@ -3,12 +3,13 @@
 //! (`film_desk::moment`), at the video's size.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use film_view::FilmView;
 #[cfg(feature = "native")]
 use film_view::How;
+use host_shell::words::fixed;
 use serde::{Deserialize, Serialize};
 use short_film::{Film, Shape, evaluate};
 use timeline::host_clock::Instant;
@@ -35,35 +36,40 @@ pub(crate) struct Where {
     pub working: &'static str,
     /// Why there is nobody and nothing to put in one.
     pub empty: &'static str,
-    /// What a line that is typed is good for.
-    pub typed: &'static str,
 }
 
-pub(crate) const WHERE: Where = if cfg!(feature = "native") {
-    Where {
-        shows: if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" },
-        drawn: "The video is drawn and written on this Mac",
-        stays: "Everything stays on this Mac",
-        voices: "A voice you typed for is made on this Mac. It is not the actor.",
-        kept: "It is saved on this Mac. ick does not send it anywhere.",
-        makes: "Draws every frame, mixes the sound and saves an MP4 with the film",
-        working: "You can keep working. The video uses the film as it was when you pressed Make the video.",
-        empty: "Open a Halo 2 disc under Games",
-        typed: "Type the words, and a voice that was taught on this Mac says them",
-    }
+/// What a line that is typed is good for.
+pub(crate) const TYPED: &str = if cfg!(feature = "native") {
+    "Type the words, and a voice that was taught here says them"
 } else {
-    Where {
-        shows: "Download it",
-        drawn: "The video is drawn and written in this tab",
-        stays: "Everything stays in this browser",
-        voices: "No voice runs in the browser: what people say is a sound of the game.",
-        kept: "This tab has it until it closes, and you download it. ick does not send it anywhere.",
-        makes: "Draws every frame, mixes the sound and writes an MP4 for you to download",
-        working: "You can keep working in this tab. The browser draws nothing while the tab is hidden, so the video waits until it is back.",
-        empty: "Open a level first: who and what is in a film comes from it",
-        typed: "Type the words. No voice runs in the browser, so what he says is a sound of the game",
-    }
+    "Type the words. No voice runs in the browser, so what he says is a sound of the game"
 };
+
+pub(crate) static WHERE: LazyLock<Where> = LazyLock::new(|| {
+    if cfg!(feature = "native") {
+        Where {
+            shows: fixed("Show in Finder"),
+            drawn: fixed("The video is drawn and written on this Mac"),
+            stays: fixed("Everything stays on this Mac"),
+            voices: fixed("A voice you typed for is made on this Mac. It is not the actor."),
+            kept: fixed("It is saved on this Mac. ick does not send it anywhere."),
+            makes: "Draws every frame, mixes the sound and saves an MP4 with the film",
+            working: "You can keep working. The video uses the film as it was when you pressed Make the video.",
+            empty: "Open a Halo 2 disc under Games",
+        }
+    } else {
+        Where {
+            shows: "Download it",
+            drawn: "The video is drawn and written in this tab",
+            stays: "Everything stays in this browser",
+            voices: "No voice runs in the browser: what people say is a sound of the game.",
+            kept: "This tab has it until it closes, and you download it. ick does not send it anywhere.",
+            makes: "Draws every frame, mixes the sound and writes an MP4 for you to download",
+            working: "You can keep working in this tab. The browser draws nothing while the tab is hidden, so the video waits until it is back.",
+            empty: "Open a level first: who and what is in a film comes from it",
+        }
+    }
+});
 /// The longest a frame waits for the levels in it to be read.
 #[cfg(feature = "native")]
 const READS: Duration = Duration::from_secs(120);

@@ -16,7 +16,7 @@ const STATE_RESULT: &str = r#"{"map":"string","mood":"string|null","name":"strin
 
 const LIST: MethodDef = def(
     m::LEVEL_MOOD_LIST,
-    "The moods a level can be given, in the order of their cards: each with the name the other calls take, what it is called and what it looks like. Those a person kept (level_mood.keep) are in `own`, and the other calls take them too",
+    "The moods a level can be given, in the order of their cards. Each has the name the other calls take, what it is called and what it looks like. Those a person kept (level_mood.keep) are in `own`, and the other calls take them too",
     "{}",
     LIST_RESULT,
     "{}",
@@ -26,7 +26,7 @@ const LIST_RESULT: &str = r#"{"moods":"[{mood,name,about}]","own":"[{mood,name}]
 
 const KEEP: MethodDef = def(
     m::LEVEL_MOOD_KEEP,
-    "Keep how the open level looks as a mood of the person's own, beside the twelve on every level. `name` is what its card is called, \"My mood\" and a number with none given. It is kept in Studio's data folder and the level is not changed. Of water it has the look most of the level's own water has, and it leaves water alone when the level has none of its own. INVALID_PARAMS for a name that is taken",
+    "Keep how the open level looks as a mood of the person's own. It is beside the twelve on every level. `name` is what its card is called, \"My mood\" and a number with none given. It is kept in Studio's data folder and the level is not changed. Of water it has the look most of the level's own water has, and it leaves water alone when the level has none of its own. INVALID_PARAMS for a name that is taken",
     r#"{"name?":"string"}"#,
     r#"{"mood":"string","name":"string"}"#,
     r#"{"name":"Red dawn"}"#,
@@ -50,7 +50,7 @@ const REMOVE: MethodDef = def(
 
 const GIVE: MethodDef = def(
     m::LEVEL_MOOD_GIVE,
-    "Have the open level's mood wait for the level that is opened next (doc.open), which gets it as strong and with the same mix, as one step of its Undo. With `give` false it waits no more. `waits` of level_mood.state is the mood that does. REFUSED on a level with no mood",
+    "Have the open level's mood wait for the level that is opened next (doc.open). That one gets it as strong and with the same mix, as one step of its Undo. With `give` false it waits no more. `waits` of level_mood.state is the mood that does. REFUSED on a level with no mood",
     r#"{"give?":"boolean (true)"}"#,
     STATE_RESULT,
     "{}",
@@ -66,7 +66,7 @@ const STATE: MethodDef = def(
 
 const SET: MethodDef = def(
     m::LEVEL_MOOD_SET,
-    "Give the open level a mood, all of it as one step of Undo: hour, sun, sky light, clouds, fog, weather, wind, water, lamps, sound and how the picture is drawn. The level's own sky is kept and only tinted. `mood` is a name of level_mood.list, or null to take the mood off, `strong` how much of it, above 0 to 1 (0.85 with none given), and `mix` a second mood with `share` of it, 0 to 1. Without `mood` the one the level has takes the other values, and keeps what was changed by hand. `locked` names the rows this call and later ones leave alone, and [] lets them all go. The mood and the locks are kept with the level. INVALID_PARAMS for a mood or a row there is not, REFUSED on a level with no mood to change or whose fog has nowhere to be kept",
+    "Give the open level a mood, all of it as one step of Undo. It sets the hour, sun, sky light, clouds, fog, weather, wind, water, lamps, sound and how the picture is drawn. The level's own sky is kept and only tinted. `mood` is a name of level_mood.list, or null to take the mood off, `strong` how much of it, above 0 to 1 (0.85 with none given), and `mix` a second mood with `share` of it, 0 to 1. Without `mood` the one the level has takes the other values, and keeps what was changed by hand. `locked` names the rows this call and later ones leave alone, and [] lets them all go. The mood and the locks are kept with the level. INVALID_PARAMS for a mood or a row there is not, REFUSED on a level with no mood to change or whose fog has nowhere to be kept",
     r#"{"mood?":"string|null","strong?":"number","mix?":"string|null","share?":"number","locked?":"[hour|tint|temperature|brightness|clouds|sun|light|fog|falls|wind|water|lamps|sound|picture|contrast|colour]"}"#,
     STATE_RESULT,
     r#"{"mood":"golden-hour","strong":0.8,"locked":["wind"]}"#,
@@ -74,7 +74,7 @@ const SET: MethodDef = def(
 
 const WORDS: MethodDef = def(
     m::LEVEL_MOOD_WORDS,
-    "Give the open level the mood that words ask for, with an hour, a weather or a water beside it, as one step of Undo: \"moody at dusk with a rough sea\". `notes` names the words that mean nothing. INVALID_PARAMS when none of them means anything, and nothing is changed then",
+    "Give the open level the mood that words ask for, as one step of Undo. They can name an hour, a weather or a water beside it: \"moody at dusk with a rough sea\". `notes` names the words that mean nothing. INVALID_PARAMS when none of them means anything, and nothing is changed then",
     r#"{"words":"string"}"#,
     STATE_RESULT,
     r#"{"words":"moody at dusk"}"#,

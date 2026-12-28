@@ -59,7 +59,12 @@ fn the_stage_rows_change_the_backdrop_without_touching_the_pose() {
     let before = call(&mut api, &mut app, m::POSE_GET, json!({}));
     let mut h = Headless::new([1600.0, 1000.0], 1.0).unwrap();
     h.frames(&mut app, 4).unwrap();
+    // The light and the background are at the foot of Properties, which is
+    // longer than its pane.
     for id in ["###rig-backdrop", "###menu-rig-backdrop-5", "###rig-stage-edit"] {
+        if !id.starts_with("###menu") {
+            h.into_sight(&mut app, "pane-rig-properties", id);
+        }
         h.step(&mut app, &Step::Click(id.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
     }

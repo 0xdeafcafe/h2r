@@ -55,14 +55,13 @@ fn the_working_copy_holds_every_definition_and_its_context() {
     assert!(ctx.names_for("object_name").unwrap().iter().any(|n| n == "door"));
     assert!(ctx.names_for("trigger_volume").unwrap().iter().any(|n| n == "zone"));
 
-    // As the map has it: no edits, and no errors against its own context.
+    // As the map has it: no edits, and one error against its own context:
+    // `zone` is a name the scripts spell and no trigger volume has.
     let w = working(&app);
     assert!(w.changes.is_empty(), "{:?}", w.changes);
-    assert!(
-        w.problems.iter().all(|p| p.severity != ide::severity::ERROR),
-        "{:?}",
-        w.problems
-    );
+    let errors: Vec<_> = w.problems.iter().filter(|p| p.severity == ide::severity::ERROR).collect();
+    let [error] = errors[..] else { panic!("{errors:?}") };
+    assert_eq!((&*error.code, &*error.message), ("name.unknown", "No trigger volume in example is named zone"));
     assert!(!w.stale);
     assert_eq!(std::fs::read_to_string(path.with_file_name(BASE_FILE)).unwrap(), text);
 }

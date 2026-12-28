@@ -232,7 +232,8 @@ fn asset_model_refuses_missing_or_marked_inputs_before_starting_a_writer() {
     save(&asset);
     std::fs::write(dir.join("sheet.png"), bitmap_edit::encode_png(1, 1, &[120, 40, 30, 255]).unwrap()).unwrap();
     std::fs::write(dir.join("sheet.provenance.json"), r#"{"made_from_halo_picture":true}"#).unwrap();
-    assert!(refused(&mut api, &mut app).contains("original picture"));
+    let why = refused(&mut api, &mut app);
+    assert!(why.starts_with("ai.disc_upload") && why.contains("assets/block/sheet.png uses pictures of the game"), "{why}");
     assert!(requests.lock().unwrap().is_empty());
 }
 

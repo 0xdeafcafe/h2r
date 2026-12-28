@@ -68,9 +68,11 @@ fn pieces_are_made_as_sharp_as_each_other() {
     let one = wide(&laid.evened(&[small], 1.0).unwrap());
     let (least, most) = (one[0].min(one[1]), one[0].max(one[1]));
     assert!(most / least < 4.0 && most / least > 1.05, "one alone comes to the usual: {one:?}");
-    let half = wide(&laid.evened(&[small], 0.5).unwrap());
-    let less = half[0].max(half[1]) / half[0].min(half[1]);
-    assert!((less / (most / least) - 2.0).abs() < 0.1, "asked for half the usual, it is half as wide: {half:?}");
+    // It is half as sharp as usual, so asked for that nothing is done.
+    assert_eq!(laid.evened(&[small], 0.5).err().as_deref(), Some("It is 0.5× the usual already"));
+    let quarter = wide(&laid.evened(&[small], 0.25).unwrap());
+    let less = quarter[0].max(quarter[1]) / quarter[0].min(quarter[1]);
+    assert!((less / (most / least) - 4.0).abs() < 0.2, "asked for a quarter of the usual, it is a quarter as wide: {quarter:?}");
     let packed = wide(&laid.packed().unwrap());
     assert!((packed[0] / packed[1] - 4.0).abs() < 0.05 || (packed[1] / packed[0] - 4.0).abs() < 0.05, "{packed:?}");
     assert!(Laid::new(&super::tests::piece(), 0, Tile::default(), [64, 32]).evened(&[], 1.0).is_err(), "one piece is as sharp as itself");

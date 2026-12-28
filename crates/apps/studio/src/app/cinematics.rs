@@ -1069,7 +1069,7 @@ impl super::App {
         let authored = std::mem::take(&mut self.cinematics.authored);
         // These see for themselves which map they are of.
         let (troupe, voices) = (std::mem::take(&mut self.cinematics.troupe), std::mem::take(&mut self.cinematics.voices));
-        self.cinematics = CinematicsTool {
+        *self.cinematics = CinematicsTool {
             for_rev: (!reading).then_some(rev),
             read_rev: rev,
             reading,

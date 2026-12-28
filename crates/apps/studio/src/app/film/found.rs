@@ -617,7 +617,8 @@ mod tests {
         use crate::app::film::Act;
         let temp = crate::app::shell_tests::Temp::new("film-who");
         let mut app = crate::app::shell_tests::app(&temp.0);
-        app.film.found = disc();
+        // As if the level that is open were read, and nothing else were left.
+        app.film.found = Found { source: app.film_source(), ..disc() };
         let looks = |app: &mut App| app.film_preview().unwrap().people.iter().map(|p| (p.name.clone(), p.variant.clone())).collect::<Vec<_>>();
         let johnson = ("Johnson".to_owned(), Some("johnson".to_owned()));
         assert_eq!(looks(&mut app), [johnson.clone(), ("Grunt".to_owned(), None)]);

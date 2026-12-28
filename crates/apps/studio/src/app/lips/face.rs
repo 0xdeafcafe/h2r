@@ -82,6 +82,15 @@ impl App {
         }
     }
 
+    /// `actor` speaks `sound`, with a face that moves, as if one was read
+    /// from its model.
+    #[cfg(test)]
+    pub(crate) fn lips_speaker_stand_in(&mut self, sound: map::TagId, actor: map::TagId) {
+        self.lipsync_choose_actor(sound, Some(actor)).unwrap();
+        let rig = super::super::anim::face::FaceRig::stand_in();
+        self.lips.face_rig = Some((self.anim_graph_key(actor), Arc::new(rig)));
+    }
+
     pub(crate) fn lips_face_rig(&mut self) -> Result<Arc<super::super::anim::face::FaceRig>, String> {
         let (actor, _) = self.lips_speaker().ok_or("Choose a speaker first")?;
         let key = self.anim_graph_key(actor);

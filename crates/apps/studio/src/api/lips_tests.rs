@@ -5,7 +5,7 @@ use studio_proto::{code, method as m};
 
 use crate::App;
 use crate::api::Api;
-use crate::api::sound::tests::{line_map, mouth_map, two_spoken_map};
+use crate::api::sound::tests::{line_map, mouth_and_speaker_map, mouth_map, two_spoken_map};
 use crate::app::shell_tests::Temp;
 use crate::app::tag_tests;
 
@@ -146,10 +146,17 @@ fn what_is_looked_at_is_set_and_read_back() {
 #[test]
 fn brows_and_blinks_are_keyed_by_a_call() {
     let t = Temp::new("lips-api-face");
-    let (mut app, mut api) = open(&t);
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, mouth_and_speaker_map(), tag_tests::registry());
+    app.audition.headless = true;
+    let mut api = Api::new();
     call(&mut api, &mut app, m::TAG_OPEN, json!({"tag": SND, "tab": "wave", "view": "lips"}));
     call(&mut api, &mut app, m::LIPS_VIEW, json!({"tag": SND}));
-    call(&mut api, &mut app, m::LIPS_DO, json!({"do": "face_key", "track": "brows", "at": 5, "value": 1.0}));
+    let brows = json!({"do": "face_key", "track": "brows", "at": 5, "value": 1.0});
+    assert_eq!(code_of(&mut api, &mut app, m::LIPS_DO, brows.clone()), code::REFUSED, "nobody says the line");
+    let named = |group: &[u8; 4]| app.shown_tags().tags().iter().find(|t| t.group.0 == *group).unwrap().id;
+    let (sound, speaker) = (named(b"snd!"), named(b"bipd"));
+    app.lips_speaker_stand_in(sound, speaker);
+    call(&mut api, &mut app, m::LIPS_DO, brows);
     call(&mut api, &mut app, m::LIPS_DO, json!({"do": "face_key", "track": "blinks", "at": 9, "value": 1.0}));
     let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({}));
     let tick = |v: &Value, track: &str| v["face"][track]["keys"][0]["tick"].clone();

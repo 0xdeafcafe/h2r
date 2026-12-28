@@ -2,7 +2,7 @@ use agent_proto::rules::{Budget, Ran, ReloadResult, State};
 
 use super::*;
 
-const SCRIPT: &str = "rules \"Live\" 1\ntype slayer\noption points: int 1..5 = 1 \"Points\"\nglobal var n: int = 0\non tick {\n    n = n + 1\n}\non kill(victim, killer) {\n    score(killer, points)\n}\n";
+const SCRIPT: &str = "rules \"Live\" 1\ntype slayer\noption points: int 1..5 = 1 \"Points\"\nglobal var n: int = 0\non tick {\n    n = n + 1\n}\non kill(victim, killer) {\n    if killer != none {\n        score(killer, points)\n    }\n}\n";
 
 fn sent(ed: &mut RulesEditor) -> Option<(String, ReloadMode)> {
     let params: agent_proto::rules::ReloadParams = serde_json::from_value(ed.outbox.take()?).unwrap();

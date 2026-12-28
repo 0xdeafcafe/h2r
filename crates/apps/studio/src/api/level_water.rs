@@ -15,7 +15,7 @@ const STATE_RESULT: &str = r#"{"map":"string","water":"object","level":"number|n
 
 const STATE: MethodDef = def(
     m::LEVEL_WATER_STATE,
-    "The water the open level has of its own, laid on its ground: where it stands and how deep it is. `water` is the document (docs/apps/studio/water-and-sky.md, \"The water\"). `level` is the height all the ground below is under water, null for none; it is the ground's, set with terrain.do's water. `bodies` has the water level first, then each lake, river, rectangle and outline, with what its author should know in `notes` (dry, runs_off, low_bank, tight_bend). `needs_ground` names the lakes and rivers left out because the level has no height sheet (terrain.new). `looks` are the presets and the level's own. `shows` is how far the game draws each part. NO_DOCUMENT with no level open",
+    "The water the open level has of its own, laid on its ground: where it stands and its depth. `water` is the document (docs/apps/studio/water-and-sky.md, \"The water\"). `level` is the height all the ground below is under water, null for none; it is the ground's, set with terrain.do's water. `bodies` has the water level first, then each lake, river, rectangle and outline, with what its author should know in `notes` (dry, runs_off, low_bank, tight_bend). `needs_ground` names the lakes and rivers left out because the level has no height sheet (terrain.new). `looks` are the presets and the level's own. `shows` is how far the game draws each part. NO_DOCUMENT with no level open",
     r#"{}"#,
     STATE_RESULT,
     r#"{}"#,
@@ -41,7 +41,7 @@ const SELECT: MethodDef = def(
 const OF_METHOD: &str = "level_water.of";
 const OF: MethodDef = def(
     OF_METHOD,
-    "Make all water in the level Halo 1's, Halo 2's or Halo 3's, and the water made next: the level's own (sheets, lakes, streams, low ground), placed rectangles, and what the level came with. One step of Undo (level_sky.undo takes it back). With no `of` nothing changes. `all` is whose all of it is, null when it is not one's or there is none. REFUSED when the level cannot keep water yet",
+    "Make all water in the level Halo 1's, Halo 2's or Halo 3's, and the water made next. It is the level's own (sheets, lakes, streams, low ground), placed rectangles, and what the level came with. One step of Undo (level_sky.undo takes it back). With no `of` nothing changes. `all` is whose all of it is, null when it is not one's or there is none. REFUSED when the level cannot keep water yet",
     r#"{"of?":"halo1|halo2|halo3"}"#,
     r#"{"all":"string|null","next":"string","listed":"boolean (whether the water the level came with is known)","said":"string|null"}"#,
     r#"{"of":"halo3"}"#,

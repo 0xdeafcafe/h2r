@@ -766,6 +766,12 @@ impl App {
         self.audition.mouth.edits.iter().any(|(slot, e)| of(slot) && matches!(e.place, Place::Package { .. }))
     }
 
+    /// Whether a curve of sound `id` is drawn over in the map's own file,
+    /// whose save writes it. No byte of the tag says so.
+    pub(super) fn mouth_drawn_over(&self, id: TagId) -> bool {
+        self.mouths_over(false).iter().any(|slot| slot.1 == id)
+    }
+
     /// Whether the package, or what is drawn and not saved, has a mouth for a
     /// sound of the open map: a patched copy keeps the ones they came with.
     #[cfg(not(feature = "native"))]

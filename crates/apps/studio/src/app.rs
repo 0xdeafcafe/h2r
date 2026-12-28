@@ -1490,7 +1490,7 @@ pub struct App {
     pub hud: Box<HudTool>,
     pub(crate) sandbox_design: Box<crate::ui::sandbox::Desk>,
     /// The Scripts tool: the open map's scripts, read.
-    pub scripts: ScriptsTool,
+    pub scripts: Box<ScriptsTool>,
     /// The Cinematics panel: the open map's cutscenes and camera points.
     pub cinematic_drafts: cinematic_drafts::Drafts,
     /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
@@ -1523,10 +1523,10 @@ pub struct App {
     /// The Lips screen's line and what is in hand on it.
     pub(crate) lips: lips::Bench,
     /// Motion capture: the camera, the takes and what is made of them.
-    pub(crate) mocap: mocap::Bench,
+    pub(crate) mocap: Box<mocap::Bench>,
     /// The short film that is open, or the picks for a new one.
     #[cfg(feature = "native")]
-    pub(crate) film: film::Bench,
+    pub(crate) film: Box<film::Bench>,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
     /// What the objects in the editors' pictures are lit by.
@@ -1540,7 +1540,7 @@ pub struct App {
     /// What the pictures a page asks for are drawn with, once one was
     /// (`api::view::with_renderer`).
     pub(crate) page_gpu: Option<crate::api::PageGpu>,
-    pub cinematics: CinematicsTool,
+    pub cinematics: Box<CinematicsTool>,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
     /// How near the open level is to what a game holds.
@@ -1766,7 +1766,7 @@ pub struct App {
     /// Everything that was done, and what the History page shows of it.
     pub past: past::Past,
     /// The game type script editor (`rules_edit`).
-    pub rules: rules_edit::RulesEditor,
+    pub rules: Box<rules_edit::RulesEditor>,
     /// Disposable editor observations served by `rules.view`.
     pub rules_view: rules_view::RulesView,
     /// The Shader tab's WGSL drafts and pushed overrides (`shader_override`).
@@ -1972,7 +1972,7 @@ impl App {
             ui_screens: Default::default(),
             hud: Default::default(),
             sandbox_design: Default::default(),
-            scripts: ScriptsTool::default(),
+            scripts: Box::default(),
             game_says: Default::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
@@ -1990,9 +1990,9 @@ impl App {
             asset_docs: asset_docs::AssetDocs::default(),
             faces: faces::Bench::default(),
             lips: lips::Bench::default(),
-            mocap: mocap::Bench::default(),
+            mocap: Box::default(),
             #[cfg(feature = "native")]
-            film: film::Bench::default(),
+            film: Box::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
             object_clock: object_clock::Clock::default(),
@@ -2000,7 +2000,7 @@ impl App {
             preview_auto_brightness: object_light::DEFAULT_BRIGHTNESS,
             object_pictures: object_picture::Pictures::default(),
             page_gpu: None,
-            cinematics: CinematicsTool::default(),
+            cinematics: Box::default(),
             encounters: EncountersTool::default(),
             limits: Default::default(),
             globals: Default::default(),

@@ -70,6 +70,28 @@ pub fn changed(last: &Level, now: &Level) -> Vec<Row> {
     Row::ALL.into_iter().filter(|row| differs(*row, last, now)).collect()
 }
 
+/// What the next change is told by of what was changed by hand: the level
+/// `made` of it, but the `hand` rows and what was taken out of the sky are
+/// still as `last` left them. Were they as they are now, the next change would
+/// take them for the mood's own.
+pub fn left(last: &Level, now: &Level, made: &Level, hand: &[Row]) -> Level {
+    let mut left = made.clone();
+    for row in hand {
+        take(*row, &mut left, last);
+    }
+    let is_clouds = |layer: &Layer| matches!(layer.kind, Of::Clouds(_));
+    if hand.contains(&Row::Clouds) {
+        left.sky.layers.retain(|layer| !is_clouds(layer));
+        left.sky.layers.extend(clouds(&last.sky).cloned());
+    }
+    for layer in last.sky.layers.iter().filter(|layer| !is_clouds(layer)) {
+        if now.sky.layer(&layer.id).is_none() && left.sky.layer(&layer.id).is_none() {
+            left.sky.layers.push(layer.clone());
+        }
+    }
+    left
+}
+
 fn differs(row: Row, a: &Level, b: &Level) -> bool {
     let (x, y) = (&a.sky, &b.sky);
     match row {

@@ -386,7 +386,7 @@ fn a_cinematic_picked_while_the_scripts_are_read_stays_shown() {
     let mut app = open(cutscene_source(&t.0, true), &t);
     let of_the_level = app.cinematics.selected.clone().unwrap();
     let read = app.scripts.state.replace(Err(crate::app::art_reads::READING.to_owned()));
-    app.cinematics = CinematicsTool::default();
+    *app.cinematics = CinematicsTool::default();
     app.sync_cinematics();
     assert!(app.cinematics.reading);
     assert_eq!(app.cinematics.selected, None);

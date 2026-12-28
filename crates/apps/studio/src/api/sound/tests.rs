@@ -233,6 +233,18 @@ pub(crate) fn two_spoken_map() -> Vec<u8> {
     b
 }
 
+/// [`mouth_map`] with a biped, `objects\test\talker`, to say the line. It
+/// has no model.
+pub(crate) fn mouth_and_speaker_map() -> Vec<u8> {
+    let mut b = mouth_map();
+    let mut names = fixture::NAMES.to_vec();
+    names.extend(b"objects\\test\\talker\0");
+    fixture::tag_names(&mut b, &names);
+    let [globals, level, ..] = fixture::PAYLOADS;
+    fixture::tag_index(&mut b, &[*b"matg", *b"scnr", *b"snd!", *b"ugh!", *b"bipd"], &[globals, level, (0x1100, 0x14), (0x1200, 0x200), globals]);
+    b
+}
+
 /// [`mouth_map`] as a line somebody says, its second take with the audio of
 /// the first and still without a mouth.
 pub(crate) fn half_voiced_map() -> Vec<u8> {

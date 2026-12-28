@@ -163,6 +163,27 @@ impl FaceRig {
         Self { brows: brows(&nodes, &rest), lids: lids(&nodes, &rest) }
     }
 
+    /// A head whose left brow and left eye move, for tests: no invented
+    /// model has a face.
+    #[cfg(test)]
+    pub(crate) fn stand_in() -> Self {
+        let bones = [
+            ("head", [0.0, 0.0, 0.6]),
+            ("f_l_brow_inner", [0.05, 0.01, 0.05]),
+            ("f_l_brow_outer", [0.05, 0.03, 0.05]),
+            ("f_l_eyelid_upper", [0.04, 0.02, 0.03]),
+            ("f_l_eyelid_lower", [0.04, 0.02, 0.01]),
+        ];
+        let parent = |i: usize| if i == 0 { -1 } else { 0 };
+        let nodes: Vec<_> = bones.iter().enumerate().map(|(i, (name, _))| anim_edit::Node { name: Some((*name).to_owned()), parent: parent(i) }).collect();
+        let rest: Vec<_> = bones
+            .iter()
+            .enumerate()
+            .map(|(i, &(_, translation))| tags::anim_sample::NodeDefault { parent: parent(i), rotation: [0.0, 0.0, 0.0, 1.0], translation, scale: 1.0 })
+            .collect();
+        Self { brows: brows(&nodes, &rest), lids: lids(&nodes, &rest) }
+    }
+
     pub(crate) fn moves(&self, track: FaceTrack) -> bool {
         match track {
             FaceTrack::Brows => !self.brows.is_empty(),

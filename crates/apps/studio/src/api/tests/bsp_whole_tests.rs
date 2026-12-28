@@ -180,6 +180,9 @@ fn smoothing_a_raised_corner_pulls_it_down_and_ops_fan_out_with_one_pivot() {
     let corner = mesh.vert_ids().map(|v| mesh.position(v)).fold([f32::MAX; 3], |a, p| if p[0] + p[1] < a[0] + a[1] { p } else { a });
     assert!(corner[2] < 2.0, "pulled toward its neighbours: {corner:?}");
 
+    // Pulled all the way it lies flat again, with nothing for Flatten to do.
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(z_of(&app, 0.0, 0.0), 2.0);
     // Flatten lays every corner of the floor on one plane, in one step.
     call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"normal": {"dir": [0, 0, 1], "angle": 60}}));
     let steps = app.modeling.session.steps(true).count();

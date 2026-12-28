@@ -132,7 +132,7 @@ mod level_mood_tests;
 mod level_sky_tests;
 mod fog_tests;
 mod level_water_tests;
-mod skybox_tests;
+pub(crate) mod skybox_tests;
 mod terrain_tests;
 mod water_tests;
 mod update_tests;
@@ -333,6 +333,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         api.window = true;
         app.window_menus.enabled.push(crate::app::commands::menu_bar::WindowItem::SnapGrid);
     }
+    if name.starts_with("level_mood.") || name == m::LEVEL_SKY_WEATHER {
+        // A package for the fog of a mood or a weather to be kept in.
+        app.edits_to_target();
+    }
+    if name.starts_with("play_check.") {
+        // Reports with no game behind them (`app/play_check/fixture.rs`).
+        app.play_check_stand_in(true).unwrap();
+    }
     let mut c = |m: &str, p: Value| {
         call(api, app, m, p);
     };
@@ -356,6 +364,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 app.assistant_ask(&id, "Bash", json!({"command": "ls"}), Some("ask-1")).unwrap();
             }
         }
+        // A run to stop, and a trial and a scene to have in front.
+        "play_check.stop" => c("play_check.start", json!({"game": "halo1", "level": "bloodgulch"})),
+        "play_check.scrub" => c("play_check.show", json!({"view": "physics", "game": "halo1", "level": "bloodgulch", "check": "physics.halo1.walk.forward"})),
+        "play_check.picture" => c("play_check.show", json!({"view": "fault", "game": "halo1", "level": "a30", "check": "campaign.cutscene.opening"})),
+        // A weapon with an offset.
+        m::TAG_PICTURE => tag_picture_tests::setup(app, t),
         // The invented map with its index laid out as retail's.
         m::MAP_CHECK => {
             let map = t.path("retail/example.map");
@@ -3261,6 +3275,15 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e))
                 if matches!(d.name, "campaign-evolved.content.import" | "sandbox.preview" | m::MAP_COMPOSE)
                     && e.code == code::REFUSED => {}
+            // Reports of a stand-in, which opens no level; its check of the
+            // level opening passed, so there is no fault to mark as known.
+            (None, Err(e))
+                if matches!(d.name, "play_check.open" | "play_check.visit" | "play_check.route" | "play_check.known")
+                    && e.code == code::REFUSED
+                    && ["stand-in report", "source is unavailable", "Open a saved campaign", "has no failed check"].iter().any(|why| e.message.contains(why)) => {}
+            // The invented map has no sound of a gun to read the settings of
+            // (`app/mixes_tests.rs` reads one).
+            (None, Err(e)) if d.name == m::MIX_GAME && e.code == code::REFUSED && e.message.contains("no matching reference sound") => {}
             // The example has no saved block or model sheet.
             (None, Err(e)) if d.name == "asset.model.build" && e.code == code::REFUSED => {}
             (None, Err(e)) => failures.push(format!("{} {params}: {e}", d.name)),

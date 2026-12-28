@@ -694,6 +694,10 @@ fn every_undo_button_runs_undo_doc() {
                 ("\"vr-undo-measurement\"", "asked = Some(Does::UndoMeasurement)"),
                 ("\"running-undo\"", "asked = Some(Does::Undo)"),
                 ("\"upscale-undo\"", "cx.app.upscale.undo_exclusion()"),
+                // The header's own Undo: with the Sky or the Water tool in
+                // hand it takes that tool's step (`App::edit_run`).
+                ("\"sky-undo\"", "cx.actions.push(crate::app::Action::Undo);"),
+                ("\"water-undo\"", "cx.actions.push(Action::Undo);"),
             ];
             if let Some((id, step)) = local.into_iter().find(|(id, _)| line.contains(*id)) {
                 assert!(rest.contains(step), "{} must step its local history", id);

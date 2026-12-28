@@ -56,7 +56,7 @@
 | `Alt+Cmd+P` | The running game's frame times |
 | `Cmd+B` | Build the game from your source |
 | `Cmd+F5` | Play from where the camera is |
-| `F12` | Keep the running game's picture |
+| `Cmd+F12` | Keep the running game's picture |
 | `Cmd+W` | Close the page in front |
 | `Alt+Cmd+W` | Close the other saved documents |
 | `Shift+Cmd+T` | Reopen the tag tab closed last |

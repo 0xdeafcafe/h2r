@@ -24,7 +24,7 @@ const NEEDS: MethodDef = def(
 const START: MethodDef = def(
     m::MODEL_START,
     "Give an object the model of another as one undo step, starting with the look that one does. A tag a package adds (tag.new_from) gets a copy of the model with its looks and damage; a tag of the open level names the same model, so a change to it changes both, as a map file can't name a copy. With drives, a vehicle takes only how another vehicle drives: its speeds, turning, gears and grip",
-    r#"{"tag":"string (vehi, bipd, weap or another object)","from":"string (an object, or a hlmt)","drives":"boolean?"}"#,
+    r#"{"tag":"string (vehi, bipd, weap or another object)","from":"string (an object, or a hlmt)","drives?":"boolean"}"#,
     r#"{"hlmt":"string|null","copied":"boolean"}"#,
     r#"{"tag":"bipd:invented\\blank","from":"bipd:invented\\stickman"}"#,
 );

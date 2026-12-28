@@ -188,11 +188,12 @@ fn layout_sets_the_library_pane() {
     assert!(["world", "tag"].iter().all(|page| app.frame.panes.layout(page).away.contains(&crate::app::panes::Place::Left)), "the left is away on every page");
     let g = set(&mut api, &mut app, json!({"library_open": true, "put_away": {"left": true}}));
     assert_eq!(g["library"]["open"], true, "opening it brings its place back");
-    // Home has it as every page does.
+    // Home starts with it folded to its name at the edge.
     app.show_home();
     app.frame.panes.screen = "home";
     let g = set(&mut api, &mut app, json!({"side_open": true}));
-    assert_eq!(g["library"]["open"], true);
+    assert_eq!(g["library"]["open"], false);
+    assert_eq!(set(&mut api, &mut app, json!({"library_open": true}))["library"]["open"], true);
     let g = set(&mut api, &mut app, json!({"library_open": false}));
     assert_eq!(g["library"]["open"], false);
     assert!(app.frame.panes.layout("home").shut.is_empty());

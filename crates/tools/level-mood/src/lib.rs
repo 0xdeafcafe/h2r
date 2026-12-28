@@ -18,7 +18,7 @@ mod picture;
 mod tide;
 mod words;
 
-pub use change::{Change, change, changed};
+pub use change::{Change, change, changed, left};
 pub use lamp::Lamp;
 pub use own::{Own, Which};
 pub use picture::{card, graded};

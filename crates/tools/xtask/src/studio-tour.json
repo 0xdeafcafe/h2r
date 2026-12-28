@@ -3433,6 +3433,31 @@
   {"id":"guide-make-cinematic","area":"guide","page":"guide:make-cinematic","calls":[["shell.open",{"page":"guide:make-cinematic"}]]},
   {"id":"guide-make-hud","area":"guide","page":"guide:make-hud","calls":[["shell.open",{"page":"guide:make-hud"}]]},
   {"id":"guide-make-game-type","area":"guide","page":"guide:make-game-type","calls":[["shell.open",{"page":"guide:make-game-type"}]]},
+  {"id":"guide-asset","area":"guide","page":"guide:asset","calls":[["shell.open",{"page":"guide:asset"}]]},
+  {"id":"guide-captures","area":"guide","page":"guide:captures","calls":[["shell.open",{"page":"guide:captures"}]]},
+  {"id":"guide-checks","area":"guide","page":"guide:checks","calls":[["shell.open",{"page":"guide:checks"}]]},
+  {"id":"guide-history","area":"guide","page":"guide:history","calls":[["shell.open",{"page":"guide:history"}]]},
+  {"id":"guide-mocap","area":"guide","page":"guide:mocap","calls":[["shell.open",{"page":"guide:mocap"}]]},
+  {"id":"guide-people","area":"guide","page":"guide:people","calls":[["shell.open",{"page":"guide:people"}]]},
+  {"id":"guide-scripts","area":"guide","page":"guide:scripts","calls":[["shell.open",{"page":"guide:scripts"}]]},
+  {"id":"guide-short-film","area":"guide","page":"guide:short-film","calls":[["shell.open",{"page":"guide:short-film"}]]},
+  {"id":"guide-spark","area":"guide","page":"guide:spark","calls":[["shell.open",{"page":"guide:spark"}]]},
+  {"id":"guide-values","area":"guide","page":"guide:values","calls":[["shell.open",{"page":"guide:values"}]]},
+  {"id":"guide-water","area":"guide","page":"guide:water","calls":[["shell.open",{"page":"guide:water"}]]},
+  {"id":"guide-words","area":"guide","page":"guide:words","calls":[["shell.open",{"page":"guide:words"}]]},
+  {"id":"level-checks","area":"level","page":"level-checks","calls":[["tour.play_checks",{"on":true}],["shell.open",{"page":"level-checks"}]],"after":[["tour.play_checks",{"on":false}]]},
+  {"id":"mocap","area":"audiovisual","page":"mocap","calls":[["shell.open",{"page":"mocap"}]]},
+  {"id":"short-film","area":"audiovisual","page":"short-film","calls":[["shell.open",{"page":"short-film"}]]},
+  {
+    "id":"asset-new","area":"dialogs","dialog":"asset-new",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.dialog",{"id":"asset-new"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"asset-new","open":false}]
+    ]
+  },
   {
     "id":"play-setup","area":"dialogs","dialog":"play-setup",
     "calls": [
