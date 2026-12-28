@@ -1053,6 +1053,9 @@ impl Play {
     }
 
     fn try_publish(&self, app: &mut App) {
+        if crate::api::tour_state::game_readings() {
+            return;
+        }
         let was = std::mem::take(&mut app.pairing.trying);
         app.pairing.trying = match &self.trying.on {
             None => View { why: was.why, of: was.of, ..View::default() },

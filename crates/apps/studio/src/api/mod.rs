@@ -1858,6 +1858,9 @@ impl Api {
 
     fn call_now(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
         let _scope = mem_watch::scope("agent.request");
+        if self.window && method == tour_state::METHOD {
+            return Err(err(code::REFUSED, "Tour stand-ins require isolated headless Studio"));
+        }
         let methods = self.method_table();
         let Some(d) = methods.get(method) else {
             return Err(err(

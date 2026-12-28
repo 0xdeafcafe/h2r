@@ -1,6 +1,11 @@
 //! External-state fixtures for isolated Studio tours. These fixtures never
 //! connect to a game, device or account. The same renderer draws their state.
 
+mod devices;
+mod game;
+
+use devices::Devices;
+
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
 use agent_proto::Phase;
@@ -11,12 +16,11 @@ use studio_proto::code;
 use super::{MethodDef, Provider, Reply, def, err};
 use crate::{
     App,
-    app::{Action, device_hub::stand_in, package_doc},
-    devices::{Board, Kind},
+    app::{Action, package_doc},
     play::{LinkState, LinkTone, LinkView, warm::PlayState},
 };
 
-const METHOD: &str = "tour.stand_in";
+pub(super) const METHOD: &str = "tour.stand_in";
 const HISTORY: &str = "studio-tour-history";
 const OBJECT: u32 = 0x0100_0004;
 
@@ -27,6 +31,7 @@ pub(super) enum Game {
     None,
     Running,
     Playing,
+    Drive,
 }
 
 impl Game {
@@ -35,18 +40,9 @@ impl Game {
             Self::None => "none",
             Self::Running => "running",
             Self::Playing => "playing",
+            Self::Drive => "drive",
         }
     }
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum Devices {
-    None,
-    List,
-    Setup,
-    Debug,
-    Installing,
 }
 
 #[derive(Deserialize)]
@@ -137,7 +133,7 @@ impl StandIns {
     fn set(&mut self, app: &mut App, request: Request) -> Reply {
         if request.clear {
             self.remove_history(app)?;
-            apply_devices(app, Devices::None);
+            devices::apply(app, Devices::None);
             self.restore_assistant(app);
             self.restore_upscale(app);
             self.pose.set(Pose::default());
@@ -152,7 +148,7 @@ impl StandIns {
                 dirty_world(app)?;
             }
             if let Some(devices) = request.devices {
-                apply_devices(app, devices);
+                devices::apply(app, devices);
             }
             if let Some(assistant) = request.assistant {
                 match assistant {
@@ -314,9 +310,9 @@ impl Provider for StandIns {
     fn methods(&self) -> Vec<MethodDef> {
         vec![def(
             METHOD,
-            "Select invented external state for captures in --serve --isolated. Game is appearance plus an optional sample of the selected real placement. Devices use the headless test board. History writes an invented package's entries in the private data directory. dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing","devices?":"none|list|setup|debug|installing","history?":"none|entries","dirty?":"world","assistant?":"none|settings","upscale?":"none|building","clear?":"boolean"}"#,
-            r#"{"stand_in":"boolean","game":"none|running|playing"}"#,
+            "Select invented external state for captures in --serve --isolated. Game supplies invented session, object and rendering readings. Drive gives an open vehicle trial a fixed reading. Devices use the headless test board. History writes an invented package's entries in the private data directory. dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
+            r#"{"game?":"none|running|playing|drive","devices?":"none|list|setup|debug|installing","history?":"none|entries","dirty?":"world","assistant?":"none|settings","upscale?":"none|building","clear?":"boolean"}"#,
+            r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         )]
     }
@@ -328,37 +324,6 @@ impl Provider for StandIns {
 
 fn failed(why: impl std::fmt::Display) -> agent_proto::RpcError {
     err(code::FAILED, why.to_string())
-}
-
-fn device_board(pose: Devices) -> Board {
-    let board = stand_in::board();
-    match pose {
-        Devices::None => Board::default(),
-        Devices::List => board,
-        Devices::Setup => Board {
-            set_up: Some(stand_in::set_up(Kind::AppleTv)),
-            ..board
-        },
-        Devices::Debug => Board {
-            live: vec![stand_in::live("tv", stand_in::LIVE)],
-            ..board
-        },
-        Devices::Installing => Board {
-            runs: vec![stand_in::run("tv")],
-            ..board
-        },
-    }
-}
-
-fn apply_devices(app: &mut App, pose: Devices) {
-    if matches!(pose, Devices::None) {
-        app.devices = Default::default();
-    } else {
-        stand_in::give(app, device_board(pose));
-        app.devices.picked =
-            matches!(pose, Devices::Debug | Devices::Installing).then(|| "tv".to_owned());
-        app.devices.performance = matches!(pose, Devices::Debug).then(|| "tv".to_owned());
-    }
 }
 
 fn dirty_world(app: &mut App) -> Result<(), agent_proto::RpcError> {
@@ -413,6 +378,10 @@ pub(super) fn expected_activity(reason: &str) -> bool {
 
 /// Only the rendered link sees this fixture. Actual link state, capabilities
 /// and transport stay as they are for any other API call.
+pub(crate) fn game_readings() -> bool {
+    CAPTURE.get().game != Game::None
+}
+
 pub(crate) fn displayed_link(app: &App, shown: Arc<LinkView>) -> Arc<LinkView> {
     if CAPTURE.get().game == Game::None {
         return shown;
@@ -421,7 +390,7 @@ pub(crate) fn displayed_link(app: &App, shown: Arc<LinkView>) -> Arc<LinkView> {
     fixture.state = LinkState::Viewing {
         map: app.loaded_map().map(str::to_owned),
         phase: Some(Phase::Gameplay),
-        tick: Some(1),
+        tick: Some(game::TICK),
     };
     fixture.tone = LinkTone::View;
     fixture.text = "Game running".into();
@@ -463,7 +432,7 @@ fn selected_sample(app: &App) -> Option<live_mirror::Sample> {
     };
     Some(live_mirror::Sample {
         epoch: 1,
-        tick: 1,
+        tick: game::TICK,
         stale: false,
         cameras: Vec::new(),
         players: Vec::new(),
@@ -502,6 +471,8 @@ pub(crate) fn selected_object(app: &App) -> Option<u32> {
 pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> Reply) -> Reply {
     let _scope = Restore(CAPTURE.replace(pose));
     let game = pose.game;
+    let readings = (game != Game::None)
+        .then(|| game::Readings::show(app, game == Game::Playing, game == Game::Drive));
     let live_selected = game != Game::None && app.pairing.shown.is_none();
     let given = live_selected.then(|| selected_sample(app)).flatten();
     let have_sample = given.is_some();
@@ -516,6 +487,9 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
         app.pairing.play_state = PlayState::Playing;
     }
     let result = draw(app);
+    if let Some(readings) = readings {
+        readings.restore(app);
+    }
     app.pairing.play_state = play;
     if let Some(stream) = previous_stream {
         app.pairing.shown = None;
@@ -534,12 +508,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tour_stand_in_rejects_mixed_clear_and_reuses_device_fixtures() {
+    fn tour_stand_in_rejects_mixed_clear() {
         assert!(Request::parse(&json!({"game":"running","clear":true})).is_err());
-        assert_eq!(device_board(Devices::List).devices.len(), 6);
-        assert!(device_board(Devices::Setup).set_up.is_some());
-        assert_eq!(device_board(Devices::Debug).live[0].device, "tv");
-        assert_eq!(device_board(Devices::Installing).runs[0].device, "tv");
     }
 
     #[test]
@@ -557,6 +527,7 @@ mod tests {
             |app| {
                 assert_eq!(app.pairing.play_state, PlayState::Playing);
                 assert!(displayed_link(app, view.clone()).paired);
+                assert!(app.pairing.engine_live.session_key().is_some());
                 assert!(expected_activity("larger-pictures"));
                 assert!(!expected_activity("World picture"));
                 Ok(json!({"state":{}}))
@@ -565,12 +536,20 @@ mod tests {
         .unwrap();
         assert_eq!(got["state"]["game"], "playing");
         assert_eq!(app.pairing.play_state, PlayState::Idle);
+        assert!(app.pairing.engine_live.session_key().is_none());
         assert!(!displayed_link(&app, view).paired);
         assert!(!expected_activity("larger-pictures"));
     }
 
     #[test]
     fn tour_stand_in_methods_are_reserved_for_isolated_serve() {
+        let mut app = App::new();
+        let mut window = super::super::Api::isolated();
+        window.window = true;
+        let denied = window.call(&mut app, METHOD, json!({"devices":"list"})).unwrap_err();
+        assert_eq!(denied.code, code::REFUSED);
+        assert!(app.devices.board.devices.is_empty());
+
         assert!(
             !super::super::Api::new()
                 .methods()

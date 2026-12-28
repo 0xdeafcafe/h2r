@@ -1,0 +1,160 @@
+use std::time::{Duration, SystemTime};
+
+use serde::Deserialize;
+
+use crate::{
+    App,
+    app::device_hub::stand_in,
+    devices::{Beside, Board, Holds, Item, Kind, Level, Line, Met, Need, Reach, Sample, Sort, Stage, View},
+};
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum Devices {
+    None,
+    List,
+    Setup,
+    Debug,
+    Installing,
+}
+
+const TV: &str = "tv";
+
+pub(super) fn board(pose: Devices) -> Board {
+    if matches!(pose, Devices::None) {
+        return Board::default();
+    }
+    let mut board = stand_in::board();
+    board.devices.retain(|d| matches!(d.id.as_str(), TV | "phone" | "quest" | "xbox"));
+    for device in &mut board.devices {
+        let name = match device.id.as_str() {
+            TV => {
+                if let Holds::Game { at, .. } = &mut device.holds {
+                    *at = SystemTime::now().checked_sub(Duration::from_secs(2 * 86_400));
+                }
+                "Living room"
+            }
+            "phone" => {
+                device.model = "iPhone 16 Pro".into();
+                "My phone"
+            }
+            "quest" => "Headset",
+            _ => {
+                device.reach = Reach::Asleep;
+                device.model = "Xbox Series X".into();
+                "Den Xbox"
+            }
+        };
+        device.name = format!("{name} (stand-in)");
+    }
+    board.timings.insert(
+        TV.into(),
+        Stage::ALL.into_iter().zip([2.0, 48.0, 31.0, 8.0, 3.0, 2.0]).collect(),
+    );
+    if let Some((_, store)) = board.stores.iter_mut().find(|(device, _)| device == TV) {
+        store.items = [
+            (Sort::Map, "Coagulation", 180, Beside::Behind),
+            (Sort::Map, "Ascension", 78, Beside::Same),
+            (Sort::Map, "Beaver Creek", 62, Beside::Same),
+            (Sort::Map, "Lockout", 81, Beside::Same),
+            (Sort::Map, "Midship", 73, Beside::Same),
+            (Sort::Map, "Zanzibar", 130, Beside::Same),
+            (Sort::Package, "Canyon night", 14, Beside::Behind),
+            (Sort::Package, "Winter light", 24, Beside::Same),
+            (Sort::Save, "Slayer settings", 2, Beside::Same),
+            (Sort::Save, "Delta Halo", 16, Beside::There),
+            (Sort::Save, "Profile", 14, Beside::Same),
+        ].into_iter().enumerate().map(|(i, (sort, name, mb, beside))| Item {
+            id: format!("tour-stand-in-{i}"),
+            sort,
+            name: name.into(),
+            bytes: mb * 1_048_576,
+            at: None,
+            beside,
+            moves: false,
+            off: None,
+        }).collect();
+    }
+    match pose {
+        Devices::List => board.live.push(stand_in::live(TV, stand_in::LIVE)),
+        Devices::Setup => {
+            let mut setup = stand_in::set_up(Kind::Phone);
+            setup.device = Some("phone".into());
+            for (need, met) in &mut setup.needs {
+                *met = match need {
+                    Need::Connect => Met::Yes("My phone, USB".into()),
+                    Need::Trust => Met::Yes("Trusted on the phone".into()),
+                    Need::DeveloperMode => Met::Yes("On after restart".into()),
+                    _ => met.clone(),
+                };
+            }
+            board.set_up = Some(setup);
+        }
+        Devices::Debug => {
+            let mut live = stand_in::live(TV, View::Live { per_s: 14.6, held: true });
+            live.paused = true;
+            for (i, (ms, mb)) in live.frame_ms.iter_mut().zip(&mut live.memory_mb).enumerate() {
+                let share = i as f32 / 119.0;
+                *mb = 1_480.0 + 1_310.0 * share;
+                *ms += 34.0 * share.powi(5);
+            }
+            live.samples = live.frame_ms.iter().zip(&live.memory_mb).enumerate().map(|(i, (&ms, &mb))| Sample {
+                at_s: 127.0 + i as f32,
+                frame_ms: Some(ms),
+                memory_mb: Some(mb),
+            }).collect();
+            live.log.extend([
+                (Level::Info, "memory", "2,540 MB in use"),
+                (Level::Warning, "renderer", "Waiting for room for a texture"),
+                (Level::Info, "memory", "2,735 MB in use"),
+                (Level::Warning, "renderer", "Frame took 48.6 ms"),
+                (Level::Info, "game", "Paused by ick"),
+            ].into_iter().enumerate().map(|(i, (level, from, words))| Line {
+                at_s: 242.0 + i as f32,
+                level,
+                from: from.into(),
+                words: words.into(),
+            }));
+            board.live.push(live);
+        }
+        Devices::Installing => board.runs.push(stand_in::run(TV)),
+        Devices::None => {}
+    }
+    board
+}
+
+pub(super) fn apply(app: &mut App, pose: Devices) {
+    if matches!(pose, Devices::None) {
+        app.devices = Default::default();
+    } else {
+        stand_in::give(app, board(pose));
+        app.devices.adds = matches!(pose, Devices::Setup);
+        app.devices.picked = Some(if app.devices.adds { "phone" } else { TV }.into());
+        app.devices.performance = matches!(pose, Devices::Debug).then(|| TV.into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_states_feed_the_board() {
+        let list = board(Devices::List);
+        assert_eq!(list.devices.len(), 4);
+        assert!(list.devices.iter().all(|d| d.name.contains("stand-in")));
+        assert!(list.live(TV).is_some());
+        assert_eq!(list.store(TV).unwrap().items.len(), 11);
+        assert_eq!(list.timings[TV].len(), 6);
+
+        let setup = board(Devices::Setup).set_up.unwrap();
+        assert_eq!(setup.next(), Some(Need::Signing));
+        assert_eq!(setup.device.as_deref(), Some("phone"));
+
+        let debug = board(Devices::Debug);
+        let live = debug.live(TV).unwrap();
+        assert!(live.paused);
+        assert_eq!(live.memory_mb.last(), Some(&2_790.0));
+        assert_eq!(debug.crashes(TV).len(), 2);
+    }
+}

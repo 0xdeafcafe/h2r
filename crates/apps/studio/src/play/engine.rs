@@ -461,6 +461,9 @@ impl Play {
     /// passes go to it, and the passes and timing are read again when the
     /// bench was read (`wanted`) and the last read is old.
     pub fn engine_pump(&mut self, app: &mut App, now: Instant) {
+        if crate::api::tour_state::game_readings() {
+            return;
+        }
         #[cfg(test)]
         if app.pairing.engine_live.posed() {
             return;

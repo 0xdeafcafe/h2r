@@ -389,8 +389,7 @@
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The paused Living room run has an open Memory inspector and two crash entries.",
-        "The drawing has four local devices, a second computer, a Connection pane and prior install data. The stand-in supplies only the available local fixture."
+        "The Work Mac row requires a lab endpoint on the Play link. The board supplies the paused Living room game, last picture, frame and memory history, log and crashes."
       ]
     },
     "width": 1440,
@@ -412,8 +411,7 @@
     "reference": {
       "theme": "dark",
       "gaps": [
-        "My phone is at Signing step 5 of 7 with a partly typed Team ID.",
-        "The drawing has four local devices, a second computer, a Connection pane and prior install data. The stand-in supplies only the available local fixture."
+        "The Work Mac row requires a lab endpoint on the Play link. The setup page also needs its signing field and the setup history selected. The board opens My phone at the signing step."
       ]
     },
     "width": 1440,
@@ -435,8 +433,7 @@
     "reference": {
       "theme": "dark",
       "gaps": [
-        "Living room is playing Coagulation, with Game telemetry, the last install and stale Maps and Packages.",
-        "The drawing has four local devices, a second computer, a Connection pane and prior install data. The stand-in supplies only the available local fixture."
+        "The Work Mac row requires a lab endpoint on the Play link. The local device board supplies Living room and its contents, last install, live readings and game log."
       ]
     },
     "width": 1440,
@@ -469,13 +466,14 @@
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","preview":"drive"}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["tour.stand_in",{"game":"drive"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The Warthog range trial is driven at 54 km/h with live telemetry, damage and an edited speed. The game status stand-in does not drive a vehicle or seed that trial timeline."
+        "The trial has a fixed 54 km/h speed and body vitality. The Drive page needs a speed-history input, trial picture, RPM, gear, steering, wheel contacts and a front-left view."
       ]
     },
     "width": 1440,
@@ -2095,18 +2093,18 @@
     "area": "game",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"session"}],
+      ["shell.open",{"page":"objects"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["shell.open",{"page":"session"}],
+      ["shell.open",{"page":"objects"}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "page": "session",
+    "page": "objects",
     "level": "coagulation",
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The game stand-in shows running state. It has no live Warthog selection, populated session memory arrays or frame render-pass feed."
+        "The Memory pane has no API state for selecting Data arrays. The running game fixture supplies the selected Warthog, object table, arrays and render passes."
       ]
     },
     "width": 1440,
