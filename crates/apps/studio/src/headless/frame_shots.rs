@@ -1850,10 +1850,7 @@ fn what_comes_does_not_move_what_is_read() {
     it.says(&[init("s"), text("m1", &long(40))]);
     assert!(!it.has("###assistant-newest"), "it is at the end");
     it.shot("05-long-at-the-end-900");
-    let over = it.h.scene.items.iter().find(|i| i.label.contains("assistant-say")).expect("the box").label.clone();
-    it.step(Step::Hover(over));
-    let [x, y] = it.h.ctx.io_mut().mouse_pos();
-    it.h.ctx.io_mut().add_mouse_pos_event([x, y - 250.0]);
+    it.step(Step::Move("win:##assistant-said".into()));
     it.step(Step::Wheel(6.0));
     it.frames(20);
     assert!(it.has("###assistant-newest"), "the owner went up");
