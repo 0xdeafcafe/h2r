@@ -819,9 +819,9 @@ mod tests {
 
     #[test]
     fn the_plot_fits_its_panel_and_names_its_axes() {
-        assert_eq!(plot_size(320.0), [320.0, 160.0]);
-        assert_eq!(plot_size(900.0), [900.0, 190.0]);
-        assert_eq!(plot_size(100.0), [100.0, 110.0]);
+        assert_eq!(plot_height(320.0), 160.0);
+        assert_eq!(plot_height(900.0), size::SCREEN_STRIP[0]);
+        assert_eq!(plot_height(100.0), size::SCREEN_THUMB[1]);
         assert_eq!(readout(0.25, 1.5), "input 0.250 → output 1.500");
     }
 
