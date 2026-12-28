@@ -315,6 +315,7 @@ pub fn render_options(settings: Option<&Arc<settings::Store>>) -> LiveOptions {
     install_vr_world_scale(store);
     crate::auto_rebake::install_setting(store);
     install_vr_resolution(store);
+    install_soft_flashes(store);
     let rows = graphics_rows(store);
     Box::new(move || rows(launch).with_forced_knobs())
 }
@@ -350,6 +351,16 @@ fn install_vr_resolution(store: &Arc<settings::Store>) {
         apply(&v);
     }
     store.on_change(ROW.key, move |v| apply(v));
+}
+
+#[cfg(feature = "gpu")]
+/// The Soften Flashes row (`crate::setting_defs::SOFTEN_FLASHES`) into the
+/// weather's lightning, now and on each change.
+pub fn install_soft_flashes(store: &Arc<settings::Store>) {
+    use crate::setting_defs::{SOFTEN_FLASHES as ROW, softens_flashes};
+    use native_render::falling::soften_flashes;
+    soften_flashes(softens_flashes(store.get(ROW.key).as_ref()));
+    store.on_change(ROW.key, |v| soften_flashes(softens_flashes(Some(v))));
 }
 
 #[cfg(feature = "gpu")]

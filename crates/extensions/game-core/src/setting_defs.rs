@@ -1290,6 +1290,45 @@ pub fn background_rebuild(store: &Store) -> bool {
     store.get(BACKGROUND_REBUILD.key).is_some_and(|v| v != Value::Int(0))
 }
 
+/// Lightning's flash softened, for people a flash can harm
+/// (docs/engine/native-render/post/weather.md, "Soften flashes"): it swells
+/// and goes once, a quarter as bright (`native_render::falling::soften_flashes`).
+pub static SOFTEN_FLASHES: Def = Def {
+    key: "graphics.soften_flashes",
+    label: "Soften Flashes",
+    help: "On: lightning in a level's weather brightens the picture slowly, \
+           once and by a quarter as much, with no flicker. Off is the default.",
+    kind: Kind::Choice(&[
+        Choice {
+            value: 1,
+            name: "on",
+            label: "On",
+        },
+        Choice {
+            value: 0,
+            name: "off",
+            label: "Off",
+        },
+    ]),
+    default: Value::Int(0),
+    env: None,
+    flag: None,
+    aliases: &[],
+    parse_env: None,
+    apply: Apply::Live,
+    scope: Scope::Host,
+    tier: Tier::User,
+    menu: Some(Menu {
+        screen: "video",
+        order: 80,
+    }),
+};
+
+/// [`SOFTEN_FLASHES`] of a value the store has.
+pub fn softens_flashes(value: Option<&Value>) -> bool {
+    value.is_some_and(|v| *v != Value::Int(0))
+}
+
 /// Every setting, in the order `h2 settings list` shows them.
 pub static ALL: &[&Def] = &[
     &FOV,
@@ -1348,6 +1387,7 @@ pub static ALL: &[&Def] = &[
     &SKIP_CUTSCENES,
     &BAKE_MEMORY,
     &BACKGROUND_REBUILD,
+    &SOFTEN_FLASHES,
     // The campaign skulls, kept per profile (crate::skulls, docs/extensions/game/skulls.md).
     &crate::skulls::SKULLS[0],
     &crate::skulls::SKULLS[1],

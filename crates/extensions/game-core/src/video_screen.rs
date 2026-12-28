@@ -180,7 +180,7 @@ pub const GRAPHICS_ABOUT: &str =
 /// What each Display row says under the list, by its setting's key
 /// (`ui::Screen::describe`): the menu's words, shorter than the `Def`'s
 /// help, which `h2 settings` prints.
-pub static DISPLAY_HELP: [(&str, &str); 7] = [
+pub static DISPLAY_HELP: [(&str, &str); 8] = [
     (
         "graphics.resolution",
         "Native follows the window. Pick a size to fix the resolution the game is drawn at.",
@@ -208,6 +208,10 @@ pub static DISPLAY_HELP: [(&str, &str); 7] = [
     (
         "lighting.background_rebuild",
         "Imports missing lightmaps for converted levels. Off by default. Retail maps keep their lighting.",
+    ),
+    (
+        "graphics.soften_flashes",
+        "On, lightning swells and fades once and is a quarter as bright, with no flicker. Off by default.",
     ),
 ];
 
@@ -661,6 +665,7 @@ mod tests {
                 RowKind::Setting(LOD_DISTANCE.key),
                 RowKind::Setting(VR_ON_HEADSET.key),
                 RowKind::Setting(crate::setting_defs::BACKGROUND_REBUILD.key),
+                RowKind::Setting(crate::setting_defs::SOFTEN_FLASHES.key),
             ]
         );
         let store = || Arc::new(Store::defaults(ALL));
@@ -672,7 +677,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(no_fov.rows(DISPLAY_LIST).len(), 6);
+        assert_eq!(no_fov.rows(DISPLAY_LIST).len(), 7);
         assert_eq!(no_fov.rows(LIST).len(), 2);
         assert_eq!(m.count(List::Settings, SETTINGS_ROWS), 5);
         assert_eq!(m.count(List::Controls, 6), 12);
@@ -1234,7 +1239,11 @@ mod tests {
             Chosen::Stepped("lighting.background_rebuild: on".into())
         );
         assert_eq!(drawn(&m, DISPLAY_LIST, 6), s("Rebuild Lighting in the Background", "On"));
-        assert_eq!(press(&m, DISPLAY_LIST, 7), Chosen::Nothing);
+        assert_eq!(
+            press(&m, DISPLAY_LIST, 7),
+            Chosen::Stepped("graphics.soften_flashes: on".into())
+        );
+        assert_eq!(press(&m, DISPLAY_LIST, 8), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 5), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 12), Chosen::Nothing);
         // Saved as the old code saved them; other keys kept.

@@ -824,11 +824,12 @@ mod tests {
                 RowKind::Setting(LOD_DISTANCE.key),
                 RowKind::Setting(crate::setting_defs::VR_ON_HEADSET.key),
                 RowKind::Setting(crate::setting_defs::BACKGROUND_REBUILD.key),
+                RowKind::Setting(crate::setting_defs::SOFTEN_FLASHES.key),
             ]
         );
         assert_eq!(
             m.count(List::Screen("video"), 6),
-            7,
+            8,
             "ours, whatever retail says"
         );
         assert_eq!(m.count(List::Controls, 6), 8);
@@ -938,9 +939,10 @@ mod tests {
         assert_eq!(said(video, 1).as_deref(), Some(FPS_WORDS));
         assert_eq!(said(video, 2).as_deref(), Some(FOV.help), "its setting's help");
         assert_eq!(said(video, 6).as_deref(), Some(crate::setting_defs::BACKGROUND_REBUILD.help));
-        assert_eq!(said(video, 7).as_deref(), Some(OPEN_WORDS));
-        assert_eq!(said(video, 8), None, "a page row given no words");
-        assert_eq!(said(video, 9), None, "no such row");
+        assert_eq!(said(video, 7).as_deref(), Some(crate::setting_defs::SOFTEN_FLASHES.help));
+        assert_eq!(said(video, 8).as_deref(), Some(OPEN_WORDS));
+        assert_eq!(said(video, 9), None, "a page row given no words");
+        assert_eq!(said(video, 10), None, "no such row");
         assert_eq!(said(List::Controls, 6), None, "a retail list has no place for it");
         assert!(!m.strings().iter().any(|(_, t)| t == "Never shown." || t == "Not shown."));
         // The same settings on another page, by their menu's name.
