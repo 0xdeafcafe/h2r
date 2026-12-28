@@ -120,18 +120,14 @@ fn socket_timeout_keeps_completed_results_and_stops_the_level() {
 }
 
 #[test]
-fn physics_filter_changes_both_settings_before_loading() {
+fn physics_filter_sets_the_whole_matchs_physics_before_loading() {
     let mut game = Recording::ready();
     game.ok("world.query", json!({"objects":[]}));
     let (rows, fault) = game.check(Group::Walk, &[Game::Halo3]);
     assert!(fault.is_none());
     assert_eq!(
         game.calls[0].1,
-        json!({"key":"game.sandbox.gameplay","value":"halo3"})
-    );
-    assert_eq!(
-        game.calls[1].1,
-        json!({"key":"game.sandbox.campaign.gameplay","value":"halo3"})
+        json!({"key":"game.sandbox.physics","value":"halo3"})
     );
     assert_eq!(rows[0].id, "physics.halo3.opens");
     assert_eq!(rows[1].requested_physics, Some(Game::Halo3));
