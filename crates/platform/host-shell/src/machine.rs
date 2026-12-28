@@ -13,6 +13,19 @@ pub struct Machine {
     pub load: Option<f32>,
     pub memory: Memory,
     pub power: Power,
+    pub heat: Heat,
+}
+
+/// Whether the system slows itself down to stay cool. macOS alone says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Heat {
+    #[default]
+    Unknown,
+    Fine,
+    /// It asks for less work.
+    Warm,
+    /// It asks for as little as there can be.
+    Hot,
 }
 
 /// The machine's memory, in bytes.
@@ -74,10 +87,18 @@ pub fn machine() -> Machine {
     };
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
     let total = mem_watch::physical_ram();
-    let machine = Machine { cores, load: sys::load().map(|load| load / cores as f32), memory: Memory { total, free: sys::free(total), pressure }, power: sys::power() };
+    let machine = Machine { cores, load: sys::load().map(|load| load / cores as f32), memory: Memory { total, free: sys::free(total), pressure }, power: sys::power(), heat: heat() };
     *last = Some((Instant::now(), machine));
     machine
 }
+
+#[cfg(all(not(target_os = "macos"), not(target_arch = "wasm32")))]
+fn heat() -> Heat {
+    Heat::Unknown
+}
+
+#[cfg(target_os = "macos")]
+use sys::heat;
 
 /// The browser tells a page its core count and nothing else.
 #[cfg(target_arch = "wasm32")]
@@ -95,7 +116,7 @@ fn load_average() -> Option<f32> {
 
 #[cfg(target_os = "macos")]
 mod sys {
-    use super::Power;
+    use super::{Heat, Power};
     use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
@@ -125,6 +146,21 @@ mod sys {
 
     pub(super) fn power() -> Power {
         Power { saving: saving(), ..supply().unwrap_or_default() }
+    }
+
+    pub(super) fn heat() -> Heat {
+        let Some(class) = AnyClass::get(c"NSProcessInfo") else { return Heat::Unknown };
+        // SAFETY: both selectors take nothing; the second is an NSInteger.
+        let state: isize = unsafe {
+            let info: *mut AnyObject = msg_send![class, processInfo];
+            msg_send![info, thermalState]
+        };
+        match state {
+            0 | 1 => Heat::Fine,
+            2 => Heat::Warm,
+            3 => Heat::Hot,
+            _ => Heat::Unknown,
+        }
     }
 
     fn saving() -> bool {
@@ -303,6 +339,7 @@ mod tests {
         let now = machine();
         assert!(now.load.is_some() && now.memory.total.is_some() && now.memory.free.is_some());
         assert_ne!(now.memory.pressure, Pressure::Unknown);
+        assert_ne!(now.heat, Heat::Unknown);
     }
 
     #[test]

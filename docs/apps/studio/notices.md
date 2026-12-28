@@ -74,7 +74,8 @@ The kinds that are off are kept in `studio/notices.json` under the active
 data root (`App::set_data_root`, `app/kept.rs`). Windows using that root
 share the file. A kind that is new is on.
 
-On the desktop, **General** includes **Restart when built**. **Assistant**
+On the desktop, **General** includes **Restart when built** and **Get things
+ready in the background** ([home.md](home.md#in-the-background)). **Assistant**
 chooses who answers new conversations, opens Connections and shares
 **Work in a copy** with the [Assistant pane](agent-api/studio-tools.md#a-copy-of-its-own).
 The scope picker on each [skill or server](assistant.md#skills) sets where it

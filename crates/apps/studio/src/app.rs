@@ -377,6 +377,8 @@ mod games_shared;
 mod games_start;
 #[cfg(feature = "native")]
 pub mod getting_ready;
+#[cfg(feature = "native")]
+pub(crate) mod ready_work;
 pub mod home_attention;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
@@ -1758,6 +1760,8 @@ pub struct App {
     pub workspace: workspace::Workspace,
     /// The page that shows the disc being read (`app::getting_ready`).
     pub(crate) getting_ready: Box<getting_ready::GettingReady>,
+    /// What is made of the disc before it is asked for (`app::ready_work`).
+    pub(crate) ready_work: ready_work::ReadyWork,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
     pub(crate) objects: graph::objects::Cache,
@@ -2049,6 +2053,7 @@ impl App {
             command_panel: None,
             workspace: Default::default(),
             getting_ready: Default::default(),
+            ready_work: Default::default(),
             graph: Default::default(),
             objects: Default::default(),
             frame: Default::default(),
@@ -2074,6 +2079,7 @@ impl App {
             self.spark = spark::Spark::at(&root);
         }
         self.palettes = palettes::Palettes::at(&root);
+        self.ready_work = ready_work::ReadyWork::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);
         self.notices = notices::Notices::at(&root);

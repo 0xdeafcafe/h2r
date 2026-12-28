@@ -36,7 +36,7 @@ const ALL: [Part; 12] = [General, Appearance, Assistant, Connections, Skills, To
 impl Part {
     fn item(self) -> (&'static str, &'static str, &'static str) {
         match self {
-            General => ("general", "General", "Restart when built"),
+            General => ("general", "General", "Restart when built, get things ready in the background"),
             Appearance => ("appearance", "Appearance", "Theme, dark, light, as the computer is set, reduce motion"),
             Assistant => ("assistant", "Assistant", "Work in a copy or edit the draft"),
             Connections => ("connections", "Connections", "Who answers, Claude or Codex"),

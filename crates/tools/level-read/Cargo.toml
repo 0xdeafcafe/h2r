@@ -33,6 +33,9 @@ map.workspace = true
 # Which portals are doorways (`pathfind::interior`).
 pathfind = { path = "../../formats/pathfind" }
 scenario-core = { path = "../scenario-core" }
+# A read of the disc that was cut short, kept map by map (`palettes`).
+serde.workspace = true
+serde_json.workspace = true
 # The picture a material is drawn with (`level::shader_picture`).
 structure-import = { path = "../structure-import" }
 # The levels by name, what a material is made of, and the level as a

@@ -50,6 +50,8 @@ impl Amount {
 
 /// The key of the game on its way to a device, before the device's id.
 pub(crate) const ON_DEVICE: &str = "on-device:";
+/// The key of what is made of the disc before it is asked for.
+const READY: &str = "ready";
 /// The key of the level being put together with a package's changes.
 pub(crate) const PACKAGE_BUILD: &str = "package-build";
 
@@ -62,7 +64,7 @@ pub(crate) const CANCEL_CONVERT: &str = "Stops after the current level or file";
 /// One running task.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Task {
-    /// Stable while it runs: `open`, `disc`, `index`, `palettes`, `building`, `share`, `job:7`, `training`, `import:3`,
+    /// Stable while it runs: `open`, `disc`, `index`, `palettes`, `ready`, `building`, `share`, `job:7`, `training`, `import:3`,
     /// `new-map`, `package-build`, `device`, `on-device:ID`, `capture`, `ai:12`.
     pub key: String,
     /// What it is: `Opening Guardian`, `Bake lightmaps`.
@@ -181,6 +183,11 @@ impl App {
                 of => Amount::Count { done: at.done as u64, of: of as u64, unit: "" },
             };
             out.push(Task::new("palettes", "Reading the disc for the palettes", at.map, amount));
+        }
+        if let Some(row) = self.ready_work.goes_on() {
+            let amount = if row.of == 0 { Amount::Unknown } else { Amount::Count { done: row.done, of: row.of, unit: "" } };
+            let step = if row.now.is_empty() { row.name } else { format!("{}: {}", row.name, row.now) };
+            out.push(Task::new(READY, "Getting ready", step, amount));
         }
         if let Some(at) = self.building.progress() {
             let amount = match at.of {
@@ -317,7 +324,7 @@ impl App {
             self.imports_show(true, None);
         } else if lead.key == "games-scan" {
             self.open_link_page(super::shell::LinkPage::Games);
-        } else if matches!(lead.key.as_str(), "disc" | "index") && self.reading().is_some() {
+        } else if lead.key == READY || (matches!(lead.key.as_str(), "disc" | "index") && self.reading().is_some()) {
             self.show_getting_ready();
         } else if lead.key == "extract" {
             self.extract_show();

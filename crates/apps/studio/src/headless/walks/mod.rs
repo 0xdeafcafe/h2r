@@ -24,6 +24,7 @@ mod mocap;
 mod motion;
 mod picture;
 mod placement;
+mod ready;
 mod sound;
 mod spark;
 mod world;

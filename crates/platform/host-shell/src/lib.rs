@@ -5,8 +5,8 @@
 //!
 //! Each platform is one file with the same functions (`mac.rs`,
 //! `windows.rs`, `linux.rs`, `web.rs`, `other.rs`), and nothing else in the
-//! crate but `machine.rs`, `process.rs`, `random.rs` and `clock.rs` differs
-//! between them.
+//! crate but `machine.rs`, `process.rs`, `thread.rs`, `random.rs`, `clock.rs` and
+//! `files.rs` differs between them.
 
 #[cfg(all(feature = "dialogs", not(target_arch = "wasm32")))]
 pub mod dialog;
@@ -24,6 +24,7 @@ pub mod process;
 pub mod program;
 pub mod progress;
 mod random;
+pub mod thread;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vault;
 pub mod words;
@@ -51,7 +52,7 @@ mod dbus;
 
 pub use device::{Rgba, device_picture};
 pub use look::{Look, look};
-pub use machine::{Machine, Memory, Power, Pressure, machine};
+pub use machine::{Heat, Machine, Memory, Power, Pressure, machine};
 pub use random::random;
 
 /// Where the app runs.
@@ -164,7 +165,7 @@ mod tests {
     /// differ between platforms.
     #[test]
     fn the_platforms_are_told_apart_in_their_own_files() {
-        let own = ["lib.rs", "machine.rs", "process.rs", "random.rs", "clock.rs", "mac.rs", "windows.rs", "linux.rs", "web.rs", "other.rs", "dbus.rs"];
+        let own = ["lib.rs", "machine.rs", "files.rs", "process.rs", "thread.rs", "random.rs", "clock.rs", "mac.rs", "windows.rs", "linux.rs", "web.rs", "other.rs", "dbus.rs"];
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for file in std::fs::read_dir(src).unwrap().flatten() {
             let name = file.file_name().into_string().unwrap();

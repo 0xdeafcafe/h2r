@@ -162,6 +162,8 @@ pub fn register(api: &mut Api) {
     // and spots, and a pick.
     api.register(Box::new(super::nav_mesh::NavMesh));
     api.register(Box::new(super::jobs::JobApi));
+    // What is made of the disc in the background (Getting ready).
+    api.register(Box::new(super::ready_work::ReadyApi));
     // Home's content: the disc folder's sources and their installs.
     api.register(Box::new(super::content::ContentApi));
     // The Games page's list, and its conversions: what was made, gaps and logs.

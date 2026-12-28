@@ -35,4 +35,6 @@ mod side_by_side;
 pub mod sight;
 pub mod structures;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use side_by_side::alone;
 pub use side_by_side::side_by_side;

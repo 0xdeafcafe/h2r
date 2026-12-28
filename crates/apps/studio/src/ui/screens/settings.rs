@@ -79,6 +79,34 @@ fn appearance(ui: &Ui, app: &mut App) {
     });
 }
 
+/// When things are got ready, and the page that shows how far that is.
+#[cfg(feature = "native")]
+fn getting_ready(ui: &Ui, app: &mut App) {
+    use paced_work::Mode;
+    let labels = Mode::ALL.map(Mode::name);
+    let tips = [
+        "Slowly while you work, and faster once this Mac is left alone. On battery it waits",
+        "Waits for as long as you work, a game runs or this Mac is busy",
+        "Only what a page needs, or what you put first in Getting ready",
+    ];
+    let now = app.ready_work.mode();
+    let selected = Mode::ALL.iter().position(|&mode| mode == now).unwrap_or_default();
+    let tip = Tip::new("Get things ready in the background", "When palettes, pictures, building pieces and structures are made of your disc");
+    Property { id: "settings-get-ready", tip, ..Property::default() }.form(ui, |width, _| {
+        if let Some(i) = tabs::choice(ui, "Get ready", &labels, &tips, "settings-get-ready", selected, width)
+            && let Err(why) = app.ready_work.set_mode(Mode::ALL[i])
+        {
+            app.error(format!("The setting was not kept: {why}"));
+        }
+    });
+    let tip = Tip::new("What is ready", "Shows each kind of thing, how far it is and what it waits for");
+    Property { id: "settings-ready-page", tip, ..Property::default() }.form(ui, |_, _| {
+        if Button::new("settings-ready-show", "Show", "Opens Getting ready").show(ui) {
+            app.show_getting_ready();
+        }
+    });
+}
+
 /// A tick that is `on`, with what it does beside it: where it is turned to.
 fn switch(ui: &Ui, id: &str, tip: Tip, says: &str, mut on: bool) -> Option<bool> {
     let mut to = None;
@@ -163,6 +191,8 @@ impl Screen for Settings {
                 ) && let Err(why) = cx.app.update.set_restart_when_built(on) {
                     cx.app.error(format!("The setting was not kept: {why}"));
                 }
+                #[cfg(feature = "native")]
+                getting_ready(ui, cx.app);
                 if !cx.app.upscale.desktop()
                     && let Some(on) = switch(
                         ui,

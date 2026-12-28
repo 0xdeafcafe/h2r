@@ -179,6 +179,7 @@ mod ground;
 mod games;
 mod guide;
 mod jobs;
+mod ready_work;
 mod siege;
 mod nav_mesh;
 pub(crate) mod game_link;

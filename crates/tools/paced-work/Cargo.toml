@@ -1,0 +1,12 @@
+[package]
+name = "paced-work"
+description = "Pieces of background work in order, and how fast they may go beside a person at work"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["tools/paced-work/paced-work.md"]
+
+[lints]
+workspace = true

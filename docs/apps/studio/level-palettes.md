@@ -198,8 +198,11 @@ A decorator set is laid as [plants](editor-scenario.md#plants).
 ## In the editor
 
 The editor makes the catalogue itself (`App::palettes_stand`). The first call
-that wants it reads the disc on a thread of its own, three maps at a time so
-that the editor stays smooth, and keeps what it finds in
+that wants it reads the disc on a thread of its own, and so does a window a
+moment after it has a disc. Up to eight maps are read together, as many as
+[the background work](home.md#in-the-background) has room for. Each map's read
+is kept in `<cache>/studio/palettes/<disc>.parts` until all are done, so a read
+that was cut short goes on where it stopped, and the whole is kept in
 `<cache>/studio/palettes/<disc>.json`. Every window reads that file, and reads
 it again when it changes; two that want it together read the disc once. The
 disc's name there goes by its maps' names, sizes and headers, so a disc is read

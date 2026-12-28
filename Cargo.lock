@@ -8110,6 +8110,8 @@ dependencies = [
  "map",
  "pathfind",
  "scenario-core",
+ "serde",
+ "serde_json",
  "structure-import",
  "structure-pack",
  "tags",
@@ -10212,6 +10214,10 @@ dependencies = [
  "primeorder",
  "sha2 0.11.1",
 ]
+
+[[package]]
+name = "paced-work"
+version = "0.1.0"
 
 [[package]]
 name = "paired-link"
@@ -13839,6 +13845,7 @@ dependencies = [
  "native-render",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "paced-work",
  "path-array",
  "pathfind",
  "perf-recording",

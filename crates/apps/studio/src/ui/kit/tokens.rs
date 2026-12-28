@@ -282,6 +282,12 @@ pub(crate) mod size {
     pub(crate) const READY_TICK: f32 = 14.0;
     pub(crate) const READY_HEADING: f32 = 24.0;
     pub(crate) const READY_ROW: f32 = 28.0;
+    /// A kind of work on the Getting ready page: its row, then its name, its
+    /// bar and how far it is. Under the last of these widths the bar and what
+    /// it is at are left out.
+    pub(crate) const READY_WORK: f32 = 34.0;
+    pub(crate) const READY_WORK_COLUMNS: [f32; 3] = [168.0, 140.0, 92.0];
+    pub(crate) const READY_WORK_WIDE: f32 = 640.0;
 
     // Window chrome is independent of dialog and list geometry.
     pub(crate) const WINDOW_LIGHTS: f32 = 80.0;

@@ -72,3 +72,24 @@ fn the_keys_go_between_the_levels_and_home() {
     assert!(app.home_front());
     assert!(app.reading().is_some(), "leaving does not stop it");
 }
+
+#[test]
+fn the_work_is_paused_and_put_in_front_from_the_page() {
+    use crate::app::ready_work::Kind;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new(WIDE, 1.0) else { return };
+    let t = Temp::new("ready-work");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.ready_work.hold(&[(Kind::Palettes, 20, 40, "Zanzibar"), (Kind::Plans, 3, 27, "Lockout")]);
+    app.show_getting_ready();
+    h.capture(&mut app, 4).unwrap();
+    h.step(&mut app, &click("###ready-pause")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert!(app.ready_work.is_paused());
+    h.step(&mut app, &click("###ready-pause")).unwrap();
+    h.step(&mut app, &click("###ready-first-plans")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert!(!app.ready_work.is_paused());
+    assert_eq!(app.ready_work.rows()[0].key, "plans");
+}

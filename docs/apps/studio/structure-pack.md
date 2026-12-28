@@ -456,7 +456,7 @@ pack.
 
 | Why it can't be dragged | What to do |
 |---|---|
-| No pack | Run `h2 structures pack` |
+| No pack | ick makes it [in the background](home.md#in-the-background), without the library's pictures. `h2 structures pack` makes it at once, with them |
 | The map was not made by New map | Open one that was |
 | No disc is open | Open your Halo 2 disc |
 | Forge mode is on | Turn it off |

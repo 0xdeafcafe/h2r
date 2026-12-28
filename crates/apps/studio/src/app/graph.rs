@@ -1304,21 +1304,36 @@ impl App {
             .collect();
         self.graph.root = Some(root.clone());
         self.graph.job = Some(job.clone());
+        let turns = self.ready_work.begin(super::ready_work::Kind::Tags);
         std::thread::spawn(move || {
+            let abandoned = || job.abandoned.load(Ordering::Acquire);
             let progress = |d: usize, t: usize| {
                 job.done.store(d, Ordering::Relaxed);
                 job.total.store(t, Ordering::Relaxed);
+                let next = job.order.get().and_then(|order| order.get(d)).map_or("", String::as_str);
+                turns.told(d, t, next);
             };
+            // A kept Index is loaded at once; a build waits before each map.
+            let unit = std::cell::RefCell::new(None);
             let follow = Follow {
                 progress: &progress,
                 part: &|at, of| job.part.store(if of == 0 { 0 } else { at * 1000 / of }, Ordering::Relaxed),
                 begins: &|stems| {
                     let _ = job.order.set(stems.into());
                 },
-                wanted: &|| !job.abandoned.load(Ordering::Acquire),
+                wanted: &|| {
+                    turns.next(&mut unit.borrow_mut(), &abandoned);
+                    !abandoned()
+                },
                 first: &first,
             };
             let r = load_or_build(&root, &dir, &follow);
+            unit.take();
+            if abandoned() {
+                turns.gone();
+            } else {
+                turns.over(r.as_ref().map(drop).map_err(Clone::clone));
+            }
             *job.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
             job.finished.store(true, Ordering::Release);
         });
