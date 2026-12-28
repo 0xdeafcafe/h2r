@@ -121,21 +121,20 @@ at `+0x08` hold four show words (A, B, C, D) and four hide words; the
 widget is drawn when one show word meets the matching state word and no
 hide word does. Bytes `+0x18..+0x1a` are thresholds the engine turns into
 word C's bits `0x08`, `0x10`, `0x20` from the weapon's state
-(`0x13ac8f`..). Which game state sets which bit is mostly not read: the
-preview sets word A `0x04` with the frag grenade selected and `0x08` with
-the plasma (V: the retail grenade widgets and counts), and `0x40` unzoomed
-(V: the retail scope masks hide on it); the rest are typed in. The gate is
-off by default (every widget drawn).
+(`0x13ac8f`..). The preview supplies grenade selection, zoom stage, weapon pass and
+timer gates. Extra grenade highlights require a positive count. Raw words
+remain available. The gate starts off in the general renderer and on in
+sandbox Design.
 
 **Inputs** (E `0x13ad48`) the state sets: 16 shield, 17 body, 20 frag
-and 21 plasma grenade counts, `0x31` heat, `0x36` rounds loaded over the
+and 21 plasma grenade counts, `0x28` spikes, `0x29` firebombs, `0x2a` charge, `0x31` heat, `0x36` rounds loaded over the
 magazine, `0x38` battery. Any other input is 1 unless typed in. `0x2b`
 is the held weapon's zoom magnification in the running game.
 
 The scoreboard uses input 66 to move the two score rows in opposite
 directions. Set it to 0 or 1 to check each order. The preview uses the
 tag's own scale curves for the emblems and sample values for the scores,
-timer and game variant when the game supplies no text.
+timer and game variant when the game supplies no text. A supplied countdown uses `HudState::clock_text`. Extra shield increases input 16 above one. The preview meter saturates at a full bar.
 
 ## Every shape
 

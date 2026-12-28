@@ -347,7 +347,8 @@ cannot take these choices.
 
 | Selection | Map and edits |
 |---|---|
-| Map native or the map’s own sandbox | Studio opens the matching native store file directly when eligible. A play copy includes document edits. |
+| Map native | The normal editable launch includes document edits. |
+| Explicit map's own sandbox | A clean original with a store image uses the fitted HUD. A modified map keeps its play copy. |
 | Another game’s sandbox on a clean original level | The game builds from the imported tag store. It uses the level spawn and owns the tag index, HUD and movement. Live map edits and reload with edits are off. |
 | Another sandbox with changes the store cannot see | Studio explains which changes would be missing. Use Map native to keep editing. |
 | No matching store or level | Studio reports the missing import. Map native needs no sandbox conversion. |

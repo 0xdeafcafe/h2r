@@ -15,7 +15,7 @@ An `impl.` name is an implementation switch
 
 | Switch | What |
 |---|---|
-| `game.sandbox` | Multiplayer preset for **All** in Game Setup → Sandbox Options. Choose `native` (default), `halo1`, `halo2` or `halo3`. Different choices show as `custom`. See [sandbox settings](../games/h1/asset-store.md#settings). |
+| `game.sandbox` | Multiplayer preset for **All** in Game Setup → Sandbox Options. Choose `native` (default), `halo1`, `halo2` or `halo3`. Different choices show as `custom`. Play also accepts a full mix ID or installed sandbox ID as a run-only override. The CLI checks package sources before boot. See [sandbox settings](../games/h1/asset-store.md#settings). |
 | `game.sandbox.gameplay`, `game.sandbox.hud`, `game.sandbox.weapons`, `game.sandbox.vehicles`, `game.sandbox.bipeds`, `game.sandbox.multiplayer.characters` | Multiplayer choices for Gameplay, HUD, Weapons, Vehicles, Player and AI Characters. Each accepts `native` (default), `halo1`, `halo2` or `halo3`. Weapons and Player also accept `campaign-evolved` for installed source geometry, textures, rigs, Blam graphs and compatible tuning, with explicit host/owed behaviour. |
 | `game.sandbox.campaign` | Campaign preset for **All** in Skulls → Sandbox. Choose `native` (default), `halo1`, `halo2` or `halo3`. |
 | `game.sandbox.campaign.gameplay`, `game.sandbox.campaign.hud`, `game.sandbox.campaign.weapons`, `game.sandbox.campaign.vehicles`, `game.sandbox.campaign.bipeds`, `game.sandbox.characters` | Campaign choices in the same order. Each accepts `sandbox` (inherit the campaign preset, default), `native`, `halo1`, `halo2` or `halo3`. Campaign Weapons and Player also accept `campaign-evolved`; other axes and All do not offer this partial content port. |
