@@ -336,7 +336,11 @@ pub(super) fn render_lit(
         .map(|&p| model_view::project(&camera, aspect, p).map(|(uv, d)| [uv[0] * w, uv[1] * h, d]))
         .collect();
     let (mut triangles, mut shown) = (0, 0);
+    let left_out = mesh.left_out(painted);
     for &(t, material) in &mesh.triangles {
+        if material.is_some_and(|m| left_out.contains(&m)) {
+            continue;
+        }
         let [a, b, c] = t.map(|i| i as usize);
         let (Some(Some(pa)), Some(Some(pb)), Some(Some(pc))) =
             (screen.get(a), screen.get(b), screen.get(c))
@@ -507,7 +511,7 @@ mod tests {
             uvs: vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
             normals: vec![[1.0, 0.0, 0.0]; 4],
             triangles: vec![([0, 1, 2], Some(0)), ([0, 2, 3], Some(0))],
-            front: None,
+            ..Mesh::default()
         }
     }
 

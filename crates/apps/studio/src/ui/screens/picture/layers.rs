@@ -54,6 +54,8 @@ pub(super) fn is_disc(app: &App) -> bool {
 
 struct Small {
     of: Arc<Node>,
+    /// Its fourth channel says how clear it is.
+    clears: bool,
     picture: Arc<Picture>,
 }
 
@@ -222,8 +224,10 @@ impl Layers {
         let w = ui.content_region_avail()[0];
         let drop_zone = Area::here(ui, [w, LAYER * nodes.len() as f32]);
         for (n, node) in nodes.iter().enumerate().rev() {
-            let picture = self.small(cx, node);
             let fixed = disc && n == 0;
+            // The fourth channel of the disc's picture can be its shine.
+            let clears = !fixed || cx.app.pixels.alpha() == Alpha::Clear;
+            let picture = self.small(cx, node, clears);
             if self.naming.as_ref().is_some_and(|draft| draft.of == node.id) {
                 ask = self.name(ui, w).or(ask);
                 continue;
@@ -460,8 +464,8 @@ impl Layers {
     }
 
     /// The layer's small picture, made again when the layer is another.
-    fn small(&mut self, cx: &mut Cx<'_, '_>, node: &Arc<Node>) -> Option<TextureId> {
-        let kept = self.small.get(&node.id).filter(|s| Arc::ptr_eq(&s.of, node));
+    fn small(&mut self, cx: &mut Cx<'_, '_>, node: &Arc<Node>, clears: bool) -> Option<TextureId> {
+        let kept = self.small.get(&node.id).filter(|s| Arc::ptr_eq(&s.of, node) && s.clears == clears);
         let picture = match kept {
             Some(kept) => Arc::clone(&kept.picture),
             None => {
@@ -470,9 +474,13 @@ impl Layers {
                 let most = w.max(h).max(1);
                 let [tw, th] = [w, h].map(|s| (s * SMALL / most).clamp(1, SMALL));
                 let mut rgba = resample(&c.to_rgba(), w, h, tw, th).ok()?;
-                over_squares(&mut rgba, tw);
+                if clears {
+                    over_squares(&mut rgba, tw);
+                } else {
+                    rgba.chunks_exact_mut(4).for_each(|p| p[3] = u8::MAX);
+                }
                 let picture = Arc::new(Picture { width: tw, height: th, rgba });
-                self.small.insert(node.id, Small { of: Arc::clone(node), picture: Arc::clone(&picture) });
+                self.small.insert(node.id, Small { of: Arc::clone(node), clears, picture: Arc::clone(&picture) });
                 picture
             }
         };

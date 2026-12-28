@@ -32,7 +32,7 @@ use crate::app::model_view::bright;
 use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::points::{Loose, Mode, Spot};
 use crate::app::model_view::laid::points::project::Seen;
-use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile, others};
+use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile, most_worn, others};
 use crate::app::model_view::wearers::Wearers;
 use crate::app::model_view::wrap_edit::{Done, Fits, Named, PINNED, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
@@ -94,6 +94,8 @@ enum Wrong {
     Shared,
     Outside,
 }
+
+const NO_MATERIAL: &str = "Nothing it shows has a material";
 
 /// What of the wrap is picked, or under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,6 +192,8 @@ struct Read {
     piece: Arc<Piece>,
     tags: u64,
     made: Vec<Made>,
+    /// The one most of the piece is made of.
+    most: Option<u16>,
 }
 
 /// A picture of the material, flat.
@@ -531,7 +535,7 @@ impl Default for Lay {
 }
 
 /// The material to show: the one that is kept while the piece has it, else
-/// the one with the most to it.
+/// the first with a picture.
 fn settled(kept: Option<u16>, made: &[Made]) -> Option<usize> {
     let kept = kept.and_then(|k| made.iter().position(|m| m.material == k));
     kept.or_else(|| made.iter().position(|m| !m.sheets.is_empty())).or_else(|| (!made.is_empty()).then_some(0))
@@ -897,7 +901,7 @@ impl Lay {
 
     /// Where Even out would lay every piece, to look at first.
     fn plan(&self, app: &mut App, all: bool) -> Result<(Vec<Line>, String, bool), String> {
-        let shows = self.shows.as_ref().ok_or("Nothing it shows has a material")?;
+        let shows = self.shows.as_ref().ok_or(NO_MATERIAL)?;
         let faces = self.picked.filter(|_| !all).map_or_else(Vec::new, |w| shows.whole(w));
         let mut lines = Vec::new();
         // Where the change itself will lay them.
@@ -977,6 +981,14 @@ impl Lay {
             Ok(what) => self.does(cx.app, tag, Change { laid, what, spots }),
             Err(why) => self.refuse(cx.app, why),
         }
+    }
+
+    /// Why nothing lies here: its materials are not read yet, or it has none.
+    fn bare(&self) -> [&'static str; 2] {
+        if self.read.is_none() {
+            return ["Reading its materials", "Its picture shows here with them"];
+        }
+        [NO_MATERIAL, "Pick a version of a part that draws something"]
     }
 
     /// Says why what was asked is not done.
@@ -1153,7 +1165,8 @@ impl Lay {
                 self.material = made.iter().find(|m| Some(&m.shader) == shader.as_ref()).map(|m| m.material);
                 (self.kept, self.again) = (None, false);
             }
-            (self.read, anew) = (Some(Read { piece: piece.clone(), tags, made }), true);
+            let most = most_worn(piece, &made);
+            (self.read, anew) = (Some(Read { piece: piece.clone(), tags, made, most }), true);
         }
         if self.part != desk.part {
             let mut waits = false;
@@ -1173,6 +1186,8 @@ impl Lay {
         self.material = self.goes_to.take().or(self.material);
         (self.tag, self.off) = (Some(f.tag), cx.app.wrap_off(f.tag));
         let Some(read) = &self.read else { return };
+        let has = |material: &u16| read.made.iter().any(|m| m.material == *material);
+        self.material = self.material.filter(has).or(read.most);
         let Some(made) = settled(self.material, &read.made).map(|n| &read.made[n]) else {
             self.shows = None;
             return;
@@ -1249,6 +1264,17 @@ impl Lay {
         {
             self.take_on_model(&laid, met, false, whole);
         }
+        if let Some(n) = cx.app.model_view.state_for(f.tag).piece_request.take()
+            && let Some(rows) = self.shows.as_ref().map(|s| &s.survey().rows)
+        {
+            match rows.get(n - 1).map(|row| row.piece) {
+                Some(piece) => self.picked = Some(What::Piece(piece)),
+                None => {
+                    let why = format!("Its picture has {} here, and no piece {n}", plural(rows.len(), "piece", "pieces"));
+                    self.refuse(cx.app, why);
+                }
+            }
+        }
         match self.waits.take() {
             // Of what is laid out otherwise by now it is not meant.
             Some(Waits::Change(change)) if self.shows.as_ref().is_some_and(|s| Arc::ptr_eq(&s.laid, &change.laid)) => self.does(cx.app, f.tag, change),
@@ -1287,7 +1313,7 @@ impl Lay {
         let ui = cx.ui;
         let Some(read) = self.read.as_ref().filter(|_| self.live(ui)) else { return };
         let Some(now) = settled(self.material, &read.made) else {
-            return bar::word(ui, "Nothing it shows has a material");
+            return bar::word(ui, NO_MATERIAL);
         };
         let made = &read.made[now];
         let wearing = wearing_words(made.sheets.len());

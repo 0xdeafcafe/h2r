@@ -988,14 +988,14 @@
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["tag.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\metal","tab":"shader"}],
       ["shader.graph.new",{"template":"metal","name":"metal","object":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\warthog_standard","repeat":true}}},{"op":"settings","node":2,"kind":{"normal":{"picture":"objects\\vehicles\\warthog\\bitmaps\\warthog_standard_bump","repeat":true}}},{"op":"settings","node":5,"kind":{"detail":{"picture":"objects\\bitmaps\\detail_maps\\metal_dirty"}}},{"op":"remove","nodes":[3]},{"op":"name","node":1,"name":"Warthog paint"},{"op":"name","node":7,"name":"Shine there"},{"op":"connect","from":{"node":1,"port":"colour"},"to":{"node":5,"port":"colour"}},{"op":"connect","from":{"node":5,"port":"colour"},"to":{"node":4,"port":"colour"}},{"op":"connect","from":{"node":4,"port":"colour"},"to":{"node":0,"port":"colour"}},{"op":"value","node":4,"input":"tint","value":{"colour":[0.714,0.6,0.373]}},{"op":"value","node":5,"input":"amount","value":{"number":0.7}},{"op":"value","node":0,"input":"gloss","value":{"number":0.5}},{"op":"value","node":6,"input":"centre","value":{"number":0.1}},{"op":"value","node":6,"input":"edge","value":{"number":0.93}},{"op":"arrange","places":[{"node":0,"at":[680,208]},{"node":1,"at":[24,40]},{"node":2,"at":[24,392]},{"node":4,"at":[440,112]},{"node":5,"at":[232,96]},{"node":6,"at":[232,392]},{"node":7,"at":[440,424]}]}]}],
+      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\warthog_standard","repeat":true}}},{"op":"settings","node":2,"kind":{"texture":{"picture":"objects\\bitmaps\\detail_maps\\metal_dirty","repeat":true}}},{"op":"settings","node":3,"kind":{"normal":{"picture":"objects\\vehicles\\warthog\\bitmaps\\warthog_standard_bump","repeat":true}}},{"op":"name","node":1,"name":"Warthog paint"},{"op":"name","node":2,"name":"Dirt"}]}],
       ["shell.front",{"tab":"material:1"}],
       ["chain.layout",{"library":{"open":true,"scope":"all"},"tags":{"text":"warthog","group_by":"folders","results":"tree"}}],
-      ["shader.graph.select",{"graph":1,"node":4}],
+      ["shader.graph.select",{"graph":1,"node":5}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["The editable material graph cannot replace the retail shader in the running-game preview. The selected Tint node has no In the running game inspector band."]},
+    "reference": {"theme":"dark","gaps":["The editable material graph cannot replace the retail shader in the running-game preview. The selected Paint node has no In the running game inspector band."]},
     "width": 1440,
     "height": 900
   },
@@ -1010,11 +1010,11 @@
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["tag.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\metal","tab":"shader"}],
       ["shader.graph.new",{"template":"metal","name":"metal","object":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\warthog_standard","repeat":true}}},{"op":"settings","node":2,"kind":{"normal":{"picture":"objects\\vehicles\\warthog\\bitmaps\\warthog_standard_bump","repeat":true}}},{"op":"settings","node":5,"kind":{"detail":{"picture":"objects\\bitmaps\\detail_maps\\metal_dirty"}}},{"op":"remove","nodes":[3]},{"op":"name","node":1,"name":"Warthog paint"},{"op":"name","node":7,"name":"Shine there"},{"op":"connect","from":{"node":1,"port":"colour"},"to":{"node":5,"port":"colour"}},{"op":"connect","from":{"node":5,"port":"colour"},"to":{"node":4,"port":"colour"}},{"op":"connect","from":{"node":4,"port":"colour"},"to":{"node":0,"port":"colour"}},{"op":"value","node":4,"input":"tint","value":{"colour":[0.714,0.6,0.373]}},{"op":"value","node":5,"input":"amount","value":{"number":0.7}},{"op":"value","node":0,"input":"gloss","value":{"number":0.5}},{"op":"value","node":6,"input":"centre","value":{"number":0.1}},{"op":"value","node":6,"input":"edge","value":{"number":0.93}},{"op":"arrange","places":[{"node":0,"at":[680,208]},{"node":1,"at":[24,40]},{"node":2,"at":[24,392]},{"node":4,"at":[440,112]},{"node":5,"at":[232,96]},{"node":6,"at":[232,392]},{"node":7,"at":[440,424]}]}]}],
+      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\warthog_standard","repeat":true}}},{"op":"settings","node":2,"kind":{"texture":{"picture":"objects\\bitmaps\\detail_maps\\metal_dirty","repeat":true}}},{"op":"settings","node":3,"kind":{"normal":{"picture":"objects\\vehicles\\warthog\\bitmaps\\warthog_standard_bump","repeat":true}}},{"op":"name","node":1,"name":"Warthog paint"},{"op":"name","node":2,"name":"Dirt"}]}],
       ["shell.front",{"tab":"material:1"}],
       ["chain.layout",{"library":{"open":true,"scope":"all"},"tags":{"text":"warthog","group_by":"folders","results":"tree"}}],
-      ["shader.graph.edit",{"graph":1,"edits":[{"op":"name","node":5,"name":"Dirt"},{"op":"settings","node":5,"kind":{"detail":{"picture":"objects\\bitmaps\\detail_maps\\metal_dirt"}}}]}],
-      ["shader.graph.select",{"graph":1,"node":5,"problems":true}],
+      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":2,"kind":{"texture":{"picture":"objects\\bitmaps\\detail_maps\\metal_dirt","repeat":true}}}]}],
+      ["shader.graph.select",{"graph":1,"node":2,"problems":true}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
@@ -1478,7 +1478,8 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
       ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
-      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog","package":"canyon-night"}],
+      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","package":"canyon-night"}],
+      ["pixels.view",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","view":"paint"}],
       ["pixels.stroke",{"op":"layer.add","name":"Panel stripe"}],
       ["pixels.stroke",{"op":"layer.add","name":"Edge stripe"}],
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
@@ -1870,10 +1871,10 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
-      ["shader.graph.new",{"template":"glow_strip","name":"Ember","object":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis","repeat":true}}},{"op":"replace","node":2,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis_bump","repeat":true}}},{"op":"value","node":3,"input":"high","value":{"number":4}}]}],
+      ["shader.graph.new",{"template":"glow_strip","name":"Ember","object":"weap:objects\\weapons\\support_high\\rocket_launcher\\rocket_launcher"}],
+      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\weapons\\support_high\\rocket_launcher\\bitmaps\\rocket_launcher","repeat":true}}}]}],
       ["shell.front",{"tab":"material:1"}],
-      ["shader.graph.select",{"graph":1,"node":3}],
+      ["shader.graph.select",{"graph":1,"node":5,"above":true}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
@@ -2358,7 +2359,8 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
-      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog","package":"canyon-night"}],
+      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","package":"canyon-night"}],
+      ["pixels.view",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","view":"paint"}],
       ["tour.stand_in",{"game":"running","upscale":"building"}],
       ["upscale.compare",{"view":"flat","line":0.3333333333333333,"zoom":2}]
     ],
@@ -2375,15 +2377,15 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog","package":"canyon-night"}],
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"picture"}],
+      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","package":"canyon-night"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"picture","piece":1}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["Wrap has to hold a selected UV piece so the piece inspector and selection controls are visible."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -2395,8 +2397,8 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog","package":"canyon-night"}],
-      ["pixels.view",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog","view":"paint","sides":"both"}],
+      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","package":"canyon-night"}],
+      ["pixels.view",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","view":"paint","sides":"both"}],
       ["pixels.stroke",{"op":"layer.add","name":"Detail"}],
       ["pixels.stroke",{"op":"brush","points":[[4,4],[12,7],[20,12]],"size":6,"hardness":0.6,"color":"#9d6835"}],
       ["tour.stand_in",{"game":"running"}]
@@ -2417,15 +2419,15 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog","package":"canyon-night"}],
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"stretch"}],
+      ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","package":"canyon-night"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"stretch","piece":1}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks","wrap":"picture"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["Wrap has to hold a selected UV piece so the piece inspector and selection controls are visible."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
