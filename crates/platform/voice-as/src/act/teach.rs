@@ -39,6 +39,8 @@ struct Line {
     /// Rows of 768, one for each 20 ms.
     said: Vec<f32>,
     hz: Vec<f32>,
+    /// 0 for her, and 1 for her with no top ([`DARK`]).
+    who: i32,
 }
 impl Line {
     fn frames(&self) -> usize {
@@ -47,6 +49,10 @@ impl Line {
             .min(self.said.len() / content::WIDE * 2)
     }
 }
+
+/// A recording of a lower rate than this has no top. It is taught as a second
+/// person, so that it tells how she speaks and not that she is muffled.
+const DARK: u32 = 32_000;
 
 type Named = BTreeMap<String, (Vec<usize>, Vec<f32>)>;
 
@@ -96,9 +102,16 @@ pub fn lesson<B: Backend>(ears: &Ears<B>, lines: &[std::path::PathBuf], out: &Pa
             wave,
             said: heard.said,
             hz: heard.hz,
+            who: i32::from(audio::rate(path)? < DARK),
         };
         frames += line.frames();
-        for (what, v) in [("wave", line.wave), ("said", line.said), ("hz", line.hz)] {
+        let who = vec![line.who as f32];
+        for (what, v) in [
+            ("wave", line.wave),
+            ("said", line.said),
+            ("hz", line.hz),
+            ("who", who),
+        ] {
             all.insert(format!("{i:04}.{what}"), (vec![v.len()], v));
         }
     }
@@ -114,7 +127,13 @@ fn lines(path: &Path) -> Result<Vec<Line>> {
         let (Some(wave), Some(said), Some(hz)) = (take("wave"), take("said"), take("hz")) else {
             break;
         };
-        let line = Line { wave, said, hz };
+        let who = take("who").map_or(0, |v| v[0] as i32);
+        let line = Line {
+            wave,
+            said,
+            hz,
+            who,
+        };
         if line.frames() > PART {
             out.push(line);
         }
@@ -171,6 +190,13 @@ impl<B: AutodiffBackend> Side<B> {
             let x = leaf.clone().inner() * (1. - rate * DECAY) - m.clone() / far * (rate / first);
             *leaf = Tensor::from_inner(x).require_grad();
         }
+    }
+    /// The weights as they are, to use and not to teach.
+    fn now(&self) -> Leaves<B::InnerBackend> {
+        self.leaves
+            .iter()
+            .map(|(k, (s, t))| (k.clone(), (s.clone(), t.clone().inner())))
+            .collect()
     }
     /// The same weights with nothing of them followed.
     fn still(&self) -> Leaves<B> {
@@ -252,7 +278,12 @@ pub struct Plan<'a> {
     /// ([`crate::bundle::base`]).
     pub base: &'a Path,
     pub lesson: &'a Path,
-    /// `going.safetensors` is where it is, and `voice-STEP.safetensors` what
+    /// Lines that are never taught, made in the same way as the lesson. The
+    /// voice is scored on them at each [`Plan::keep`] ([`score`]).
+    pub held: &'a Path,
+    /// Stop when the score has not got better for so many of them.
+    pub patience: usize,
+    /// `held.tsv` has the scores, `going.safetensors` is where it is, and `voice-STEP.safetensors` what
     /// it was at each [`Plan::keep`].
     pub out: &'a Path,
     pub steps: usize,
@@ -265,17 +296,66 @@ pub struct Plan<'a> {
     pub seed: u64,
 }
 
-/// Teaches until `plan.steps`, or until `on` answers false or the time is up.
+/// How far lines that were never taught are from her recordings when the
+/// voice says them again from the words and the tune alone, as it does an
+/// actor's: the mel loss of teaching. The noise is the same each time, so two
+/// scores differ by the voice only.
+fn score<B: Backend>(voice: &Leaves<B>, held: &[Line], device: &B::Device) -> Result<f32> {
+    const MOST: usize = 600;
+    let hears = spectrum::Judge::<B>::new(device);
+    let (mut far, mut frames) = (0., 0.);
+    for (i, line) in held.iter().enumerate() {
+        let n = line.frames().min(MOST) / 2 * 2;
+        let mut chance = Chance(i as u64 + 1);
+        let up = |v: Vec<f32>, shape: [usize; 3]| {
+            Tensor::<B, 3>::from_data(TensorData::new(v, shape), device)
+        };
+        let rows = (0..n).flat_map(|t| &line.said[t / 2 * content::WIDE..][..content::WIDE]);
+        let tune: Vec<i32> = line.hz[..n].iter().map(|hz| make::step(*hz)).collect();
+        let made = make::Make::load(voice, false)?.by(line.who as usize).say(
+            up(rows.copied().collect(), [1, n, content::WIDE]),
+            Tensor::from_data(TensorData::new(tune, [n]), device),
+            up(chance.normal(n * make::WIDE), [1, make::WIDE, n]),
+            up(
+                make::sine(&line.hz[..n], &chance.normal(n * HOP)),
+                [1, 1, n * HOP],
+            ),
+        );
+        let real = up(line.wave[..n * HOP].to_vec(), [1, 1, n * HOP]);
+        let mels = |x| hears.mels(hears.sizes(x));
+        far += numbers((mels(real) - mels(made)).abs().mean())?[0] * MEL * n as f32;
+        frames += n as f32;
+    }
+    Ok(far / frames)
+}
+
+/// The scores there are so far, by step.
+fn scores(path: &Path) -> Vec<(usize, f32)> {
+    let row = |row: &str| {
+        let (step, score) = row.split_once('\t')?;
+        Some((step.parse().ok()?, score.parse().ok()?))
+    };
+    let all = fs::read_to_string(path).unwrap_or_default();
+    all.lines().filter_map(row).collect()
+}
+/// Whether the best of `scores` is `patience` or more scores ago.
+fn done(scores: &[(usize, f32)], patience: usize) -> bool {
+    let best = (0..scores.len()).min_by(|a, b| scores[*a].1.total_cmp(&scores[*b].1));
+    best.is_some_and(|best| scores.len() - 1 - best >= patience)
+}
+
+/// Teaches until `plan.steps`, until the scores no longer get better, or until `on` answers false or the time is up.
 /// It tells the last step made. The same plan goes on from there.
 pub fn teach<B: AutodiffBackend>(
     plan: &Plan<'_>,
     device: &B::Device,
     on: &mut dyn FnMut(Told) -> bool,
 ) -> Result<usize> {
-    let lines = lines(plan.lesson)?;
+    let (held, lines) = (self::lines(plan.held)?, lines(plan.lesson)?);
     let frames: Vec<usize> = lines.iter().map(Line::frames).collect();
     let sizes: Vec<Vec<f32>> = lines.iter().map(|l| spectrum::sizes(&l.wave)).collect();
     fs::create_dir_all(plan.out)?;
+    let marks = plan.out.join("held.tsv");
     let going = plan.out.join("going.safetensors");
     let asked = format!(
         "{} lines, {} frames, seed {}",
@@ -292,13 +372,28 @@ pub fn teach<B: AutodiffBackend>(
             "it was begun with {had}, and this is {asked}"
         );
         step = about.get("step").context("no step")?.parse()?;
+    } else {
+        // Both of her begin as one person.
+        let (shape, who) = all.get_mut("voice.emb_g.weight").context("no people")?;
+        who.copy_within(..shape[1], shape[1]);
     }
     let mut voice = Side::<B>::take(&mut all, "voice.", device);
     let mut against = Side::<B>::take(&mut all, "against.", device);
     drop(all);
     let hears = spectrum::Judge::<B>::new(device);
-    let keep = |step: usize, voice: &Side<B>, against: &Side<B>, whole: bool| -> Result<()> {
-        if step.is_multiple_of(plan.keep) || whole {
+    let mark = |step: usize, voice: &Side<B>| -> Result<bool> {
+        let mut had = scores(&marks);
+        if had.iter().all(|(s, _)| *s != step) {
+            had.push((step, score(&voice.now(), &held, device)?));
+            had.sort_by_key(|(s, _)| *s);
+            let rows: Vec<String> = had.iter().map(|(s, x)| format!("{s}\t{x:.3}\n")).collect();
+            fs::write(&marks, rows.concat())?;
+        }
+        Ok(done(&had, plan.patience))
+    };
+    mark(step, &voice)?;
+    let keep = |step: usize, voice: &Side<B>, against: &Side<B>| -> Result<()> {
+        if step.is_multiple_of(plan.keep) {
             let mut all = Named::new();
             voice.put("", false, &mut all)?;
             all.retain(|k, _| !k.starts_with("enc_q."));
@@ -350,9 +445,10 @@ pub fn teach<B: AutodiffBackend>(
         step += 1;
         let took = began.elapsed();
         let go = on(Told { step, losses, took }) && plan.until.is_none_or(|t| Instant::now() < t);
+        let go = go && !(step.is_multiple_of(plan.keep) && mark(step, &voice)?);
         let last = !go || step == plan.steps;
         if last || step.is_multiple_of(plan.keep.min(100)) {
-            keep(step, &voice, &against, last)?;
+            keep(step, &voice, &against)?;
         }
         if !go {
             break;
@@ -373,6 +469,7 @@ struct Ready<B: Backend> {
     wave: Tensor<B, 3>,
     sine: Tensor<B, 3>,
     noise: Tensor<B, 3>,
+    who: Tensor<B, 1, Int>,
     parts: Vec<Range<usize>>,
 }
 impl<B: Backend> Ready<B> {
@@ -414,7 +511,9 @@ impl<B: Backend> Ready<B> {
         let up = |v: Vec<f32>, shape: [usize; 3]| {
             Tensor::<B, 3>::from_data(TensorData::new(v, shape), device)
         };
+        let who: Vec<i32> = batch.lines.iter().map(|(i, _)| lines[*i].who).collect();
         Self {
+            who: Tensor::from_data(TensorData::new(who, [b]), device),
             said: up(said, [b, n, content::WIDE]),
             tune: Tensor::from_data(TensorData::new(tune, [b * n]), device),
             real: up(real, [b, spectrum::SIZES, n]),
@@ -426,6 +525,7 @@ impl<B: Backend> Ready<B> {
     }
     fn make(&self, voice: &Leaves<B>) -> Result<make::Taught<B>> {
         Ok(make::Make::load(voice, true)?.teach(
+            self.who.clone(),
             self.said.clone(),
             self.tune.clone(),
             self.real.clone(),
@@ -511,6 +611,13 @@ mod tests {
         assert!(seen.len() > 163 - BATCH);
         let again = round(&frames, 5);
         assert!(all.iter().zip(&again).all(|(a, b)| a.lines == b.lines));
+    }
+
+    #[test]
+    fn it_stops_when_the_scores_get_no_better() {
+        let of = |v: &[f32]| -> Vec<(usize, f32)> { v.iter().copied().enumerate().collect() };
+        assert!(!done(&of(&[]), 2) && !done(&of(&[5., 4., 3.]), 2));
+        assert!(!done(&of(&[5., 3., 4.]), 2) && done(&of(&[5., 3., 4., 3.5]), 2));
     }
 
     #[cfg(feature = "cpu")]

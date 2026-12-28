@@ -35,6 +35,12 @@ pub fn read_at(path: &Path, rate: u32) -> Result<Vec<f32>> {
     Ok(resample_clean(&one, spec.sample_rate, rate))
 }
 
+/// Samples in a second of a WAV as it is.
+pub fn rate(path: &Path) -> Result<u32> {
+    let reader = WavReader::open(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(reader.spec().sample_rate)
+}
+
 pub fn write(path: &Path, samples: &[f32]) -> Result<()> {
     write_at(path, samples, RATE)
 }

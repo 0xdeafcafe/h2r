@@ -142,7 +142,8 @@ pub(crate) struct Conv<B: Backend> {
 impl<B: Backend> Conv<B> {
     pub fn apply(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
         if self.taught {
-            return self.product(x);
+            let (x, how) = whole(x, self.w.dims()[2], &self.how);
+            return self.product(x, how);
         }
         module::conv1d(x, self.w.clone(), self.bias.clone(), self.how.clone())
     }
@@ -150,11 +151,10 @@ impl<B: Backend> Conv<B> {
     /// a convolution's kernel is slow to find in Burn: ten times as slow for
     /// what [`crate::act`] teaches against. Here each window of the sound is
     /// cut out by one plain convolution, and the rest is a product.
-    fn product(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
-        let groups = self.how.groups;
+    fn product(&self, x: Tensor<B, 3>, mut how: ConvOptions<1>) -> Tensor<B, 3> {
+        let groups = how.groups;
         let ([b, c, t], [to, from, k]) = (x.dims(), self.w.dims());
         let cut = Tensor::<B, 2>::eye(k, &x.device()).reshape([k, 1, k]);
-        let mut how = self.how.clone();
         how.groups = 1;
         let seen = module::conv1d(x.reshape([b * c, 1, t]), cut, None, how);
         let n = seen.dims()[2];
@@ -171,6 +171,29 @@ impl<B: Backend> Conv<B> {
             None => y,
         }
     }
+}
+
+/// `x` with its silent ends put on and what no window reaches taken off, for a
+/// kernel `k` wide. The sound of the layer is the same and its slope is right:
+/// Burn 0.20.1 gives the slope of a convolution's input at most one sample
+/// past the last window, so with a stride over 2 it can come back short, and
+/// a device then reads it shifted without a word.
+fn whole<B: Backend>(
+    x: Tensor<B, 3>,
+    k: usize,
+    how: &ConvOptions<1>,
+) -> (Tensor<B, 3>, ConvOptions<1>) {
+    let ([b, c, t], [by], [end]) = (x.dims(), how.stride, how.padding);
+    let (all, window) = (t + 2 * end, how.dilation[0] * (k - 1) + 1);
+    let past = (all - window) % by;
+    if past < 2 {
+        return (x, how.clone());
+    }
+    let none = Tensor::zeros([b, c, end], &x.device());
+    let x = Tensor::cat(vec![none.clone(), x, none], 2).narrow(2, 0, all - past);
+    let mut how = how.clone();
+    how.padding = [0];
+    (x, how)
 }
 
 /// Over the last side.
@@ -204,6 +227,75 @@ pub(crate) fn same(k: usize, d: usize) -> ConvOptions<1> {
 #[cfg(all(test, feature = "cpu"))]
 mod tests {
     use super::*;
+
+    /// What teaching stands on. A layer's sound is a straight line in its
+    /// input and in its kernel, so moving one value by one tells its slope.
+    #[test]
+    fn a_layer_s_slopes_are_what_moving_it_does() {
+        type B = burn::backend::Autodiff<burn::backend::NdArray>;
+        let device = Default::default();
+        let some = |n: usize, by: f32| -> Vec<f32> {
+            (0..n).map(|i| (i as f32 * by + 0.4).sin()).collect()
+        };
+        // The judges' strides and more, each with every number of samples
+        // that can be left past the last window.
+        for (by, k, d, end, groups) in [
+            (1, 3, 5, 5, 1),
+            (2, 4, 1, 1, 1),
+            (3, 5, 1, 2, 1),
+            (4, 9, 1, 4, 2),
+            (5, 3, 1, 0, 2),
+        ] {
+            for t in 16..16 + by {
+                let how = ConvOptions::new([by], [end], [d], groups);
+                let shape = ([4, 2 / groups, k], [1, 2, t]);
+                let up = |v: &[f32], shape: [usize; 3]| {
+                    Tensor::<B, 3>::from_data(TensorData::new(v.to_vec(), shape), &device)
+                        .require_grad()
+                };
+                let run = |w: &[f32], x: &[f32]| {
+                    let (w, x) = (up(w, shape.0), up(x, shape.1));
+                    let layer = Conv {
+                        w: w.clone(),
+                        bias: None,
+                        how: how.clone(),
+                        taught: true,
+                    };
+                    let y = layer.apply(x.clone());
+                    let [_, _, n] = y.dims();
+                    let sum = (y * up(&some(4 * n, 0.9), [1, 4, n])).sum();
+                    (sum, w, x)
+                };
+                let (w, x) = (some(shape.0.iter().product(), 0.7), some(2 * t, 1.3));
+                let (sum, w_at, x_at) = run(&w, &x);
+                let slopes = sum.backward();
+                let list =
+                    |t: Tensor<burn::backend::NdArray, 3>| t.into_data().to_vec::<f32>().unwrap();
+                let of = |w: &[f32], x: &[f32]| run(w, x).0.into_scalar();
+                let at = of(&w, &x);
+                let (dw, dx) = (w_at.grad(&slopes).unwrap(), x_at.grad(&slopes).unwrap());
+                assert_eq!((dw.dims(), dx.dims()), shape, "stride {by}, {t} samples");
+                for (i, slope) in list(dw).into_iter().enumerate() {
+                    let mut w = w.clone();
+                    w[i] += 1.;
+                    let real = of(&w, &x) - at;
+                    assert!(
+                        (real - slope).abs() < 1e-3,
+                        "kernel, stride {by}, {t} samples"
+                    );
+                }
+                for (i, slope) in list(dx).into_iter().enumerate() {
+                    let mut x = x.clone();
+                    x[i] += 1.;
+                    let real = of(&w, &x) - at;
+                    assert!(
+                        (real - slope).abs() < 1e-3,
+                        "input, stride {by}, {t} samples"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_layer_is_the_same_when_it_is_taught() {

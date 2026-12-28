@@ -23,8 +23,9 @@ const EACH: usize = WIDE / HEADS;
 /// How far apart two moments are still told apart by it.
 const FAR: usize = 10;
 const WHO: usize = 256;
-/// The people the base was taught on. Hers takes the place of the first.
-const PEOPLE: usize = 109;
+/// The people the base was taught on. Hers takes the place of the first, and
+/// she as an old disc holds her, with no top, of the second.
+pub(crate) const PEOPLE: usize = 109;
 const STEPS: [(usize, usize); 4] = [(10, 20), (8, 16), (2, 4), (2, 4)];
 const KERNELS: [usize; 3] = [3, 7, 11];
 const FULL: usize = 512;
@@ -337,6 +338,7 @@ pub(crate) struct Taught<B: Backend> {
 }
 
 pub(crate) struct Make<B: Backend> {
+    people: Tensor<B, 2>,
     words: Words<B>,
     real: Option<Turn<B>>,
     turns: Vec<Turn<B>>,
@@ -357,8 +359,19 @@ impl<B: Backend> Make<B> {
             real: if teach { Some(real()?) } else { None },
             turns: turns.collect::<Result<_>>()?,
             sound: Sound::load(w)?,
-            who: who.narrow(0, 0, 1).reshape([1, WHO, 1]),
+            who: who.clone().narrow(0, 0, 1).reshape([1, WHO, 1]),
+            people: who,
         })
+    }
+
+    /// The same voice with another of the people speaking.
+    pub fn by(mut self, person: usize) -> Self {
+        self.who = self
+            .people
+            .clone()
+            .narrow(0, person, 1)
+            .reshape([1, WHO, 1]);
+        self
     }
 
     /// `noise` is `[1, 192, frames]`, `sine` what [`sine`] gives.
@@ -385,20 +398,27 @@ impl<B: Backend> Make<B> {
         noise: Tensor<B, 3>,
         sine: Tensor<B, 3>,
     ) -> Tensor<B, 3> {
-        let (z, _) = self.listen(sizes, noise);
+        let (z, _) = self.listen(sizes, noise, &self.who);
         self.sound.apply(z, sine, &self.who)
     }
 
-    fn listen(&self, sizes: Tensor<B, 3>, noise: Tensor<B, 3>) -> (Tensor<B, 3>, Tensor<B, 3>) {
+    fn listen(
+        &self,
+        sizes: Tensor<B, 3>,
+        noise: Tensor<B, 3>,
+        who: &Tensor<B, 3>,
+    ) -> (Tensor<B, 3>, Tensor<B, 3>) {
         let real = self.real.as_ref().expect("loaded to teach");
-        let [mean, wide] = halves(real.apply(sizes, &self.who));
+        let [mean, wide] = halves(real.apply(sizes, who));
         (mean + wide.clone().exp() * noise, wide)
     }
 
     /// `parts` are the frames of each line that sound is made of, and `sine`
-    /// is of those.
+    /// is of those. `who` says each line, by the people's numbers.
+    #[expect(clippy::too_many_arguments, reason = "what a voice is taught from")]
     pub fn teach(
         &self,
+        who: Tensor<B, 1, Int>,
         said: Tensor<B, 3>,
         tune: Tensor<B, 1, Int>,
         sizes: Tensor<B, 3>,
@@ -407,11 +427,13 @@ impl<B: Backend> Make<B> {
         parts: &[Range<usize>],
     ) -> Taught<B> {
         let [mean, wide] = self.words.apply(said, tune);
-        let (z, real_wide) = self.listen(sizes, noise);
+        let count = who.dims()[0];
+        let who = self.people.clone().select(0, who).reshape([count, WHO, 1]);
+        let (z, real_wide) = self.listen(sizes, noise, &who);
         let mut there = z.clone();
         for turn in &self.turns {
             let [a, b] = halves(there);
-            let b = b + turn.apply(a.clone(), &self.who);
+            let b = b + turn.apply(a.clone(), &who);
             there = Tensor::cat(vec![a, b], 1).flip([1]);
         }
         let off = there - mean;
@@ -420,7 +442,7 @@ impl<B: Backend> Make<B> {
             |(i, r): (usize, &Range<usize>)| z.clone().narrow(0, i, 1).narrow(2, r.start, r.len());
         let z = Tensor::cat(parts.iter().enumerate().map(part).collect(), 0);
         Taught {
-            sound: self.sound.apply(z, sine, &self.who),
+            sound: self.sound.apply(z, sine, &who),
             // Added up over the values, and the average of the moments.
             apart: apart.mean() * WIDE as f32,
         }

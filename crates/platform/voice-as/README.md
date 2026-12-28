@@ -74,7 +74,9 @@ line.wav ─┬► content ─► what is said, 768 values every 20 ms
 ```sh
 voice-as act-weights hubert_base.pt rmvpe.pt f0G32k.pth f0D32k.pth FOLDER
 voice-as lesson FOLDER/ears.safetensors LINES.jsonl lesson.safetensors
-voice-as teach FOLDER/base.safetensors lesson.safetensors OUT STEPS [MINUTES] [REST]
+voice-as teach FOLDER/base.safetensors lesson.safetensors held.safetensors OUT STEPS [MINUTES] [REST]
+voice-as probe FOLDER/base.safetensors lesson.safetensors FRAMES slopes LOSS
+voice-as probe FOLDER/base.safetensors lesson.safetensors FRAMES overfit LOSSES STEPS RATE
 voice-as act FOLDER/ears.safetensors OUT/voice-STEP.safetensors JOBS.tsv
 ```
 
@@ -87,8 +89,19 @@ to hers, which also takes away how high it was acted.
 
 `teach` keeps its place in `OUT/going.safetensors` every 100 steps, and the same
 call goes on from there. `MINUTES` stops it after so long. `REST` leaves the
-device alone after each step for that share of the time it took. Every 1,000
-steps a voice is kept to be heard.
+device alone after each step for that share of the time it took. Every 250
+steps a voice is kept and scored on `held.safetensors`, a lesson of lines that are
+never taught, in `OUT/held.tsv`. It stops when three scores in a row are no better
+than the best.
+
+A line recorded below 32 kHz is taught as a second person, so that it tells how
+she speaks and not that she is muffled. `h1_speech` (an example of `h1-assets`) and
+`h3_speech` (of `h3-assets`) write somebody's lines from your own discs.
+
+`probe` finds what is wrong with teaching, on one batch cut to `FRAMES`. `slopes`
+holds the slope Burn gives each kind of layer against what the loss does when
+the layer is moved: each row begins with the ratio, which is 1 when it is right.
+`overfit` teaches that batch alone, with any of `against,mel,apart,unlike,fooled`.
 
 `again EARS BASE LINE.wav OUT.wav` makes a recording again through the voice's own
 ear, the most it can give. `check EARS LINE.wav KNOWN.npy` compares what
@@ -109,8 +122,10 @@ The weights, the recordings and what is made of them are never committed.
 
 ## Limits
 
-- `teach` does not work yet: its mel loss climbs from 21 to 52 in 50 steps
-  ([numbers](../../../docs/platform/voice-as/notes/2026-12-28-why-it-was-muffled.md)).
+- Burn 0.20.1 gives a wrong slope for the input of a convolution whose stride is
+  over 2, when two or more samples are left past the last window. `whole` in
+  `src/layers.rs` cuts them off first. A run that has shown `teach` to get better
+  with it is still to be made.
 - kNN-VC's own sound ends at 8 kHz, as its HiFi-GAN speaks at 16 kHz.
 - The accent and the way of speaking are those of whoever acts the line.
 - A sound the voice never makes in its lines comes from the nearest one it

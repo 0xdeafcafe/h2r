@@ -83,12 +83,16 @@ pub fn slopes<B: AutodiffBackend>(
     let grads = whole.backward();
     on(format!("{which} is {at:.5}"));
     let mut kinds: BTreeMap<String, Vec<(String, Tensor<B::InnerBackend, 1>)>> = BTreeMap::new();
+    let mut none = 0;
     for (name, (_, leaf)) in &side.leaves {
         match leaf.grad(&grads) {
             Some(g) => kinds.entry(kind(name)).or_default().push((name.clone(), g)),
-            None => on(format!("{name} has no slope")),
+            None => none += 1,
         }
     }
+    on(format!(
+        "{none} tensors have no slope, as nothing is made with them"
+    ));
     for (kind, all) in kinds {
         let mut long = 0.;
         for (_, g) in &all {

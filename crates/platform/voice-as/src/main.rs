@@ -137,14 +137,16 @@ fn on<B: Backend>(what: &str, args: &[String]) -> Result<()> {
                 _ => bail!("expected slopes LOSS, or overfit LOSSES STEPS RATE"),
             }
         }
-        ("teach", [base, lesson, out, steps, rest @ ..]) => {
+        ("teach", [base, lesson, held, out, steps, rest @ ..]) => {
             let minutes: Option<f32> = rest.first().map(|m| m.parse()).transpose()?;
             let plan = act::teach::Plan {
                 base: base.as_ref(),
                 lesson: lesson.as_ref(),
+                held: held.as_ref(),
+                patience: 3,
                 out: out.as_ref(),
                 steps: steps.parse()?,
-                keep: 1_000,
+                keep: 250,
                 until: minutes.map(|m| began + std::time::Duration::from_secs_f32(m * 60.)),
                 rest: rest.get(1).map_or(Ok(0.), |r| r.parse())?,
                 seed: 1,
