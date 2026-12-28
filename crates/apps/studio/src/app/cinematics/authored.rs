@@ -522,10 +522,6 @@ impl App {
             return;
         }
         let mut a = Authored { map: map.clone(), rev, ..Authored::default() };
-        // With no target a save goes to Unsorted, so they are read from there.
-        let package = self.edit_target().or_else(|| {
-            crate::app::package_doc::local_dir(&self.data_root(), SCRATCH).ok().map(|_| SCRATCH.to_owned())
-        });
         if let Some(map) = &map
             && let Some(package) = self.cinematic_package()
         {
