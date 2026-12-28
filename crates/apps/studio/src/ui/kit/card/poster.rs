@@ -3,30 +3,13 @@ use std::f32::consts::PI;
 
 use dear_imgui_rs::Ui;
 
-use crate::theme::{self, ACCENT, DIM, Paint, ink, rgb, white};
+use crate::theme::{self, Paint, ink, white};
 use crate::ui::kit::icon::font_size;
 
-/// A designed poster's tones: `lit` at its top, `deep` at its foot, and
-/// `ink` for its ring, glyph and eyebrow.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Poster {
-    pub lit: [f32; 4],
-    pub deep: [f32; 4],
-    pub ink: [f32; 4],
-}
-
-/// One tone a game and mode: cool for a campaign, warm for multiplayer,
-/// each game its own hue; slate for anything else.
-pub const POSTER_H2_CAMPAIGN: Poster = Poster { lit: rgb(48, 80, 124), deep: rgb(15, 22, 35), ink: ACCENT };
-pub const POSTER_H2_MULTIPLAYER: Poster =
-    Poster { lit: rgb(120, 86, 46), deep: rgb(34, 24, 15), ink: rgb(228, 191, 153) };
-pub const POSTER_H1_CAMPAIGN: Poster = Poster { lit: rgb(40, 94, 84), deep: rgb(13, 30, 28), ink: rgb(130, 208, 199) };
-pub const POSTER_H1_MULTIPLAYER: Poster =
-    Poster { lit: rgb(88, 94, 50), deep: rgb(26, 28, 15), ink: rgb(206, 210, 146) };
-pub const POSTER_H3_CAMPAIGN: Poster = Poster { lit: rgb(78, 62, 122), deep: rgb(23, 19, 38), ink: rgb(195, 173, 235) };
-pub const POSTER_H3_MULTIPLAYER: Poster =
-    Poster { lit: rgb(116, 58, 78), deep: rgb(34, 17, 24), ink: rgb(236, 170, 188) };
-pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23, 28), ink: DIM };
+pub use crate::ui::kit::tokens::{
+    POSTER_H2_CAMPAIGN, POSTER_H2_MULTIPLAYER, POSTER_H1_CAMPAIGN, POSTER_H1_MULTIPLAYER,
+    POSTER_H3_CAMPAIGN, POSTER_H3_MULTIPLAYER, POSTER_OTHER, Poster,
+};
 
 /// The tone of a level's poster: its game (`halo1`, `halo2`, `halo3`: the
 /// level catalog's tab keys) and mode; [`POSTER_OTHER`] for a shared map,

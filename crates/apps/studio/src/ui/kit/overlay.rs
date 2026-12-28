@@ -24,7 +24,7 @@ pub(crate) fn offset_label(ui: &Ui, at: [f32; 2], origin: [f32; 2], size: [f32; 
         x < r && x + w > l && y < b && y + h > t
     }) { return; }
     let ink = theme::paint();
-    ink.add_text([x + 1.0, y + 1.0], [0.0, 0.0, 0.0, 0.9], words);
+    ink.add_text([x + 1.0, y + 1.0], super::tokens::OVERLAY_TEXT_SHADOW, words);
     ink.add_text([x, y], super::tokens::TEXT, words);
     record_overlay(words, [x, y], [w, h]);
 }
