@@ -15,16 +15,17 @@ use crate::ui::kit::layout::{self, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::app::pose_background::Backdrop;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
 const FROM_W: f32 = size::DIALOG_LABEL;
 /// How wide the light tools are with Brightness in the list.
-pub(super) const LIGHT_TOOLS_W: f32 = size::TOOL + bar::NEXT + FROM_W;
+pub(super) const LIGHT_TOOLS_W: f32 = size::TOOL + space::ICON + FROM_W;
 const BRIGHTNESS_W: f32 = size::LABEL_W;
-pub(super) const LIGHT_TOOLS_WIDE: f32 = LIGHT_TOOLS_W + bar::NEXT + BRIGHTNESS_W;
-const TIME_W: f32 = size::DIALOG_MIN_BUTTON;
-pub(super) const BACKDROP_W: f32 = size::DIALOG_BUTTON[0];
+pub(super) const LIGHT_TOOLS_WIDE: f32 = LIGHT_TOOLS_W + space::ICON + BRIGHTNESS_W;
+const TIME_W: f32 = size::OBJECT_CLOCK;
+const CLOCK_TOOLS: f32 = size::TOOL + space::ICON + TIME_W;
+pub(super) const BACKDROP_W: f32 = size::OBJECT_BACKDROP;
 
 pub(super) fn backdrop(cx: &mut Cx<'_, '_>, id: &str, width: f32) -> Option<Backdrop> {
     let labels = ["Grid", "Plain", "Level"];
@@ -51,7 +52,7 @@ pub(super) fn backdrop(cx: &mut Cx<'_, '_>, id: &str, width: f32) -> Option<Back
 
 /// How wide [`time_tools`] are, with the gap after them.
 pub(super) fn time_tools_w(swing: Option<f64>) -> f32 {
-    if swing.is_some() { size::TOOL + bar::NEXT + TIME_W + bar::GAP } else { 0.0 }
+    if swing.is_some() { CLOCK_TOOLS + bar::strip_rule_width() + 2.0 * space::ICON } else { 0.0 }
 }
 
 /// The clock of what moves by itself in a picture, under its ids: whether it
@@ -60,7 +61,7 @@ pub(super) fn time_tools(cx: &mut Cx<'_, '_>, [run, at]: [&str; 2], swing: Optio
     let Some(swing) = swing else { return };
     let ui = cx.ui;
     let cells = [Len::Is(size::TOOL), Len::Is(TIME_W)];
-    ui.group(|| layout::across(ui, [time_tools_w(Some(swing)) - bar::GAP, size::TOOL], &cells, bar::NEXT, |n, slot| {
+    ui.group(|| layout::across(ui, [CLOCK_TOOLS, size::TOOL], &cells, space::ICON, |n, slot| {
         if n == 0 {
             run_tool(cx, run, key);
         } else {
@@ -102,7 +103,7 @@ pub(super) fn light_tools(cx: &mut Cx<'_, '_>, [on, from]: [&str; 2], keys: [Bou
     let ui = cx.ui;
     let cells = [Len::Is(size::TOOL), Len::Is(FROM_W), Len::Is(BRIGHTNESS_W)];
     let (width, count) = if inline { (LIGHT_TOOLS_WIDE, 3) } else { (LIGHT_TOOLS_W, 2) };
-    ui.group(|| layout::across(ui, [width, size::TOOL], &cells[..count], bar::NEXT, |n, slot| match n {
+    ui.group(|| layout::across(ui, [width, size::TOOL], &cells[..count], space::ICON, |n, slot| match n {
         0 => {
             if Tool::new(on, Icon::Light, "Light", "Switch between lighting and plain colours").switch(cx.app.lit()).key(keys[0]).show(ui) {
                 cx.actions.push(cx.app.other_light());

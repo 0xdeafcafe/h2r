@@ -262,7 +262,7 @@ fn kinds(cx: &mut Cx<'_, '_>, glow: &mut bool) -> bool {
         ("Glow", "Browses the level’s glowing surfaces"),
     ];
     let ids = ["light-kind-0", "light-kind-1", "light-glow-browse"];
-    match tabs::named(cx.ui, "light-kind", &ids, &kinds, on) {
+    match bar::centred(cx.ui, size::field(), || tabs::named(cx.ui, "light-kind", &ids, &kinds, on)) {
         Some(2) => *glow = !*glow,
         Some(n) => {
             *glow = false;
