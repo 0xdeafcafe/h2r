@@ -22,11 +22,12 @@ use crate::web::start::Ask;
 
 /// Where ick for the computer is, and how it is built.
 const GET: &str = "github.com/0xdeafcafe/h2r";
+const HERE_W: f32 = 300.0;
 const DISC: (&str, &str) = ("Open a disc\u{2026}", "Picks a disc image of Halo 2: an .iso or .xiso");
 const FOLDER: (&str, &str) = ("Open a folder\u{2026}", "Picks a folder with the game's maps in it");
 
 const STAYS: [&str; 2] =
-    ["It is read where it is, a few kilobytes at a time. Nothing is uploaded.", "The browser asks again for the disc each time you come back. What you made stays."];
+    ["It is read where it is, a few kilobytes at a time. Nothing is uploaded.", "The browser asks again for the disc each time you come back. Your packages stay."];
 
 /// What is done here, and what only ick for the computer does.
 const HERE: [(bool, &str); 4] =
@@ -109,7 +110,7 @@ impl Screen for Games {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("here", "In the browser", Icon::Info, Place::Right).size(size::RIGHT.0)]
+        vec![Pane::new("here", "In the browser", Icon::Info, Place::Right).size(HERE_W)]
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
@@ -133,8 +134,7 @@ impl Screen for Games {
             let mut inner = pen.inside(INSET);
             inner.gap(space::ICON);
             for (here, words) in HERE {
-                let words = if here { words.to_owned() } else { format!("{words}: in ick for the computer") };
-                inner.put(ui, |w| start::fact(ui, if here { Icon::Done } else { Icon::Remove }, &words, w));
+                inner.put(ui, |w| start::fact(ui, if here { Icon::Done } else { Icon::Remove }, words, w));
             }
             inner.gap(space::WORD);
             inner.tell(ui, t::DIM, &format!("ick for the computer, and how to build it, is at {GET}."));
