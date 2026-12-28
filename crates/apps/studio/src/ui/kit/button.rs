@@ -61,6 +61,7 @@ pub(crate) struct Button<'a> {
     key: Bound,
     height: Option<f32>,
     big: bool,
+    in_foot: bool,
     off: Option<&'a str>,
 }
 
@@ -118,6 +119,19 @@ impl<'a> Button<'a> {
         self
     }
 
+    pub(super) fn foot(mut self) -> Self {
+        self.in_foot = true;
+        self.height = Some(size::dialog_control());
+        if self.tone == Tone::Ghost {
+            self.tone = Tone::Plain;
+        }
+        self
+    }
+
+    pub(super) fn enabled(&self) -> bool {
+        self.off.is_none()
+    }
+
     pub(crate) fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
         self
@@ -135,6 +149,9 @@ impl<'a> Button<'a> {
     }
 
     fn inset(&self) -> f32 {
+        if self.in_foot {
+            return size::dialog_pad();
+        }
         if let Some(kind) = self.kind {
             let space = theme::space();
             return if kind == ButtonKind::Secondary { space.raised_button_pad } else { space.bar_control_pad };
@@ -198,7 +215,10 @@ impl<'a> Button<'a> {
         }
         let dl = theme::paint();
         let (top, bottom, edge, ink) = button_colours(self.tone, &on, off);
-        let (top, bottom, edge, ink) = if self.switched && !off && !on.held {
+        let (top, bottom, edge, ink) = if self.in_foot && self.tone == Tone::Danger && !off {
+            let face = if on.held { t::BUTTON_PRESS } else if on.hovered { t::BUTTON_HOVER } else { t::BUTTON };
+            (face, face, t::DIALOG_DANGER, t::DIALOG_LOSS)
+        } else if self.switched && !off && !on.held {
             let face = if on.hovered { t::FIELD_HOVER } else { t::PANE };
             (face, face, t::LINK, t::TEXT)
         } else {

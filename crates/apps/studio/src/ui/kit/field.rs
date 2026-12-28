@@ -357,7 +357,7 @@ impl<'a> Combo<'a> {
 
     fn face(&self, ui: &Ui) -> Touch {
         let _off = field_off(ui, self.off);
-        let h = if self.cell { size::row() } else { size::field() };
+        let h = if self.cell { size::row() } else { super::dialog::field_height(size::field()) };
         let default_label = label(self.shown, self.id);
         let part = || touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &self.tip);
         let on = if self.bar { super::bar::centred(ui, h, part) } else { part() };
@@ -570,18 +570,20 @@ impl<'a> TextField<'a> {
 
     /// Move the caret to the end once when the caller requests it.
     pub(crate) fn show_at_end(&self, ui: &Ui, value: &mut String, end: &mut bool) -> bool {
+        let height = super::dialog::field_height(size::field());
+        super::dialog::first_field(ui, self.off.is_none());
         let _off = field_off(ui, self.off);
-        if left_out(ui, [self.width, size::field()]).is_some() {
+        if left_out(ui, [self.width, height]).is_some() {
             return false;
         }
         let a = ui.cursor_screen_pos();
-        let b = [a[0] + self.width, a[1] + size::field()];
+        let b = [a[0] + self.width, a[1] + height];
         let dl = theme::paint();
         let well = Well::at(ui, a, b);
         fill(&dl, a, b, well.face());
         let _words = ui.push_style_color(StyleColor::Text, theme::look_colour(well.input_ink()));
         let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
-        let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::field())]));
+        let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, height)]));
         ui.set_next_item_width(self.width.max(1.0));
         let changed = bare(|| ui.input_text(format!("##{}", self.id), value)
             .hint(self.hint).password(self.secret).enter_returns_true(self.enter).auto_select_all(self.select_all)
@@ -610,7 +612,7 @@ pub(crate) fn input_i32(ui: &Ui, label: &str, tip: Tip<'_>, value: &mut i32, wid
 
 /// Whether Return was pressed in the one-line field just drawn, which lets
 /// go of the keys with it: a dialog's foot takes it as its own
-/// ([`menu::dialog_foot_typed`]).
+/// (the dialog's main action).
 pub(crate) fn returned(ui: &Ui) -> bool {
     ui.is_item_deactivated() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
 }
@@ -729,12 +731,13 @@ impl<'a> Search<'a> {
     }
 
     pub(crate) fn input(&self, ui: &Ui, value: &mut String, caret: &mut bool, focus: bool, flags: dear_imgui_rs::InputTextFlags) -> (bool, bool) {
+        let height = super::dialog::field_height(size::SEARCH);
         let width = self.width.max(1.0);
-        if left_out(ui, [width, size::SEARCH]).is_some() {
+        if left_out(ui, [width, height]).is_some() {
             return (false, false);
         }
         let a = ui.cursor_screen_pos();
-        let b = [a[0] + width, a[1] + size::SEARCH];
+        let b = [a[0] + width, a[1] + height];
         let dl = theme::paint();
         let well = Well::at(ui, a, b);
         fill(&dl, a, b, well.face());
@@ -746,8 +749,9 @@ impl<'a> Search<'a> {
         // The text box has its own right padding. The clear target starts
         // two points before the glyph and leaves the outer border free.
         let input_w = if count { count_x - a[0] } else { action_x - a[0] };
-        let requested = (SEEK.replace(false) || focus) && !well.disabled;
-        if requested {
+        let first = super::dialog::first_field(ui, !well.disabled);
+        let requested = (SEEK.replace(false) || focus || first) && !well.disabled;
+        if requested && !first {
             ui.set_keyboard_focus_here();
         }
         let id = theme::hidden(self.id).into_owned();
@@ -756,7 +760,7 @@ impl<'a> Search<'a> {
         let mut changed = {
             let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(ink));
             let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
-            let _pad = ui.push_style_var(StyleVar::FramePadding([search_pad(), frame_pad(ui, size::SEARCH)]));
+            let _pad = ui.push_style_var(StyleVar::FramePadding([search_pad(), frame_pad(ui, height)]));
             ui.set_next_item_width(input_w.max(1.0));
             bare(|| ui.input_text(&id, value).hint(self.hint).flags(flags)
                 .callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build())
@@ -770,18 +774,18 @@ impl<'a> Search<'a> {
         }
         tips::offer(ui, &self.tip, a, b);
         if count {
-            text(ui, &dl, count_x, a[1], size::SEARCH, count_w + 1.0, t::DIM, self.count);
+            text(ui, &dl, count_x, a[1], height, count_w + 1.0, t::DIM, self.count);
         }
         let mut action_focus = false;
         crate::ui::kit::popup_anchor::keep_last_item(|| {
             if icon_x >= a[0] {
                 if value.is_empty() || well.disabled {
                     icon::draw_at(ui, if value.is_empty() { Icon::Search } else { Icon::Close },
-                        [icon_x, mid(a[1], size::SEARCH, TRAIL_ICON)], TRAIL_ICON, if well.disabled { 0.35 } else { 1.0 });
+                        [icon_x, mid(a[1], height, TRAIL_ICON)], TRAIL_ICON, if well.disabled { 0.35 } else { 1.0 });
                 } else {
                     ui.set_cursor_screen_pos([action_x, a[1]]);
                     let clear = Tip::new("Clear", "Empties the search").key(Bound::Focused("Esc"));
-                    let on = field_action(ui, &format!("{}-clear", self.id), Icon::Close, clear, size::SEARCH, None);
+                    let on = field_action(ui, &format!("{}-clear", self.id), Icon::Close, clear, height, None);
                     action_focus = on.focused;
                     if on.clicked {
                         value.clear();
@@ -790,7 +794,7 @@ impl<'a> Search<'a> {
                 }
             }
             ui.set_cursor_screen_pos(a);
-            ui.dummy([width, size::SEARCH]);
+            ui.dummy([width, height]);
         });
         well.finish(ui, &dl, a, b, FieldBorder::Search, focused || action_focus);
         (changed, active)

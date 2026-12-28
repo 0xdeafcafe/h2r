@@ -3089,7 +3089,7 @@ pub fn float_edges() {
             } else if tip {
                 rgb(90, 90, 96)
             } else if flags & sys::ImGuiWindowFlags_Modal != 0 {
-                rgb(85, 85, 90)
+                crate::ui::kit::tokens::DIALOG_LINE
             } else {
                 RULE
             };

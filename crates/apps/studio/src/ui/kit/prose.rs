@@ -152,6 +152,24 @@ fn put(ui: &Ui, dl: Option<&Paint>, at: [f32; 2], width: f32, ink: [f32; 4], sai
     tall
 }
 
+/// The names on a dialog's lead line use the medium body face.
+pub(super) fn lead(ui: &Ui, said: &str, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    let h = size::dialog_line_h();
+    let pieces = pieces(said);
+    let widths = pieces.iter().map(|p| {
+        let _medium = (p.face == Face::Bold).then(|| theme::push_medium(ui));
+        (ui.calc_text_size(&p.words)[0], p.apart)
+    }).collect::<Vec<_>>();
+    let positions = places(&widths, width, ui.calc_text_size(" ")[0]);
+    for (piece, &(at, row)) in pieces.iter().zip(&positions) {
+        let _medium = (piece.face == Face::Bold).then(|| theme::push_medium(ui));
+        let ink = if piece.face == Face::Bold { t::TEXT } else { t::DIALOG_LABEL };
+        text(ui, &theme::paint(), x + at, y + row as f32 * h, h, width - at, ink, &piece.words);
+    }
+    end_at(ui, [x, y + positions.last().map_or(0, |p| p.1 + 1) as f32 * h]);
+}
+
 /// A paragraph.
 pub(crate) fn say(ui: &Ui, ink: [f32; 4], said: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
