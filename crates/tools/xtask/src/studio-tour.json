@@ -35,7 +35,7 @@
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["shell.panel",{"panel":"assistant"}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","assistant":"conversation"}]
     ],
     "capture": {
       "pose": {
@@ -55,8 +55,7 @@
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The drawing has a staged assistant conversation about Cover at red base, with proposed work and an unsent message.",
-        "The Red base selection covers three boulders and the Warthog and map tabs have their own drafts."
+        "The stand-in conversation has the tool calls, question and change card. It needs the drawing’s selected boulders, associated drafts and before/after level views."
       ]
     },
     "width": 1440,
@@ -72,14 +71,16 @@
       ["package.new",{"id":"canyon-night","name":"Canyon night"}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"page":"ui"}],
-      ["controls.open",{"view":"buttons","set":"Xbox","unit":2,"compare":false}],
-      ["tour.stand_in",{"game":"none"}]
+      ["controls.new",{"view":"buttons","set":"Xbox","name":"Xbox (stand-in)"}],
+      ["controls.open",{"view":"buttons","set":"Xbox (stand-in)","unit":2,"compare":false}],
+      ["controls.set",{"view":"buttons","set":"Xbox (stand-in)","unit":2,"edit":{"physical":3,"device":"Xbox"}}],
+      ["tour.stand_in",{"buttons":true}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The selected X is in a modified Xbox art and bindings set with Pressed by armed. The pristine set picks X but lacks that unsaved art and binding state."
+        "The selected button and Pressed by are armed in a local Xbox set. The drawing needs its modified art and built-in row count."
       ]
     },
     "width": 1440,
@@ -119,15 +120,12 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"page":"films"}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"game":"none","captures":true}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
-      "gaps": [
-        "The drawing has three films, four stills and four clips. The isolated session has no capture library resembling that collection.",
-        "Slayer on Ascension is paused at 2:15 with a clip selected. A recorded film is needed for a real timeline and playback frame."
-      ]
+      "gaps": []
     },
     "width": 1440,
     "height": 900
@@ -407,7 +405,7 @@
       ["shell.open",{"page":"devices"}],
       ["tour.stand_in",{"devices":"setup"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"lights":true,"focus":"setup-log"}},
     "reference": {
       "theme": "dark",
       "gaps": [
@@ -445,12 +443,13 @@
     "dialog": "new-map",
     "calls": [
       ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"catalogue":"states","jobs":true}],
       ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night"}}]
     ],
     "reference": {
       "theme": "dark",
       "gaps": [
-        "This is a contact sheet of seven independent dialogs, including two Move to a package states, an unsaved confirmation, validation, a New level form, a running bake and a weapon picker."
+        "The sheet places seven independent dialogs together. The recipe opens New level after installing the stand-in job and game records."
       ]
     },
     "width": 1440,
@@ -465,15 +464,15 @@
       ["package.new",{"id":"canyon-night","name":"Canyon night"}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","preview":"drive"}],
       ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","preview":"drive"}],
       ["tour.stand_in",{"game":"drive"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The trial has a fixed 54 km/h speed and body vitality. The Drive page needs a speed-history input, trial picture, RPM, gear, steering, wheel contacts and a front-left view."
+        "The trial has an eight-sample speed trace ending at 54 km/h and body vitality. The range picture is a stand-in. The Drive page needs RPM, gear, steering, wheel contacts and a front-left view."
       ]
     },
     "width": 1440,
@@ -559,14 +558,13 @@
       ["package.target",{"id":"canyon-relay"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"extract"}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"extract":true}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The sheet has precisely five picks across Sounds, Models and Pictures and selects the written warthog.glb row. Extract can show the run, but does not restore that particular combination of picks, search and selected output row.",
-        "The replay opens Extract without starting an export. The result history needs an isolated completed-job stand-in."
+        "The completed run has fourteen output paths and a five-tag selection. Extract has no replay field for selecting the warthog.glb output row."
       ]
     },
     "width": 1440,
@@ -759,13 +757,13 @@
       ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
       ["shell.open",{"page":"games"}],
       ["imports.view",{"open":true,"game":"halo1","log":true}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"catalogue":"failed"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The catalogue has imported Halo for Windows and a failed Infinity conversion, with its retry log selected. The supplied Halo 2 disc has no such conversion record."
+        "The failed Infinity row, missing bitmaps.map and conversion log are supplied. The drawing has nine source rows and the exact recovery pane selection."
       ]
     },
     "width": 1440,
@@ -777,13 +775,12 @@
     "page": "games",
     "calls": [
       ["shell.open",{"page":"games"}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"catalogue":"converting"}]
     ],
     "reference": {
       "theme": "dark",
       "gaps": [
-        "This sheet places the compact native Games layout and the browser Games layout beside each other. It has no single 1440-by-900 native frame.",
-        "The catalogue also contains Windows and Halo 3 conversion progress that the local Halo 2 source cannot supply."
+        "The sheet places a compact native Games frame beside a browser frame. A single native capture has no matching state."
       ]
     },
     "width": 1440,
@@ -795,12 +792,12 @@
     "page": "games",
     "calls": [
       ["shell.open",{"page":"games"}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"catalogue":"states"}]
     ],
     "reference": {
       "theme": "dark",
       "gaps": [
-        "This is a contact sheet of independent game-import stages and errors, from No games yet through conversion, Not a game, missing files and No room."
+        "The sheet places independent import stages and errors together. The catalogue supplies individual missing, unreadable and no-room rows."
       ],
       "no_disc": true
     },
@@ -819,13 +816,13 @@
       ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
       ["shell.open",{"page":"games"}],
       ["imports.view",{"open":true,"game":"halo3"}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"catalogue":"converting"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The Halo 3 catalogue is converting at 37%, and the Narrows detail and partial-conversion counts are shown. The supplied Halo 2 disc does not seed this installation or job."
+        "Narrows is selected during the 37% Halo 3 conversion. The full nine-source catalogue and the Narrows Left out details are still needed."
       ]
     },
     "width": 1440,
@@ -921,13 +918,14 @@
       ["package.target",{"id":"canyon-relay"}],
       ["shell.open",{"asset":"package:canyon-relay"}],
       ["shell.open",{"page":"history"}],
-      ["tour.stand_in",{"history":"entries"}]
+      ["tour.stand_in",{"history":"entries","dirty":"world","jobs":true}],
+      ["change.timeline",{"pick":"change:studio-tour-history/c-0005","comparison":"line"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The drawing selects Evening light over the canyon, with prior changes by multiple actors plus a pending proposal and an unsaved map entry. The history stand-in provides fixture entries but not that proposal, selected revision or date-group structure."
+        "The selected Evening light entry has four values and date groups. The before/after canyon imagery and a pending Review item are still needed."
       ]
     },
     "width": 1440,
@@ -980,14 +978,15 @@
     "id": "home-states",
     "area": "shell",
     "calls": [
-      ["shell.open",{"page":"home"}]
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"jobs":true,"catalogue":"states"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "no_disc": true,
       "gaps": [
-        "One sheet shows separate Home states including source scanning, failed work, recent search misses and several attention cards. A single Home frame cannot show those simultaneous examples."
+        "The sheet combines separate Home states. The running and failed jobs can be shown together in one native frame."
       ]
     },
     "width": 1440,
@@ -1246,14 +1245,13 @@
       ["package.new",{"id":"canyon-relay","name":"Canyon relay"}],
       ["package.target",{"id":"canyon-relay"}],
       ["shell.open",{"asset":"package:canyon-relay"}],
-      ["shell.open",{"page":"make"}]
+      ["shell.open",{"page":"make"}],
+      ["tour.stand_in",{"picture":"file"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
-      "gaps": [
-        "The staged relay_paint.png and the two already authored Canyon relay pictures are absent, so the file import preview and Properties groups cannot match."
-      ]
+      "gaps": []
     },
     "width": 1440,
     "height": 900
@@ -1845,16 +1843,13 @@
       ["package.new",{"id":"canyon-night","name":"Canyon night"}],
       ["package.target",{"id":"canyon-night"}],
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
-      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}],
-      ["make.picture.open",{"target":{"kind":"bitmap","bitmap":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"},"update":true}],
-      ["make.picture.draft",{"view":"model","package":"canyon-night"}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"draft"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "There is no isolated fixture for the authored launcher_metal texture on the drawn model. The Picture AI draft uses a retail bitmap instead."
+        "The stand-in supplies the Picture AI draft on a flat texture. The drawing needs a launcher model preview."
       ]
     },
     "width": 1440,
@@ -1869,16 +1864,13 @@
       ["package.new",{"id":"canyon-night","name":"Canyon night"}],
       ["package.target",{"id":"canyon-night"}],
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
-      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}],
-      ["make.picture.open",{"target":{"kind":"bitmap","bitmap":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"},"update":true}],
-      ["make.picture.draft",{"view":"model","package":"canyon-night","notes":"Paint the casing safety orange with two white bands. Leave the sights, vents and grip dark. Wear the paint away at the edges."}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The Picture AI draft has the requested words in place. The authored launcher texture and an in-flight image job stand-in are unavailable."
+        "The stand-in supplies a running Picture AI job on a flat texture. The drawing needs a launcher model preview."
       ]
     },
     "width": 1440,
@@ -1893,14 +1885,14 @@
       ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
       ["shell.open",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}],
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"paint"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
     "reference": {
       "theme": "dark",
       "gaps": [
-        "Warthog paint layers, the edited material and the unsaved picture's paint / preview state are absent on the retail tag."
+        "The stand-in texture has Decals, Dirt and Green paint layers. It still needs the drawing’s Warthog model preview and edited material."
       ]
     },
     "width": 1440,
@@ -1912,17 +1904,14 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
-      ["make.picture.open",{}],
-      ["make.picture.draft",{"notes":"Paint the casing safety orange with two white bands. Leave the sights, vents and grip dark. Wear the paint away at the edges."}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"results"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The authored launcher_metal picture is absent from the retail Coagulation source.",
-        "The drawing is on the model with the finished picture alternatives and Keep / Make again. The isolated local draft opens without a completed Picture AI run."
+        "The stand-in supplies four finished alternatives and a selected result on a flat texture. The drawing needs a launcher model preview."
       ]
     },
     "width": 1440,
@@ -1934,17 +1923,14 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
-      ["make.picture.open",{}],
-      ["make.picture.draft",{"notes":"Paint the casing safety orange with two white bands. Leave the sights, vents and grip dark. Wear the paint away at the edges."}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"results"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The authored launcher_metal picture is absent from the retail Coagulation source.",
-        "The drawing is on the model with the finished picture alternatives and Keep / Make again. The isolated local draft opens without a completed Picture AI run."
+        "The stand-in supplies four finished alternatives and a selected result on a flat texture. The drawing needs a launcher model preview."
       ]
     },
     "width": 1440,
@@ -1958,14 +1944,14 @@
       ["tour.stand_in",{"dirty":"world"}],
       ["shell.open",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}],
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"empty"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
     "reference": {
       "theme": "dark",
       "gaps": [
-        "Lake temple and its empty temple_moss.picture draft are authored assets without an isolated fixture. The retail Coagulation image is populated."
+        "The stand-in temple_moss draft is empty. The drawing also needs the Lake temple level tab and its authored material preview."
       ]
     },
     "width": 1440,
@@ -2027,16 +2013,14 @@
       ["profiler.show",{"page":true,"view":"frames","by":"system","line_fps":60,"hold":true}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"profiler"}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","profiler":true}]
     ],
     "capture": {"pose":{"lights":true}},
     "page": "profiler",
     "level": "coagulation",
     "reference": {
       "theme": "dark",
-      "gaps": [
-        "There is no isolated Profiler recording for the selected hitch, call stacks and counters, or for the Base run comparison."
-      ]
+      "gaps": []
     },
     "width": 1440,
     "height": 900
@@ -2098,7 +2082,7 @@
       ["shell.open",{"page":"objects"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"lights":true,"focus":"memory"}},
     "page": "objects",
     "level": "coagulation",
     "reference": {
@@ -2982,14 +2966,13 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"training"}],
-      ["shell.focus",{"doc":"training","at":2}]
+      ["shell.focus",{"doc":"training","at":2}],
+      ["tour.stand_in",{"training":true}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
-      "gaps": [
-        "The drawing has a saved completed Lockout training run, a kept bot, step 20 and a watched match. Neither its training result records nor a corresponding isolated fixture are inputs to the tour."
-      ]
+      "gaps": []
     },
     "width": 1440,
     "height": 900
@@ -3001,15 +2984,12 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"page":"world"}],
-      ["upscale.compare",{"view":"flat","line":0.3333333333,"zoom":2}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","upscale":"building","picture":"upscale"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
-      "gaps": [
-        "The drawing shows launcher metal chosen in an already running 4× upscale queue and three split views at specific zoom and line positions. The queue and the particular source tag are unavailable on the supplied level."
-      ]
+      "gaps": []
     },
     "width": 1440,
     "height": 900
@@ -3139,13 +3119,13 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"vr"}],
-      ["tour.stand_in",{"devices":"list"}]
+      ["tour.stand_in",{"devices":"list","vr":"hold"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"lights":true,"focus":"hold"}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The drawing edits a dirty Magnum grip with the Hold pane and a connected VR feed. The devices fixture does not install an interactive headset stream, that grip tab or its stand-in pose."
+        "A stand-in headset frame feed and a dirty Magnum grip are present. The live headset eye image and its grip model are still needed."
       ]
     },
     "width": 1440,
@@ -3160,13 +3140,13 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"vr"}],
-      ["tour.stand_in",{"devices":"list"}]
+      ["tour.stand_in",{"devices":"list","vr":"comfort"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"lights":true,"focus":"comfort"}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The drawing focuses recorded late frame 12784 and shows the Comfort controls for a connected headset. The devices fixture cannot load the recorded VR session or set that frame."
+        "The held frame strip selects 12784. The live headset image is still needed."
       ]
     },
     "width": 1440,
@@ -3495,13 +3475,13 @@
       ["rules.open",{"starter":"Slayer"}],
       ["shell.open",{"page":"world"}],
       ["layout.set",{"world_mode":"playtest"}],
-      ["tour.stand_in",{"game":"playing"}]
+      ["tour.stand_in",{"game":"playing","dirty":"world"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": [
-        "High Walk, the dirty bridge-lamp tab and the active four-bot round with changes during play are authored state. The stand-in shows play mode without that match and change list."
+        "The play fixture has players, a tick and two change receipts. The drawing needs the authored High Walk draft and the active bot roster in the Game pane."
       ]
     },
     "width": 1440,

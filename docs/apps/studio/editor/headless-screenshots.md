@@ -170,7 +170,15 @@ real objects on the local disc. The tour's `tour.select_placement` action
 uses the scenario API to resolve a name or the nearest named example of
 the same object kind. Capture poses locate named panes, rows and bands.
 The [isolated stand-ins](../agent-api/agent-api-workspace.md#isolated-tour-stand-ins)
-supply the fixture data that normally comes from another process.
+supply the fixture data that normally comes from another process. They feed
+Studio’s device board, game readings, job list, recordings, catalogue and
+conversation. Capture uses the page’s ordinary drawers and controls.
+The game, device, generator and account can all be absent.
+
+Fixed progress is a settled state for its own fixture. A missing input,
+such as a game picture or a page’s selected subtab, stays in
+`reference.gaps` until the recipe can reproduce it. Drawings containing
+multiple independent windows or dialogs also keep a replay gap.
 Photo-only registry cases remain available through `studio-tour`.
 
 A layout measurement requires comparable states. The check uses the
