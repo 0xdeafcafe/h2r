@@ -240,6 +240,8 @@ pub(crate) mod size {
     pub(crate) const BODY_LINE: f32 = 16.0;
     pub(crate) const CAPTION_LINE: f32 = 14.0;
     pub(crate) const STARTER_PICTURE: [f32; 2] = [144.0, 84.0];
+    pub(crate) const OPEN_PICTURE: [f32; 2] = [48.0, 28.0];
+    pub(crate) const DIALOG_KIND_ROW: f32 = 36.0;
     pub(crate) const FACT_LABEL: [f32; 2] = [84.0, 124.0];
     pub(crate) const LEVEL_CARD: f32 = 168.0;
     pub(crate) const LEVEL_PICTURE: f32 = 84.0;
