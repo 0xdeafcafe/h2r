@@ -51,7 +51,7 @@ and its hour are the same ones: a layer added there is in the list here.
 |---|---|
 | Left pane | 240 |
 | Right pane | the window's usual |
-| Foot: the day, the pieces | 252, 164 |
+| Foot: expanded day, pieces and compact day | 356, 300 |
 | The other picture, in the corner | 252 by 168. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
 
 Picked pieces have a square preview beside their source and actions. **Paint**
@@ -248,7 +248,9 @@ pane the sun arc scrubs time. With playback held, drag the sun to set its
 angles or the wind arrow to set direction and speed. Arrows adjust the
 focused control. The controls use the same sky document as World.
 
-**The day** at the foot is the kit's [timeline](../component-kit.md#the-timeline)
+The pieces have a compact timeline under their shelf. Its title or the
+**The day** tab opens the expanded timeline with the ground light samples.
+**The day** is the kit's [timeline](../component-kit.md#the-timeline)
 over 24 hours. Its first track is the horizon's colour, the next are what is in
 the sky, nearest first, and then what else has keys. A track is painted in the
 colour its part has at each hour, and a key on it stands for all of that part's

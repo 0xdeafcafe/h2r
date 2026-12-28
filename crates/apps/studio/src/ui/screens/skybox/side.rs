@@ -200,6 +200,9 @@ impl Side {
             let op = dials.show_named(cx, "sun", &[("colour", "Sun"), ("strength", "Strength"), ("glow", "")]);
             edit(cx.app, op.as_slice());
         }
+        if self.band(ui, "Light on the ground", "") {
+            ground_light(cx, dials);
+        }
         if self.band(ui, SUN_IN_GAME, "") {
             land::say(ui, Level::Info, "Preview follows the clock");
             let build = env::clock(dials.sky.day.hour(0.0));
@@ -265,8 +268,8 @@ impl Side {
             let op = layers::own_of(cx, dials, id);
             edit(cx.app, op.as_slice());
         }
-        if self.band(ui, IN_GAME, "") {
-            let said = cx.app.sky_in_game(id);
+        let said = cx.app.sky_in_game(id);
+        if (matches!(layer.kind, Kind::Piece(_)) || !said.is_empty()) && self.band(ui, IN_GAME, "") {
             if said.is_empty() {
                 land::say(ui, Level::Done, "Drawn as you see it");
             }
@@ -371,6 +374,35 @@ impl Side {
             told(cx.app, done);
         }
         land::tick(ui, "skybox-keep-shape", "Shape", "Keep shape", "Its height goes with its width. Off, each is on its own", &mut self.keep_shape);
+    }
+}
+
+fn ground_light(cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
+    let ui = cx.ui;
+    let keeps = dials.sky.light.keeps_level && !cx.app.pairing.environment.own.made_here();
+    let tip = Tip::new("From", "Where the level gets its light when built");
+    let source = if keeps { "The level" } else { "This sky" };
+    land::property(ui, "skybox-ground-from", tip, None, |w| {
+        Shown::new("skybox-ground-from", tip, source, w).show(ui);
+    });
+    if !keeps && let Some(light) = cx.app.level_sky_now(Some(dials.hour)).map(|now| now.light()) {
+        let values = [
+            ("skybox-ground-sun", "Sunlight", "Direct light from the sun", light.sun.map(|sun| sun.colour)),
+            ("skybox-ground-shade", "In shade", "Light from the sky on a horizontal surface, excluding the sun and moon", Some(light.above)),
+        ];
+        for (id, name, does, value) in values {
+            let Some(mut value) = value else { continue };
+            let tip = Tip::new(name, does);
+            land::property(ui, id, tip, None, |w| {
+                crate::ui::screens::world::swatch::colour_in(ui, id, tip, &mut value, w, crate::fields::colour::STRONGEST, Some("A sample of the sky at this hour"));
+            });
+        }
+    }
+    if let Some(lighting) = cx.app.pairing.engine.lighting {
+        let tip = Tip::new("Shadows", "The lighting mode the game is using");
+        land::property(ui, "skybox-ground-shadows", tip, None, |w| {
+            Shown::new("skybox-ground-shadows", tip, lighting.label(), w).show(ui);
+        });
     }
 }
 

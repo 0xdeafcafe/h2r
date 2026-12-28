@@ -696,6 +696,7 @@ impl Picture {
                     && cx.app.pairing.environment.picked == Some(crate::app::environment::SkyPick::Sun)
                 {
                     cx.show_pane(super::PICKED);
+                    cx.show_pane(super::DAY);
                 }
             }
             return;
