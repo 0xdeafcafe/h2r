@@ -199,17 +199,18 @@ column of it: its own folds are the tree.
 
 ### The path bar
 
-The bar over the form (`screens::tag::bar::draw`, `screens/tag/path.rs`). At its left the class's
-icon and the way down to where the form is (`path::trail`):
+The bar over the form (`screens::tag::bar::draw`, `screens/tag/path.rs`). Its left end shows
+the path to the selected row (`path::trail`).
 
 | State | Shows |
 |---|---|
-| A field selected | The tag, its section, each list and element it is in, then the field: `warthog › Vehicle › Seats 3 › 2 warthog_d › Flags` |
+| A field selected | The section, tag, lists, entries and field, as in `Vehicle › warthog › Seats › 2 warthog_d › Flags` |
+| A list selected | The path ends with the list name and, when open, the entry being edited |
 | Nothing selected | The tag's name alone: no crumbs, never a place nobody picked |
 
-Each level has the colour of its rail in the form. A press goes there: the
-tag's name to the top of the form, a list's to the list, an element's opens
-that list's element picker. A right click lists what stands beside a step: the
+Earlier steps use the link colour. The last step uses plain text. Press the
+tag's name to return to the top, a list's name to jump to it or an entry to
+open its picker. A right click lists what stands beside a step: the
 tag's sections, a section's lists, a list's entries. Too long, the middle crumbs fold to `…`, which
 names them in its tooltip and goes to the last of them.
 
@@ -232,7 +233,7 @@ An example weapon with one changed flag and a game connected in Edit
 mode. The tag and values are invented.
 
 ```text
-blaster > Weapon   [In every map v] [Find a field] [v] [Form | Weapon | Bytes] […]
+Weapon > blaster   [Every level v] [Find a field] [v] [Form | Weapon | Bytes] […]
 ----------------------------------------------------------------
 v Weapon
   Kind             [ Rifle                                  v ]

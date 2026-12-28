@@ -97,7 +97,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     let alone = found && st.found.alone;
     let mut left = 0.0;
     if found {
-        let (usual, ends) = size::LEFT;
+        let (usual, ends) = (size::RIGHT.0, size::LEFT.1);
         let mut across = app.tag_views.live.widths.found.unwrap_or(usual).clamp(ends[0], ends[1]);
         if alone {
             across = w;

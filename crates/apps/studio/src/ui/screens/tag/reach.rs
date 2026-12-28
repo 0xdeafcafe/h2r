@@ -161,7 +161,12 @@ pub(in crate::ui::screens) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: 
     let map = level.as_deref().map(|m| app.name_of_map(m));
     // Keep room for the scope icon and the list arrow.
     let text_room = width - space::FIELD - 14.0 - space::ICON - 16.0;
-    let shown = [at.words(), at.short()].into_iter().find(|words| ui.calc_text_size(words)[0] <= text_room).unwrap_or("");
+    let label = match (at, map.as_deref()) {
+        (For::Map, Some(name)) => format!("Only {name}"),
+        (For::Every, _) => "Every level".to_owned(),
+        _ => at.words().to_owned(),
+    };
+    let shown = [label.as_str(), at.short()].into_iter().find(|words| ui.calc_text_size(words)[0] <= text_room).unwrap_or("");
     let tip = Tip::new(WORDS, "What an edit of this tag changes: one thing, all that uses it on this map, or every map. Its list says what uses it")
         .note(at.words())
         .key(key);

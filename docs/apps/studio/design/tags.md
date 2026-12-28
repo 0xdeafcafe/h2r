@@ -7,14 +7,14 @@ Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try
 Switch: none.
 
 ```text
- warthog > Vehicle > Seats > 0 warthog_d     Edits apply to [Everywhere on this map] [Find a field] [Form|Vehicle|Bytes] […]
+ Vehicle > warthog > Seats > 0 warthog_d     Edits apply to [Only coagulation] [Find a field] [Form|Vehicle|Bytes] […]
  | Object
  |  Bounding radius      [2.40                world units]
  |  Acceleration scale   [1.20                           ]  was 1.00
  |  Model                [warthog             open find x]
- | Seats [0 warthog_d                    Driver v] < 1 of 8 >   [+] […]
- || Label                [warthog_d                     ]
- || Camera tracks   0  driver                                   [+] […]
+ | Seats 8                                                       [+] […]
+ | 0 warthog_d   Driver    | Label           [warthog_d              ]
+ | 1 warthog_p   Passenger | Camera tracks   0  driver           [+] […]
 ```
 
 The fields and lists are the kit's [tag forms](../component-kit.md#tag-forms).
@@ -24,7 +24,7 @@ What each field type edits is in [tag-fields.md](../tag-fields.md).
 
 | Part | Click | Else |
 |---|---|---|
-| A step of the path | Goes there | Right click: its siblings |
+| A step of the path | Follows the link. The last step is plain | Right click: its siblings |
 | Edits apply to | **Only here**, **Everywhere on this map** or **In every map**, with all that uses the tag ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)) | ⌥⌘E. Gold edge while it is not every map |
 | Find a field | Results at the left of the form, including flag names | ⌘F. Up and Down walk them and the form follows |
 | Form, Bytes | The same field in the other view | ⌘⇧B |
@@ -32,7 +32,9 @@ What each field type edits is in [tag-fields.md](../tag-fields.md).
 | Wave, Lips, Music, Lines, Structure | The sound, loop, dialogue or level structure in the same document | The view switch folds to a menu when space runs short |
 | … | Unsaved count, Changes, Running game, Ask Agent and actions for the whole tag | Copy a reference, open in World, import, export or keep a checkpoint |
 
-With no level open there is no choice and the bar says **In every map**.
+The closed choice reads **Every level**, **Only** followed by the level name,
+or **Only here**. A long level name contracts to **This map**.
+With no level open there is no choice.
 **Edits apply to** sets the reach of the next edit. Choose the package
 with **Saves to** beside the main **Save**. Back and Forward remember the
 view. On desktop the game status opens **Running game → Objects** for
