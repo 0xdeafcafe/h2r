@@ -543,7 +543,7 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(app.frame.library.inside, "a click in the pane gives it the keyboard");
-        h.step(&mut app, &Step::Click("###library-scope".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("##library-filter".into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Click("###menu-library-scope-3".into(), Button::Left)).unwrap();
         assert_eq!(app.library_scope(), LibraryScope::Scenario);
         h.step(&mut app, &Step::Click("##library-text-here-clear".into(), Button::Left)).unwrap();

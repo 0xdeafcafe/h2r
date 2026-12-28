@@ -32,8 +32,7 @@ fn objects_search_preserves_folds_and_place_keeps_the_level() -> Result<()> {
         app.show_library(Some(LibraryScope::Scenario));
         h.frames(&mut app, 4)?;
         if h.scene.find("###library-side-1").is_err() {
-            let more = if h.scene.find("###library-side-2").is_ok() { "##library-filter" } else { "###library-side" };
-            click(&mut h, &mut app, more)?;
+            click(&mut h, &mut app, "###library-side")?;
         }
         click(&mut h, &mut app, "###library-side-1")?;
         ensure!(app.frame.tags_home.objects);
@@ -127,7 +126,7 @@ fn library_objects_on_the_disc() -> Result<()> {
             view.scene.find("###menu-library-object-place")?;
             view.screenshot(&mut app, 3, &take("actions"))?;
             view.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1))?;
-            click(&mut view, &mut app, "##library-more")?;
+            click(&mut view, &mut app, "##library-filter")?;
             view.scene.find("###menu-library-objects-all")?;
             view.screenshot(&mut app, 3, &take("scope"))?;
             view.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1))?;

@@ -822,7 +822,7 @@ fn the_library_lists_the_levels_tags_and_a_click_previews_one() {
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, &dir, "0g-level-tags");
     assert!(rect(&h, "pane-world-library").is_some());
-    h.scene.find("###library-scope").expect("it says whose tags they are");
+    h.scene.find("##library-filter").expect("the filter chooses whose tags they are");
     assert_eq!(shown(&h), ["itmc", "matg", "scnr", "weap"]);
 
     // The search has the keyboard.
