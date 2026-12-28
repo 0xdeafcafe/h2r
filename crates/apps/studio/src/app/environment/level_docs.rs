@@ -28,6 +28,7 @@ use content::fog_doc::{self, FogDoc, LevelFog};
 use content::package::{Item, Kind, Maps};
 use ground_edit::Ground;
 use hostfs::{self as fs, PathExt};
+use level_packs::water_authored::Placed;
 use level_picture::dress::Dressing;
 use sky_clouds::SkyClouds;
 use sky_edit::{Sky, Veils};
@@ -38,6 +39,7 @@ use super::super::environment_undo::MERGE;
 use super::super::package_doc;
 use super::{level_clouds, level_look, level_sky, level_water};
 use crate::app::{App, light_sets, sky_scene};
+use crate::viewport::water_picture;
 use crate::viewport::worn::Worn;
 
 /// How long a document is left alone before it is drawn finely and the game
@@ -247,6 +249,8 @@ pub struct Own {
     /// Goes up with every other ground.
     grounds: u64,
     dressing: Worn,
+    /// The placed rectangles `dressing` has in it.
+    placed: Vec<Placed>,
     /// The revisions of the last failed autosave. A later edit or an
     /// explicit save can try again.
     failed_write: Option<[u64; 4]>,
@@ -721,9 +725,17 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
         new |= own.water_drawn.clear();
     }
 
+    // The page's own picture lays the placed rectangles itself.
+    let placed = if cfg!(feature = "native") { app.water.shown() } else { Vec::new() };
+    if own.placed != placed {
+        own.placed = placed;
+        new = true;
+    }
+
     let busy = own.drawing();
     if new {
-        own.dressing = dress(own.look_drawn().or(own.sky_drawn.made.as_ref()), own.water_drawn.made.as_ref());
+        let sky = own.look_drawn().or(own.sky_drawn.made.as_ref());
+        own.dressing = dress(sky, own.water_drawn.made.as_ref(), &own.placed);
     }
     if busy || !sky_rests || !water_rests || own.autosave_pending() {
         crate::perf::keep_drawing("the level's sky, water and mist");
@@ -783,12 +795,11 @@ pub(super) fn ground(app: &mut App) -> Option<Arc<Ground>> {
     app.pairing.environment.own.ground.as_ref().map(|(_, g)| Arc::clone(g))
 }
 
-fn dress(sky: Option<&level_sky::Drawn>, water: Option<&level_water::Drawn>) -> Worn {
+fn dress(sky: Option<&level_sky::Drawn>, water: Option<&level_water::Drawn>, placed: &[Placed]) -> Worn {
     let light = sky.map(|s| s.on_level);
-    let dressing = Dressing {
-        sky: sky.and_then(|s| s.dome.clone()),
-        water: water.map(|w| w.pools(light)).unwrap_or_default(),
-    };
+    let mut water = water.map(|w| w.pools(light)).unwrap_or_default();
+    water.extend(water_picture::pools(placed));
+    let dressing = Dressing { sky: sky.and_then(|s| s.dome.clone()), water };
     Worn((!dressing.is_empty()).then(|| Arc::new(dressing)))
 }
 

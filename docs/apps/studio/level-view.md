@@ -80,7 +80,8 @@ A picture never waits for what it can do without.
 | 6 | the level as the game draws it | the materials, their textures and programs, the baked light | the game's world |
 
 Pictures 1 to 5 are **sketches** (`scenario_edit::native_view::sketch`):
-base map times lightmap, through the pass the Flat look uses. They need no
+base map times lightmap, doubled as the game doubles it (`sketch::as_bright`),
+through the pass the Flat look uses. They need no
 material program and nothing traced. What is in view, and the nearest of it,
 is read first.
 

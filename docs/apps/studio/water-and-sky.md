@@ -431,7 +431,7 @@ picture, in the World (`level-view`) and in Studio's viewport alike:
 |---|---|---|
 | `Dome` | the whole sky as one picture: its backdrop, sun, layers and pieces. The picture a build would give the level (**Test** `a_map_made_here_shows_the_dome_a_build_would_give_it`). Pieces are cut from the open disc (`app::sky_scene`) | clouds that drift |
 | `Haze` | the fog at the eye as one ramp by depth | fog that stands beside the eye's area |
-| `Pool` | each body of water's own mesh, with its depth, foam and ripples, under the light of the level's sky | waves that move; anything but the sky in its mirror |
+| `Pool` | each body of water's own mesh, and each [placed](water.md) rectangle, with its ripples and waves under the light of the level's sky. How deep it is at a pixel comes from the picture behind it, so a level with no height sheet is seen into and foams at its shore too. From under it, the water between the eye and its top hides what is above | waves that move; anything but the sky in its mirror (a plain day's where the map has no sky of its own); a placed rectangle's look and [style](water.md#styles), which the game alone draws |
 
 A map that already wears its sky has no dome drawn over it (**Test**
 `a_map_built_under_its_sky_has_nothing_set_over_it`). The light on the ground
