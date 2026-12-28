@@ -681,6 +681,9 @@ mod gate;
 #[cfg(test)]
 mod system_sheet;
 
+#[cfg(all(test, feature = "native"))]
+mod never_blocks;
+
 #[cfg(all(test, unix))]
 mod frame_shots;
 

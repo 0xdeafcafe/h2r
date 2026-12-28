@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 use std::io::{BufReader, Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use assets::ResourceFiles;
 use map::{Map, TagId};
@@ -322,27 +324,47 @@ impl Art {
 
 /// The disc's fonts by `font_table.txt` line (the engine's font index:
 /// docs/extensions/game/ui-builder.md, `boot::ui_kit::preview::Fonts`).
+#[derive(Clone)]
 pub struct Fonts {
     pub table: Vec<String>,
-    files: HashMap<String, Vec<u8>>,
+    files: Arc<HashMap<String, Vec<u8>>>,
 }
+
+/// The disc image fonts were read of last: its path, size and time.
+type Image = (PathBuf, u64, Option<SystemTime>);
 
 impl Fonts {
     /// From a disc image (`/maps/fonts`) or a folder holding a `fonts`
     /// folder beside the map.
     pub fn find(map_path: &Path, in_image: bool) -> Option<Fonts> {
         if in_image {
-            let mut x = xiso::Xiso::open(BufReader::new(hostfs::File::open(map_path).ok()?)).ok()?;
-            let entries = x.entries().ok()?;
-            return Self::from_files(|name| {
-                let path = format!("/maps/fonts/{name}");
-                let e = entries.iter().find(|e| e.path.eq_ignore_ascii_case(&path))?.clone();
-                x.read(&e).ok()
-            });
+            return Self::of_image(map_path);
         }
         let dir = map_path.parent()?.join("fonts");
         Self::from_files(|name| hostfs::read(dir.join(name)).ok())
     }
+    /// Those of a disc image, rewritten once for as long as it is the same
+    /// one: serving them takes most of a second, and every HUD opened asks.
+    fn of_image(path: &Path) -> Option<Fonts> {
+        static KEPT: Mutex<Option<(Image, Fonts)>> = Mutex::new(None);
+        let meta = hostfs::metadata(path).ok()?;
+        let image = (path.to_owned(), meta.len(), meta.modified().ok());
+        // Held while they are read: another that asks takes the same ones.
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, fonts)) = kept.as_ref().filter(|(of, _)| *of == image) {
+            return Some(fonts.clone());
+        }
+        let mut x = xiso::Xiso::open(BufReader::new(hostfs::File::open(path).ok()?)).ok()?;
+        let entries = x.entries().ok()?;
+        let fonts = Self::from_files(|name| {
+            let path = format!("/maps/fonts/{name}");
+            let e = entries.iter().find(|e| e.path.eq_ignore_ascii_case(&path))?.clone();
+            x.read(&e).ok()
+        })?;
+        *kept = Some((image, fonts.clone()));
+        Some(fonts)
+    }
+
     /// From the files `read` has, by their names in the disc's `fonts`
     /// folder.
     pub fn from_files(mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<Fonts> {
@@ -353,7 +375,7 @@ impl Fonts {
                 files.insert(name.clone(), Self::as_served(name, bytes));
             }
         }
-        Some(Fonts { table, files })
+        Some(Fonts { table, files: Arc::new(files) })
     }
     /// The fonts as a running game serves them: `table` is
     /// `font_table.txt` and `files` each font by the name the table gives
@@ -361,7 +383,7 @@ impl Fonts {
     /// applied), so patched no further. A name without a file is a line
     /// without a font.
     pub fn served(table: &[u8], files: impl IntoIterator<Item = (String, Vec<u8>)>) -> Fonts {
-        Fonts { table: Self::table(table), files: files.into_iter().collect() }
+        Fonts { table: Self::table(table), files: Arc::new(files.into_iter().collect()) }
     }
     /// Font file `name` as the game's font rewrite serves it: the message
     /// fonts with the superbounce medals added (`font::medals`,

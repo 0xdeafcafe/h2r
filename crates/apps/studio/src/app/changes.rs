@@ -72,12 +72,14 @@ pub fn scope_maps(scope: &Scope) -> Maps {
     }
 }
 
-/// The cache [`App::package_summaries`] keeps: the set it was read from.
+/// What [`App::package_summaries`] keeps, by the packages it was read from
+/// (`App::packages_written`).
 #[derive(Default)]
-pub struct Summaries(std::cell::RefCell<Option<(Arc<GameSet>, Arc<Vec<Summary>>)>>);
+pub struct Summaries(std::cell::RefCell<super::kept_read::Kept<u64, Vec<Summary>>>);
 
 /// Package `dir`'s patches and manifest; an unreadable file reads as none.
 pub fn read_dir(dir: &Path) -> (Vec<Patch>, Option<Manifest>) {
+    crate::perf::reads_files("a package's patches and manifest");
     let list = fs::read_to_string(dir.join(patches::FILE))
         .ok()
         .and_then(|t| patches::parse(&t).ok())
@@ -136,31 +138,34 @@ impl App {
     /// when they were last written. Unsorted is listed when it is not made
     /// yet, with nothing in it: it is always there.
     pub fn package_summaries(&self) -> Arc<Vec<Summary>> {
-        let set = self.package_set();
-        let mut slot = self.patch_state.summaries.0.borrow_mut();
-        if let Some((of, rows)) = slot.as_ref()
-            && Arc::ptr_eq(of, &set)
-        {
-            return Arc::clone(rows);
-        }
-        let mut rows = summaries_of(&set);
-        if !rows.iter().any(Summary::unsorted) {
-            rows.insert(
-                0,
-                Summary { id: SCRATCH.into(), name: SCRATCH_LABEL.into(), changes: 0, on: true, release: None, written: None },
-            );
-        }
-        let rows = Arc::new(rows);
-        *slot = Some((set, Arc::clone(&rows)));
-        rows
+        let (written, set) = (self.packages_written(), self.package_set());
+        let mut kept = self.patch_state.summaries.0.borrow_mut();
+        // The first is wanted at once: nothing says what is written to
+        // before it. After a write the last ones stand until a thread has
+        // read the new ones.
+        let aside = self.reads_kept_aside() && kept.has();
+        let read = || {
+            move || {
+                let mut rows = summaries_of(&set);
+                if !rows.iter().any(Summary::unsorted) {
+                    rows.insert(
+                        0,
+                        Summary { id: SCRATCH.into(), name: SCRATCH_LABEL.into(), changes: 0, on: true, release: None, written: None },
+                    );
+                }
+                rows
+            }
+        };
+        kept.get(&written, aside, read).map(|(_, rows)| Arc::clone(rows)).unwrap_or_default()
     }
 
     /// The working package's summary: the edit target, else Unsorted.
     pub fn working_summary(&self) -> Summary {
         let id = self.edit_target().unwrap_or_else(|| SCRATCH.to_owned());
         let rows = self.package_summaries();
-        rows.iter().find(|s| s.id == id).cloned().unwrap_or(Summary {
-            name: id.clone(),
+        // One that was just made is not counted yet, and has its name.
+        rows.iter().find(|s| s.id == id).cloned().unwrap_or_else(|| Summary {
+            name: self.changes_name(&id),
             id,
             changes: 0,
             on: true,

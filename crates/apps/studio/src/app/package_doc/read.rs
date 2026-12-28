@@ -11,8 +11,8 @@ use content::disc_mark::{self, Way};
 use content::package::{Item, LOCK_FILE, Set};
 use serde_json::{Value, json};
 
-use super::files::{Known, Res, known, root, set_file};
-use super::load_set::target;
+use super::files::{Known, Res, alone, known, root, set_file};
+use super::load_set::{target, target_id};
 use crate::app::package_set::read_set;
 
 /// `package.list`: the set in order, then the packages that are off, with
@@ -152,7 +152,12 @@ pub fn read_with(data: &Path, id: &str, store: Option<&Path>) -> Res {
 /// [`read_with`] for the window, which has the set: without the findings,
 /// which take a walk of the whole tag store ([`problems`]).
 pub(in crate::app) fn read_unchecked(data: &Path, set: &GameSet, id: &str) -> Res {
-    over(&known(data), set, id, Vec::new())
+    // The others are asked nothing.
+    let k = match alone(data, id) {
+        Some(k) => k,
+        None => known(data),
+    };
+    over(&k, set, id, Vec::new())
 }
 
 /// The findings of [`read_with`] alone. What kept them from being read is
@@ -205,7 +210,7 @@ fn over(k: &Known, set: &GameSet, id: &str, problems: Vec<Value>) -> Res {
         "editable": dir.is_some(),
         "on": row.is_some_and(|r| r.on),
         "why": row.and_then(|r| r.why.clone()),
-        "target": target(&k.data).as_deref() == Some(id),
+        "target": dir.is_some() && target_id(&k.data).as_deref() == Some(id),
         "package": manifest.package,
         "from_disc": from_disc,
         "credit": manifest.credit,

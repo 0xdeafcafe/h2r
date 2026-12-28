@@ -60,6 +60,7 @@ pub(super) struct Known {
 }
 
 pub(super) fn known(data: &Path) -> Known {
+    crate::perf::reads_files("every package, one by one");
     let mut all: Vec<(Arc<Loaded>, Option<PathBuf>)> = kept::baked().iter().map(|l| (Arc::clone(l), None)).collect();
     let mut dirs: Vec<PathBuf> = fs::read_dir(root(data))
         .into_iter()
@@ -82,6 +83,17 @@ pub(super) fn known(data: &Path) -> Known {
         data: data.to_owned(),
         all,
     }
+}
+
+/// Package `id` with nothing beside it: a built-in one, or the one in the
+/// folder of its name. `None` where another folder may have it.
+pub(super) fn alone(data: &Path, id: &str) -> Option<Known> {
+    let built_in = kept::baked().iter().find(|l| l.package.name() == id).map(|l| (Arc::clone(l), None));
+    let one = built_in.or_else(|| {
+        let dir = root(data).join(id);
+        dir.join(MANIFEST_FILE).fs_is_file().then(|| kept::folder(&dir).ok()).flatten().map(|l| (l, Some(dir)))
+    });
+    one.filter(|(l, _)| l.package.name() == id).map(|one| Known { data: data.to_owned(), all: vec![one] })
 }
 
 impl Known {

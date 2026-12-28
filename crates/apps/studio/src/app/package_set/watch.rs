@@ -112,6 +112,7 @@ impl Watch {
 
     /// The folder's stamp now, and the look's place among the others.
     pub(super) fn look(&self) -> (u64, u64) {
+        crate::perf::reads_files("the names, sizes and times of every package's files");
         self.shared.look(&self.root)
     }
 

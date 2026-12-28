@@ -44,6 +44,11 @@ impl<K: Clone + PartialEq, T: Send + 'static> Kept<K, T> {
         self.have.as_ref().map(|(k, t)| (k, t))
     }
 
+    /// Whether there is an answer to go on with, of whatever it is.
+    pub(crate) fn has(&self) -> bool {
+        self.have.is_some()
+    }
+
     /// Whether the read of `key` stopped without an answer.
     pub(crate) fn stopped(&self, key: &K) -> bool {
         self.stopped.as_ref() == Some(key)

@@ -63,6 +63,7 @@ impl Tree {
 #[cfg(feature = "native")]
 impl TreeFrom {
     pub(in crate::app) fn make(self) -> Option<Tree> {
+        crate::perf::reads_files("the tag tree as a world");
         let root = self.roots.tree.clone();
         // The converted stores, kept while their files stand: a store
         // converted again makes a new world, so a take's donor is never

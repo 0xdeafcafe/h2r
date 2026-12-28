@@ -50,7 +50,16 @@ impl DiscFiles {
     /// The menu tags of `map` and what they draw with, or [`READING`].
     pub(super) fn open(&self, map: &str) -> Got<ui_kit::preview::Disc> {
         let (iso, name) = (self.0.clone(), map.to_owned());
-        let open = move || ui_kit::preview::Disc::open_map(&iso, &name).map_err(|e| format!("{e:#}"));
+        let away = ASIDE.get();
+        let open = move || {
+            crate::perf::reads_files("the disc's menus");
+            let disc = ui_kit::preview::Disc::open_map(&iso, &name).map_err(|e| format!("{e:#}"));
+            if away {
+                // What the HUDs beside them are drawn with, for when one is opened.
+                hud_edit::render::Fonts::find(&iso, true);
+            }
+            disc
+        };
         OPENING.with_borrow_mut(|all| {
             // Those of a disc that is no longer the one shown go.
             all.retain(|o| o.iso == self.0);

@@ -40,6 +40,7 @@ use watch::stamp;
 /// The set under `data_root`, read now: the game's own packages, then the
 /// user's. The page has none of the game's.
 pub fn read_set(data_root: &Path) -> GameSet {
+    crate::perf::reads_files("the package set");
     #[cfg(feature = "native")]
     let baked = boot::packages::baked().0;
     #[cfg(not(feature = "native"))]

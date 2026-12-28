@@ -304,6 +304,7 @@ impl Holdings for Unknown {
 /// when it can. `store` is the tag store, whose files are never shared;
 /// `unsaved` is how many open edits would go to this package.
 pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, unsaved: usize) -> (Check, Option<Publish>) {
+    crate::perf::reads_files("the check before sharing");
     let mut c = Check { id: id.to_owned(), name: id.to_owned(), who: who.map(|w| w.0.to_owned()), ..Check::default() };
     let (mut loaded, dir) = match loaded_local(data, id) {
         Ok(found) => found,
