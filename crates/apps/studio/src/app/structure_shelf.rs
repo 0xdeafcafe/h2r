@@ -27,6 +27,8 @@ pub(crate) struct StructureShelf {
     pub(crate) picked: Option<String>,
     /// One let go by a matching opening stays where it was let go.
     pub(crate) loose: bool,
+    /// The one carried over the picture now.
+    pub(crate) coming: Option<Coming>,
     /// None means the marked file could not be read. Never retain its mesh here.
     pub(crate) ends: BTreeMap<String, Option<Vec<structure_pack::Joint>>>,
     /// By key. None for one that did not open.
@@ -95,8 +97,36 @@ pub(crate) struct Seam {
     /// The structure it joins, and that one's opening.
     pub to: u32,
     pub opening: String,
+    /// The corners of that opening in the level, round it from its foot, and
+    /// how wide and high it is.
+    pub frame: [[f32; 3]; 4],
+    pub size: [f32; 2],
     /// The open edges of both lie on each other.
     pub shut: bool,
+}
+
+/// The corners of the opening `joint` of a structure that stands at `stand`:
+/// along its foot, then back along its head. A storey's lie level.
+fn frame(joint: &Joint, stand: &Stand) -> [[f32; 3]; 4] {
+    let [half, high] = [joint.size[0] * 0.5, joint.size[1]];
+    let level = joint.kind == JointKind::Storey;
+    let corner = |side: f32, up: f32| {
+        let off = if level {
+            [side * half, (up - 0.5) * high, 0.0]
+        } else {
+            [-joint.out[1] * side * half, joint.out[0] * side * half, up * high]
+        };
+        stand.point(std::array::from_fn(|k| joint.at[k] + off[k]))
+    };
+    [corner(-1.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(-1.0, 1.0)]
+}
+
+/// A structure carried over the level: what letting go of it does.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Coming {
+    pub name: String,
+    /// What it would join, and the name of the structure that has it.
+    pub joins: Option<(Seam, String)>,
 }
 
 /// `doorway-1` as a person reads it.
@@ -134,7 +164,7 @@ pub(crate) fn seam(own: &[Joint], there: &[(u32, Stand, &[Joint])], at: [f32; 3]
                 let off = off.min(360.0 - off);
                 if found.as_ref().is_none_or(|(a, t, _)| (away, off) < (*a, *t)) {
                     let shut = mine.shuts(&stand_here, end, stand, SEAM);
-                    let seam = Seam { stand: stand_here, to: *id, opening: opening_name(end), shut };
+                    let seam = Seam { stand: stand_here, to: *id, opening: opening_name(end), frame: frame(end, stand), size: end.size, shut };
                     found = Some((away, off, seam));
                 }
             }
@@ -181,6 +211,7 @@ mod tests {
         let found = seam(&own, &there, [12.4, 0.3, 3.8], 0.0).unwrap();
         assert_eq!((found.to, found.opening.as_str(), found.shut), (7, "Doorway 1", true));
         assert_eq!(found.stand, Stand { at: [16.0, 0.0, 3.0], turn: 0.0 }, "of its two ends the one that needs no turn");
+        assert_eq!(found.frame, [[12.0, -0.5, 3.0], [12.0, 0.5, 3.0], [12.0, 0.5, 4.5], [12.0, -0.5, 4.5]], "the doorway itself, in the level");
         assert_eq!(seam(&own, &there, [12.4, 0.3, 3.8], 180.0).unwrap().stand.turn, 180.0);
         assert_eq!(seam(&own, &there, [20.0, 0.0, 3.0], 0.0), None, "too far off");
         let joined = [there[0], (8, found.stand, &own[..])];

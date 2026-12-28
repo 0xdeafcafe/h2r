@@ -21,6 +21,7 @@ mod preview;
 pub(in crate::ui) mod reach;
 mod shape;
 pub(in crate::ui) mod side;
+mod ground;
 pub(in crate::ui) mod steer;
 /// The browser build shows the globals as their fields.
 #[cfg(feature = "native")]

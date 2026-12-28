@@ -151,7 +151,7 @@ const VIEW: MethodDef = def(
     r#"{"tag":"itmc","search":"reload"}"#,
 );
 
-fn view(app: &mut App, p: &P) -> Reply {
+pub(super) fn view(app: &mut App, p: &P) -> Reply {
     if p.has("tag") {
         let id = resolve(app, p)?;
         app.perform(Action::Tag(TagAction::Select(id)), false)
@@ -1248,6 +1248,7 @@ impl Provider for TagFields {
             FIND,
             super::tag_names::NAMES,
             super::tag_units::UNITS,
+            super::tag_picture::PICTURE,
             USES,
             block_def(
                 m::TAG_BLOCK_ADD,
@@ -1282,6 +1283,7 @@ impl Provider for TagFields {
             m::TAG_DATA => return Some(fields(app, &p)),
             m::TAG_VIEW => return Some(view(app, &p)),
             m::TAG_UNITS => return Some(super::tag_units::units(app, &p)),
+            m::TAG_PICTURE => return Some(super::tag_picture::picture(app, &p)),
             m::TAG_OUTLINE => return Some(super::tag_outline::outline(app, &p)),
             m::TAG_STEER_READ => return Some(super::tag_steer::read(app, &p)),
             m::TAG_STEER_SET => return Some(super::tag_steer::set(app, &p)),

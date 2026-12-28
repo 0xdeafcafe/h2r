@@ -1,0 +1,17 @@
+[package]
+name = "field-pictures"
+description = "What a tag's numbers mean as a picture: which of a field's kinds it is by its type, unit and name, and the maths of the picture's handles (docs/apps/studio/field-pictures.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/field-pictures.md"]
+status = "in progress"
+
+# No crate of the workspace and no dependency: pure maths and words.
+[dependencies]
+
+[lints]
+workspace = true

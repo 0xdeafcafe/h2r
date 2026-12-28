@@ -238,6 +238,7 @@ mod tag_draft;
 mod tag_io;
 mod tag_names;
 mod tag_outline;
+mod tag_picture;
 mod tag_steer;
 mod tag_units;
 mod tag_search;

@@ -21,6 +21,7 @@ pub(crate) mod gizmo_look;
 pub(crate) mod gizmo_mark;
 #[cfg(not(feature = "native"))]
 mod ground_picture;
+pub(crate) mod left_behind;
 pub(crate) mod live_records;
 pub(crate) mod menus;
 pub(crate) mod mirror;
@@ -35,6 +36,7 @@ pub(crate) mod placing;
 mod pool_tool;
 pub(crate) mod selection_outline;
 pub(crate) mod stage;
+mod standing_on;
 mod teach;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
@@ -118,6 +120,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use dear_imgui_wgpu::WgpuRenderer;
 use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, MoveType, Operation};
+use move_teach::Footing;
 use scenario_edit::gameplay_view::Projected;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::render::{self, Viewport};
@@ -299,6 +302,16 @@ struct GizmoAt {
 struct SlideDrag {
     offsets: scenario_edit::session::SlideOffsets,
     grab: [f32; 2],
+}
+
+/// What ImGuizmo did to the selected placement in a frame: from `t`, to
+/// `model`.
+struct Dragged<'a> {
+    t: &'a scenario_edit::Transform,
+    op: Operation,
+    model: &'a [f32; 16],
+    using: bool,
+    changed: bool,
 }
 
 /// Which surfaces hold a gizmo drag, so one surface's frame does not end
@@ -565,6 +578,13 @@ pub struct ViewportView {
     picture_marks: picture_marks::PictureMarks,
     light_ink: light_tool::LightOutlines,
     surgery_ink: selection_outline::Outline,
+    /// Where what is on its way stood ([`left_behind`]).
+    left: left_behind::Left,
+    /// What the move that is under way does about the ground.
+    footing: Footing,
+    /// A drag was put back with the button still down: nothing is taken
+    /// hold of until it comes up.
+    let_go: bool,
     /// The placements that the picture under it has no model of: their marks
     /// draw whatever Show says.
     pub(crate) unseen: Arc<BTreeSet<(BlockKind, usize)>>,
@@ -663,6 +683,9 @@ impl ViewportView {
             picture_marks: Default::default(),
             light_ink: Default::default(),
             surgery_ink: Default::default(),
+            left: Default::default(),
+            footing: Footing::default(),
+            let_go: false,
             unseen: Default::default(),
             listed: [None; 2],
             world_marks: Default::default(),
@@ -837,6 +860,9 @@ impl ViewportView {
             live.show_marks(placed);
         }
 
+        self.let_go &= ui.is_mouse_down(MouseButton::Left);
+        ui.guizmo().enable(!self.let_go);
+        self.left_behind(ui, stage, gpu, &over);
         self.gizmo_seen = None;
         let (over_gizmo, using_gizmo) = self.gizmo(ui, stage, &drawn_by, origin, size);
         let (over_gizmo, using_gizmo) = (over_gizmo || face_hit, using_gizmo || self.volume_drag.is_some());
@@ -1259,6 +1285,7 @@ impl ViewportView {
         if let Some(r) = self.geometry_gizmo(ui, stage, &gizmo, at, &view, &proj, mode, &snap) {
             return r;
         }
+        let slot = at.surface.index();
         let mut over = false;
         let mut using = false;
         // Face handles replace the move and scale gizmo on this box.
@@ -1276,6 +1303,10 @@ impl ViewportView {
             && let Some(mut model) = before.matrix()
         {
             self.world_gizmo_begin(at, &gizmo);
+            self.teaching = at.surface == GizmoSurface::Viewport;
+            if self.teaching && !self.game_draws_gizmo {
+                gizmo_look::hide(&gizmo);
+            }
             let start = model;
             let mut config = gizmo
                 .manipulate_config(&view, &proj, &mut model)
@@ -1287,9 +1318,20 @@ impl ViewportView {
             let changed = config.build();
             (over, using) = (gizmo.is_over(), gizmo.is_using());
             self.decorate(ui, &gizmo, at, &start, &model, volume_gizmo_operation(self.op), &snap);
-            if changed && let Some(frame) = volume_gizmo_frame(self.op, &before, &model) {
+            if self.puts_back(ui, using) {
+                let moved = self.drag[slot].is_some_and(|d| d.start != start);
+                stage.dispatch(StageAction::EndGesture);
+                if moved {
+                    stage.dispatch(StageAction::Undo);
+                }
+                using = false;
+            } else if changed && let Some(frame) = volume_gizmo_frame(self.op, &before, &model) {
                 // Through the command layer, as the agent API's edits.
                 stage.dispatch(StageAction::VolumeGesture(frame));
+            }
+            if let Some(now) = stage.desk().session.selected_volume_frame().and_then(|f| f.matrix()) {
+                let subject = teach::Subject { model: now, ypr: [0.0; 3], what: teach::What::Volume, run: teach::run_by(volume_gizmo_operation(self.op)), turns: [true; 3] };
+                self.teach(ui, stage, at, using, &subject, &snap);
             }
         }
         if shown && let Some(t) = stage.desk().session.selected_transform() {
@@ -1304,9 +1346,8 @@ impl ViewportView {
                 }
             }
             let op = gizmo_operation(self.op, &t, scale.is_some());
-            // Studio draws a move's and a turn's handles itself, unless the
-            // game does.
-            self.teaching = at.surface == GizmoSurface::Viewport && !op.intersects(Operation::SCALE);
+            // Studio draws the handles itself, unless the game does.
+            self.teaching = at.surface == GizmoSurface::Viewport;
             if self.teaching && !self.game_draws_gizmo {
                 gizmo_look::hide(&gizmo);
             }
@@ -1328,26 +1369,27 @@ impl ViewportView {
             if op == Operation::TRANSLATE {
                 gizmo_look::end_placement_move(&gizmo);
             }
+            if using && self.drag[slot].is_none() {
+                self.begin_footing(stage);
+            }
             self.decorate(ui, &gizmo, at, &start, &model, op, &snap);
-            // A move in slide mode (the option, or Shift held) follows the
-            // surface under the pointer, not the handle's axes.
-            let sliding = using
-                && op == Operation::TRANSLATE
-                && stage.desk().session.selected_stood().is_none()
-                && (stage.desk().tool_options.slide || ui.io().key_shift());
-            if sliding {
-                self.slide_step(ui, stage, at, &snap);
+            if self.puts_back(ui, using) {
+                let mut actions = Vec::new();
+                self.take_back(stage, &mut actions);
+                actions.into_iter().for_each(|a| stage.dispatch(a));
+                using = false;
             } else {
-                self.slide_drag[at.surface.index()] = None;
-                if changed {
-                    // Through the command layer, as the agent API's edits.
-                    stage.dispatch(gizmo_action(self.op, &t, op, &model));
-                }
+                self.drag_step(ui, stage, at, &Dragged { t: &t, op, model: &model, using, changed }, &snap);
             }
             let rings = gizmo_operation(GizmoOp::Rotate, &t, false);
             let turns = [Operation::ROTATE_X, Operation::ROTATE_Y, Operation::ROTATE_Z].map(|ring| rings.contains(ring));
-            let handles = self.teaching && !self.game_draws_gizmo;
-            self.teach(ui, stage, at, using, handles, turns, &snap);
+            if let Some(now) = stage.desk().session.selected_transform() {
+                let mut model = now.matrix();
+                let size = stage.desk().session.selected_scale().unwrap_or(1.0);
+                model[..12].iter_mut().for_each(|v| *v *= size);
+                let subject = teach::Subject { model, ypr: now.ypr(), what: teach::What::Placement, run: teach::run_by(op), turns };
+                self.teach(ui, stage, at, using, &subject, &snap);
+            }
         }
         self.holds.set(at.surface, using);
         if !using {
@@ -1356,7 +1398,7 @@ impl ViewportView {
         }
         // A grab, rotate or scale run from the keys (`viewport::modal`) holds
         // the gesture until it is kept or cancelled: one undo step.
-        if !self.holds.any() && stage.desk().session.in_gesture() && !self.modal_active() {
+        if !self.holds.any() && stage.desk().session.in_gesture() && self.modal.is_none() {
             stage.dispatch(StageAction::EndGesture);
             let what = selection_label(&stage.desk());
             let verb = match self.op {
@@ -1367,6 +1409,54 @@ impl ViewportView {
             stage.desk_mut().info(format!("{verb} {what}"));
         }
         (over, using)
+    }
+
+    /// Escape puts back what a held handle did, and lets go of it: nothing is
+    /// taken hold of again until the button comes up.
+    pub(super) fn puts_back(&mut self, ui: &Ui, using: bool) -> bool {
+        let back = using && ui.is_key_pressed_with_repeat(Key::Escape, false);
+        self.let_go |= back;
+        back
+    }
+
+    /// One frame of a placement's drag, or of none.
+    fn drag_step(&mut self, ui: &Ui, stage: &mut dyn Stage, at: &GizmoAt, dragged: &Dragged<'_>, snap: &Snap) {
+        let Dragged { t, op, model, using, changed } = *dragged;
+        let slot = at.surface.index();
+        let moves = using && op == Operation::TRANSLATE;
+        let was = self.footing;
+        let pressed = moves && {
+            let mut actions = Vec::new();
+            let pressed = self.footing_keys(ui, stage, &mut actions);
+            actions.into_iter().for_each(|a| stage.dispatch(a));
+            pressed
+        };
+        // It is back where it was: the next frame takes it to the pointer.
+        if pressed && self.footing.lets_go_of(was) {
+            self.slide_drag[slot] = None;
+            return;
+        }
+        // A move in slide mode (the option, or Shift held) follows the
+        // surface under the pointer, not the handle's axes.
+        let slides = ui.io().key_shift() || (stage.desk().tool_options.slide && self.footing.ground);
+        if moves && slides && stage.desk().session.selected_stood().is_none() {
+            return self.slide_step(ui, stage, at, snap);
+        }
+        self.slide_drag[slot] = None;
+        if !changed && !pressed {
+            return;
+        }
+        // Through the command layer, as the agent API's edits.
+        stage.dispatch(gizmo_action(self.op, t, op, model));
+        let handle = self.handle[slot];
+        // Up and down is off the ground.
+        if !moves || handle == MoveType::MOVE_Z {
+            return;
+        }
+        let to = [model[12], model[13], model[14]];
+        if let Some(down) = self.set_down(stage.desk().session, to, None, None) {
+            stage.dispatch(down);
+        }
     }
 
     /// The placement's or a volume's gizmo is about to run on the World:
@@ -1403,7 +1493,7 @@ impl ViewportView {
             }
         };
         let opts = scenario_edit::session::SlideOpts {
-            align: stage.desk().tool_options.ground_align,
+            align: self.footing.slope,
             grid: snap.grid.then_some(snap.grid_step),
             angle: snap.angle.then_some(snap.angle_step),
         };

@@ -443,6 +443,19 @@ impl App {
         Ok(())
     }
 
+    /// What letting structure `key` go at `at` would do, as
+    /// [`App::stand_structure`] does it.
+    pub(crate) fn structure_coming(&mut self, key: &str, at: Vec3) -> Option<super::structure_shelf::Coming> {
+        let pack = self.structure_shelf().ok().flatten()?;
+        let name = pack.index.get(key)?.summary.recipe.name.clone();
+        let turn = super::structure_shelf::facing(at, self.session.camera().eye());
+        let joins = self.structure_seam(&pack, key, at, turn).and_then(|seam| {
+            let to = self.structure_name(seam.to).ok()?;
+            Some((seam, to))
+        });
+        Some(super::structure_shelf::Coming { name, joins })
+    }
+
     /// The opening of a structure of the map that `key`, let go at `at`,
     /// joins, unless joining is turned off.
     fn structure_seam(&mut self, pack: &Pack, key: &str, at: Vec3, turn: f32) -> Option<super::structure_shelf::Seam> {

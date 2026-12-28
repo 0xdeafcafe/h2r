@@ -10,6 +10,7 @@ use scenario_edit::geometry::{Camera, Ray, Vec3};
 use timeline::host_clock::Instant;
 
 use super::interact::{Payload, Target};
+use super::piece_models::Model;
 use super::lighting::{self, Edit};
 use super::tag_browse::AnyMap;
 use super::{App, Refused, clouds};
@@ -22,12 +23,22 @@ use crate::play::select::{self, Hit};
 use crate::viewport::StageAction;
 use crate::ui::{camera_track, forge_palette};
 use crate::viewport::desk::{Desk, DeskMut};
+use crate::viewport::left_behind::Own;
 use crate::viewport::mirror::Scene;
 use crate::viewport::stage::{Live, LiveScene, MapFiles, Sky, Stage};
 
 mod sky;
 
 impl Stage for App {
+    fn own_model(&mut self, tag: map::TagId) -> Own {
+        let id = self.brought_piece(tag).or_else(|| super::edit_lines::tag_ref(&self.tags, tag).map(|key| format!("tag:{key}")));
+        match id.map_or(Model::None(String::new()), |id| self.piece_model(&id)) {
+            Model::Reading => Own::Reading,
+            Model::Ready(piece) => Own::Model(piece),
+            Model::None(_) => Own::None,
+        }
+    }
+
     fn desk(&self) -> Desk<'_> {
         App::desk(self)
     }

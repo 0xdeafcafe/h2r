@@ -472,6 +472,8 @@ pub mod method {
     // What a kind's numbers are measured in, a sensible range and a drag step
     // (app/field_units.rs; docs/apps/studio/tag-fields.md).
     pub const TAG_UNITS: &str = "tag.units";
+    /// The picture a field's numbers have, opened under its row.
+    pub const TAG_PICTURE: &str = "tag.picture";
     pub const TAG_OPEN: &str = "tag.open";
     pub const TAG_SUBJECT: &str = "tag.subject";
     pub const STRINGS_LIST: &str = "strings.list";

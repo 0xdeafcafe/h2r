@@ -543,6 +543,8 @@ pub(crate) mod size {
     pub(crate) const FIND_VALUE: f32 = 300.0;
     pub(crate) const FIELD_TREE: f32 = 264.0;
     pub(crate) const CURVE_SPARK: f32 = 96.0;
+    /// How tall the picture a field opens is.
+    pub(crate) const FIELD_PICTURE: f32 = 152.0;
     pub(crate) const NODE_PICKER: f32 = 260.0;
     pub(crate) const TAG_PREVIEW: f32 = 316.0;
     pub(crate) const DRIVE_PANEL: f32 = 152.0;

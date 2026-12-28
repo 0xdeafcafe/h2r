@@ -9,7 +9,7 @@ use dear_imgui_rs::Ui;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
 
 use super::stage::Stage;
-use super::{GizmoAt, GizmoOp, GizmoSurface, ViewportView, gizmo_look, gizmo_snap};
+use super::{GizmoAt, GizmoOp, GizmoSurface, ViewportView, gizmo_look, gizmo_snap, teach};
 use crate::app::camera_keys::CameraKeys;
 
 impl ViewportView {
@@ -30,6 +30,8 @@ impl ViewportView {
     ) -> (bool, bool) {
         let op = if op == GizmoOp::Rotate { GizmoOp::Rotate } else { GizmoOp::Translate };
         let operation = if op == GizmoOp::Rotate { Operation::ROTATE } else { Operation::TRANSLATE };
+        self.teaching = true;
+        self.game_draws_gizmo = false;
         let mut model = key.model();
         let start = model;
         let gizmo = ui.guizmo();
@@ -38,6 +40,7 @@ impl ViewportView {
         gizmo.set_orthographic(false);
         let slot = GizmoSurface::Viewport.index();
         gizmo_look::begin(&gizmo, size, self.handle[slot]);
+        gizmo_look::hide(&gizmo);
         let mode = if self.local { Mode::Local } else { Mode::World };
         let snap = self.snap_now(ui);
         let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(operation).mode(mode);
@@ -45,7 +48,7 @@ impl ViewportView {
             config = config.snap(snap);
         }
         let changed = config.build();
-        let r = (gizmo.is_over(), gizmo.is_using());
+        let mut r = (gizmo.is_over(), gizmo.is_using());
         let at = GizmoAt {
             surface: GizmoSurface::Viewport,
             camera: *stage.desk().session.camera(),
@@ -57,12 +60,20 @@ impl ViewportView {
         // toolbar's is.
         let tool_op = std::mem::replace(&mut self.op, op);
         self.decorate(ui, &gizmo, &at, &start, &model, operation, &snap);
+        if self.puts_back(ui, r.1) {
+            // A drag that ends where it began is no step.
+            if let Some(drag) = self.drag[slot].filter(|_| key.dragging(stage)) {
+                key.drag(stage, &drag.start);
+            }
+            r.1 = false;
+        } else if changed {
+            key.drag(stage, &model);
+        }
+        let subject = teach::Subject { model, ypr: [0.0; 3], what: teach::What::Point, run: teach::run_by(operation), turns: [true; 3] };
+        self.teach(ui, stage, &at, r.1, &subject, &snap);
         self.op = tool_op;
         if !r.1 {
             self.drag[slot] = None;
-        }
-        if changed {
-            key.drag(stage, &model);
         }
         if !r.1 && key.dragging(stage) {
             key.end(stage);

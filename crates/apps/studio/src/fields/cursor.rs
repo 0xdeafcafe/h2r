@@ -11,7 +11,7 @@ use crate::theme;
 use crate::ui::kit::layout::Area;
 use dear_imgui_rs::Ui;
 use map::TagId;
-use tags::registry::Kind;
+use tags::registry::{Kind, Layout};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Place {
@@ -371,8 +371,8 @@ impl Cx<'_, '_> {
     /// How many parts of the row are typed in or pick its value, and how
     /// many it has with its buttons: a colour's strength and alpha, a
     /// reference's Open and Clear, a string ID's Open, an unnamed value's
-    /// Show as, then Steer in 3D.
-    fn parts(&self, r: &Row) -> (usize, usize) {
+    /// Show as, then Steer in 3D or the button of its picture.
+    fn parts(&self, layout: &Layout, r: &Row) -> (usize, usize) {
         let f = r.field;
         let (typed, more) = match f.kind {
             _ if super::colour::form(f).is_some() => (1, self.colour_numbers(r).len()),
@@ -392,7 +392,7 @@ impl Cx<'_, '_> {
             Kind::StringId | Kind::Unknown { .. } => (1, 1),
             _ => (1, 0),
         };
-        (typed, typed + more + usize::from(self.steers(r)))
+        (typed, typed + more + usize::from(self.steers(r) || self.pictured(layout, r).is_some()))
     }
 
     /// The numbers a colour's row has after the colour itself.
@@ -430,11 +430,11 @@ impl Cx<'_, '_> {
         }
     }
 
-    pub(super) fn field_key(&mut self, r: &Row) {
+    pub(super) fn field_key(&mut self, layout: &Layout, r: &Row) {
         if !self.form || !self.st.cursor.field(r.address) {
             return;
         }
-        let parts = self.parts(r);
+        let parts = self.parts(layout, r);
         self.st.cursor.fit(parts);
         let reference = matches!(r.field.kind, Kind::TagRef { .. } | Kind::Datum { .. });
         self.st.cursor.opens = reference && self.st.cursor.by_keys && self.named(r).is_some();

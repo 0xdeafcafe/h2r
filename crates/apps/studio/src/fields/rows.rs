@@ -751,6 +751,13 @@ impl Cx<'_, '_> {
         if MenuRow::new("copy-fields", &words).does("Copies the picked fields, to paste into another entry or tag").icon(Icon::Copy).show(ui) {
             self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields { tag: self.tag, element: element.clone(), names: names.clone() })));
         }
+        let shown = super::picture::parts(layout, f, self.prefix.ends_with("]."));
+        if shown.len() > 1 {
+            let words = format!("Copy the {} numbers of its picture", shown.len());
+            if MenuRow::new("copy-picture", &words).does("Copies them as one, to paste into another tag or entry").icon(Icon::Copy).show(ui) {
+                self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields { tag: self.tag, element: element.clone(), names: shown })));
+            }
+        }
         if self.form {
             let why = matches!(f.kind, Kind::Block(_)).then_some("Copy its entries from the list's bar");
             if MenuRow::new("copy-to", "Copy to other tags\u{2026}").does("Sets the picked fields in other tags of this class").icon(Icon::Duplicate).off(why).show(ui) {

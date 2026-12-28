@@ -443,6 +443,7 @@ pack.
 |---|---|
 | Search | Finds by name, level, style, kind and `tags`, every word at once |
 | Drag one onto the level | It stands where it is let go, on the ground or a wall, its front to the camera to the nearest 15 degrees, and is selected. The map is then [built with it](#moved-by-hand) |
+| Hold it by a free opening of its size | The opening stands out in the picture with its width and height, both structures are named, and the picture and the status line say what letting go does (`ui/screens/world/joining.rs`). It is the same answer the drop uses. Escape puts it back |
 | Style | Restrict the search to Human, Covenant, Forerunner or Flood |
 | Click a cut or press Return | Focus the Library on structures and inspect the cut's source, dimensions, collision, holes and accompanying objects in Properties |
 | Joins to | Choose an opening when the cut has several. The first match appears in Properties, with structures standing in the level listed first |

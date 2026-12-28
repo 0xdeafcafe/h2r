@@ -502,10 +502,13 @@ impl PictureMarks {
         &self.drawn_ids
     }
 
-    /// The placements as last indexed, for the tests.
-    #[cfg(test)]
+    /// The placements as last indexed.
     pub(crate) fn index(&self) -> &[Annotation] {
         &self.index
+    }
+
+    pub(super) fn palette(&self) -> &Palette {
+        &self.palette
     }
 
     /// The captions as last made: the selection's label names it as its

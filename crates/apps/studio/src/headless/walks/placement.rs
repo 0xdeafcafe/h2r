@@ -17,6 +17,7 @@ mod creatures;
 mod encounters;
 mod forge;
 mod library;
+mod moving;
 mod path;
 mod volume;
 

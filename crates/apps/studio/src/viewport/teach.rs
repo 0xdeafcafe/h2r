@@ -1,12 +1,12 @@
 //! What moving and turning a placement shows (docs/apps/studio/
 //! editor-scenario.md, "The gizmo"): solid arrows and rings with their keys,
-//! the box where it was, the way it has gone with the number on it, the drop
+//! where a box or a camera was, the way it has gone with the number on it, the drop
 //! line to the ground and the strip of keys that work right now. ImGuizmo
 //! still takes the hover and the drag, its own handles clear. The maths is
 //! `move-teach`.
 
 use dear_imgui_rs::Ui;
-use dear_imguizmo::MoveType;
+use dear_imguizmo::{MoveType, Operation};
 use move_teach::{Face, Keys, Run, State};
 use scenario_edit::geometry::{self, Ray, Vec3};
 
@@ -28,6 +28,30 @@ const HOT: f32 = 3.5;
 /// ImGuizmo's own, so what is seen is what can be taken.
 const FROM: f32 = 0.18;
 const PLANE: [f32; 2] = [0.5, 0.8];
+/// Half the block a size's handle ends in, in points.
+const BLOCK: f32 = 5.0;
+
+/// What is moved, turned or sized.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum What {
+    Placement,
+    /// A trigger's box: each side has a size of its own.
+    Volume,
+    /// A camera's place.
+    Point,
+}
+
+pub(super) struct Subject {
+    /// Where it stands now, snapped and on its ground, as large as it is.
+    pub model: [f32; 16],
+    /// Its turn, for a run from the keys.
+    pub ypr: Vec3,
+    pub what: What,
+    /// What its handles do.
+    pub run: Run,
+    /// The rings it has.
+    pub turns: [bool; 3],
+}
 
 /// What the run or the drag that is going has done, and about what.
 struct Going {
@@ -48,6 +72,12 @@ fn axes_of(m: &[f32; 16]) -> [Vec3; 3] {
     std::array::from_fn(|k| geometry::normalize(column(m, k)))
 }
 
+/// How large it is along its axis `k`.
+fn size_of(m: &[f32; 16], k: usize) -> f32 {
+    let v = column(m, k);
+    geometry::dot(v, v).sqrt()
+}
+
 const WORLD: [Vec3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 fn along(at: Vec3, way: Vec3, by: f32) -> Vec3 {
@@ -58,12 +88,21 @@ fn alpha(c: [f32; 4], a: f32) -> [f32; 4] {
     [c[0], c[1], c[2], a]
 }
 
+/// The run the handles of `operation` begin.
+pub(super) fn run_by(operation: Operation) -> Run {
+    if operation.intersects(Operation::SCALE) || operation.intersects(Operation::SCALE_UNIFORM) {
+        return Run::Size;
+    }
+    if operation.intersects(Operation::ROTATE) { Run::Turn } else { Run::Move }
+}
+
 /// The run a handle would begin.
 fn run_of(handle: MoveType) -> Option<Run> {
     match handle {
         MoveType::MOVE_X | MoveType::MOVE_Y | MoveType::MOVE_Z => Some(Run::Move),
         MoveType::MOVE_YZ | MoveType::MOVE_ZX | MoveType::MOVE_XY | MoveType::MOVE_SCREEN => Some(Run::Move),
         MoveType::ROTATE_X | MoveType::ROTATE_Y | MoveType::ROTATE_Z | MoveType::ROTATE_SCREEN => Some(Run::Turn),
+        MoveType::SCALE_X | MoveType::SCALE_Y | MoveType::SCALE_Z | MoveType::SCALE_XYZ => Some(Run::Size),
         _ => None,
     }
 }
@@ -133,6 +172,37 @@ fn lettered(ui: &Ui, dl: &Paint, at: [f32; 2], axis: usize, lit: bool, word: Opt
     }
 }
 
+/// A box or a camera as it stood when this began. A placement leaves its own
+/// model there ([`super::left_behind`]).
+fn where_it_was(what: What, dl: &Paint, picture: &Picture, going: &Going, model: &[f32; 16], length: f32) {
+    let start = &going.start;
+    if what == What::Placement || start.iter().zip(model).all(|(a, b)| (a - b).abs() < 1e-3) {
+        return;
+    }
+    let (at, tint) = (column(start, 3), theme::ACCENT);
+    if what == What::Point {
+        // What it saw: a frame ahead of it, and the four lines to its corners.
+        let [ahead, left, up] = axes_of(start).map(|v| geometry::scale(v, length * 0.5));
+        let corner = |a: f32, b: f32| geometry::add(geometry::add(at, ahead), geometry::add(geometry::scale(left, a), geometry::scale(up, b)));
+        let frame = [corner(0.7, 0.4), corner(-0.7, 0.4), corner(-0.7, -0.4), corner(0.7, -0.4)];
+        for k in 0..4 {
+            line(dl, picture, &[at, frame[k], frame[(k + 1) % 4]], alpha(tint, 0.8), 1.5);
+        }
+        return;
+    }
+    let corners: [Vec3; 8] = std::array::from_fn(|n| (0..3).fold(at, |p, k| along(p, column(start, k), if n & (1 << k) != 0 { 0.5 } else { -0.5 })));
+    for face in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
+        if let [Some(a), Some(b), Some(c), Some(d)] = face.map(|n| picture.at(corners[n])) {
+            let mut face = [a, b, c, d];
+            move_teach::clockwise(&mut face);
+            dl.add_poly(&face, alpha(tint, 0.07));
+        }
+    }
+    for (a, b) in scenario_edit::gameplay_view::box_edges() {
+        line(dl, picture, &[corners[a], corners[b]], alpha(tint, 0.8), 1.0);
+    }
+}
+
 impl ViewportView {
     /// The run that X, Y or Z would begin because the pointer is on a
     /// handle of the selection.
@@ -155,7 +225,10 @@ impl ViewportView {
                 Kind::Scale => Run::Size,
                 Kind::Steer => return None,
             };
-            return Some(Going { run, axis: modal.axis_index(), plane: None, start: gizmo_look::matrix(modal.start.position, modal.start.ypr) });
+            let mut start = gizmo_look::matrix(modal.start.position, modal.start.ypr);
+            start[..12].iter_mut().for_each(|v| *v *= modal.start.scale.unwrap_or(1.0));
+            let axis = modal.axis_index();
+            return Some(Going { run, axis, plane: None, start });
         }
         let drag = self.drag[at.surface.index()].filter(|_| using)?;
         let run = run_of(drag.handle)?;
@@ -164,42 +237,42 @@ impl ViewportView {
         Some(Going { run, axis, plane, start: drag.start })
     }
 
-    /// Draw it all over the picture at `at`, for the selected placement.
-    /// `handles` when the arrows and rings are Studio's to
-    /// draw (the game draws its own). `turns` says which rings it has.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn teach(&mut self, ui: &Ui, stage: &mut dyn Stage, at: &GizmoAt, using: bool, handles: bool, turns: [bool; 3], snap: &Snap) {
+    /// Draw it all over the picture at `at`, for `subject`. The arrows, the
+    /// rings and the blocks are left out while the game draws its own.
+    pub(super) fn teach(&mut self, ui: &Ui, stage: &mut dyn Stage, at: &GizmoAt, using: bool, subject: &Subject, snap: &Snap) {
         if at.surface != GizmoSurface::Viewport {
             return;
         }
         let hovered = self.handle[at.surface.index()];
-        self.taught_handle = run_of(hovered);
-        let going = self.going(at, using);
+        let handles = self.teaching && !self.game_draws_gizmo;
+        // Only a placement is moved by the keys.
+        self.taught_handle = run_of(hovered).filter(|_| subject.what == What::Placement);
+        let mut going = self.going(at, using);
+        // Whichever way a thing is pulled, it is one size all round.
+        if let Some(g) = going.as_mut().filter(|g| g.run == Run::Size && subject.what != What::Volume) {
+            g.axis = None;
+        }
         let turning = match &going {
             Some(g) => g.run == Run::Turn,
-            None => self.op == super::GizmoOp::Rotate,
+            None => subject.run == Run::Turn,
         };
-        let sizing = going.as_ref().map_or(self.op == super::GizmoOp::Scale, |g| g.run == Run::Size);
+        let sizing = going.as_ref().map_or(subject.run == Run::Size, |g| g.run == Run::Size);
         let picture = Picture::new(&at.camera, at.origin, at.size);
-        // Where it stands now, snapped and on its ground.
-        let Some(now) = stage.desk().session.selected_transform() else {
-            return;
-        };
-        let model = &now.matrix();
+        let (model, turns) = (&subject.model, subject.turns);
         let centre = column(model, 3);
         let dl = theme::paint();
         {
             let end = [at.origin[0] + at.size[0], at.origin[1] + at.size[1]];
             let _clip = dl.clip(at.origin, end);
             if let Some(per_unit) = picture.points_per_unit(centre)
-                && !sizing
             {
                 let length = GIZMO_POINTS / per_unit;
                 let eye = at.camera.eye();
-                let axes = if self.local { axes_of(model) } else { WORLD };
+                // A size is along the thing's own ways.
+                let axes = if self.local || sizing { axes_of(model) } else { WORLD };
                 if let Some(g) = &going {
                     let dragged = self.modal.is_none();
-                    self.where_it_was(stage, &dl, &picture, g, model);
+                    where_it_was(subject.what, &dl, &picture, g, model, length);
                     let drawn_axes = if dragged && self.local { axes_of(&g.start) } else { WORLD };
                     match g.run {
                         Run::Turn => {
@@ -207,15 +280,15 @@ impl ViewportView {
                             // half a turn and all.
                             let (axis, radians) = move_teach::turn_between(axes_of(&g.start), axes_of(model));
                             let k = g.axis.unwrap_or(2);
-                            let added = self.modal.as_ref().map(|m| (now.ypr()[2 - k] - m.start.ypr[2 - k]).to_degrees());
+                            let added = self.modal.as_ref().map(|m| (subject.ypr[2 - k] - m.start.ypr[2 - k]).to_degrees());
                             let degrees = added.unwrap_or_else(|| {
                                 let about = drawn_axes[k];
                                 let sign = if geometry::dot(axis, about) < 0.0 { -1.0 } else { 1.0 };
                                 sign * radians.to_degrees()
                             });
                             let radians = if degrees.abs() > 180.0 { radians - std::f32::consts::TAU } else { radians };
-                            let forward = column(&g.start, 0);
-                            let facing = if geometry::dot(geometry::normalize(forward), axis).abs() > 0.9 { column(&g.start, 2) } else { forward };
+                            let forward = axes_of(&g.start)[0];
+                            let facing = if geometry::dot(geometry::normalize(forward), axis).abs() > 0.9 { axes_of(&g.start)[2] } else { forward };
                             let rim = move_teach::sweep(centre, axis, facing, radians, length * RING_FACTOR);
                             let tint = theme::AXES[k];
                             if let Some(c) = picture.at(centre) {
@@ -268,14 +341,42 @@ impl ViewportView {
                                 }
                             }
                         }
-                        Run::Size => {}
+                        Run::Size => {
+                            // A thing is one size all round, a box one each way.
+                            let axis = g.axis;
+                            let k = axis.unwrap_or(0);
+                            let times = size_of(model, k) / size_of(&g.start, k).max(1e-6);
+                            let end = axis.map_or(centre, |k| along(centre, axes[k], length));
+                            if let Some(p) = picture.at(end) {
+                                number(ui, &dl, [p[0], p[1] - 30.0], &move_teach::sized(axis, times));
+                            }
+                        }
                     }
                 }
-                self.drop_line(ui, stage, &dl, &picture, centre, length);
+                let on = going.as_ref().filter(|g| g.run == Run::Move && subject.what == What::Placement).and_then(|_| self.ground_of(stage.desk().session));
+                match (subject.what, on) {
+                    (_, Some((spot, up))) => self.slope_mark(ui, &dl, &picture, spot, up, length),
+                    // A box holds what is in the air under it.
+                    (What::Volume, None) => {}
+                    (_, None) => self.drop_line(ui, stage, &dl, &picture, centre, length),
+                }
                 if handles {
                     let hot_axis = if plane_of(hovered).is_some() { None } else { gizmo_look::axis_of(hovered) };
                     let locked = going.as_ref().and_then(|g| g.axis);
-                    if turning {
+                    if sizing {
+                        let own = subject.what == What::Volume;
+                        for k in 0..3 {
+                            let hot = if own { hot_axis == Some(k) } else { run_of(hovered) == Some(Run::Size) || going.is_some() };
+                            let half = if hot { BLOCK * 1.3 } else { BLOCK } / per_unit;
+                            let end = along(centre, axes[k], length);
+                            line(&dl, &picture, &[along(centre, axes[k], length * FROM), end], theme::AXES[k], if hot { HOT } else { THICK });
+                            solid(&dl, &picture, eye, centre, &move_teach::block(end, axes, half), theme::AXES[k], 1.0);
+                            if let Some(p) = picture.at(along(centre, axes[k], length + 16.0 / per_unit)).filter(|_| own) {
+                                let word = (going.is_none() && hot).then(|| ["Length", "Width", "Height"][k]);
+                                lettered(ui, &dl, p, k, hot, word);
+                            }
+                        }
+                    } else if turning {
                         let radius = length * RING_FACTOR;
                         for k in (0..3).filter(|k| turns[*k] && locked.is_none_or(|l| l == *k)) {
                             let hot = locked == Some(k) || (going.is_none() && hot_axis == Some(k));
@@ -329,43 +430,17 @@ impl ViewportView {
                 }
             }
         }
-        self.strip(ui, stage, at, going.as_ref(), using, snap);
+        self.strip(ui, stage, at, going.as_ref(), using, snap, subject.what);
     }
 
-    /// The box of the placement as it stood when this began.
-    fn where_it_was(&self, stage: &mut dyn Stage, dl: &Paint, picture: &Picture, going: &Going, model: &[f32; 16]) {
-        let start = going.start;
-        if start.iter().zip(model).all(|(a, b)| (a - b).abs() < 1e-3) {
-            return;
-        }
-        let desk = stage.desk();
-        let Some((kind, i)) = desk.session.selected() else {
-            return;
-        };
-        let Some(marker) = desk.session.markers().iter().find(|m| (m.block, m.index) == (kind, i)) else {
-            return;
-        };
-        let Some(bounds) = desk.session.placement_bounds(marker) else {
-            return;
-        };
-        let size = desk.session.selected_scale().unwrap_or(1.0);
-        let axes = axes_of(&start);
-        let corners: [Vec3; 8] = std::array::from_fn(|n| {
-            (0..3).fold(column(&start, 3), |p, k| {
-                let side = if n & (1 << k) != 0 { bounds.max[k] } else { bounds.min[k] };
-                along(p, axes[k], side * size)
-            })
-        });
-        let tint = theme::ACCENT;
-        for [a, b, c, d] in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
-            if let (Some(a), Some(b), Some(c), Some(d)) = (picture.at(corners[a]), picture.at(corners[b]), picture.at(corners[c]), picture.at(corners[d])) {
-                let mut face = [a, b, c, d];
-                move_teach::clockwise(&mut face);
-                dl.add_poly(&face, alpha(tint, 0.07));
-            }
-        }
-        for (a, b) in scenario_edit::gameplay_view::box_edges() {
-            line(dl, picture, &[corners[a], corners[b]], alpha(tint, 0.8), 1.0);
+    /// The ground a thing keeps to: which way it faces, and how steep it is.
+    fn slope_mark(&self, ui: &Ui, dl: &Paint, picture: &Picture, spot: Vec3, up: Vec3, length: f32) {
+        let ring = move_teach::sweep(spot, up, [1.0, 0.0, 0.0], std::f32::consts::TAU, length * 0.3);
+        line(dl, picture, &ring, GOLD, 1.5);
+        let tip = along(spot, up, length * 0.8);
+        line(dl, picture, &[spot, tip], GOLD, THICK);
+        if let Some(p) = picture.at(tip) {
+            number(ui, dl, [p[0], p[1] - 14.0], &move_teach::slope(up, self.footing.matches()));
         }
     }
 
@@ -388,13 +463,19 @@ impl ViewportView {
         }
     }
 
-    fn strip(&self, ui: &Ui, stage: &mut dyn Stage, at: &GizmoAt, going: Option<&Going>, using: bool, snap: &Snap) {
+    fn strip(&self, ui: &Ui, stage: &mut dyn Stage, at: &GizmoAt, going: Option<&Going>, using: bool, snap: &Snap, what: What) {
+        // Nothing but a handle moves the others.
+        if what != What::Placement && going.is_none() {
+            return;
+        }
         let io = ui.io();
         let step = |run: Run| match run {
             Run::Move => Some((snap.grid_step, self.snap.grid)),
             Run::Turn => Some((snap.angle_step, self.snap.angle)),
             Run::Size => None,
         };
+        // Up and down is off the ground.
+        let feet = |g: &Going| self.feet(stage.desk().session).filter(|_| g.run == Run::Move && g.axis != Some(2) && what == What::Placement);
         let typed = self.modal.as_ref().map_or("", |m| m.typed());
         let state = match going {
             Some(g) if self.modal.is_some() => State::Running {
@@ -403,14 +484,14 @@ impl ViewportView {
                 typed,
                 step: step(g.run).filter(|s| s.1).map(|s| s.0),
                 fine: io.key_shift(),
+                feet: feet(g),
             },
             Some(g) => State::Held {
                 run: g.run,
                 axis: g.axis,
                 step: step(g.run),
                 flipped: io.key_ctrl() || io.key_super(),
-                ground: (g.run == Run::Move && stage.desk().session.selected_stood().is_none())
-                    .then(|| stage.desk().tool_options.slide || io.key_shift()),
+                feet: feet(g),
             },
             // A drag of a handle this says nothing about.
             None if using || self.modal.is_some() => return,

@@ -19,7 +19,7 @@ use geometry_edit::mesh_edit::ModalKind;
 use scenario_edit::geometry::{self, Ray, Vec3};
 
 use super::tools::Pointer;
-use super::{StageAction, ViewportView, camera};
+use super::{StageAction, ViewportView, camera, standing_on};
 use super::stage::Stage;
 use crate::theme;
 use crate::ui::kit::pad::{Has, want};
@@ -290,6 +290,13 @@ impl ViewportView {
         self.modal.is_some()
     }
 
+    /// Whether the selection has the keyboard: a run goes, or a handle is held
+    /// and Escape is what puts it back.
+    pub(crate) fn has_keys(&self, ui: &Ui) -> bool {
+        let held = self.let_go || self.drag.iter().any(Option::is_some);
+        self.modal_active() || (held && ui.is_mouse_down(dear_imgui_rs::MouseButton::Left))
+    }
+
     /// What the run that is going does.
     pub(crate) fn modal_kind(&self) -> Option<Kind> {
         self.modal.as_ref().map(|run| run.kind)
@@ -321,6 +328,7 @@ impl ViewportView {
         // are not asked.
         let mut run = Run::new(kind.hand(), [0.0; 3], [0.0, 0.0, 1.0], axis.map(|a| a as usize));
         run.began(ui.io().mouse_pos());
+        self.begin_footing(stage);
         self.modal = Some(Modal {
             kind,
             run,
@@ -387,10 +395,17 @@ impl ViewportView {
             (keep, cancel) = self.steer_input(ui, stage, &mut run, actions);
         }
         let start = run.start;
+        if run.kind == Kind::Grab && !keep && !cancel {
+            self.footing_keys(ui, stage, actions);
+        }
         if let Went::Over(kind) = went {
             if kind == ModalKind::Scale && start.scale.is_none() {
                 stage.desk_mut().info("this placement has no scale");
             } else {
+                // Each of several is as high as the ground made it.
+                if self.footing.ground {
+                    self.take_back(stage, actions);
+                }
                 // What it did until now goes back, in the same step.
                 actions.push(StageAction::GestureSet { position: start.position, ypr: start.ypr });
                 actions.extend(start.scale.map(StageAction::GestureScale));
@@ -402,13 +417,7 @@ impl ViewportView {
             if steers {
                 self.take_along(stage, geometry::sub(start.position, run.now.0));
             }
-            let session = stage.desk().session;
-            let moved = session.selected_transform().is_some_and(|t| t.position != start.position || t.ypr() != start.ypr)
-                || session.selected_scale() != start.scale;
-            actions.push(StageAction::EndGesture);
-            if moved {
-                actions.push(StageAction::Undo);
-            }
+            self.take_back(stage, actions);
             if run.duplicated {
                 actions.push(StageAction::Undo);
             }
@@ -426,6 +435,12 @@ impl ViewportView {
                 let step = (self.snap.grid && !io.key_shift()).then_some(self.snap.grid_step);
                 let position = grab_position(start.position, axis, typed, from, to, step);
                 actions.push(StageAction::GestureSet { position, ypr: start.ypr });
+                // Up and down is off the ground.
+                if axis != Some(Axis::Z) {
+                    let session = stage.desk().session;
+                    let free = (axis.is_none() && typed.is_empty()).then(|| (pointer.ray, standing_on::grab(session, &start_ray, start.position)));
+                    actions.extend(self.set_down(session, position, free, step));
+                }
             }
             Kind::Rotate => {
                 let step = (self.snap.angle && !io.key_shift()).then_some(self.snap.angle_step);

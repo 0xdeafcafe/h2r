@@ -194,7 +194,7 @@ impl Studio {
         interact::begin_frame(popup);
         interact::enter_page(app.front_page(), app.level);
         // A popup can have closed on Escape before the frame starts.
-        self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
+        self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.has_keys(ui);
         let mut actions = Vec::from_iter(shaped);
         self.keys(ui, app, &mut actions);
         self.turn_to_half(ui, app);
@@ -336,7 +336,7 @@ impl Studio {
             app.release_world_tool(ui.time());
         }
         let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
-        if self.viewport.modal_active() || popup {
+        if self.viewport.has_keys(ui) || popup {
             return;
         }
         let typing = interact::text_active(ui);

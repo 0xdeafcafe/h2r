@@ -17,6 +17,7 @@ mod film_and_text;
 mod sounds;
 mod shape;
 mod effects;
+mod field_pictures;
 mod globals;
 mod pictures;
 mod materials;

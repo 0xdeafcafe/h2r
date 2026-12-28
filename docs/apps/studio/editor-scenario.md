@@ -740,25 +740,26 @@ again on the same spot take the next thing behind, wrapping
 
 ### The gizmo
 
-| On a placement moved or turned in the viewport | Who draws it |
+| On what is moved, turned or sized in the viewport | Who draws it |
 |---|---|
 | Hover and drag | ImGuizmo, its own handles clear |
 | Solid arrows, rings, numbers, keys | `viewport/teach.rs`, maths in `move-teach` |
 | The handles, while the game draws the gizmo | The game; `teach` adds the rest |
 
-Size, ghost box, drop line and keys:
+A placement, a trigger volume's box and a camera point have the same handles.
 
 | Part | Look and behaviour |
 |---|---|
 | Arrows and rings | Solid, lit from one side, the far half of a ring faint. Each ends in its key (**X**, **Y**, **Z**); on a ring also **Roll**, **Tip**, **Turn** |
 | Hover | The handle grows and fills its key; an arrow also says **Forward**, **Sideways** or **Up**. X, Y or Z then begins that run, whatever the tool |
+| Sizes | A line to a lit block along each axis. While held, **×1.50 height** |
 | Planes | A lit square while pointed at or held |
-| While it moves | A faint box where it was. Along an axis a ruler in quarter units and **+1.25 units along X**; free, a dashed line and its length. A turn sweeps a wedge with **+45° turn** |
+| While it moves | What was there stays, see-through ([Where it was](#where-it-was)). Along an axis a ruler in quarter units and **+1.25 units along X**; free, a dashed line and its length. A turn sweeps a wedge with **+45° turn** |
 | Off the ground | A dashed drop line, a ring on the structure below and **0.52 units up** |
-| Key strip | Along the foot of the picture, only the keys that work: G and R at rest; X, Y, Z, Shift (no steps), typed number, Return and Escape in a run; Shift (follow the ground) and Ctrl or Cmd (snap the other way) in a drag (`move_teach::keys`) |
+| Key strip | Along the foot of the picture, only the keys that work (`move_teach::keys`, [The keys of a move](#the-keys-of-a-move)) |
 
-Scale, trigger volumes, camera points and the Game panel's picture keep
-ImGuizmo's handles, sized and styled each frame by `viewport/gizmo_look.rs`;
+The Game panel's picture keeps ImGuizmo's handles, sized and styled each frame
+by `viewport/gizmo_look.rs`;
 that module also draws what ImGuizmo's style cannot. The table below is
 those.
 
@@ -791,6 +792,33 @@ The selection's widget marks what the gizmo moves:
 `headless::frame_shots::the_selected_flag_shows_the_gizmo_and_a_clear_label`
 draws a selected flag in Move and Rotate and two selected weapons, and
 checks the label keeps off the gizmo.
+
+#### Where it was
+
+What moves leaves itself where it was, see-through, until it is let go
+(`viewport/left_behind.rs`). A turn does the same.
+
+| What moves | What stays |
+|---|---|
+| A placement, or each of a group | Its own model |
+| One whose model is still being read, or that has none | Its outline |
+| A structure of the player's pack | Its faces |
+| A trigger volume | Its box |
+| A camera point | The frame it looked through |
+
+#### The keys of a move
+
+They work while a run or a drag goes (`viewport/standing_on.rs`,
+`move_teach::Footing`). Both start as the Snap popover has them and hold for
+that one move. With nothing under way, F frames the selection.
+
+| Key | Does |
+|---|---|
+| F | Puts it on the ground under it and keeps it there. Again lets go: it is as high as it was |
+| N | Puts it on the ground and turns it to match the slope. The chip at the ground gives the slope's angle. A placement that only faces a way has no N |
+| Esc | Puts it back as it was, in a drag of the mouse too. The button that is still down moves nothing |
+
+For an agent, `tool.drop {align}` does what F and N do to what is selected.
 
 ### Blender keys
 

@@ -1779,6 +1779,17 @@ impl App {
 }
 
 impl Stage for App {
+    fn own_model(&mut self, tag: map::TagId) -> crate::viewport::left_behind::Own {
+        use crate::viewport::left_behind::Own;
+        let known = self.shown_tags().tag(tag).filter(|t| !t.name.starts_with('#'));
+        let id = known.map(|t| format!("tag:{}:{}", tags::defs::fourcc_text(t.group), t.name));
+        match id.map(|id| self.piece_model(&id)) {
+            Some(piece_models::Model::Reading) => Own::Reading,
+            Some(piece_models::Model::Ready(piece)) => Own::Model(piece),
+            Some(piece_models::Model::None(_)) | None => Own::None,
+        }
+    }
+
     fn camera_track_opened(&self) -> Option<String> {
         App::camera_track_opened(self)
     }

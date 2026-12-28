@@ -66,6 +66,9 @@ pub struct TagView {
     /// before Item before Object); off, each after what it is built on, as
     /// the file stores them.
     pub own_first: bool,
+    /// The field whose picture is open under its row, by its path
+    /// (`crate::fields::picture`).
+    pub picture: Option<String>,
     /// The outline's open nodes, by node key (`outline::Node::key`).
     pub outline_open: BTreeSet<String>,
     pub widths: PaneWidths,
@@ -146,6 +149,7 @@ impl Default for TagView {
             scroll: Scroll::default(),
             restore: false,
             own_first: false,
+            picture: None,
             outline_open: BTreeSet::new(),
             widths: PaneWidths::default(),
             class: "",
@@ -182,6 +186,7 @@ impl TagView {
             "scroll": {"form": self.scroll.form},
             "class": self.class,
             "own_first": self.own_first,
+            "picture": self.picture,
             "widths": {"found": self.widths.found},
             "panes": {
                 "path_bar": rect(self.drawn.path_bar),
@@ -205,6 +210,9 @@ pub(crate) enum PreviewRequest {
 #[derive(Debug, Default)]
 pub struct TagViews {
     pub live: TagView,
+    /// A field whose picture an agent opened or closed, until its form is
+    /// drawn: the tab may not be in front yet.
+    pub(crate) picture: Option<(TagId, Option<String>)>,
     pub(crate) preview: Option<(super::art_reads::MapKey, map::TagId, PreviewRequest)>,
     parked: HashMap<String, TagView>,
     /// The parked addresses, oldest first: past [`Self::KEEP`] the oldest

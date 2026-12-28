@@ -48,6 +48,7 @@ pub mod model_view;
 pub(crate) mod preview_effect;
 mod paste;
 pub mod picker;
+pub(crate) mod picture;
 pub mod reference;
 pub mod rich;
 pub mod row;
@@ -499,6 +500,9 @@ pub struct PanelState {
     /// The math popover's working copy of a float run, by field address
     /// ([`view_as::Draft`]).
     math: HashMap<(TagId, u32), view_as::Draft>,
+    /// The picture a row of numbers has open under it, and the model a
+    /// picture is over ([`picture`]).
+    pub(crate) pictures: picture::Pictures,
     reveal_foot: Option<(TagId, u32)>,
     /// One pinned line on the tag page, updated by the cursor row.
     pub help_line: String,
@@ -1171,7 +1175,7 @@ impl Cx<'_, '_> {
             self.tail(r);
             return;
         }
-        self.field_key(r);
+        self.field_key(layout, r);
         let default = self.numeric_default(f);
         let unit = self.guide(f).and_then(|g| g.unit).and_then(|(u, _)| row::suffix(u));
         let numbers = crate::ui::kit::number::sheet_numbers(unit, default);
@@ -1190,7 +1194,7 @@ impl Cx<'_, '_> {
             _ if colour::form(f).is_some() => colour::row(self, r, &b),
             Kind::Text { len } => note = self.fixed_text(r, &b, *len, width),
             Kind::Int { bytes, signed, .. } => note = self.integers(r, &b, *bytes, *signed, width),
-            Kind::Float { count, hint } => note = self.float(r, &b, *count, *hint, width),
+            Kind::Float { count, hint } => note = self.float(layout, r, &b, *count, *hint, width),
             Kind::Enum { bytes, values } => {
                 let current = le(&b, 0, *bytes as usize) as u32;
                 note = self.choice(r, current, values, width, default);
@@ -1250,6 +1254,7 @@ impl Cx<'_, '_> {
         if let Some((text, ink)) = note {
             self.under_note(place, &text, ink);
         }
+        self.picture_under(at, layout, r, place);
     }
 
     /// A box of the row's round a part of Dear ImGui's: a number of a run
@@ -1408,12 +1413,14 @@ impl Cx<'_, '_> {
     /// viewed another way (**View as** in the row menu) is its summary,
     /// which opens the math popover. A range whose min is above its max is
     /// saved as it is, with an amber note (the note returned).
-    fn float(&mut self, r: &Row, b: &[u8], count: u32, hint: Hint, width: f32) -> Option<(String, [f32; 4])> {
+    fn float(&mut self, layout: &Layout, r: &Row, b: &[u8], count: u32, hint: Hint, width: f32) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let (a, f) = (r.address, r.field);
         let value = Area::here(ui, [width, size::field()]);
         let steer = self.steer_room(r, value.width(), count as f32 * (RUN_MIN + RUN_GAP) - RUN_GAP);
-        let width = steer.map_or(value.width(), |room| room.width);
+        // One button beside a field: Steer in 3D, or its picture.
+        let opens = if steer.is_none() { self.picture_room(layout, r, value.width()) } else { None };
+        let width = steer.map(|room| room.width).or(opens.map(|room| room.width)).unwrap_or(value.width());
         let mut v: Vec<f32> = (0..count as usize).map(|i| f32::from_bits(le(b, 4 * i, 4) as u32)).collect();
         let run = view_as::eligible(count as usize);
         let chosen = if run { self.chosen_view(f, count as usize) } else { None };
@@ -1471,13 +1478,31 @@ impl Cx<'_, '_> {
                 }
             });
         }
+        let range = v.len() == 2 && (hint == Hint::Bounds || f.axes == ["min", "max"]);
+        let one_line = width >= 2.0 * RUN_MIN + RUN_GAP;
+        if chosen.is_none() && one_line && v.len() == 2 && (range || self.pictured(layout, r) == Some(field_pictures::Kind::Range)) {
+            let shown: Vec<f32> = v.iter().map(|x| if hint == Hint::Angle { x.to_degrees() } else { *x }).collect();
+            self.range_track(r, &shown, value.columns(&[Len::Is(width)], 0.0)[0]);
+        }
+        if let Some(words) = self.picture_words(layout, r) {
+            let ink = theme::DIM;
+            let w = ui.calc_text_size(&words)[0];
+            let right = value.columns(&[Len::Is(width)], 0.0)[0].pad(Pad::sides(space::WORD, 0.0));
+            // Its own number keeps the left of the box.
+            if w < right.width() * 0.7 {
+                let words_at = right.stick(crate::ui::kit::layout::Stick::Right, [w, right.height()]).corners().0;
+                touch::text(ui, &theme::paint(), words_at[0], words_at[1], right.height(), w + 1.0, ink, &words);
+            }
+        }
         if let Some(room) = steer {
             self.steer_beside(r, room);
+        }
+        if let Some(room) = opens {
+            self.picture_beside(layout, r, room);
         }
         if let Some(note) = self.refused(r, refused) {
             return Some(note);
         }
-        let range = v.len() == 2 && (hint == Hint::Bounds || f.axes == ["min", "max"]);
         if range { sheet::bounds_note(v[0], v[1]).map(|text| (text, theme::WARN)) } else { None }
     }
 

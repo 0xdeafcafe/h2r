@@ -696,7 +696,7 @@ impl Studio {
         // A popup can have closed on Escape before the frame starts.
         self.tags.panel.block_keys = self.popup_was_open
             || app.pairing.input.captured() || app.rules_view.focus_owner == "editor"
-            || self.palette.is_open(ui) || self.console.keyboard_active() || self.viewport.modal_active();
+            || self.palette.is_open(ui) || self.console.keyboard_active() || self.viewport.has_keys(ui);
         self.shortcuts(ui, app, &mut actions);
         // The add and pie menus and the More lists a key opened, at the cursor.
         viewport_menus::draw(ui, app, &mut self.viewport, &mut self.library.show_uses, &mut actions);
@@ -1121,7 +1121,7 @@ impl Studio {
         app.frame.placement_keys = context.within(Context::Viewport) || context == Context::Outliner;
         // A grab, rotate or scale has every key until it is kept or
         // cancelled (`viewport::modal`).
-        if self.viewport.modal_active() {
+        if self.viewport.has_keys(ui) {
             return arrange::follow(app, &self.viewport);
         }
         // A tag's form has its keys before anything on it is clicked.
