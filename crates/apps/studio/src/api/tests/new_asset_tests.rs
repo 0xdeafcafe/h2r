@@ -28,21 +28,10 @@ impl ImageSource for StubCodex {
     }
 }
 
-fn link(app: &mut App, t: &Temp, status: &str) {
+pub(super) fn link(app: &mut App, t: &Temp, status: &str) {
     let bin = t.path("bin");
     std::fs::create_dir_all(&bin).unwrap();
     app.codex.set_program(fake_codex(&bin, status));
-}
-
-/// The every-method test's setup for a `codex.*` or `asset.new*` method.
-pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
-    link(app, t, SIGNED_IN);
-    image_gen_tests::fake(app, t);
-    import_tests::package(&t.path("data/packages/mine"), "mine");
-    if matches!(name, "asset.new.result" | "asset.new.keep") {
-        let made = call(api, app, "asset.new", json!({"kind": "icon", "prompt": "a round blue badge"}));
-        assert!(app.imagegen.wait(made["id"].as_u64().unwrap(), WAIT));
-    }
 }
 
 fn start(t: &Temp) -> (Api, App, Arc<Mutex<Vec<GenRequest>>>) {
