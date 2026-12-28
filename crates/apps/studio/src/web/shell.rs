@@ -1006,6 +1006,14 @@ impl WebStudio {
         #[cfg(not(any(feature = "native", test)))]
         let (pos, size) = self.command_strip(ui, pos, size);
         self.editor.frame(ui, gpu, pos, size);
+        #[cfg(not(feature = "native"))]
+        if let Some(fix) = crate::ui::states::pressed_fix() {
+            use crate::app::panel_state::Fix;
+            match fix {
+                Fix::OpenFolder => self.requests.push(Request::PickFolder),
+                _ => self.editor.open_dialog(),
+            }
+        }
         kit::end_frame(ui);
         // A drag writes its file when it is let go of.
         if !ui.is_mouse_down(MouseButton::Left) {

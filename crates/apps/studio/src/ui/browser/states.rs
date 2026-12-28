@@ -3,6 +3,7 @@
 
 use dear_imgui_rs::Ui;
 
+use crate::app::panel_state::Fix;
 use crate::ui::kit::feedback::{self, Level};
 
 /// Nothing to show here, and why.
@@ -17,4 +18,18 @@ pub(super) fn loading_step(ui: &Ui, step: &str) {
 /// `what` failed, for the reason `raw`.
 pub(super) fn failed(ui: &Ui, what: &str, raw: impl AsRef<str>) {
     feedback::message(ui, Level::Error, &format!("{what}: {}", raw.as_ref()), ui.content_region_avail()[0]);
+}
+
+thread_local! {
+    static PRESSED: std::cell::Cell<Option<Fix>> = const { std::cell::Cell::new(None) };
+}
+
+/// Ask for `fix` once the frame is built.
+pub(crate) fn press_fix(fix: Fix) {
+    PRESSED.set(Some(fix));
+}
+
+/// What [`press_fix`] asked for in this frame.
+pub(crate) fn pressed_fix() -> Option<Fix> {
+    PRESSED.take()
 }

@@ -77,7 +77,7 @@ pub mod sky;
 pub(crate) mod sound;
 /// What the sound's page says while it reads and of what went wrong.
 #[path = "browser/states.rs"]
-mod states;
+pub(crate) mod states;
 mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
