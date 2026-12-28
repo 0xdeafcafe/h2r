@@ -80,7 +80,7 @@ fn the_page_has_its_face_its_tracks_and_its_panes() {
             "pane-lips-timeline>##lips-key",
             "pane-lips-properties>##lips-text",
             "pane-lips-properties>###lips-between",
-            "pane-lips-properties>###lips-source",
+            "pane-lips-properties>###lips-looks-at",
         ] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }

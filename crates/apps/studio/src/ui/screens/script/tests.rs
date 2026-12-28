@@ -84,7 +84,7 @@ fn the_page_has_its_list_its_text_and_its_panes() {
         assert_eq!(on(app), "count", "the first one shows");
         let (band, _) = h.scene.find("pane-scripts-scripts>###scripts-group-start").unwrap();
         let (main, _) = h.scene.find(MAIN).unwrap();
-        assert_eq!(band[3] - band[1], size::BAND);
+        assert_eq!(band[3] - band[1], size::TREE_ROW, "a group is a row of its tree");
         assert_eq!(main[1], band[3]);
         assert_eq!(main[3] - main[1], size::TREE_ROW);
     });

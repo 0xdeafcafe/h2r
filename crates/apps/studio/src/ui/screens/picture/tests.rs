@@ -1161,24 +1161,29 @@ fn what_is_changed_of_the_material_is_marked_and_goes_back() {
     let was = made(&mut app);
     assert!(was.glow_was(first).is_none() && was.under_was(0).is_none());
     let mark = |id: &str| format!("pane-picture-layers>##{id}-mark");
+    // The pane is longer than the window: its foot is come to with the wheel.
+    let put_back = |h: &mut Headless, app: &mut App, mark: &str| {
+        h.into_sight(app, "pane-picture-layers", mark);
+        click(h, app, mark);
+    };
 
     app.picture_glow(&GlowEdit::Colour { n: 0, rgb: 0x12_3456 }, None).unwrap();
     frames(&mut h, &mut app, 3);
     assert_eq!(made(&mut app).glow_was(first), was.glow.as_ref());
-    click(&mut h, &mut app, &mark("picture-glow-0"));
+    put_back(&mut h, &mut app, &mark("picture-glow-0"));
     assert_eq!(made(&mut app).glow, was.glow);
 
     app.picture_glow(&GlowEdit::Swing(Swing::Gently), None).unwrap();
     frames(&mut h, &mut app, 3);
     let now = made(&mut app);
     assert!(now.glow_was(GlowPart::Swing).is_some() && now.glow_was(first).is_none());
-    click(&mut h, &mut app, &mark("picture-glow-swings"));
+    put_back(&mut h, &mut app, &mark("picture-glow-swings"));
     assert_eq!(made(&mut app).glow, was.glow);
 
     app.picture_put_under(0, None).unwrap();
     frames(&mut h, &mut app, 3);
     assert_eq!(made(&mut app).under_was(0), Some(Some(FLOOR)));
-    click(&mut h, &mut app, &mark("picture-under-0"));
+    put_back(&mut h, &mut app, &mark("picture-under-0"));
     assert_eq!(made(&mut app).pictures, was.pictures);
     assert_eq!(made(&mut app).under_was(0), None);
 }
