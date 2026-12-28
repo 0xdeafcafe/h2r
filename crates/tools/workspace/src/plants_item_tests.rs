@@ -101,20 +101,25 @@ fn row(x: f32) -> PlantRow {
 
 /// A package that lays `tag` at each of `xs`.
 fn lays(id: &str, tag: &str, xs: &[f32]) -> Loaded {
-    let doc = PlantsDoc {
-        map: "tiny".into(),
-        scenario: format!("scnr:{SCENARIO}"),
-        plants: Plants(vec![Stand {
-            set: format!("DECR:{tag}"),
-            plants: Arc::new(xs.iter().copied().map(row).collect()),
-        }]),
-    };
+    let doc = doc_of(tag, xs);
     pkg(
         id,
         &[],
         &[("plants", &file("tiny"), None, "[\"tiny\"]")],
         &[(&file("tiny"), doc.to_toml().unwrap().as_bytes())],
     )
+}
+
+fn doc_of(tag: &str, xs: &[f32]) -> PlantsDoc {
+    PlantsDoc {
+        map: "tiny".into(),
+        scenario: format!("scnr:{SCENARIO}"),
+        plants: Plants(vec![Stand {
+            set: format!("DECR:{tag}"),
+            plants: Arc::new(xs.iter().copied().map(row).collect()),
+        }]),
+        whole: false,
+    }
 }
 
 /// The bytes of a map file, as its caches name them.
@@ -223,6 +228,22 @@ fn a_built_map_opened_with_its_package_on_has_each_plant_once() {
     let more = lays("mine", REEDS, &[1.004, 2.345, 9.5, 13.777]);
     let more = build_map(&built, &[more], &target()).unwrap().0;
     assert_eq!(stood(&more, bsp).1.len(), 6);
+}
+
+#[test]
+fn a_document_of_all_the_plants_takes_the_others_off() {
+    let (set, bsp) = level_set();
+    let original = set.build().unwrap().0;
+    let whole = |tag, xs: &[f32]| PlantsDoc { whole: true, ..doc_of(tag, xs) };
+    let one = lay_plants(&original, &whole(REEDS, &[7.0, 1.0])).unwrap().bytes;
+    is_near(&stood(&one, bsp).1, &[(1, 1.0), (1, 7.0)]);
+    let other = lay_plants(&one, &whole(MOSS, &[4.0])).unwrap().bytes;
+    is_near(&stood(&other, bsp).1, &[(0, 4.0)]);
+    let none = PlantsDoc { plants: Plants::default(), ..whole(MOSS, &[]) };
+    let none = lay_plants(&other, &none).unwrap().bytes;
+    assert!(stood(&none, bsp).1.is_empty());
+    let again = lay_plants(&none, &whole(REEDS, &[2.0])).unwrap().bytes;
+    is_near(&stood(&again, bsp).1, &[(1, 2.0)]);
 }
 
 #[test]

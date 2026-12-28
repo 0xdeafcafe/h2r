@@ -58,6 +58,7 @@ pub mod navigation;
 #[cfg(test)]
 mod navigation_tests;
 pub mod placed;
+pub mod plants;
 pub mod progress;
 pub mod replaced;
 pub mod shared;
@@ -106,6 +107,9 @@ pub enum Error {
     /// The map's own mist.
     #[error("new map fog: {0}")]
     Fog(String),
+    /// The plants laid on the map.
+    #[error("the map's plants: {0}")]
+    Plants(String),
     /// The block-out pieces did not install.
     #[error("new map pieces: {0}")]
     Pieces(String),
