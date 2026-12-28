@@ -3004,6 +3004,12 @@ impl App {
         }
     }
 
+    // Opening the whole structure leaves no single target active. The
+    // command, its availability and its history must use the same stack.
+    fn geometry_takes_undo(&self) -> bool {
+        self.modeling.session.active.is_some() || self.bsp.whole.is_some()
+    }
+
     fn undo_redo(&mut self, tool: ToolKind, undo: bool) {
         // The Plan tool's draft keeps its marks' steps (app/plan_marks.rs).
         if tool == ToolKind::Scenario && self.plan_takes_undo() {
@@ -3015,7 +3021,7 @@ impl App {
         }
         // A target in edit mode, or the whole BSP open, takes the map's undo
         // (docs/tools/mesh-edit/modeling.md, docs/apps/studio/bsp-editing.md).
-        if tool == ToolKind::Scenario && (self.modeling.session.active.is_some() || self.bsp.whole.is_some()) {
+        if tool == ToolKind::Scenario && self.geometry_takes_undo() {
             return self.run_model(if undo {
                 modeling::ModelAction::Undo
             } else {

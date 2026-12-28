@@ -80,5 +80,10 @@ impl Words {
 /// `text` in the body style, wrapped to `width`.
 pub(crate) fn paragraph(ui: &Ui, text: &str, colour: [f32; 4], width: f32) {
     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    ui.text_colored(colour, crate::plain::shown(text));
+    let shown = crate::plain::shown(text);
+    ui.text_colored(colour, &shown);
+    #[cfg(all(test, feature = "native"))]
+    if ui.is_item_visible() {
+        crate::probe::painted(&shown);
+    }
 }

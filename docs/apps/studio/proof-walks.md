@@ -1,0 +1,102 @@
+# Studio proof walks
+
+Status: Built. Geometry has a walk on Coagulation. The game check runs separately.
+Code: `crates/apps/studio/src/headless/walks/mod.rs` (`walk`, `Run::open`, `Walk::step`). Tests: `crates/apps/studio/src/headless/walks/geometry.rs` (`coagulation_base_wall`).
+Switch: `H2_DISC` (defaults to `disc/halo2.iso`) and `H2_BIN` (optional), listed in [switches.md](../../runtime/switches.md).
+
+A walk does one editor's main job on the player's disc, from opening a level to
+opening the saved change again. Every edit goes through a control a person can
+use. Each step checks the editor's state and what it draws.
+
+## How it works
+
+`Run::open` starts native ick headless at 1440 × 900 with a fresh data folder
+and opens the disc in the level picker. `Walk::level` searches for a level.
+`world.rs` waits for the level, the edits and the camera in the rendered frame
+to agree. A wait has a 60 second limit.
+
+On Coagulation, Tab takes Geometry. The walk checks the bar, all twelve tiles,
+the facts chip and the status bar. `geometry/wall.rs` finds a broad vertical
+face by a flag stand that can be seen from two angles. The walk clicks its
+projected centre, presses E, moves the pointer, types 0.35 and keeps the pull.
+It checks both views, Undo, Redo, collision and a different material. Bridge
+on one face must explain why it refuses. Save must stay blocked until the
+person chooses **Edit > Allow unverified geometry writes**.
+
+Dropping the first `Walk` closes the app. A second one opens the same disc
+and data folder. A ray checks the new surface and material even if the face
+numbers change. Both camera angles have picture checks.
+
+## Interfaces
+
+### Write a walk
+
+Add a module under `headless/walks/` and register it in `mod.rs`. Start an
+ignored test like this, with the steps defined in the new module.
+
+```rust
+#[test]
+#[ignore = "needs a disc and level-view"]
+fn my_job() -> anyhow::Result<()> {
+    walk("my-job", |run| {
+        let mut w = run.open()?;
+        w.level("coagulation");
+        w.step("edit", edit);
+        w.step("save", save);
+        drop(w);
+        let mut w = run.open()?;
+        w.level("coagulation");
+        w.step("reopened", verify);
+        Ok(())
+    })
+}
+```
+
+- Send `script::Step` with `input`, or use `click`, `key` and `shortcut`.
+  Use `reveal` before clicking a control down a pane. Use `look` and `project`
+  for a place in World. Read the app to choose targets and check results.
+- Use `until` for background work, `words` for fitted captions and `check`
+  for independent faults. Return an error from a step if it cannot continue.
+  Keep later steps separate so they still run.
+- Keep `w.last.clone()` at a reference step. After the action, call `compare`
+  in the next step with the same view, the rectangle of the edit and whether
+  it should change. Use `hand_over` with the saved package ID and game checks.
+
+### Run a walk
+
+Use a native Unix build with a graphics adapter. Put the matching `level-view`
+beside the test executable or beside the `h2` named by `H2_BIN`. From the
+repository root, with `H2_DISC` set if the ISO is elsewhere, run
+
+```sh
+scripts/agent-build cargo xtask test --lib --disc --no-ledger -p studio -E 'test(=headless::walks::geometry::coagulation_base_wall)'
+```
+
+## Rules and limits
+
+`picture.rs` measures labels and checks layout, overlaps, overlay text and
+duplicate IDs on the frame it saves. In the chosen field a pixel differs
+when any RGB channel changes by more than 12. Both regions need 100 pixels.
+A change needs at least 32 pixels and 1% inside. At most 1% may change outside,
+or inside when checking persistence. The field excludes the editor chrome.
+
+## Evidence
+
+Under `$TMPDIR/studio-walks/`, `walks.txt` appends one verdict per step.
+A failure prints the whole run at the end. `geometry/NN-step.png` is the frame
+for that verdict. A repeat moves the earlier directory under `previous-*/`.
+Keep these pictures and all package files outside the repository.
+
+## Not verified
+
+A walk alone cannot show what the game draws or stops a player walking through.
+Use `geometry/game/` as the offline game's data folder with the same disc.
+It holds `packages/scratch/` and `check.json` with the viewpoint, expected
+result and ordered `h2 agent` calls. Load the patched map by ID. Check that
+gameplay is on the basename returned by `maps.load` before capturing the
+wall, picking its material and tracing collision. Reset the camera afterwards.
+
+## Related
+
+[Geometry](bsp-editing.md), [BSP surgery](bsp-surgery.md),
+[UI checks](ui-quality-gate.md), [game agent](../../extensions/agent/agent-api-checks.md).

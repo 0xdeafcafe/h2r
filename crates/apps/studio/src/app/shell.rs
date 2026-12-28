@@ -833,7 +833,7 @@ impl App {
     /// and redo while an undone step is newer than every step that is (a
     /// step made after an undo leaves the undone ones wrong). The map's
     /// scripts are the map document's while the Scripts surface shows them,
-    /// and a target in edit mode takes the map's undo
+    /// and a target in edit mode or the whole BSP takes the map's undo
     /// (docs/tools/mesh-edit/modeling.md).
     pub fn doc_can(&self, doc: Doc) -> (bool, bool) {
         match doc {
@@ -853,7 +853,7 @@ impl App {
                     (undo > 0, redo > 0)
                 })
             }
-            Doc::Map if self.modeling.session.active.is_some() => {
+            Doc::Map if self.geometry_takes_undo() => {
                 let g = &self.modeling.session;
                 (g.can_undo(), g.can_redo())
             }

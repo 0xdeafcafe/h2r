@@ -309,6 +309,10 @@ pub(crate) fn text(ui: &Ui, dl: &Paint, x: f32, y: f32, h: f32, room: f32, colou
     }
     let shown = theme::fit(ui, words, room);
     dl.add_text([x, theme::text_top(ui, y, h)], theme::ink(colour), &shown);
+    #[cfg(all(test, feature = "native"))]
+    if ui.is_rect_visible_min_max([x, y], [x + ui.calc_text_size(&shown)[0], y + h]) {
+        crate::probe::painted(&shown);
+    }
     ui.calc_text_size(&shown)[0]
 }
 

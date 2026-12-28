@@ -71,8 +71,8 @@ struct Now {
     health: Option<Arc<Health>>,
     /// The session's revision a frame ago.
     seen: Option<u64>,
-    /// What the rest was worked out at: the session's revision.
-    rev: Option<u64>,
+    /// The write permission can change without a mesh edit.
+    rev: Option<(u64, bool)>,
     /// Why each operation cannot be done, in `BuildOp::ALL`'s order.
     off: [Option<String>; 12],
     /// The rooms that hold a selection.
@@ -107,10 +107,11 @@ impl Now {
             self.health = app.whole_health();
         }
         self.seen = Some(rev);
-        if self.rev == Some(rev) || (moving && self.rev.is_some()) {
+        let key = (rev, app.modeling.allow_unverified);
+        if self.rev == Some(key) || (moving && self.rev.is_some()) {
             return;
         }
-        self.rev = Some(rev);
+        self.rev = Some(key);
         let desk = app.desk();
         let edge = desk.whole_cut_edge(None);
         self.off = BuildOp::ALL.map(|op| desk.whole_build_off(op, edge));
