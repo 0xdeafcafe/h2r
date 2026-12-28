@@ -2,55 +2,60 @@
 //! Only the outline is needed in the Guide. No decoder or audio device runs
 //! when a page opens, including in the browser.
 
+use dear_imgui_rs::{StyleVar, TableColumnWidth, Ui};
+
 use super::first::Pictures;
 use crate::app::guide::{Line, Section, Topic};
+use crate::ui::kit::layout::{Column, Len, across, column};
 use crate::ui::kit::prose;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::row::Table;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::waveform::Band;
-use crate::ui::screens::home::Pen;
 use crate::ui::shell::Cx;
 
-pub(super) fn topic(cx: &mut Cx<'_, '_>, pen: &mut Pen, topic: &Topic) {
+pub(super) fn topic(cx: &mut Cx<'_, '_>, body: &mut Column<'_>, topic: &Topic) {
     let ui = cx.ui;
     if matches!(topic.id, "sound" | "voice") {
-        waves(ui, pen, topic.id == "voice");
+        waves(ui, body, topic.id == "voice");
     } else if let Some(shown) = Pictures::read(cx.app).of(cx, topic.picture()) {
-        pen.put(ui, |w| prose::plate(ui, Some(shown), crate::ui::guide::icon(topic.page), [w, (w * 0.5).round().min(300.0)]));
+        let tall = (body.width() * 0.5).round().min(size::RIGHT.0);
+        body.band(tall, |area| prose::plate(ui, Some(shown), crate::ui::guide::icon(topic.page), area.size()));
     } else {
         if cx.app.guide_page() == crate::app::guide::START {
-            pen.put(ui, |w| prose::thing(ui, crate::ui::guide::icon(topic.page), topic.name, "", w));
+            body.put(|w| prose::thing(ui, crate::ui::guide::icon(topic.page), topic.name, "", w));
         }
         return;
     }
-    pen.gap(space::WORD);
+    body.space(space::WORD);
 }
 
-fn waves(ui: &dear_imgui_rs::Ui, pen: &mut Pen, voice: bool) {
+fn waves(ui: &Ui, body: &mut Column<'_>, voice: bool) {
     let (name, peaks) = if voice { ("Attack", &VOICE) } else { ("Spring", &SPRING) };
-    pen.put(ui, |w| prose::thing(ui, super::Icon::Sound, name, "Example", w));
-    pen.put(ui, |w| Band::Preview.show(ui, peaks, [w, (w * 0.25).clamp(54.0, 100.0)]));
+    body.put(|w| prose::thing(ui, super::Icon::Sound, name, "Example", w));
+    let tall = (body.width() * 0.25).clamp(size::DIALOG_FOOT, size::LABEL_W);
+    body.band(tall, |area| Band::Preview.show(ui, peaks, area.size()));
 }
 
 /// Keep the editor's names with the numbered parts, even after a rewrite
 /// of the guide text. Collapse the columns as the document narrows.
-pub(super) fn parts(cx: &mut Cx<'_, '_>, pen: &mut Pen, section: &Section) -> bool {
+pub(super) fn parts(ui: &Ui, body: &mut Column<'_>, section: &Section) -> bool {
     if !section.lines.iter().all(|l| matches!(l, Line::Named { .. })) {
         return false;
     }
-    let ui = cx.ui;
-    let across = prose::names_across(pen.w);
-    let stride = ((pen.w + space::EDGE) / across as f32).floor();
-    for (row, group) in section.lines.chunks(across).enumerate() {
-        let mut bottom = pen.y;
-        for (i, line) in group.iter().enumerate() {
-            if let Line::Named { name, about } = line {
-                let mut column = Pen { x: pen.x + i as f32 * stride, y: pen.y, w: stride - space::EDGE };
-                column.put(ui, |w| prose::step(ui, row * across + i, name, about, w));
-                bottom = bottom.max(column.y);
+    body.put(|width| {
+        let count = prose::names_across(width);
+        let _padding = ui.push_style_var(StyleVar::CellPadding([space::LEVEL_CARD_GAP, space::ICON]));
+        let Some(table) = Table::plain(ui, "##guide-numbered-parts", count, [width, 0.0]) else { return };
+        for (row, group) in section.lines.chunks(count).enumerate() {
+            table.row(0.0);
+            for (i, line) in group.iter().enumerate() {
+                if let Line::Named { name, about } = line {
+                    table.cell(i);
+                    column(ui, |cell| cell.put(|w| prose::step(ui, row * count + i, name, about, w)));
+                }
             }
         }
-        pen.y = bottom + space::EDGE;
-    }
+    });
     true
 }
 
@@ -113,42 +118,50 @@ const VOICE: [[i16; 2]; 192] = [
 
 /// Where each numbered part sits in the Sound editor. These are labels,
 /// never a second set of controls that appear to play or edit the examples.
-pub(super) fn sound(ui: &dear_imgui_rs::Ui, pen: &mut Pen, section: &Section) -> bool {
-    if pen.w < 640.0 || section.lines.len() != 8 {
+pub(super) fn sound(ui: &Ui, body: &mut Column<'_>, section: &Section) -> bool {
+    if body.width() < size::DIALOG_CREATION || section.lines.len() != 8 {
         return false;
     }
-    let names: Vec<_> = section.lines.iter().filter_map(|line| match line {
-        Line::Named { name, .. } => Some(*name),
+    let parts: Vec<_> = section.lines.iter().filter_map(|line| match line {
+        Line::Named { name, about } => Some((*name, *about)),
         _ => None,
     }).collect();
-    if names.len() != 8 || names[0] != "The bar" || names[7] != "Status bar" {
+    if parts.len() != 8 || parts[0].0 != "The bar" || parts[7].0 != "Status bar" {
         return false;
     }
-    let label = |pen: &mut Pen, n: usize| {
-        pen.put(ui, |w| prose::step(ui, n, "", &format!("*{}*", names[n]), w));
-        pen.gap(space::WORD);
-    };
-    let gap = space::EDGE;
-    let side = (0.28 * pen.w).floor();
-    let mut tracks = Pen { w: pen.w - side - gap, ..*pen };
-    let mut properties = Pen { x: pen.x + tracks.w + gap, w: side, ..*pen };
-    let mut change = Pen { x: tracks.x + tracks.w * 0.5, w: tracks.w * 0.5, ..tracks };
-    label(&mut tracks, 0);
-    label(&mut change, 1);
-    tracks.y = tracks.y.max(change.y);
-    label(&mut tracks, 2);
-    waves(ui, &mut tracks, false);
-    tracks.gap(space::WORD);
-    label(&mut tracks, 3);
-    waves(ui, &mut tracks, true);
-    for n in 4..7 {
-        label(&mut properties, n);
-        if let Line::Named { about, .. } = section.lines[n] {
-            properties.put(ui, |w| prose::say(ui, crate::ui::kit::tokens::LABEL, about, w));
-        }
-        properties.gap(gap);
-    }
-    pen.y = tracks.y.max(properties.y) + gap;
-    label(pen, 7);
+    let label = |w, n: usize| prose::step(ui, n, "", &format!("*{}*", parts[n].0), w);
+    body.put(|width| {
+        let _padding = ui.push_style_var(StyleVar::CellPadding([space::ICON, 0.0]));
+        let Some(table) = Table::plain(ui, "##guide-sound-diagram", 2, [width, 0.0]) else { return };
+        table.column("Tracks", Some(TableColumnWidth::Stretch(0.72)));
+        table.column("Properties", Some(TableColumnWidth::Stretch(0.28)));
+        table.row(0.0);
+
+        table.cell(0);
+        column(ui, |tracks| {
+            tracks.band(size::TITLE, |row| {
+                across(ui, row.size(), &[Len::REST; 2], 0.0, |n, cell| label(cell.width(), n));
+            });
+            for (n, voice) in [(2, false), (3, true)] {
+                tracks.put(|w| label(w, n));
+                tracks.space(space::WORD);
+                waves(ui, tracks, voice);
+                tracks.space(space::WORD);
+            }
+        });
+
+        table.cell(1);
+        column(ui, |properties| {
+            for (n, (_, about)) in parts.iter().enumerate().take(7).skip(4) {
+                properties.put(|w| label(w, n));
+                properties.space(space::WORD);
+                properties.put(|w| prose::say(ui, crate::ui::kit::tokens::LABEL, about, w));
+                properties.space(space::EDGE);
+            }
+        });
+    });
+    body.space(space::EDGE);
+    body.put(|w| label(w, 7));
+    body.space(space::WORD);
     true
 }
