@@ -447,9 +447,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         _ => {}
     }
     let d = &app.sandbox_design;
-    let h = d.sessions[i]
+    let (session, h) = d.sessions[i]
         .as_ref()
-        .and_then(|s| s.hud())
+        .and_then(|s| Some((s, s.hud()?)))
         .ok_or_else(|| err(code::REFUSED, "No active HUD"))?;
     let (undo, redo) = desk::history(app);
     let panels = d.sessions[i]
@@ -472,7 +472,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         "follow":d.follow_player,
         "hold":d.hold_in_game,
         "game":GAMES[i],"panel":h.name,"panels":panels,"piece":d.pick.map(id_of),
-        "pieces":h.widgets.iter().map(|w|json!({"id":id_of(w.key),"name":w.name,"offset":w.offset(app.hud.state.mode),"dirty":w.is_dirty()})).collect::<Vec<_>>(),
+        "pieces":h.widgets.iter().map(|w|json!({"id":id_of(w.key),"name":w.name,"offset":w.offset(app.hud.state.mode),"dirty":session.is_unsaved(h.id, w)})).collect::<Vec<_>>(),
         "weapon":d.weapons.selected.map(|i|&d.weapons.rows[i].path),
         "fit":weapons::fit(app),"state":hud::state_json(&desk::playback::state(app)),"undo":undo,"redo":redo
     }))
