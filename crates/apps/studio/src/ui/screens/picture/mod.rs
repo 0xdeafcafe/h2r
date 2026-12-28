@@ -69,6 +69,7 @@ use crate::ui::interact;
 use crate::ui::kit::button::{Tool, fly_out};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tips::Bound;
@@ -521,20 +522,22 @@ impl Picture {
     fn paint(&mut self, cx: &mut Cx<'_, '_>, at: Front) {
         let ui = cx.ui;
         let tag = at.tag();
-        let [x, y] = ui.cursor_screen_pos();
-        let mut room = cx.room;
-        let many = tag.filter(|tag| cx.app.textures.open.get(tag).is_some_and(|o| frames::all(o).len() > 1));
-        if let Some(to) = many.and_then(|tag| self.frames.row(cx, tag, self.at, room[0])) {
-            self.at = to;
+        let mut layout = Dock::new(ui, Area::here(ui, cx.room));
+        if let Some(tag) = tag.filter(|tag| cx.app.textures.open.get(tag).is_some_and(|o| frames::all(o).len() > 1)) {
+            layout.top(frames::ROW, |bar| {
+                if let Some(to) = self.frames.row(cx, tag, self.at, bar.width()) {
+                    self.at = to;
+                }
+            });
         }
-        let mut y = if many.is_some() { y + frames::ROW } else { y };
-        ui.set_cursor_screen_pos([x, y]);
-        if many.is_some() {
-            room[1] = (room[1] - frames::ROW).max(1.0);
-        }
+        let canvas = layout.rest();
+        if canvas.is_empty() { return; }
         if let Some((model, line)) = cx.app.upscale_showing() {
-            return self.upscale.draw(cx, room, model, line);
+            canvas.draw(ui, |area| self.upscale.draw(cx, area, model, line));
+            return;
         }
+        let [x, mut y] = canvas.corners().0;
+        let mut room = canvas.size();
         if self.dropped.is_some_and(|f| f < ui.frame_count()) {
             for path in std::mem::take(&mut cx.app.pixels.dropped) {
                 self.bring(cx.app, &path);

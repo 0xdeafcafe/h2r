@@ -15,6 +15,9 @@ impl Upscale {
     pub fn excluded(&self, _: &str) -> bool {
         false
     }
+    pub fn excluded_pictures(&self) -> impl ExactSizeIterator<Item = &str> {
+        std::iter::empty::<&str>()
+    }
     pub fn exclude(&mut self, _: &str, _: bool) -> Result<(), String> {
         Err(DESKTOP.into())
     }

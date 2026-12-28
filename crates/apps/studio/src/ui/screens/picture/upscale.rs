@@ -10,6 +10,7 @@ use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::compare::sizes::Sizes;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -31,7 +32,7 @@ const CHANNELS: [(&str, &str); 2] = [
     ("Alpha", "Show the fourth channel in greyscale"),
 ];
 const LEAVE_OUT: &str = "Leave out";
-const ZOOM_W: f32 = 80.0;
+const ZOOM_W: f32 = size::DIALOG_BUTTON[0];
 const KEY: &str = "picture-upscale-";
 const BUSY: &str = "Stop the job before changing the list";
 
@@ -70,7 +71,7 @@ impl Page {
             bar::next(ui);
             let labels = ["Original", "2×", "4×"];
             let tip = Tip::new("Size", "Show the disc picture or one size from the pack");
-            Combo::new("upscale-size", tip, labels[index], 86.0).bar().list(ui, || {
+            Combo::new("upscale-size", tip, labels[index], size::FACT_LABEL[0]).bar().list(ui, || {
                 for (i, label) in labels.into_iter().enumerate() {
                     if MenuRow::new(&format!("upscale-size-{i}"), label)
                         .does("Show this size alone").radio(i == index).show(ui)
@@ -153,7 +154,8 @@ impl Page {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], model: bool, line: f32) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area, model: bool, line: f32) {
+        let room = area.size();
         let ui = cx.ui;
         if self.model.is_none() {
             self.see = super::tools::first_see(cx.app);

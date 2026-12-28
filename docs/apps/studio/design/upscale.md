@@ -59,9 +59,9 @@ from the open level or press Return to compare it. Open the corresponding
 level first for pictures on another map. The context menu offers Open,
 Leave out or Include again, and a fresh check for skipped or interrupted
 work. **Leave out** applies to all frames of that path in every level.
-Undo in Queue restores the previous inclusion choice.
-Clearing it restores an indexed picture. Build again if the last build
-omits it. **Pack settings** opens Settings at Pictures.
+**Left out** lists the picture paths excluded from this computer’s packs.
+Open a row or choose **Include again** to restore it. Undo in Queue restores
+the previous inclusion choice. Build again if the last build omits the picture. **Pack settings** opens Settings at Pictures.
 
 ## Local model
 
