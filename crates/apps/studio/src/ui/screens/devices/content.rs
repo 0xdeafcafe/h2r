@@ -237,9 +237,9 @@ fn folder_of(sends: &Sends, root: Option<&Path>, open: Option<&Path>) -> Option<
     halo2.filter(|p| p.is_dir()).or_else(|| open.and_then(Path::parent).map(Path::to_owned)).or_else(|| root.map(|r| r.join("disc")))
 }
 
-/// The rows of what goes to a device of `kind`: the folder, and a tick for
+/// The rows of what goes to a device: the folder, and a tick for
 /// each disc that is in it.
-pub(super) fn rows(ui: &Ui, kind: Kind, sends: &mut Sends, discs: &mut Discs, root: Option<&Path>, open: Option<&Path>, dialogs: bool) {
+pub(super) fn rows(ui: &Ui, sends: &mut Sends, discs: &mut Discs, root: Option<&Path>, open: Option<&Path>, dialogs: bool) {
     let folder = folder_of(sends, root, open);
     if let Some(folder) = &folder {
         let looked = discs.looks();
@@ -249,7 +249,6 @@ pub(super) fn rows(ui: &Ui, kind: Kind, sends: &mut Sends, discs: &mut Discs, ro
         }
     }
     folder_row(ui, sends, discs, folder.as_deref(), dialogs);
-    let external = kind.apple() && sends.external;
     for s in &SOURCES {
         let now = goes(s.slot, of(sends, s.slot), root, open);
         let mut files: Vec<(PathBuf, Option<u64>)> =
@@ -274,9 +273,7 @@ pub(super) fn rows(ui: &Ui, kind: Kind, sends: &mut Sends, discs: &mut Discs, ro
             };
             let about = format!("{}. {}", s.does, path.display());
             let off = (s.slot == Slot::Halo2 && only && on && bytes.is_some()).then_some("Every build needs the game's own disc");
-            let note = if on && external && s.slot != Slot::Halo2 { "Goes beside the app" } else { "" };
-            let row = crate::ui::kit::form::Property { note, ..prop(&id, Tip::new(s.name, s.does)) };
-            row.form(ui, |_, _| {
+            prop(&id, Tip::new(s.name, s.does)).form(ui, |_, _| {
                 if button::check(ui, &id, &Tip::new(&label, &about), &mut on, false, off) {
                     *of(sends, s.slot) = if on { path.display().to_string() } else { leave_out(s.slot) };
                 }
@@ -285,9 +282,6 @@ pub(super) fn rows(ui: &Ui, kind: Kind, sends: &mut Sends, discs: &mut Discs, ro
                 said(ui, Some(Level::Error), &format!("There is no file there for {}.", s.name));
             }
         }
-    }
-    if kind.apple() {
-        packaging(ui, kind, &mut sends.external);
     }
 }
 
@@ -351,11 +345,13 @@ fn missing(ui: &Ui, s: &Source, sends: &mut Sends, looks: bool, dialogs: bool) {
     }
 }
 
-fn packaging(ui: &Ui, kind: Kind, external: &mut bool) {
+/// How the Build and Install commands pack an Apple app. Play has no such
+/// choice: it always sends the discs beside the app, once.
+pub(super) fn packaging(ui: &Ui, kind: Kind, external: &mut bool) {
     let beside = device_build::external_words(super::target_of(kind));
     let inside = "Everything goes inside the app: the disc, the Map Pack and imported levels. The app is larger, and is one thing to send";
-    let apart = "A smaller app with no maps in it. The disc and the maps are sent once it is there, and stay when the app is sent again";
-    let tip = Tip::new("Packaging", "Whether the game's files go inside the app or beside it");
+    let apart = "A smaller app with no maps in it. Send maps puts them there";
+    let tip = Tip::new("Packaging", "For this command only. Play always sends the discs beside the app, once");
     prop("device-content", tip).form(ui, |_, _| {
         if let Some(to) = tabs::switch(ui, "device-content", &[("Inside", inside), (beside, apart)], usize::from(*external)) {
             *external = to == 1;

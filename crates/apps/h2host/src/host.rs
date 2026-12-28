@@ -246,6 +246,10 @@ unsafe fn start_arranged(
     let missing = layout.missing();
     if !missing.is_empty() {
         if layout.external_games.is_some() && layout.module.is_file() && layout.stamp.is_file() {
+            // Built by a computer's Play, which sends the disc itself.
+            if cfg!(all(feature = "link", unix)) {
+                anyhow::bail!("{}", link::NOT_SENT);
+            }
             anyhow::bail!("{}", missing.join(" "));
         }
         anyhow::bail!("the app bundle is incomplete: {}", missing.join("; "));

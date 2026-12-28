@@ -54,6 +54,11 @@ impl Where {
     }
 }
 
+/// What an app that a computer's Play made says before the game's files are
+/// there, on its own or while it waits.
+pub const NOT_SENT: &str =
+    "The game's files are not here yet. Press Play on this device in ick, which sends them.";
+
 /// `layout` with what the computer sent in place of what the app came with.
 pub fn with_sent(mut layout: Layout, at: &Where) -> Layout {
     let disc = at.content.join("disc");
@@ -128,10 +133,7 @@ mod linked {
                 },
                 commit: app::BuildInfo::baked().sha.to_owned(),
             };
-            let held = missing.then(|| {
-                "The game's files are not here yet. Play on this device from your computer."
-                    .to_owned()
-            });
+            let held = missing.then(|| super::NOT_SENT.to_owned());
             match listen(app, held) {
                 Ok(host) => host.map(|host| {
                     if let Err(e) = host.tail().catch(also) {

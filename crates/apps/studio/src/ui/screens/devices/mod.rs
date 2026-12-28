@@ -408,10 +408,10 @@ impl Screen for Devices {
             panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot).size(height));
         }
         if !adding && app.devices.shown().is_some_and(|d| app.devices.board.run(&d.id).is_some()) {
-            panes.push(Pane::new("run-log", "Log", Icon::Console, Place::Foot).size(size::DEVICE_LOG));
+            panes.push(Pane::new("run-log", "Play log", Icon::Console, Place::Foot).size(size::DEVICE_LOG));
         }
         if app.device_build.state != State::Idle || (!adding && self.command_available(app)) {
-            panes.push(Pane::new("log", "Command", Icon::Console, Place::Foot));
+            panes.push(Pane::new("log", "Command log", Icon::Console, Place::Foot));
         }
         panes
     }

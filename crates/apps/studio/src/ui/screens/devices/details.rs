@@ -220,7 +220,7 @@ impl Devices {
             let root = self.details.root().cloned();
             let open_disc = cx.app.play_disc();
             let Details { sends, discs, .. } = &mut self.details;
-            content::rows(ui, device.kind, sends, discs, root.as_deref(), open_disc.as_deref(), cx.studio.dialogs);
+            content::rows(ui, sends, discs, root.as_deref(), open_disc.as_deref(), cx.studio.dialogs);
             if std::mem::take(&mut self.details.to_signing) {
                 ui.set_scroll_here_y(0.1);
             }
@@ -261,6 +261,9 @@ impl Devices {
         let all: Vec<Action> = actions(target).collect();
         details.command = details.command.min(all.len().saturating_sub(1));
         let action = all[details.command];
+        if target.apple() && matches!(action, Action::Build | Action::Install) {
+            content::packaging(ui, device.kind, &mut details.sends.external);
+        }
         let options = details.options(device, target, action);
         let command = options.preview(action);
         let signs = details.signing.problem(target, action).map(str::to_owned);
