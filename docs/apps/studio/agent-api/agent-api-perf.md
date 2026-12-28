@@ -48,6 +48,7 @@ parent's too.
 | `poll.*` | the background polls (jobs, conversions, outside saves) |
 | `io.package_set` | a read of the package set from disk on the window's thread (`app::package_set`). An action reads none: the package thread does |
 | `gpu.acquire`, `gpu.render`, `gpu.present` | the surface texture (includes the vsync wait, and waits for as long as the two frames before it are not shown yet), Dear ImGui's draw, the present |
+| `ui.spark`, `ui.spark.float` | Guilty Spark in a whole frame, and the times between two frames in which only he is drawn |
 | `agent.pump` | agent calls answered between frames, counted in the next frame |
 | `actions` | the frame's actions run |
 
@@ -60,7 +61,7 @@ The window draws on demand (`perf::Redraw`, `main.rs`):
 | input, or an agent request | full rate for 600 ms after it |
 | a key or mouse button held | full rate until released |
 | a game on the link or started here, a sound playing, a camera glide, an animation playing, a workspace extraction | full rate (`perf::keep_drawing` for anything else that moves) |
-| nothing | one every 100 ms, so polls land and the text cursor blinks |
+| nothing | one every 100 ms, so polls land and the text cursor blinks. Between them [Guilty Spark](../spark.md#what-the-float-costs) alone is drawn over the last one, up to 30 times a second |
 
 A queued agent request wakes the loop at once (`server::set_waker`).
 `H2_STUDIO_REDRAW=continuous` draws every turn instead.

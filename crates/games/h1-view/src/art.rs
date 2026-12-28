@@ -145,6 +145,26 @@ pub fn picture(map: &H1Map, bitmap: &Bitmap, index: usize) -> Option<H1Picture> 
     })
 }
 
+/// The two maps an object's shader has beside its base: how much of a
+/// mirror it is and what shines by itself (red and green), and what it
+/// mirrors, a cube.
+pub fn mirror_maps(map: &H1Map, shader: TagId) -> Option<[TagId; 2]> {
+    let tag = map.tag(shader).ok()?;
+    let look = h1_contract::shaders::model::Model::read(map.tag_data(tag).ok()?).ok()?;
+    Some([TagId(look.multipurpose?.id), TagId(look.cube?.id)])
+}
+
+/// The six faces of a cube map's first image, in the order they are stored.
+pub fn cube(map: &H1Map, bitmap: &Bitmap) -> Option<[H1Picture; 6]> {
+    if bitmap.images.first()?.kind != ImageKind::Cube {
+        return None;
+    }
+    let mut faces: Vec<_> = bitmap.decode_levels(map, 0).ok()?.into_iter().filter(|l| l.level == 0).collect();
+    faces.sort_by_key(|l| l.face);
+    let faces: Vec<_> = faces.into_iter().map(|l| H1Picture { width: l.width, height: l.height, rgba: l.rgba }).collect();
+    faces.try_into().ok()
+}
+
 /// Halves a Halo 1 lightmap page's colour (RGBA8; alpha kept, each
 /// channel rounded to nearest, halves up): Halo 1's light, the albedo's
 /// multiplier, on the scale the renderer draws (albedo × page × 2, as

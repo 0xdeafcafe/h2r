@@ -3,7 +3,7 @@ name = "spark-motion"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "How Guilty Spark moves in ick: springs, how he is turned, his eye, the ball that stands in for his model and the beam he points with"
+description = "How Guilty Spark moves in ick: springs, how he is turned, where he and his box go, his eye and the beam he points with"
 
 [package.metadata.h2]
 doc = ["apps/studio/spark.md"]

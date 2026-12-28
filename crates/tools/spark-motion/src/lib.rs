@@ -1,14 +1,15 @@
 //! 343 Guilty Spark as numbers: where he hovers, how he is turned, how bright
-//! his eye is ([`Body`]), where that eye is on the window and the ball that
-//! stands in for him ([`monitor`]), and the light he points with ([`beam`])
+//! his eye is ([`Body`]), where that eye is on the window ([`monitor`]),
+//! where he hangs ([`place`]) and the light he points with ([`beam`])
 //! (docs/apps/studio/spark.md). Nothing here knows a window or a clock: the
 //! same steps give the same pose.
 
 pub mod beam;
 mod body;
 pub mod monitor;
+pub mod place;
 
-pub use body::{Body, FRAME, Mood, Pose, Want};
+pub use body::{Body, FLOAT, FRAME, Mood, Pose, Want};
 
 /// A flat shape with one colour a corner: red, green, blue and how solid.
 #[derive(Clone, Debug, PartialEq)]

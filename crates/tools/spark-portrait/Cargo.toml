@@ -1,0 +1,22 @@
+[package]
+name = "spark-portrait"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Guilty Spark's picture in ick: his light, his eye, his shadow and the glow, smooth at the display's own pixels, and the layer that draws him alone over a page that has not changed"
+
+[package.metadata.h2]
+doc = ["apps/studio/spark.md"]
+status = "in progress"
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+spark-motion.workspace = true
+wgpu = "30"
+
+[dev-dependencies]
+gfx = { path = "../../platform/gfx" }
+
+[lints]
+workspace = true

@@ -13240,6 +13240,16 @@ name = "spark-motion"
 version = "0.1.0"
 
 [[package]]
+name = "spark-portrait"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "gfx",
+ "spark-motion",
+ "wgpu 30.0.2",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13926,6 +13936,7 @@ dependencies = [
  "sound-edit",
  "spark-guide",
  "spark-motion",
+ "spark-portrait",
  "starter-map",
  "structure-import",
  "structure-pack",

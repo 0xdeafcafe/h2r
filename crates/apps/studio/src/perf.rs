@@ -405,6 +405,17 @@ pub(crate) fn keep_slow() {
     KEEP.with(|slot| slot.set(Drawing { slow: true, ..slot.get() }));
 }
 
+/// Asks for Guilty Spark alone, at most 30 times a second: the window's last
+/// picture stays, and only he is drawn over it ([`Next::Float`]).
+pub(crate) fn keep_floating() {
+    KEEP.with(|slot| slot.set(Drawing { floats: true, ..slot.get() }));
+}
+
+/// Whether the frame just built had him floating in it.
+pub(crate) fn float(on: bool) {
+    FLOATS.set(on);
+}
+
 fn ask_frame(reason: &'static str, settling: bool) {
     KEEP.with(|slot| {
         let mut frame = slot.get();
@@ -421,6 +432,7 @@ pub(crate) struct Drawing {
     pub redraw: Option<&'static str>,
     pub settling: Option<&'static str>,
     pub slow: bool,
+    pub floats: bool,
 }
 
 /// What asked for the next frame, with continuous motion separated from
@@ -431,10 +443,12 @@ pub(crate) fn take_drawing() -> Drawing {
 
 thread_local! {
     static KEEP: std::cell::Cell<Drawing> = const {
-        std::cell::Cell::new(Drawing { redraw: None, settling: None, slow: false })
+        std::cell::Cell::new(Drawing { redraw: None, settling: None, slow: false, floats: false })
     };
     /// The last frame asked for the next with [`keep_slow`].
     static SLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The last frame asked for him alone with [`keep_floating`].
+    static FLOATS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// After input, frames go on at full rate this long: Dear ImGui settles
@@ -453,6 +467,8 @@ pub const SLOW_TICK: Duration = Duration::from_millis(33);
 pub enum Next {
     /// Draw a frame now, for this reason.
     Draw(&'static str),
+    /// Draw Guilty Spark alone over the last frame, which still holds.
+    Float,
     /// Sleep until this instant or the next event.
     Idle(WallInstant),
 }
@@ -466,6 +482,7 @@ pub struct Redraw {
     awake_until: Option<WallInstant>,
     reason: &'static str,
     last_draw: Option<WallInstant>,
+    last_float: Option<WallInstant>,
 }
 
 impl Redraw {
@@ -499,9 +516,20 @@ impl Redraw {
         }
         let tick = if SLOW.get() { SLOW_TICK } else { TICK };
         match self.last_draw {
-            Some(t) if now < t + tick => Next::Idle(t + tick),
+            Some(t) if now < t + tick => {
+                if !FLOATS.get() {
+                    return Next::Idle(t + tick);
+                }
+                let float = self.last_float.map_or(t, |f| f.max(t)) + SLOW_TICK;
+                if now >= float { Next::Float } else { Next::Idle(float.min(t + tick)) }
+            }
             _ => Next::Draw("tick"),
         }
+    }
+
+    /// He was drawn alone at `now`.
+    pub fn floated(&mut self, now: WallInstant) {
+        self.last_float = Some(now);
     }
 
     /// A frame was drawn at `now`.
@@ -548,6 +576,39 @@ mod tests {
         assert_eq!(redraw.next(now, None), Next::Idle(now + TICK));
         redraw.wake(now, "input");
         assert_eq!(redraw.next(now, None), Next::Draw("input"));
+    }
+
+    #[test]
+    fn he_floats_between_ticks_and_the_window_is_drawn_no_more_often() {
+        let t0 = WallInstant::now();
+        let mut r = Redraw::default();
+        float(true);
+        // A second of an idle window, asked every millisecond.
+        let (mut frames, mut floats) = (0, 0);
+        for ms in 0..1000 {
+            let now = t0 + Duration::from_millis(ms);
+            match r.next(now, None) {
+                Next::Draw(why) => {
+                    assert_eq!(why, "tick");
+                    r.drew(now);
+                    frames += 1;
+                }
+                Next::Float => {
+                    r.floated(now);
+                    floats += 1;
+                }
+                Next::Idle(until) => assert!(until > now && until <= now + SLOW_TICK),
+            }
+        }
+        assert_eq!(frames, 10, "he makes the whole window draw more");
+        assert!((18..=30).contains(&floats), "{floats}");
+        // Input still comes first, and with him away the window sleeps.
+        r.wake(t0 + Duration::from_secs(1), "input");
+        assert_eq!(r.next(t0 + Duration::from_secs(1), None), Next::Draw("input"));
+        float(false);
+        let mut r = Redraw::default();
+        r.drew(t0);
+        assert_eq!(r.next(t0 + SLOW_TICK, None), Next::Idle(t0 + TICK));
     }
 
     #[test]

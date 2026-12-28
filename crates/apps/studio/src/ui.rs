@@ -814,6 +814,7 @@ impl Studio {
         self.lips_face.end_frame(gpu);
         self.restart_scroll_end(app);
         let drawing = crate::perf::take_drawing();
+        crate::perf::float(drawing.floats);
         let loading = self.moving(app, own);
         self.settling = drawing.settling.or(loading);
         self.busy = drawing.redraw.or(loading).or_else(|| app.audition.is_playing().then_some("sound"));

@@ -52,6 +52,7 @@ mocap-desk = { path = "crates/tools/mocap-desk" }
 game-values = { path = "crates/tools/game-values" }
 face-desk = { path = "crates/tools/face-desk" }
 spark-motion = { path = "crates/tools/spark-motion" }
+spark-portrait = { path = "crates/tools/spark-portrait" }
 spark-guide = { path = "crates/tools/spark-guide" }
 map = { path = "crates/formats/map" }
 assets = { path = "crates/platform/assets" }

@@ -969,6 +969,9 @@ struct Win {
     title: String,
     /// The Game panel popped out (`GameWin`), while it is.
     game: Option<GameWin>,
+    /// The last frame without Guilty Spark, so that he can float over it
+    /// (docs/apps/studio/spark.md, "What the float costs").
+    layer: spark_portrait::layer::Layer,
     /// When this window last drew a frame: the Game window draws alone
     /// only while it does not (`Win::redraw_game_alone`).
     drew: std::time::Instant,
@@ -1054,8 +1057,9 @@ impl Win {
         .map_err(imgui_err)?;
         // The exact sRGB curve on an sRGB target, as `theme::clear_colour` decodes.
         renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
-        let studio = Studio::new(fonts);
+        let mut studio = Studio::new(fonts);
         studio.can_read_picture();
+        studio.floats_spark();
         Ok(Self {
             #[cfg(all(target_os = "macos", feature = "rules-web"))]
             rules: Default::default(),
@@ -1076,6 +1080,7 @@ impl Win {
             pads: studio::pads::Pads::default(),
             title,
             game: None,
+            layer: Default::default(),
             drew: std::time::Instant::now(),
             covered: false,
             restart_blocked: false,
@@ -1135,6 +1140,24 @@ impl Win {
         }
         studio::perf::end_frame();
         r
+    }
+
+    /// Guilty Spark a moment later, over the last frame. Nothing else is
+    /// built or drawn.
+    fn float(&mut self) {
+        if !self.layer.keeps() {
+            return;
+        }
+        let _t = studio::perf::span("ui.spark.float");
+        let Some(him) = self.studio.spark_drift(&self.device, &self.queue) else { return };
+        let wgpu::CurrentSurfaceTexture::Success(frame) = self.surface.get_current_texture() else { return };
+        if !self.layer.has(&frame.texture) {
+            return;
+        }
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.layer.put(&self.device, &mut enc, &frame.texture, Some(him));
+        self.queue.submit([enc.finish()]);
+        self.queue.present(frame);
     }
 
     /// The Game window's frame, when it is open.
@@ -1319,7 +1342,14 @@ impl Win {
             (None, Some(f)) => &f.texture,
             (None, None) => unreachable!("a frame, or a capture, is drawn"),
         };
-        let view = target.create_view(&Default::default());
+        // He is not in the interface's own picture: a window at rest keeps
+        // that one, and he floats over it until the next frame.
+        let him = self.studio.spark_put();
+        let rests = shot.is_none() && studio::perf::with(|r| r.reason == "tick");
+        let view = match him {
+            Some(_) if rests => self.layer.page(&self.device, target),
+            _ => target.create_view(&Default::default()),
+        };
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1350,6 +1380,11 @@ impl Win {
                     FramebufferExtent::from_texture(target),
                 )
                 .map_err(imgui_err)?;
+        }
+        match him {
+            Some(him) if rests => self.layer.put(&self.device, &mut enc, target, Some(him)),
+            Some(him) => self.layer.over(&self.device, &mut enc, target, him),
+            None => self.layer.forget(),
         }
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         if app.rules_view.enabled {
@@ -2140,6 +2175,15 @@ impl ApplicationHandler for Runner {
                 w.window.request_redraw();
                 if let Some(game) = &w.game {
                     game.side.window.request_redraw();
+                }
+            }
+            studio::perf::Next::Float => {
+                self.redraw.floated(now);
+                event_loop.set_control_flow(ControlFlow::WaitUntil(now));
+                if let Some(w) = self.win.as_mut()
+                    && !w.covered
+                {
+                    w.float();
                 }
             }
             studio::perf::Next::Idle(until) => {
