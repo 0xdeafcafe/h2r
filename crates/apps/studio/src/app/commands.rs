@@ -43,6 +43,7 @@ pub(crate) enum MenuCommand {
     FrameAll,
     FocusSelected,
     Overlay,
+    Restart,
     Quit,
 }
 
@@ -69,7 +70,7 @@ impl MenuItem {
 }
 
 impl MenuCommand {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Save,
         Self::SavePlaylist,
         Self::Undo,
@@ -83,6 +84,7 @@ impl MenuCommand {
         Self::FrameAll,
         Self::FocusSelected,
         Self::Overlay,
+        Self::Restart,
         Self::Quit,
     ];
 
@@ -148,6 +150,7 @@ impl MenuCommand {
                 Action::SetOverlay(!app.overlay_shown()),
                 (!app.compare().is_some_and(|c| c.view.is_ok())).then_some("Open a Halo 1 level to compare first"),
             ),
+            Self::Restart => (Action::RestartStudio, (!app.update.can_relaunch()).then_some("Only the open window can start again")),
             Self::Quit => (Action::Quit, None),
         };
         let def = catalogue::command(self);

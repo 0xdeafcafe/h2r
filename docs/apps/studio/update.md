@@ -15,7 +15,7 @@ Switch: none.
 
 **Restart when built** in Settings is on by default for dev builds. A
 completed Cargo Studio unit prompts an automatic restart. Studio puts
-**Update ready · Restart** in the status bar and defers the restart while
+**Restart to update** in the title row, beside the search box, and defers the restart while
 a drag, dialog, text field, or document load is active. The setting is
 available while a restart waits, and the bar also offers manual restart.
 Installed executables offer a manual restart. Cargo's receipt covers the

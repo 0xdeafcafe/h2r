@@ -37,7 +37,7 @@ enum Does {
     Game,
     Profiler,
     RecoverDraft,
-    Restart(Restart),
+    RestartGame,
     /// The Devices page, at the device this names.
     Device,
 }
@@ -144,15 +144,12 @@ impl Studio {
             cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-nothing", "Nothing open", "Open a level, a tag or a package") });
         }
         // The kit fits cells from the right, so a restart stays beside the game
-        // even when document facts have to give way.
+        // even when document facts have to give way. ick's own is in the title
+        // row.
         let compact = area.width() < size::DIALOG_WIDTH * 2.0;
-        for item in app.update.bar_items() {
-            let (id, short) = match item.kind {
-                Restart::Studio => ("update-Studio", "Restart ick"),
-                Restart::Game => ("update-Game", "Restart game"),
-            };
-            let (words, tip) = if compact { (short, format!("{}\n{}", item.label, item.tip)) } else { (item.label, item.tip) };
-            cells.push(Cell { icon: Some(Icon::Repeat), ..Cell::new(Does::Restart(item.kind), id, words, tip) });
+        for item in app.update.bar_items().into_iter().filter(|item| item.kind == Restart::Game) {
+            let (words, tip) = if compact { ("Restart game", format!("{}\n{}", item.label, item.tip)) } else { (item.label, item.tip) };
+            cells.push(Cell { icon: Some(Icon::Repeat), ..Cell::new(Does::RestartGame, "update-Game", words, tip) });
         }
         if app.recovered_draft().is_some() && app.browsing().is_none() {
             cells.push(Cell {
@@ -264,8 +261,7 @@ impl Studio {
                 app.devices.picked = edited.map(|(id, _)| id);
                 crate::ui::screens::devices::open(app);
             }
-            Some(Does::Restart(Restart::Studio)) => app.dispatch(Action::RestartStudio),
-            Some(Does::Restart(Restart::Game)) => self.restart_game(),
+            Some(Does::RestartGame) => self.restart_game(),
             Some(Does::Game | Does::Nothing | Does::RecoverDraft) | None => {}
         }
         let ([_, top], [right, _]) = area.pad(Pad { right: space::ICON, ..Pad::default() }).corners();
@@ -328,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn restart_is_available_beside_the_game_at_both_widths() {
+    fn a_new_ick_waits_in_the_title_row_at_both_widths() {
         use crate::script::{Button, Step};
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         for width in [640.0, 1440.0] {
@@ -336,9 +332,11 @@ mod tests {
             let mut app = App::new();
             app.update.require_restart("the redraw mode");
             h.frames(&mut app, 4).unwrap();
-            let restart = "##status-row>###update-Studio";
-            h.scene.find(restart).unwrap();
-            assert!(h.scene.find("##studio-bar>###update-Studio").is_err());
+            let restart = "##title-row>###title-update";
+            let (update, _) = h.scene.find(restart).unwrap();
+            let (find, _) = h.scene.find("##title-row>###bar-studio").unwrap();
+            assert!(update[2] <= find[0], "it runs into the search box");
+            assert!(h.scene.find("##status-row>###update-Studio").is_err());
             h.step(&mut app, &Step::Click(restart.into(), Button::Left)).unwrap();
             assert!(app.update.relaunch_requested());
         }
