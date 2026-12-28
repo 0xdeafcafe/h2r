@@ -4,8 +4,11 @@
 //!
 //! The level's own water (`water.json`) says it for each body
 //! (`water_edit::Halo`). Water the level came with and placed rectangles have
-//! a style in `water/<map>.water.yaml` ([`super::water`]), where none is
-//! water as it was made. Both change in one step of Undo.
+//! a style in `water/<map>.water.yaml` ([`super::water`]). Both change in one
+//! step of Undo.
+//!
+//! What is made next is the one that was picked last, on any level. Until one
+//! is, it is the usual one of the level (`Halo::usual_on`).
 
 use water_edit::{Body, LEVEL, Level, Look, Op, Waters};
 
@@ -55,12 +58,17 @@ fn all_ops(waters: &Waters, level: bool, of: Halo) -> Vec<Op> {
 impl App {
     /// Whose water is made next.
     pub fn water_next_of(&self) -> Halo {
-        *self.water_of.now()
+        self.water_of.now().unwrap_or_else(|| self.water_usual_of())
+    }
+
+    /// Whose new water is on this level until somebody picks.
+    pub fn water_usual_of(&self) -> Halo {
+        self.session.source_identity().map_or_else(Halo::default, |(_, scenario)| Halo::usual_on(scenario))
     }
 
     /// The next water is `of`'s, in this level and in the ones opened after.
     pub fn water_next_is(&mut self, of: Halo) -> Result<(), String> {
-        self.water_of.change(|kept| *kept = of).map_err(|e| format!("What new water is could not be kept: {e}"))?;
+        self.water_of.change(|kept| *kept = Some(of)).map_err(|e| format!("What new water is could not be kept: {e}"))?;
         if self.water_off().is_none() {
             self.desk_mut().water_set_new_style(of.id())?;
         }
@@ -73,7 +81,7 @@ impl App {
         let level = self.water_everywhere().then(|| self.level_water().map_or_else(Halo::default, |w| w.level.of));
         let bodies = self.level_water().map_or(&[][..], |w| &w.bodies);
         let placed = self.water.doc().surfaces.iter().map(|s| style(&placed_key(&s.id)));
-        let came = self.water.built_in.iter().map(|b| style(&b.id));
+        let came = self.water.built_in.iter().map(|b| Halo::known(self.water_drawn_as(b)));
         level.into_iter().chain(bodies.iter().map(|b| b.of)).map(Some).chain(placed).chain(came).collect()
     }
 
@@ -126,12 +134,17 @@ impl App {
         format!("All water in this level is {name} water{short}")
     }
 
-    /// The water of all low ground is about to be made: it is what is made
-    /// next too. It is no step of its own, for there is no water to see it on.
-    pub(super) fn water_level_begins(&mut self) -> Result<(), String> {
+    /// Dry low ground was put under water, by the Water tool, the Ground tool or
+    /// an agent: that water is what is made next too. It is no step of its own:
+    /// the ground has the step the water came with. Once a frame, and at once
+    /// where the answer says whose it is.
+    pub(crate) fn water_flooded(&mut self) -> Result<(), String> {
+        if !std::mem::take(&mut self.water.flooded) {
+            return Ok(());
+        }
         let of = self.water_next_of();
         let level = self.level_water().map(|w| w.level.clone()).unwrap_or_default();
-        if self.water_everywhere() || level.of == of {
+        if level.of == of {
             return Ok(());
         }
         level_water::unlisted(self, &[Op::Level { level: Level { of, ..level } }]).map(drop)
@@ -140,6 +153,10 @@ impl App {
     /// Whose the picked water is, or the next one's; none for water drawn as
     /// it was made.
     pub fn water_picked_of(&self) -> Option<Halo> {
+        let own = self.water.builtin_selected.as_ref();
+        if let Some(own) = own.and_then(|id| self.water.built_in.iter().find(|b| b.id == *id)) {
+            return Halo::known(self.water_drawn_as(own));
+        }
         if let Some(key) = self.water.selected_key() {
             return Halo::known(self.water.style_of(&key));
         }

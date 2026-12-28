@@ -13,8 +13,9 @@
 //!
 //! Any water, placed or the level's own ([`BuiltIn`], as the level's tags
 //! have it or a running game lists it), can take a Halo game's style. A style is an
-//! override in the document's `styles`; the water's look is never changed
-//! by it, so Original is the absence of an entry.
+//! entry in the document's `styles`; the water's look is never changed by it.
+//! Original is an entry too. The level's own water with no entry is as nobody
+//! chose ([`DEFAULT`]): Halo 3's on a Halo 2 level under Evolve.
 //!
 //! The pointer is `viewport::water_tool`; `water.*` (`api::water`) calls the
 //! functions here.
@@ -27,6 +28,7 @@ mod own;
 
 use super::App;
 use super::step_order::{Steps, next_on};
+use crate::play::engine::Lighting;
 use crate::viewport::desk::{Desk, DeskMut};
 
 /// A gesture in progress. The shown water is the document with it
@@ -57,8 +59,13 @@ pub struct BuiltIn {
     pub centre: Vec3,
 }
 
-/// The style that leaves a water as it was made: no entry in the document.
-pub const ORIGINAL: &str = "original";
+/// The style that leaves a water as it was made.
+pub use level_packs::water_authored::ORIGINAL;
+
+/// What a water of the level's own has where nobody chose a style: no entry in
+/// the document, and [`level_packs::water_authored::usual_style`] for the
+/// Evolve lighting. Water that was placed always has one.
+pub const DEFAULT: &str = "default";
 
 /// Every style, as the document and the socket name it, with the selector's
 /// word for it.
@@ -67,8 +74,13 @@ pub const STYLES: [(&str, &str); 4] = [(ORIGINAL, "Original"), ("halo1", "Halo 1
 pub fn checked_builtin_style(style: &str) -> Result<&'static str, String> {
     match style {
         "freshwater" => Ok("freshwater"),
-        _ => checked_style(style),
+        _ => checked_own_style(style),
     }
+}
+
+/// A style, or [`DEFAULT`]: what one water can be given.
+pub fn checked_own_style(style: &str) -> Result<&'static str, String> {
+    if style == DEFAULT { Ok(DEFAULT) } else { checked_style(style) }
 }
 
 pub fn checked_style(style: &str) -> Result<&'static str, String> {
@@ -77,7 +89,7 @@ pub fn checked_style(style: &str) -> Result<&'static str, String> {
 }
 
 pub(super) fn put_style(doc: &mut Doc, key: String, style: &str) {
-    if style == ORIGINAL {
+    if style == DEFAULT {
         doc.styles.remove(&key);
     } else {
         doc.styles.insert(key, style.to_owned());
@@ -134,8 +146,12 @@ pub struct Water {
     pub pick_ray: Option<Ray>,
     /// The look new water takes; none is the level's first look.
     pub look: Option<String>,
-    /// Placement preference for this document. Each new surface saves its own style.
+    /// The style of the next rectangle, chosen for this document over whose
+    /// water is made next. Each new surface saves its own style.
     new_style: Option<&'static str>,
+    /// Low ground was dry and is being put under water: whose that water is is
+    /// to be said ([`App::water_flooded`]).
+    pub(super) flooded: bool,
     pub drag: Option<Drag>,
     /// The water the level has of its own, which a press on the ground makes.
     pub pools: super::pools::Tool,
@@ -165,10 +181,6 @@ pub struct Water {
 }
 
 impl Water {
-    pub fn new_style(&self) -> &'static str {
-        self.new_style.unwrap_or(ORIGINAL)
-    }
-
     /// The document being edited.
     pub fn doc(&self) -> &Doc {
         &self.doc
@@ -261,9 +273,11 @@ impl Water {
         placed || built_in || pool
     }
 
-    /// The style under document key `key`: `original` with no entry.
+    /// The style under document key `key`. With no entry it is [`DEFAULT`] for
+    /// the level's own water, and `original` for one that was placed.
     pub fn style_of(&self, key: &str) -> &str {
-        self.doc.styles.get(key).map_or(ORIGINAL, String::as_str)
+        let unchosen = if key.starts_with("placed:") { ORIGINAL } else { DEFAULT };
+        self.doc.styles.get(key).map_or(unchosen, String::as_str)
     }
 
     /// The document key of the picked water, placed or built-in.
@@ -334,6 +348,9 @@ impl App {
     /// Another level was opened: its water is read, placed and its own,
     /// whatever tool is in hand. Once a frame.
     pub fn water_keep_up(&mut self) {
+        if let Err(why) = self.water_flooded() {
+            self.error(why);
+        }
         self.water_document_keep_up();
         self.water_own_keep_up();
     }
@@ -357,6 +374,22 @@ impl App {
     pub(crate) fn water_read_again(&mut self) {
         if self.water.doc == Doc::default() {
             (self.water.key, self.water.kept_up) = (None, None);
+        }
+    }
+
+    /// The style the next rectangle of water starts with: the one chosen for
+    /// this document, else whose water is made next.
+    pub fn water_new_style(&self) -> &'static str {
+        self.water.new_style.unwrap_or_else(|| self.water_next_of().id())
+    }
+
+    /// What `own` is drawn as: its style, or where nobody chose one, its usual
+    /// one under Evolve and as it was made under Retail.
+    pub fn water_drawn_as<'a>(&'a self, own: &'a BuiltIn) -> &'a str {
+        match self.water.style_of(&own.id) {
+            DEFAULT if self.pairing.engine.lighting_shown() == Lighting::Dynamic => wa::usual_style(&own.look),
+            DEFAULT => ORIGINAL,
+            style => style,
         }
     }
 
@@ -525,14 +558,17 @@ impl DeskMut<'_> {
         Ok(())
     }
 
-    /// Styles the picked water (one undo step); `original` takes its entry
-    /// out. The style it already has changes and writes nothing.
+    /// Styles the picked water (one undo step); [`DEFAULT`] takes its entry
+    /// out, for the level's own only. The style it already has changes and writes nothing.
     pub(crate) fn water_set_style(&mut self, style: &str) -> Result<(), String> {
-        let style = checked_style(style)?;
+        let style = checked_own_style(style)?;
         self.water_follow()?;
         let Some(key) = self.water.selected_key() else {
             return Err("Pick a water first: a style is for one water".to_owned());
         };
+        if style == DEFAULT && self.water.selected.is_some() {
+            return Err("Only water the level came with has a default: choose original, halo1, halo2 or halo3".to_owned());
+        }
         if self.water.style_of(&key) == style {
             return Ok(());
         }
@@ -599,7 +635,7 @@ impl DeskMut<'_> {
         if !self.read().water_looks().contains(&look) {
             return Err(format!("This level has no water look {look:?}: pick one of {}", self.read().water_looks().join(", ")));
         }
-        let style = checked_style(style.unwrap_or(self.water.new_style()))?;
+        let style = checked_style(style.or(self.water.new_style).unwrap_or(self.water_next.id()))?;
         let (mut next, id) = self.water.doc.add(id, rect, height, &look)?;
         put_style(&mut next, placed_key(&id), style);
         self.water_commit(next, format!("add {id}"))?;

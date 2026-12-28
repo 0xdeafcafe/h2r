@@ -218,6 +218,11 @@ fn pistol_copies(store: &Store) -> BTreeMap<TagKey, String> {
         .collect()
 }
 
+/// Whether the store has the weapon, of whatever version.
+pub(super) fn installed(store: &Store) -> bool {
+    destination(&original(WEAP, "plasma pistol")).is_some_and(|k| !store.entries(&k).is_empty())
+}
+
 pub(super) fn install(store: &mut Store, source: &Source) -> Result<Counts> {
     let mut counts = Counts::default();
     if !store

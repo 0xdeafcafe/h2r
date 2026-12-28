@@ -2,7 +2,6 @@
 //! first in the pane; and whose the next one is, on the options bar.
 
 use super::{placed, told};
-use crate::app::water::STYLES;
 use crate::app::water_of::{Halo, own_material};
 use crate::app::{Action, App};
 use crate::ui::kit::tips::Tip;
@@ -13,9 +12,15 @@ use crate::ui::shell::Cx;
 
 const NAME: &str = "Water of";
 
+/// A Halo's name, marked when it is the one water has until somebody picks.
+fn marked(cx: &Cx<'_, '_>, of: Halo) -> String {
+    if of == cx.app.water_usual_of() { format!("{} (default)", of.name()) } else { of.name().to_owned() }
+}
+
 /// The three of them, joined. The one that was pressed.
 fn three(cx: &Cx<'_, '_>, id: &str, ids: [&str; 3], on: Option<Halo>, off: Option<&str>, width: Option<f32>) -> Option<Halo> {
-    let words = Halo::ALL.map(|of| (of.name(), of.about()));
+    let names = Halo::ALL.map(|of| marked(cx, of));
+    let words: [(&str, &str); 3] = std::array::from_fn(|n| (names[n].as_str(), Halo::ALL[n].about()));
     let on = on.and_then(|on| Halo::ALL.iter().position(|of| *of == on)).unwrap_or(usize::MAX);
     let picked = tabs::named_choices(cx.ui, id, &ids, &words, &[off; 3], on, width);
     picked.filter(|n| *n != on).map(|n| Halo::ALL[n])
@@ -46,12 +51,18 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, whole: &mut bool) {
     let on = cx.app.water_picked_of();
     let mut to = None;
     if let Some(key) = cx.app.water.selected_key() {
-        // Water that was there before has one more: as it was made.
+        // It can be as it was made too, and water that came with the level as
+        // nobody chose.
         let style = cx.app.water.style_of(&key).to_owned();
-        if let Some(n) = placed::style(cx, &style) {
-            to = Halo::known(STYLES[n].0);
+        let own = cx.app.water.builtin_selected.as_ref().and_then(|id| cx.app.water.built_in.iter().find(|b| b.id == *id));
+        let picked = match own {
+            Some(own) => placed::own_style(cx, &own.look, &style),
+            None => placed::style(cx, &style),
+        };
+        if let Some(picked) = picked {
+            to = Halo::known(picked);
             if to.is_none() {
-                let done = cx.app.desk_mut().water_set_style(STYLES[n].0);
+                let done = cx.app.desk_mut().water_set_style(picked);
                 told(cx.app, done);
             }
         }

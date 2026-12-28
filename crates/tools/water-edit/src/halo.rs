@@ -8,6 +8,9 @@ use crate::look::{Look, Waves};
 /// As clear as a look can be, in world units.
 const CLEAR: f32 = 1_000.0;
 
+/// How the tags of a level converted from Halo 1 begin.
+const HALO1: &str = "halo1\\";
+
 /// The Halo a water is drawn as.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,6 +55,14 @@ impl Halo {
             Halo::Halo2 => "Flat and clear: what is under it wavers",
             Halo::Halo3 => "Waves that rise and break, foam, and a bed that goes dark with depth",
         }
+    }
+
+    /// Whose new water is on the level at `scenario`, its scenario's tag, until
+    /// somebody picks: Halo 1's on a level converted from Halo 1, else Halo 3's,
+    /// a Halo 2 level's too.
+    pub fn usual_on(scenario: &str) -> Halo {
+        let start = scenario.get(..HALO1.len());
+        if start.is_some_and(|start| start.eq_ignore_ascii_case(HALO1)) { Halo::Halo1 } else { Halo::Halo3 }
     }
 
     /// Whether it is the one a document leaves out.

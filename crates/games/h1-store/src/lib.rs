@@ -38,4 +38,4 @@ pub use level_store::away;
 pub use level_store::{CLOUDS_FILE, LevelEntry, LevelInfo, MENU_PICTURE, PREVIEW_FILES, RallyPoint, View, WORLD_FILE, clouds_path, level_dir, preview_path, world_path};
 pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
 pub use store::room::{Going, Weights};
-pub use store::{Action, IndexEntry, LEVEL_OWN, Outcome, RAW_GRACE, SWEEP_GRACE, SourceInfo, Store, Swept, level_own};
+pub use store::{Action, Held, IndexEntry, LEVEL_OWN, Outcome, RAW_GRACE, Recipe, SWEEP_GRACE, SourceInfo, Store, Swept, level_own};

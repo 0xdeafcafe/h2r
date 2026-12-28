@@ -62,6 +62,7 @@ weapon on a Halo 2 map is the disc's.
 <store>/halo1/errors.txt           per level: its named conversion errors (each with the converters' version) and refusals
 <store>/halo1/revision             SHA-256 over the index and the level entries
 <store>/halo1/converter            the converters' version the sources were imported under
+<store>/halo1/recipes              per level: a hash of each thing it was made from
 ```
 
 **Errors.** A Halo 1 tag no converter handles is an error naming the level,

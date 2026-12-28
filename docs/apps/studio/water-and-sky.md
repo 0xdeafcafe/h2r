@@ -357,7 +357,10 @@ Any level can have the water of any of the three. `Body::of` and `Level::of`
 (`water_edit::Halo`) say whose a sheet, a lake, a stream or the low ground is,
 and the game draws it with that Halo's own preset
 ([water.md](../../engine/native-render/water.md#sheets)). A document says
-nothing for Halo 3's, which is what water is until it is told otherwise.
+nothing for Halo 3's, which is what water is until it is told otherwise. New
+water of every kind starts as the Halo picked last, a rectangle and flooded low
+ground too. With none picked it starts as Halo 3's, or as Halo 1's on a level
+from Halo 1 (`Halo::usual_on`), and the list marks that one **(default)**.
 
 | Water of | Has | Off in the pane, with why |
 |---|---|---|
@@ -368,7 +371,7 @@ nothing for Halo 3's, which is what water is until it is told otherwise.
 | Where | What it changes |
 |---|---|
 | **Water of** on the options bar | water about to be made. It is remembered for every level (`water-of.json`) |
-| **Water of** in the pane | the picked water. A rectangle of [`water.add`](water.md) and water the level came with have **Original** too, as they were made |
+| **Water of** in the pane | the picked water. A rectangle of [`water.add`](water.md) and water the level came with have **Original** too, as they were made. Water the level came with has **Default** as well, which goes by the lighting ([water.md](water.md#styles)) |
 | **All water in this level** ticked | a pick is for all of it and for what is made next, as one step of Undo (`App::water_all_is`) |
 | "halo 3 water" in the search, `level_water.of` | the same |
 

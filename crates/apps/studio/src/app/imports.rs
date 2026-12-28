@@ -495,7 +495,7 @@ pub fn log_all(text: &str, errors: &BTreeMap<String, Vec<String>>) -> Vec<LogLin
                 wrong = of.iter().filter_map(|e| e.split_once(' ')?.1.split_once(": ")).collect();
             }
             let told = |(path, why): &(&str, &str)| line.contains(path) && line.contains(why);
-            let bad = line.contains("NOT listed") || line.trim_start().starts_with("error ") || wrong.iter().any(told);
+            let bad = line.contains("NOT listed") || line.contains("could not be converted") || line.trim_start().starts_with("error ") || wrong.iter().any(told);
             let time = time.filter(|_| head.is_some()).unwrap_or_default();
             LogLine { words: head.unwrap_or(line).to_owned(), level: level.clone(), head: head.is_some(), bad, time, at }
         })

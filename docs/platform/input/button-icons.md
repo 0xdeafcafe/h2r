@@ -386,8 +386,8 @@ wide, the barrel to the right. They use the alpha levels 0, 3, 4, 7, 8, 11,
    18..=23 pixels tall and at most 100 wide, so a tall weapon is shrunk and the
    sniper rifle, which would be wider than 100, is drawn a little squeezed.
 
-The import draws each weapon of every source it opens, imported already or
-not, that the set lacks. A weapon that cannot be drawn is named in the import's
+The import draws each weapon of every source it opens that the set lacks. A
+level that is unchanged is opened for this only when there is no set yet. A weapon that cannot be drawn is named in the import's
 output: the Custom Edition plasma cannon is stored with vertex type 4, whose
 vertex entry is outside the tag memory the reader follows, so it reads as
 `unsupported: cache vertex type 4` ([models.md](../../games/h1/objects/models.md))

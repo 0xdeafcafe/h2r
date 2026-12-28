@@ -416,8 +416,8 @@ pub struct AirParams {
 pub struct WaterParams {
     /// The open they are of; refused for another.
     pub serial: u64,
-    /// The style of each water that has another than its own, by its ID
-    /// (`bsp:<structure checksum>:<index>`,
+    /// The style of each water somebody chose one for, `original` too, by its
+    /// ID (`bsp:<structure checksum>:<index>`,
     /// `level_packs::water_authored::Doc::styles`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub styles: BTreeMap<String, String>,

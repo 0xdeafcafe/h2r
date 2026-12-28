@@ -258,13 +258,14 @@ The game opens a level by its scenario basename (`a30`, `bloodgulch`) as
 
 ### When it converts again
 
-A source whose SHA-256 is in the store's `sources.txt` under the current
-converters' version is skipped; `--force` converts all. **Bump the converters'
+A level the store holds as the import would make it is left alone
+([asset-store.md](../asset-store.md), "What makes a level unchanged");
+`--force` converts all. **Bump the converters'
 version in the commit that changes what they write** (`h1-convert`,
 `h1-campaign`, `h1-objects`, `h1-assets`, or the map builder). `--follow`
 builds each new commit, so the next F5 after such a merge imports again. A
-failed level is not listed and is named in `errors.txt`; a converter-bug
-failure stays until the converter changes.
+failed level is not listed and is named in `errors.txt`; each import tries it
+again.
 
 Tests: `cmd-h1` `h1_import_tests` (switch; finding `halo1.iso` in any case or
 by its XBE, never the game disc or `mappack.iso`) and `h1_import::import_tests`;

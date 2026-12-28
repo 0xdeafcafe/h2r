@@ -32,6 +32,7 @@ use crate::app::building::BuildingTool;
 use crate::app::modeling::Modeling;
 use crate::app::terrain::TerrainTool;
 use crate::app::water::Water;
+use crate::app::water_of::Halo;
 use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
 
@@ -239,6 +240,8 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) loaded_map: Option<&'a str>,
     /// Water.
     pub(crate) water: &'a mut Water,
+    /// Whose water is made next.
+    pub(crate) water_next: Halo,
     /// Ground and Paint.
     pub(crate) terrain: &'a mut TerrainTool,
     pub(crate) building: &'a mut BuildingTool,

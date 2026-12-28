@@ -190,3 +190,16 @@ fn a_sources_state_is_what_the_store_holds_of_it() {
     assert_eq!(source_state("installing", 30, 30), "converting");
     assert_eq!(source_state("new", 0, 0), "not_converted");
 }
+
+/// The log ends by saying how the import went, under a heading of its own and
+/// not under the last level's.
+#[test]
+fn a_log_ends_with_how_the_import_went() {
+    let text = "== a10 ==\na10: unchanged\n== after the levels ==\nHalo 1: 9 levels unchanged, 1 level could not be converted\n";
+    let lines = log_all(text, &BTreeMap::new());
+    let last = lines.last().unwrap();
+    assert_eq!((last.level.as_deref(), last.bad), (Some("after the levels"), true));
+    assert_eq!(log_lines(text, Some("a10"), 9), ["a10: unchanged"]);
+    let good = log_all("== after the levels ==\nHalo 1: nothing new, all 29 levels were already converted\n", &BTreeMap::new());
+    assert!(!good.last().unwrap().bad);
+}

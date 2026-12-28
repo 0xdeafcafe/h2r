@@ -148,8 +148,8 @@ fn disc_prefetch_hashes_the_compressed_bytes_and_preserves_plan_order() {
     let index = DiscIndex::from(&original);
     let sources = ["gamma", "alpha", "bravo"].map(|stem| source(stem, SourceKind::Disc));
     let mut seen = Vec::new();
-    prefetch(sources.iter().collect(), Some(&index), &[], &Arc::default(), |(s, opened)| {
-        let opened = opened?;
+    prefetch(sources.iter().collect(), Some(&index), &[], &Arc::default(), &BTreeMap::new(), |(s, read)| {
+        let Read::Opened(opened) = read? else { panic!("{} was not opened", s.stem) };
         // Shared asset extraction can seek the original reader while
         // workers read other entries from their own handles.
         let entry = original.disc.map(&s.stem).unwrap();
@@ -164,7 +164,7 @@ fn disc_prefetch_hashes_the_compressed_bytes_and_preserves_plan_order() {
 }
 
 #[test]
-fn a_bad_prefetched_source_is_reported_in_place_and_does_not_block_cache_hits() {
+fn a_bad_prefetched_source_is_reported_in_place_and_does_not_block_the_others() {
     let ce = ce_folder("alpha");
     let mut file = std::fs::read(ce.path().join("alpha.map")).unwrap();
     // Discovery sees a valid header. Opening the map finds a short body.
@@ -175,14 +175,15 @@ fn a_bad_prefetched_source_is_reported_in_place_and_does_not_block_cache_hits() 
     let none = data.path().join("no-halo2.iso");
     let dirs = [ce.path().to_owned()];
     let request = request(data.path(), &dirs, &none);
-    for rerun in [false, true] {
+    for _ in 0..2 {
         let summary = import(&request, &mut |_| {}).unwrap();
         let order: Vec<_> = summary.sources.iter().map(|s| s.stem.as_str()).collect();
         assert_eq!(order, ["alpha", "broken", "zulu"]);
         let LevelResult::Refused(why) = &summary.sources[1].result else { panic!("short map accepted") };
         assert!(why[0].contains("broken.map"), "{why:?}");
         for i in [0, 2] {
-            assert_eq!(matches!(summary.sources[i].result, LevelResult::Skipped(_)), rerun);
+            // Tried both times: neither has a level to be built with.
+            assert!(matches!(summary.sources[i].result, LevelResult::Refused(_)));
         }
         let store = Store::open(content::store::tags_root(data.path())).unwrap();
         let names: Vec<_> = store.sources().into_iter().map(|s| s.name).collect();
@@ -311,8 +312,8 @@ fn a_map_prints_one_short_line() {
     };
     r.stages.level.time = std::time::Duration::from_millis(1500);
     assert_eq!(r.console_line(), "a10: 1.5 s, new 5, reused 3, 3 error(s); level imported");
-    r.result = LevelResult::Skipped("imported already".into());
-    assert_eq!(r.console_line(), "a10: imported already");
+    r.result = LevelResult::Skipped(UNCHANGED.into());
+    assert_eq!(r.console_line(), "a10: unchanged");
 }
 
 fn request<'a>(data: &'a Path, ce: &'a [PathBuf], h2: &'a Path) -> Request<'a> {
@@ -330,10 +331,10 @@ fn request<'a>(data: &'a Path, ce: &'a [PathBuf], h2: &'a Path) -> Request<'a> {
 }
 
 /// Without exported gameplay tags the level cannot be built. The
-/// import names why, and a second import of the unchanged map converts
-/// nothing again.
+/// import names why, and a second import tries the level again: only one
+/// that is in the store without errors is left alone.
 #[test]
-fn a_level_that_cannot_convert_is_listed_with_its_error_and_a_rerun_skips_the_source() {
+fn a_level_that_cannot_convert_is_listed_with_its_error_and_a_rerun_tries_it_again() {
     let ce = ce_folder("alpha");
     let data = tempfile::tempdir().unwrap();
     let none = data.path().join("no-halo2.iso");
@@ -351,16 +352,8 @@ fn a_level_that_cannot_convert_is_listed_with_its_error_and_a_rerun_skips_the_so
     assert!(store.level("alpha").is_none());
     assert!(store.refused_levels().contains_key("alpha"), "listed in errors.txt");
     assert!(errors_text(&store).contains("alpha: NOT listed"));
-    // The source is recorded; the same maps under the same converters are
-    // not converted again.
     let again = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
-    assert_eq!(again.sources[0].result, LevelResult::Skipped("imported already".into()));
-    assert_eq!(again.sources[0].counts, Counts::default());
-    // `--force` converts it again.
-    let mut forced = request(data.path(), &dirs, &none);
-    forced.force = true;
-    let third = import(&forced, &mut |_| {}).unwrap();
-    assert!(matches!(third.sources[0].result, LevelResult::Refused(_)));
+    assert!(matches!(again.sources[0].result, LevelResult::Refused(_)));
 }
 
 #[test]
@@ -574,35 +567,6 @@ fn a_forced_import_drops_errors_of_an_older_converter_and_stamps_its_own() {
     assert_eq!(store.error_converter("alpha", key), Some(converter_version().as_str()));
 }
 
-/// Rule 1: a done source whose level is not listed and is refused for no
-/// error of its own is imported again, not skipped.
-#[test]
-fn a_done_source_refused_for_no_error_of_its_own_is_imported_again() {
-    let ce = ce_folder("alpha");
-    let data = tempfile::tempdir().unwrap();
-    let none = data.path().join("no-halo2.iso");
-    let dirs = [ce.path().to_owned()];
-    import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
-    // alpha is refused for its own error: skipped.
-    let again = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
-    assert_eq!(again.sources[0].result, LevelResult::Skipped("imported already".into()));
-    // Its error cleared (the key stored from another source): imported again.
-    let root = content::store::tags_root(data.path());
-    let mut store = Store::open(&root).unwrap();
-    let keys: Vec<TagKey> = store.refused_levels()["alpha"].clone();
-    for k in &keys {
-        store.clear_errors(k);
-    }
-    store.commit().unwrap();
-    drop(store);
-    let third = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
-    assert!(
-        matches!(third.sources[0].result, LevelResult::Refused(_)),
-        "{:?}",
-        third.sources[0].result
-    );
-}
-
 /// Rule 3: Halo PC's levels import before the community's, whatever their
 /// names, so an official source converts a key both hold first.
 #[test]
@@ -775,4 +739,119 @@ fn bloodgulch_builds_its_level_from_exported_tags() {
         assert!(tags.reaches.iter().any(|key| key.group == FourCC(*group)), "{group:?}");
     }
     assert!(tags.templates.iter().all(|key| !matches!(&key.group.0, b"sbsp" | b"ltmp" | b"scnr")));
+}
+
+/// A data root whose store holds the community level `alpha` as this import
+/// would make it, and the folder its map is in.
+struct HeldLevel {
+    data: tempfile::TempDir,
+    ce: tempfile::TempDir,
+}
+
+impl HeldLevel {
+    fn new() -> Self {
+        let (data, ce) = (tempfile::tempdir().unwrap(), ce_folder("alpha"));
+        let root = content::store::tags_root(data.path());
+        let mut store = Store::open(&root).unwrap();
+        std::fs::write(root.join("extract.toml"), "extractor = 1").unwrap();
+        std::fs::create_dir_all(root.join("maps")).unwrap();
+        let list = tags::repo::store::Manifest { map: "shared".into(), ..Default::default() };
+        std::fs::write(root.join("maps/shared.txt"), list.to_text()).unwrap();
+        let dirs = [ce.path().to_owned()];
+        let s = ce_sources(ce.path()).unwrap().remove(0);
+        let scnr = k(b"scnr", "levels\\alpha\\alpha");
+        store.put(&s, 1, &tag(&scnr, &[]), hash(1)).unwrap();
+        store
+            .add_level(LevelEntry {
+                stem: s.stem.clone(),
+                kind: s.level,
+                source: s.kind,
+                sandbox: NATIVE.into(),
+                scenario: scnr,
+                variants: BTreeMap::new(),
+                info: Default::default(),
+            })
+            .unwrap();
+        let sha: [u8; 32] = Sha256::digest(std::fs::read(s.file.as_ref().unwrap()).unwrap()).into();
+        let halo2 = DiscRef::Path(data.path().join("no-halo2.iso"));
+        let made = recipe::Ingredients::new(&root, None, &halo2, &dirs).recipe(&s, &sha, None, &store).unwrap();
+        store.level_made(&s.stem, made);
+        store.add_source(&s, "alpha.map", &sha, std::slice::from_ref(&s.stem)).unwrap();
+        store.set_converter(&converter_version()).unwrap();
+        Self { data, ce }
+    }
+
+    /// What an import, as `ask` changes it, made of the level, and what it
+    /// said.
+    fn import(&self, ask: impl FnOnce(&mut Request)) -> (LevelResult, Vec<String>) {
+        let (dirs, none) = ([self.ce.path().to_owned()], self.data.path().join("no-halo2.iso"));
+        let mut r = request(self.data.path(), &dirs, &none);
+        ask(&mut r);
+        let mut said = Vec::new();
+        let sum = import(&r, &mut |s| said.push(s)).unwrap();
+        (sum.sources[0].result.clone(), said)
+    }
+}
+
+#[test]
+fn a_level_held_as_it_would_be_made_is_unchanged_and_the_import_says_so_plainly() {
+    let held = HeldLevel::new();
+    for _ in 0..2 {
+        let (result, said) = held.import(|_| {});
+        assert_eq!(result, LevelResult::Skipped(UNCHANGED.into()), "{said:?}");
+        assert_eq!(said.last().unwrap(), "Halo 1: nothing new, the level was already converted");
+        assert!(!said.iter().any(|l| l.contains("reused")), "counts are the log's: {said:?}");
+        let log = content::store::tags_root(held.data.path()).join("halo1/import.log");
+        let log = std::fs::read_to_string(log).unwrap();
+        assert!(log.contains("Halo 1: nothing new"), "{log}");
+    }
+}
+
+#[test]
+fn a_level_is_converted_when_asked_or_when_anything_it_is_made_from_moved() {
+    let converts = |ask: fn(&mut Request), change: fn(&HeldLevel)| {
+        let held = HeldLevel::new();
+        change(&held);
+        let (result, said) = held.import(ask);
+        !matches!(result, LevelResult::Skipped(_)) && !said.iter().any(|l| l.contains("nothing new"))
+    };
+    assert!(!converts(|_| {}, |_| {}));
+    assert!(converts(|r| r.force = true, |_| {}), "--force");
+    assert!(converts(|r| r.verify_memo = true, |_| {}), "--verify-memo");
+    assert!(converts(|_| {}, |h| {
+        let file = h.ce.path().join("alpha.map");
+        let mut bytes = std::fs::read(&file).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(file, bytes).unwrap();
+    }), "its map");
+    assert!(converts(|_| {}, |h| std::fs::write(h.ce.path().join("sounds.map"), "other").unwrap()), "the maps beside it");
+    assert!(converts(|_| {}, |h| {
+        std::fs::write(content::store::tags_root(h.data.path()).join("extract.toml"), "extractor = 2").unwrap();
+    }), "Halo 2's tags");
+    assert!(converts(|_| {}, |h| {
+        let mut store = Store::open(content::store::tags_root(h.data.path())).unwrap();
+        store.put(&source("a10", SourceKind::Disc), 1, &tag(&k(b"bitm", "sky"), &[]), hash(5)).unwrap();
+        store.commit().unwrap();
+    }), "the disc's tags");
+    assert!(converts(|_| {}, |h| {
+        let mut store = Store::open(content::store::tags_root(h.data.path())).unwrap();
+        let file = store.repo().path_of(&k(b"scnr", "levels\\alpha\\alpha"), None);
+        std::fs::remove_file(file).unwrap();
+    }), "a file of it gone");
+}
+
+/// A map whose file is the one its level was made from is not opened.
+#[test]
+fn a_known_map_is_hashed_and_not_opened() {
+    let ce = ce_folder("alpha");
+    let s = ce_sources(ce.path()).unwrap().remove(0);
+    let file = s.file.clone().unwrap();
+    // Not a map any more: opening it would fail.
+    std::fs::write(&file, b"no map").unwrap();
+    let sha: [u8; 32] = Sha256::digest(b"no map").into();
+    let dirs = [ce.path().to_owned()];
+    let read = |known| read_source(None, &s, &dirs, &Arc::default(), known);
+    assert!(matches!(read(Some(&sha)), Ok(Read::Same(h)) if h == sha));
+    assert!(read(Some(&[0; 32])).is_err());
+    assert!(read(None).is_err());
 }

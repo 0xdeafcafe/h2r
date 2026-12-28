@@ -19,6 +19,7 @@ use map::FourCC;
 use tags::repo::{Body, LooseTag, Node, TagKey, Tree, Value};
 
 mod bridge;
+mod made;
 mod memo;
 
 fn g(s: &[u8; 4]) -> FourCC {
@@ -1052,26 +1053,6 @@ fn a_key_converted_again_clears_its_errors_and_refusals_in_every_level() {
     s.record_error("timberland", &other, "boom again").unwrap();
     assert!(s.is_errored_in("timberland", &other));
     assert!(!s.is_errored_in("dangercanyon", &other), "dropped as dangercanyon ran again");
-}
-
-/// Rule 1: a done source whose level is refused for a key it has no error
-/// of its own for is imported again; one refused for its own error is not.
-#[test]
-fn a_level_refused_for_another_levels_error_is_imported_again() {
-    let (_d, mut s) = open();
-    let x = k("weapons\\x");
-    let a = src(SourceKind::Disc, "a10");
-    let (scnr, ..) = level(&mut s, "a10", &a, 1);
-    s.add_level(entry("a10", &scnr)).unwrap();
-    assert!(!s.retry_level("a10"), "listed");
-    s.record_error("b30", &x, "boom").unwrap();
-    s.refuse_level("b30", std::slice::from_ref(&x)).unwrap();
-    assert!(!s.retry_level("b30"), "its own error: the same converters fail the same way");
-    s.record_error("yoyorast_island", &x, "boom").unwrap();
-    s.refuse_level("c10", std::slice::from_ref(&x)).unwrap();
-    assert!(s.retry_level("c10"), "refused for another level's error");
-    s.clear_errors(&x);
-    assert!(s.retry_level("b30"), "refused for nothing any more");
 }
 
 /// Rule 2: errors carry the converters' version; `--force` or a new

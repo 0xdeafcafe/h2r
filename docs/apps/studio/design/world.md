@@ -453,6 +453,7 @@ adds one, Delete takes it away. The arrow in the middle is the height. The
 eyedropper takes the look of the water that is pressed; the mirror copies the
 picked water over a line. Looks are pictures: a calm lake, a rough sea and
 shallows first. **All low ground** in the pane is one height for the whole map.
+**Water of** picks whose water it is as it is added, with the default marked.
 Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 ### Sky and weather

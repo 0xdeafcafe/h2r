@@ -9,6 +9,7 @@
 //! <store>/halo1/revision             SHA-256 over the index and the level entries
 //! <store>/halo1/converter            the converters' version the sources were imported under
 //! <store>/halo1/memo                 source fingerprint -> what its conversion put (crate::memo)
+//! <store>/halo1/recipes              per level: what it was made from (`made`)
 //! ```
 //!
 //! Changes are kept in memory until [`Store::commit`] (or a call that
@@ -31,8 +32,10 @@ use crate::{Error, Result};
 
 pub use level_store::index::{IndexEntry, LEVEL_OWN, level_own};
 
+mod made;
 pub(crate) mod room;
 mod sweep;
+pub use made::{Held, Recipe};
 pub use sweep::{RAW_GRACE, SWEEP_GRACE, Swept};
 
 /// What to do with a key before converting it.
@@ -128,6 +131,9 @@ pub struct Store {
     pub(crate) memo: crate::memo::Memo,
     /// Every key put or reused since [`Store::log_puts`], while it is on.
     put_log: Option<BTreeSet<TagKey>>,
+    /// What each level was made from, and whether that is to be written.
+    made: BTreeMap<String, made::Made>,
+    made_moved: bool,
 }
 
 fn corrupt(file: &str, why: impl Into<String>) -> Error {
@@ -207,6 +213,8 @@ impl Store {
             reached: BTreeMap::new(),
             memo: Default::default(),
             put_log: None,
+            made: BTreeMap::new(),
+            made_moved: false,
         };
         s.load()?;
         Ok(s)
@@ -257,6 +265,9 @@ impl Store {
         }
         if let Some(text) = read_opt(&self.dir().join(crate::memo::FILE))? {
             self.memo = crate::memo::Memo::load(&text, &self.file_name(crate::memo::FILE));
+        }
+        if let Some(text) = read_opt(&self.dir().join(made::FILE))? {
+            self.made = made::parse(&text);
         }
         if let Some(text) = read_opt(&self.dir().join("sources.txt"))? {
             for (n, line) in text.lines().enumerate() {
@@ -351,6 +362,7 @@ impl Store {
         self.revision = self.compute_revision();
         write_atomic(&dir.join("revision"), self.revision.as_bytes())?;
         self.memo_commit()?;
+        self.made_commit()?;
         Ok(())
     }
 
@@ -517,26 +529,6 @@ impl Store {
             } if l == level && k == key => converter.as_deref(),
             _ => None,
         })
-    }
-
-    /// Whether `level`'s source is imported again though it is done: the
-    /// level is not listed, and it is refused for nothing or for a key it
-    /// recorded no error for itself (another level's error, or one since
-    /// cleared). A level refused for its own errors under the same
-    /// converters would fail the same way, so it is not.
-    pub fn retry_level(&self, level: &str) -> bool {
-        if self.levels.contains_key(level) {
-            return false;
-        }
-        let refused: Vec<&TagKey> = self
-            .errors
-            .iter()
-            .filter_map(|e| match e {
-                ErrLine::Refused { level: l, key } if l == level => Some(key),
-                _ => None,
-            })
-            .collect();
-        refused.is_empty() || refused.iter().any(|k| !self.is_errored_in(level, k))
     }
 
     /// Starts an import under the converters' version `converter`: every

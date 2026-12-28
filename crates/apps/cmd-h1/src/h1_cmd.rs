@@ -624,12 +624,7 @@ fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
         },
         &mut |s| println!("{s}"),
     )?;
-    println!(
-        "{} level(s) listed, {} not listed; store {}",
-        sum.entered(),
-        sum.refused(),
-        content::store::tags_root(data).display()
-    );
+    println!("the store is {}", content::store::tags_root(data).display());
     // Each listed level's menu picture, rendered from its card camera
     // (docs/games/h1/level-cards.md).
     if !a.dry_run && !a.no_cards && sum.entered() > 0 {

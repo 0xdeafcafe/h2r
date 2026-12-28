@@ -1563,3 +1563,24 @@ fn the_put_log_names_stored_and_reused_keys_until_taken() {
     store.put_built(&src, CONVERTER, &built(Game::Halo3, "ui\\chud\\c", 3)).unwrap();
     assert!(store.take_put_log().is_empty());
 }
+
+/// The line an import ends with: a map whose HUD alone was made again was
+/// converted, and one left alone was not.
+#[test]
+fn the_end_counts_each_map_once() {
+    let map = |skipped, refreshed: &[&'static str], failed: Option<&str>| MapReport {
+        skipped,
+        refreshed: refreshed.to_vec(),
+        failed: failed.map(str::to_owned),
+        level: LevelStep { entered: failed.is_none(), ..Default::default() },
+        ..MapReport::default()
+    };
+    let all = [map(false, &[], None), map(true, &["hud"], None), map(true, &[], None), map(false, &[], Some("no map"))];
+    let sum = Summary { maps: all.to_vec(), shared: Vec::new() };
+    assert_eq!(
+        sum.ending(5).words("Halo 3"),
+        "Halo 3: 2 levels converted, 1 unchanged, 1 level could not be converted, stopped with 1 to go"
+    );
+    let same = Summary { maps: vec![map(true, &[], None); 24], shared: Vec::new() };
+    assert_eq!(same.ending(24).words("Halo 3"), "Halo 3: nothing new, all 24 levels were already converted");
+}

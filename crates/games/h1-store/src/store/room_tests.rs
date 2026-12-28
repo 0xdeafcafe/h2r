@@ -116,7 +116,7 @@ fn a_level_given_back_can_be_converted_again() {
     let mut s = Store::open(d.path().join("tags")).unwrap();
     assert_eq!(s.level_names(), ["tower"]);
     assert!(away::freed(G, s.root()).contains("yard"));
-    assert!(s.sources().iter().all(|s| s.name != "yard.map") && s.retry_level("yard"));
+    assert!(s.sources().iter().all(|s| s.name != "yard.map"));
     let entry = s.level("tower").unwrap().clone();
     let read = tags::repo::closure(&mut s.view(&entry), std::slice::from_ref(&entry.scenario)).unwrap();
     assert!(read.missing.is_empty(), "the other is whole");
