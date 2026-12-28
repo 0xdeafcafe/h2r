@@ -222,6 +222,7 @@ impl Spark {
                 None => (String::new(), None),
             },
             Some(Talk::Ask) if self.thinks() => (lines::THINKING.to_owned(), None),
+            Some(Talk::Ask) if self.asked.answer.is_empty() => (lines::HELLO.to_owned(), None),
             Some(Talk::Ask) => (self.asked.answer.clone(), None),
             None => (String::new(), None),
         }
