@@ -53,6 +53,7 @@ pub(crate) mod inset;
 #[cfg(all(feature = "native", debug_assertions))]
 pub(crate) mod look_values;
 pub(crate) mod keys;
+pub(crate) mod layout;
 pub(crate) mod lines;
 pub(crate) mod list;
 pub(crate) mod live;
