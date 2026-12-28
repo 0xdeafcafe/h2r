@@ -332,19 +332,21 @@ The browser runs the disc imports separately from these native build steps.
 |---|---|
 | `map` and `map-patch` items built to `<data>/maps/` before the VFS mounts (`boot::packages::prepare_maps`; the content stage, `content/stage`) | the build writes map packages under the data root, which `new_maps::install_at_boot` then installs to `T:\$c` |
 | `convert` items (the Halo 1 maps, the Map Pack) | their input is a second disc and their output is under the data root: the Map Pack installs as above, and Halo 1 converts into the data root's store ("Halo 1") |
-| Forge's session kit: a Forge-mode start builds the map with the `forge_kit` recipe (`game::map_variant::pick_kit`, boot's `forge_maps::DiscMaps`, feature `test-maps`) | `forge_build` reads the disc by path and writes the built package to `<data>/maps/forge-*`; boot installs the builder outside the plan. Forge is switched off in the browser (`plan::browser_switches`), so no Forge start is offered |
-| Firefight's ground (`firefight_kit::ground`, boot's `ground_builder`, feature `test-maps`) | the same: a build over the disc's maps into the data root. Firefight is switched off in the browser with Forge |
-| Saved map variants and Forge documents (`forge::files`, `<data>/map-variants/`) | `forge::files` writes with `std::fs` (temporary files, hard links, `canonicalize`), which has no file system on wasm32; a Files seam over OPFS is the next step |
+| Firefight's ground (`firefight_kit::builtin::ensure`, boot's `ground_builder`, feature `test-maps`) | the page's worker does not build it, and its enemies come from the extracted campaign tags. Firefight is switched off in the browser (`plan::browser_switches`) |
+
+Forge's maps are built by the page's worker and its saved files are kept by the page:
+[web-forge.md](web-forge.md).
 
 ## Kept between visits
 
-The worker keeps two files in the origin private file system, beside the
-lifted module (`web/src/halo2/gameKeep.ts`, over `liftCache.ts`'s
-`opfsStore`), and hands both back at the next boot:
+The worker keeps three files in the origin private file system, beside the
+lifted module (`web/src/halo2/gameKeep.ts` and `forgeKeep.ts`, over
+`liftCache.ts`'s `opfsStore`), and hands them back at the next boot:
 
 | File | Holds | Out of the runtime | Into it |
 |---|---|---|---|
 | `h2-saves-<SHA-256 of default.xbe>.bin` | the hard disk's E: and C: as a store blob ([web-runtime.md](web-runtime.md#interfaces), Storage): the saves and profiles, for that disc | `h2rt_saves()` after a step | `h2rt_init`'s `saves` |
+| `h2-forge-files.json` | the map variants and prefabs saved in Forge ([web-forge.md](web-forge.md#kept-between-visits)) | `h2rt_forge_files()` after a step | `h2rt_forge_put` before `h2rt_init` |
 | `h2-settings.toml` | the game's `settings.toml`: every settings page, the skulls, the HUD position, the Graphics rows, per-profile values; one for every disc | `h2rt_settings()` after a step | `h2rt_settings_load` before `h2rt_init` |
 
 The plan's settings store holds the file as text

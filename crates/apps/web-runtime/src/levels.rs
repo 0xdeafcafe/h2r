@@ -269,7 +269,7 @@ fn retire(volume: &mut vfs::MemoryBackend, base: &str, kept: &std::collections::
         u64::from_str_radix(name, 16).is_ok_and(|id| id >> 32 == u64::from(mappack_layout::HALO2_TITLE) && content::map_list::is_new_map_offer(id as u32))
             && !kept.contains(&name.to_ascii_lowercase())
     };
-    let paths: Vec<String> = volume.entries().into_iter().map(|(path, _)| path).collect();
+    let paths: Vec<String> = volume.entries().into_iter().map(|(path, _)| path.to_owned()).collect();
     // The files of a folder before the folder.
     for path in paths.into_iter().rev() {
         let offer = path.get(..base.len()).filter(|at| at.eq_ignore_ascii_case(base))

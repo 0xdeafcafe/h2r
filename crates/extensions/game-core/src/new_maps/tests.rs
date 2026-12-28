@@ -295,6 +295,36 @@ fn refreshes_on_a_new_map_id_and_removes_what_is_gone() {
     assert_eq!(dirs(data), ["4d53006400000002", "4d53006400000101"]);
 }
 
+/// The browser's game lists the maps Forge built for its lobby, by their
+/// Forge layer, and no other package.
+#[test]
+fn the_browser_game_lists_the_maps_forge_built() {
+    let t = Temp::new("browser-forge");
+    package(&t.0, "drift", "drift", &body(4), "");
+    let hash = Sha256::of(b"a document");
+    let mut m = content::Manifest::retail("alpha", Sha256::of(b"alpha"));
+    m.package.format = content::manifest::FORGE_FORMAT;
+    m.result = Some(content::manifest::ResultInfo { geometry: Some(hash) });
+    m.forge.push(content::manifest::ForgeLayer {
+        document: hash,
+        document_file: "document.h2forge".into(),
+        file: "materialised.map".into(),
+        sha256: hash,
+        game: None,
+        build: content::FORGE_BUILD,
+    });
+    let d = t.0.join("maps/forge-1");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("document.h2forge"), b"a document").unwrap();
+    std::fs::write(d.join("materialised.map"), b"a map").unwrap();
+    std::fs::write(d.join("manifest.toml"), m.to_toml()).unwrap();
+    let names = |browser| -> Vec<String> {
+        listed_library(&t.0.join("maps"), browser).packages().iter().map(|p| p.dir_name().to_owned()).collect()
+    };
+    assert_eq!(names(true), ["forge-1"]);
+    assert_eq!(names(false), ["drift", "forge-1"]);
+}
+
 /// A package of map variants alone is its base's own map: no offer, and its
 /// variants go to the map variant store.
 #[test]

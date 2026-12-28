@@ -14,6 +14,7 @@
 //!   `mouse_button`, `mouse_motion`; `h2rt_key`, `h2rt_mouse_button`,
 //!   `h2rt_mouse_motion`) while the game has focus; `release_input`
 //!   (`h2rt_input_release`) lets go of all of them when it loses it.
+//!   Forge's monitor is offered them first (`forge_input`).
 //!   `service` carries the merged pads into the guest's XInput.
 //! - **DirectSound** (`dsound::register`, the native WMA codec, the
 //!   completion DPC) on a 48 kHz mixer with logical pacing. `service`
@@ -374,6 +375,11 @@ mod enabled {
     /// (`KeyW`, `Space`, `ShiftLeft`; `input::bindings::canonical_key`).
     /// `Ok(false)` for a key the bindings do not know.
     pub fn key(code: &str, down: bool) -> Result<bool, String> {
+        // Forge's monitor first. A release still reaches the bindings, so a
+        // key held from before the monitor was up is not left down.
+        if crate::forge_input::key(code, down) {
+            return if down { Ok(true) } else { with_keyboard(|k| k.key_up(code)) };
+        }
         with_keyboard(|k| if down { k.key_down(code) } else { k.key_up(code) })
     }
 
@@ -381,6 +387,9 @@ mod enabled {
     /// 2 right, 3 back, 4 forward); others are ignored.
     pub fn mouse_button(button: u32, down: bool) -> Result<(), String> {
         use input::bindings::MouseButton;
+        if crate::forge_input::mouse_button(button, down) && down {
+            return Ok(());
+        }
         let b = match button {
             0 => MouseButton::Left,
             1 => MouseButton::Middle,
@@ -395,11 +404,15 @@ mod enabled {
     /// Pointer-lock motion in CSS pixels (+y down): the right stick, as the
     /// host's mouse look turns it.
     pub fn mouse_motion(dx: f64, dy: f64) -> Result<(), String> {
+        if crate::forge_input::mouse_look(dx, dy) {
+            return Ok(());
+        }
         with_keyboard(|k| k.mouse_motion(dx, dy))
     }
 
     /// The game lost focus: every key and mouse button let go.
     pub fn release_input() -> Result<(), String> {
+        crate::forge_input::release();
         with_keyboard(KeyboardMouse::release_all)
     }
 
@@ -694,6 +707,10 @@ mod enabled {
             Some(Box::new(pads.clone())),
             convert,
         )));
+        // Forge's controls take the pads and the keyboard first, as boot's do.
+        if game::forge_glue::enabled(&page_switches()) {
+            input.add_gate(Box::new(game::forge_controls::gate()));
+        }
         // `render.flycam`: while the free camera is on, the pads fly it and
         // the game sees neutral ones, as boot's do.
         #[cfg(feature = "draw")]
@@ -1022,6 +1039,12 @@ mod enabled {
         #[unsafe(no_mangle)]
         pub extern "C" fn h2rt_mouse_motion(dx: f64, dy: f64) -> u32 {
             u32::from(super::mouse_motion(dx, dy).is_err())
+        }
+
+        /// The wheel turned `notches`, up for more: Forge's monitor only.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn h2rt_mouse_wheel(notches: f64) {
+            crate::forge_input::mouse_wheel(notches);
         }
 
         /// Focus left the game: every key and button let go. Returns 0, or

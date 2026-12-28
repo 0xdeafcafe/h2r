@@ -98,6 +98,7 @@ interface Runtime {
   h2rt_pad_name?(port: number, name: number, len: number): number;
   h2rt_mouse_button?(button: number, down: number): number;
   h2rt_mouse_motion?(dx: number, dy: number): number;
+  h2rt_mouse_wheel?(notches: number): void;
   h2rt_input_release?(): number;
   /** Feature `services`: a WebSocket's event, between steps (src/net.rs). */
   h2rt_net_event?(id: number, kind: number, ptr: number, len: number): number;
@@ -192,7 +193,7 @@ function picture(canvas: OffscreenCanvas) {
 }
 /** The page's input since the last step (./pageInput.ts): the pads as last
  * posted, the events and motion summed until the runtime takes them. */
-const input = { names: [] as FrameInput["names"], pads: null as FrameInput["pads"] | null, events: [] as FrameInput["events"], dx: 0, dy: 0, released: false };
+const input = { names: [] as FrameInput["names"], pads: null as FrameInput["pads"] | null, events: [] as FrameInput["events"], dx: 0, dy: 0, wheel: 0, released: false };
 const encoder = new TextEncoder();
 
 const post = (r: GameReply) => self.postMessage(r);
@@ -779,7 +780,8 @@ function give(m: Runtime) {
     else withBytes(m, encoder.encode(e.code), (ptr, len) => m.h2rt_key?.(ptr, len, e.down ? 1 : 0));
   }
   if (input.dx || input.dy) m.h2rt_mouse_motion?.(input.dx, input.dy);
-  input.dx = input.dy = 0;
+  if (input.wheel) m.h2rt_mouse_wheel?.(input.wheel);
+  input.dx = input.dy = input.wheel = 0;
   if (input.released && !input.events.length) {
     m.h2rt_input_release?.();
     input.released = false;
@@ -834,6 +836,7 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
     input.events.push(...q.events);
     input.dx += q.dx;
     input.dy += q.dy;
+    input.wheel += q.wheel;
     input.released ||= q.released;
     return;
   }

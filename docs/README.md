@@ -79,6 +79,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [2026-12-02-browser-menu-profile.md](apps/web-runtime/notes/2026-12-02-browser-menu-profile.md): the browser game on the menu against native clang: the renderer on the guest's worker holds it under real time, the lifted module runs at about native speed, and with no drawing it runs at 1.00x
 - [web-network.md](apps/web-runtime/web-network.md): the network in the browser: the worker's requests, WebSockets and WebRTC links, tickets, the Live HLE on one thread, the in-memory sockets and the tunnel client
 - [web-content.md](apps/web-runtime/web-content.md): files, content and saves in the browser: the disc reader, the baked content set, and the saves and settings kept between visits
+- [web-forge.md](apps/web-runtime/web-forge.md): Forge in the browser: the maps a worker builds from the disc, the saved maps kept between visits, and files to and from the desktop
 - [web-input.md](apps/web-runtime/web-input.md): input in the browser: pads, keyboard, mouse, focus and button icons from the page
 - [wasm32-port.md](apps/web-runtime/wasm32-port.md): the game crates on `wasm32-unknown-unknown`: per crate, what stops the build and what fails at run time, and the wasm32 check that keeps the clean ones clean
 - [hostfs.md](formats/hostfs/hostfs.md): the data root's file system: `std::fs` natively, memory in the browser, one `hostfs::` call for both

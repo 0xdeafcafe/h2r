@@ -61,6 +61,8 @@ pub mod shelf;
 pub mod sources;
 #[cfg(feature = "services")]
 pub mod forge;
+#[cfg(feature = "services")]
+mod forge_input;
 #[cfg(feature = "machine")]
 pub mod lifted;
 #[cfg(feature = "machine")]

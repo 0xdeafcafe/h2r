@@ -118,9 +118,22 @@ export interface FrameInput {
   events: InputEvent[];
   dx: number;
   dy: number;
+  /** The wheel's notches, up for more (`h2rt_mouse_wheel`). */
+  wheel: number;
   /** Focus was lost since the last post: the runtime lets go of
    * everything (`h2rt_input_release`) after these events. */
   released: boolean;
+}
+
+/** Pixels of scroll a mouse's notch is where the browser counts pixels, and
+ * lines where it counts lines. */
+const NOTCH_PIXELS = 100;
+const NOTCH_LINES = 3;
+
+/** A wheel event in notches, up for more, as the desktop's window counts. */
+export function wheelNotches(e: Pick<WheelEvent, "deltaY" | "deltaMode">): number {
+  const notches = e.deltaMode === 0 ? e.deltaY / NOTCH_PIXELS : e.deltaMode === 1 ? e.deltaY / NOTCH_LINES : e.deltaY;
+  return notches === 0 ? 0 : -notches;
 }
 
 /** The keys and buttons the page has passed down and not up, so losing
@@ -131,6 +144,7 @@ export class Held {
   private events: InputEvent[] = [];
   private dx = 0;
   private dy = 0;
+  private notches = 0;
   private released = false;
 
   key(code: string, down: boolean): void {
@@ -152,21 +166,25 @@ export class Held {
     this.dy += dy;
   }
 
+  wheel(notches: number): void {
+    this.notches += notches;
+  }
+
   /** Focus lost: every held key and button up, motion dropped. */
   release(): void {
     for (const code of this.keys) this.events.push({ kind: "key", code, down: false });
     for (const button of this.buttons) this.events.push({ kind: "button", button, down: false });
     this.keys.clear();
     this.buttons.clear();
-    this.dx = this.dy = 0;
+    this.dx = this.dy = this.notches = 0;
     this.released = true;
   }
 
   /** This frame's events and motion, taken. */
   take(pads: (PadWords | null)[], names: (string | null)[] = []): FrameInput {
-    const frame = { pads, names, events: this.events, dx: this.dx, dy: this.dy, released: this.released };
+    const frame = { pads, names, events: this.events, dx: this.dx, dy: this.dy, wheel: this.notches, released: this.released };
     this.events = [];
-    this.dx = this.dy = 0;
+    this.dx = this.dy = this.notches = 0;
     this.released = false;
     return frame;
   }

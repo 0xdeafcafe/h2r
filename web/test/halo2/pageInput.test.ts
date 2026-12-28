@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AT_REST, Held, deviceOf, firstDevice, gameFocused, padWords, portNames, portReports, prompt, type PadLike } from "../../src/halo2/pageInput";
+import { AT_REST, Held, deviceOf, firstDevice, gameFocused, padWords, portNames, portReports, prompt, wheelNotches, type PadLike } from "../../src/halo2/pageInput";
 
 /** A standard-mapping pad with `pressed` button indices held fully and `axes`. */
 const pad = (pressed: number[] = [], axes: number[] = [0, 0, 0, 0], values: Record<number, number> = {}): PadLike => ({
@@ -67,6 +67,19 @@ test("input goes to the game only with the tab shown, the window and the game fo
   expect(gameFocused(doc({ activeElement: "button", pointerLockElement: canvas }), canvas)).toBe(true);
   expect(gameFocused(doc({ focus: false, activeElement: canvas }), canvas)).toBe(false);
   expect(gameFocused(doc({ visibilityState: "hidden", activeElement: canvas }), canvas)).toBe(false);
+});
+
+test("the wheel is counted in notches, up for more, and dropped on focus loss", () => {
+  expect(wheelNotches({ deltaY: -100, deltaMode: 0 })).toBe(1);
+  expect(wheelNotches({ deltaY: 3, deltaMode: 1 })).toBe(-1);
+  expect(wheelNotches({ deltaY: 0, deltaMode: 0 })).toBe(0);
+  const h = new Held();
+  h.wheel(1);
+  h.wheel(0.5);
+  expect(h.take([]).wheel).toBe(1.5);
+  h.wheel(1);
+  h.release();
+  expect(h.take([]).wheel).toBe(0);
 });
 
 test("held keys and buttons pass once each way and let go on focus loss", () => {
