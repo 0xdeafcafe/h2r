@@ -1,6 +1,6 @@
 //! Open from the browser's disc, remembered source or package store.
 use dear_imgui_rs::Ui;
-use super::kit::{self, dialog::{Dialog,PreviewPane}, field::Combo, icon::Icon, menu::MenuRow, row::Row, tips::Tip, tokens::{size, space}, words};
+use super::kit::{self, bar::{self, End}, dialog::{Dialog,PreviewPane}, field::Combo, icon::Icon, menu::MenuRow, row::Row, tips::Tip, tokens::{size, space}, words};
 use crate::app::{Action,App};
 use crate::web::start::Ask;
 
@@ -25,18 +25,30 @@ impl Open {
             d.body(|| {
                 if d.search("here-search","Find a level, tag or package",&mut self.query) { d.select(0); }
                 let width = d.width();
-                let x = ui.cursor_screen_pos()[0];
-                if let Some(i) = kit::tabs::choice(ui,"Show",&kinds,&["Levels on the disc","Tags in the level","Local packages","Remembered source"],"open-kinds",self.kind,width) {
-                    self.kind = i;
-                    d.select(0);
-                }
-                let browse = size::LEVEL_CARD.min(width);
-                kit::bar::same_line_with_room(ui, browse + space::edge());
-                ui.set_cursor_screen_pos([x + width - browse, ui.cursor_screen_pos()[1]]);
-                let tip = Tip::new("Browse", "Chooses a source on this device");
-                Combo::new("open-browse",tip,"Browse",browse).icon(Icon::Disc).list(ui, || {
-                    for (id,label,ask) in [("disc","Disc image",Ask::Disc),("folder","Folder",Ask::Folder),("maps","Map files",Ask::Files),("package","Package",Ask::Package)] {
-                        if MenuRow::new(id,label).does("Browses files on this device").show(ui) { asked = Some(ask); }
+                let browse = size::COMBO_MIN.min(width / 3.0);
+                let tabs = (width - browse - 2.0 * space::edge()).max(1.0);
+                bar::ends(ui, width, browse, |end| match end {
+                    End::Left => {
+                        if let Some(i) = kit::tabs::choice(ui, "Show", &kinds,
+                            &["Levels on the disc", "Tags in the level", "Local packages", "Remembered source"],
+                            "open-kinds", self.kind, tabs)
+                        {
+                            self.kind = i;
+                            d.select(0);
+                        }
+                    }
+                    End::Right => {
+                        let tip = Tip::new("Browse", "Chooses a source on this device");
+                        Combo::new("open-browse", tip, "Browse", browse).icon(Icon::Disc).list(ui, || {
+                            for (id, label, request) in [
+                                ("disc", "Disc image", Ask::Disc), ("folder", "Folder", Ask::Folder),
+                                ("maps", "Map files", Ask::Files), ("package", "Package", Ask::Package),
+                            ] {
+                                if MenuRow::new(id, label).does("Browses files on this device").show(ui) {
+                                    asked = Some(request);
+                                }
+                            }
+                        });
                     }
                 });
                 let query = self.query.to_lowercase();

@@ -2,7 +2,7 @@
 //! place the editor has been (docs/apps/studio/frame.md, "The chain").
 
 use crate::ui::kit::bar::{self, End};
-use crate::ui::kit::button::ButtonKind;
+use crate::ui::kit::button::{self, Button, ButtonKind, Tool};
 use crate::ui::kit::form::layout;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
@@ -155,31 +155,52 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
             let kinds = ["Levels","Tags","Packages","Recent"];
             let labels: Vec<_> = games.iter().map(|t| t.label.as_str()).collect();
             let room = d.width();
-            let tab_width = kit::tabs::segmented_width(ui, &kinds.map(str::to_owned)).min(room);
-            let x = ui.cursor_screen_pos()[0];
-            bar::action_group(ui,|row| {
-                if let Some(i) = row.item(tab_width,|ui| kit::tabs::choice(ui,"Show",&kinds,
-                    &["Levels in a game","Tags in the open level","Local and level packages","Recently opened levels"],"open-kinds",state.page,tab_width)) {
-                    state.page = i;
-                    reset = true;
+            let can_close = app.session.is_open() || app.loaded_halo1().is_some();
+            let browse_tip = "Chooses a disc, map or folder on this computer";
+            let browse_button = Button::new("open-browse", "Browse", browse_tip);
+            let game_width = 128.0_f32.min(room / 3.0);
+            let right = if !labels.is_empty() {
+                size::TOOL + space::edge() + game_width
+            } else if can_close {
+                size::TOOL
+            } else {
+                browse_button.natural(ui)
+            };
+            let tabs = (room - right - 2.0 * space::edge()).max(1.0);
+            bar::ends(ui, room, right, |end| match end {
+                End::Left => {
+                    if let Some(i) = kit::tabs::choice(ui, "Show", &kinds,
+                        &["Levels in a game", "Tags in the open level", "Local and level packages", "Recently opened levels"],
+                        "open-kinds", state.page, tabs)
+                    {
+                        state.page = i;
+                        reset = true;
+                    }
                 }
-                if state.page == 0 && (app.session.is_open() || app.loaded_halo1().is_some()) {
-                    close_level = row.show(kit::button::Button::new("here-repository","Close level","Returns to Content"));
-                }
-                browse = row.show(kit::button::Button::new("open-browse","Browse","Chooses a disc, map or folder on this computer"));
+                End::Right if labels.is_empty() && !can_close => browse = browse_button.show(ui),
+                End::Right => bar::action_group(ui, |row| {
+                    row.item(size::TOOL, |ui| {
+                        let open = Tool::new("open-more", Icon::More, "More", "Shows other ways to open or close a source").show(ui);
+                        button::fly_out(ui, "open-more", open, || {
+                            browse = MenuRow::new("open-browse", "Browse").icon(Icon::FolderOpen).does(browse_tip).show(ui);
+                            if state.page == 0 && can_close {
+                                close_level = MenuRow::new("here-repository", "Close level").does("Returns to Content").show(ui);
+                            }
+                        });
+                    });
+                    if state.page == 0 && !labels.is_empty() {
+                        let tip = Tip::new("Game", "Lists levels for this game");
+                        if let Some(i) = row.item(game_width, |ui| {
+                            kit::field::Combo::new("here-tabs", tip, labels[game], game_width)
+                                .icon(Icon::Disc).choose(ui, &labels, game)
+                        }) {
+                            game = i;
+                            state.tab = Some(games[i].key.clone());
+                            reset = true;
+                        }
+                    }
+                }),
             });
-            if state.page == 0 && !labels.is_empty() {
-                let width = size::LEVEL_CARD.min(room);
-                let left = x + room - width;
-                bar::same_line_with_room(ui, width + space::edge());
-                ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1]]);
-                let tip = Tip::new("Game","Lists levels for this game");
-                if let Some(i) = kit::field::Combo::new("here-tabs",tip,labels[game],width).icon(Icon::Disc).choose(ui,&labels,game) {
-                    game = i;
-                    state.tab = Some(games[i].key.clone());
-                    reset = true;
-                }
-            }
             let mut rows = Vec::new();
             match state.page {
                 0 => if let Some(tab) = games.get(game) {
@@ -705,8 +726,9 @@ mod tests {
             };
             for id in ["open-package", "scenarios"] {
                 assert!(app.dialog_set(id, true, &serde_json::Value::Null, true).is_ok());
-                audit(&mut h, &mut app, "###open-browse");
+                audit(&mut h, &mut app, "##open-more");
                 if id == "scenarios" {
+                    h.step(&mut app, &click("##open-more")).unwrap();
                     h.step(&mut app, &click("###open-browse")).unwrap();
                     audit(&mut h, &mut app, "##here-source-path");
                     assert!(kit::audit::forms().rows.iter().any(|r| r.1 == "Path"));
