@@ -1104,7 +1104,8 @@ mod tests {
             drawn(&m, DISPLAY_LIST, 6),
             s("Rebuild Lighting in the Background", "Off")
         );
-        assert_eq!(drawn(&m, DISPLAY_LIST, 7), None);
+        assert_eq!(drawn(&m, DISPLAY_LIST, 7), s("Soften Flashes", "Off"));
+        assert_eq!(drawn(&m, DISPLAY_LIST, 8), None);
         // Video's rows open their pages and show no value; the Graphics
         // page's own rows (Lighting, Shadows, ...) stay on the page's list
         // and never come to Video's.

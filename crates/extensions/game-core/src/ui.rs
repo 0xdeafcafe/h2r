@@ -947,7 +947,7 @@ mod tests {
         assert!(!m.strings().iter().any(|(_, t)| t == "Never shown." || t == "Not shown."));
         // The same settings on another page, by their menu's name.
         let kinds = |l| m.rows(l).iter().map(|r| r.kind.clone()).collect::<Vec<_>>();
-        assert_eq!(kinds(List::Screen("more")), kinds(video)[..7]);
+        assert_eq!(kinds(List::Screen("more")), kinds(video)[..8]);
         assert_eq!(said(List::Screen("more"), 1).as_deref(), Some(FPS.help));
         // A screen's picture is an image of the `settings` bitmap.
         assert_eq!(
