@@ -647,6 +647,10 @@ pub mod method {
     pub const LIPS_VIEW: &str = "lips.view";
     pub const LIPS_DO: &str = "lips.do";
     pub const LIPS_LINES: &str = "lips.lines";
+    // Motion capture: the takes, and the clip one becomes (api/mocap.rs,
+    // app/mocap.rs).
+    pub const MOCAP_VIEW: &str = "mocap.view";
+    pub const MOCAP_DO: &str = "mocap.do";
     // The lipsync face: the actor's head by the curve (api/lipsync.rs,
     // app/lipsync_face.rs).
     pub const LIPSYNC_FACE: &str = "lipsync.face";

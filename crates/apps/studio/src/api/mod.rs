@@ -216,6 +216,8 @@ pub(crate) mod sound;
 pub(crate) mod lsnd;
 mod lips;
 mod lipsync;
+#[cfg(feature = "native")]
+mod mocap;
 mod string_ids;
 pub(crate) mod strings;
 pub(crate) mod sweep;

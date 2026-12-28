@@ -221,29 +221,6 @@ impl Mocap {
             app.mocap.mirror = !app.mocap.mirror;
         }
     }
-
-    /// On to the next part.
-    fn right(ui: &Ui, app: &mut App, on: Option<&Button<'_>>) {
-        let (Some(button), Some(to)) = (on, after(app.mocap.step)) else { return };
-        if button.show(ui) {
-            act(app, &Act::Step { step: to });
-        }
-    }
-}
-
-/// The part after `step`.
-fn after(step: Step) -> Option<Step> {
-    let at = Step::ALL.iter().position(|s| *s == step)?;
-    Step::ALL.get(at + 1).copied()
-}
-
-/// Why the part `step` cannot be gone to.
-fn not_yet(app: &App, step: Step) -> Option<&'static str> {
-    match step {
-        Step::SetUp | Step::Record => None,
-        _ if app.mocap.busy() => Some(OUT),
-        _ => app.mocap.takes().next().is_none().then_some("Record a take first"),
-    }
 }
 
 impl Screen for Mocap {
@@ -299,7 +276,7 @@ impl Screen for Mocap {
             TAKES => self.lists.takes(cx),
             CLIPS => self.lists.clips(cx),
             YOU => self.side.you(cx, &who, &mut self.pictures),
-            CLEAN => self.side.clean(cx),
+            CLEAN => self.side.clean(cx, self.tracks.foot()),
             PUT => self.side.put(cx, &who),
             RECORDING => self.tracks.recording(cx),
             TIMELINE => self.tracks.timeline(cx),
@@ -314,17 +291,25 @@ impl Screen for Mocap {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
         let ui = cx.ui;
-        let next = after(cx.app.mocap.step);
-        let words = next.map(Step::words);
-        let button = words.zip(next).map(|((words, does), next)| {
-            // Record is the thing to do there, not going on.
-            let tone = if next == Step::PutIn { Tone::Primary } else { Tone::Plain };
-            Button::new("mocap-next", words, does).tone(tone).beside_field().off(not_yet(cx.app, next))
-        });
-        let right = button.as_ref().map_or(0.0, |b| b.natural(ui));
+        let bench = &cx.app.mocap;
+        let (words, does) = Step::PutIn.words();
+        let done = Button::new("mocap-next", words, does).tone(Tone::Primary).beside_field();
+        let take = match bench.step {
+            // The one that is recorded, or the next that will be.
+            Step::Record => format!("Take {} of {}", bench.next_take(), bench.name),
+            _ => String::new(),
+        };
+        let cleans = bench.step == Step::CleanUp;
+        let right = if cleans { done.natural(ui) } else { ui.calc_text_size(&take)[0].ceil() };
         bar::tools(ui, "mocap-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => self.left(cx),
-            bar::End::Right => Self::right(ui, cx.app, button.as_ref()),
+            bar::End::Right if cleans => {
+                if done.show(ui) {
+                    act(cx.app, &Act::Step { step: Step::PutIn });
+                }
+            }
+            bar::End::Right if !take.is_empty() => bar::word(ui, &take),
+            bar::End::Right => {}
         });
     }
 
@@ -385,24 +370,5 @@ fn hint(app: &App) -> String {
             let name = app.pose.character.as_ref().map_or("your package".to_owned(), |c| format!("{} in your package", short_name(&c.name)));
             format!("Save gives the clip to {name}. The clip on your disc is left as it is.")
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_part_leads_to_the_next() {
-        assert_eq!(after(Step::SetUp), Some(Step::Record));
-        assert_eq!(after(Step::CleanUp), Some(Step::PutIn));
-        assert_eq!(after(Step::PutIn), None);
-    }
-
-    #[test]
-    fn nothing_is_cleaned_before_there_is_a_take() {
-        let app = App::default();
-        assert_eq!(not_yet(&app, Step::Record), None);
-        assert_eq!(not_yet(&app, Step::CleanUp), Some("Record a take first"));
     }
 }

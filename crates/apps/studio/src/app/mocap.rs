@@ -472,6 +472,9 @@ impl App {
 
     /// Do `act`. What it did is said in the status bar, and answered.
     pub fn mocap_act(&mut self, act: &Act) -> Result<String, String> {
+        if self.mocap.name.is_empty() && !matches!(act, Act::Open { .. }) {
+            self.mocap_open(None)?;
+        }
         let done = self.mocap_do(act);
         self.mocap.said = Some(done.clone()).filter(|d| !matches!(d, Ok(words) if words.is_empty()));
         done
@@ -819,6 +822,13 @@ impl App {
         }
         let _said = self.mocap_act(&Act::Video { file: path.to_owned() });
         true
+    }
+
+    /// Bring the page in front as it is.
+    pub(crate) fn mocap_show(&mut self) {
+        if !self.mocap_in_front() {
+            self.open_link_page(LinkPage::Mocap);
+        }
     }
 
     /// The page with nothing recorded yet. The character is who is on the Rig

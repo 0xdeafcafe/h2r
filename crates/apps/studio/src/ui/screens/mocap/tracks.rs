@@ -88,12 +88,12 @@ fn heights(frames: &[Frame], joint: Joint) -> Vec<Vec<[f32; 2]>> {
 
 /// When the feet are down: as they were moved by hand, or as they were found.
 /// A bar's number is its place here, whatever order the clip has them in.
-fn feet(clean: Option<&Clean>, solved: &Solved) -> Vec<Plant> {
+pub(super) fn feet(clean: Option<&Clean>, solved: &Solved) -> Vec<Plant> {
     clean.and_then(|c| c.plants.clone()).unwrap_or_else(|| solved.plants.clone())
 }
 
 /// The same to change: a person has them in hand from now on.
-fn in_hand<'a>(clean: &'a mut Clean, solved: &Solved) -> &'a mut Vec<Plant> {
+pub(super) fn in_hand<'a>(clean: &'a mut Clean, solved: &Solved) -> &'a mut Vec<Plant> {
     clean.plants.get_or_insert_with(|| solved.plants.clone())
 }
 
@@ -101,6 +101,15 @@ impl Tracks {
     /// Whether a drag was under way, which is let go of now.
     pub(super) fn let_go(&mut self) -> bool {
         std::mem::take(&mut self.held)
+    }
+
+    /// The bar that is picked, when it is one alone and a foot's.
+    pub(super) fn foot(&self) -> Option<usize> {
+        let mut picked = self.span.picked.iter();
+        match (picked.next(), picked.next()) {
+            (Some(Item::Clip(id)), None) if *id < GUESS => Some(*id as usize),
+            _ => None,
+        }
     }
 
     /// The recording under way, or the take in front.

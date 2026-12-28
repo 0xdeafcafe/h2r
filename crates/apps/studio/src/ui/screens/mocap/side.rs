@@ -4,11 +4,12 @@
 use std::collections::BTreeMap;
 
 use dear_imgui_rs::{StyleVar, Ui};
-use mocap::{Clean, FPS, Hand, Joint};
+use mocap::{Clean, FPS, Foot, Hand, Joint};
 use mocap_desk::Rules;
 
 use super::super::model::parts::property;
 use super::super::parts::{Held, fact, inset, says, words_in};
+use super::tracks::{feet, in_hand};
 use super::{act, told};
 use crate::app::App;
 use crate::app::mocap::{Act, PARTS, Step, seen};
@@ -149,8 +150,8 @@ impl Side {
         }
     }
 
-    /// What is cleaned of the take in front.
-    pub(super) fn clean(&mut self, cx: &mut Cx<'_, '_>) {
+    /// What is cleaned of the take in front, and of the foot's bar `foot`.
+    pub(super) fn clean(&mut self, cx: &mut Cx<'_, '_>, foot: Option<usize>) {
         let (ui, room) = (cx.ui, cx.room);
         scroll(ui, "##mocap-clean", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
@@ -160,6 +161,7 @@ impl Side {
                 return;
             };
             self.smooth(ui, app, &clean);
+            self.foot(ui, app, foot);
             self.trim(ui, app, &clean);
             self.hands(ui, app, &clean);
             self.limits(ui, app, &clean);
@@ -191,6 +193,50 @@ impl Side {
             }
         }
         self.tick(ui, app, "mocap-snap-kept", "Keep the snap in quick moves", "A punch or a flick is not smoothed away", clean.keep_snap, |c| &mut c.keep_snap);
+    }
+
+    /// The bar that is picked in the timeline.
+    fn foot(&mut self, ui: &Ui, app: &mut App, picked: Option<usize>) {
+        let solved = app.mocap_solved();
+        let plant = picked.zip(solved).and_then(|(n, s)| Some((n, feet(app.mocap.clean(), &s).get(n)?.clone(), s)));
+        let Some((n, plant, solved)) = plant else {
+            if self.band(ui, "mocap-foot", "Feet") {
+                words_in(ui, "Pick a green bar in the timeline: it is when a foot is on the floor.");
+            }
+            return;
+        };
+        let words = if plant.foot == Foot::Left { "Left foot" } else { "Right foot" };
+        if !self.band(ui, "mocap-foot", words) {
+            return;
+        }
+        let long = app.mocap.taken().map_or(0.0, |t| t.length());
+        let mut next = plant.clone();
+        let ends = [("Lands", "When it is on the floor from", plant.from as f32, [0.0, plant.to as f32]), ("Lifts", "When it leaves the floor", plant.to as f32, [plant.from as f32, long])];
+        for (k, (name, does, mut at, room)) in ends.into_iter().enumerate() {
+            let tip = Tip::new(name, does);
+            property(ui, &format!("mocap-foot-row-{k}"), tip, "", None, |w| {
+                if Number::new(["mocap-lands", "mocap-lifts"][k], tip, w).step(0.01, 2).unit("s").ends(room).show(ui, &mut at) {
+                    if k == 0 { next.from = at.into() } else { next.to = at.into() }
+                }
+            });
+        }
+        let tip = Tip::new("Hold it still", "The foot does not slide while it is down");
+        inset(ui, Pad::sides(space::EDGE, space::ICON), |_| check(ui, "mocap-foot-still", &tip, &mut next.hold, !plant.hold, None));
+        let off = (!next.hold).then_some("Only a foot that is held still is eased");
+        let tip = Tip::new("Ease in and out", "How many frames it takes to come to rest, and to go on");
+        let mut ease = plant.ease as f32;
+        property(ui, "mocap-ease-row", tip, "", off, |w| {
+            if Number::new("mocap-ease", tip, w).step(0.1, 0).unit("frames").usual(3.0).ends([0.0, JOIN]).off(off).show(ui, &mut ease) {
+                next.ease = ease.round().max(0.0) as u32;
+            }
+        });
+        if next != plant {
+            self.edit(app, words, |c| {
+                if let Some(plant) = in_hand(c, &solved).get_mut(n) {
+                    *plant = next;
+                }
+            });
+        }
     }
 
     fn trim(&mut self, ui: &Ui, app: &mut App, clean: &Clean) {
