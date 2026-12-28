@@ -220,7 +220,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                         let r = &rows[i];
                         let pic = r.texture(pictures, gpu);
                         let hit = Row::new(&r.id, &r.title).list().selected(i == at, true).note(&r.note)
-                            .picture(pic.map(|p| p.0)).icon(r.icon).does(r.off.as_deref().unwrap_or(&r.detail))
+                            .photo(pic).icon(r.icon).does(r.off.as_deref().unwrap_or(&r.detail))
                             .pick_picture(ui);
                         if hit.clicked || hit.opened { at = i; accept = hit.opened; }
                         if let Some(_menu) = kit::menu::context(ui, &r.id, &hit.at) {
@@ -742,6 +742,17 @@ mod tests {
                         kit::audit::forms().assert_aligned();
                     }
                     h.scene.find(target).unwrap();
+                    if target == "##open-more" {
+                        let choices: Vec<_> = h.scene.items.iter()
+                            .filter(|item| item.window.contains("##open-list") && item.label.contains("###"))
+                            .collect();
+                        for choice in &choices {
+                            assert_eq!(choice.rect[3] - choice.rect[1], 36.0, "{}", choice.label);
+                        }
+                        for pair in choices.windows(2) {
+                            assert_eq!(pair[0].rect[3], pair[1].rect[1], "the clipper and pictures share one pitch");
+                        }
+                    }
                     let issues = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
                         .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
                         .filter(|f| ["###open-", "###here-", "##here-source-", "###export-target-", "###xbox-"]

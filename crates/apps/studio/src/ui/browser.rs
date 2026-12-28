@@ -211,7 +211,7 @@ impl Studio {
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::draw(ui, app);
-        self.open_picker.draw(ui,app,&mut actions);
+        self.open_picker.draw(ui, app, &mut self.map_list, gpu, &mut actions);
         new_map_dialog::modal(ui, app, &mut actions, &mut self.map_list, gpu);
         self.level_export.modal(ui, app, gpu, &mut self.map_list);
         package_dialogs::import_dialog(ui, app);
