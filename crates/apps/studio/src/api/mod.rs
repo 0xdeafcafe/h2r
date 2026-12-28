@@ -753,6 +753,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"package":"scratch","view":"changes","pick":["p-0001"]}"#,
     ),
     def(
+        m::CHANGE_TIMELINE,
+        "Read the History list or pick an entry to compare. Set comparison to line, beside or blink. Picking leaves look-back mode. No changes are applied.",
+        r#"{"pick?":"string","comparison?":"line|beside|blink","find?":"string"}"#,
+        r#"{"entries":"[{key,title,when,waiting,save_point,package}]","picked":"string|null","comparison":"string","find":"string"}"#,
+        r#"{}"#,
+    ),
+    def(
         m::CHANGE_DISC,
         "A package against the disc (`package`, else the package new changes join), for every level it reaches or for one `level`: the tag fields that end up other than the disc's, with both values, the other changes that reach the level, and the changes the level skips with why. `row` is the change (`change.rows`). `tree` says whether the tag tree was read: without it only the open level and those the changes name are known, and no value was checked. `off` counts the changes that are turned off",
         r#"{"package?":"string","level?":"string"}"#,

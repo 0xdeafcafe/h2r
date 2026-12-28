@@ -48,15 +48,17 @@ What a package changes of Halo 2 is another question. That is on
 | The words | What the entry did, as a sentence. The label beside them renames it |
 | The line under them | Who, when, how many edits, which package, and what took it back |
 | The cards | One for each thing the entry changed, when there are more than one |
-| The picture | The thing before and after |
-| The values | What changed as names and units a form uses, each with its own **Restore value** |
-| The strip of time | Every entry from left to right, evenly apart, with its days and save points. Drag it to look at an earlier time |
+| The picture | The subject named in the comparison bar fills the document width |
+| The values | Aligned pairs below the picture, with **Restore value** where that value can be restored separately |
+| The strip of time | Saved entries from left to right. Blue marks the selection and gold marks save points. Drag to look back. Now has its own mark |
 
 The picture gets the room. The cards go first when there is little, and the
 values take four rows until **Show all**. There is no bar of tools and no
 pane at the right.
 
 ## The list
+
+Fold a day by its heading. Its count stays visible. Navigation follows the visible entries. A save point has a name and a gold line. The strip still covers the full saved history.
 
 | Group | Holds |
 |---|---|
@@ -316,6 +318,7 @@ The list has them in `app/shortcuts.rs` (`Context::History`).
 | Up, Down | The entry above, the entry below |
 | Left, Right | Moves the line |
 | `1`, `2`, `3` | Line, side by side, blink |
+| `+`, `-`, `0` | Zoom in, zoom out or fit the focused picture |
 | `K` | Keeps what waits, or saves what is not saved |
 | Delete | Undoes the entry, or discards what waits or a save point |
 | `O` | Opens what the entry changed |
@@ -326,6 +329,8 @@ The list has them in `app/shortcuts.rs` (`Context::History`).
 | `/` | Finds |
 
 ## How it works
+
+`change.timeline` reads the History list and sets a selection and comparison mode. The same selection drives the list, document and strip. It leaves verdicts to the owner. See [the agent calls](../agent-api/agent-api-workspace.md#changes).
 
 `Past` (`App::past`) holds the list (`Book`), what each entry that was looked
 at changed (`Detail`), and what the page shows (`Page`). The page draws it and

@@ -277,6 +277,7 @@ pub mod method {
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";
     pub const CHANGE_PAGE: &str = "change.page";
+    pub const CHANGE_TIMELINE: &str = "change.timeline";
     pub const CHANGE_DISC: &str = "change.disc";
     // A package's journal: its changes, named, renamed and reverted
     // (api/changes.rs; docs/tools/workspace/package-journal.md).

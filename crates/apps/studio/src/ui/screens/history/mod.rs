@@ -8,6 +8,7 @@
 //! sets too. Everything a press asks for is an `app::past::Ask`.
 
 mod list;
+mod rows;
 #[cfg(test)]
 pub(crate) mod sample;
 pub(in crate::ui::screens) mod seen;
@@ -21,7 +22,6 @@ use dear_imgui_rs::{Key, Ui};
 use super::model::free;
 use crate::app::dates;
 use crate::app::frame::plural;
-use crate::app::past::rows::{self, Row};
 use crate::app::past::{Art, Ask, Book, Entry, Filter, Kind, Stands, Way, Who};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
@@ -88,7 +88,7 @@ pub(in crate::ui) struct History {
     /// The frame the rest was read in.
     frame: Option<usize>,
     book: Arc<Book>,
-    rows: Vec<Row>,
+    rows: rows::Rows,
     /// What the rows were made of: the book, the filter and the hour.
     made_of: Option<(Arc<Book>, Filter, u64)>,
     /// The book's entries from the oldest, as the strip of time has them.
@@ -120,7 +120,7 @@ impl History {
         let hours = now / 3_600_000;
         let fresh = self.made_of.as_ref().is_some_and(|(book, filter, at)| Arc::ptr_eq(book, &self.book) && *filter == past.page.filter && *at == hours);
         if !fresh {
-            self.rows = rows::of(&self.book, &past.page.filter, now);
+            self.rows.read(&self.book, &past.page.filter, now);
             self.list.stand(&self.rows);
             let entries = self.book.entries();
             let stands = |n: &usize| !matches!(entries[*n].stands, Stands::Waiting | Stands::Unsaved);
@@ -134,7 +134,7 @@ impl History {
         }
         // Something is always picked: the first of what is listed.
         if past.front().is_none()
-            && let Some(first) = self.rows.iter().find_map(Row::entry)
+            && let Some(first) = self.rows.entries().next()
         {
             past.pick(Some(self.book.entries()[first].key.clone()));
         }
@@ -191,14 +191,14 @@ impl History {
         }
     }
 
-    /// Step over entries in the filtered book, skipping headings.
+    /// Step over entries in the open groups, skipping headings.
     fn step(&mut self, cx: &mut Cx<'_, '_>) {
         if ![Key::UpArrow, Key::DownArrow, Key::Home, Key::End, Key::PageUp, Key::PageDown]
             .into_iter().any(|key| cx.ui.is_key_pressed(key))
         {
             return;
         }
-        let listed: Vec<usize> = self.rows.iter().filter_map(Row::entry).collect();
+        let listed: Vec<usize> = self.rows.entries().collect();
         let picked = cx.app.past.page.picked.as_deref().and_then(|key| self.book.place(key));
         let on = listed.iter().position(|n| Some(*n) == picked);
         let page = (cx.room[1] / crate::ui::kit::moment::MOMENT) as usize;
@@ -217,7 +217,7 @@ fn days(book: &Book, line: &[usize], now: u64) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut at = 0;
     while at < line.len() {
-        let (day, much) = rows::day_of(book, &line[at..], now);
+        let (day, much) = crate::app::past::rows::day_of(book, &line[at..], now);
         out.push((at, day));
         at += much;
     }
