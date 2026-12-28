@@ -153,6 +153,10 @@ pub enum Arrange {
 pub enum SkyAction {
     /// The Skybox screen.
     Open,
+    /// The Sky pane, with one of its tabs in front.
+    Show(SkyTab),
+    /// The weather these words ask for (`app::weather`).
+    Weather(String),
     /// One of the game's skies over the open level, each part of it a piece
     /// ([`App::sky_take`]).
     Take {
@@ -539,6 +543,16 @@ impl App {
     pub fn sky_act(&mut self, action: &SkyAction) -> Result<(), String> {
         match action {
             SkyAction::Open => self.open_skybox(None),
+            SkyAction::Show(tab) => {
+                self.take_world_tool(WorldTool::Sky)?;
+                self.sky_list.tab = *tab;
+                Ok(())
+            }
+            SkyAction::Weather(words) => {
+                let done = self.weather_words(words)?;
+                self.info(std::iter::once(done.is).chain(done.notes).collect::<Vec<_>>().join(". "));
+                Ok(())
+            }
             SkyAction::Take { map, path } => self.sky_do(Deed::Take { map: map.clone(), path: path.clone() }),
             SkyAction::Copy | SkyAction::Cut => {
                 let text = self.sky_copy()?;

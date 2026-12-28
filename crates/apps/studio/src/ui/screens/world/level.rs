@@ -21,6 +21,7 @@ use crate::app::ground::GroundState;
 use crate::app::interact::{Payload, Target};
 use crate::app::pools;
 use crate::app::shell::Page;
+use crate::app::sky_list::{SkyAction, SkyTab};
 use crate::app::shortcuts::Command;
 #[cfg(feature = "native")]
 use crate::app::standing::{Stage, StandAction};
@@ -228,6 +229,8 @@ enum Did {
     /// The level's pictures, to recolour.
     Textures,
     Take(WorldTool),
+    /// A tab of the Sky pane.
+    Sky(SkyTab),
     /// Mist in one place by its id, or the one over the whole level.
     Mist(Option<String>),
     Camera(usize, bool),
@@ -1505,11 +1508,18 @@ impl Level {
     /// The level itself, and what it has one of.
     fn heads(&mut self, ui: &Ui, app: &App, focused: bool, did: &mut Vec<Did>) {
         let sky = app.world_tool() == WorldTool::Sky;
+        // A row under it is the picked one while its tab is worked in.
+        let under = self.open.contains("level-sky") && match app.sky_list.tab {
+            SkyTab::Weather => falls(app).is_some(),
+            SkyTab::Clouds | SkyTab::Air => true,
+            SkyTab::Sky => false,
+        };
         let hit = Row::new("level-sky", "Sky and weather")
             .icon(Icon::Sky)
             .tree(1, Some(self.open.contains("level-sky")))
-            .selected(sky, focused)
-            .does("The time of day, the sky, the clouds and the air: takes the Sky tool")
+            .selected(sky && !under, focused)
+            .note(&app.weather_said().unwrap_or_default())
+            .does("The weather, the time of day, the sky, the clouds and the air: takes the Sky tool")
             .show(ui);
         if let Some(open) = hit.fold {
             self.fold("level-sky", open);
@@ -1517,17 +1527,28 @@ impl Level {
             did.push(Did::Take(WorldTool::Sky));
         }
         if self.open.contains("level-sky") {
+            let tab = |tab: SkyTab| sky && app.sky_list.tab == tab;
+            if let Some(name) = falls(app) {
+                let row = Row::new("level-falls", name).icon(Icon::Rain).tree(2, None).selected(tab(SkyTab::Weather), focused);
+                if row.does("What falls, how much of it, and what goes with it: the Weather tab").show(ui).clicked {
+                    did.push(Did::Sky(SkyTab::Weather));
+                }
+            }
+            let row = Row::new("level-clouds", "Clouds").icon(Icon::Sky).tree(2, None).selected(tab(SkyTab::Clouds), focused);
+            if row.does("What kind they are, how many and how they blow: the Clouds tab").show(ui).clicked {
+                did.push(Did::Sky(SkyTab::Clouds));
+            }
             let (fog, far) = (app.world_tool() == WorldTool::Fog, super::fog::sight_words(app));
-            if Row::new("level-fog", "Fog and mist")
+            if Row::new("level-fog", "Fog")
                 .icon(Icon::Fog)
                 .note(&far)
                 .tree(2, None)
-                .selected(fog, focused)
-                .does("How far one sees, and mist on the ground: takes the Fog tool")
+                .selected(fog || tab(SkyTab::Air), focused)
+                .does("How far one sees, and the wind: the Air tab, which has the way to the Fog tool")
                 .show(ui)
                 .clicked
             {
-                did.push(Did::Take(WorldTool::Fog));
+                did.push(Did::Sky(SkyTab::Air));
             }
             super::fog::under_the_level(ui, app, fog, |id| did.push(Did::Mist(id)));
         }
@@ -1942,6 +1963,16 @@ impl Level {
     }
 }
 
+/// What falls out of the level's sky now.
+fn falls(app: &App) -> Option<&'static str> {
+    let (weather, hour) = (&app.level_sky()?.weather, app.sky_hour());
+    let [rain, snow] = [&weather.rain.amount, &weather.snow.amount].map(|amount| sky_edit::day::at(amount, hour));
+    if snow > rain {
+        return Some("Snow");
+    }
+    (rain > 0.0).then_some("Rain")
+}
+
 /// Do what the tree asked for.
 fn apply(cx: &mut Cx<'_, '_>, did: Did) {
     let app = &mut *cx.app;
@@ -1991,6 +2022,11 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         }
         Did::Take(tool) => {
             take(app, tool);
+        }
+        Did::Sky(tab) => {
+            if let Err(why) = app.sky_act(&SkyAction::Show(tab)) {
+                app.info(why);
+            }
         }
         Did::Mist(id) => {
             if take(app, WorldTool::Fog) {
