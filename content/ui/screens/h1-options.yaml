@@ -38,7 +38,7 @@ rows:
     values: ["The level's own", "Halo 1", "Halo 2", "Halo 3"]
     help: "How players, vehicles and objects all move."
     setting: game.sandbox.physics
-    explain: "How players, AI, vehicles, grenades and loose objects all move, in the campaign and in multiplayer. Halo 3 has no vehicle physics yet, so it moves everything as Halo 2 does."
+    explain: "Moves everything. Halo 3's vehicles drive as Halo 2's for now, bar the Hornet and the Chopper."
   row.3:
     kind: value
     text: "HUD"

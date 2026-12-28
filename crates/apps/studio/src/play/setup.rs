@@ -91,7 +91,7 @@ pub const PHYSICS: [(&str, &str); 4] =
     [("halo1", "Halo 1"), ("halo2", "Halo 2"), ("halo3", "Halo 3"), (NATIVE, "The level's own")];
 /// What a Physics row says it does.
 pub const PHYSICS_DOES: &str = "One game's physics moves everything in the match: players, AI, vehicles, grenades and loose objects. \
-     Halo 3 moves as Halo 2 until its vehicles are ported";
+     Halo 3 is Halo 3's own movement; its vehicles drive as Halo 2's for now, apart from the Hornet and the Chopper";
 
 impl Sandbox {
     /// The source of the match's physics.

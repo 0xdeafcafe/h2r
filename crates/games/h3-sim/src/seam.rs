@@ -22,10 +22,10 @@ use sim_objects::movement::{Kind, MovementModel};
 use sim_objects::steps::{self, MovementStep, MovementSteps, Step, StepHost};
 use sim_tags::formats::TagFormat;
 
-/// Halo 3's movement: bipeds only, with no vehicle step. A match has one
-/// physics for both, so under Halo 3's this step waits for the vehicles and
-/// Halo 2's set moves everything (`MovementSteps::whole`,
-/// docs/games/h3/vehicles.md).
+/// Halo 3's movement: bipeds only, with no vehicle step. Under Halo 3's
+/// physics this step moves players and AI, and Halo 2's stands in for the
+/// vehicles, with [`Halo3Vehicle`] on top, until this one serves them
+/// (`MovementSteps::whole`, docs/games/h3/vehicles.md).
 pub struct Halo3Movement;
 
 impl MovementStep for Halo3Movement {

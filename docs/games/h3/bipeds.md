@@ -20,16 +20,11 @@ Research: [notes/2026-12-06-h3-bipeds-research.md](notes/2026-12-06-h3-bipeds-re
 
 The Rust simulation uses movement equations from the Xbox 360 `default.xex`.
 Under Halo 3's rules a marked biped uses its own shield and damage values
-on any map. Its movement step is built and does not run in a match: Halo 3's
-vehicles are not ported, and [one physics moves everything](../h1/physics.md#one-physics-for-the-match), so Halo 3's physics
-is Halo 2's set until they are. Halo 2 handles damage calculations, input, seats, animation,
+on any map. Its movement step runs under Halo 3's
+[physics](../h1/physics.md#one-physics-for-the-match): the level's own on a Halo 3 level, or Halo 3 picked by hand. Halo 2 handles damage calculations, input, seats, animation,
 networking and the HUD.
 
 ## Which objects
-
-`MovementSteps::whole` answers Halo 2 for `halo3` while `h3-sim` serves
-bipeds only. The rows below are what the step does once it serves vehicles
-too, and what its tests cover.
 
 The match and object format [select the movement step](../h1/physics.md#which-objects).
 
@@ -43,9 +38,9 @@ The match and object format [select the movement step](../h1/physics.md#which-ob
 | Shields and damage | the match's rules (`movement::model`) and the victim's data pick Halo 3's maths; the weapon's `jpt!` extension supplies Halo 3's damage fields (choice 3) |
 | Vehicles, weapons, projectiles, items from Halo 3 | Halo 2's update ([vehicles.md](vehicles.md)); not this system |
 
-A Halo 3 vehicle's own behaviours (`vehicle_behaviour`) run under Halo 3's
-physics as its step does. Halo 2's update moves it on the converted fields
-([vehicles.md](vehicles.md)).
+Under Halo 3's physics Halo 2's update moves a Halo 3 vehicle on the converted
+fields, and the Hornet and the Chopper have their own behaviours on top
+(`vehicle_behaviour`, [vehicles.md](vehicles.md)).
 
 The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_elite`). Under `movement: halo2` they use Halo 2's update on their retail fields. Under `halo3` they use Halo 3's movement step.
 

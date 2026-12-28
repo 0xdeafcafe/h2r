@@ -22,7 +22,7 @@ sandbox: halo3
 name: Halo 3
 prefix: 'halo3\'
 health: halo2                 # Halo 3's own health model: not yet
-movement: halo3               # the physics of a match on this sandbox: it runs Halo 2's for players and vehicles until Halo 3's step moves vehicles too (docs/games/h1/physics.md, "One physics for the match")
+movement: halo3               # the physics of a match on this sandbox: Halo 3's own movement; its vehicles drive as Halo 2's for now, apart from the Hornet and the Chopper (docs/games/h1/physics.md, "One physics for the match")
 hud: halo3                    # Halo 3's own HUD (docs/games/h3/hud.md): its biped and weapons name it; the style moves the motion sensor
 weapon_icon: { widgets: h3_weapon_picture }
 # Prefer the human scope over the carbine for otherwise equal zoom donors.

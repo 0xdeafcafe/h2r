@@ -409,7 +409,7 @@ through `b77d0`. The rest have the retail update:
 |---|---|---|
 | Halo 2 | the retail update on its converted Halo 2 fields | the retail update |
 | Halo 1 | Halo 1's step, on the record the build made | Halo 1's step |
-| Halo 3 | as Halo 2, until `h3-sim` moves vehicles; the behaviours then | as Halo 2 |
+| Halo 3 | the behaviours on top of the retail update | the retail update |
 
 | Bit | Type it runs on | Applied each tick | Ported and tested, not applied |
 |---|---|---|---|

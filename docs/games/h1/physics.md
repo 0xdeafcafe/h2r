@@ -54,21 +54,23 @@ The match keeps two words (`sim_objects::movement::Match`):
 | physics (`movement::physics`) | the biped and vehicle steps, gravity, the grenade launch, Halo 3's vehicle behaviours, bots' reach | the `physics` axis: the sandbox's `movement` |
 | rules (`movement::model`) | shields, damage, melee, weapons and equipment | the `gameplay` axis: the sandbox's `rules` |
 
-`MovementSteps::whole` keeps the set whole. A game whose step moves only
-bipeds, or only vehicles, is never half used: the match runs Halo 2's set
-for both. `h3-sim` moves no vehicle, so **Halo 3's physics is Halo 2's for
-players and vehicles** until it does, on Halo 3's own levels too, and the
-row's help says so.
+`MovementSteps::whole` is the one place that turns the game asked for into
+the physics that runs. Halo 1's and Halo 2's are whole: one game's steps
+move everything. Halo 3's is what `h3-sim` has: Halo 3's own movement; its
+vehicles drive as Halo 2's for now, apart from the Hornet and the Chopper.
+Halo 2's vehicle step stands in only when the Halo 3 step does not serve
+vehicles (`MovementSteps::vehicle_step`), so it drops out the day that step
+does.
 
 | Physics | A biped | A vehicle | Gravity | A thrown grenade |
 |---|---|---|---|---|
 | Halo 1 | Halo 1's step, on its own or the level build's `h1mv` record | Halo 1's step, on its own or the build's record | Halo 1's | Halo 1's launch |
 | Halo 2 | Halo 2's update | Halo 2's update, on its own drive or the build's refit | the world's | Halo 2's release |
-| Halo 3 | as Halo 2 | as Halo 2 | the world's | Halo 2's release |
+| Halo 3 | Halo 3's step, on its own numbers or the match's table | Halo 2's update on its own drive or the build's refit, with Halo 3's behaviours on a Hornet or a Chopper | the world's | Halo 2's release |
 
 `workspace`'s `every_thing_in_a_match_runs_one_games_physics` walks the
 chosen game, the level's game, the thing's game and the kind of thing, and
-asks each row for the one game.
+asks each row for the one physics.
 
 ## Which objects
 
@@ -78,7 +80,7 @@ The level build prepares every object for the chosen physics
 | Physics | Data an object needs | Lacks it |
 |---|---|---|
 | Halo 1 | an `h1mv` entry named by `vehi` or `bipd`, the shared player record included | never another game's step. A player or a driven vehicle stops the game with an error naming it, since the level needs a rebuild. An actor is held still and a gap names it |
-| Halo 2, Halo 3 | a vehicle: a whole Halo 2 drive (`sim_objects::vehicle_body::Halo2Body::complete`); a biped: none | a vehicle: a gap names it, and Halo 2's update runs on what it has |
+| Halo 2, Halo 3 | a vehicle: a whole Halo 2 drive (`sim_objects::vehicle_body::Halo2Body::complete`); a biped: none under Halo 2's, the match's movement table under Halo 3's | a vehicle: a gap names it, and Halo 2's update runs on what it has |
 
 With the Halo 1 import present the build prepares records on every
 reachable level unit, including campaign, multiplayer and Studio units, so

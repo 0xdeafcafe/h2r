@@ -567,14 +567,15 @@ fn the_matchs_physics_drives_every_vehicle_whatever_game_it_came_from() {
     assert_eq!(eax, 1, "Halo 1's step ran");
     assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the step");
     assert!(host.behaviour.is_none(), "nothing of Halo 2's update runs");
-    // Halo 3's step moves no vehicles, so its match is Halo 2's throughout.
+    // Halo 3's step moves no vehicles, so Halo 2's update drives them and
+    // is asked for Halo 3's behaviours (the Hornet's and the Chopper's).
     for physics in [Halo2, Halo3] {
         let (_, host) = under_def(physics, datum, refit_body());
         assert!(host.handed.is_none(), "{physics}: Halo 2's update");
-        assert_eq!(host.behaviour, Some(Halo2), "{physics}");
+        assert_eq!(host.behaviour, Some(physics));
         // A vehicle with no other game's record, the same.
         let (_, host) = under(physics, 0x00f2_0001);
-        assert!(host.handed.is_none() && host.behaviour == Some(Halo2), "{physics}");
+        assert!(host.handed.is_none() && host.behaviour == Some(physics), "{physics}");
         assert!(!listed(0x00f2_0001));
     }
     assert!(!listed(datum));
@@ -598,7 +599,7 @@ fn a_vehicle_with_another_games_record_and_no_halo_2_body_is_a_named_gap_never_t
 #[test]
 fn a_vehicle_with_no_step_for_the_physics_is_a_named_gap_and_runs_halo_2s_update() {
     use crate::movement::MovementModel::{Halo2, Halo3};
-    // Halo 2's step unregistered: neither physics has a whole set.
+    // Halo 2's step unregistered: neither physics has one for its vehicles.
     for (physics, datum) in [(Halo2, 0x00fd_0001), (Halo3, 0x00fd_0002)] {
         let mut steps = crate::steps::MovementSteps::default();
         steps.register(std::sync::Arc::new(LiftHalo1));

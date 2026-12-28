@@ -611,8 +611,8 @@ fn material_types_map_names_once_per_generation() {
 /// it carries the mark naming the entry, as a converted one does.
 const MADE: u32 = 0xe600_000c;
 
-/// A step that moves bipeds only, as Halo 3's: a match that asks for it is
-/// Halo 2's throughout.
+/// A step that moves bipeds only, as Halo 3's: Halo 2's step drives the
+/// vehicles of a match on it.
 struct BipedsOnly;
 
 impl sim_objects::steps::MovementStep for BipedsOnly {
