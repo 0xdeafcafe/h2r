@@ -346,7 +346,7 @@ impl Hand for Geometry {
         if app.bsp.build.piece && app.surgery.last(&app.modeling.session)
             .is_some_and(|cut| self.now.status.as_ref().is_some_and(|s| s.tag == cut.room.tag))
         {
-            panes.push(Pane::new(CUT_CHECKS, "Checks", Icon::Done, Place::Foot).size(size::LEFT.1[0]));
+            panes.push(Pane::new(CUT_CHECKS, "Checks", Icon::Done, Place::Foot).size(size::CHECKS_PANE));
         }
         panes
     }

@@ -30,7 +30,7 @@ use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
 #[cfg(feature = "native")]
 use crate::ui::kit::field::{self, Number};
-use crate::ui::kit::field::{Change, Combo, Vector};
+use crate::ui::kit::field::{Change, Combo, Limit, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Column, Row};
@@ -307,17 +307,12 @@ fn long(ui: &Ui, level: Level, words: &str) {
     parts::lines(ui, level.icon(), level.colour(), words);
 }
 
-/// How full a table of the game's is: it turns gold near its end.
-fn fill_level(used: usize, most: usize) -> Level {
-    if used > most {
-        Level::Error
-    } else if used * 10 >= most * 9 {
-        Level::Warning
-    } else {
-        Level::Info
-    }
+/// Capacity in the current structure, including what Save would add.
+fn capacity(ui: &Ui, id: &str, tip: Tip<'_>, fill: geometry_edit::Fill) {
+    form::Property { id, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
+        Limit { id, tip, now: fill.used, most: fill.most, width }.show(ui);
+    });
 }
-
 
 /// A material's own name, without the folders before it.
 fn short(name: &str) -> &str {
@@ -657,7 +652,9 @@ impl Form {
         if !cards.is_empty() {
             let mut read = false;
             layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |body| {
-                body.put(|width| layout::across(ui, [width, size::DIALOG_FOOT], &[Len::REST; CARDS], space::WORD, |n, slot| {
+                let [photo, height] = size::SURFACE_PICTURE;
+                let natural = CARDS as f32 * photo + (CARDS - 1) as f32 * space::WORD;
+                body.put(|width| layout::across(ui, [width.min(natural), height], &[Len::REST; CARDS], space::WORD, |n, slot| {
                     let Some(&m) = cards.get(n) else { return };
                     let picture = self.swatch(cx, m, slot, &mut read);
                     let id = format!("geometry-material-{}", m.index);
@@ -1230,7 +1227,7 @@ fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus, form: &mut Form, 
         }
         for (id, level, cells, point) in rows {
             let id_row = format!("geometry-result-{id}");
-            if row::table_row_with(ui, &id_row, Some(level.icon()), &columns, &cells, false, cx.focused, None).clicked {
+            if row::TableRow::Dense.show_with(ui, &id_row, Some(level.icon()), &columns, &cells, false, cx.focused, None).clicked {
                 go = Some((point, id == "save"));
             }
         }
@@ -1279,11 +1276,8 @@ fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus, form: &mut Form, 
         form::band(ui, "geometry-room-limits", "Room limits", "", &mut form.limits_open);
         if form.limits_open {
             if let Some(fill) = now.cut_cost {
-                let value = format!("{} of {}", thousands(fill.used), thousands(fill.most));
                 let tip = Tip::new("Corners", "Includes the placements that Save sets into this room");
-                form::Property { id: "geometry-room-corners", tip, fixed: true, ..Default::default() }.show(ui, |w, _| {
-                    feedback::progress_labelled(ui, [w, size::field()], Some(fill.share()), fill_level(fill.used, fill.most).colour(), &value);
-                });
+                capacity(ui, "geometry-room-corners", tip, fill);
             } else {
                 long(ui, Level::Info, "Check the placement before saving");
             }
@@ -1316,11 +1310,7 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
     let ui = cx.ui;
     if let Some(health) = &now.health {
         for (id, name, what, fill) in limit_rows(health) {
-            let value = format!("{} of {}", thousands(fill.used), thousands(fill.most));
-            let level = fill_level(fill.used, fill.most);
-            land::property(ui, id, Tip::new(name, what), None, |w| {
-                feedback::progress_labelled(ui, [w, size::field()], Some(fill.share()), level.colour(), &value);
-            });
+            capacity(ui, id, Tip::new(name, what), fill);
         }
         if health.room.over() {
             land::say(ui, Level::Error, &format!("{} of {} corners in one room", thousands(health.room.used), thousands(health.room.most)));
