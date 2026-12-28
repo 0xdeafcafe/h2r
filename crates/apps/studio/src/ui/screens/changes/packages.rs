@@ -128,7 +128,7 @@ impl Packages {
             (None, true) => holds.as_str(),
             (None, false) => "It comes with the game",
         };
-        let mut row = Row::new(&id, &pack.name).tree(0, None).icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(pack.id == shown, cx.focused).does(does);
+        let mut row = Row::new(&id, &pack.name).list().icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(pack.id == shown, cx.focused).does(does);
         let (words, turns) = switch(pack);
         if !pack.fixed {
             row = row.eye(pack.on, words, turns);

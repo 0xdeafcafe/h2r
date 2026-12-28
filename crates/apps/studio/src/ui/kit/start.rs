@@ -12,6 +12,7 @@ use dear_imgui_rs::Ui;
 use super::button::{Button, Tone, Tool};
 use super::card::{Shown, cover};
 use super::icon::{self, Icon};
+use super::row::RowGrid;
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, cut_to, end_at, fill, label, line, mid, text, tight, touch, wash};
@@ -23,7 +24,7 @@ pub(crate) const SECTION: f32 = 28.0;
 pub(crate) const INSET: f32 = 12.0;
 /// A row of [`Link`]s, and one of [`Was`].
 pub(crate) const LINK: f32 = 22.0;
-pub(crate) const WAS: f32 = 40.0;
+pub(crate) const WAS: f32 = LINK;
 /// A line of words that go over several.
 const LINE: f32 = 16.0;
 /// The same in the small face.
@@ -55,15 +56,16 @@ fn under(dl: &Paint, x: f32, foot: f32, width: f32) {
 pub(crate) fn section<T>(ui: &Ui, title: &str, width: f32, right: [f32; 2], draw: impl FnOnce() -> T) -> T {
     let [x, y] = ui.cursor_screen_pos();
     let foot = y + SECTION;
+    let grid = RowGrid::new(ui, x, width, 0, right[0]);
     {
         let dl = theme::paint();
         wash(&dl, [x, y], [x + width, foot], t::BAND);
         fill(&dl, [x, y], [x + width, y + 1.0], t::BAND_EDGE);
         fill(&dl, [x, foot - 1.0], [x + width, foot], t::LINE);
         let _bold = crate::ui::kit::words::push_bold(ui);
-        text(ui, &dl, x + INSET, y, SECTION, width - 2.0 * INSET - right[0] - space::WORD, t::TEXT, title);
+        text(ui, &dl, grid.name, y, SECTION, grid.value - grid.name, t::TEXT, title);
     }
-    ui.set_cursor_screen_pos([x + width - INSET - right[0], mid(y, SECTION, right[1])]);
+    ui.set_cursor_screen_pos([grid.action, mid(y, SECTION, right[1])]);
     let out = draw();
     end_at(ui, [x, foot]);
     out
@@ -117,7 +119,7 @@ impl<'a> Link<'a> {
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [width, LINK], &self.tip));
         let dl = theme::paint();
         let y = on.min[1];
-        let grid = super::row::RowGrid::new(ui, on.min[0], width, 0, 0.0);
+        let grid = RowGrid::new(ui, on.min[0], width, 0, 0.0);
         icon::draw_at(ui, self.icon, [grid.icon, mid(y, LINK, size::ICON)], size::ICON, if self.off.is_some() { 0.6 } else { 1.0 });
         let chord = self.tip.key.chord();
         super::audit::row(ui, self.id, grid, y, LINK);
@@ -172,33 +174,37 @@ struct WasColumns {
     name: (f32, f32),
     said: (f32, f32),
     package: (f32, f32),
-    when: (f32, f32),
 }
 
 /// A row's picture, its last two columns and the gap between any two.
-const WAS_PICTURE: [f32; 2] = [48.0, 28.0];
+const WAS_PICTURE: [f32; 2] = [size::ICON; 2];
 const WAS_PACKAGE: f32 = 104.0;
 const WAS_WHEN: f32 = 88.0;
 /// The least a row is wide to say what was done, and to name the package.
 const WAS_SAYS: f32 = 700.0;
 const WAS_NAMES_PACKAGE: f32 = 440.0;
 
-fn was_columns(width: f32) -> WasColumns {
-    let (left, right) = (INSET, width - INSET);
-    let when = (right - WAS_WHEN, WAS_WHEN);
-    let package = if width >= WAS_NAMES_PACKAGE { (when.0 - INSET - WAS_PACKAGE, WAS_PACKAGE) } else { (when.0, 0.0) };
-    let x = left + WAS_PICTURE[0] + INSET;
-    let room = (if package.1 > 0.0 { package.0 } else { when.0 }) - INSET - x;
-    if width < WAS_SAYS {
-        return WasColumns { name: (x, room.max(1.0)), said: (x, 0.0), package, when };
+fn was_columns(grid: RowGrid) -> WasColumns {
+    let width = grid.end - grid.icon;
+    let x = grid.name;
+    let mut end = grid.value - WAS_WHEN - space::WORD;
+    let mut package = (end, 0.0);
+    if width >= WAS_NAMES_PACKAGE {
+        package = (end - WAS_PACKAGE, WAS_PACKAGE);
+        end = package.0 - space::WORD;
     }
-    let name = ((room - INSET) * 1.05 / 2.95).floor();
-    WasColumns { name: (x, name), said: (x + name + INSET, room - INSET - name), package, when }
+    let room = (end - x).max(0.0);
+    if width < WAS_SAYS {
+        return WasColumns { name: (x, room), said: (x, 0.0), package };
+    }
+    let name = ((room - space::WORD) * 1.05 / 2.95).floor();
+    WasColumns { name: (x, name), said: (x + name + space::WORD, room - space::WORD - name), package }
 }
 
 impl Was<'_> {
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Touch {
-        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [width, WAS], &self.tip));
+        let detail = format!("{} · {}\n{}", self.kind, self.when, self.tip.note);
+        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [width, WAS], &self.tip.note(&detail)));
         crate::ui::interact::copy_cursor_row(ui, &[self.tip.name, self.kind, self.said, self.package, self.when], Some(self.selected && self.focused));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, super::row::row_fill(&on, self.selected, self.focused));
@@ -208,18 +214,21 @@ impl Was<'_> {
         }
         let [ink, label_ink, dim] = if lit { [t::ON_SELECTED, t::ON_SELECTED, t::ON_SELECTED_NOTE] } else { [t::TEXT, t::LABEL, t::DIM] };
         let [x, y] = on.min;
-        picture(ui, &dl, [x + INSET, mid(y, WAS, WAS_PICTURE[1])], WAS_PICTURE, self.picture, self.icon);
-        let c = was_columns(width);
+        let grid = RowGrid::new(ui, x, width, 0, 0.0);
+        super::audit::row(ui, self.id, grid, y, WAS);
+        picture(ui, &dl, [grid.icon, mid(y, WAS, size::ICON)], WAS_PICTURE, self.picture, self.icon);
+        let c = was_columns(grid);
         let star = if self.unsaved { "*" } else { "" };
-        text(ui, &dl, x + c.name.0, y + 4.0, LINE + 2.0, c.name.1, ink, &format!("{}{star}", self.tip.name));
-        text(ui, &dl, x + c.said.0, y, WAS, c.said.1, label_ink, self.said);
-        text(ui, &dl, x + c.package.0, y, WAS, c.package.1, dim, self.package);
-        let when_w = ui.calc_text_size(self.when)[0].min(c.when.1);
-        text(ui, &dl, x + c.when.0 + c.when.1 - when_w, y, WAS, when_w + 1.0, dim, self.when);
-        {
-            let _small = crate::ui::kit::words::push_caption(ui);
-            text(ui, &dl, x + c.name.0, y + 21.0, SMALL_LINE, c.name.1, dim, self.kind);
+        let name = format!("{}{star}", self.tip.name);
+        let fit = grid.fit(ui, &name, self.when);
+        let room = if c.package.1 == 0.0 { fit.room } else { fit.room.min(c.name.1) };
+        text(ui, &dl, c.name.0, y, WAS, room, ink, &name);
+        for ((at, w), colour, words) in [(c.said, label_ink, self.said), (c.package, dim, self.package)] {
+            if w > 0.0 && at + w < fit.x && ui.calc_text_size(words)[0] <= w {
+                text(ui, &dl, at, y, WAS, w, colour, words);
+            }
         }
+        text(ui, &dl, fit.x, y, WAS, fit.width, dim, fit.value);
         on.ring(ui, &dl, lit);
         on
     }
@@ -580,33 +589,28 @@ pub(crate) struct Found<'a> {
 /// A box of the games found, `width` wide, under its title. The one whose
 /// link was pressed.
 pub(crate) fn found(ui: &Ui, title: &str, rows: &[Found<'_>], width: f32) -> Option<usize> {
-    const ROW: f32 = 32.0;
-    const HAS: f32 = 80.0;
+    const ROW: f32 = LINK;
     let [x, y] = ui.cursor_screen_pos();
     let foot = y + SECTION + rows.len() as f32 * ROW;
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, foot], t::PANE);
     text(ui, &dl, x + INSET, y, SECTION, width - 2.0 * INSET, t::LABEL, title);
     let links = rows.iter().map(|r| Button::new(r.id, r.act.0, r.act.1).tone(Tone::Link).natural(ui)).fold(0.0, f32::max);
-    let end = x + width - INSET;
-    let has = end - links - 2.0 * space::WORD - HAS;
-    let left = x + INSET + size::ICON + space::WORD;
-    let room = has - space::WORD - left;
-    // Its name first: where there is no room for both, where it is goes
-    // under the pointer.
-    let game_w = rows.iter().map(|r| ui.calc_text_size(r.game)[0].ceil()).fold(0.0, f32::max).min(room.max(1.0));
+    let grid = RowGrid::new(ui, x, width, 0, links);
     let mut hit = None;
     for (n, row) in rows.iter().enumerate() {
         let top = y + SECTION + n as f32 * ROW;
         fill(&dl, [x + 1.0, top], [x + width - 1.0, top + 1.0], t::ROW_LINE);
-        icon::draw(ui, row.icon, [x + INSET, mid(top, ROW, size::ICON)]);
-        text(ui, &dl, left, top, ROW, game_w + 1.0, t::TEXT, row.game);
-        let place = left + game_w + 2.0 * space::WORD;
-        text(ui, &dl, place, top, ROW, has - space::WORD - place, t::DIM, row.place);
-        text(ui, &dl, has, top, ROW, HAS, t::DIM, row.has);
-        let does = format!("{}. It is at {}", row.act.1, row.place);
+        super::audit::row(ui, row.id, grid, top, ROW);
+        icon::draw(ui, row.icon, [grid.icon, mid(top, ROW, size::ICON)]);
+        let fit = grid.fit(ui, row.game, row.has);
+        let used = text(ui, &dl, grid.name, top, ROW, fit.room, t::TEXT, row.game);
+        let place = grid.name + used + space::WORD;
+        text(ui, &dl, place, top, ROW, fit.room - used - space::WORD, t::DIM, row.place);
+        text(ui, &dl, fit.x, top, ROW, fit.width, t::DIM, fit.value);
+        let does = format!("{}. {} · {} · {}", row.act.1, row.game, row.place, row.has);
         let link = Button::new(row.id, row.act.0, &does).tone(Tone::Link).off(row.off);
-        ui.set_cursor_screen_pos([end - link.natural(ui), mid(top, ROW, size::BUTTON)]);
+        ui.set_cursor_screen_pos([grid.end - link.natural(ui), mid(top, ROW, size::BUTTON)]);
         if link.show(ui) {
             hit = Some(n);
         }
@@ -641,21 +645,24 @@ mod tests {
     /// The name keeps its room: what was done goes first, then the package.
     #[test]
     fn a_narrow_row_keeps_its_name() {
-        let wide = was_columns(884.0);
+        let grid = |width| RowGrid::at(0.0, width, 0, 0.0);
+        let wide = was_columns(grid(884.0));
         assert!(wide.said.1 > wide.name.1 && wide.package.1 > 0.0, "{wide:?}");
-        let under = was_columns(699.0);
+        let under = was_columns(grid(699.0));
         assert!(under.said.1 == 0.0 && under.package.1 > 0.0);
         assert!(under.name.1 > wide.name.1, "the name has the room of what went");
-        let thin = was_columns(400.0);
+        let thin = was_columns(grid(400.0));
         assert!(thin.package.1 == 0.0 && thin.name.1 >= 150.0, "{thin:?}");
         for width in [884.0, 699.0, 400.0] {
-            let c = was_columns(width);
-            let mut end = INSET + WAS_PICTURE[0];
-            for (x, w) in [c.name, c.said, c.package, c.when].into_iter().filter(|(_, w)| *w > 0.0) {
-                assert!(x >= end + INSET - 0.01, "{width}: {c:?}");
+            let g = grid(width);
+            let c = was_columns(g);
+            assert_eq!(c.name.0, g.name);
+            let mut end = g.name - space::WORD;
+            for (x, w) in [c.name, c.said, c.package].into_iter().filter(|(_, w)| *w > 0.0) {
+                assert!(x >= end + space::WORD - 0.01, "{width}: {c:?}");
                 end = x + w;
             }
-            assert!((end - (width - INSET)).abs() < 0.01, "{width}: {c:?}");
+            assert_eq!(end + space::WORD + WAS_WHEN, g.value);
         }
     }
 

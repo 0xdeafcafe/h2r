@@ -102,6 +102,7 @@ pub(crate) struct Row<'a> {
     picture: Option<TextureId>,
     cutout: Option<(TextureId, [f32; 2])>,
     enlarge: bool,
+    picture_slot: bool,
     tick: Option<bool>,
     swatch: Option<[f32; 4]>,
     of: &'a str,
@@ -139,6 +140,7 @@ impl<'a> Row<'a> {
 
     /// A small picture of it in the place of its icon, when there is one.
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
+        self.picture_slot = true;
         self.picture = picture;
         self
     }
@@ -146,6 +148,7 @@ impl<'a> Row<'a> {
     /// An object silhouette occupies one row square, without a frame or
     /// backing. Its kind's icon takes the same place until it is ready.
     pub(crate) fn cutout(mut self, picture: Option<(TextureId, [f32; 2])>) -> Self {
+        self.picture_slot = true;
         self.cutout = picture;
         self
     }
@@ -273,7 +276,10 @@ impl<'a> Row<'a> {
             // A standalone editable row can gain an action on selection.
             if picking || selection.is_some() { Rows::default() } else { Rows::default().actions() }
         });
-        let level = rows.level(self.depth, self.list);
+        // A tick can fill the icon square by itself. With artwork it
+        // occupies the preceding square, including during texture upload.
+        let leading_tick = self.tick.is_some() && (self.icon.is_some() || self.picture_slot || self.swatch.is_some());
+        let level = rows.level(self.depth, self.list) + usize::from(leading_tick);
         let action = if self.trail.is_some() { size::row() } else { rows.action_width() };
         let mut grid = RowGrid::new(ui, x, w, level, action);
         let trail = self.trail.is_some() && grid.end > grid.action;
@@ -319,6 +325,7 @@ impl<'a> Row<'a> {
         let icon_alpha = if disabled { DISABLED_ICON } else if self.dim && !lit { 0.5 } else { 1.0 };
         let mut hit = RowHit { clicked: on.clicked, at: on, ..RowHit::default() };
         let icon_y = mid(y, height, size::ICON);
+        let clip = (grid.name > grid.value).then(|| dl.clip(a, [grid.action, b[1]]));
         let on_arrow = self.open.is_some() && (grid.arrow..grid.icon).contains(&ui.io().mouse_pos()[0]);
         if let Some(open) = self.open {
             icon::on_face(ui, if open { Icon::Opened } else { Icon::Closed }, [grid.arrow, icon_y], size::ICON, icon_alpha, lit);
@@ -335,11 +342,8 @@ impl<'a> Row<'a> {
         if let Some(ticked) = self.tick {
             let _faint = disabled.then(|| ui.push_style_var(StyleVar::Alpha(theme::ink(t::TEXT)[3] * DISABLED_ICON)));
             let tick_ink = if on.held { t::ACCENT } else if face.hovered { t::TEXT } else { t::DIM };
-            super::button::tick_face(&dl, [mid(grid.icon, size::ICON, size::CHECK), mid(y, height, size::CHECK)], ticked, tick_ink);
-            if self.icon.is_some() || self.picture.is_some() || self.cutout.is_some() {
-                grid.icon = grid.name;
-                grid.name += size::ICON + space::icon();
-            }
+            let tick_x = if leading_tick { grid.arrow } else { grid.icon };
+            super::button::tick_face(&dl, [mid(tick_x, size::ICON, size::CHECK), mid(y, height, size::CHECK)], ticked, tick_ink);
         }
         let a = [grid.icon, icon_y];
         let b_icon = [grid.icon + size::ICON, icon_y + size::ICON];
@@ -356,7 +360,9 @@ impl<'a> Row<'a> {
         } else if let Some(icon) = self.icon {
             icon::on_face(ui, icon, a, size::ICON, icon_alpha, lit);
         }
-        let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
+        drop(clip);
+        let line = self.words.lines().next().unwrap_or_default();
+        let shown = if self.changed { format!("{line} *") } else { line.to_owned() };
         if !natural {
             super::audit::row(ui, self.id, grid, y, height);
         }
@@ -365,7 +371,7 @@ impl<'a> Row<'a> {
         let room = fit.room;
         let name_w = if selection.is_some() {
             // Callers that supply their own face still keep the exact row label.
-            if !self.words.is_empty() && label_ink[3] > 0.0 && ui.is_item_visible() {
+            if room > 0.0 && !self.words.is_empty() && label_ink[3] > 0.0 && ui.is_item_visible() {
                 let name = crate::ui::kit::words::fit_key(ui, &shown, room);
                 dl.add_text([at, crate::ui::kit::words::text_top(ui, y, height)], theme::ink(label_ink), &name);
                 cut_to(self.words, &name);
@@ -602,8 +608,8 @@ pub(crate) fn legend(ui: &Ui, change: Change, words: &str) {
 /// The name of a group over its rows.
 pub(crate) fn group(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - space::edge();
-    text(ui, &theme::paint(), x + space::edge(), y, size::row(), room, t::DIM, words);
+    let grid = RowGrid::new(ui, x, ui.content_region_avail()[0], 0, Rows::here(ui).unwrap_or_default().action_width());
+    text(ui, &theme::paint(), grid.name, y, size::row(), grid.value - grid.name, t::DIM, words);
     end_at(ui, [x, y + size::row()]);
 }
 

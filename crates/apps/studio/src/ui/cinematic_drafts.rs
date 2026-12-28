@@ -84,7 +84,7 @@ impl Index {
         let head = Row::new("cine-script-drafts", "Script drafts")
             .icon(Icon::Folder).tree(0, Some(open)).note(&count.to_string())
             .does("Saved cutscene scripts and the open draft's cues")
-            .trail(Icon::Refresh, "Refresh", "Reads the saved draft names again").show(ui);
+            .trail_on_hover(Icon::Refresh, "Refresh", "Reads the saved draft names again").show(ui);
         if head.trail {
             self.of = None;
         }

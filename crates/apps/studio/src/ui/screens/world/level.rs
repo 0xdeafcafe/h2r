@@ -246,6 +246,16 @@ struct Group<'a> {
     shown: Option<bool>,
 }
 
+impl Group<'_> {
+    fn visible(&self, finding: bool, short: bool) -> bool {
+        if finding {
+            self.found > 0
+        } else {
+            !short || self.count > 0 || self.held > 0 || self.unread || self.found > 0
+        }
+    }
+}
+
 struct Tree<'a> {
     ui: &'a Ui,
     #[cfg(feature = "native")]
@@ -292,8 +302,7 @@ impl Tree<'_> {
     }
 
     fn group_at(&mut self, g: &Group<'_>, depth: usize) -> Option<(bool, RowHit)> {
-        let left_out = if self.finding() { g.found == 0 } else { g.count + g.held == 0 && !g.unread && self.level.short };
-        if left_out {
+        if !g.visible(self.finding(), self.level.short) {
             return None;
         }
         self.any = true;
@@ -1633,6 +1642,23 @@ mod tests {
         ] {
             assert_eq!(held_kind(class, path), kind, "{path}");
         }
+    }
+
+    #[test]
+    fn level_starts_with_nonempty_groups_and_keeps_items_and_unread_counts() {
+        let short = Level::default().short;
+        let mut group = Group {
+            key: "weapons", icon: Icon::Weapon, words: "Weapons", does: "",
+            count: 0, found: 0, held: 0, shown: None, unread: false,
+        };
+        assert!(!group.visible(false, short));
+        assert!(group.visible(false, false));
+        group.held = 6;
+        assert!(group.visible(false, short));
+        assert!(!group.visible(true, short));
+        group.held = 0;
+        group.unread = true;
+        assert!(group.visible(false, short));
     }
 
     #[test]
