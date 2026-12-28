@@ -23,10 +23,10 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, Shown};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::tile::Layer;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, form};
 use crate::ui::shell::{Cx, Pane, Place, Status};
 
@@ -166,15 +166,13 @@ fn span(ui: &Ui, id: &str, tip: Tip<'_>, start: [f32; 2], ends: Option<[f32; 2]>
     let was = value.iter().any(Option::is_some).then_some("any");
     let mut changed = false;
     let put_back = land::property(ui, id, tip, was, |w| {
-        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
-            let half = ((w - space::icon()) * 0.5).floor();
-            for (n, side) in ["from", "to"].into_iter().enumerate() {
-                let tip = Tip::new(if n == 0 { "From" } else { "To" }, tip.does);
-                changed |= row.item(half, |ui| land::maybe(ui, &format!("{id}-{side}"), tip, half, "Any", start[n], &mut value[n], |field| match ends {
-                    Some(ends) => field.ends(ends).step(0.2, 0).unit(unit),
-                    None => field.step(0.05, 1).unit(unit),
-                }));
-            }
+        layout::across(ui, [w, size::field()], &[Len::REST; 2], space::icon(), |n, cell| {
+            let side = ["from", "to"][n];
+            let tip = Tip::new(if n == 0 { "From" } else { "To" }, tip.does);
+            changed |= land::maybe(ui, &format!("{id}-{side}"), tip, cell.width(), "Any", start[n], &mut value[n], |field| match ends {
+                Some(ends) => field.ends(ends).step(0.2, 0).unit(unit),
+                None => field.step(0.05, 1).unit(unit),
+            });
         });
     });
     if put_back {
@@ -504,7 +502,7 @@ impl Hand for Paint {
                 cx.studio.map_list.forget(cx.gpu, PICTURES);
             }
         }
-        scroll(ui, "##paint-pane", room, || {
+        land::inspector(ui, "##paint-pane", room, || {
             if !cx.app.paints_things() {
                 return self.layers(cx);
             }
