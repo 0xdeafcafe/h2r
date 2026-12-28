@@ -411,14 +411,23 @@ pub fn label(f: &Field) -> String {
     }
 }
 
+/// The words a name's lone `t` belongs to: an identifier has no apostrophe.
+const SHORTENED: [&str; 14] = [
+    "aren", "can", "couldn", "didn", "doesn", "don", "hasn", "haven", "isn", "shouldn", "wasn", "weren", "won", "wouldn",
+];
+
 /// A name in words: underscores as spaces, the first letter upper case,
-/// and [`ACRONYMS`] upper case.
+/// [`ACRONYMS`] upper case, and `doesn_t` with its apostrophe back.
 pub fn words(name: &str) -> String {
     let mut out = String::new();
     // A name that starts with a digit is written `f_22_khz`: the `f_` is
     // only there to make an identifier.
     let name = name.strip_prefix("f_").filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(name);
     for (i, w) in name.split('_').filter(|w| !w.is_empty()).enumerate() {
+        if w == "t" && SHORTENED.contains(&out.rsplit(' ').next().unwrap_or_default().to_ascii_lowercase().as_str()) {
+            out.push_str("'t");
+            continue;
+        }
         if i > 0 {
             out.push(' ');
         }
