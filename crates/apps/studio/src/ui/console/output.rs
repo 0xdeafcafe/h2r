@@ -159,7 +159,7 @@ impl ConsoleUi {
         let toggle = Button::new("output-log-view", if self.raw_log { "Steps" } else { "Open log" }, "Switches between the bake steps and the full output");
         let right = if steps { toggle.natural(ui) + space::WORD } else { 0.0 } + job.map_or(0.0, |job| self.log.tools_width(ui, job));
         let mut dock = Dock::new(ui, Area::here(ui, [w, h]));
-        dock.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), right, |end| {
+        dock.top(size::PANE_TOOLS, |bar| bar::pane_bar(ui, "output-tools", bar.width(), right, |end, _| {
             if end == End::Right {
                 if steps {
                     if bar::centred(ui, size::BUTTON, || toggle.show(ui)) {
@@ -172,35 +172,34 @@ impl ConsoleUi {
                 }
                 return;
             }
-            bar::action_group_spaced(ui, space::word(), |row| {
-                let run = Button::new("console-run-job", "Run a job\u{2026}", "Picks one of the jobs, and what it needs").icon(Icon::Play).key(Bound::Own("Cmd+R"));
-                if row.item(run.natural(ui), |ui| bar::centred(ui, size::button(), || run.show(ui))) {
-                    self.form.open();
-                }
-                if wide || self.output_filter != 0 || on.is_none() {
-                    bar::gap(ui);
-                    let choices = ["All jobs", "Running", "Failed"];
-                    let tip = Tip::new("Jobs", "Shows all jobs, running work or failures");
-                    let choose = row.item(FILTER_W, |ui| {
-                        Combo::new("output-filter", tip, choices[self.output_filter], FILTER_W).bar()
-                            .choose_with_footer(ui, &choices, self.output_filter, |width| {
-                                let count = summary(rows, tasks.len());
-                                if !count.is_empty() {
-                                    words::paragraph(ui, &count, t::DIM, width);
-                                }
-                            })
+            let run = Button::new("console-run-job", "Run a job\u{2026}", "Picks one of the jobs, and what it needs").icon(Icon::Play).key(Bound::Own("Cmd+R"));
+            if bar::centred(ui, size::button(), || run.show(ui)) {
+                self.form.open();
+            }
+            if wide || self.output_filter != 0 || on.is_none() {
+                bar::gap(ui);
+                let choices = ["All jobs", "Running", "Failed"];
+                let tip = Tip::new("Jobs", "Shows all jobs, running work or failures");
+                let choose = Combo::new("output-filter", tip, choices[self.output_filter], FILTER_W).bar()
+                    .choose_with_footer(ui, &choices, self.output_filter, |width| {
+                        let count = summary(rows, tasks.len());
+                        if !count.is_empty() {
+                            words::paragraph(ui, &count, t::DIM, width);
+                        }
                     });
-                    if let Some(to) = choose {
-                        self.output_filter = to;
-                    }
+                if let Some(to) = choose {
+                    self.output_filter = to;
                 }
-                if !wide && let Some(on) = on {
-                    let words: Vec<String> = all.iter().map(Entry::words).collect();
-                    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                    let tip = Tip::new("What ran", "Shows the output of another one");
-                    picked = row.item(PICK_W, |ui| Combo::new("output-pick", tip, words[on], PICK_W).bar().choose(ui, &words, on));
+            }
+            if !wide && let Some(on) = on {
+                bar::next(ui);
+                let words: Vec<String> = all.iter().map(Entry::words).collect();
+                let words: Vec<&str> = words.iter().map(String::as_str).collect();
+                let tip = Tip::new("What ran", "Shows the output of another one");
+                if let Some(to) = Combo::new("output-pick", tip, words[on], PICK_W).bar().choose(ui, &words, on) {
+                    picked = Some(to);
                 }
-            });
+            }
         }));
         if all.is_empty() {
             dock.fill(|room| {
