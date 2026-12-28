@@ -16,6 +16,14 @@ test's thread:
 H2_STUDIO_SHOT_DIR=shots cargo xtask test -p studio -E 'test(/headless/)'
 ```
 
+`headless::text_quality::studio_text_stems_and_edges` measures stem
+coverage and edge sharpness through the same renderer as the window.
+It writes `studio-text.png` in the capture folder. Read the pairs of
+light and dark rows from top to bottom at 1×, 1.5× and 2×. The left
+column uses Selawik with automatic oversampling as a reference. The
+right column uses the kit's body font and current palette. View at
+actual size to judge the edges.
+
 A test that measures something writes its figures there too, as
 `<test>.txt` (`headless::note`), since a runner drops what a passing test
 prints. Without that folder they go to `studio-figures` in `$RUSH_KEEP`, else

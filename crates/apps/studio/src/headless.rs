@@ -630,6 +630,9 @@ pub fn read_texture(
 pub(crate) static ONE_CONTEXT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
+mod text_quality;
+
+#[cfg(test)]
 mod gate;
 
 #[cfg(test)]

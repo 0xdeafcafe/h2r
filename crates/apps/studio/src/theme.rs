@@ -361,6 +361,16 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
     out
 }
 
+/// The comparison strip uses ASCII from the original body face with
+/// ImGui's automatic oversampling and unmodified coverage.
+#[cfg(all(test, feature = "native"))]
+pub(crate) fn comparison_font(ctx: &Context) -> FontId {
+    ctx.font_atlas().add_font(&[
+        line_box(SELAWIK, FONT_SIZE),
+        source(SELAWIK, FONT_SIZE * SELAWIK_EM).with_config(FontConfig::new().merge_mode(true)),
+    ])
+}
+
 /// The regular font alone, for a second context (the Game window's):
 /// [`load_fonts`] also sets this thread's bold and caption fonts, which
 /// must stay the main context's.
