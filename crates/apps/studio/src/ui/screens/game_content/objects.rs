@@ -3,22 +3,57 @@
 use super::preview::Preview;
 use crate::app::game_setup::{MatchView, objects::{self, Object}};
 use crate::app::{Action, App, Doc};
-use crate::ui::kit::{arena::{Arena, Frame, Pin}, bar, button::Tool, feedback, field, icon::Icon, menu::{self, MenuRow}, row::{self, Row}, tips::Tip, tokens::{size, space}, touch::scroll};
-use crate::ui::screens::parts::{button, fact, words_in};
-use crate::ui::kit::button::Button;
+use crate::ui::kit::arena::{Arena, Frame, Pin};
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::card::Shot;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{Touch, scroll};
+use crate::ui::kit::{bar, feedback, field};
+use crate::ui::screens::parts::{fact, opens};
 use crate::ui::shell::Cx;
-use scenario_edit::geometry::{Camera, Bounds};
+use dear_imgui_rs::{Key, MouseButton, StyleVar};
+use scenario_edit::geometry::{Bounds, Camera};
 use map::TagId;
 
-#[derive(Default)]
+const CARD_W: f32 = 164.0;
+const PLACE_PICTURE_H: f32 = 180.0;
+
 pub(super) struct Objects {
     rev: Option<String>,
     rows: Vec<Object>,
     preview: Preview,
     scene: MatchView,
+    place_scene: MatchView,
     camera: Camera,
     framed: Option<(TagId, usize)>,
     reveal: bool,
+    group: Option<&'static str>,
+    alphabetic: bool,
+    as_list: bool,
+    sections: [bool; 5],
+}
+
+impl Default for Objects {
+    fn default() -> Self {
+        Self {
+            rev: None,
+            rows: Vec::new(),
+            preview: Preview::default(),
+            scene: MatchView::default(),
+            place_scene: MatchView::default(),
+            camera: Camera::default(),
+            framed: None,
+            reveal: false,
+            group: None,
+            alphabetic: false,
+            as_list: false,
+            sections: [true; 5],
+        }
+    }
 }
 
 pub(super) fn showing(app: &App) -> bool {
@@ -38,12 +73,23 @@ fn edit(cx: &mut Cx<'_, '_>, id: TagId) {
     cx.actions.push(Action::OpenDoc(Doc::Tag(id)));
 }
 
+fn kind(group: &str) -> (&'static str, Icon) {
+    match group {
+        "Vehicles" => ("Vehicle", Icon::Vehicle),
+        "Weapons" => ("Weapon", Icon::Weapon),
+        "Characters" => ("Character", Icon::Players),
+        "Equipment" => ("Equipment", Icon::Package),
+        _ => ("Scenery", Icon::Ground),
+    }
+}
+
 impl Objects {
     pub(super) fn refresh(&mut self, cx: &mut Cx<'_, '_>) {
         let rev = objects::revision(cx.app);
         if self.rev.as_ref() != Some(&rev) {
             self.preview.reset(cx);
             self.scene.close(cx.gpu);
+            self.place_scene.close(cx.gpu);
             self.rows = objects::catalogue(cx.app);
             self.framed = None;
             self.rev = Some(rev);
@@ -54,8 +100,9 @@ impl Objects {
             pick.place = None;
         }
         let query = pick.query.to_lowercase();
-        if !self.rows.iter().any(|r| Some(r.id) == pick.id && matches(r, &query)) {
-            pick.id = self.rows.iter().find(|r| matches(r, &query)).map(|r| r.id);
+        let visible = |r: &&Object| self.group.is_none_or(|group| r.group == group) && matches(r, &query);
+        if !self.rows.iter().filter(visible).any(|r| Some(r.id) == pick.id) {
+            pick.id = self.rows.iter().find(visible).map(|r| r.id);
             pick.place = None;
             self.reveal = true;
         }
@@ -67,101 +114,234 @@ impl Objects {
 
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let pick = &mut cx.app.game_setup.objects;
-        let Some(row) = self.rows.iter().find(|r| Some(r.id) == pick.id) else { return };
+        let pick = &cx.app.game_setup.objects;
+        let Some(row) = self.rows.iter().find(|r| Some(r.id) == pick.id).cloned() else { return };
+        let in_level = pick.place.is_some();
         let empty = row.places.is_empty().then_some("There are no placements of this object in the open level");
-        if Tool::new("object-view", Icon::Level, if pick.place.is_some() { "Model" } else { "In level" },
-            "Switches between the model and its place in the level").off(empty).show(ui) {
-            pick.place = if pick.place.is_some() { None } else { Some(0) };
-        }
-        bar::gap(ui);
-        if Tool::new("object-tag", Icon::Settings, "Edit tag", "Opens this object's settings").show(ui) {
-            edit(cx, row.id);
-        }
-        bar::next(ui);
-        if Tool::new("object-model", Icon::Open, "Edit model", "Opens the model used by this object")
-            .off(row.model.is_none().then_some("The object has no readable model")).show(ui)
-            && let Some(id) = row.model {
-            edit(cx, id);
-        }
+        let (kind, icon) = kind(row.group);
+        let edit_words = format!("Edit {}…", if kind == "Scenery" { "object".to_owned() } else { kind.to_lowercase() });
+        let tag = Button::new("object-tag", &edit_words, "Opens this object's settings").icon(icon);
+        let model = Button::new("object-model", "Edit model…", "Opens the model used by this object").icon(Icon::Volume)
+            .off(row.model.is_none().then_some("The object has no readable model"));
+        let tools = tag.natural(ui) + model.natural(ui) + bar::NEXT;
+        bar::tools(ui, "object-preview-more", cx.room[0], tools, |end, _| match end {
+            bar::End::Left => {
+                let views = [("Model", "Turns the model"), ("In level", empty.unwrap_or("Shows its place in the open level"))];
+                let view = bar::centred(ui, size::BUTTON, || crate::ui::kit::tabs::switch(ui, "object-view", &views, usize::from(in_level)));
+                if let Some(view) = view.filter(|&view| view == 0 || empty.is_none()) {
+                    cx.app.game_setup.objects.place = (view == 1).then_some(0);
+                }
+                bar::gap(ui);
+                if Tool::new("content-view-fit", Icon::Fit, "Fit", "Shows the whole model from this angle").key(Bound::Panel("Fit the preview")).show(ui) {
+                    self.preview.fit(row.id);
+                    self.framed = None;
+                }
+                if !in_level {
+                    self.preview.controls(cx, row.id, row.model);
+                }
+            }
+            bar::End::Right => {
+                if bar::centred(ui, size::BUTTON, || tag.show(ui)) { edit(cx, row.id); }
+                bar::next(ui);
+                if bar::centred(ui, size::BUTTON, || model.show(ui)) && let Some(id) = row.model {
+                    edit(cx, id);
+                }
+            }
+        });
     }
 
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let [w, h] = cx.room;
         let query = &mut cx.app.game_setup.objects.query;
-        if field::search(ui, "object-search", Tip::new("Find an object", "Searches names, kinds and tags in the open level"), "Find an object", query, w) {
+        if field::search(ui, "object-search", Tip::new("Find content", "Searches names, kinds and tags in the open level"), "Find content", query, w) {
             self.reveal = true;
         }
         let filter = query.to_lowercase();
-        let height = (h - size::SEARCH - 2.0 * size::BAND - space::EDGE).max(1.0);
-        scroll(ui, "##objects", [w, height], || {
+        let type_count = cx.app.game_content_cached().len().to_string();
+        scroll(ui, "##objects", [w, (h - size::SEARCH).max(1.0)], || {
+            let count = self.rows.iter().filter(|r| matches(r, &filter)).count().to_string();
+            let [objects, .., levels] = &mut self.sections;
+            let all = Row::new("content-objects", "Objects").tree(0, Some(*objects)).icon(Icon::FolderOpen)
+                .note(&count).selected(self.group.is_none(), cx.focused).does("Shows objects of every kind").show(ui);
+            if let Some(open) = all.fold { *objects = open; }
+            if all.clicked {
+                self.group = None;
+                cx.show_pane(super::OBJECTS_PANE);
+            }
             let mut last = "";
-            for row in self.rows.iter().filter(|r| matches(r, &filter)) {
-                if last != row.group {
-                    row::group(ui, row.group);
+            if *objects {
+                for row in self.rows.iter().filter(|r| matches(r, &filter)) {
+                    if row.group == last { continue; }
                     last = row.group;
+                    let id = format!("object-kind-{last}");
+                    let count = self.rows.iter().filter(|r| r.group == last && matches(r, &filter)).count().to_string();
+                    let hit = Row::new(&id, last).tree(1, None).icon(kind(last).1)
+                        .note(&count).selected(self.group == Some(last), cx.focused).does("Shows objects of this kind").show(ui);
+                    if hit.clicked || hit.opened {
+                        self.group = Some(last);
+                        cx.show_pane(super::OBJECTS_PANE);
+                    }
                 }
-                let selected = cx.app.game_setup.objects.id == Some(row.id);
-                let id = format!("object-{}", row.id.0);
+            }
+            let types = Row::new("content-collection-1", "Game types").tree(0, None).icon(Icon::Script)
+                .note(&type_count).does("Browse rules, presets and their uses in playlists").show(ui);
+            if types.clicked || types.opened { cx.app.game_setup.objects.show = Some(false); }
+            for (page, name, icon) in [("skulls", "Skull sets", Icon::Skull), ("campaigns", "Campaigns", Icon::Flag)] {
+                let hit = Row::new(page, name).tree(0, None).icon(icon).does("Opens this collection in its own tab").show(ui);
+                if hit.clicked || hit.opened { cx.actions.push(Action::Go(crate::app::shell::Dest::Key(page.into()))); }
+            }
+            if let Some(row) = self.rows.iter().find(|r| Some(r.id) == cx.app.game_setup.objects.id && !r.places.is_empty())
+                && let Some(map) = cx.app.shown_map_name().map(str::to_owned)
+                && opens(ui, "object-levels", "In these levels", "", levels)
+            {
+                let name = cx.app.name_of_map(&map);
                 let count = row.places.len().to_string();
-                let picture = if ui.is_rect_visible([ui.content_region_avail()[0], size::row()]) {
-                    self.preview.thumb(cx, row.id)
-                } else { None };
-                let help = format!("Pick to turn the model. Return opens its tag. {}", row.path);
-                let hit = Row::new(&id, &row.name).list().picture(picture).does(&help).note(&count).selected(selected, cx.focused).show(ui);
-                if selected && std::mem::take(&mut self.reveal) {
-                    ui.set_scroll_here_y(0.5);
+                let hit = Row::new("object-current-level", &name).list().icon(Icon::Level).note(&count)
+                    .does("Shows the object in this level").show(ui);
+                if hit.clicked || hit.opened { cx.app.game_setup.objects.place = Some(0); }
+            }
+        });
+    }
+
+    pub(super) fn shelf(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let [w, h] = cx.room;
+        bar::pane_tools(ui, w, 2.0 * size::TOOL + bar::NEXT, |end| match end {
+            bar::End::Left => {
+                bar::said(ui, "Sort by");
+                bar::next(ui);
+                let choices = ["Kind", "Name"];
+                let at = usize::from(self.alphabetic);
+                let tip = Tip::new("Sort by", "Puts the objects in kind or name order");
+                if let Some(choice) = field::Combo::new("objects-sort", tip, choices[at], 112.0).bar().choose(ui, &choices, at) {
+                    self.alphabetic = choice == 1;
                 }
-                if hit.clicked || hit.at.focused && (ui.is_key_pressed(dear_imgui_rs::Key::UpArrow) || ui.is_key_pressed(dear_imgui_rs::Key::DownArrow)) {
+            }
+            bar::End::Right => {
+                if Tool::new("objects-list-view", Icon::List, "List", "Shows objects in compact rows").switch(self.as_list).show(ui) { self.as_list = true; }
+                bar::next(ui);
+                if Tool::new("objects-grid-view", Icon::Grid, "Pictures", "Shows a grid of object pictures").switch(!self.as_list).show(ui) { self.as_list = false; }
+            }
+        });
+        let words = cx.app.game_setup.objects.query.to_lowercase();
+        let mut rows: Vec<_> = self.rows.iter()
+            .filter(|r| self.group.is_none_or(|group| r.group == group) && matches(r, &words)).collect();
+        if self.alphabetic { rows.sort_by_cached_key(|r| r.name.to_lowercase()); }
+        scroll(ui, "##objects-shelf", [w, (h - size::PANE_TOOLS).max(1.0)], || {
+            let _spacing = ui.push_style_var(StyleVar::ItemSpacing([space::EDGE; 2]));
+            let width = ui.content_region_avail()[0].clamp(1.0, CARD_W);
+            let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+            for (n, row) in rows.into_iter().enumerate() {
+                if !self.as_list && n > 0 && ui.item_rect_max()[0] + space::EDGE + width <= right {
+                    ui.same_line_with_spacing(0.0, space::EDGE);
+                }
+                let id = format!("object-{}", row.id.0);
+                let selected = cx.app.game_setup.objects.id == Some(row.id);
+                let help = format!("Pick to turn the model. Return opens its tag. {}", row.path);
+                let (name, icon) = kind(row.group);
+                let picture = self.preview.thumb(cx, row.id);
+                let count = row.places.len().to_string();
+                let (hit, opened) = if self.as_list {
+                    let at = Row::new(&id, &row.name).list().picture(picture).does(&help).note(&count).selected(selected, cx.focused).show(ui);
+                    (at.at, at.opened)
+                } else {
+                    let shot = Shot { id: &id, tip: Tip::new(&row.name, &help).note(&count), note: name, picture: picture.map(|tex| (tex, [96; 2])), icon, off: None };
+                    let at = shot.pick(ui, width, selected, "");
+                    let opened = at.return_pressed(ui) || at.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+                    (at, opened)
+                };
+                if selected && std::mem::take(&mut self.reveal) { ui.set_scroll_here_y(0.5); }
+                if hit.clicked || hit.focused && (ui.is_key_pressed(Key::UpArrow) || ui.is_key_pressed(Key::DownArrow)) {
                     cx.app.game_setup.objects.id = Some(row.id);
                     cx.app.game_setup.objects.place = None;
                 }
-                if hit.opened { edit(cx, row.id); }
-                if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-                    if MenuRow::new("object-edit", "Edit tag").does("Opens this object's settings").show(ui) {
-                        edit(cx, row.id);
-                    }
-                    if let Some(model) = row.model && MenuRow::new("object-edit-model", "Edit model").does("Opens its model").show(ui) {
-                        edit(cx, model);
-                    }
-                    if let Some(first) = row.places.first() && MenuRow::new("object-first", "Show in level").does("Frames the first placement in the editor").show(ui) {
-                        locate(cx, first);
-                    }
-                }
+                if opened { edit(cx, row.id); }
+                object_menu(cx, row, &id, &hit);
             }
         });
-        for (page, name) in [("skulls", "Skull sets"), ("campaigns", "Campaigns")] {
-            let hit = Row::new(page, name).list().icon(Icon::Flag).does("Opens this collection in its own tab").show(ui);
-            if hit.clicked || hit.opened { cx.actions.push(Action::Go(crate::app::shell::Dest::Key(page.into()))); }
-        }
     }
 
-    pub(super) fn about(&self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn counts(&self, app: &App) -> (usize, usize) {
+        let count = self.rows.iter().find(|r| Some(r.id) == app.game_setup.objects.id).map_or(0, |row| row.places.len());
+        (count, usize::from(count > 0))
+    }
+}
+
+fn object_menu(cx: &mut Cx<'_, '_>, row: &Object, id: &str, hit: &Touch) {
+    let ui = cx.ui;
+    if let Some(_menu) = menu::context(ui, id, hit) {
+        if MenuRow::new("object-edit", "Edit tag").does("Opens this object's settings").show(ui) {
+            edit(cx, row.id);
+        }
+        if let Some(model) = row.model && MenuRow::new("object-edit-model", "Edit model").does("Opens its model").show(ui) {
+            edit(cx, model);
+        }
+        if let Some(first) = row.places.first() && MenuRow::new("object-first", "Show in level").does("Frames the first placement in the editor").show(ui) {
+            locate(cx, first);
+        }
+    }
+}
+
+impl Objects {
+    pub(super) fn about(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let pick = &cx.app.game_setup.objects;
         let Some(row) = self.rows.iter().find(|r| Some(r.id) == pick.id) else { return };
-        let active = pick.place;
+        let active = pick.place.unwrap_or(0);
         let level = cx.app.shown_map_name().map(|name| cx.app.name_of_map(name)).unwrap_or_default();
+        let Some(p) = row.places.get(active) else {
+            feedback::empty(ui, "placements-none", Icon::Level, "No placements in this level", "Select an object placed in the open level", None, cx.room);
+            return;
+        };
+        let count = row.places.len();
         scroll(ui, "##placed-objects", cx.room, || {
-            row::group(ui, &level);
-            if row.places.is_empty() {
-                words_in(ui, "No placements in this level.");
+            let [_, selected, position, other, _] = &mut self.sections;
+            if opens(ui, "object-placement", &level, &count.to_string(), selected) {
+                let width = ui.content_region_avail()[0].max(1.0);
+                let scale = ui.io().display_framebuffer_scale();
+                let points = [width, PLACE_PICTURE_H];
+                let pixels = [0, 1].map(|i| (points[i] * scale[i]).round().clamp(1.0, 8192.0) as u32);
+                let camera = Camera { target: p.position, distance: 6.0, ..Camera::default() };
+                let picture = self.place_scene.draw(cx.app, cx.studio, cx.gpu, camera, pixels, None).map(|tex| (tex, pixels));
+                let id = format!("placement-{active}");
+                let photo = Shot { id: &id, tip: Tip::new(&p.name, "Frames this position. Double-click or press Return to select it in the level editor"), note: "", icon: Icon::Level, picture, off: None };
+                let hit = photo.alone(ui, [width, PLACE_PICTURE_H]);
+                if hit.clicked { cx.app.game_setup.objects.place = Some(active); }
+                if hit.return_pressed(ui) || hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) { locate(cx, p); }
+                let shown = format!("{} of {count}", active + 1);
+                let locate_button = Button::new("object-locate", "Show in level", "Selects this placement in the level editor");
+                bar::pane_tools(ui, width, locate_button.natural(ui), |end| match end {
+                    bar::End::Left => {
+                        let off = (count < 2).then_some("There is one placement");
+                        if Tool::new("placement-previous", Icon::Back, "Previous placement", "Frames the previous placement in the level").off(off).show(ui) {
+                            cx.app.game_setup.objects.place = Some((active + count - 1) % count);
+                        }
+                        bar::next(ui);
+                        bar::said(ui, &shown);
+                        bar::next(ui);
+                        if Tool::new("placement-next", Icon::Forward, "Next placement", "Frames the next placement in the level").off(off).show(ui) {
+                            cx.app.game_setup.objects.place = Some((active + 1) % count);
+                        }
+                    }
+                    bar::End::Right => {
+                        if bar::centred(ui, size::BUTTON, || locate_button.show(ui)) { locate(cx, p); }
+                    }
+                });
             }
-            for (i, p) in row.places.iter().enumerate() {
-                let id = format!("placement-{i}");
-                let hit = Row::new(&id, &p.name).list().icon(Icon::Level).selected(active == Some(i), cx.focused)
-                    .does("Frames this position. Double-click or press Return to select it in the level editor").show(ui);
-                if hit.clicked { cx.app.game_setup.objects.place = Some(i); }
-                if hit.opened { locate(cx, p); }
-                if active == Some(i) {
-                    for (axis, value) in ["X", "Y", "Z"].into_iter().zip(p.position) {
-                        fact(ui, axis, axis, "Position in the level", &format!("{value:.2}"));
-                    }
-                    fact(ui, "object-facing", "Facing", "Horizontal angle in the level", &format!("{:.1}°", p.facing));
-                    if button(ui, Button::new("object-locate", "Show in level", "Selects this placement in the level editor")) {
-                        locate(cx, p);
-                    }
+            if opens(ui, "object-position", "Position", "", position) {
+                for (axis, value) in ["X", "Y", "Z"].into_iter().zip(p.position) {
+                    fact(ui, axis, axis, "Position in the level", &format!("{value:.2}"));
+                }
+                fact(ui, "object-facing", "Facing", "Horizontal angle in the level", &format!("{:.1}°", p.facing));
+            }
+            if count > 1 && opens(ui, "object-other-placements", "Other placements", "", other) {
+                for (i, p) in row.places.iter().enumerate().filter(|(i, _)| *i != active) {
+                    let id = format!("placement-{i}");
+                    let hit = Row::new(&id, &p.name).list().icon(Icon::Level)
+                        .does("Frames this position. Double-click or press Return to select it in the level editor").show(ui);
+                    if hit.clicked { cx.app.game_setup.objects.place = Some(i); }
+                    if hit.opened { locate(cx, p); }
                 }
             }
         });

@@ -176,14 +176,16 @@ the missions, the level states, Add mission and the mission inspector.
 switches between **Objects** and **Game types**. The catalogue has no Save
 or dirty mark. Without an open level it starts on Game types.
 
-**Objects** groups the displayed map's tags by kind. Search matches names,
-kinds and tag paths. Choose a picture row to turn the model, change its
-lighting, try a look or preview damage. Return opens its tag. **Edit model**
-opens the referenced model where available. These previews leave the tag alone.
+**Content** groups the displayed map's object tags by kind. Search matches
+names, kinds and tag paths. The **Objects** shelf offers a picture grid and
+a compact list, sorted by kind or name. Choose an object to turn its model,
+change its lighting, try a look or preview damage. Return opens its tag.
+**Edit model…** opens the referenced model where available.
 
 **Placements** lists positions in the open scenario, including collection
-spawn points where a particular object is one possible outcome. Pick one to
-see its coordinates, facing and camera view. Return or **Show in level**
+spawn points where a particular object is one possible outcome. Step through
+them beside the picture to see each one's coordinates, facing and camera view.
+Return or **Show in level**
 frames the actual scenario row. A separate map browsed in Tags has no
 open scenario. Its objects show no placements from the other map.
 See `app/game_setup/objects.rs` and `game_content.list` with `objects` true.
