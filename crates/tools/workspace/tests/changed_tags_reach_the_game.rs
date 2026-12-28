@@ -578,9 +578,10 @@ fn a_new_tag_a_new_picture_and_new_words_are_what_the_game_reads() {
     let gun = "weap:invented\\gun";
     let link = "- tag: 'weap:invented\\gun'\n  set:\n    - {path: player_melee_damage, value: 'jpt!:mine\\slap'}\n";
     let words = format!("strings:\n  - {{id: \"{HELLO:#010x}\", language: en, text: \"Good evening, all of you\"}}\n");
+    // Interface art is kept whole and at one size, so its pixels can be told.
     data.save_items(&[
         ("tag", "tags/slap.jpt!.yaml", Some("mine\\slap"), b"fields:\n  damage_lower_bound: 33.0\n"),
-        ("bitmap", "pictures/face.png", Some("mine\\face"), &picture),
+        ("bitmap", "pictures/face.png", Some("mine\\ui\\face"), &picture),
         ("edits", "edits/gun.yaml", Some(gun), link.as_bytes()),
         ("strings", "strings/tiny.yaml", None, words.as_bytes()),
     ]);
@@ -593,7 +594,7 @@ fn a_new_tag_a_new_picture_and_new_words_are_what_the_game_reads() {
     let at = m.locate(hit as u16).unwrap().expect("the new tag has a place").address;
     assert_eq!(game::Jpt::decode(&m, at).unwrap().damage_lower_bound, 33.0);
 
-    let face = "bitm:mine\\face";
+    let face = "bitm:mine\\ui\\face";
     let image = [(0x44, 0, 0x74)];
     assert_eq!(m.at(face, &image, 4), 2 | 2 << 16, "two by two");
     let from = (m.at(face, &image, 0x1c) & 0x3fff_ffff) as usize;
