@@ -1,8 +1,11 @@
-//! The browser build's `play`: no game runs beside the page, so what is
-//! here is what the tag form says of an edit whether one does or not
-//! (docs/apps/studio-web/viewport-desk.md, "The shell").
+//! The browser build's `play`: the game that plays in the page, and what the
+//! tag form says of an edit whether one does or not
+//! (docs/apps/studio-web/web-play.md).
 
 pub mod effect;
+/// The game in the page.
+#[path = "browser_game.rs"]
+pub mod game;
 
 /// What the level's light and air are set through.
 pub mod engine {
@@ -50,6 +53,11 @@ pub struct Bridge {
     pub light_tools: light_tools::LightTools,
     pub engine: engine::Engine,
     pub environment: crate::app::environment::EnvState,
+    /// The game in the page, which speaks through the host and not by pairing.
+    pub game: game::Game,
+    pub game_picture: Option<game::Picture>,
+    /// The World showed it, or would have, in the last frame.
+    pub game_in_view: bool,
 }
 
 impl Bridge {

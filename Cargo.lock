@@ -10222,6 +10222,13 @@ name = "paced-work"
 version = "0.1.0"
 
 [[package]]
+name = "page-play"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "paired-link"
 version = "0.1.0"
 dependencies = [
@@ -13859,6 +13866,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "paced-work",
+ "page-play",
  "path-array",
  "pathfind",
  "perf-recording",

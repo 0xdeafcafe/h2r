@@ -1,0 +1,375 @@
+//! Play in the browser (docs/apps/studio-web/web-play.md): the Play bar, its
+//! keys and its menu, and the asks of `page_play::Game` on their way to the
+//! page's host.
+
+use dear_imgui_rs::Ui;
+
+use super::{GameSays, Request, WebStudio};
+use crate::app::shortcuts;
+use crate::play::game::{Ask, GameType, Level, Phase, Picture, Said, Start, View, Way, hour_of, place_of};
+use crate::ui::interact;
+use crate::ui::kit::button::{self, Split, Stands, Tool};
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::{bar, tokens::size};
+
+/// The rows of the shortcuts table, by their words there.
+const PLAY: &str = "Play";
+const STOP: &str = "Stop the game";
+const PAUSE: &str = "Pause or resume the game";
+const PAUSE_HERE: &str = "Resume the game with your character at the camera";
+
+const NO_BOTS: &str = "Bots join through a System Link game, which a page has no sockets for. The desktop app has them";
+
+/// What a press of the Play button does as things stand.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Press {
+    Start,
+    /// It is on its way.
+    Wait,
+    GoOn,
+    Focus,
+    Walk,
+}
+
+fn way_icon(way: Way) -> Icon {
+    match way {
+        Way::Walk => Icon::Walk,
+        Way::Round => Icon::Players,
+        Way::Free => Icon::Camera,
+    }
+}
+
+impl WebStudio {
+    pub fn game_shows(&mut self) -> bool {
+        self.editor.game().shows()
+    }
+
+    pub fn show_game(&mut self, picture: Option<Picture>) {
+        self.editor.app().pairing.game_picture = picture;
+    }
+
+    /// The level that is open, as a game starts it. `None` for a map with
+    /// nothing to stand in: the shared files and the menu.
+    fn level(&self) -> Option<Level> {
+        let start = self.editor.start();
+        let file = start.file.as_deref()?;
+        let on_disc = start.disc.iter().flat_map(|disc| &disc.maps).find(|map| map.file() == file);
+        // One made here is no map of the disc, and is always a multiplayer one.
+        let kind = on_disc.map_or("multiplayer", |map| map.kind.as_str());
+        let mission = kind == "campaign";
+        if !mission && kind != "multiplayer" {
+            return None;
+        }
+        let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+        Some(Level { stem: stem.to_owned(), mission })
+    }
+
+    fn on_a_mission(&self) -> bool {
+        self.level().is_some_and(|level| level.mission)
+    }
+
+    fn play_off(&mut self) -> Option<String> {
+        let level = self.level();
+        if level.is_none() && self.editor.start().file.is_some() {
+            return Some("This map is no level: there is nothing in it to stand on".to_owned());
+        }
+        self.editor.game().play_off(level.as_ref())
+    }
+
+    fn press(&mut self) -> Press {
+        let game = self.editor.game();
+        match game.phase() {
+            Phase::Off => Press::Start,
+            Phase::Starting { .. } => Press::Wait,
+            Phase::Running if game.paused() => Press::GoOn,
+            Phase::Running if game.view() == View::Free => Press::Walk,
+            Phase::Running => Press::Focus,
+        }
+    }
+
+    fn do_press(&mut self, ui: &Ui) {
+        if let Some(why) = self.play_off() {
+            return self.say(super::Tone::Info, why);
+        }
+        match self.press() {
+            Press::Start => self.start_game(ui),
+            Press::Wait => {
+                let step = self.editor.game().step().map(|(words, _)| words.to_owned());
+                self.say(super::Tone::Info, step.unwrap_or_else(|| "The game is starting".to_owned()));
+            }
+            Press::GoOn => self.editor.game().pause(false),
+            Press::Walk => self.walk_here(ui),
+            Press::Focus => self.take_controls(),
+        }
+    }
+
+    fn start_game(&mut self, ui: &Ui) {
+        let Some(level) = self.level() else { return };
+        let place = place_of(self.editor.app());
+        self.show_level();
+        self.editor.game().play(level, place, ui.time());
+    }
+
+    fn restart_game(&mut self, ui: &Ui) {
+        let Some(level) = self.level() else { return };
+        let place = place_of(self.editor.app());
+        self.editor.game().restart(level, place, ui.time());
+    }
+
+    fn walk_here(&mut self, ui: &Ui) {
+        let place = place_of(self.editor.app());
+        self.show_level();
+        let game = self.editor.game();
+        game.walk_here(place, ui.time());
+        game.focus(true);
+    }
+
+    fn take_controls(&mut self) {
+        self.show_level();
+        let game = self.editor.game();
+        game.see(View::Spartan);
+        game.focus(true);
+    }
+
+    /// Play and what goes with it, then Pause, Stop and Restart, as the
+    /// desktop's toolbar has them.
+    pub(super) fn play_tools(&mut self, ui: &Ui) {
+        let mission = self.on_a_mission();
+        let press = self.press();
+        let off = self.play_off();
+        let game = self.editor.game();
+        let way = game.way;
+        let step = game.step().map(|(words, share)| match share {
+            Some(share) => format!("{words}, {:.0}%", share * 100.0),
+            None => words.to_owned(),
+        });
+        let (words, does) = match press {
+            Press::Start => (way.words(mission), way.does(mission).to_owned()),
+            Press::Wait => (way.words(mission), step.unwrap_or_default()),
+            Press::GoOn => ("Go on", "Goes on with the game that is paused".to_owned()),
+            Press::Walk => ("Walk here", "Puts your Spartan where the camera is".to_owned()),
+            Press::Focus => ("Take controls", "Gives the game the mouse and keys. Escape gives them back".to_owned()),
+        };
+        let stands = match press {
+            Press::Start => Stands::Rests,
+            Press::Wait => Stands::Coming,
+            Press::GoOn | Press::Walk | Press::Focus => Stands::Runs,
+        };
+        let tip = Tip::new(words, &does).key(Bound::Panel(PLAY));
+        let hit = button::split(ui, "web-play", Icon::Play, &tip, stands, off.as_deref());
+        if hit == Some(Split::Main) {
+            self.do_press(ui);
+        }
+        button::fly_out(ui, "web-play-ways", hit == Some(Split::Menu), || self.play_rows(ui));
+        if way.takes_type(mission) {
+            bar::next(ui);
+            self.type_box(ui);
+        }
+        bar::next(ui);
+        let game = self.editor.game();
+        let (paused, running, stop) = (game.paused(), game.running_off(), game.stop_off());
+        let (icon, name, does) = if paused {
+            (Icon::Play, "Resume", "Goes on with the game that is paused")
+        } else {
+            (Icon::Pause, "Pause", "Holds the game where it is")
+        };
+        if Tool::new("web-pause", icon, name, does).key(Bound::Panel(PAUSE)).off(running).show(ui) {
+            self.editor.game().pause(!paused);
+        }
+        bar::next(ui);
+        if Tool::new("web-stop", Icon::Stop, "Stop", "Stops the game and returns to the editor").key(Bound::Panel(STOP)).off(stop).show(ui) {
+            self.editor.game().stop();
+        }
+        bar::next(ui);
+        if Tool::new("web-restart", Icon::Refresh, "Restart the game", "Stops the game and starts it again on this level, with the edits it has").off(stop).show(ui) {
+            self.restart_game(ui);
+        }
+    }
+
+    fn type_box(&mut self, ui: &Ui) {
+        let now = self.editor.game().game_type;
+        let tip = Tip::new("Game type", "What a round is played as, from the next start");
+        Combo::new("web-play-type", tip, now.words(), size::WINDOW_SETUP[1]).bar().list(ui, || self.type_rows(ui));
+    }
+
+    fn type_rows(&mut self, ui: &Ui) {
+        let game = self.editor.game();
+        for kind in GameType::ALL {
+            if MenuRow::new(kind.name(), kind.words()).radio(kind == game.game_type).show(ui) {
+                game.game_type = kind;
+            }
+        }
+    }
+
+    /// The ways to play, what can be done in the game that runs, and its end.
+    /// They are the Game menu's too.
+    pub(super) fn play_rows(&mut self, ui: &Ui) {
+        let mission = self.on_a_mission();
+        let off = self.play_off();
+        let now = self.editor.game().way;
+        for way in Way::ALL {
+            let key = if way == now { Bound::Panel(PLAY) } else { Bound::None };
+            let row = MenuRow::new(way.id(), way.words(mission)).does(way.does(mission)).icon(way_icon(way)).key(key);
+            // A way that is picked becomes the button's, and starts.
+            if row.radio(way == now).off(off.as_deref()).show(ui) {
+                self.editor.game().way = way;
+                self.start_game(ui);
+            }
+        }
+        let own_type = mission.then_some("A mission plays as itself");
+        menu::sub_with_icon(ui, "web-play-types", "Game type", "What a round is played as, from the next start", own_type, Some(Icon::Flag), || {
+            self.type_rows(ui);
+        });
+        menu::sub_with_icon(ui, "web-play-bots", "Bots", "How many play, and how well", Some(NO_BOTS), Some(Icon::Bot), || {});
+        menu::rule(ui);
+        let game = self.editor.game();
+        let (running, stop) = (game.running_off(), game.stop_off());
+        let (free, paused) = (game.running() && game.view() == View::Free, game.paused());
+        let here = MenuRow::new("web-put-here", "Put my Spartan here").does("Puts your Spartan where the camera is, in the game that runs");
+        if here.icon(Icon::Walk).key(Bound::Panel(PAUSE_HERE)).off(running).show(ui) {
+            self.walk_here(ui);
+            self.editor.game().pause(false);
+        }
+        let camera = MenuRow::new("web-free", "Free camera").does("The game goes on, seen from ick's own camera");
+        if camera.icon(Icon::Camera).check(free).off(running).show(ui) {
+            self.editor.game().see(if free { View::Spartan } else { View::Free });
+        }
+        let take = MenuRow::new("web-take", "Take controls").does("Gives the game the mouse and keys. Escape gives them back");
+        if take.icon(Icon::Controller).off(running).show(ui) {
+            self.take_controls();
+        }
+        menu::rule(ui);
+        let (icon, words) = if paused { (Icon::Play, "Resume") } else { (Icon::Pause, "Pause") };
+        if MenuRow::new("web-row-pause", words).icon(icon).key(Bound::Panel(PAUSE)).off(running).show(ui) {
+            self.editor.game().pause(!paused);
+        }
+        if MenuRow::new("web-row-stop", "Stop").icon(Icon::Stop).key(Bound::Panel(STOP)).off(stop).show(ui) {
+            self.editor.game().stop();
+        }
+        if MenuRow::new("web-row-restart", "Restart").icon(Icon::Refresh).off(stop).show(ui) {
+            self.restart_game(ui);
+        }
+    }
+
+    /// F5 plays, Shift+F5 stops, F6 pauses or goes on, and Shift+F6 goes on
+    /// with the Spartan at the camera, as the shortcuts table has them.
+    pub(super) fn play_keys(&mut self, ui: &Ui) {
+        if interact::text_active(ui) {
+            return;
+        }
+        for chord in interact::pressed(ui) {
+            let rows = [PLAY, STOP, PAUSE, PAUSE_HERE];
+            let named = |label: &&str| shortcuts::panel_row(label).is_some_and(|row| row.chord == chord);
+            if let Some(row) = rows.into_iter().find(named) {
+                self.play_key(ui, row);
+            }
+        }
+    }
+
+    fn play_key(&mut self, ui: &Ui, row: &str) {
+        match row {
+            PLAY => self.do_press(ui),
+            STOP => self.editor.game().stop(),
+            PAUSE => {
+                let game = self.editor.game();
+                let paused = game.paused();
+                game.pause(!paused);
+            }
+            _ => {
+                if self.editor.game().running() {
+                    self.walk_here(ui);
+                    self.editor.game().pause(false);
+                }
+            }
+        }
+    }
+
+    /// What the page says of the game. The clock is the frame's own, so what
+    /// needs it waits for [`Self::play_asks`].
+    pub(super) fn game_says(&mut self, says: GameSays) {
+        self.heard.push(says);
+    }
+
+    fn take_heard(&mut self, ui: &Ui) {
+        let now = ui.time();
+        for says in std::mem::take(&mut self.heard) {
+            let in_view = self.editor.app().pairing.game_in_view;
+            let game = self.editor.game();
+            match says {
+                GameSays::Ready { state, words, share } => game.heard_ready(&state, words, share),
+                GameSays::Step { words, share } => game.heard_step(words, share),
+                GameSays::Note(text) => game.heard_note(text),
+                GameSays::Started => game.heard_started(in_view, now),
+                GameSays::Ended(why) => game.heard_ended(why),
+                GameSays::Focus(on) => game.heard_focus(on),
+                GameSays::Key { key, shift } => {
+                    let row = match (key.as_str(), shift) {
+                        ("F5", true) => STOP,
+                        ("F6", false) => PAUSE,
+                        ("F6", true) => PAUSE_HERE,
+                        // It plays already, and has the keys.
+                        _ => continue,
+                    };
+                    self.play_key(ui, row);
+                }
+                GameSays::Answer { id, got } => {
+                    let got = got.and_then(|json| serde_json::from_str(&json).map_err(|e| e.to_string()));
+                    game.heard_answer(id, got, now);
+                }
+            }
+        }
+    }
+
+    /// Once a frame, after the pages: what came of the game, what follows the
+    /// editor's camera and its hour, and the asks on their way to the host.
+    pub(super) fn play_asks(&mut self, ui: &Ui) {
+        self.take_heard(ui);
+        let now = ui.time();
+        let app = self.editor.app();
+        app.pairing.game_in_view = false;
+        let hour = hour_of(app);
+        let game = &mut app.pairing.game;
+        game.hour(hour);
+        game.tick(now);
+        let (asks, said) = (game.take_asks(), game.take_said());
+        for said in said {
+            match said {
+                Said::Info(text) => self.say(super::Tone::Info, text),
+                Said::Bad(text) => self.say(super::Tone::Bad, text),
+            }
+        }
+        for ask in asks {
+            match ask {
+                Ask::Start(start) => self.ask_start(start),
+                Ask::Stop => self.requests.push(Request::Game("playStop", String::new())),
+                Ask::Focus(on) => self.requests.push(Request::Game("playFocus", on.to_string())),
+                Ask::Size(size) => self.requests.push(Request::Game("playSize", serde_json::json!(size).to_string())),
+                Ask::Call { id, method, params } => {
+                    let call = serde_json::json!({ "id": id, "method": method, "params": params });
+                    self.requests.push(Request::Game("playCall", call.to_string()));
+                }
+            }
+        }
+    }
+
+    /// Start the open map with the edits it has, saved or not.
+    fn ask_start(&mut self, start: Start) {
+        // What is painted goes in beside bytes that may be on their way.
+        if self.editor.save_waits() {
+            return self.editor.game().not_yet(start);
+        }
+        match self.editor.play_copy(&start.level.stem) {
+            Ok(changes) => {
+                let ask = serde_json::json!({ "setup": start.setup(), "changed": changes.is_some(), "size": start.size });
+                self.requests.push(Request::Play { ask: ask.to_string(), patches: changes.unwrap_or_default() });
+            }
+            Err(why) => {
+                self.editor.game().stop();
+                self.say(super::Tone::Bad, format!("The level was not started: {why}"));
+            }
+        }
+    }
+}

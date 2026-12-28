@@ -181,6 +181,8 @@ rules-steps = { path = "../../tools/rules-steps" }
 paced-work = { path = "../../tools/paced-work" }
 # Which changes were made during play (src/app/play_changes.rs).
 play-changes = { path = "../../tools/play-changes" }
+# The game that plays in the page (src/play/browser_game.rs).
+page-play = { path = "../../tools/page-play" }
 game-errors = { path = "../../tools/game-errors" }
 pathfind = { path = "../../formats/pathfind", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }
@@ -463,6 +465,7 @@ web-sys = { version = "0.3.107", optional = true, features = [
     "GamepadMappingType",
     "HtmlCanvasElement",
     "HtmlElement",
+    "ImageBitmap",
     "KeyboardEvent",
     "Location",
     "Navigator",

@@ -53,6 +53,7 @@ impl Studio {
         let said = std::mem::take(&mut self.chrome.said);
         let one_line = |text: &str| lines::short_paths(text).replace(['\n', '\r', '\t'], " ");
         let reading = app.start.reading.as_ref().map(|name| format!("Reading {name}"));
+        let game = app.pairing.game.step().map(|(words, share)| (words.to_owned(), share));
         let error = app.unseen_error().map(plain::said);
         let short = error.as_deref().map(|e| crate::ui::kit::words::fit(ui, &one_line(e), size::BROWSER_ERROR));
         let mut cells: Vec<(Does, bar::Status<'_>)> = Vec::new();
@@ -62,6 +63,9 @@ impl Studio {
             if app.start.can_cancel_read {
                 cells.push((Does::Cancel, bar::Status { id: "status-work-cancel", words: "Cancel", does: "Stops the current read and puts its result away", acts: true, icon: Some(Icon::Close), work: None }));
             }
+        }
+        if let Some((words, share)) = &game {
+            cells.push((Does::Nothing, bar::Status { id: "status-game", words, does: "The game is made from your disc, in this browser, and kept here", acts: false, icon: None, work: Some(*share) }));
         }
         if let (Some(words), Some(error)) = (&short, &error) {
             cells.push((Does::Error, bar::Status { id: "status-error", words, does: error, acts: true, icon: Some(Icon::Error), work: None }));
