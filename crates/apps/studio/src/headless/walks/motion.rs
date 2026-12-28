@@ -43,6 +43,15 @@ fn type_in(w: &mut Walk<'_>, field: &str, words: &str) -> Result<()> {
     w.input(Step::Type(words.into()))
 }
 
+/// Click a field of the toolbar, from behind the arrow when the bar has no
+/// room for it.
+fn on_bar(w: &mut Walk<'_>, field: &str, more: &str) -> Result<()> {
+    if w.h.scene.find(field).is_err() {
+        w.click(more)?;
+    }
+    w.click(field)
+}
+
 fn open_tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
     let tag = w
         .app
@@ -377,8 +386,7 @@ fn clip_holding_previews_a_weapon_without_editing_the_clip() -> Result<()> {
             let rifle = w.app.shown_tags().tags().iter()
                 .find(|t| t.group.0 == *b"weap" && t.name == RIFLE)
                 .context("the level has no battle rifle")?.id;
-            w.click("##clip-settings")?;
-            w.click("###clip-holding")?;
+            on_bar(w, "###clip-holding", "###clip-more")?;
             w.input(Step::Type(RIFLE.to_owned()))?;
             w.key(Key::Enter)?;
             ensure!(w.app.anim.bench.weapon == Some(rifle), "the preview did not pick the rifle");
@@ -386,10 +394,7 @@ fn clip_holding_previews_a_weapon_without_editing_the_clip() -> Result<()> {
             Ok(())
         });
         w.step("put-weapon-down", |w| {
-            if w.h.scene.find("###clip-holding").is_err() {
-                w.click("##clip-settings")?;
-            }
-            w.click("###clip-holding")?;
+            on_bar(w, "###clip-holding", "###clip-more")?;
             w.input(Step::Type("None".to_owned()))?;
             w.click("###clip-holding-0")?;
             ensure!(w.app.anim.bench.weapon.is_none(), "None left the weapon in his hand");
@@ -702,7 +707,12 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
                 ensure!(w.app.pose_fingers_rest(), "Undo left the fingers curled");
             }
             // The fingers of the game's own clips.
-            w.until("the grips of his clips", |w| w.app.pose_grips().is_ok_and(|grips| !grips.is_empty()))?;
+            let mut waited = 0;
+            while !w.app.pose_grips().is_ok_and(|grips| !grips.is_empty()) {
+                ensure!(waited < 1200, "his clips show no grip: {:?}", w.app.pose_grips().err());
+                w.input(Step::Wait(2))?;
+                waited += 1;
+            }
             w.reveal(pane, "###rig-grips-field")?;
             w.click(&format!("{pane}>###rig-grips-field"))?;
             w.click("###rig-grips-field-1")?;
@@ -714,10 +724,11 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             w.shortcut(Key::Z, false)?;
             w.shortcut(Key::Z, false)?;
             ensure!(w.app.pose_fingers_rest(), "Undo left the fingers in the grip");
-            // A size is not a pose's to keep, and says so.
+            // A size is not a pose's to keep: the row says so and does nothing.
+            let step = w.app.pose_serial();
             w.reveal(pane, "###rig-size-field")?;
-            let (size, _) = w.h.scene.find(&format!("{pane}>###rig-size-field"))?;
-            ensure!(size.disabled, "Size can be changed, and nothing keeps it");
+            w.click(&format!("{pane}>###rig-size-field"))?;
+            ensure!(w.app.pose_serial() == step, "Size changed the pose");
             rest_pointer(w)
         });
         w.step("properties-light", |w| {
@@ -739,6 +750,24 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             w.click(&format!("###rig-lit-by-{noon}"))?;
             ensure!(w.app.pose.light.name() == "Noon", "the toolbar did not change the stage light");
             Ok(())
+        });
+        w.step("beside-the-tag", |w| {
+            for (tab, pane) in [(0, "pane-rig-changes"), (1, "pane-rig-used-by"), (3, "pane-rig-history")] {
+                w.click(&format!("###rig-below-{tab}"))?;
+                ensure!(w.h.scene.windows.iter().any(|win| win.name.contains(pane)), "{pane} is not under Properties");
+            }
+            // The other two benches keep the light on the bar, and Match has
+            // its file and clip there.
+            w.click("tools-rig>###rig-bench-2")?;
+            for field in ["###rig-match-file", "###rig-match-clip"] {
+                if w.h.scene.find(field).is_err() {
+                    w.click("###rig-more")?;
+                }
+                w.h.scene.find(field)?;
+            }
+            w.key(Key::Escape)?;
+            w.h.scene.find("tools-rig>###rig-lit-by")?;
+            w.click("tools-rig>###rig-bench-0")
         });
         w.step("save-pose", |w| {
             w.click("##bar-save")?;
