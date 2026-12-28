@@ -168,7 +168,7 @@ impl<'a> Dialog<'a> {
             *want = false;
             return;
         };
-        let _density = super::tokens::density::density(ui, super::tokens::density::Density::Comfortable);
+        let _density = t::density::density(ui, t::density::Density::Comfortable);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         let under = covered(ui);
         let close = head(ui, self.title, self.close_id, &bounds);
@@ -302,6 +302,17 @@ impl Body<'_> {
         selected
     }
 
+    /// A page with its own tools and scrolling views needs a definite
+    /// height before it can divide the space between them.
+    pub(crate) fn panel(&self, id: &str, draw: impl FnOnce([f32; 2])) {
+        self.body(|| {
+            let ui = self.ui;
+            let used = ui.cursor_pos()[1] + size::dialog_inset();
+            let height = (self.bounds.body_max - used).clamp(size::dialog_cap(), 2.0 * size::dialog_cap());
+            super::touch::scroll(ui, id, [self.width(), height], || draw(ui.content_region_avail()));
+        });
+    }
+
     pub(crate) fn width(&self) -> f32 {
         self.ui.content_region_avail()[0].max(1.0)
     }
@@ -378,10 +389,14 @@ impl Body<'_> {
     }
 
     pub(crate) fn input(&self, label: &str, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, error: Option<&str>) -> bool {
+        self.input_field(label, field::TextField::new(id, tip, hint, self.width()), value, error)
+    }
+
+    pub(crate) fn input_field(&self, label: &str, field: field::TextField<'_>, value: &mut String, error: Option<&str>) -> bool {
         self.form(label, |w| {
             let ui = self.ui;
             let at = ui.cursor_screen_pos();
-            let changed = field::TextField::new(id, tip, hint, w).show(ui, value);
+            let changed = field.with_width(w).show(ui, value);
             if let Some(why) = error.filter(|_| !changed) {
                 line(&theme::paint(), at, [at[0] + w, at[1] + size::dialog_control()], t::DIALOG_DANGER);
                 ui.set_cursor_screen_pos([at[0], at[1] + size::dialog_control() + space::icon()]);

@@ -486,7 +486,8 @@ window feed writes and the pad read reads. Lock-free (atomics), no backend.
 | buttons | `Primary` (the game's A), `Secondary` (B); `take_edges` returns presses and releases since the last take |
 | scroll | `add_scroll` accumulates notches; `take_scroll` returns and clears them |
 | `motion_seq` | counts position changes |
-| `active()` | the pointer that last moved or was pressed |
+| `active()` | the pointer that last moved or was pressed. The [Quest panel](../../extensions/game/vr-menu-panel.md) tap selects its configured hand even while the ray is absent |
+| `Pointers::take_input` | takes edges and their hit point. A pending hand press carries its own position in one atomic word until consumed or cancelled |
 | `menu_up` | a menu owns the screen; set by the pad read, read by the window, the keyboard pad's menu keys and the button icons |
 
 The window (`apps/app/src/shell.rs`) feeds the mouse only while `menu_up` is

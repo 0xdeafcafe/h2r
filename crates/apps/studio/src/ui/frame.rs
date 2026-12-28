@@ -446,14 +446,6 @@ pub(super) fn hop(app: &mut App, a: Address) {
     app.hop_to(a, "primary");
 }
 
-/// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
-/// Go to, a Problems row).
-pub(super) fn open(app: &mut App, a: Address) {
-    app.leave_home();
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), None);
-    app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
-}
-
 impl Studio {
     /// The page in front and all that is round it, under the bar's rows
     /// (`ui::shell`).
@@ -478,7 +470,7 @@ impl Studio {
         // is closed, or a page that does comes in front.
         app.frame.library.asked &= !app.library_beside();
         if std::mem::take(&mut app.pairing.open_pending) {
-            app.frame.drawer = Some(frame::Drawer::Patches);
+            app.open_game_edits();
         }
         // The page in front and the body it draws: the one description the
         // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,

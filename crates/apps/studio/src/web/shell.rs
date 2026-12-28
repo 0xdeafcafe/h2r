@@ -1300,7 +1300,7 @@ impl WebStudio {
         if MenuRow::new("Skybox", "Skybox").show(ui) {
             self.editor.show_skybox();
         }
-        if MenuRow::new("Changes", "Changes").icon(Icon::Package).show(ui) {
+        if MenuRow::new("Changes", "Open package").icon(Icon::Package).show(ui) {
             self.editor.show_changes();
         }
         let no_level = self.scenario().is_none().then_some("Open the level first");

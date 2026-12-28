@@ -2302,13 +2302,14 @@ pub struct NativeModel {
     pub object: TagId,
     pub model: Model,
     base: HashMap<u16, Image>,
+    base_value: HashMap<u16, f32>,
 }
 
 impl NativeModel {
     /// Object `object`'s model with no base map: each material is drawn in
     /// the preview's grey.
     pub fn of_model(object: TagId, model: Model) -> Self {
-        Self { object, model, base: HashMap::new() }
+        Self { object, model, base: HashMap::new(), base_value: HashMap::new() }
     }
 
     /// The base map material `material` is drawn with (a material with
@@ -2402,6 +2403,7 @@ impl NativeModels {
                             object,
                             model,
                             base,
+                            base_value: HashMap::new(),
                         }),
                     )
                 })
@@ -2458,6 +2460,7 @@ fn read_model<R: Read + Seek>(
         object,
         model,
         base: maps,
+        base_value: HashMap::new(),
     })
 }
 

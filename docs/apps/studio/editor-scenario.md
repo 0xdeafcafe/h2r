@@ -1341,8 +1341,9 @@ scene reads.
   collision); an object whose model the native loader refuses
   (`native_render::model_load`) draws nothing, and `view.stats` names
   it. Live objects, markers and overlays draw over the level with its
-  depth (view depth over the far plane, floored to D24's step as the
-  game's W-buffer stores it; `native_view::DEPTH_RULE`), so a mark on a
+  depth (perspective-interpolated view depth over the far plane,
+  floored to D24's step as the game's W-buffer stores it;
+  `native_view::DEPTH_RULE`), so a mark on a
   surface passes the depth test against it. A map whose BSPs the native
   loader does not read (a Halo 1 reference) draws no level; the editor's
   overlays still draw.

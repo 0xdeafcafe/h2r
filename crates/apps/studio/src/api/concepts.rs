@@ -5,7 +5,7 @@
 //! eye views), their clay and ID passes, paintings of each clay, and their
 //! state. The socket starts and reads; it never chooses, accepts or settles
 //! money. Key, Pick, Keep, Accept and Settle are the owner's, in the window
-//! (`app::concepts::ConceptAction`, the Review panel's board on a
+//! (`app::concepts::ConceptAction`, History's board on a
 //! `concept_set` item): `concept.settle` from the socket is refused.
 
 use agent_proto::RpcError;
@@ -54,7 +54,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CONCEPT_SETTLE,
-        "Settle a paid hold whose outcome nobody saw (a cell's `billing` unknown, or a hold another run left; `dispatch` is `<set>/<view>/<sample>`) as `charged` (one ledger line at its quote) or `released`. The owner's alone: from the socket it is always REFUSED with error concept.owner_only, after the params are checked. The owner settles on the set's board in the Review panel, which runs the same method",
+        "Settle a paid hold whose outcome nobody saw (a cell's `billing` unknown, or a hold another run left; `dispatch` is `<set>/<view>/<sample>`) as `charged` (one ledger line at its quote) or `released`. The owner's alone: from the socket it is always REFUSED with error concept.owner_only, after the params are checked. The owner settles on the set's board in History, which runs the same method",
         r#"{"dispatch":"string","outcome":"charged|released"}"#,
         r#"{"dispatch":"string","outcome":"charged|released","provider":"string","usd":"number|null"}"#,
         r#"{"dispatch":"$SET/top/s1","outcome":"released"}"#,

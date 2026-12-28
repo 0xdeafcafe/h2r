@@ -329,8 +329,6 @@ const FOOT_H: f32 = 26.0;
 const FEW: usize = 3;
 /// The rows Page Up and Page Down move in a list of one group.
 const PAGE: i32 = 12;
-/// How far down the window it stands.
-const TOP: f32 = 80.0;
 
 /// A line of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

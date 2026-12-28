@@ -10,7 +10,6 @@ use crate::app::tag_doc::Access;
 use crate::app::{Action, App};
 use crate::ui::kit::button::{Button, Tone, check};
 use crate::ui::kit::feedback;
-use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
@@ -50,14 +49,14 @@ pub(super) fn draw(ui: &Ui, app: &App, st: &mut TagsUi, actions: &mut Vec<Action
                 });
             }
             crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
-            let all = Button::new("tag-copy-to-all", "Tick all of these", "Ticks every tag listed").tone(Tone::Link).off(list.is_empty().then_some("None are listed"));
-            if row.show(all) {
-                ask.to.extend(list.iter().map(|t| t.id));
-            }
-            let none = Button::new("tag-copy-to-clear", "Tick none", "Takes every tick away").tone(Tone::Link).off(ask.to.is_empty().then_some("None are ticked"));
-            if row.show(none) {
-                ask.to.clear();
-            }
+                let all = Button::new("tag-copy-to-all", "Tick all of these", "Ticks every tag listed").tone(Tone::Link).off(list.is_empty().then_some("None are listed"));
+                if row.show(all) {
+                    ask.to.extend(list.iter().map(|t| t.id));
+                }
+                let none = Button::new("tag-copy-to-clear", "Tick none", "Takes every tick away").tone(Tone::Link).off(ask.to.is_empty().then_some("None are ticked"));
+                if row.show(none) {
+                    ask.to.clear();
+                }
             });
         });
         let n = ask.to.len();

@@ -282,13 +282,13 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, request)), code::INVALID_PARAMS);
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({})), v);
     }
-    for drawer in ["console", "problems", "jobs", "patches", "review"] {
+    for drawer in ["console", "problems", "jobs"] {
         app.show_home();
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
         assert!(app.home_front(), "the drawer stays under Home");
     }
     // The conversions are on the Games page (imports.view), not in a drawer tab.
-    for gone in ["library", "map-tags", "generate", "imports"] {
+    for gone in ["library", "map-tags", "generate", "imports", "patches", "review"] {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"drawer": gone}))), code::INVALID_PARAMS, "{gone}");
     }
     call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": "", "level_tab": "cinematics"}));

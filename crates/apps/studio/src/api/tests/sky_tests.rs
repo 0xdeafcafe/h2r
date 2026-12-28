@@ -74,7 +74,7 @@ fn sky_list_and_get_read_every_preset() {
     let v = call(&mut api, &mut app, m::SKY_GET, json!({"name": "delta"}));
     assert_eq!(v["sky"]["label"], "Delta Halo");
     assert!(v["yaml"].as_str().unwrap().contains("label: Delta Halo"));
-    assert!(v["path"].as_str().unwrap().ends_with("delta.skyp.yaml"));
+    assert_eq!(Path::new(v["path"].as_str().unwrap()), t.path("sky/tags/delta.skyp.yaml"));
     assert_eq!((v["draft"].clone(), v["local"].clone()), (json!(false), json!(false)));
     assert_eq!(v["ranges"].as_array().unwrap().len(), 3);
     let size: Vec<f64> = v["ranges"][1]["size"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect();
@@ -142,7 +142,7 @@ fn sky_save_copies_a_shipped_preset_into_a_local_package_keeping_its_comments() 
     call(&mut api, &mut app, m::SKY_SET, json!({"name": "delta", "about": "tuned"}));
     let v = call(&mut api, &mut app, m::SKY_SAVE, json!({"name": "delta"}));
     let local = t.path("local/packages/sky-delta/tags/delta.skyp.yaml");
-    assert_eq!(v["saved_to"], json!(local), "{v}");
+    assert_eq!(Path::new(v["saved_to"].as_str().unwrap()), local, "{v}");
     assert_eq!((v["local"].clone(), v["overrides"].clone(), v["draft"].clone()), (json!(true), json!(true), json!(false)));
     assert_eq!(v["sky"]["label"], "Delta Halo (edited)");
     assert_eq!(std::fs::read_to_string(&shipped).unwrap(), text, "content/sky is never written");
@@ -184,7 +184,7 @@ fn sky_new_makes_a_local_copy_and_is_create_only() {
 
     let v = call(&mut api, &mut app, m::SKY_NEW, json!({"from": "delta", "name": "delta_dusk", "label": "Delta dusk"}));
     let file = t.path("local/packages/sky-delta-dusk/tags/delta_dusk.skyp.yaml");
-    assert_eq!(v["written"], json!(file), "{v}");
+    assert_eq!(Path::new(v["written"].as_str().unwrap()), file, "{v}");
     assert_eq!((v["local"].clone(), v["overrides"].clone(), v["sky"]["label"].clone()), (json!(true), json!(false), json!("Delta dusk")));
     assert_eq!(v["sky"]["family"], "halo2", "the copy stays in its source's family");
     assert!(std::fs::read_to_string(&file).unwrap().starts_with("# Delta dusk: a copy of delta"));

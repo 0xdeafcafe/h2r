@@ -1,5 +1,5 @@
 //! Menus and what floats: a menu's rows, the menu bar and its mnemonics,
-//! a right-click menu, a dialog's foot, and a popup's face.
+//! a right-click menu, a popup's actions and its face.
 
 use std::cell::Cell;
 

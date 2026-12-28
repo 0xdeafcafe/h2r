@@ -1,23 +1,10 @@
-//! The Review pane at the window's foot
-//! (docs/apps/studio/agent-api/agent-api-media.md, "Reviews"): the work
-//! agents left for the owner's verdict, the items `review.list` answers
-//! (`app::review`).
-//!
-//! A click on a row shows the item and opens its target
-//! ([`ReviewAction::Open`]): the bitmap's image in the Textures tool, the
-//! screen in the UI Screens tool, the tag in its editor. Beside the list
-//! the item's note, then its picture: an image's candidate beside what
-//! its slot holds now, a screen as the UI Screens tool draws it (the
-//! picture `ui.render` writes). **Accept** and **Discard** stand over both.
-//! Under the picture **Send** (the words become the item's comment and it is
-//! `changes_asked`) and, for a picture, **Make it again** with its prompt to
-//! edit. Every button is a [`ReviewAction`], the commands `review.*` runs.
+//! The details and owner controls for a review entry in History.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bitmap_edit::LayerId;
-use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_rs::{Key, TextureId, Ui};
 use map::TagId;
 
 use super::small_picture::{picture, sample};
@@ -26,26 +13,18 @@ use crate::app::map_pack::Picture;
 use crate::app::review::{Item, Kind, ReviewAction, State, Target};
 use crate::device_build::android_key::KeyOp;
 use crate::app::{Action, App, Pick};
-use crate::theme;
-use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{self, Combo};
+use crate::ui::kit::field;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::pane;
-use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, scroll, tight};
+use crate::ui::kit::touch::scroll;
 use crate::ui::kit::words::paragraph;
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
-
-/// How many frames pass between reads of which project's list this is
-/// (`App::sync_reviews` reads the data root).
-const SYNC_FRAMES: u32 = 120;
-
-const FILTER_W: f32 = 160.0;
 
 /// The tallest a picture is drawn in the panel.
 const PICTURE_HEIGHT: f32 = 220.0;
@@ -53,13 +32,8 @@ const PICTURE_HEIGHT: f32 = 220.0;
 /// The panel's UI-only state.
 #[derive(Default)]
 pub struct ReviewUi {
-    /// The state the list is narrowed to.
-    pub filter: Option<State>,
-    /// The ids the last frame listed, for scripts and tests.
-    pub shown: Vec<u64>,
-    /// What the open item is about could be drawn: Accept waits for it.
+    /// Whether the current proposal can be accepted.
     ready: bool,
-    age: u32,
     /// The comment and the prompt being typed, and the item and candidate
     /// job they are for.
     comment: String,
@@ -104,114 +78,36 @@ fn kind_label(k: Kind) -> &'static str {
     }
 }
 
-/// Draw the pane: the state its list is narrowed to and the verdict on the
-/// open item over the items and that item.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ReviewUi) {
+pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, st: &mut ReviewUi, item: &Item, room: [f32; 2], verdicts_here: bool) {
     let ui = cx.ui;
-    let [w, h] = cx.room;
-    if st.age == 0 {
-        cx.app.sync_reviews();
-    } else {
-        cx.app.poll_reviews();
-    }
-    st.age = (st.age + 1) % SYNC_FRAMES;
-    st.shown.clear();
-    let list = &cx.app.reviews;
-    if list.items().is_empty() {
-        feedback::empty(ui, "review-none", Icon::Done, "Nothing to review", "What an agent makes for you to look at is listed here", None, [w, h]);
-        return;
-    }
-    let rows: Vec<Item> = list.items().iter().rev().filter(|i| st.filter.is_none_or(|s| i.state == s)).cloned().collect();
-    let open = list.selected.and_then(|id| list.get(id)).cloned();
-    tools(cx, st, open.as_ref(), w);
-    let h = (h - size::PANE_TOOLS).max(1.0);
-    if rows.is_empty() && open.is_none() {
-        if feedback::empty(ui, "review-show-all", Icon::Filter, "None of them is in this state", "", Some(("Show all", "Lists every item")), [w, h]) {
-            st.filter = None;
-        }
-        return;
-    }
-    let [x, y] = ui.cursor_screen_pos();
-    let side = (w * 0.34).clamp(200.0, 360.0).min(w * 0.5).floor();
-    scroll(ui, "##review-rows", [side, h], || {
-        tight(ui, || {
-            for item in &rows {
-                st.shown.push(item.id);
-                let about = item.target.as_ref().map_or_else(String::new, Target::label);
-                let does = format!("{}\n{about}", item.state.label());
-                let on = open.as_ref().is_some_and(|o| o.id == item.id);
-                let id = format!("review-{}", item.id);
-                let row = Row::new(&id, &item.title).list().icon(mark(item.state)).note(kind_label(item.kind)).does(&does).selected(on, cx.focused);
-                if row.show(ui).clicked {
-                    cx.actions.push(Action::Review(ReviewAction::Open(item.id)));
-                }
+    scroll(ui, "##review-item", room, || {
+        pane::inset(ui, ui.content_region_avail()[0], |w| {
+            let ready = st.drafts_for.is_some_and(|(id, job)| id == item.id && job == item.image.as_ref().and_then(|c| c.job)) && st.ready;
+            if verdicts_here && !item.state.closed() {
+                let [keeps, drops] = verdicts(item);
+                let off = (!ready).then_some("Its picture or its draft is not ready");
+                let io = ui.io();
+                let keep_key = cx.focused && ready && !io.want_text_input() && !ui.is_any_item_active()
+                    && !io.key_super() && !io.key_ctrl() && !io.key_alt() && !io.key_shift()
+                    && ui.is_key_pressed_with_repeat(Key::K, false);
+                bar::action_group_spaced(ui, space::icon(), |row| {
+                    let accept = Button::new("review-accept", "Accept", keeps).icon(Icon::Done).tone(Tone::Primary).off(off);
+                    if row.show(accept) || keep_key {
+                        cx.actions.push(resolve(item.id, State::Accepted, None));
+                    }
+                    let discard = Button::new("review-discard", "Discard", drops).tone(Tone::Danger);
+                    if row.show(discard) {
+                        cx.actions.push(resolve(item.id, State::Discarded, None));
+                    }
+                });
             }
+            detail(ui, cx.app, st, item, cx.actions, cx.gpu, w);
         });
     });
-    fill(&theme::paint(), [x + side, y], [x + side + 1.0, y + h], t::LINE);
-    ui.set_cursor_screen_pos([x + side + 1.0, y]);
-    let room = [(w - side - 1.0).max(1.0), h];
-    let Some(item) = open else {
-        feedback::empty(ui, "review-pick", Icon::Done, "Pick one of them", "What it is about opens beside it", None, room);
-        return;
-    };
-    scroll(ui, "##review-item", room, || {
-        pane::inset(ui, ui.content_region_avail()[0], |w| detail(ui, cx.app, st, &item, cx.actions, cx.gpu, w));
-    });
-}
-
-/// Why the open item takes no verdict now.
-fn closed(st: &ReviewUi, item: Option<&Item>) -> Option<String> {
-    match item {
-        None => Some("Pick an item first".to_owned()),
-        Some(item) if item.state.closed() => Some(format!("{}: it takes no other verdict", item.state.label())),
-        Some(_) if !st.ready => Some("Its picture or its draft is not ready".to_owned()),
-        Some(_) => None,
-    }
 }
 
 fn resolve(id: u64, verdict: State, comment: Option<String>) -> Action {
     Action::Review(ReviewAction::Resolve { id, verdict, comment })
-}
-
-fn tools(cx: &mut Cx<'_, '_>, st: &mut ReviewUi, open: Option<&Item>, w: f32) {
-    let ui = cx.ui;
-    let list = &cx.app.reviews;
-    let off = closed(st, open);
-    // A picture that is not ready can still be thrown away.
-    let shut = off.as_deref().filter(|_| open.is_none_or(|item| item.state.closed()));
-    let [keeps, drops] = open.map_or(["", ""], verdicts);
-    let accept = Button::new("review-accept", "Accept", keeps).icon(Icon::Done).off(off.as_deref());
-    let discard = Button::new("review-discard", "Discard", drops).tone(Tone::Danger).off(shut);
-    bar::pane_tools(ui, w, accept.natural(ui) + space::icon() + discard.natural(ui), |end| match end {
-        End::Left => {
-            let states: Vec<Option<State>> = std::iter::once(None).chain(State::ALL.map(Some)).collect();
-            let words: Vec<String> = states
-                .iter()
-                .map(|s| match s {
-                    None => format!("Every state  {}", list.items().len()),
-                    Some(s) => format!("{}  {}", s.label(), list.count(*s)),
-                })
-                .collect();
-            let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            let on = states.iter().position(|s| *s == st.filter).unwrap_or(0);
-            let tip = Tip::new("State", "Lists the items in one state, or all of them");
-            if let Some(i) = Combo::new("review-state", tip, words[on], FILTER_W).bar().choose(ui, &words, on) {
-                st.filter = states[i];
-            }
-        }
-        End::Right => {
-            let Some(item) = open else { return };
-            bar::action_group_spaced(ui, space::icon(), |row| {
-                if row.item(accept.natural(ui), |ui| bar::centred(ui, size::button(), || accept.show(ui))) {
-                    cx.actions.push(resolve(item.id, State::Accepted, None));
-                }
-                if row.item(discard.natural(ui), |ui| bar::centred(ui, size::button(), || discard.show(ui))) {
-                    cx.actions.push(resolve(item.id, State::Discarded, None));
-                }
-            });
-        }
-    });
 }
 
 /// What Accept and Discard do with `item`.
@@ -245,9 +141,9 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
     };
     let [x, y] = ui.cursor_screen_pos();
     icon::draw(ui, mark(item.state), [x, y]);
-    ui.set_cursor_screen_pos([x + size::ICON + space::ICON, y]);
+    ui.set_cursor_screen_pos([x + size::ICON + space::icon(), y]);
     let title = format!("{}: {}", item.title, item.state.label().to_lowercase());
-    paragraph(ui, &title, t::TEXT, w - size::ICON - space::ICON);
+    paragraph(ui, &title, t::TEXT, w - size::ICON - space::icon());
     head(&about);
     if !item.note.is_empty() {
         head("The agent's note");
@@ -285,8 +181,8 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
             });
             head("The file is checked again at Accept: one that changed since is refused.");
         }
-        Some(Target::Card(_)) => says("Its card is open in the document: the evidence, the numbers and the rules are there."),
-        Some(Target::Tag(_)) => says("Its tag is open in the document: the fields and the preview are there."),
+        Some(Target::Card(_)) => says("Open it to see the evidence, the numbers and the rules."),
+        Some(Target::Tag(_)) => says("Open it to see its fields and preview."),
         Some(Target::PlanRead { draft, digest, .. }) => {
             says("The sketch and the marks read from it are in the World's Plan layer: compare them, then approve the read or ask for changes.");
             match app.plan.draft(*draft) {
@@ -392,12 +288,14 @@ fn pictures(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, bitmap: &str
         return true;
     }
     let made = candidate(ui, app, st, item, gpu, w);
-    bar::action_group(ui, |row| {
-        for (tex, size) in now.into_iter().chain(made) {
-            row.item(size[0], |ui| crate::ui::kit::tile::media_image(ui, tex, size));
+    if let Some((tex, size)) = now {
+        crate::ui::kit::tile::media_image(ui, tex, size);
+        if let Some((_, next)) = made.filter(|(_, next)| size[0] + space::word() + next[0] <= w) {
+            bar::same_line_with_room(ui, next[0]);
         }
-    });
-    if made.is_some() {
+    }
+    if let Some((tex, size)) = made {
+        crate::ui::kit::tile::media_image(ui, tex, size);
         let words = if item.state == State::Accepted { "The slot holds the new picture" } else { "What the slot holds, then the new picture fitted to it" };
         paragraph(ui, words, t::DIM, w);
     }

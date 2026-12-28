@@ -353,7 +353,8 @@ fn number_dialog(d: &Body<'_>, open: &mut Open, n: usize, now: &[u8], actions: &
     }
     d.body(|| {
         let tip = tips::Tip::new("Number", "The value itself, for one that no name stands for");
-        d.input("Number", "pick-number-text", tip, "", &mut open.number, open.problem.as_deref());
+        let field = crate::ui::kit::field::TextField::new("pick-number-text", tip, "", d.width()).select_all();
+        d.input_field("Number", field, &mut open.number, open.problem.as_deref());
     });
     let parsed = number(&open.number, n);
     open.problem = parsed.as_ref().err().cloned();
@@ -398,7 +399,9 @@ fn reference(
         // What the field holds now, on one line over the search.
         let current_name = doc.tag(TagId(current))
             .map(reference_name).unwrap_or_else(|| doc.tag_label(current));
-        d.form("Now", |room| words::body(ui, crate::ui::kit::overlay::fit_text(ui, &current_name, room)));
+        d.form("Now", |room| {
+            words::body(ui, crate::ui::kit::overlay::fit_text(ui, &current_name, room));
+        });
         // The kinds the field takes, in place: tabs while they fit, else a
         // menu; never a second dialog.
         let all = kinds(doc, groups);

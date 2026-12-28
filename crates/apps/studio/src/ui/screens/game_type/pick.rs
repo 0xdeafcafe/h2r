@@ -8,7 +8,6 @@ use dear_imgui_rs::{Key, Ui};
 
 use crate::app::rules_edit::{self, Replacement, Resolve, outline};
 use crate::app::{App, Doc};
-use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::{TextField, search};
 use crate::ui::kit::row::Row;
@@ -126,7 +125,7 @@ impl New {
                         }
                     });
                 }, |w| {
-                    let _mono = theme::push_code(ui);
+                    let _mono = crate::ui::kit::words::push_code(ui);
                     let text = shown[at.get()].1.lines().take(SHOWN).collect::<Vec<_>>().join("\n");
                     crate::ui::kit::words::paragraph(ui, &text, t::LABEL, w);
                 });

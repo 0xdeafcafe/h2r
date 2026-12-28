@@ -415,7 +415,7 @@ impl Editor {
 
     /// Bring what the visitor's packages change to the front.
     pub fn show_changes(&mut self) {
-        self.app.open_tool_page(LinkPage::Packages);
+        self.app.open_working_package();
     }
 
     /// Whether a material of the visitor's own is in front.

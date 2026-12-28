@@ -229,14 +229,14 @@ pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
             ABOUT_WANTED.with(|w| w.set(true));
             crate::ui::kit::bar::action_group_spaced(ui, GAP, |row| {
                 row.item(LEFT_W, |ui| {
-                    theme::scroll_region(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
+                    crate::ui::kit::pane::window::scroll(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
                 });
                 // The words take a scrollbar rather than cut when they outgrow it.
                 row.item(MIDDLE_W, |ui| {
-                    theme::scroll_region(ui, "##about-words", [MIDDLE_W, COLUMN_H], WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
+                    crate::ui::kit::pane::window::scroll(ui, "##about-words", [MIDDLE_W, COLUMN_H], WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
                 });
                 row.item(FRAME_W, |ui| {
-                    theme::scroll_region(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
+                    crate::ui::kit::pane::window::scroll(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
                         photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
                     });
                 });

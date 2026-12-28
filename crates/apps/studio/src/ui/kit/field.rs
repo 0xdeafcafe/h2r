@@ -359,7 +359,7 @@ impl<'a> Combo<'a> {
     fn face(&self, ui: &Ui) -> Touch {
         let _off = field_off(ui, self.off);
         let h = if self.cell { size::row() } else { super::dialog::field_height(size::field()) };
-        super::dialog::first_field(ui, !self.cell && theme::off_now().is_none());
+        super::dialog::first_field(ui, !self.cell && !self.bar && super::touch::disabled::off_now().is_none());
         let default_label = label(self.shown, self.id);
         let part = || touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &self.tip);
         let on = if self.bar { super::bar::centred(ui, h, part) } else { part() };
@@ -535,6 +535,12 @@ impl<'a> TextField<'a> {
         self
     }
 
+    /// Select the old name when the field takes the keyboard.
+    pub(crate) fn select_all(mut self) -> Self {
+        self.select_all = true;
+        self
+    }
+
     pub(crate) fn change(mut self, change: Change) -> Self {
         self.change = change;
         self
@@ -548,11 +554,6 @@ impl<'a> TextField<'a> {
     /// Report Return instead of reporting each edit.
     pub(crate) fn on_return(mut self) -> Self {
         self.enter = true;
-        self
-    }
-
-    pub(crate) fn select_all(mut self) -> Self {
-        self.select_all = true;
         self
     }
 
@@ -810,6 +811,17 @@ impl<'a> Search<'a> {
 
 /// What a field says that stands for several things with values of their own.
 pub(crate) const DIFFER: &str = "differ";
+
+/// A field and its associated button, together filling the form column.
+pub(crate) fn with_button<T>(ui: &Ui, width: f32, button: Button<'_>, field: impl FnOnce(f32) -> T) -> (T, bool) {
+    let button_width = button.measured_width(ui);
+    let field_width = (width - button_width - super::bar::NEXT).max(1.0);
+    ui.group(|| {
+        let value = field(field_width);
+        ui.same_line_with_spacing(0.0, super::bar::NEXT);
+        (value, button.show(ui))
+    })
+}
 
 /// A number. A press dragged sideways scrubs it (Shift a tenth, Option
 /// ten times), a click types it or a sum, Up and Down step it. Its unit

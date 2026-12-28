@@ -53,6 +53,8 @@ pub struct Window {
 
 #[derive(Default)]
 struct Frame {
+    #[cfg(test)]
+    words: Vec<(String, String)>,
     added: HashMap<u32, ([f32; 4], String)>,
     items: Vec<Item>,
 }
@@ -251,6 +253,18 @@ pub fn begin() {
 /// The labelled widgets recorded since [`begin`], in submission order.
 pub fn items() -> Vec<Item> {
     FRAME.with(|f| f.borrow().items.clone())
+}
+
+/// What the kit painted, after fitting. A widget's ID can still carry its
+/// full name even when its caption is cut short or scrolled out of view.
+#[cfg(test)]
+pub(crate) fn painted(text: &str) {
+    FRAME.with_borrow_mut(|f| f.words.push((current_window(), text.to_owned())));
+}
+
+#[cfg(test)]
+pub(crate) fn says(window: &str, words: &str) -> bool {
+    FRAME.with_borrow(|f| f.words.iter().any(|(w, t)| w.contains(window) && t.contains(words)))
 }
 
 /// The windows drawn this frame (after it is built), front-most last.

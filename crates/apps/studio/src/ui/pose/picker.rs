@@ -152,7 +152,7 @@ fn catalog_rows(
     if let Some(d) = dialog {
         if count > 0 { d.well(&list, count as f32 * ROW_H, draw); }
     } else {
-        theme::fixed_pane(ui, &list, [0.0, 0.0], draw);
+        crate::ui::kit::pane::window::fixed(ui, &list, [0.0, 0.0], draw);
     }
     picked
 }
