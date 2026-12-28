@@ -526,6 +526,8 @@ pub struct Bridge {
     /// opening one starts none: it rests, and is started again, as if
     /// `live_world` were on.
     pub(super) game_wanted: Option<u64>,
+    /// The next round is watched: it starts with the free camera.
+    pub(crate) watch_next: bool,
     /// What needs the game ([`super::need::Need`]), waiting for the game at
     /// rest to show the level that opened at this `world_rev`
     /// (`Play::drive_play_due`).
@@ -688,6 +690,7 @@ impl Default for Bridge {
             game_own: Default::default(),
             cost: Default::default(),
             game_wanted: None,
+            watch_next: false,
             play_due: None,
             level_view: Default::default(),
             walkthrough: false,

@@ -342,6 +342,14 @@ icons! {
         r##"<path fill='#d0d0d0' d='M8 1a2.500 2.500 0 0 1 2.500 2.500v4a2.500 2.500 0 0 1-5 0v-4A2.500 2.500 0 0 1 8 1zM3 7h1.500c0 5 7 5 7 0H13c0 3-1.500 5-4.200 5.400V15H7.200v-2.600C4.500 12 3 10 3 7z'/>"##
     Mouth "Lips."
         r##"<path fill='#e8685c' d='M0 8c3-5 6-4 8-3 2-1 5-2 8 3-3 6-13 6-16 0z'/><path fill='#2d2d30' d='M3 8c4-1 6-1 10 0-3 2.500-7 2.500-10 0z'/>"##
+    Walk "Walk in the level."
+        r##"<circle cx='8.5' cy='2.6' r='1.7' fill='#d0d0d0'/><path fill='none' stroke='#d0d0d0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M8.300 5.500L7.500 9.500l2.500 2 .8 3.200M7.500 9.500L6.500 12l-2.200 2.600M8.300 5.700L5.200 7l-.6 2M8.500 6l2 2 2 .4'/>"##
+    Computer "This computer."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.3' stroke-linejoin='round' d='M2.500 3h11v7.500h-11z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.5' d='M.8 12.500h14.400'/>"##
+    Television "A television."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.3' stroke-linejoin='round' d='M1 2.500h14v9H1z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.3' d='M5 14h6'/>"##
+    Phone "A phone, a tablet."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.3' stroke-linejoin='round' d='M4.500 1.500h7v13h-7z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.2' d='M7 12.700h2'/>"##
     Headset "A headset."
         r##"<path fill='#d0d0d0' d='M1 4h14v8h-4.500L9 10H7l-1.500 2H1z'/><path fill='#4ea6ea' d='M3 6h3.500v3H3zM9.500 6H13v3H9.500z'/>"##
     Controller "A controller."

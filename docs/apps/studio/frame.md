@@ -83,17 +83,53 @@ Each kind of item has one place, and none is listed in two (a test in
 | Open | the [Open dialog](#opening-a-level). A right click lists File > Open and Recent levels |
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |
-| Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, where Play goes, who you are in the running level, and **Rebuild the game**. The box after it says what you play as. With a package that changes the level its tooltip says `Play with <package>` and the list has **Without the package** ([With the package](editor-play.md#with-the-package)) |
-| Where Play goes | **Play on** in Play's menu: this computer, or a [device](design/devices.md#from-anywhere). The menu opens even when Play is unavailable. Play's tooltip then says **Play on Living Room**, and Pause, Resume and Stop are that device's |
-| Building, Turn on game audio | at the right, before Saves to: the package on its way in and how long it has taken; and, once a sound was saved from the level, the way out of a silent game |
+| Play, and the boxes after it | [the Play button](#the-play-button) |
+| Turn on game audio | at the right, before Saves to, once a sound was saved from the level: the way out of a silent game |
 | Pause, Stop, Restart | the running game |
-| Rebuild the game | in Play's menu: builds `h2` from your source and starts the game again on it (⌘B); lit while it builds, when a press stops the build. **Before and after** stands under it once a build has run ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |
+| Rebuild the game | in the Game menu (⌘B), and under **Your build** in the Game pane, where a press stops a build that runs and **Compare** stands beside it once there is a before and an after ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |
 | What waits on you | a restart or a reload that has to be asked for, as buttons with its words |
 | Saves to | the working package ([Saves to](#saves-to)) |
 
 A tool, its menu row and its key are one command of the catalogue, so they
 are off for the same reason, which a tool's tooltip and a menu row's words in
 the status bar give.
+
+### The Play button
+
+The button says what a press of it does, and does that. Its words, the boxes
+after it, the status bar and `shell.menus` read one `Bar` (`app/play_way.rs`).
+
+```text
+ [ > Walk here      |v]  [ This Mac          v ]
+ [ > Play a round   |v]  [ Living room       v ]  [ Slayer, 4 bots  v ]
+ [ > Walk here      |v]  [ Living room, 43%  v ]        while it is got ready
+```
+
+| The arrow lists | Which |
+|---|---|
+| **Walk here** (⌘F5) | you, in the level, where the camera is |
+| **Play a round** | a round of the game type in the box; on a campaign level **Play the mission**, from its start |
+| **Watch the bots** | the same round with the free camera, with four bots where none are chosen |
+| **Forge** | Forge, named with the map variant that is open |
+| **Superbounces**, **Leave my package out** | ticks: a press starts nothing, and the menu stays |
+| **Play set-up...** | the level's sandbox and loadout |
+
+A way that is picked starts, and is the button's from then on for that level
+(`play-ways.json`). F5 does what the button says; ⌘F5 is always Walk here.
+**Watch the bots**, **Forge** and **Superbounces** are for this computer
+only, and say so while Play goes to a device. A paused game makes the button
+**Resume**.
+
+| Box | Has |
+|---|---|
+| Where Play plays (`ui/play_on.rs`) | this computer, each [device](design/devices.md#from-anywhere) with how it stands, **Join a running game...** and **Link a device...** |
+| What it is played as | the game type and the bots, only for a way that takes a game type |
+
+While a device is got ready the button stays pressed in and the box fills.
+The status bar says how far it is, the time left where every part was timed
+before, and what happens then. The game starts by itself. **Stop** (Shift+F5)
+calls it off. A narrow window shortens the box to the percentage, then to a
+picture, and then puts the game's tools behind one button.
 
 ### Saves to
 
@@ -178,7 +214,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | View | Back, Forward, Home (Cmd+1), World, Frame level, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Assistant, Layout ▸ (Fold the panes away, Lock layout, Reset layout) |
 | Level | Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Skybox (⌥⌘K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
 | Tag | Library, Clear tag filters, Extract, Strings, Fonts, Cursors and buttons, Menus and HUD, HUD |
-| Game | **Run:** Play, Play from here (Cmd+F5), Play set-up. **Hold:** Pause, Resume, Step, Stop, Rebuild. **Where:** Play on ▸ and Bots ▸ (the window's own menu, not the macOS menu bar), Play in the headset. **Look:** Profiler, Take a picture (F12). Then Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Running game ▸ (Session, Rendering, Objects), Physics, VR |
+| Game | **Run:** Play, Play from here (Cmd+F5), Play set-up. **Hold:** Pause, Resume, Step, Stop, Rebuild. **Where:** Bots ▸ (the window's own menu, not the macOS menu bar), Play in the headset. **Look:** Profiler, Take a picture (F12). Then Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Running game ▸ (Session, Rendering, Objects), Physics, VR |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
 | Tools | Check, Devices, Live account, History, Materials, Write rules, Bots and training, Settings (⌘,), Component kit |
 | Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front, then the panes of the page in front, each with its key (⌥1 to ⌥4). A row shows its pane and goes to it, or closes one that shows |

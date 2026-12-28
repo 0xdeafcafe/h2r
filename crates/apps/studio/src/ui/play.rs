@@ -1,6 +1,6 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
-mod changes;
+pub(in crate::ui) mod changes;
 mod roster;
 mod lab;
 pub(super) mod launch_options;
@@ -11,13 +11,15 @@ pub(super) mod possession;
 mod toasts;
 mod waiting;
 
-use crate::ui::kit::words;
+use crate::ui::kit::pane;
+use crate::ui::kit::words::{self, paragraph};
 use std::path::PathBuf;
 
 use agent_proto::debug::View;
 use dear_imgui_rs::{Key, Ui};
 
-use crate::app::App;
+use crate::app::commands::menu_bar::WindowItem;
+use crate::app::{Action, App};
 use crate::app::world::Source;
 use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
@@ -25,11 +27,12 @@ use crate::theme::{self, icon};
 use crate::ui::kit::button::{Button, ButtonKind};
 use crate::ui::kit::dialog::{Dialog, Foot};
 use crate::ui::kit::layout::{Area, Len, column, solve};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
+use super::rebuild::{self, RebuildUi};
 
 /// The shortcut table's row for the key of the cursor's spot (`walk_key`).
 const PLAYER_HERE: &str = "Put the player under the cursor (a game running)";
@@ -37,22 +40,8 @@ const LINK_POPUP: &str = "##game-link-popup";
 /// The footer's hint over the World with no tool armed.
 const WORLD_HINT: &str = "RMB look and fly · Alt+LMB orbit · MMB drag pan, click for actions · Shift+A add · G R S transform";
 
-/// The ways into the level the Play tool's list has: a plain walk, a walk
-/// with the Superbounce assist, readout and guide on
-/// (`Pairing::superbounce`), or the level running with the free camera.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WalkPick {
-    Plain,
-    Superbounce,
-    Simulate,
-}
-
-impl WalkPick {
-    /// The `Pairing::superbounce` flag this pick walks with.
-    pub(crate) fn superbounce(self) -> bool {
-        self == Self::Superbounce
-    }
-}
+/// How many bots a round to watch has where none were picked.
+const WATCHED: u8 = 4;
 
 /// **Launch**'s rows for `search` (by name, any case): every mode but the
 /// map's default, which is no normal game of its own.
@@ -145,6 +134,25 @@ fn follow_halo1_way(app: &mut App, stem: &str, way: &crate::app::world::Halo1Way
 }
 
 /// **You**: the player at this machine, from the sample the picture has.
+/// Who you are in the running level, and who and what is near you to be or to
+/// drive (docs/apps/studio/editor-play.md, "Get in or take over").
+fn who_you_are(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    use crate::play::possession::{Op, off};
+    use crate::ui::kit::{field::Combo, form::Property, tips::Tip};
+    let state = &app.pairing.possession;
+    let shown = state.label().unwrap_or("Yourself").to_owned();
+    let why = off(app);
+    let tip = Tip::new("You are", "The vehicles and characters near you, to drive one or be one. Escape gives it back");
+    Property { id: "game-possess", tip, off: why.as_deref(), fixed: true, ..Default::default() }.show(ui, |width, _| {
+        Combo::new("game-possess-who", tip, &shown, width).off(why.as_deref()).list(ui, || {
+            if ui.is_window_appearing() && !app.pairing.possession.busy() {
+                possession::send(app, Op::Refresh);
+            }
+            possession::rows(ui, app, actions);
+        });
+    });
+}
+
 fn you_details(ui: &Ui, you: &play::live_object::LiveObject) {
     use crate::ui::kit::{field::Shown, form::Property, tips::Tip, tokens};
     let fact = |id: &str, name: &str, help: &str, text: &str| {
@@ -163,7 +171,7 @@ fn you_details(ui: &Ui, you: &play::live_object::LiveObject) {
     }
     fact("you-riding", "Riding", "The vehicle you are in", &leaf(&you.on));
     if you.stale {
-        words::muted(ui, "The game has stopped sending. This is the last it said.");
+        pane::inset(ui, ui.content_region_avail()[0], |w| paragraph(ui, "The game has stopped sending. This is the last it said.", t::DIM, w));
     }
 }
 
@@ -203,8 +211,14 @@ fn try_details(ui: &Ui, app: &mut App, own: bool) {
         state.asks.push(Ask::Speed(i));
     }
     if let Some(why) = &state.tries_note {
-        words::wrapped(ui, why);
+        pane::inset(ui, ui.content_region_avail()[0], |w| paragraph(ui, why, t::DIM, w));
     }
+}
+
+/// How long the game has run at `tick`, of which it has 60 a second.
+fn played(tick: u64) -> String {
+    let seconds = tick / 60;
+    format!("{}:{:02} in", seconds / 60, seconds % 60)
 }
 
 struct GameSections {
@@ -215,6 +229,7 @@ struct GameSections {
     next: bool,
     during: bool,
     stop: bool,
+    build: bool,
     player: bool,
     advanced: bool,
 }
@@ -249,7 +264,7 @@ impl Default for PlayUi {
     fn default() -> Self {
         Self {
             sections: GameSections {
-                playing: true, you: true, tries: true, bots: true, next: true, during: true, stop: true, player: false, advanced: false,
+                playing: true, you: true, tries: true, bots: true, next: true, during: true, stop: true, build: true, player: false, advanced: false,
             },
             play: Play::discovering(),
             step_ticks: 1,
@@ -375,7 +390,7 @@ pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
     Area::here(ui, cx.room).scroll(ui, "##round-game", |pane| {
         let play = &mut cx.studio.play;
         let view = play.play.displayed_link(cx.app);
-        pane.put(|_| play.game_details(ui, cx.app, &view));
+        pane.put(|_| play.game_details(ui, cx.app, &view, cx.actions, &mut cx.studio.rebuild));
         if play.sections.advanced && let Some(game) = crate::pads::shared(cx.app) {
             for (id, name, on) in [
                 ("view-pad-camera", "Controller flies the camera", !game),
@@ -391,14 +406,6 @@ pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
     });
 }
 
-pub(super) fn game_changes_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
-    let play = &mut cx.studio.play.play;
-    let view = play.displayed_link(cx.app);
-    Area::here(cx.ui, cx.room).scroll(cx.ui, "##changes-during-play", |pane| {
-        pane.put(|_| changes::draw(cx.ui, cx.app, &view, play));
-    });
-}
-
 impl PlayUi {
     pub fn update(&mut self, app: &mut App) {
         self.play.update(app);
@@ -406,13 +413,13 @@ impl PlayUi {
         app.apart_tick(std::time::Instant::now());
     }
 
-    /// The game's keys (`app::shortcuts`, the Play rows): F5 plays,
-    /// Shift+F5 stops the game this editor started, F6 switches Edit and
-    /// Play (`play::mode_switch`) and Shift+F6 resumes with the Spartan
-    /// at the camera. None runs while a text field has the keys or a menu
+    /// The game's keys (`app::shortcuts`, the Play rows): F5 does what the
+    /// Play button says, Shift+F5 stops the game or calls off what is on its
+    /// way, F6 switches Edit and Play (`play::mode_switch`) and Shift+F6
+    /// resumes with the Spartan at the camera. None runs while a text field has the keys or a menu
     /// or a dialog is open: the dialog owns the keyboard, as it does for
     /// the shell's level rows.
-    pub fn shortcuts(&mut self, ui: &Ui, app: &App) {
+    pub fn shortcuts(&mut self, ui: &Ui, app: &mut App) {
         if app.pairing.input.captured() {
             return;
         }
@@ -428,7 +435,9 @@ impl PlayUi {
         let f5 = ui.is_key_pressed_with_repeat(Key::F5, false);
         match play_key(held, f6, f5) {
             Some(PlayKey::Mode { here }) => self.pause_or_resume(app, here),
-            Some(PlayKey::Play) => self.play.request(Request::Play),
+            // As the button: the way that was picked, where Play goes.
+            Some(PlayKey::Play) => app.window_menus.queued.push(WindowItem::Play),
+            Some(PlayKey::Stop) if app.devices.target_busy() => app.window_menus.queued.push(WindowItem::Stop),
             Some(PlayKey::Stop) => self.play.request(Request::Stop),
             None => {}
         }
@@ -629,9 +638,9 @@ impl PlayUi {
             self.play.request(Request::Edit(!on));
         }
         tips::says(ui, if on {
-            "Return to View mode"
+            "Stops sending. The game keeps what it has"
         } else {
-            "Send tag and placement edits to the live view"
+            "Puts each edit into the running game as you make it"
         });
     }
 
@@ -679,17 +688,6 @@ impl PlayUi {
         }
     }
 
-    /// A pick of the Play tool's list: walk with or without Superbounce,
-    /// which stays the choice for the next walk and key.
-    pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
-        if pick == WalkPick::Simulate {
-            self.play.request(Request::Simulate);
-            return;
-        }
-        app.pairing.superbounce = pick.superbounce();
-        self.walk_here(app, at);
-    }
-
     /// **Launch**: a fresh start of the level as a normal game in
     /// `variant` (a multiplayer game type's text; none for a campaign
     /// mission from its start), on the Spartan's camera.
@@ -708,18 +706,31 @@ impl PlayUi {
         self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign)
     }
 
-    /// **Launch** from the toolbar: a mission from its start, any other
-    /// level in the game type picked beside Play.
-    pub(super) fn launch_chosen(&mut self, app: &mut App) {
-        let Some(document) = app.session.map_name().map(str::to_owned) else { return };
+    /// **Play a round**: a mission from its start, any other level in the
+    /// game type picked beside Play. Whether it was asked for.
+    pub(super) fn launch_chosen(&mut self, app: &mut App) -> bool {
+        let Some(document) = app.session.map_name().map(str::to_owned) else { return false };
         if self.campaign(app) {
             self.launch(app, None);
-            return;
+            return true;
         }
         match app.pairing.modes.launch_mode(&document).variant_text() {
             Ok(text) => self.launch(app, text),
-            Err(why) => app.error(format!("Launch: {why}")),
+            Err(why) => {
+                app.error(format!("Launch: {why}"));
+                return false;
+            }
         }
+        true
+    }
+
+    /// **Watch the bots**: the same round, seen with the free camera. It has
+    /// bots, for there is nothing to watch without.
+    pub(super) fn launch_watched(&mut self, app: &mut App) {
+        if self.play.bots.is_none_or(|bots| bots.count == 0) {
+            self.play.bots = boot::editor_bots::Request::new(WATCHED, Default::default()).ok();
+        }
+        app.pairing.watch_next = self.launch_chosen(app);
     }
 
     /// Start the level in Forge, with the open map variant of it.
@@ -734,11 +745,12 @@ impl PlayUi {
             app.dispatch(crate::app::Action::Area(AreaAction::Mode(AreaMode::Objects)));
         }
         self.focus_level_game(app);
+        app.pairing.watch_next = false;
         self.play.request(start);
     }
 
-    /// F5: Walk here with a game at rest on the level or on its way there,
-    /// else Play.
+    /// **Walk here** as F5 and the button do it: into the game at rest on
+    /// the level or on its way there, else into one that is started.
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
         let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
@@ -843,7 +855,7 @@ impl PlayUi {
     }
 
     /// The round is separate from the choices for the next start.
-    fn game_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
+    fn game_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView, actions: &mut Vec<Action>, rebuild: &mut RebuildUi) {
         use crate::ui::kit::form::band;
         column(ui, |pane| {
             pane.put(|_| {
@@ -865,6 +877,7 @@ impl PlayUi {
                 pane.put(|_| {
                     band(ui, "Try things", "Try things", "", &mut self.sections.tries);
                     if self.sections.tries {
+                        who_you_are(ui, app, actions);
                         try_details(ui, app, self.play.own_game());
                     }
                 });
@@ -874,7 +887,7 @@ impl PlayUi {
                 band(ui, "Next start", "Next start", "", &mut self.sections.next);
                 if self.sections.next {
                     let mode = app.session.map_name().map(|doc| app.pairing.modes.launch_mode(doc).label()).unwrap_or_default();
-                    let shown = launch_options::setup_words(&mode, self.play.bots.map_or(0, |bots| bots.count));
+                    let shown = crate::app::play_way::setup_words(&mode, self.play.bots.map_or(0, |bots| bots.count));
                     let mission = self.campaign(app);
                     self.next_start.show(ui, app, &mut self.play, &shown, width, false, mission);
                 }
@@ -882,10 +895,12 @@ impl PlayUi {
             pane.put(|width| {
                 band(ui, "While playing", "While playing", "", &mut self.sections.during);
                 if self.sections.during {
-                    self.edit_switch(ui, view);
-                    if view.own.as_ref().is_some_and(|own| own.editor) {
-                        overlay_menu(ui, app, width);
-                    }
+                    pane::inset(ui, width, |width| {
+                        self.edit_switch(ui, view);
+                        if view.own.as_ref().is_some_and(|own| own.editor) {
+                            overlay_menu(ui, app, width);
+                        }
+                    });
                 }
             });
             if view.own.is_some() {
@@ -893,6 +908,21 @@ impl PlayUi {
                     band(ui, "When you stop", "When you stop", "", &mut self.sections.stop);
                     if self.sections.stop {
                         self.stop_details(ui, app, view);
+                    }
+                });
+            }
+            let offers = rebuild::offers(app);
+            if !offers.is_empty() {
+                pane.put(|_| {
+                    band(ui, "Your build", "Your build", "", &mut self.sections.build);
+                    if self.sections.build {
+                        pane::inset(ui, ui.content_region_avail()[0], |_| {
+                            for offer in offers {
+                                if Button::new(offer.id, offer.words, &offer.does).off(offer.off).show(ui) {
+                                    rebuild::press(app, rebuild, offer.id);
+                                }
+                            }
+                        });
                     }
                 });
             }
@@ -905,7 +935,7 @@ impl PlayUi {
             pane.put(|_| {
                 band(ui, "Advanced", "Advanced", "", &mut self.sections.advanced);
                 if self.sections.advanced {
-                    self.session(ui, app, view);
+                    pane::inset(ui, ui.content_region_avail()[0], |w| self.session(ui, app, view, w));
                     self.advanced(ui, app);
                 }
             });
@@ -914,6 +944,7 @@ impl PlayUi {
 
     fn playing_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         use crate::ui::kit::{field::Shown, form::Property, icon::Icon, tips::Tip, tokens};
+        let wide = ui.content_region_avail()[0];
         let fact = |id: &str, name: &str, help: &str, text: &str| {
             let tip = Tip::new(name, help);
             Property { id, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
@@ -951,31 +982,29 @@ impl PlayUi {
             crate::ui::kit::words::section(ui, "Preview");
             let state = report["state"].as_str().unwrap_or("running");
             let what = report["what"].as_str().unwrap_or("Preview");
-            words::body(ui, format!("{what} · {state}"));
-            if let Some(why) = report["why"].as_str() {
-                words::wrapped(ui, crate::plain::shown(why));
-            }
-            if let Some(warnings) = report["warnings"].as_array() {
-                for warning in warnings.iter().filter_map(serde_json::Value::as_str) {
-                    words::wrapped(ui, warning);
+            let warnings = report["warnings"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str);
+            pane::inset(ui, wide, |w| {
+                paragraph(ui, &format!("{what}, {state}"), t::TEXT, w);
+                for words in report["why"].as_str().into_iter().chain(warnings) {
+                    paragraph(ui, words, t::DIM, w);
                 }
-            }
+            });
         }
-        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+        pane::inset(ui, wide, |_| crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
             let ask = self.pause_ask(app, view, false);
             let pause = if view.paused { "Resume" } else { "Pause" };
             let off = ask.as_ref().map_or_else(
                 || if view.paused { view.controls.resume } else { view.controls.pause },
                 |request| request.refusal(view),
             );
-            if row.show(Button::new("play-pane-pause", pause, "Toggles the simulation").icon(if view.paused { Icon::Play } else { Icon::Pause }).off(off).key(Bound::Panel(PAUSE))) {
+            if row.show(Button::new("play-pane-pause", pause, "Stops the game where it is, or lets it run on").icon(if view.paused { Icon::Play } else { Icon::Pause }).off(off).key(Bound::Panel(PAUSE))) {
                 self.pause_or_resume(app, false);
             }
             if row.show(Button::new("play-pane-stop", "Stop", "Returns to editing the level").icon(Icon::Stop).off((!view.can_stop).then_some("This game cannot be stopped here")).key(Bound::Panel(STOP))) {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
             }
-        });
+        }));
     }
 
     fn stop_details(&self, ui: &Ui, app: &mut App, view: &LinkView) {
@@ -984,21 +1013,23 @@ impl PlayUi {
         let close = view.stop_ends || !app.pairing.keep_game_loaded || !view.paired
             || app.pairing.play_state == play::warm::PlayState::Booting;
         let line = if close {
-            "Studio closes this game. The level document stays open."
+            "Stop closes this game. The level stays open here."
         } else if app.pairing.sim_speed != 1 {
-            "This game closes. Studio prepares the level again at normal speed."
+            "Stop closes this game, and the level is made ready again at its normal speed."
         } else if self.play.rests() {
-            "The level stays open. If the game can read the player, the Spartan and held weapon stay as a figure until Play."
+            "The level stays open. Your Spartan and his weapon stay where they were until you play again."
         } else if view.controls.pause.is_none() {
             "The game stays loaded and paused for the next Play."
         } else {
-            "This game cannot stay paused. Studio closes it."
+            "This game can't stay paused, so Stop closes it."
         };
-        words::wrapped(ui, line);
-        words::wrapped(ui, "The round is temporary. Save to keep your edits.");
+        pane::inset(ui, ui.content_region_avail()[0], |w| {
+            paragraph(ui, line, t::TEXT, w);
+            paragraph(ui, "The round isn't kept. Save keeps your edits.", t::DIM, w);
+        });
     }
 
-    fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
+    fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView, w: f32) {
         if tips::told(ui, crate::ui::kit::button::ghost(ui, "Director", "session-director-panel"), "Opens the controls that send in enemies and change the fight by hand") {
             self.director_requested = true;
         }
@@ -1007,26 +1038,26 @@ impl PlayUi {
             if let Some(at) = p.status.as_ref().map(|s| &s.at) {
                 let kind = p
                     .session
-                    .map_or("Waiting for session kind", play::session_label);
-                words::body(ui, format!(
-                    "{} · {} · tick {} · {kind}",
+                    .map_or("the kind of game isn't known yet", play::session_label);
+                paragraph(ui, &format!(
+                    "{}, {}, {}, {kind}",
                     at.map.as_deref().unwrap_or("No map yet"),
                     phase_label(at.phase, at.paused),
-                    at.tick.unwrap_or(at.ticks),
-                ));
+                    played(at.tick.unwrap_or(at.ticks)),
+                ), t::TEXT, w);
             }
             if let Some(stream) = &app.pairing.mirror {
                 let meta = stream.status(app.pairing.latest || view.paused);
                 if let (Some(fps), Some(ms)) = (meta["fps"].as_f64(), meta["delay_ms"].as_f64()) {
                     let counts = app.pairing.counters.as_ref().map_or_else(String::new, |c| {
-                        format!(" · {} dropped, {} skipped", c["dropped"], c["skipped"])
+                        format!(". {} did not arrive, {} were passed over", c["dropped"], c["skipped"])
                     });
-                    words::body(ui, format!("{fps:.0} Hz · {ms:.0} ms delay{counts}"));
+                    paragraph(ui, &format!("The game says where things are {fps:.0} times a second, {ms:.0} ms late{counts}"), t::DIM, w);
                 }
                 if let Some(error) = stream.error() {
-                    words::warning(ui, crate::plain::shown(&error));
+                    paragraph(ui, &error, t::WARN, w);
                 } else if !view.paused && app.pairing.shown.as_ref().is_some_and(|s| s.stale) {
-                    words::muted(ui, "Waiting for live frames");
+                    paragraph(ui, "Waiting for the game to say more", t::DIM, w);
                 }
             }
             self.grip(ui, app);
@@ -1097,7 +1128,7 @@ impl PlayUi {
         match self.play.grip.outcome() {
             Outcome::Local(why) => words::muted(ui, format!("Not sent: {}", crate::plain::said(why))),
             Outcome::Sent => words::muted(ui, "Sent"),
-            Outcome::Applied(generation) => words::body(ui, format!("In the game: generation {generation}")),
+            Outcome::Applied(_) => words::body(ui, "In the game"),
             Outcome::Refused(why) => words::warning(ui, crate::plain::shown(why)),
         }
     }
@@ -1109,14 +1140,14 @@ impl PlayUi {
             let teleport_tip = format!("Moves the player to the ground the camera looks at. {} puts them under the cursor", Bound::Panel(PLAYER_HERE).chord());
             let go = Button::from_label(&go_label, ButtonKind::Secondary).does("Moves the view to where the player is");
             let teleport = Button::from_label(&teleport_label, ButtonKind::Secondary).does(&teleport_tip);
-            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+            pane::inset(ui, ui.content_region_avail()[0], |_| crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
                 if row.item(go.natural(ui), |ui| go.show(ui)) {
                     self.play.go_to_player(app);
                 }
                 if row.item(teleport.natural(ui), |ui| teleport.show(ui)) {
                     self.play.teleport_to_camera(app);
                 }
-            });
+            }));
         }
         let tip = tips::Tip::new("Spawn", "Where the player starts when Play begins");
         let current = self.play.spawn_choice(app);
@@ -1134,20 +1165,24 @@ impl PlayUi {
     fn advanced(&mut self, ui: &Ui, app: &mut App) {
         let p = &mut self.play;
         let found = launch::find_h2(Some(PathBuf::from(p.h2_path.trim())).as_deref());
-        let hint = found.map_or_else(|| "h2 binary".into(), |path| format!("h2: {}", path.display()));
-        let tip = crate::ui::kit::tips::Tip::new("h2 binary", "The binary Play runs. Leave empty to find it beside the editor or on the PATH");
+        let hint = found.map_or_else(|| "Not found".into(), |path| path.display().to_string());
+        let tip = crate::ui::kit::tips::Tip::new("The game", "The program Play runs. Left empty, it is the one beside ick, or the one this computer finds by its name, h2");
         crate::ui::kit::form::Property { id: "play-binary", tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
             if crate::ui::kit::field::TextField::new("h2-binary", tip, &hint, width).show(ui, &mut p.h2_path) {
                 app.rebuild.use_found();
             }
         });
         if let Some(log) = &p.log_path {
-            words::wrapped(ui, format!("Launch log: {}", log.display()));
-            if let Some(cmd) = &p.last_command {
-                tips::says(ui, cmd);
-            }
+            pane::inset(ui, ui.content_region_avail()[0], |w| {
+                paragraph(ui, &format!("What the game wrote: {}", log.display()), t::DIM, w);
+                if let Some(cmd) = &p.last_command {
+                    tips::says(ui, cmd);
+                }
+            });
         }
-        let tip = crate::ui::kit::tips::Tip::new("Step ticks", "How far Step moves the game on, 1 to 600 ticks. The game runs 60 a second");
+        let tip = crate::ui::kit::tips::Tip::new("Show each moment as it arrives", "Off, movement is smoothed between two moments of the game. On, things may jerk");
+        crate::ui::kit::form::Property { id: "play-latest", tip, ..Default::default() }.tick(ui, &mut app.pairing.latest);
+        let tip = crate::ui::kit::tips::Tip::new("One step", "How far Step moves the game on, 1 to 600 ticks. There are 60 in a second");
         crate::ui::kit::form::Property { id: "play-step", tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
             crate::ui::kit::field::input_i32(ui, "##Step ticks", tip, &mut self.step_ticks, width);
             self.step_ticks = self.step_ticks.clamp(1, 600);
@@ -1416,23 +1451,25 @@ fn overlay_menu(ui: &Ui, app: &mut App, width: f32) {
 mod walk_split_tests {
     use super::*;
 
-    /// Only a walk changes the persistent Superbounce choice.
+    /// A walk leaves the Superbounces switch as it is. A round to watch has
+    /// bots, and is told from one to play.
     #[test]
-    fn the_walk_here_list_walks_with_or_without_superbounce() {
-        assert!(!WalkPick::Plain.superbounce() && WalkPick::Superbounce.superbounce());
-
-        let mut app = App::new();
+    fn a_walk_a_round_and_a_round_to_watch_ask_for_their_own() {
+        let t = crate::play::testing::Temp::new("walk-round-watch");
+        let mut app = crate::play::testing::editor(&t);
         let mut ui = PlayUi::default();
-        assert!(!app.pairing.superbounce);
-        ui.walk_pick(&mut app, WalkPick::Superbounce, Some([1.0, 2.0, 3.0]));
+        app.pairing.superbounce = true;
+        ui.walk_here(&mut app, Some([1.0, 2.0, 3.0]));
         assert!(app.pairing.superbounce);
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(Some([1.0, 2.0, 3.0])))));
-        ui.walk_pick(&mut app, WalkPick::Simulate, None);
-        assert!(app.pairing.superbounce);
-        assert!(matches!(ui.play.queued_last(), Some(Request::Simulate)));
-        ui.walk_pick(&mut app, WalkPick::Plain, None);
-        assert!(!app.pairing.superbounce);
-        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
+
+        assert!(ui.play.bots.is_none());
+        ui.launch_watched(&mut app);
+        assert!(matches!(ui.play.queued_last(), Some(Request::Launch(_))));
+        assert!(app.pairing.watch_next);
+        assert_eq!(ui.play.bots.map(|bots| bots.count), Some(WATCHED));
+        assert!(ui.launch_chosen(&mut app));
+        assert!(!app.pairing.watch_next, "a round to play has the player's camera");
     }
 
     /// The rows of the shortcut table the panel's tooltips name are there.

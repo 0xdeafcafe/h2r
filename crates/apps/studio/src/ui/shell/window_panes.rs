@@ -6,9 +6,15 @@
 
 use super::{Cx, Pane, Place, changes, review};
 use crate::app::App;
+use crate::app::commands::catalogue;
 use crate::app::frame::Drawer;
+use crate::play::Apply;
+use crate::play::pair::Request;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens::size;
+use crate::ui::native_menu::bound;
 use crate::ui::{Studio, problems};
 
 pub(super) type WindowPane = Drawer;
@@ -61,10 +67,10 @@ impl Studio {
     }
 
     /// The count after its name.
-    pub(super) fn window_pane_note(&self, app: &mut App, pane: WindowPane) -> Option<String> {
+    pub(super) fn window_pane_note(&mut self, app: &mut App, pane: WindowPane) -> Option<String> {
         let count = match pane {
             Drawer::Problems => app.problems.of(None).count(),
-            Drawer::Changes => changes::count(app),
+            Drawer::Changes => changes::count(self, app),
             Drawer::Review => review::pending(app),
             Drawer::Jobs | Drawer::Console | Drawer::Chat => 0,
         };
@@ -96,4 +102,40 @@ pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, pane: WindowPane) {
         // The dock draws the same Assistant instance in either location.
         Drawer::Chat => {}
     }
+}
+
+/// What the running game says of the changes; nothing while none runs.
+pub(super) fn facts(studio: &mut Studio, app: &mut App) -> Option<changes::Facts> {
+    if !crate::ui::play::changes::runs(&studio.play.play, app) {
+        return None;
+    }
+    // A browsed map's tags are not the game's.
+    let records = if app.browsing().is_some() {
+        Vec::new()
+    } else {
+        crate::ui::tags::changes::records(app, &mut studio.tags.changes, None, false).to_vec()
+    };
+    Some(crate::ui::play::changes::facts(app, &studio.play.play, &records))
+}
+
+/// Undo, Redo and Save all, over the changes they are for.
+pub(super) fn change_tools(cx: &mut Cx<'_, '_>) {
+    for (n, (id, icon)) in [("undo", Icon::Undo), ("redo", Icon::Redo), ("save-all", Icon::SaveAll)].into_iter().enumerate() {
+        if n > 0 {
+            bar::next(cx.ui);
+        }
+        let d = catalogue::get(id);
+        let why = catalogue::off(cx.app, d);
+        if Tool::new(&format!("changes-{id}"), icon, d.label, d.explain).key(bound(d)).off(why.as_deref()).show(cx.ui) {
+            cx.studio.run_command(cx.ui, cx.app, id, cx.actions);
+        }
+    }
+}
+
+pub(super) fn reload_level(studio: &mut Studio) {
+    studio.play.play.request(Request::Apply(Apply::Reload));
+}
+
+pub(super) fn go_to_change(app: &mut App, target: &serde_json::Value) {
+    crate::ui::play::changes::go_to(app, target);
 }

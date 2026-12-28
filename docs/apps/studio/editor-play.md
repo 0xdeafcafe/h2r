@@ -377,8 +377,8 @@ model or tag that was saved is in the game at the next Play
 | What goes in | what the level as it is open has not: the package's sounds, pictures, models, new tags, plants and cinematics, those of its `edits` lines the document does not say, and the same of the packages it requires. Its placements, its flocks, its fog and the fields read into the document are in the play copy already |
 | What wins | an unsaved change of the same field. A tag with unsaved changes to a list keeps the document's version of it, and the Log says so |
 | The build | on a thread, over a copy of its own (`build_over_copy`), a few seconds. The finished copy is kept until the document, the packages or the game type change: every start and reload takes it as it is |
-| Play's tooltip | `Play with <package>`. The arrow's list has **Without the package**, kept for the level until it is chosen again (`App::set_play_with`) |
-| Meanwhile | the toolbar says `Building <package> into <level>, <n> s`, and so does the World with no game yet ([game-view.md](game-view.md#the-worlds-loading-and-recovery-screen)). Stop calls it off. Play pressed while the game at rest loads the level again waits until it is up (`Play::play_after_reload`) |
+| Without it | **Leave my package out**, a tick in Play's list, kept for the level until it is chosen again (`App::set_play_with`) |
+| Meanwhile | the status bar says `Building <package> into <level>, <n> s`, and that the game starts by itself where Play was pressed; so does the World with no game yet ([game-view.md](game-view.md#the-worlds-loading-and-recovery-screen)). Stop calls it off. Play pressed while the game at rest loads the level again waits until it is up (`Play::play_after_reload`) |
 | It does not build | Play says `<package> can't be built into <level>: <why>`. The game at rest starts without it |
 
 ```text
@@ -413,8 +413,8 @@ and be any character that is alive in it (`play/possession.rs`).
 
 ```text
  in the window                          on a controller
-   toolbar   Get in or take over  ▾       Menu (Options, Start):
-   Game >    Get in or take over          what you look at
+   Game pane, Try things >                Menu (Options, Start):
+     You are  ▾                           what you look at
    a vehicle's row, right click > Get in
    Squads, right click > Take over
         │                                      │
@@ -458,16 +458,16 @@ mouse and the game's key gets out. Agents use
 
 ## Walk here and Launch
 
-The list of the toolbar's Play has the ways into an open level
-(`ui/shell/toolbar.rs`, `play_rows`). Play itself is **Pause** and
-**Resume** while the game runs ([above](#edit-and-play)).
+The arrow of the toolbar's Play lists the ways into an open level, and the
+one that is picked is what Play and F5 do on it from then on
+([frame.md](frame.md#the-play-button), `app/play_way.rs`).
 
 | Action | What it does | Code |
 |---|---|---|
-| **Play from here** (walk here), Cmd+F5 or the Game menu | With or without Superbounce. Either walk sets `Pairing::superbounce` for the next one. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **Shift+T** over the World walks at the point under the cursor (`PlayUi::walk_key`) | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
-| **Launch** | The rows under the Walk here ones in the list of the toolbar's Play: **Launch the mission** on a campaign level, **Launch a round** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level is played as the box beside Play says: a game type (found by its name in the list), or a variant saved in the `game-variants` folder (`App::variants_files_typed`), with **Bots** (None, 1 to 15) and **How well they play**. **Launch in Forge** names the open Forge document when it is a map variant of this map, and starts the level in Forge with it | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `ui/shell/toolbar.rs` (`play_rows`, `setup_rows`) |
-| **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Pause** freezes it again and **Resume** goes on at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
-| **Superbounce** | **Walk here with Superbounce** (`Pairing::superbounce`, off by default). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
+| **Walk here**, Cmd+F5, or **Play from here** in the Game menu | The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **Shift+T** over the World walks at the point under the cursor (`PlayUi::walk_key`) | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::play_shortcut` |
+| **Launch** | **Play the mission** on a campaign level, **Play a round** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level is played as the box beside Play says: a game type (found by its name in the list), or a variant saved in the `game-variants` folder (`App::variants_files_typed`), with **Bots** (None, 1 to 15) and **How well they play**. **Watch the bots** starts the same round on the free camera, with four bots where none are chosen. **Forge** names the open Forge document when it is a map variant of this map, and starts the level in Forge with it | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `PlayUi::launch_chosen`, `PlayUi::launch_watched` |
+| **Simulate** (`game.mode`) | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Pause** freezes it again and **Resume** goes on at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
+| **Superbounces** | A tick in Play's list (`Pairing::superbounce`, off by default). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
 
 While a game is paired the Game pane has two more groups (`ui/play.rs`):
 
@@ -514,8 +514,9 @@ takes the path of a `.h2variant` or `.rules` file. For Firefight,
 `game.start` accepts `script: "firefight"` or `mode: "firefight"`.
 
 The Game pane holds the live session, bots, player and advanced controls.
-**Changes during play** is a foot pane in World. **Pending edits** opens the
-edit queue on Running game.
+**Changes** at the foot says where each change stands in the running game
+([game-view.md](game-view.md#changes-while-the-game-runs)). **Pending edits**
+opens the edit queue on Running game.
 
 The choice is kept per open map
 (`play::mode::Modes`) and is what **Start**, F5 and a `game.start` with no

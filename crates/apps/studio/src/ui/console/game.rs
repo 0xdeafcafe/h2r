@@ -349,9 +349,17 @@ impl Game {
         }
         page.top_column(|head| {
             if let Some(why) = &self.unavailable {
-                let retry = Button::new("retry-game-names", "Read commands again", why);
-                if head.put(|_| retry.show(ui)) { self.unavailable = None; }
+                let retry = Button::new("retry-game-names", "Read commands again", "Asks the game for the names of its commands");
+                let said = format!("The names of this level's commands could not be read, so Tab has none to offer. {}", crate::plain::shown(why));
+                let mut again = false;
+                head.inset(Pad::all(space::edge()), |head| {
+                    head.put(|w| feedback::message(ui, feedback::Level::Warning, &said, w));
+                    again = head.put(|_| retry.show(ui));
+                });
+                if again { self.unavailable = None; }
             }
+            // Wide enough, the box in the bar above already names the game.
+            if room[0] > super::NAMES_GAME { return; }
             let connection = if self.local { "  ·  local game" } else { "" };
             let heading = format!("Halo 2  ·  {}{connection}", self.level());
             head.inset(Pad { bottom: lines::LINE, ..Pad::all(space::edge()) }, |head| {

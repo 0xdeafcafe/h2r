@@ -99,3 +99,24 @@ fn a_run_keeps_the_window_drawing_until_it_is_over() {
     thread::sleep(2 * BEAT);
     assert_eq!(woken.load(Ordering::Relaxed), rests);
 }
+
+/// A walk waits for the level to get to the device and for somebody to be in
+/// it there, and is let go when the run ends without a game.
+#[test]
+fn a_walk_on_a_device_waits_for_the_level_to_run_there() {
+    let mut app = App::new();
+    let socket = PathBuf::from("/tmp/tv.sock");
+    let there = [("tv".to_owned(), Some(socket.clone()))];
+    let now = Now { with: Some(socket), busy: false, takes: true, edits: true };
+    let asked = Walk { device: "tv".into(), at: [1.0, 2.0, 3.0], begun: false, since: Instant::now() };
+
+    let nothing = Board::default();
+    assert_eq!(walked(&mut app, &nothing, &now, &there, asked.clone()), Some(asked.clone()), "it was only just asked for");
+    let coming = Board { runs: vec![stand_in::run("tv")], ..Board::default() };
+    let begun = walked(&mut app, &coming, &now, &there, asked).unwrap();
+    assert!(begun.begun);
+    assert_eq!(walked(&mut app, &nothing, &now, &there, begun.clone()), None, "it was stopped on its way");
+    let runs = Board { live: vec![stand_in::live("tv", stand_in::LIVE)], ..Board::default() };
+    assert_eq!(walked(&mut app, &runs, &now, &there, begun.clone()), Some(begun), "nobody is in the level yet");
+    assert!(app.pairing.requests.is_empty());
+}

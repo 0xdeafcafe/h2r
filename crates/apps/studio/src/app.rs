@@ -115,6 +115,7 @@ mod level_names;
 pub(crate) mod campaign_evolved_scan;
 pub mod device_hub;
 pub mod device_machine;
+pub(crate) mod play_way;
 pub mod store_levels;
 pub mod map_cards;
 pub(crate) mod map_picture;
@@ -1288,6 +1289,8 @@ pub struct App {
     pub device_build: crate::device_build::DeviceBuild,
     /// The person's devices, and which of them Play goes to.
     pub devices: device_hub::Hub,
+    /// What Play does on each level ([`play_way`]).
+    pub(crate) play_bar: play_way::PlayBar,
     /// The engine edit loop: `h2` built and its game started again ([`rebuild`]).
     pub rebuild: rebuild::Rebuild,
     /// The outliner's filter text.
@@ -1796,6 +1799,7 @@ impl App {
             update: Default::default(),
             device_build: Default::default(),
             devices: Default::default(),
+            play_bar: Default::default(),
             rebuild: Default::default(),
             filter: String::new(),
             edits: EditState::default(),

@@ -12,6 +12,7 @@ use super::catalogue::{self, Def, Run};
 use super::{BarEntry, BarTarget};
 use crate::api::{P, Reply, err};
 use crate::app::App;
+use crate::app::play_way::{Menu, Way};
 use crate::theme::Theme;
 
 /// A command the Studio window runs (`ui::menu_commands`): its id, label,
@@ -257,7 +258,31 @@ pub(crate) fn list(app: &App, p: &P) -> Reply {
                 && word.as_deref().is_none_or(|w| has("id", w) || has("label", w))
         })
         .collect();
-    Ok(json!({"items": items}))
+    Ok(json!({"items": items, "play": app.play_bar_json()}))
+}
+
+/// A menu of the Play bar, by [`Menu::of_id`]: opened for the next frame, or
+/// a way of it picked, which starts as a press of its row does.
+pub(crate) fn play(app: &mut App, window: bool, menu: Menu, p: &P) -> Reply {
+    let Some(pick) = p.opt_str("pick")? else {
+        app.play_bar.opens = Some(menu);
+        return Ok(json!({"opened": p.str("item")?}));
+    };
+    if menu == Menu::Places {
+        return Err(err(code::INVALID_PARAMS, "pick a place with device.target"));
+    }
+    let way = Way::of_id(pick).ok_or_else(|| {
+        err(code::INVALID_PARAMS, format!("unknown way {pick:?}: the ways are {}", Way::ALL.map(Way::id).join(", ")))
+    })?;
+    if !window {
+        return Err(err(code::REFUSED, "this item needs the ick window"));
+    }
+    if app.on_a_mission() && !matches!(way, Way::Walk | Way::Round) {
+        return Err(err(code::REFUSED, "It needs a multiplayer level"));
+    }
+    app.set_play_way(way).map_err(|why| err(code::REFUSED, why))?;
+    app.window_menus.queued.push(WindowItem::Play);
+    Ok(json!({"queued": WindowItem::Play.id()}))
 }
 
 /// The window and socket use the same item id. On a headless editor an

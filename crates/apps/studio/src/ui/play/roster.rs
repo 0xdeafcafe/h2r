@@ -19,7 +19,7 @@ use crate::ui::kit::{
     tokens::size,
 };
 
-const REMOVE: &str = "Ask the host to remove this bot. Only bots added to the running game can be removed.";
+const REMOVE: &str = "Takes this bot out of the round. Only bots added while the game runs can be taken out";
 
 pub(super) fn show(ui: &Ui, play: &mut Play, open: &mut bool) {
     if let Some(roster) = crate::api::tour_state::playing_roster() {
@@ -45,8 +45,8 @@ fn controls(
     off: impl Fn(Action) -> Option<&'static str>,
 ) -> Option<Action> {
     let mut action = None;
-    let add_help = "Ask the host to add one bot at Normal difficulty.";
-    let read_help = "Read the current list of bots from the host.";
+    let add_help = "Adds one bot at Normal difficulty";
+    let read_help = "Asks the game again who is playing";
     let add_detail = roster.change_error.as_ref()
         .filter(|(failed, _)| *failed == Action::Add)
         .map(|(_, why)| format!("{add_help}\n{why}"));
@@ -78,18 +78,18 @@ fn controls(
     {
         notes.push((Level::Error, failed.failure().into()));
     } else if roster.pending() == Some(Action::Add) {
-        notes.push((Level::Info, "Asking the host to add a bot…".into()));
+        notes.push((Level::Info, "Adding a bot…".into()));
     }
     if !notes.is_empty() {
         live::note(ui, "play-roster-status", &notes);
     }
 
     let empty = read_off.unwrap_or(if roster.read_error.is_some() {
-        "Roster unavailable"
+        "The game didn't say who is playing"
     } else if roster.bots.is_some() {
         "No bots in this round"
     } else {
-        "Reading the host roster…"
+        "Asking the game who is playing…"
     });
     live::list(ui, "play-roster-rows", 4, bots.len(), empty, || {
         for bot in bots {
@@ -119,7 +119,7 @@ fn controls(
                 None => format!("{difficulty}. Right-click or press Shift+F10 for Remove."),
             };
             let remove_off = off(remove).or_else(|| {
-                roster.remove_selector(bot.handle).is_none().then_some("The host cannot distinguish this bot's name and seat.")
+                roster.remove_selector(bot.handle).is_none().then_some("The game can't tell this bot from another, so it can't take it out")
             });
             let hit = Row::new(&id, &bot.name)
                 .list()

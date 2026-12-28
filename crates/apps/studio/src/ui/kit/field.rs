@@ -321,6 +321,7 @@ pub(crate) struct Combo<'a> {
     open: bool,
     ink: [f32; 4],
     off: Option<&'a str>,
+    along: Option<f32>,
 }
 
 /// An editable choice with the caller's own popup contents and a full ID.
@@ -344,7 +345,7 @@ thread_local! {
 
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
-        Self { id, label: None, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
+        Self { id, label: None, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None, along: None }
     }
 
     /// Keep a full Dear ImGui label, including its original ID separators.
@@ -392,6 +393,23 @@ impl<'a> Combo<'a> {
         self
     }
 
+    /// How far what it names is, from 0 to 1, as a number's box fills.
+    pub(crate) fn along(mut self, share: Option<f32>) -> Self {
+        self.along = share;
+        self
+    }
+
+    /// Whether all of its value shows.
+    pub(crate) fn fits(&self, ui: &Ui) -> bool {
+        ui.calc_text_size(self.shown)[0] <= self.room(super::dialog::field_height(size::field()))
+    }
+
+    /// The room its value has in a box `h` high.
+    fn room(&self, h: f32) -> f32 {
+        let lead = VALUE_PAD + if self.icon.is_some() { size::ICON + space::icon() } else { 0.0 };
+        self.width - lead - h - space::icon()
+    }
+
     pub(super) fn item_label(mut self, label: &'a str) -> Self {
         self.label = Some(label);
         self
@@ -408,9 +426,7 @@ impl<'a> Combo<'a> {
         super::dialog::first_field(ui, !self.cell && !self.bar && super::touch::disabled::off_now().is_none());
         let default_label = label(self.shown, self.id);
         // A value too long for it is all in its tip.
-        let lead = VALUE_PAD + if self.icon.is_some() { size::ICON + space::icon() } else { 0.0 };
-        let room = self.width - lead - h - space::icon();
-        let fits = crate::ui::kit::words::fit(ui, self.shown, room.max(0.0));
+        let fits = crate::ui::kit::words::fit(ui, self.shown, self.room(h).max(0.0));
         let mut note = String::new();
         let tip = if fits == self.shown { self.tip } else { self.tip.telling(self.shown, &mut note) };
         let part = || {
@@ -428,6 +444,9 @@ impl<'a> Combo<'a> {
             fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
         } else {
             fill(&dl, on.min, on.max, well.face());
+        }
+        if let Some(along) = self.along {
+            range_fill(&dl, on.min, on.max, along);
         }
         let mut x = on.min[0] + VALUE_PAD;
         let alpha = if well.disabled { 0.35 } else { 1.0 };
