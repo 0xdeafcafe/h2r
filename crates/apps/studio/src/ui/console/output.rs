@@ -30,11 +30,6 @@ use crate::viewport::Gpu;
 /// Narrower than this, the list is a combo among the tools.
 const WIDE: f32 = size::DIALOG_REPORT;
 const PICK_W: f32 = size::LEFT.0;
-const JOBS_W: f32 = 228.0;
-const FILTER_W: f32 = 128.0;
-const PREVIEW_W: f32 = 300.0;
-const STEP_TIME: f32 = 44.0;
-const STEP_ICON: f32 = 14.0;
 
 /// A job state's icon and word.
 fn look(state: &str) -> (Icon, &'static str) {
@@ -184,7 +179,7 @@ impl ConsoleUi {
                 bar::gap(ui);
                 let choices = ["All jobs", "Running", "Failed"];
                 let tip = Tip::new("Jobs", "Shows all jobs, running work or failures");
-                let choose = Combo::new("output-filter", tip, choices[self.output_filter], FILTER_W).bar()
+                let choose = Combo::new("output-filter", tip, choices[self.output_filter], size::OUTPUT_FILTER).bar()
                     .choose_with_footer(ui, &choices, self.output_filter, |width| {
                         let count = summary(rows, tasks.len());
                         if !count.is_empty() {
@@ -219,8 +214,8 @@ impl ConsoleUi {
             return;
         }
         if wide {
-            let ends = [size::LEVEL_CARD, (w - PREVIEW_W).min(size::LEFT.1[1])];
-            let preferred = if self.output_width > 0.0 { self.output_width } else { JOBS_W };
+            let ends = [size::LEVEL_CARD, (w - size::OUTPUT_PREVIEW).min(size::LEFT.1[1])];
+            let preferred = if self.output_width > 0.0 { self.output_width } else { size::OUTPUT_JOBS };
             let mut list = preferred.clamp(ends[0], ends[1].max(ends[0]));
             dock.left(Len::Is(list), |list| {
                 list.scroll(ui, "##output-list", |column| {
@@ -228,7 +223,7 @@ impl ConsoleUi {
                 });
             });
             dock.left(Len::Is(size::PANE_GAP), |gap| {
-                let splitter = Splitter { id: "output-divider", upright: true, length: gap.height(), after: false, usual: &[JOBS_W], ends };
+                let splitter = Splitter { id: "output-divider", upright: true, length: gap.height(), after: false, usual: &[size::OUTPUT_JOBS], ends };
                 if splitter.show(ui, &mut list) {
                     self.output_width = list;
                 }
@@ -402,7 +397,7 @@ impl ConsoleUi {
         let shown = map.as_deref().and_then(|map| preview(app, id, map, &self.log.lines, gpu, pictures));
         let mut dock = Dock::new(ui, room);
         if let Some((picture, title, area, sheet)) = shown.filter(|_| room.width() >= size::FORM_W) {
-            let width = if self.enlarged { Len::Is(room.width()) } else { Len::Part { share: 0.5, least: 0.0, most: PREVIEW_W } };
+            let width = if self.enlarged { Len::Is(room.width()) } else { Len::Part { share: 0.5, least: 0.0, most: size::OUTPUT_PREVIEW } };
             let stage = crate::ui::kit::stage::Stage {
                 id: "output-preview", picture: Some(picture.0), icon: Icon::Light,
                 tip: Tip::new(&title, "Click or press Space to change the picture size"),
@@ -493,14 +488,14 @@ impl ConsoleUi {
                     let full = format!("{elapsed}    {name}");
                     let tip = Tip::new(&full, "Opens this step in the log").note(&detail);
                     let at = row.drawn(ui, &format!("output-step-{n}"), &tip, &[column], false, false, |_, at, w, ink| {
-                        let parts = [Len::Is(STEP_TIME + space::WORD), Len::Is(STEP_ICON + space::WORD), Len::REST, Len::Is(detail_w)];
+                        let parts = [Len::Is(size::OUTPUT_TIME + space::WORD), Len::Is(size::OUTPUT_MARK + space::WORD), Len::REST, Len::Is(detail_w)];
                         let cells = Area::new(at, [w, row.height()]).columns(&parts, 0.0);
                         for (n, cell) in cells.into_iter().enumerate().filter(|(_, cell)| !cell.is_empty()) {
                             let (at, _) = cell.corners();
                             if n == 1 {
-                                if cell.width() >= STEP_ICON + space::WORD {
+                                if cell.width() >= size::OUTPUT_MARK + space::WORD {
                                     let [x, y] = at;
-                                    icon::draw_at(ui, icon, [x + space::WORD, touch::mid(y, row.height(), STEP_ICON)], STEP_ICON, 1.0);
+                                    icon::draw_at(ui, icon, [x + space::WORD, touch::mid(y, row.height(), size::OUTPUT_MARK)], size::OUTPUT_MARK, 1.0);
                                 }
                             } else {
                                 let column = Column { right: n == 3, ..column };

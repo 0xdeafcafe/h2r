@@ -30,7 +30,6 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tokens::{self as t, size};
 
-const GAME_PICKER: f32 = 160.0;
 
 fn ask_label() -> String {
     format!("{} Ask Agent", icon::SPARKLES)
@@ -187,7 +186,7 @@ impl ConsoleUi {
                 if self.view == View::Game && w > 420.0 {
                     bar::gap(ui);
                     let tip = Tip::new("Game", "The running game that receives the commands");
-                    Combo::new("console-game", tip, self.game.level(), GAME_PICKER).icon(Icon::Level).bar().list(ui, || {
+                    Combo::new("console-game", tip, self.game.level(), size::CONSOLE_GAME).icon(Icon::Level).bar().list(ui, || {
                         if MenuRow::new("console-running-game", "Open Running game").does("Shows the game connection and its controls").show(ui) {
                             app.open_tool_page(crate::app::shell::LinkPage::Session);
                         }

@@ -8,12 +8,10 @@ use super::{Cx, Pane, Place, changes, review};
 use crate::app::App;
 use crate::app::frame::Drawer;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tokens::size;
 use crate::ui::{Studio, problems};
 
 pub(super) type WindowPane = Drawer;
-
-/// Total docked height, including the title and foot tabs.
-const DRAWER_HEIGHT: f32 = 280.0;
 
 impl Drawer {
     pub(super) fn pane(self) -> Pane {
@@ -25,7 +23,7 @@ impl Drawer {
             Drawer::Console => Icon::Script,
             Drawer::Chat => Icon::Chat,
         };
-        Pane::new(self.id(), self.label(), icon, Place::Foot).size(DRAWER_HEIGHT)
+        Pane::new(self.id(), self.label(), icon, Place::Foot).size(size::DRAWER_HEIGHT)
     }
 }
 
