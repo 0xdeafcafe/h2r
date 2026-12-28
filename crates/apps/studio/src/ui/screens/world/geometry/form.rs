@@ -784,7 +784,7 @@ fn operation(cx: &mut Cx<'_, '_>, now: &Now, op: BuildOp) {
             long(ui, Level::Error, why);
         }
         land::action_row(ui, |room, buttons| {
-            let half = ((room - space::word()) * 0.5).floor();
+            let half = land::half(room);
             let keep = Button::new("geometry-keep-it", "Keep it", "Leaves the level as it is shown, as one step of Undo");
             if buttons.show(keep.tone(Tone::Primary).key(Bound::Own("Return")).width(half).off(error.as_deref())) {
                 cx.actions.push(whole(WholeAction::DragEnd { cancel: false }));
@@ -824,8 +824,8 @@ fn selection(cx: &mut Cx<'_, '_>, some: bool, part: Option<Target>) {
     ];
     for row in rows {
         land::action_row(ui, |room, buttons| {
-            let each = ((room - 2.0 * space::word()) / 3.0).floor();
-            for (id, words, does, key, off, select) in row {
+            let spans = layout::solve(&[Len::REST; 3], room, space::word());
+            for ((id, words, does, key, off, select), (_, each)) in row.into_iter().zip(spans) {
                 if buttons.show(Button::new(id, words, does).key(Bound::Own(key)).width(each).off(off)) {
                     tools::key(cx, part, select);
                 }
@@ -864,8 +864,8 @@ fn shape(cx: &mut Cx<'_, '_>, some: bool) {
         ("geometry-round", "Round off", "Turns the selection's edge into a dome", WholeShape::Smooth { iterations: 8, factor: 0.5, radius: tools.radius, falloff }),
     ];
     land::action_row(ui, |room, buttons| {
-        let each = ((room - 2.0 * space::word()) / 3.0).floor();
-        for (id, words, does, shape) in acts {
+        let spans = layout::solve(&[Len::REST; 3], room, space::word());
+        for ((id, words, does, shape), (_, each)) in acts.into_iter().zip(spans) {
             if buttons.show(Button::new(id, words, does).width(each).off(off)) {
                 cx.actions.push(whole(WholeAction::Shape(shape)));
             }
@@ -1050,7 +1050,7 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     let matrix = move_matrix(cx.app.surgery.translate, cx.app.surgery.rotate);
     let off = off.filter(|_| picked.is_none());
     land::action_row(ui, |room, buttons| {
-        let half = ((room - space::word()) * 0.5).floor();
+        let half = land::half(room);
         for (id, words, does, copy) in [
             ("geometry-piece-move", "Move the piece", "Cuts it out, closes the hole and puts it there", false),
             ("geometry-piece-copy", "Copy the piece", "Leaves it where it is and puts another there", true),
