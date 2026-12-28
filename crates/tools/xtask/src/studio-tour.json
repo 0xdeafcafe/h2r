@@ -649,12 +649,12 @@
       ["package.new",{"id":"moonlit-creek","name":"Moonlit creek"}],
       ["package.target",{"id":"moonlit-creek"}],
       ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
-      ["shell.open",{"page":"guide:start"}],
+      ["doc.save",{"doc":"map"}],
       ["shell.open",{"page":"guide:start/sound"}],
       ["tour.stand_in",{"game":"none"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":[]},
+    "reference": {"theme":"dark","gaps":["The step edit is saved so Try it can open Practice. The level tab therefore has no unsaved marker."]},
     "width": 1440,
     "height": 900
   },
@@ -664,15 +664,16 @@
     "page": "guide:sound",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"snd!:sound\\dialog\\levels\\05_deltatemple\\cinematics\\x05_0110_mir"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["mix.open",{"tag":"snd!:sound\\weapons\\plasma_pistol\\fire","wait":true}],
       ["shell.open",{"page":"guide:sound"}],
       ["tour.stand_in",{"game":"none"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":[]},
+    "reference": {"theme":"dark","gaps":["The open sound is the disc’s plasma pistol shot. The article illustrates a two-track fire_burst edit."]},
     "width": 1440,
     "height": 900,
-    "level": "05a_deltaapproach"
+    "level": "beavercreek"
   },
   {
     "id": "history",
@@ -700,16 +701,26 @@
     "page": "home",
     "level": "beavercreek",
     "calls": [
+      ["shell.open",{"map":"waterworks","discard":true}],
+      ["shell.open",{"map":"headlong","discard":true}],
+      ["shell.open",{"map":"zanzibar","discard":true}],
+      ["shell.open",{"map":"midship","discard":true}],
+      ["shell.open",{"map":"lockout","discard":true}],
+      ["shell.open",{"map":"ascension","discard":true}],
+      ["shell.open",{"map":"coagulation","discard":true}],
       ["shell.open",{"map":"$level","discard":true}],
-      ["package.target",{"id":"canyon-night"}],
+      ["package.new",{"id":"moonlit-creek","name":"Moonlit creek"}],
+      ["package.target",{"id":"moonlit-creek"}],
+      ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
+      ["doc.save",{"doc":"map"}],
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
-      ["tour.stand_in",{"history":"entries"}],
+      ["tour.stand_in",{"jobs":true}],
       ["shell.open",{"page":"home"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["Home needs the interrupted-work card, failed conversion repair row and running-job row in addition to the recent-work table."]},
+    "reference": {"theme":"dark","gaps":["Recent items and times come from the levels opened in this session. The isolated job list has a failed light bake and a running build."]},
     "width": 1440,
     "height": 900
   },
