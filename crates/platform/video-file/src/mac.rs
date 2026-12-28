@@ -1,4 +1,4 @@
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{NonNull, null, null_mut};
@@ -49,6 +49,11 @@ unsafe extern "C" {
     static AVVideoExpectedSourceFrameRateKey: &'static NSString;
     static AVVideoMaxKeyFrameIntervalKey: &'static NSString;
     static AVVideoAllowFrameReorderingKey: &'static NSString;
+    static AVVideoCleanApertureKey: &'static NSString;
+    static AVVideoCleanApertureWidthKey: &'static NSString;
+    static AVVideoCleanApertureHeightKey: &'static NSString;
+    static AVVideoCleanApertureHorizontalOffsetKey: &'static NSString;
+    static AVVideoCleanApertureVerticalOffsetKey: &'static NSString;
     static AVVideoColorPropertiesKey: &'static NSString;
     static AVVideoColorPrimariesKey: &'static NSString;
     static AVVideoColorPrimaries_ITU_R_709_2: &'static NSString;
@@ -84,7 +89,7 @@ impl Writer {
 
     fn configure(path: &Path, settings: Settings) -> Result<Self> {
         let url = file_url(path)?;
-        let (width, height) = settings.encoded_size();
+        let (width, height) = storage_size(settings);
         // SAFETY: selectors and constants come from AVFoundation. All objects
         // are retained and used on this worker, and the settings dictionaries
         // are copied or retained by the framework.
@@ -129,8 +134,24 @@ impl Writer {
                     &*NSNumber::new_bool(false),
                 ],
             );
+            let (display_width, display_height) = settings.encoded_size();
+            let aperture = Dict::from_slices(
+                &[
+                    AVVideoCleanApertureWidthKey,
+                    AVVideoCleanApertureHeightKey,
+                    AVVideoCleanApertureHorizontalOffsetKey,
+                    AVVideoCleanApertureVerticalOffsetKey,
+                ],
+                &[
+                    &*NSNumber::new_u32(display_width),
+                    &*NSNumber::new_u32(display_height),
+                    &*NSNumber::new_i32(0),
+                    &*NSNumber::new_i32(0),
+                ],
+            );
             let options = Dict::from_slices(
                 &[
+                    AVVideoCleanApertureKey,
                     AVVideoCodecKey,
                     AVVideoWidthKey,
                     AVVideoHeightKey,
@@ -138,6 +159,7 @@ impl Writer {
                     AVVideoCompressionPropertiesKey,
                 ],
                 &[
+                    &*aperture,
                     codec,
                     &*NSNumber::new_u32(width),
                     &*NSNumber::new_u32(height),
@@ -147,7 +169,7 @@ impl Writer {
             );
             let video = writer_input(&writer, AVMediaTypeVideo, &options, None)?;
             let () = msg_send![&*video, setMediaTimeScale: settings.fps as i32];
-            let pixel_options = Dict::from_slices(
+            let pixel_options = Dict::from_slices::<NSString>(
                 &[
                     kCVPixelBufferPixelFormatTypeKey.as_ref(),
                     kCVPixelBufferWidthKey.as_ref(),
@@ -499,6 +521,39 @@ impl Drop for PixelLock<'_> {
     }
 }
 
+fn storage_size(settings: Settings) -> (u32, u32) {
+    // The hardware codecs on each architecture have minimum raster sizes.
+    // AVFoundation records the centred visible rectangle as the clean aperture.
+    let (min_width, min_height) = if cfg!(target_arch = "aarch64") {
+        (16, 16)
+    } else {
+        match settings.codec {
+            Codec::H264 => (640, 480),
+            Codec::Hevc => (160, 64),
+        }
+    };
+    let (width, height) = settings.encoded_size();
+    (width.max(min_width), height.max(min_height))
+}
+
+#[repr(C)]
+struct ImageBuffer {
+    data: *mut c_void,
+    height: usize,
+    width: usize,
+    row_bytes: usize,
+}
+
+#[link(name = "Accelerate", kind = "framework")]
+unsafe extern "C" {
+    fn vImagePermuteChannels_ARGB8888(
+        source: *const ImageBuffer,
+        destination: *const ImageBuffer,
+        order: *const u8,
+        flags: u32,
+    ) -> isize;
+}
+
 fn copy_pixels(pixel: &CVPixelBuffer, settings: Settings, source: &[u8]) -> Result<()> {
     // SAFETY: the writer owns this new packed buffer and has yet to append it.
     let status = unsafe { CVPixelBufferLockBaseAddress(pixel, CVPixelBufferLockFlags::empty()) };
@@ -507,42 +562,78 @@ fn copy_pixels(pixel: &CVPixelBuffer, settings: Settings, source: &[u8]) -> Resu
         "The Mac's encoder picture could not be locked (CoreVideo {status})."
     );
     let _lock = PixelLock(pixel);
-    let (width, height) = settings.encoded_size();
+    let (width, height) = storage_size(settings);
+    let (visible_width, visible_height) = settings.encoded_size();
     let stride = CVPixelBufferGetBytesPerRow(pixel);
     let base = CVPixelBufferGetBaseAddress(pixel).cast::<u8>();
     let span = stride
         .checked_mul(height as usize)
         .context("The encoder picture is too large.")?;
+    let row_bytes = width as usize * 4;
     ensure!(
         !base.is_null()
-            && stride >= width as usize * 4
+            && stride >= row_bytes
             && span <= CVPixelBufferGetDataSize(pixel)
             && span <= isize::MAX as usize,
         "The Mac's encoder supplied incomplete picture storage."
     );
-    // SAFETY: the checked span stays within the buffer protected by the lock.
-    let output = unsafe { std::slice::from_raw_parts_mut(base, span) };
-    let row_bytes = settings.width as usize * 4;
-    for (y, row) in output.chunks_exact_mut(stride).enumerate() {
-        let start = y.min(settings.height as usize - 1) * row_bytes;
-        let src = &source[start..start + row_bytes];
-        let (dst, pad) = row[..width as usize * 4].split_at_mut(row_bytes);
+    let src_w = settings.width as usize;
+    let src_h = settings.height as usize;
+    let src_stride = src_w * 4;
+    let left = (width - visible_width) as usize / 2 * 4;
+    let top = (height - visible_height) as usize / 2;
+    let end = left + src_stride;
+    // SAFETY: dimensions above bound each active row inside the locked packed
+    // pixel buffer, and Encoder::push checks the source length. The two
+    // buffers do not alias. Copies extend initialised edge pixels and rows.
+    unsafe {
+        let start = base.add(top * stride + left);
         match settings.pixels {
-            Pixels::Bgra => dst.copy_from_slice(src),
-            Pixels::Rgba => {
-                for (src, dst) in src
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .zip(dst.as_chunks_mut::<4>().0)
-                {
-                    let [r, g, b, a] = *src;
-                    *dst = [b, g, r, a];
+            Pixels::Bgra => {
+                for y in 0..src_h {
+                    source
+                        .as_ptr()
+                        .add(y * src_stride)
+                        .copy_to_nonoverlapping(start.add(y * stride), src_stride);
                 }
             }
+            Pixels::Rgba => {
+                let input = ImageBuffer {
+                    data: source.as_ptr().cast_mut().cast(),
+                    width: src_w,
+                    height: src_h,
+                    row_bytes: src_stride,
+                };
+                let output = ImageBuffer {
+                    data: start.cast(),
+                    width: src_w,
+                    height: src_h,
+                    row_bytes: stride,
+                };
+                let status =
+                    vImagePermuteChannels_ARGB8888(&input, &output, [2, 1, 0, 3].as_ptr(), 0);
+                ensure!(
+                    status == 0,
+                    "The Mac could not convert the picture to BGRA (vImage {status})."
+                );
+            }
         }
-        if !pad.is_empty() {
-            pad.copy_from_slice(&dst[row_bytes - 4..]);
+        for y in top..top + src_h {
+            let row = base.add(y * stride);
+            for x in (0..left).step_by(4) {
+                row.add(left).copy_to_nonoverlapping(row.add(x), 4);
+            }
+            for x in (end..row_bytes).step_by(4) {
+                row.add(end - 4).copy_to_nonoverlapping(row.add(x), 4);
+            }
+        }
+        for y in 0..top {
+            base.add(top * stride)
+                .copy_to_nonoverlapping(base.add(y * stride), row_bytes);
+        }
+        for y in top + src_h..height as usize {
+            base.add((top + src_h - 1) * stride)
+                .copy_to_nonoverlapping(base.add(y * stride), row_bytes);
         }
     }
     Ok(())

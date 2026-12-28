@@ -3,9 +3,10 @@ use std::f32::consts::TAU;
 use objc2_core_foundation::CFString;
 use objc2_core_media::{
     CMAudioFormatDescriptionGetStreamBasicDescription, CMFormatDescription,
-    kCMFormatDescriptionColorPrimaries_ITU_R_709_2, kCMFormatDescriptionExtension_ColorPrimaries,
-    kCMFormatDescriptionExtension_TransferFunction, kCMFormatDescriptionExtension_YCbCrMatrix,
-    kCMFormatDescriptionTransferFunction_ITU_R_709_2, kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2,
+    CMVideoFormatDescriptionGetCleanAperture, kCMFormatDescriptionColorPrimaries_ITU_R_709_2,
+    kCMFormatDescriptionExtension_ColorPrimaries, kCMFormatDescriptionExtension_TransferFunction,
+    kCMFormatDescriptionExtension_YCbCrMatrix, kCMFormatDescriptionTransferFunction_ITU_R_709_2,
+    kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2,
 };
 use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetWidth};
 use objc2_foundation::NSArray;
@@ -40,6 +41,10 @@ fn picture(settings: Settings, frame: u32, frames: u32, pixels: &mut [u8]) {
         Pixels::Bgra => [blue, green, red, 255],
     };
     let mut row = vec![0; width * 4];
+    let mut background = row.clone();
+    for pixel in background.as_chunks_mut::<4>().0 {
+        *pixel = colours(30, 65, 165);
+    }
     let left = (width / 8) * (1 + 6 * frame as usize / frames as usize);
     let right = (left + width / 8).min(width);
     for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -53,9 +58,7 @@ fn picture(settings: Settings, frame: u32, frames: u32, pixels: &mut [u8]) {
         if y >= height / 3 && y < height * 2 / 3 {
             line.copy_from_slice(&row);
         } else {
-            for pixel in line.as_chunks_mut::<4>().0 {
-                *pixel = colours(30, 65, 165);
-            }
+            line.copy_from_slice(&background);
         }
     }
 }
@@ -198,6 +201,10 @@ fn check_format(path: &Path, settings: Settings) -> Result<()> {
                 }
             );
             colour(&format)?;
+            let (width, height) = settings.encoded_size();
+            let aperture = CMVideoFormatDescriptionGetCleanAperture(&format, true);
+            assert_eq!(aperture.size.width, f64::from(width));
+            assert_eq!(aperture.size.height, f64::from(height));
             Ok(false)
         })?;
         read_track(path, AVMediaTypeAudio, None, |sample| {
@@ -230,7 +237,7 @@ fn check(path: &Path, settings: Settings, seconds: u32) -> Result<()> {
         // SAFETY: AVAssetReader supplies samples with the requested packed
         // layouts, checked below before accessing decoded memory.
         unsafe {
-            let bgra = Dict::from_slices(
+            let bgra = Dict::from_slices::<NSString>(
                 &[kCVPixelBufferPixelFormatTypeKey.as_ref()],
                 &[&*NSNumber::new_u32(kCVPixelFormatType_32BGRA)],
             );
@@ -239,18 +246,17 @@ fn check(path: &Path, settings: Settings, seconds: u32) -> Result<()> {
                 assert!((time - f64::from(count) * interval).abs() < 0.001);
                 video_end = time + sample.duration().seconds();
                 let pixel = sample.image_buffer().context("Missing decoded picture")?;
-                assert_eq!(
-                    (
-                        CVPixelBufferGetWidth(&pixel),
-                        CVPixelBufferGetHeight(&pixel)
-                    ),
-                    (width as usize, height as usize)
+                let decoded = (
+                    CVPixelBufferGetWidth(&pixel) as u32,
+                    CVPixelBufferGetHeight(&pixel) as u32,
                 );
+                assert!(decoded == (width, height) || decoded == storage_size(settings));
                 if count == 0 || count == frame_count - 1 {
                     let step = settings.width / 8;
                     let x = if count == 0 { step } else { step * 6 } + step / 2;
-                    let at =
-                        height as usize / 2 * CVPixelBufferGetBytesPerRow(&pixel) + x as usize * 4;
+                    let x = x + (decoded.0 - width) / 2;
+                    let at = decoded.1 as usize / 2 * CVPixelBufferGetBytesPerRow(&pixel)
+                        + x as usize * 4;
                     assert_eq!(
                         CVPixelBufferLockBaseAddress(&pixel, CVPixelBufferLockFlags::ReadOnly),
                         0
@@ -412,4 +418,31 @@ fn read_track(
         }
         Ok(())
     })
+}
+
+#[test]
+fn tiny_input_has_its_even_playback_aperture() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("tiny.mp4");
+    let settings = Settings {
+        sound: false,
+        ..settings(1, 7, 30, Pixels::Rgba)
+    };
+    let mut encoder = Encoder::open(&path, settings, Stop::default())?;
+    for _ in 0..3 {
+        encoder.push(&[127; 28], &[])?;
+    }
+    encoder.finish()?;
+    // SAFETY: this is the video track's CoreMedia format description.
+    unsafe {
+        read_track(&path, AVMediaTypeVideo, None, |sample| {
+            let format = sample
+                .format_description()
+                .context("Missing tiny picture format")?;
+            let display = CMVideoFormatDescriptionGetCleanAperture(&format, true);
+            assert_eq!(display.size.width, 2.0);
+            assert_eq!(display.size.height, 8.0);
+            Ok(false)
+        })
+    }
 }

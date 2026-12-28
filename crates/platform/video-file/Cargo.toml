@@ -1,5 +1,6 @@
 [package]
 name = "video-file"
+description = "Local SDR MP4 encoding and stereo mixing for rendered films"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -19,3 +20,6 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime", "objc2", "objc2-core-audio-types", "objc2-core-video"] }
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn", "objc2"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSError", "NSObject", "NSString", "NSURL", "NSValue", "objc2-core-foundation"] }
+
+[package.metadata.h2]
+doc = ["platform/video-file/mp4.md"]

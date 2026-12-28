@@ -1,6 +1,8 @@
 # MP4 video files
 
-`crates/platform/video-file` writes local SDR MP4 files at 30 or 60 frames a second. The encoder reads tightly packed RGBA or BGRA pictures up to 3840 × 2160, including portrait rotation. An odd right or bottom edge is padded to the next even dimension. Picture colour primaries, transfer and matrix are tagged Rec.709.
+`crates/platform/video-file` writes local SDR MP4 files at 30 or 60 frames a second. The encoder reads tightly packed RGBA or BGRA pictures up to 3840 × 2160, including portrait rotation. An odd right or bottom edge is padded to the next even dimension. For pictures smaller than the Mac encoder’s raster minimum, the MP4 stores the intended playback size in its clean aperture.
+
+Picture colour primaries, transfer and matrix are tagged Rec.709.
 
 | Host | Encoder |
 |---|---|
@@ -11,7 +13,9 @@ Studio offers H.264 for all sizes and HEVC for 4K. On phones and in browsers, H.
 
 ## Picture and sound clocks
 
-The caller supplies one picture and the corresponding stereo float PCM together. At 48 kHz, each 30 fps picture has exactly 1,600 stereo sample frames. At 60 fps it has 800. Audio starts at the same time as picture and both clocks advance by integer ticks. A silent interval in an enabled sound track gets zero-valued samples. Pass an empty slice when sound is disabled.
+The caller supplies one picture and the corresponding stereo float PCM together. At 48 kHz, each 30 fps picture has exactly 1,600 stereo sample frames. At 60 fps it has 800. Audio starts at the same time as picture and both clocks advance by integer ticks.
+
+A silent interval in an enabled sound track gets zero-valued samples. Pass an empty slice when sound is disabled.
 
 The mixer places clips by their start time, applies linear gain and fades, and lowers music with an attack and release around dialogue. A common gain across the whole stereo mix preserves balance and leaves headroom for AAC. Resolve media from the local project or disc before mixing.
 
