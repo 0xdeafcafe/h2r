@@ -1,18 +1,26 @@
-use std::sync::LazyLock;
-use image::{ImageEncoder, ImageFormat, ImageReader, RgbaImage, imageops};
 use super::{App, CURSORS, CursorSet, Desk, View};
+use image::{ImageEncoder, ImageFormat, ImageReader, RgbaImage, imageops};
+use std::sync::LazyLock;
 
 macro_rules! art {
-    ($name:literal) => { include_bytes!(concat!("../../../../../../content/ui/art/cursor-", $name, ".png")).to_vec() };
+    ($name:literal) => {
+        include_bytes!(concat!("../../../../../../content/ui/art/cursor-", $name, ".png")).to_vec()
+    };
 }
 
 pub(super) fn builtin(elite: bool, replaced: bool) -> &'static CursorSet {
-    static DEFAULTS: LazyLock<[CursorSet; 4]> = LazyLock::new(|| std::array::from_fn(|i| CursorSet {
-        name: CURSORS[i % 2].into(),
-        rest: if i % 2 == 0 { art!("human") } else { art!("covenant") },
-        pressed: if i % 2 == 0 { art!("human-pressed") } else { art!("covenant-pressed") },
-        size: 32, hot: [[8; 2]; 2], same: true, spartan: i == 0, elite: i == 1,
-    }));
+    static DEFAULTS: LazyLock<[CursorSet; 4]> = LazyLock::new(|| {
+        std::array::from_fn(|i| CursorSet {
+            name: CURSORS[i % 2].into(),
+            rest: if i % 2 == 0 { art!("human") } else { art!("covenant") },
+            pressed: if i % 2 == 0 { art!("human-pressed") } else { art!("covenant-pressed") },
+            size: 32,
+            hot: [[8; 2]; 2],
+            same: true,
+            spartan: i == 0,
+            elite: i == 1,
+        })
+    });
     &DEFAULTS[usize::from(elite) + 2 * usize::from(replaced)]
 }
 
@@ -44,14 +52,22 @@ impl Desk {
 
 impl App {
     pub fn controls_import(&mut self, png: &[u8]) -> Result<(), String> {
-        if self.controls.stock() { return Err(super::COPY.into()); }
-        if png.len() > 16 * 1024 * 1024 { return Err("Choose a picture smaller than 16 MB.".into()); }
+        if self.controls.stock() {
+            return Err(super::COPY.into());
+        }
+        if png.len() > 16 * 1024 * 1024 {
+            return Err("Choose a picture smaller than 16 MB.".into());
+        }
         let reader = || ImageReader::with_format(std::io::Cursor::new(png), ImageFormat::Png);
         let bad = "Choose a readable PNG picture.";
         let (w, h) = reader().into_dimensions().map_err(|_| bad)?;
-        if w.max(h) > 4096 { return Err("Choose a picture no larger than 4096 px on either side.".into()); }
+        if w.max(h) > 4096 {
+            return Err("Choose a picture no larger than 4096 px on either side.".into());
+        }
         let mut pixels = reader().decode().map_err(|_| bad)?.into_rgba8();
-        if pixels.pixels().all(|p| p[3] == 0) { return Err("Choose a picture with visible pixels.".into()); }
+        if pixels.pixels().all(|p| p[3] == 0) {
+            return Err("Choose a picture with visible pixels.".into());
+        }
         let buttons = self.controls.view == View::Buttons;
         let side = if buttons { w.max(h).min(512) } else { 128 };
         if w.max(h) != side {
@@ -68,7 +84,11 @@ impl App {
             imageops::replace(&mut square, &pixels, i64::from((side - pixels.width()) / 2), i64::from((side - pixels.height()) / 2));
             let mut set = self.controls.cursor_set().clone();
             let picture = encode(&square)?;
-            if self.controls.pressed { set.pressed = picture; } else { set.rest = picture; }
+            if self.controls.pressed {
+                set.pressed = picture;
+            } else {
+                set.rest = picture;
+            }
             self.controls_edit_cursor(set)
         }
     }

@@ -180,8 +180,8 @@ fn select(app: &mut App, p: &P) -> Result<(), RpcError> {
         || (view == View::Buttons && index.is_some_and(|i| i != app.controls.button)) {
         app.controls_cancel();
     }
+    app.controls_open(view).map_err(refused)?;
     let desk = &mut app.controls;
-    desk.view = view;
     if let Some(index) = index {
         if view == View::Buttons {
             desk.button = index;

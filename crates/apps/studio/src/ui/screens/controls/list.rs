@@ -1,8 +1,8 @@
 use super::*;
-use canvas::SetAction;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::field::TextField;
-use crate::ui::kit::{rename,touch};
+use crate::ui::kit::{rename, touch};
+use canvas::SetAction;
 use content::controls::{BUTTONS, CURSORS};
 
 #[derive(Default)]
@@ -24,13 +24,16 @@ pub(super) fn user(s: &CursorSet) -> usize {
     usize::from(s.spartan) + 2 * usize::from(s.elite)
 }
 
-pub(super) const USERS: [&str;4] = ["Neither","Spartan","Elite","Both"];
+pub(super) const USERS: [&str; 4] = ["Neither", "Spartan", "Elite", "Both"];
 
 impl List {
-    pub(super) fn start(&mut self, app:&mut App, new:bool, device:bool) {
+    pub(super) fn start(&mut self, app: &mut App, new: bool, device: bool) {
         app.controls_cancel();
         let d = &mut app.controls;
-        if !new && d.stock() { d.error = Some(COPY.into()); return; }
+        if !new && d.stock() {
+            d.error = Some(COPY.into());
+            return;
+        }
         d.error = None;
         let buttons = d.view == View::Buttons;
         let index = if buttons { d.button } else { d.cursor };
@@ -51,22 +54,24 @@ impl List {
         }
         let d = &app.controls;
         let index = if buttons { d.button } else { d.cursor };
-        self.entry = Some(Entry { value,new,device,focus:true,buttons,index,revision:d.revision });
+        self.entry = Some(Entry { value, new, device, focus: true, buttons, index, revision: d.revision });
         crate::perf::keep_drawing("set name");
     }
 
-    fn edit(&mut self, ui:&Ui, app:&mut App) {
+    fn edit(&mut self, ui: &Ui, app: &mut App) {
         let Some(entry) = &mut self.entry else { return };
-        let (id,tip) = if entry.device {
-            ("controls-device",Tip::new("Device","Type the full controller name or clear it. Pressed by can learn it from a press."))
+        let (id, tip) = if entry.device {
+            ("controls-device", Tip::new("Device", "Type the full controller name or clear it. Pressed by can learn it from a press."))
         } else {
-            ("controls-name",Tip::new("Set name","Return keeps the name. Escape cancels."))
+            ("controls-name", Tip::new("Set name", "Return keeps the name. Escape cancels."))
         };
         let width = ui.content_region_avail()[0].max(1.0);
-        if std::mem::take(&mut entry.focus) { ui.set_keyboard_focus_here(); }
-        let done = touch::tight(ui,|| {
-            TextField::new(id,tip.key(Bound::Own("Return")),"",width).select_all().show(ui,&mut entry.value);
-            rename::finish(ui,true).or_else(|| ui.is_item_deactivated().then_some(false))
+        if std::mem::take(&mut entry.focus) {
+            ui.set_keyboard_focus_here();
+        }
+        let done = touch::tight(ui, || {
+            TextField::new(id, tip.key(Bound::Own("Return")), "", width).select_all().show(ui, &mut entry.value);
+            rename::finish(ui, true).or_else(|| ui.is_item_deactivated().then_some(false))
         });
         if done == Some(false) && entry.new && ui.is_key_pressed(Key::Escape) && app.controls.dirty() {
             app.controls.error = app.controls_finish_copy(None).err();
@@ -76,7 +81,11 @@ impl List {
                 app.controls_finish_copy(Some(name))
             } else if entry.buttons {
                 let mut set = app.controls.button_set();
-                if entry.device { set.device = name.into(); } else { set.name = name.into(); }
+                if entry.device {
+                    set.device = name.into();
+                } else {
+                    set.name = name.into();
+                }
                 app.controls_edit_button(set)
             } else {
                 let mut set = app.controls.cursor_set().clone();
@@ -89,16 +98,22 @@ impl List {
                 return;
             }
         }
-        if done.is_some() { self.entry = None; }
+        if done.is_some() {
+            self.entry = None;
+        }
     }
 }
 
 impl Controls {
-    pub(super) fn sets(&mut self,cx:&mut Cx<'_, '_>) {
+    pub(super) fn sets(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if Button::new("controls-new","New set","Copy the selected set and type a name").icon(Icon::Add)
-            .key(Bound::Own("N")).beside_field().show(ui) {
-            self.list.start(cx.app,true,false);
+        if Button::new("controls-new", "New set", "Copy the selected set and type a name")
+            .icon(Icon::Add)
+            .key(Bound::Own("N"))
+            .beside_field()
+            .show(ui)
+        {
+            self.list.start(cx.app, true, false);
         }
         let d = &cx.app.controls;
         let pad = d.view == View::Buttons;
@@ -112,32 +127,36 @@ impl Controls {
         let mut action = None;
         for i in order {
             if self.list.entry.as_ref().is_some_and(|e| e.index == i) {
-                self.list.edit(ui,cx.app);
+                self.list.edit(ui, cx.app);
                 continue;
             }
-            let image = if pad { self.buttons.thumbnail(cx,i) } else { self.texture(cx,i,false) };
+            let image = if pad { self.buttons.thumbnail(cx, i) } else { self.texture(cx, i, false) };
             let note = if pad {
-                i.checked_sub(stock).map_or("",|n| cx.app.controls.sets.buttons[n].device.as_str())
+                i.checked_sub(stock).map_or("", |n| cx.app.controls.sets.buttons[n].device.as_str())
             } else {
                 let who = user(cx.app.controls.cursor_at(i));
                 if who == 0 { "" } else { USERS[who] }
             };
             let id = format!("controls-{}-{i}", if pad { "pad" } else { "cursor" });
-            if let Some(act) = canvas::row(ui,&id,&names[i],note,image,i == index,i < stock,pad) {
-                action = Some((i,act));
+            if let Some(act) = canvas::row(ui, &id, &names[i], note, image, i == index, i < stock, pad) {
+                action = Some((i, act));
             }
         }
-        if let Some((i,act)) = action {
+        if let Some((i, act)) = action {
             let app = &mut *cx.app;
             if i != index {
                 app.controls_cancel();
                 app.controls.error = None;
-                if pad { app.controls.button = i; } else { app.controls.cursor = i; }
+                if pad {
+                    app.controls.button = i;
+                } else {
+                    app.controls.cursor = i;
+                }
             }
             match act {
                 SetAction::Pick => (),
-                SetAction::Rename => self.list.start(app,false,false),
-                SetAction::Device => self.list.start(app,false,true),
+                SetAction::Rename => self.list.start(app, false, false),
+                SetAction::Device => self.list.start(app, false, true),
                 SetAction::Delete => app.controls.error = app.controls_delete().err(),
             }
         }
