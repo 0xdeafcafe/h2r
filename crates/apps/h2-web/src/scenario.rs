@@ -102,6 +102,22 @@ pub fn open(fs: Arc<dyn Fs>, path: &Path) -> Result<Session, String> {
     Ok(session)
 }
 
+/// The page presents the shape first and advances collision between
+/// frames. It has its own incremental readers for sky, textures and models.
+pub fn open_shape(fs: Arc<dyn Fs>, path: &Path) -> Result<(Session, Box<scenario_edit::session::ReadDetails>), String> {
+    let mut session = Session::new();
+    session.build_scenes = false;
+    let mut options = session.read_options();
+    options.defer_details = true;
+    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("map");
+    let mut read = scenario_edit::session::read_map(
+        MapSource::on(fs, path), name, "", &options, &mut |_| true,
+    ).map_err(|e| e.to_string())?;
+    let details = read.take_details().ok_or("missing collision reader")?;
+    session.install(read);
+    Ok((session, details))
+}
+
 /// Open the level `files[0]`, with the shared caches after it, and give
 /// back what was read of each file, by name. A file nothing read is left
 /// out.
@@ -123,7 +139,17 @@ pub fn record(
     let level = maps_path(&noted.first().ok_or("no map to read")?.0);
     let fs: Arc<dyn Fs> = Arc::new(fs);
     load_tags(&fs, &level, registry)?;
-    let session = open(fs, &level)?;
+    let (session, details) = open_shape(fs.clone(), &level)?;
+    drop(details);
+    // The continuation only reads the raw structure tags. Record their
+    // ranges here without classifying every face a second time.
+    let mut map = MapSource::on(fs, &level).open().map_err(|e| e.to_string())?;
+    if let Some(scenario) = session.scenario() {
+        for id in scenario.structure_bsps().unwrap_or_default() {
+            let _ = map.read_tag_bytes(id);
+        }
+    }
+    drop(map);
     let mut summary =
         Summary { placements: session.markers().len(), triangles: session.world().0.len(), held: 0 };
     // Its memory goes before the bytes are read again.
