@@ -52,7 +52,7 @@ for job in repo types linux-check buck ios xbox studio tests windows pages-check
 done
 for pair in windows/build buck/buck ios/ios xbox/uwp ci/types check/types; do
     [ "$pair" = ci/types ] || expect repo "$(job_field "${pair%/*}" "${pair#*/}" needs)"
-    expect true "$(job_field "${pair%/*}" "${pair#*/}" fail-fast)"
+    expect "$([ "$pair" = ci/types ] && echo false || echo true)" "$(job_field "${pair%/*}" "${pair#*/}" fail-fast)"
 done
 expect '[desktop, package]' "$(job_field windows build target)"
 for pair in windows/studio studio/check studio/tests check/tests; do

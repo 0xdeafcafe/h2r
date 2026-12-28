@@ -94,7 +94,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true'
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         check: ${{ fromJSON(github.event_name == 'push' && '["features","wasm"]' || '["features","wasm","cli","studio","clippy"]') }}
     name: Types (${{ matrix.check }})
