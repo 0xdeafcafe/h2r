@@ -446,14 +446,6 @@ pub(super) fn hop(app: &mut App, a: Address) {
     app.hop_to(a, "primary");
 }
 
-/// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
-/// Go to, a Problems row).
-pub(super) fn open(app: &mut App, a: Address) {
-    app.leave_home();
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), None);
-    app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
-}
-
 impl Studio {
     /// The page in front and all that is round it, under the bar's rows
     /// (`ui::shell`).
@@ -478,7 +470,7 @@ impl Studio {
         // is closed, or a page that does comes in front.
         app.frame.library.asked &= !app.library_beside();
         if std::mem::take(&mut app.pairing.open_pending) {
-            app.frame.drawer = Some(frame::Drawer::Patches);
+            app.open_game_edits();
         }
         // The page in front and the body it draws: the one description the
         // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
@@ -574,7 +566,7 @@ impl Studio {
             Bench::Empty | Bench::Level => 0.0,
             // Strings owns its one title.
             Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text") => 0.0,
-            // A tag's head measures itself (`tag_header::height`).
+            // Tag and scenario options each occupy one row.
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
             _ if r.size[0] > 640.0 => 2.0,
@@ -585,14 +577,14 @@ impl Studio {
             return;
         }
         let line = ui.frame_height_with_spacing().max(head_row());
-        // A tag's head is its rows and the hairline; the others keep a margin.
+        // The options row supplies its own inset.
         let tight = match &bench {
             Bench::Link(l) => tag_head(l) || scenario_head(l),
             Bench::Level => true,
             _ => false,
         };
         let head_h = match &bench {
-            Bench::Link(l) if tag_head(l) => tag_header::height(l, r.size[0]) + crate::ui::tags::grid::TABS_H,
+            Bench::Link(l) if tag_head(l) => crate::ui::tags::grid::TABS_H,
             Bench::Link(l) if scenario_head(l) => crate::ui::tags::grid::HEAD_H,
             _ => head_lines * line + if tight { 0.0 } else { 8.0 },
         };

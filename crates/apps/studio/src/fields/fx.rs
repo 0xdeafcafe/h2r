@@ -16,7 +16,6 @@ use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use serde_json::{Value, json};
 
-use super::rich::ViewCx;
 use super::{PanelState, colour};
 use crate::ui::kit::colour::ColourField;
 use crate::ui::kit::tips;
@@ -134,14 +133,6 @@ fn first_burst(effect: &Effect) -> Option<f32> {
         .map(|i| i as f32 * preview::TICK)
         .find(|&t| !preview::effect(effect, t).is_empty())
 }
-
-/// Material, Effect and Model have screens of their own. The registry
-/// requires a panel callback too. A panel without that screen uses Form.
-pub(super) fn show_fields(_: &Ui, _: &App, _: TagId, cx: &mut ViewCx<'_, '_>, _: &mut Vec<Action>) {
-    cx.panel.settings.tab = super::rich::DATA_TAB.to_owned();
-}
-
-pub(super) use self::show_fields as placeholder;
 
 // ---- shared rows -----------------------------------------------------
 

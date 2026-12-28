@@ -1,21 +1,11 @@
 //! The command pane's page for a method that asks for something first: a
 //! field for each, then Run.
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 use serde_json::Value;
 
 use super::rows::{fields, text};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::field::TextField;
-use crate::ui::kit::find;
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::kit::words::paragraph;
-
-/// How tall the fields may be before they scroll.
-const FIELDS_H: f32 = 360.0;
-/// A field: its name over its box, and the space under it.
+use crate::ui::kit::tips::Tip;
 
 /// What is typed so far, and whether the first field wants the keyboard.
 pub(super) struct Form {
@@ -38,45 +28,13 @@ pub(super) enum Answer {
     Back,
 }
 
-/// Two buttons at the right of the window, the first the one Return runs.
-pub(super) fn foot(ui: &Ui, buttons: [Button<'_>; 2]) -> Option<usize> {
-    let buttons = buttons.map(|b| b.dialog(ui));
-    let wide = buttons.map(|b| b.natural(ui).max(size::DIALOG_BUTTON[0]));
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - space::edge();
-    ui.set_cursor_screen_pos([x + (room - wide[0] - wide[1] - space::edge()).max(0.0), y]);
-    let hit = crate::ui::kit::bar::action_group_spaced(ui, space::edge(), |row| {
-        let first = row.show(buttons[0]);
-        let second = row.show(buttons[1]);
-        if second { Some(1) } else { first.then_some(0) }
-    });
-    end_at(ui, [x, y + size::dialog_button_height() + space::edge()]);
-    hit
-}
-
-pub(super) fn draw(ui: &Ui, row: &Value, form: &mut Form, wrong: &str) -> Option<Answer> {
-    find::title(ui, Icon::Terminal, text(row, "label"));
-    let [x, y] = ui.cursor_screen_pos();
-    let wide = ui.content_region_avail()[0];
-    let room = wide - 2.0 * space::edge();
-    ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
-    paragraph(ui, text(row, "detail"), t::DIM, room);
-    let top = ui.item_rect_max()[1] + space::edge();
-    let of = fields(row);
-    let field_h = size::row() + size::field() + space::edge();
-    let tall = (of.len() as f32 * field_h).min(FIELDS_H);
-    ui.set_cursor_screen_pos([x + space::edge(), top]);
-    scroll(ui, "##command-pane-fields", [room, tall], || {
-        let [fx, fy] = ui.cursor_screen_pos();
-        let room = ui.content_region_avail()[0];
-        for (n, (spec, typed)) in of.iter().zip(&mut form.typed).enumerate() {
-            let at = fy + n as f32 * field_h;
+pub(super) fn draw(d: &crate::ui::kit::dialog::Body<'_>, ui: &Ui, row: &Value, form: &mut Form, wrong: &str) -> Option<Answer> {
+    use crate::ui::kit::dialog::Foot;
+    d.body_named("##command-pane-fields", || {
+        let mut stated = false;
+        for (n, (spec, typed)) in fields(row).iter().zip(&mut form.typed).enumerate() {
             let name = text(spec, "name");
             let needed = spec["required"] == true;
-            let words = if needed { name.to_owned() } else { format!("{name}, if you want") };
-            ui.set_cursor_screen_pos([fx, at]);
-            paragraph(ui, &words, t::LABEL, room);
-            ui.set_cursor_screen_pos([fx, at + size::row()]);
             if form.wants && n == 0 {
                 ui.set_keyboard_focus_here();
             }
@@ -87,28 +45,22 @@ pub(super) fn draw(ui: &Ui, row: &Value, form: &mut Form, wrong: &str) -> Option
                 None => format!("{}   such as {example}", text(spec, "shape")),
             };
             let does = if needed { "It cannot run without this" } else { "Left empty, it is not sent" };
-            TextField::new(&format!("arg-{name}"), Tip::new(name, does), &hint, room).show(ui, typed);
-            if n == 0 && ui.is_item_active() {
-                form.wants = false;
-            }
+            let about = !stated && !wrong.is_empty() && wrong.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == name);
+            stated |= about;
+            let label = if needed { name.to_owned() } else { format!("{name} (optional)") };
+            d.input(&label, &format!("arg-{name}"), Tip::new(name, does), &hint, typed, about.then_some(wrong));
+            form.wants = false;
         }
-        end_at(ui, [fx, fy + of.len() as f32 * field_h]);
+        if !stated && !wrong.is_empty() {
+            d.error(wrong);
+        }
     });
-    end_at(ui, [x, top + tall]);
-    if !wrong.is_empty() {
-        ui.set_cursor_screen_pos([x + space::edge(), top + tall]);
-        paragraph(ui, wrong, t::ERROR, room);
-        let under = ui.item_rect_max()[1] + space::edge();
-        end_at(ui, [x, under]);
-    }
-    let run = Button::new("command-pane-run", "Run", "Runs it with what is typed").tone(Tone::Primary).key(Bound::Own("Return"));
-    let back = Button::new("command-pane-back", "Back", "Goes back to the results").key(Bound::Own("Escape"));
-    let hit = foot(ui, [run, back]);
-    let enter = [Key::Enter, Key::KeypadEnter].into_iter().any(|k| ui.is_key_pressed_with_repeat(k, false));
-    match hit {
-        Some(1) => Some(Answer::Back),
-        Some(_) => Some(Answer::Run),
-        None => enter.then_some(Answer::Run),
+    let run = Button::new("command-pane-run", "Run", "Runs it with what is typed").tone(Tone::Primary);
+    let back = Button::new("command-pane-back", "Back", "Goes back to the results");
+    match d.buttons(&[(Foot::Does, run), (Foot::Other, back)]) {
+        Some(Foot::Other) => Some(Answer::Back),
+        Some(Foot::Does) => Some(Answer::Run),
+        _ => None,
     }
 }
 

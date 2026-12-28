@@ -46,13 +46,10 @@ pub enum Panel {
     Console,
     Problems,
     Jobs,
-    Patches,
-    /// The work agents left for the owner's verdict.
-    Review,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 18] = [
+    pub const ALL: [Panel; 16] = [
         Panel::World,
         Panel::Library,
         Panel::Bench,
@@ -69,8 +66,6 @@ impl Panel {
         Panel::Console,
         Panel::Problems,
         Panel::Jobs,
-        Panel::Patches,
-        Panel::Review,
     ];
 
     /// The id `layout.get` and View → Panels use.
@@ -82,8 +77,6 @@ impl Panel {
             Panel::Console => "console",
             Panel::Problems => "problems",
             Panel::Jobs => "jobs",
-            Panel::Patches => "patches",
-            Panel::Review => "review",
             other => other.tool().map_or("", LevelTab::id),
         }
     }
@@ -96,8 +89,6 @@ impl Panel {
             Panel::Console => "Console",
             Panel::Problems => "Problems",
             Panel::Jobs => "Output",
-            Panel::Patches => "Changes",
-            Panel::Review => "Review",
             other => other.tool().map_or("", LevelTab::label),
         }
     }
@@ -134,7 +125,7 @@ impl Panel {
         match self {
             Panel::World => Region::Main,
             Panel::Library => Region::Library,
-            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => Region::Drawer,
+            Panel::Console | Panel::Problems | Panel::Jobs => Region::Drawer,
             _ => Region::Side,
         }
     }
@@ -157,8 +148,6 @@ impl Panel {
             Panel::Console => Some(Drawer::Console),
             Panel::Problems => Some(Drawer::Problems),
             Panel::Jobs => Some(Drawer::Jobs),
-            Panel::Patches => Some(Drawer::Patches),
-            Panel::Review => Some(Drawer::Review),
             _ => None,
         }
     }
@@ -168,8 +157,6 @@ impl Panel {
             Drawer::Console => Panel::Console,
             Drawer::Problems => Panel::Problems,
             Drawer::Jobs => Panel::Jobs,
-            Drawer::Patches => Panel::Patches,
-            Drawer::Review => Panel::Review,
         }
     }
 }
@@ -202,7 +189,7 @@ const SIDE: [Panel; 11] = [
     Panel::Scripts,
     Panel::Cinematics,
 ];
-const DRAWERS: [Panel; 5] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Patches, Panel::Review];
+const DRAWERS: [Panel; 3] = [Panel::Console, Panel::Problems, Panel::Jobs];
 
 impl Region {
     pub const ALL: [Region; 4] = [Region::Library, Region::Main, Region::Side, Region::Drawer];

@@ -42,7 +42,7 @@ Rows stand in the form's one grid: a name on the left, then one value
 column 400 pt wide that starts at the same place in every section and at
 every depth ([The Sheet row](design-standards.md#the-sheet-row)). A nested row
 spends its indent from its name. A field with less than 96 pt beside its
-name goes under it.
+name goes under it. The entire row darkens under the pointer.
 
 A row shows a change by a 2 pt bar in front of its name, blue, or gold when
 the edit is kept for one level alone, and by the value it had after the
@@ -111,19 +111,18 @@ the Pending tab:
 
 What a row shows depends on the game link (`app.pairing.published`):
 
-| Link | Row | Header line |
+| Link | Changed row | Game status in the foot |
 |---|---|---|
-| No game, or a game on another map | No chip. | `Changes are saved with the map.` |
-| Connected, View | A changed field shows `Waiting`; an unchanged one has no chip, its effect in its help and tooltip. | `Game connected, viewing. Changes wait in Pending until you turn Edit on.` |
-| Connected, Edit | The same chips. A changed field shows `Sent`, `Waiting for reload` or `Not sent`, with the reason in the tooltip. | `Game connected. Changes are sent as you make them.` |
+| No game | No chip | Not in a game |
+| Connected, View | Waiting | Not sent to the game |
+| Connected, Edit | Sent, Waiting for reload or Not sent, with the reason on hover | Shown in the game as you type, Waiting for the game, Shown once the level loads again or The game refused an edit |
 
-No row has a chip until it is changed: a chip on every row says
-nothing. The effect of an unchanged row is in its help, its tooltip and
-`tag.data`. The unknown is still named in three places: the
-header adds `Fields with no mark are sent at once; when the game reads
-them is not known. Reload the map to be sure.`, the changed row reads
-`Sent · Not known`, and the details pane and `tag.data` give the
-`not_known` effect for every such field.
+An unchanged field describes its effect in help, its tooltip and
+`tag.data`. For an unknown effect the changed row reads `Sent · Not known`
+and the details pane and `tag.data` give `not_known`. The API includes
+the game connection and unknown effects in `tag.view`'s `header` facts.
+On desktop, click the game status to open **Running game → Objects**
+filtered to the tag (`ui/screens/tag/mod.rs`).
 
 The share of `not_known` falls through data, not UI: `applies` is
 inherited. An `applies=` on a `group`, `struct` or `block` line gives
@@ -133,7 +132,7 @@ evidence in that line's meaning text
 engine reader runs on each use is marked once.
 
 Block and data rows have the `reload` effect when a game is connected,
-and a chip only once changed. The word `Reload` leaves the block header.
+and show a chip only once changed.
 
 ## Names, labels and units
 
@@ -159,7 +158,7 @@ fields that carry it. A typed-only name with a `doc` (finding 6) is a
 naming gap, closed by giving the field a name, not by a UI rule.
 
 Section rules use the struct's `title` (`Object`, `Unit`, `Weapon`), and
-the tag header uses the group's (`Weapon`). A group or struct without a
+the tag's kind name uses the group's (`Weapon`). A group or struct without a
 title shows its code.
 
 ## Ranges
@@ -257,14 +256,16 @@ header opens the element's bytes there with the selected field lit.
 
 A list is one bordered block (`fields/block_bar.rs` over the kit's
 `BlockList`): a header with its tools, a row for each entry, and under the
-rows the fields of the entry shown, one level further in.
+rows the fields of the entry shown, one level further in. The path
+keeps the block and the open entry in sight as the fields scroll.
 
 ```text
- v Seats  3          [+] [insert] [duplicate] [delete] [copy] [paste]  Find [      ]
+ v Seats  23         [+] [insert] [duplicate] [delete] [copy] [paste]
    0  warthog_d      driver     vehicle_drive
    1  warthog_p      passenger  vehicle_ride       <- the entry shown
    2  warthog_g      gunner     turret_g
-   Show all 23
+   ...
+   Show all 23       Find [      ]
  ┃ 1  warthog_p
  ┃   Label           [ warthog_p             ]
 ```
@@ -284,12 +285,13 @@ Element titles use the definition's `title=`, then a fixed text field,
 a string ID, a referenced tag's leaf name or the index. Equal titles
 gain the first differing field when one exists.
 
-**Show as a table** in the header's menu puts the entries side by side with
-their fields as columns (`fields/table.rs`), for the list it is set on. The
-table draws only the rows in view. **Filter** matches the index, title and
-cells, with `=0.65` for a value. Sorting keeps the real indices.
-**Columns** chooses named scalar and fixed text fields. Drag a table's grip
-to reorder within it.
+**Show as a table** replaces the compact list for this block
+(`fields/table.rs`). Only the rows in view draw. **Filter** matches the
+index, title and cells, with `=0.65` for a value. Jump by index, sort
+without changing the real indices and choose fields in **Columns**.
+Drag a grip to reorder, drag a number beside its unit to edit it and
+hover a reference for its picture. The block keeps its tools and the
+heading of the selected entry above its fields.
 
 A list opens as its kind was last left until the tab chooses a fold state
 (`Settings::open_lists`, by group and path without indices, such as
@@ -309,8 +311,10 @@ with `tag.choices`. Each edit is one undo step.
 
   A group code such as `weap` reads as its kind name, `Weapon`. An
   unnamed value reads `Unknown (7)` in amber and stays intact until edited.
-  A field with no named options has its number typed in a dialog, which
-  **Enter a number...** in the row menu opens for any choice.
+  A choice with no named options takes a number. The row menu offers
+  **Enter a number…** for any choice. Type decimal or hexadecimal with
+  `0x`. The dialog shows validation beside the input and offers **Set**
+  and **Cancel**.
 
 - **Switches (flags).** One bordered list of rows, two to a line where
   their names fit (`ui/kit/flags.rs`). A press flips the switch and a
@@ -324,44 +328,29 @@ with `tag.choices`. Each edit is one undo step.
   The row menu turns every bit on or off, and copies or pastes the
   whole value.
 
-- **Tag reference.** One line: the class's icon, the whole path, then open,
-  pick and clear. Press the path to choose a tag, or drop one of an allowed
-  type on it. Its tooltip has the path, the type and, where there is one,
-  the tag's picture. The row menu adds **Import...**.
+- **Tag reference.** One line holds the class icon, path and controls to
+  open, pick and clear. Hover for the full path, kind and picture where
+  available. Press the path to choose a tag or drop one of an allowed
+  kind. The row menu adds **Import...**.
 
   **Clear** stores `0xffffffff` and keeps the kind word. An empty reference
   shows `None`. A reserved zero reads `Unused (0)` and cannot be changed. A
   missing target keeps its id, with the reason below the field.
 
-  The picker lists matching tags as you type. Up and Down move the
-  highlight and Enter picks a result. An empty result leaves the value
-  alone. Choose **No tag** to clear it.
+  **Choose tag** searches by group, path and kind name. Matches at
+  the start of the name come first, followed by matches elsewhere in
+  the name, then in the path or kind (`picker::tags`). Narrow by kind
+  or choose a recent tag.
 
-  ```text
-  Now   itmc:objects\test\kit
-  [All kinds | Item collection | Equipment]        (tabs, or a menu when they don't fit)
-  [Search · ↑ ↓ to choose · Enter to apply      ]
-  Recent  [▣ kit] [▣ frag_grenade]
-  No tag
-  itmc:objects\test\kit                           (the field's tag, scrolled to)
-  ...
-  [Open in tab]  Cancel
-  ```
+  A click or the arrow keys select a candidate for preview. With little
+  room, the dialog gives the full path and shows the picture on hover.
+  **Use it**, Return or a double click commits the selection, including
+  **No tag** to clear the field. An empty result, **Cancel** and
+  **Open in tab** leave the reference alone.
 
-  The list starts with **No tag** and scrolls to the current tag.
-  Search matches words against the group, path and kind name.
-  Matches at the start of the name come first, followed by matches
-  elsewhere in the name, then matches in the path or kind
-  (`picker::tags`).
-
-  Use the kind tabs to narrow the results. **Recent** offers up to
-  eight recently visited tags when the search is empty. **Open in tab**
-  opens the highlighted or current tag alongside the form and leaves
-  the field unchanged.
 - **Data.** The field shows the length and, where space permits, the first
   four bytes. **View** opens Bytes. Expand the row for the hex editor.
-  A recognised function draws its curve in the field and opens its
-  curve editor.
+  Press a recognised function's plot to edit it in the docked Curve pane.
 - **Name (string ID).** One field that finds the map's strings as you type
   and says how many fields use the one it has
   ([string-ids.md](string-ids.md)). Text the map lacks is new until **New
@@ -412,8 +401,8 @@ the kind and every element of a list. **Numbers** clears it. A viewed row
 shows the summary line in a field in place of the boxes; a click on it
 opens the math popover, as **Math...** in the row menu does.
 
-The popover (`Cx::math_popover`) holds a working copy of the run
-(`view_as::Draft`):
+The popover (`Cx::math_popover`) opens at the field and fits the values
+and the available room. It holds a working copy (`view_as::Draft`).
 
 - The view chips, the **Metres** switch for lengths (one world unit is
   3.048 m; the numbers are shown and typed in metres and written back in
@@ -504,48 +493,43 @@ path for `tag.set`.
 
 ## Save and live
 
-Two facts, kept apart everywhere:
+**Save** (Cmd+S) writes the draft to the package chosen in **Saves to**.
+The document bar's **…** menu counts this tag's unsaved changes
+(`Counts::not_clean` in `ui/tags/changes.rs`). **Sent** describes delivery
+to a running game on the same map with Edit on. Sending does not save,
+and saving does not send ([live-mirror.md](../live-mirror/live-mirror.md)).
 
-- **Saved** is about the packages. An edit changes the tag's draft and is
-  an undo step ([editor-tags.md](editor-tags.md), "The document"); Save
-  (Cmd+S) writes the draft to the package chip's package and reads the
-  package's build receipt back. The bar's **Save**, the
-  head's **3 unsaved** and the Changes tab's mark count the tag's changes the draft holds that
-  no package does (`● 3 unsaved`): one number, `Counts::not_clean` of the
-  tag's change records (`ui/tags/changes.rs`, `changes::unsaved`).
-- **Sent** is about a running game. It needs a game connected on the same
-  map with Edit on ([live-mirror.md](../live-mirror/live-mirror.md), "How an edit
-  applies"). Sending does not save, and saving does not send. A change
-  sent to a game is gone when that game exits unless it was saved.
+A brief notice and the foot count what was saved, skipped, left for export
+or failed. Select the result in the foot to open Changes. **Last save**
+gives the journal name, package, levels affected and any other packages
+that change the tag (`ui/tags/receipt.rs`).
 
-Bands under the head, each until it is answered or closed
-(`ui/tags/receipt.rs`; drawn in `headless/glyph_shots.rs`, with the
-inspector's shared-data ask, a kept point in the History pane and a sorted
-element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
+| Action | Does |
+|---|---|
+| **Show in History** | Opens the entry in [the package's history](design/history.md#saved-entries) |
+| **Rename…**, **Move…** | Rename the entry or move the rows written by this save to another package |
+| **Show skipped** | Filters Changes to skipped rows across tags |
+| **Export map…** | Writes the whole map including changes a package cannot hold. In the browser choose **Save a patched copy…** |
+| **Save again** | Retries the remaining edits after a failure |
+| **Close** | Closes the menu and keeps the result in Changes |
 
-| Band | Says | Offers |
-|---|---|---|
-| Receipt | The name of the change and its package, such as `Saved “battle_rifle · 3 fields” to Reach BR` (`Unsorted` when no package is chosen). Outcomes list skipped fields, fields that need Export map, failures and other packages that change the tag | **Rename**, **Move…**, **Show in Changes**, **Show skipped**, **Export map…**, **Save again**, **Applies to ▾**, **Close** |
-| Recovered draft | a run that did not end left a draft of the map | **Restore 3 unsaved changes** (`App::restore_draft`), **Discard** (`App::discard_draft`) |
-| Shared data | an edit into bytes other tags share, naming them (`App::shared_ask`) | **Edit both**, remembered for the tab, then the edit is made; **Cancel**; **Open the other** |
+A recovered map has one **Unsaved draft for this map** row with its
+change count. **Restore draft** restores one undo step per change
+(`App::restore_draft`). **Discard draft** leaves the packages alone
+(`App::discard_draft`).
 
-**Rename** changes the journal entry's name. **Move…** files the rows
-written by the Save in another package and takes those rows out of the
-source package. **Show in Changes** opens the entry in
-[the package's history](design/changes.md#history-of-a-package).
-
-After a save that applied, **Applies to** shows where the tag's saves
-apply. A pick moves the tag's patches in the package to the chosen reach
-(`App::reach_saved`) and the tag's next saves follow it. A browsed map's
-tag shows no receipt.
+An edit to shared data asks about the field and the tags that share it
+(`App::shared_ask`). Opening another affected tag keeps the edit pending.
+**Edit both** or **Edit all** applies the edit and remembers permission
+for this tab. Cancel, Escape or closing the question drops the edit.
+A refused edit shows one warning with the reason on hover.
 
 ### Changes
 
 The Changes pane beside the form (`ui/screens/tag/changes.rs`) is one account
 of the tag (`ui/tags/changes.rs`): the change records of `App::tag_records`,
-never a walk of the form. The `changes` tab
-of a tag is its form with this pane in front. A row is a field, a list
-element or a data payload.
+never a walk of the form. The API's `changes` tab opens Form with
+this pane in front. A row is a field, a list element or a data payload.
 
 ```text
  [<-] [copy v] [filter v]
@@ -565,9 +549,11 @@ element or a data payload.
 | **Copy to another package** | Writes the tag's saved changes from one package to another, verified (`App::copy_changes`), then offers to take them out of the first |
 | **Show** | This tag or every changed tag, and which changes: not saved, saved, left out here, only in an exported level, each with its count |
 
-Where a tag's saved changes apply is the receipt's **Applies to** and
-`patches.rescope`; what a package holds in full is
-[the Changes page](design/changes.md).
+Right-click a saved row and choose **Levels it is for** to change its
+reach (`patches.rescope`). Choose all levels with the tag, campaign,
+multiplayer or individual levels in the searchable list. **Edits apply to**
+in the document bar sets the reach of future edits. For the whole package
+see [the package's page](design/package.md#what-it-changes).
 
 Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo and
 sync". The Pending tab's headings are the effect sentences, and each row

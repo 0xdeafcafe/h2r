@@ -164,7 +164,7 @@ pub(in crate::ui) fn in_changes(cx: &mut Cx<'_, '_>) {
         let r = r.clone();
         menu::group(ui, &where_to);
         if let Some(change) = &r.change {
-            if MenuRow::new("tag-receipt-history", "Show in Changes").does("Opens this change in the package history").show(ui) {
+            if MenuRow::new("tag-receipt-history", "Show in History").does("Opens this change in the package history").show(ui) {
                 app.open_change(&change.package, &change.id);
             }
             if MenuRow::new("tag-receipt-rename", "Rename…").does("Gives this change another name").show(ui) {

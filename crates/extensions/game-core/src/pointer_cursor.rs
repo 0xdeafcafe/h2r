@@ -8,7 +8,7 @@
 //! nothing; the OS cursor is hidden while a menu is up, so the art is how the
 //! pointer is seen.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use guest_layout::memory::GuestMemory;
 use live_telemetry::layout;
@@ -23,6 +23,36 @@ const ELITE: u8 = 1;
 /// Whether the active player's profile is an Elite; written at each pad read
 /// ([`note_species`]), read by the render thread.
 static COVENANT: AtomicBool = AtomicBool::new(false);
+
+/// The local headset cursor uses the same profile as the desktop.
+pub fn covenant() -> bool {
+    COVENANT.load(Relaxed)
+}
+
+// The pointer tap changes this when a receiver opens or closes, including
+// a dialog over another menu. A hand press belongs to just one receiver.
+static RECEIVER: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn receiver_changed() {
+    RECEIVER.fetch_add(1, Relaxed);
+}
+
+pub fn receiver_generation() -> u32 {
+    RECEIVER.load(Relaxed)
+}
+
+// While the Quest owns the menu, an absent ray means no hover. In
+// particular, do not fall back to a stationary mouse on the Mac.
+static PANEL_HAND: AtomicU8 = AtomicU8::new(u8::MAX);
+
+pub fn set_panel_hand(hand: Option<u8>) {
+    PANEL_HAND.store(hand.unwrap_or(u8::MAX), Relaxed);
+}
+
+pub(crate) fn panel_hand() -> Option<u8> {
+    let h = PANEL_HAND.load(Relaxed);
+    (h < 2).then_some(h)
+}
 
 /// The species of the model byte: Elite takes covenant art, anything else
 /// (Spartan, no choice, an unreadable profile) human.
@@ -69,14 +99,16 @@ impl native_render::cursor::CursorSource for GameCursor {
 
     fn now(&mut self) -> Option<native_render::cursor::CursorNow> {
         use input::pointer::{self, Button};
-        if !pointer::menu_up() {
+        // The same display ops are replayed into both streamed eyes.
+        // Leave menu_up() intact so Pause still selects a flat draw.
+        if !pointer::menu_up() || panel_hand().is_some() {
             return None;
         }
         let id = pointer::active();
         Some(native_render::cursor::CursorNow {
             pos: pointer::pos(id)?,
             pressed: pointer::held(id, Button::Primary),
-            covenant: COVENANT.load(Relaxed),
+            covenant: covenant(),
         })
     }
 

@@ -102,7 +102,8 @@ fn a_refused_event_rename_keeps_the_draft_for_correction() {
     }
     assert_eq!(events(&mut app)[0].name, "ambush");
     assert!(h.scene.find(draft).is_ok(), "taken names leave the editor open");
-    for step in [Step::Key(Key::End, 1), Step::Type("s".into()), Step::Key(Key::Enter, 1)] {
+    // The field that is refused has focus again on the next frame.
+    for step in [Step::Wait(3), Step::Key(Key::End, 1), Step::Type("s".into()), Step::Key(Key::Enter, 1)] {
         h.step(&mut app, &step).unwrap();
     }
     assert_eq!(events(&mut app)[0].name, "rewards");

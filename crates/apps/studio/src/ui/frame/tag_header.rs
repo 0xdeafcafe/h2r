@@ -1,6 +1,6 @@
 //! Tag metadata shared by the shell and tag.view. Fallback documents have
 //! one options bar. Save, the package target and history belong to the shell.
-use super::{Address, App, frame};
+use super::{Address, App};
 use crate::app::frame::Scope;
 use crate::app::live::Target;
 use crate::app::tag_doc::Access;
@@ -91,12 +91,6 @@ pub(crate) fn issue_of(app: &App, id: map::TagId) -> Option<crate::play::issues:
             _ => 2,
         })
         .map(|r| r.kind)
-}
-
-/// The fallback frame already reserves the options row (grid::TABS_H).
-/// Nothing else is inset above it, including on narrow windows.
-pub(super) fn height(_: &frame::Link, _: f32) -> f32 {
-    0.0
 }
 
 /// Shortcuts and the view switch both change the drawn link in place.

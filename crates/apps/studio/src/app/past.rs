@@ -173,6 +173,8 @@ pub struct Entry {
     pub kind: Kind,
     pub edits: usize,
     pub stands: Stands,
+    #[cfg(feature = "native")]
+    pub review: Option<(super::review::Kind, super::review::State)>,
     /// What took it back, or what it took back, in words.
     pub about: String,
 }
@@ -185,7 +187,7 @@ impl Entry {
 
     /// Whether everything can be seen as it was after it.
     pub fn looks_back(&self) -> bool {
-        matches!(self.stands, Stands::Kept | Stands::Undone | Stands::Point { .. })
+        !self.key.starts_with("review:") && self.who != Who::Commit && matches!(self.stands, Stands::Kept | Stands::Undone | Stands::Point { .. })
     }
 
     /// Whether it is a moment with a name.
@@ -407,6 +409,10 @@ pub struct Filter {
     pub what: Option<Kind>,
     pub who: Option<Who>,
     pub package: Option<String>,
+    #[cfg(feature = "native")]
+    pub review: Option<super::review::State>,
+    #[cfg(feature = "native")]
+    pub reviews_only: bool,
 }
 
 impl Filter {
@@ -415,6 +421,10 @@ impl Filter {
     }
 
     pub fn takes(&self, entry: &Entry) -> bool {
+        #[cfg(feature = "native")]
+        if (self.reviews_only && entry.review.is_none()) || self.review.is_some_and(|state| entry.review.is_none_or(|(_, actual)| actual != state)) {
+            return false;
+        }
         if self.what.is_some_and(|k| k != entry.kind)
             || self.who.is_some_and(|w| w != entry.who)
             || self.package.as_ref().is_some_and(|p| *p != entry.package)
@@ -440,6 +450,10 @@ pub struct Page {
     /// Where moved things stood is not drawn.
     pub no_ghosts: bool,
     pub filter: Filter,
+    /// Package selected by a package's History link, even when titles match.
+    pub package_id: Option<String>,
+    /// Whether the list of individual saves is open.
+    pub saves_open: bool,
     /// Everything is shown as it was after this entry.
     pub then: Option<String>,
     /// What clashes with the entry picked is being chosen.

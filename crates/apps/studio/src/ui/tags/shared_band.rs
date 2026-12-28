@@ -6,9 +6,7 @@ use dear_imgui_rs::Ui;
 use crate::app::tag_doc::{TagAction, TagEntry};
 use crate::app::{Action, App};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::menu::{self, Foot};
-use crate::ui::kit::tokens::{self as k, size};
-use crate::ui::kit::{dialog, words};
+use crate::ui::kit::dialog::{Dialog, Foot};
 
 fn subject(action: &TagAction) -> String {
     let name = match action {
@@ -41,17 +39,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Actio
         names.clone_from(&ask.others);
     }
     let with = if names.is_empty() { "another tag".into() } else { names.join(", ") };
-    let question = format!("{} shares data with {with}. Editing it changes every tag that uses those bytes.", subject(&ask.action));
+    let question = format!("{} shares data with {with}.", subject(&ask.action));
     let mut open = true;
-    if !ui.is_popup_open(ASK) {
-        ui.open_popup(ASK);
-    }
-    let choice = {
-        let Some(_dialog) = dialog::auto_dialog(ui, ASK, Some(&mut open)) else {
-            app.answer_shared(false);
-            return;
-        };
-        words::paragraph(ui, &question, k::TEXT, dialog::dialog_width(ui, size::FORM_W));
+    let mut choice = None;
+    Dialog::new(ASK).show(ui, &mut open, |d| {
+        d.body(|| d.ask(&question, "Editing it changes every tag that uses those bytes. This choice lasts until you close the tab."));
         let mut buttons = Vec::new();
         if other.is_some() {
             buttons.push((Foot::Other, Button::new("tag-shared-open", if names.len() > 1 { "Open the first" } else { "Open the other" }, "Shows the first named tag before you decide")));
@@ -59,13 +51,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Actio
         let edit = if names.len() > 1 { "Edit all" } else { "Edit both" };
         buttons.push((Foot::Does, Button::new("tag-shared-both", edit, "Allows shared edits for this tab and makes the held edit").tone(Tone::Primary)));
         buttons.push((Foot::Leaves, Button::new("tag-shared-cancel", "Cancel", "Leaves every tag unchanged")));
-        // An Enter that committed the original field must not approve a shared write.
-        let answer = menu::dialog_foot_buttons(ui, &buttons, None, Some(Foot::Leaves));
-        if answer.is_some() {
-            ui.close_current_popup();
-        }
-        answer
-    };
+        // Dialog ignores the Return that opened the question.
+        choice = d.buttons(&buttons);
+        choice.is_some()
+    });
     match choice {
         Some(Foot::Other) => {
             if let Some(id) = other {

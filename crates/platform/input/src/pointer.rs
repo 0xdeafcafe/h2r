@@ -101,6 +101,9 @@ impl Edges {
 struct Slot {
     /// `x.to_bits() << 32 | y.to_bits()`, or [`OFF`].
     pos: AtomicU64,
+    /// A hand press and its position are one atomic event. A later
+    /// hover must never move a queued press before the next pad read.
+    hand_press: AtomicU64,
     /// Buttons held now.
     held: AtomicU8,
     /// Presses since the last take, by button bit.
@@ -117,6 +120,7 @@ impl Slot {
     const fn new() -> Self {
         Self {
             pos: AtomicU64::new(OFF),
+            hand_press: AtomicU64::new(OFF),
             held: AtomicU8::new(0),
             pressed: AtomicU8::new(0),
             released: AtomicU8::new(0),
@@ -195,6 +199,7 @@ impl<const N: usize> Pointers<N> {
                 let bit = Button::Primary.bit();
                 if pos.is_none() {
                     slot.held.fetch_and(!bit, Relaxed);
+                    slot.hand_press.store(OFF, Relaxed);
                     slot.pressed.fetch_and(!bit, Relaxed);
                     slot.released.fetch_and(!bit, Relaxed);
                 } else if samples[i].down {
@@ -214,7 +219,7 @@ impl<const N: usize> Pointers<N> {
         if let Some(i) = hit {
             let id = PointerId::Hand(i as u8);
             if let Some(slot) = self.slot(id) {
-                slot.pressed.fetch_or(Button::Primary.bit(), Relaxed);
+                slot.hand_press.store(slot.pos.load(Relaxed), Relaxed);
                 self.active.store(id.slot(), Relaxed);
             }
         } else if !current.is_some_and(live) && (entered || current.is_some()) {
@@ -273,14 +278,25 @@ impl<const N: usize> Pointers<N> {
 
     /// The button transitions since the last take; clears them.
     pub fn take_edges(&self, id: PointerId) -> Edges {
-        let Some(s) = self.slot(id) else { return Edges::default() };
+        self.take_input(id).0
+    }
+
+    /// Take edges together with the point to hit-test this read.
+    pub fn take_input(&self, id: PointerId) -> (Edges, Option<[f32; 2]>) {
+        let Some(s) = self.slot(id) else { return (Edges::default(), None) };
+        let press = s.hand_press.swap(OFF, Relaxed);
+        let point = if press == OFF {
+            self.pos(id)
+        } else {
+            Some([f32::from_bits((press >> 32) as u32), f32::from_bits(press as u32)])
+        };
         let (p, r) = (s.pressed.swap(0, Relaxed), s.released.swap(0, Relaxed));
-        Edges {
-            primary_pressed: p & Button::Primary.bit() != 0,
+        (Edges {
+            primary_pressed: press != OFF || p & Button::Primary.bit() != 0,
             primary_released: r & Button::Primary.bit() != 0,
             secondary_pressed: p & Button::Secondary.bit() != 0,
             secondary_released: r & Button::Secondary.bit() != 0,
-        }
+        }, point)
     }
 
     /// The pointer that last moved or was pressed (the mouse until one has).
@@ -397,6 +413,22 @@ mod tests {
         p.set_hand_samples([HandSample::default(); HANDS]);
         assert_eq!(p.active(), Mouse);
         assert_eq!(p.pos(Hand(1)), None);
+    }
+
+    #[test]
+    fn a_release_and_a_new_aim_do_not_retarget_a_queued_press() {
+        let p = Pointers::<SLOTS>::new();
+        let press = HandSample { pos: Some([0.5, 0.41]), down: true, pressed: true };
+        let hover = HandSample { pos: Some([0.5, 0.51]), ..Default::default() };
+        p.set_hand_samples([press, HandSample::default()]);
+        p.set_hand_samples([hover, HandSample::default()]);
+        let (edges, point) = p.take_input(Hand(0));
+        assert!(edges.primary_pressed);
+        assert_eq!(point, press.pos);
+        assert_eq!(p.take_input(Hand(0)), (Edges::default(), hover.pos));
+        p.set_hand_samples([press, HandSample::default()]);
+        p.set_hand_samples(Default::default());
+        assert_eq!(p.take_input(Hand(0)), (Edges::default(), None));
     }
 
     #[test]

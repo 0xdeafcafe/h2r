@@ -12,8 +12,6 @@ use dear_imgui_rs::Ui;
 use map::TagId;
 use scenario_edit::native_view::code::{PassCode, ProgramCode};
 
-#[cfg(feature = "native")]
-pub(super) use super::fx::show_fields as placeholder;
 use crate::App;
 use crate::app::shader::ShaderRead;
 use crate::app::Action;
@@ -23,7 +21,7 @@ use crate::theme::{self, icon};
 #[cfg(feature = "native")]
 use crate::ui::kit::button::{Button, Tone};
 #[cfg(feature = "native")]
-use crate::ui::kit::{dialog, feedback, menu};
+use crate::ui::kit::dialog::Dialog;
 
 /// What the passes read so far are of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,6 +159,7 @@ fn override_box(
         crate::ui::kit::words::note(ui, why, None);
     }
     let confirm = format!("Discard shader edits?###discard-{}-{}", o.key.tag.0, o.key.pass);
+    let mut want = ui.is_popup_open(&confirm);
     crate::ui::kit::bar::action_group(ui, |row| {
         let push_id = format!("{id}-push");
         let push = Button::new(&push_id, "Push", "Sends this WGSL to the connected game, in place of the pass's own").tone(Tone::Primary).off(push_off);
@@ -177,10 +176,10 @@ fn override_box(
         let discard_id = format!("{id}-discard");
         let discard = Button::new(&discard_id, "Discard edits…", "Throws the draft away, once you say so").off((!edited).then_some("No draft to discard"));
         if row.item(discard.natural(ui), |ui| discard.show(ui)) {
-            ui.open_popup(&confirm);
+            want = true;
         }
     });
-    discard_draft(ui, &confirm, o.key, actions);
+    discard_draft(ui, &confirm, &mut want, o.key, actions);
     for (p, pushed) in pushed {
         let line = format!("{}: {}", ovr::program_text(p), pushed.state.id());
         match pushed.state.why() {
@@ -193,24 +192,18 @@ fn override_box(
 /// Only an explicit press of Discard removes a draft. The game keeps
 /// the last program it received until Revert is used.
 #[cfg(feature = "native")]
-fn discard_draft(ui: &Ui, id: &str, key: ovr::Key, actions: &mut Vec<Action>) {
-    use menu::Foot;
-
-    let mut open = true;
-    let Some(_modal) = dialog::auto_dialog(ui, id, Some(&mut open)) else { return };
-    let width = dialog::dialog_width(ui, 376.0);
-    let what = format!("The draft for pass {} will be lost. Any override already sent to the game will stay there.", key.pass);
-    feedback::explain(ui, feedback::Level::Warning, &what, width);
-    menu::rule(ui);
-    let discard = Button::new("shader-discard-ok", "Discard draft", "Removes the unsaved code for this pass").tone(Tone::Danger);
-    let cancel = Button::new("shader-discard-cancel", "Cancel", "Keeps the draft");
-    let buttons = [(Foot::Does, discard), (Foot::Leaves, cancel)];
-    if let Some(answer) = menu::dialog_foot_buttons(ui, &buttons, None, Some(Foot::Leaves)) {
-        if answer == Foot::Does {
+fn discard_draft(ui: &Ui, id: &str, want: &mut bool, key: ovr::Key, actions: &mut Vec<Action>) {
+    Dialog::new(id).show(ui, want, |d| {
+        d.body(|| d.ask(
+            &format!("Discard the WGSL draft for pass {}?", key.pass),
+            "This cannot be undone. Any override already sent to the game will stay there.",
+        ));
+        let answer = d.action("shader-discard", "Discard draft", true, None);
+        if answer == Some(true) {
             actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(key)));
         }
-        ui.close_current_popup();
-    }
+        answer.is_some()
+    });
 }
 
 #[cfg(feature = "native")]
@@ -270,10 +263,8 @@ mod tests {
             h.draw(|ui| {
                 ui.window("Material").build(|| {
                     let id = "Discard shader edits?###test-discard";
-                    if ask {
-                        ui.open_popup(id);
-                    }
-                    discard_draft(ui, id, key, &mut actions);
+                    let mut want = ask || ui.is_popup_open(id);
+                    discard_draft(ui, id, &mut want, key, &mut actions);
                 });
             }).unwrap();
             for action in actions {

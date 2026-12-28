@@ -407,8 +407,8 @@ pub(in crate::ui) fn facts(app: &App, t: &TagEntry) -> (String, String) {
     (words.join(" \u{b7} "), dev)
 }
 
-/// Show the tag's kind editor, or nothing: the frame it picks the form the
-/// page moves there (`screens::tag::views`).
+/// Draw the views hosted in the tag document. Dedicated editors own
+/// their screens and fall back to Form here.
 #[cfg(feature = "native")]
 pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
     let doc = app.shown_tags();
@@ -423,14 +423,16 @@ pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagI
     if view.id == super::clouds_tab::TAB {
         // The Clouds tab draws with the app mutable: it opens the World.
         super::clouds_tab::tab(ui, app, id);
-    } else {
+    } else if group == crate::app::fx::SKY {
         let mut cx = fields::rich::ViewCx {
             gpu,
             pictures,
             panel: &mut st.panel,
             fx: &mut st.fx,
         };
-        (view.draw)(ui, app, id, &mut cx, actions);
+        fields::fx::sky::draw_sky(ui, app, id, &mut cx, actions);
+    } else {
+        st.panel.settings.tab = fields::rich::DATA_TAB.to_owned();
     }
     st.panel.store(app);
 }

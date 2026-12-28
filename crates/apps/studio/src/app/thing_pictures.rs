@@ -27,12 +27,12 @@ use editor_core::MapSource;
 use level_palettes::{Entry, Kind, Palette, Place, Source};
 use level_read::sight::Standing;
 use map::{FourCC, Map, TagId, TagQuery};
-use scenario_edit::native_view::preview;
+use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use tags::localization::StringId;
 use tags::object::Context;
 use tags::repo::TagKey;
 
-use super::App;
+use super::{App, attach};
 use super::map_pack::Picture;
 use super::flat_picture::bitmap_picture;
 use super::store_models::{self, StoreHome};
@@ -40,7 +40,7 @@ use super::tags_side::{Job, Located, Thumb, ThumbCache, ThumbKey};
 use draw::{Skin, Tri};
 
 /// Goes up when a thing is drawn another way, so the kept ones are not used.
-const RULES: u32 = 2;
+const RULES: u32 = 4;
 /// Pictures the worker has waiting at once.
 const WAITING: usize = 6;
 /// Pictures held before the store starts again (they are on disk).
@@ -362,7 +362,7 @@ impl Desk {
             sight.faces.iter().map(|f| Tri { at: f.corners.map(|c| c.position), uv: f.corners.map(|c| c.uv), skin: f.skin }).collect();
         let skins: Vec<Option<Skin>> =
             sight.skins.into_iter().map(|s| s.picture.and_then(|p| Skin::new(p.width, p.height, p.rgba, s.cut_out))).collect();
-        draw::thing(&tris, &skins, size)
+        draw::thing(&tris, &skins, size, 1.0)
     }
 
     fn ground(&mut self, source: &'static ground_edit::materials::Source) -> Result<Picture, String> {
@@ -431,48 +431,74 @@ fn model<R: Read + Seek>(
         *ctx = Some(Context::read(map).map_err(|e| format!("the map's tags: {e}"))?);
     }
     let ctx = ctx.as_ref().ok_or("no tags")?;
-    let piece = match &group.0 {
-        b"mode" => preview::render_model(map, files, id)?,
+    let pieces = match &group.0 {
+        b"mode" => vec![(preview::render_model(map, files, id)?, Matrix::IDENTITY)],
         b"hlmt" => {
             let model = ctx.resolve_model(id, StringId(0)).map_err(|e| format!("the model: {e}"))?;
             let shape = model.render_model.ok_or("it has no render model")?;
-            preview::render_model(map, files, shape.id)?
+            vec![(preview::render_model(map, files, shape.id)?, Matrix::IDENTITY)]
         }
-        _ => preview::object(map, ctx, files, id, None)?,
+        _ => attach::object_at_rest(map, ctx, files, id, None, &mut Vec::new())?,
     };
-    thumbnail(map, files, &piece, leafy, size)
+    thumbnail_assembly(map, files, &pieces, leafy, size)
 }
 
 /// A model at rest in Studio light, using the base textures of its materials.
 pub(crate) fn thumbnail<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
-    piece: &preview::Piece,
+    piece: &Piece,
     leafy: bool,
     size: [u32; 2],
 ) -> Result<Picture, String> {
-    let through = preview::see_through_maps(map, files, piece).unwrap_or_default();
-    let model = &piece.model.model;
+    draw_thumbnail(map, files, [(piece, Matrix::IDENTITY)], leafy, size)
+}
+
+/// A model and its variant's attachments in one Studio-lit thumbnail.
+pub(crate) fn thumbnail_assembly<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    pieces: &[(Piece, Matrix)],
+    leafy: bool,
+    size: [u32; 2],
+) -> Result<Picture, String> {
+    draw_thumbnail(map, files, pieces.iter().map(|(piece, at)| (piece, *at)), leafy, size)
+}
+
+fn draw_thumbnail<'a, R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    pieces: impl IntoIterator<Item = (&'a Piece, Matrix)>,
+    leafy: bool,
+    size: [u32; 2],
+) -> Result<Picture, String> {
+    let mut pieces = pieces.into_iter().peekable();
+    let value = pieces.peek().and_then(|(root, _)| root.base_value());
+    let gain = super::object_light::auto_brightness(value) / super::object_light::DEFAULT_BRIGHTNESS;
     let (mut tris, mut skins) = (Vec::new(), Vec::new());
-    let mut known: HashMap<(u16, bool), Option<usize>> = HashMap::new();
-    let parts = model.draws.iter().map(|d| (d, false)).chain(model.transparents.iter().map(|d| (d, true)));
-    for (part, clear) in parts {
-        let skin = *known.entry((part.material, clear)).or_insert_with(|| {
-            let image = if clear { through.get(&part.material) } else { piece.model.base_map(part.material) };
-            let skin = image.and_then(|i| Skin::new(i.width, i.height, i.rgba.clone(), clear || leafy));
-            (!clear || skin.as_ref().is_some_and(|s| s.holes)).then(|| {
-                skins.push(skin);
-                skins.len() - 1
-            })
-        });
-        let from = part.first_index as usize;
-        let (Some(skin), Some(corners)) = (skin, model.indices.get(from..from + part.index_count as usize)) else { continue };
-        for t in corners.as_chunks::<3>().0 {
-            let [Some(a), Some(b), Some(c)] = t.map(|i| model.vertices.get(i as usize)) else { continue };
-            tris.push(Tri { at: [a, b, c].map(|v| v.position), uv: [a, b, c].map(|v| v.uv), skin });
+    for (piece, at) in pieces {
+        let through = preview::see_through_maps(map, files, piece).unwrap_or_default();
+        let model = &piece.model.model;
+        let mut known: HashMap<(u16, bool), Option<usize>> = HashMap::new();
+        let parts = model.draws.iter().map(|d| (d, false)).chain(model.transparents.iter().map(|d| (d, true)));
+        for (part, clear) in parts {
+            let skin = *known.entry((part.material, clear)).or_insert_with(|| {
+                let image = if clear { through.get(&part.material) } else { piece.model.base_map(part.material) };
+                let skin = image.and_then(|i| Skin::new(i.width, i.height, i.rgba.clone(), clear || leafy));
+                (!clear || skin.as_ref().is_some_and(|s| s.holes)).then(|| {
+                    skins.push(skin);
+                    skins.len() - 1
+                })
+            });
+            let from = part.first_index as usize;
+            let (Some(skin), Some(corners)) = (skin, model.indices.get(from..from + part.index_count as usize)) else { continue };
+            for t in corners.as_chunks::<3>().0 {
+                let [Some(a), Some(b), Some(c)] = t.map(|i| model.vertices.get(i as usize)) else { continue };
+                tris.push(Tri { at: [a, b, c].map(|v| at.point(v.position)), uv: [a, b, c].map(|v| v.uv), skin });
+            }
         }
     }
-    draw::thing(&tris, &skins, size)
+    draw::thing(&tris, &skins, size, gain)
 }
 
 #[cfg(test)]

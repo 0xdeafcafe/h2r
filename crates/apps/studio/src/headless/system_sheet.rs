@@ -90,7 +90,7 @@ fn studio_kit_layout_matches_drawing_at_both_scales() {
                     };
                     Button::new("bake", "Bake", "Bake this area").show(ui);
                     assert_eq!(extent(), [(ui.calc_text_size("Bake")[0] + 18.0).ceil(), 20.0]);
-                    Button::new("place", "Place", "Place here").dialog(ui).show(ui);
+                    Button::new("place", "Place", "Place here").wide(ui).show(ui);
                     assert_eq!(extent(), [80.0, 24.0]);
                     Tool::new("ground", Icon::Ground, "Ground", "Shape ground").show(ui);
                     assert_eq!(extent(), [24.0; 2]);

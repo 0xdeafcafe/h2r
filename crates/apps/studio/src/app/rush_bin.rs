@@ -125,7 +125,8 @@ mod tests {
 
     #[test]
     fn rush_search_order_prefers_homebrew_then_local_then_path() {
-        let dirs = search_dirs("/usr/bin:/opt/homebrew/bin:/bin".as_ref(), Some(Path::new("/Users/u")));
+        let path = std::env::join_paths(["/usr/bin", "/opt/homebrew/bin", "/bin"]).unwrap();
+        let dirs = search_dirs(&path, Some(Path::new("/Users/u")));
         let want: Vec<PathBuf> =
             ["/opt/homebrew/bin", "/Users/u/.local/bin", "/usr/bin", "/bin", "/usr/local/bin", "/Users/u/.cargo/bin"]
                 .map(PathBuf::from)

@@ -87,7 +87,7 @@ impl Panes {
     }
 }
 
-/// The curve that is open, still the older editor's drawing.
+/// The docked curve editor shared with Material.
 fn curve(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
