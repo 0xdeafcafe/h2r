@@ -27,9 +27,9 @@ use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::rename::{self, Draft};
-use crate::ui::kit::tile::{THUMB_ROW_H, ThumbRow, thumb_row_with};
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::rename::Draft;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::text;
 use crate::ui::screens::parts::{Held, button, says, words_in};
@@ -123,7 +123,7 @@ impl Presets {
         let ui = cx.ui;
         let none = wrong.or(cx.app.game_setup.presets.selected.is_none().then_some("Pick a preset first"));
         let full = (count >= MAX_PRESETS).then(|| format!("A game type holds at most {MAX_PRESETS} presets"));
-        let find_w = area.width().min(size::FACT_LABEL[1]);
+        let find_w = area.width().min(size::PRESET_SEARCH);
         bar::pane_bar(ui, "preset-tools", area.width(), find_w, |end, width| match end {
             bar::End::Left => {
                 let new = Tool::new("preset-new", Icon::Add, "New preset", "Starts with the game type's own values");
@@ -177,7 +177,7 @@ impl Presets {
                 }
                 found = true;
                 if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.1 == p.name && draft.of.0 == cx.app.rules.display_name()) {
-                    if draft.row_checked(ui, "preset-row-name", THUMB_ROW_H, |name| cx.app.rename_preset(&p.name, name)).is_some() {
+                    if draft.row_checked(ui, "preset-row-name", size::TWO_LINE_ROW, |name| cx.app.rename_preset(&p.name, name)).is_some() {
                         self.naming = None;
                     }
                     continue;
@@ -188,9 +188,10 @@ impl Presets {
                 let on = selected.as_ref() == Some(&p.name);
                 let id = format!("preset-{}", p.name);
                 let tip = Tip::new(&p.name, "Shows this preset's options").note(&details).key(Bound::Focused("Return"));
-                let row = ThumbRow { thumb: None, title: &p.name, meta: description, chips: &[], trailing: None, selected: on };
-                let (_, hit) = thumb_row_with(ui, &id, row, &tip);
-                let mut rename = rename::requested(ui, &hit);
+                let row = Row::new(&id, &p.name).subtitle(description).icon(Icon::Rules).selected(on, cx.focused).show(ui);
+                tips::last(ui, &tip);
+                let hit = row.at;
+                let mut rename = row.rename;
                 let mut play = no_level.is_none() && hit.key(ui, Key::F7) && ui.is_key_pressed_with_repeat(Key::F7, false);
                 if let Some(_menu) = menu::context(ui, &id, &hit) {
                     rename |= MenuRow::new("preset-row-rename", "Rename").does("Changes the name players pick").key(Bound::Own("F2")).show(ui);

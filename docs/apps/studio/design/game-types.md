@@ -31,7 +31,9 @@ A game type is one `.rules` file. It opens here from **Game > Game types**, from
 a package and from **Open**. **Match** and **Script** share the open file and Save. The API and saved
 workspaces call them `presets` and `rules`. Match puts the preset list and
 test levels on the left, the picked preset's options on the right, and
-the level and starting light between them. **Flags** toggles the match
+the level and starting light between them. Preset rows show the name and
+description. Test level rows show a 64 × 36 point picture when available.
+**Flags** toggles the match
 markers. **View** frames the level or an objective. **Map setup** keeps the level's
 own settings separate ([game-setup.md](../game-setup.md#game-type-page)).
 
@@ -70,7 +72,7 @@ whether a host can grant each one.
 |---|---|
 | Typing a name or a `.` | The list of what can go there, the likeliest first, with the picked one's documentation under it. In a string that wants a tag, the paths of the open map's |
 | Under the pointer | What a name is and does. On an underlined part, the problem first |
-| Beside a line | A dot when it has a problem |
+| Beside a line | Its number and, in a separate gutter, the severity of its worst problem |
 | After a line, faint | The names of a call's arguments, a setting read out, what a handler costs |
 | After the `rules` line | **Check** shows that pane, **Run in game** reloads |
 | ⌘ and a click on a name | Goes to where it is declared |

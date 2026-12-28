@@ -4,7 +4,7 @@
 use scenario_edit::BlockKind;
 
 use crate::app::App;
-use crate::ui::kit::card::{self, Card};
+use crate::ui::kit::card::{Card, PicturedChoice};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -62,9 +62,11 @@ impl Levels {
         levels.sort_by_cached_key(|l| (!l.current, l.name.to_lowercase()));
         let off = cx.app.test_level_off();
         let width = ui.content_region_avail()[0];
+        let format = PicturedChoice::TestLevel;
+        let room = [width, format.height()];
         for level in levels {
             let id = format!("rules-level-{}", level.map);
-            let picture = if ui.is_rect_visible([width, card::CHOICE]) {
+            let picture = if ui.is_rect_visible(room) {
                 level.picture.as_ref().and_then(|pic| {
                     let texture = cx.studio.map_list.picture(cx.gpu, &id, pic)?;
                     Some((texture, [pic.width, pic.height]))
@@ -85,12 +87,7 @@ impl Levels {
                 selected: level.current,
                 off,
             };
-            let hit = match picture {
-                Some(picture) => card.drawn(ui, width, size::VALUE_ROW_INLINE, |[x, y], [w, h]| {
-                    card::cover(ui, picture, [x - 0.5 * w, y - 0.5 * h], [x + 0.5 * w, y + 0.5 * h], [0.5; 2]);
-                }),
-                None => card.choice(ui, width),
-            };
+            let hit = card.pictured(ui, room, format, picture);
             if hit.clicked && !level.current && off.is_none() {
                 level.open(cx.app, cx.actions);
             }
@@ -132,7 +129,7 @@ mod tests {
         app.rules.set_text(draft.clone());
         h.frames(&mut app, 4).unwrap();
         let ([_, top, _, bottom], _) = h.scene.find("###rules-level-alpha").unwrap();
-        assert_eq!(bottom - top, crate::ui::kit::card::CHOICE);
+        assert_eq!(bottom - top, super::PicturedChoice::TestLevel.height());
         assert!(h.scene.find("###rules-level-mission").is_err());
         let click = |id: &str| Step::Click(id.into(), Button::Left);
         h.step(&mut app, &click("##rules-level-find")).unwrap();

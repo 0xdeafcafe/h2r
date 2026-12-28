@@ -300,7 +300,7 @@ impl Screen for GameType {
             Pane::new("options", "Options", Icon::Settings, Place::Right),
             Pane::new("check", "Check", Icon::Done, Place::Right),
             Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
-            Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(size::LEVEL_CARD),
+            Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(size::SCENARIOS_PANE),
             Pane::new("game", "In the game", Icon::Console, Place::Foot),
         ]
     }
