@@ -1870,10 +1870,11 @@ mod package_dialog_tests {
         h.capture(&mut app, 3).unwrap();
         h.step(&mut app, &Step::Type("Review".into())).unwrap();
         h.step(&mut app, &Step::Wait(2)).unwrap();
+        assert_eq!(app.edits.picker.as_ref().unwrap().new_name, "Review");
         assert!(audit::forms().errors.is_empty());
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
         h.step(&mut app, &Step::Wait(2)).unwrap();
-        assert!(!audit::forms().errors.is_empty());
+        assert!(audit::forms().errors.iter().any(|why| why == "Package ID review already exists"));
         h.step(&mut app, &Step::Click("##edit-target-find".into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Type("missing".into())).unwrap();
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();

@@ -619,9 +619,9 @@ fn a_sound_and_the_map_keep_two_stacks() {
     assert!(redrawn(&app) && app.session.can_redo());
 }
 
-/// No window module draws an Undo or Redo button of its own: each runs
-/// `Action::UndoDoc` or `Action::RedoDoc` on its document, and the header's
-/// the front one's (docs/apps/studio/studio-flow.md, "Shared patterns").
+/// Each document's Undo and Redo run `Action::UndoDoc` or
+/// `Action::RedoDoc`, and the header steps the front document.
+/// A control with its own local history must step the history it names.
 #[test]
 fn every_undo_button_runs_undo_doc() {
     /// What draws a button with a word on it, here and in the kit. The body
@@ -672,6 +672,18 @@ fn every_undo_button_runs_undo_doc() {
             if line.contains("\"training-undo\"") {
                 assert!(rest.contains("asked = Some(Does::Undo)") && source.contains("act(TrainingAction::Undo)"),
                     "Training's Undo must step its setup history");
+                continue;
+            }
+            let local = [
+                ("\"recordings-undo\"", "if undo && let Err(why) = cx.app.profiler.undo_recording()"),
+                ("\"device-undo-team\"", "&& let Some(before) = previous.pop()"),
+                ("\"package-note-undo\"", "cx.app.assistants.undo_notes(package, before, after)"),
+                ("\"vr-undo-measurement\"", "asked = Some(Does::UndoMeasurement)"),
+                ("\"running-undo\"", "asked = Some(Does::Undo)"),
+                ("\"upscale-undo\"", "cx.app.upscale.undo_exclusion()"),
+            ];
+            if let Some((id, step)) = local.into_iter().find(|(id, _)| line.contains(*id)) {
+                assert!(rest.contains(step), "{} must step its local history", id);
                 continue;
             }
             // What the `if` that draws it does, to the line that closes it.

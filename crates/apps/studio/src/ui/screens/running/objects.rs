@@ -103,7 +103,7 @@ fn team(r: &ObjectRow) -> String {
 }
 
 pub(super) fn position(at: Option<[f64; 3]>) -> String {
-    at.map_or_else(String::new, |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"))
+    at.map_or_else(|| "-".to_owned(), |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"))
 }
 
 /// The rows by column `by` of [`COLUMNS`], from the top `down` or from the

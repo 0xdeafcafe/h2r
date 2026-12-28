@@ -169,7 +169,7 @@ pub(super) fn packages(d: &Body<'_>, app: &App, picker: &mut Picker, from: Optio
                 field,
                 "The new package's name",
                 &mut picker.new_name,
-                std::mem::take(&mut picker.focus),
+                &mut picker.focus,
                 issue.as_deref(),
             );
             if typed {

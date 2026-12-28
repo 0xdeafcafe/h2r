@@ -411,7 +411,9 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Click("###paint-layer-0".into(), Mouse::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("###paint-repeat-field").is_ok());
+        let coat = app.coat().unwrap();
+        let repeat = level_objects::ground::units_per_repeat(coat.materials.iter().map(|m| &m.name));
+        assert!(h.scene.find(&format!("{repeat} units###paint-repeat-value")).is_ok());
         h.step(&mut app, &Step::Click("###paint-plant-brush".into(), Mouse::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(app.paints_things());

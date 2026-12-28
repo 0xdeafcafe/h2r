@@ -824,12 +824,14 @@ fn lightmap_settings_share_one_grid_in_both_themes() {
             app.open_tool_page(LinkPage::GenerateLightmaps);
             for _ in 0..4 { h.frame(&mut app, 1.0/60.0).unwrap(); }
             let bounds = |id: &str| h.scene.find(id).unwrap().0;
+            let title = bounds("Bake lightmaps###lq-title");
+            assert_eq!(title[3] - title[1], size::PANE_TITLE);
             let memory = bounds("###lq-memory");
             let skip = bounds("###lq-skip");
             assert_eq!(memory[0], skip[0], "Memory and Skip share the inspector column");
             for id in ["###lq-tier", "###lq-memory", "###lq-scope"] {
                 let bounds = bounds(id);
-                assert_eq!(bounds[3] - bounds[1], size::field(), "{id}");
+                assert_eq!(bounds[3] - bounds[1], size::FIELD, "{id}");
             }
             let first = bounds("###lq-tier");
             let last = bounds("###lq-tier-2");

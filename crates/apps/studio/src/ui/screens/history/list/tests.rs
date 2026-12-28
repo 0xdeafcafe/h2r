@@ -77,9 +77,12 @@ fn of_twenty_thousand_rows_only_those_in_sight_are_drawn() {
 fn a_waiting_edit_has_the_same_metadata_as_a_saved_edit() {
     let mut entry = entry("waiting", NOW, Stands::Waiting);
     entry.by = "Relay".into();
-    assert_eq!(about(&entry), format!("{} · 1 edit · Relay", hour(NOW)));
+    let one_edit = format!("Relay, {}", hour(NOW));
+    assert_eq!(about(&entry), one_edit);
     entry.stands = Stands::Kept;
-    assert_eq!(about(&entry), format!("{} · 1 edit · Relay", hour(NOW)));
+    assert_eq!(about(&entry), one_edit);
+    entry.edits = 2;
+    assert_eq!(about(&entry), format!("{one_edit} · 2 edits"));
 }
 
 #[test]

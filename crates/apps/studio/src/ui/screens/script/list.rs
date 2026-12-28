@@ -394,7 +394,9 @@ mod tests {
             h.frames(app, 3).unwrap();
         };
         let main = "pane-scripts-scripts>###script-Script(1)";
-        press(&mut h, &mut app, "###scripts-group-1");
+        press(&mut h, &mut app, "###scripts-group");
+        h.step(&mut app, &Step::Click("###menu-scripts-group-1".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
         press(&mut h, &mut app, "###scripts-group-start");
         assert!(h.scene.find(main).is_err());
         press(&mut h, &mut app, "##scripts-find");

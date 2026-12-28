@@ -628,13 +628,13 @@ impl Hand for Volume {
         let off = app.session.volume_add_refusal(VolumeKind::Trigger);
         let words = if count == 0 { "No trigger volumes" } else { "No volume selected" };
         let hint = if count > 0 { "Choose a trigger in Level." } else { "" };
-        let (hint, act, action) = match off.as_deref() {
-            None => (hint, Some(("Add trigger", "Put a trigger box where the camera looks")), Some(Action::AddVolume { frame: None, kill: false })),
-            Some(scenario_edit::GROWTH_OFF) => ("The level needs room for a trigger.",
+        let (id, hint, act, action) = match off.as_deref() {
+            None => ("volume-empty", hint, Some(("Add trigger", "Put a trigger box where the camera looks")), Some(Action::AddVolume { frame: None, kill: false })),
+            Some(scenario_edit::GROWTH_OFF) => ("volume-allow-growth", "The level needs room for a trigger.",
                 Some(("Allow growth", "Let the level's full lists grow")), Some(Action::SetAllowGrowth(true))),
-            Some(why) => (why, None, None),
+            Some(why) => ("volume-empty", why, None, None),
         };
-        if feedback::empty(cx.ui, "volume-empty", Icon::Volume, words, hint, act, cx.room)
+        if feedback::empty(cx.ui, id, Icon::Volume, words, hint, act, cx.room)
             && let Some(action) = action
         {
             cx.actions.push(action);
@@ -696,13 +696,15 @@ mod volume_tests {
         let (mut app, ..) = tag_tests::opened_with_registry(&temp.0, tag_tests::map_at_end(), tag_tests::registry());
         app.dispatch(Action::SelectVolume(None));
         let mut h = window(&mut app, WorldTool::Volume);
+        h.studio.shell.reveal(&mut app, VOLUME_EMPTY);
+        h.frames(&mut app, 2).unwrap();
         let before = app.session.volumes().unwrap().triggers.len();
         assert!(h.scene.find("tools-world>Trigger###volume-add-kind").is_ok());
         assert!(h.scene.find("tools-world>###volume-faces").is_ok(), "the disabled segment keeps its ID");
 
-        let empty = "pane-world-volume-empty>###volume-empty";
+        let empty = "pane-world-volume-empty>Add trigger###volume-empty";
         assert_eq!(app.session.volume_add_refusal(VolumeKind::Trigger).as_deref(), Some(scenario_edit::GROWTH_OFF));
-        press(&mut h, &mut app, empty);
+        press(&mut h, &mut app, "pane-world-volume-empty>Allow growth###volume-allow-growth");
         assert!(app.session.allow_growth());
         assert_eq!(app.session.volumes().unwrap().triggers.len(), before, "allowing growth adds nothing");
         assert_eq!(app.session.volume_add_refusal(VolumeKind::Trigger), None);

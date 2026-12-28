@@ -409,7 +409,7 @@ mod tests {
                     }).unwrap();
                     let grids: Vec<_> = h.controls.iter().filter_map(|d| d.row.map(|r| r.grid)).collect();
                     assert_eq!(grids.len(), 6);
-                    assert_eq!(grids[0].icon, edge);
+                    assert_eq!(grids[0].icon, edge + super::super::row::row_inset());
                     assert_eq!(grids[1].arrow, grids[0].icon);
                     assert_eq!(grids[3].arrow, grids[1].icon);
                     assert_eq!(grids[3].name, grids[4].name);

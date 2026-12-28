@@ -10,8 +10,8 @@ use crate::asset_maker::Route;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
 
-const MOSS: &str = "##maker-shelf-mine>###maker-shelf-picture-0";
-const RETICLE: &str = "##maker-shelf-other>###maker-shelf-picture-0";
+const MOSS: &str = "moss###maker-shelf-picture-0";
+const RETICLE: &str = "reticle###maker-shelf-picture-0";
 const OPEN_PACKAGE: &str = "###maker-shelf-package";
 const OPEN: &str = "###menu-maker-shelf-open";
 const BLANK: &str = "###menu-maker-shelf-blank";

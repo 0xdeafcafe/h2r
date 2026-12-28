@@ -393,7 +393,7 @@ mod tests {
     fn a_device_menu_plays_on_its_own_device() {
         state("list-menu", stand_in::board, |h, app, asked| {
             let ([_, top, _, bottom], _) = h.scene.find("###device-phone").unwrap();
-            assert!((20.0..=22.0).contains(&(bottom - top)));
+            assert_eq!(bottom - top, crate::ui::kit::device::ROW_HEIGHT);
             h.step(app, &Step::Click("###device-phone".into(), Mouse::Right)).unwrap();
             h.step(app, &Step::Click("###menu-device-menu-play".into(), Mouse::Left)).unwrap();
             h.frames(app, 2).unwrap();

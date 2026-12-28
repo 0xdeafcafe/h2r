@@ -609,6 +609,7 @@ fn effect_lamp_changes_the_level_light_and_keeps_the_preview_in_place() {
     }
     let lit = app.lit();
     let backdrop = app.model_view.backdrop;
+    h.step(&mut app, &Step::Click("pane-effect-properties>###effect-preview-settings".into(), Mouse::Left)).unwrap();
     let picker = "pane-effect-properties>###effect-backdrop";
     let before = h.scene.find(picker).unwrap().0;
     h.step(&mut app, &Step::Click("tools-effect>##world-light".into(), Mouse::Left)).unwrap();
