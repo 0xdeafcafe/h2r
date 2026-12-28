@@ -154,6 +154,10 @@ fn face(app: &mut App, p: &P) -> Reply {
         let address = FaceAddr::parse(&rest).map_err(|why| err(code::INVALID_PARAMS, why))?.address();
         app.open_world().map_err(|why| err(code::REFUSED, why))?;
         app.take_world_tool(crate::app::world_tool::WorldTool::Inspect).map_err(|why| err(code::REFUSED, why))?;
+        // One that is in hand already is looked at from where the person is.
+        if app.pairing.inspect.landed.as_ref() != Some(&address) {
+            app.frame_inspected(&result);
+        }
         let state = &mut app.pairing.inspect;
         state.lens = 0;
         state.focus_face = None;

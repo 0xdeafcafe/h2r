@@ -32,7 +32,8 @@ pixels (default `[960,540]`) and `bsp` (default 0). The answer has
 `asked: false`, the selected address, lens and other hits. It excludes
 objects, instanced geometry, colour and renderer passes.
 `inspect.face {"address":"game:face/0/c0/0/0","show":true}` opens an existing
-face from the level without needing a running game. Omit `show` to read
+face from the level without needing a running game. The camera goes to the
+front of a face that was not in hand. Omit `show` to read
 without navigating. `inspect.time {"step":5}` sets the step size. See
 [Inspect](../inspect.md) for what the game and level can report.
 
