@@ -1440,6 +1440,11 @@ pub const TABLE: &[Shortcut] = &[
     panel(key(","), X::Mocap, "A frame back"),
     panel(key("."), X::Mocap, "A frame on"),
     panel(key("G"), X::Mocap, "The next part the camera guessed"),
+    panel(key("L"), X::Mocap, "The guess looks right"),
+    panel(key("F"), X::Mocap, "Fix a joint by hand"),
+    panel(key("N"), X::Mocap, "The next joint, while one is fixed by hand"),
+    panel(key("T"), X::Mocap, "Trim to the action"),
+    panel(key("O"), X::Mocap, "Yours, or the one it takes the place of"),
     panel(key("B"), X::Mocap, "Show the bones"),
     panel(key("M"), X::Mocap, "Left is right, as in a mirror"),
     // A picture (`ui::screens::picture`).

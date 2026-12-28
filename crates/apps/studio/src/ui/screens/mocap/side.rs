@@ -1,5 +1,6 @@
 //! The panes at the right: the character as he copies you and what the
-//! camera sees of you, what is cleaned of a take, and where the clip goes.
+//! camera sees of you, and what is cleaned of a take. Where the clip goes is in
+//! [`put`](super::put).
 
 use std::collections::BTreeMap;
 
@@ -8,19 +9,17 @@ use mocap::{Clean, FPS, Foot, Hand, Joint};
 use mocap_desk::Rules;
 
 use super::super::model::parts::property;
-use super::super::parts::{Held, fact, inset, says, words_in};
+use super::super::parts::{Held, fact, inset, words_in};
 use super::tracks::{feet, in_hand};
 use super::{act, told};
 use crate::app::App;
-use crate::app::mocap::{Act, PARTS, Step, seen};
-use crate::ui::kit::button::{Button, Tone, check};
-use crate::ui::kit::feedback::Level;
+use crate::app::mocap::{Act, PARTS, seen};
+use crate::ui::kit::button::check;
 use crate::ui::kit::field::{Boxed, Combo, Number, Slider};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Pad};
-use crate::ui::kit::tabs;
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::scroll;
 use crate::ui::pose::{Who, short_name};
@@ -28,13 +27,10 @@ use crate::ui::shell::Cx;
 
 /// The most of the pane his picture takes.
 const COPY: f32 = 0.45;
-const NO_TAKE: &str = "Record a take first";
 /// The most frames a clip's end is joined to its start over.
 const JOIN: f32 = 30.0;
 
 const HANDS: [(&str, Hand); 3] = [("Open", Hand::Open), ("Relaxed", Hand::Relaxed), ("Closed", Hand::Closed)];
-const WHERE: [(&str, &str); 2] =
-    [("Replace a clip", "Yours plays wherever the game plays that one of his"), ("Add a new one", "Beside all of his. Nothing plays it until something names it")];
 
 #[derive(Default)]
 pub(super) struct Side {
@@ -42,7 +38,7 @@ pub(super) struct Side {
     open: BTreeMap<&'static str, bool>,
     /// The name while it is typed.
     typed: Held,
-    held: bool,
+    pub(super) held: bool,
 }
 
 fn yes(on: bool) -> &'static str {
@@ -55,7 +51,7 @@ impl Side {
         std::mem::take(&mut self.held)
     }
 
-    fn band(&mut self, ui: &Ui, id: &'static str, words: &str) -> bool {
+    pub(super) fn band(&mut self, ui: &Ui, id: &'static str, words: &str) -> bool {
         let open = self.open.entry(id).or_insert(true);
         form::band(ui, id, words, "", open);
         *open
@@ -72,14 +68,11 @@ impl Side {
     pub(super) fn you(&mut self, cx: &mut Cx<'_, '_>, who: &Who, pictures: &mut super::pictures::Pictures) {
         let (ui, room) = (cx.ui, cx.room);
         let mut pane = Dock::new(ui, Area::here(ui, room));
-        // On the other pages he is in the picture over the page.
-        if cx.app.mocap.step == Step::SetUp {
-            pane.top((room[1] * COPY).min(room[0]), |area| {
-                let whole = std::mem::replace(&mut cx.room, area.size());
-                pictures.copy(cx, who, area.size());
-                cx.room = whole;
-            });
-        }
+        pane.top((room[1] * COPY).min(room[0]), |area| {
+            let whole = std::mem::replace(&mut cx.room, area.size());
+            pictures.copy(cx, who, area.size());
+            cx.room = whole;
+        });
         pane.fill(|area| {
             scroll(ui, "##mocap-you", area.size(), || {
                 let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
@@ -139,7 +132,7 @@ impl Side {
     }
 
     /// The capture's name, which a new clip has too.
-    fn name(&mut self, ui: &Ui, app: &mut App) {
+    pub(super) fn name(&mut self, ui: &Ui, app: &mut App) {
         let tip = Tip::new("Name", "What it is kept as, and what a new clip is called. Return puts it in");
         let mut name = None;
         property(ui, "mocap-name-row", tip, "", app.mocap.busy().then_some(super::OUT), |w| {
@@ -301,79 +294,12 @@ impl Side {
 
     /// A setting that is on or off.
     #[allow(clippy::too_many_arguments)]
-    fn tick(&mut self, ui: &Ui, app: &mut App, id: &str, name: &str, does: &str, now: bool, of: fn(&mut Clean) -> &mut bool) {
+    pub(super) fn tick(&mut self, ui: &Ui, app: &mut App, id: &str, name: &str, does: &str, now: bool, of: fn(&mut Clean) -> &mut bool) {
         let mut on = now;
         let usual = *of(&mut Clean::default());
         let hit = inset(ui, Pad::sides(space::EDGE, space::ICON), |_| check(ui, id, &Tip::new(name, does), &mut on, now != usual, None));
         if hit {
             self.edit(app, name, |c| *of(c) = on);
         }
-    }
-
-    /// Where the clip goes, what it is, and Save.
-    pub(super) fn put(&mut self, cx: &mut Cx<'_, '_>, who: &Who) {
-        let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##mocap-put", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let clips = cx.app.mocap_clips().unwrap_or_default();
-            let over = cx.app.mocap.put.over;
-            let on = usize::from(over.is_none());
-            let mut to = None;
-            inset(ui, Pad::sides(space::EDGE, space::EDGE), |_| to = tabs::switch(ui, "mocap-where", &WHERE, on).filter(|n| *n != on));
-            match to {
-                Some(0) => match clips.iter().find(|c| c.error.is_none()) {
-                    Some(clip) => act(cx.app, &Act::Over { clip: Some(clip.index) }),
-                    None => cx.app.mocap.said = Some(Err("He has no clip to replace".to_owned())),
-                },
-                Some(_) => act(cx.app, &Act::Over { clip: None }),
-                None => {}
-            }
-            let was = over.and_then(|index| clips.iter().find(|c| c.index == index));
-            if let Who::Here(c) | Who::Away(c, _) = who {
-                fact(ui, "mocap-whose", "Whose", "Picked at the foot of Set up", short_name(&c.name));
-            }
-            match was {
-                Some(clip) => fact(ui, "mocap-over", "Replaces", "Pick another in the list at the left", &clip.name),
-                None => self.name(ui, cx.app),
-            }
-            if let Some(clean) = cx.app.mocap.clean().cloned() {
-                self.tick(ui, cx.app, "mocap-put-loops", "Goes round", "Its end is joined to its start, for a clip that repeats", clean.looping, |c| &mut c.looping);
-            }
-            if self.band(ui, "mocap-check", "Check") {
-                check_of(ui, cx.app, was.map(|c| c.frames));
-            }
-            let off = cx.app.mocap_put_off();
-            let into = format!("Puts it in {}. The clip on your disc is left as it is", cx.app.write_target_name());
-            inset(ui, Pad::sides(space::EDGE, space::EDGE), |w| {
-                let save = Button::new("mocap-save", "Save", &into).icon(Icon::Save).tone(Tone::Primary).big().key(Bound::Shell(crate::app::shortcuts::Command::Save)).off(off);
-                if save.width(w).show(ui) {
-                    act(cx.app, &Act::Put {});
-                }
-            });
-            if let Some(done) = &cx.app.mocap.put.done {
-                says(ui, Level::Info, done);
-            }
-        });
-    }
-}
-
-/// What the clip will be. `was` is the length of the one it replaces.
-fn check_of(ui: &Ui, app: &mut App, was: Option<usize>) {
-    let rig = match app.mocap_rig() {
-        Ok(rig) => rig,
-        Err(why) => return says(ui, Level::Warning, &why),
-    };
-    let long = match (app.mocap_frames(), was) {
-        (Some(now), Some(was)) => format!("{now} frames, was {was}"),
-        (Some(now), None) => format!("{now} frames"),
-        (None, _) if app.mocap.taken().is_none() => NO_TAKE.to_owned(),
-        (None, _) => "Being worked out".to_owned(),
-    };
-    fact(ui, "mocap-long", "Length", "At 30 frames a second, as all of his are", &long);
-    let bones = format!("{} of {} follow you", rig.map.bones.len(), rig.skeleton.bones.len());
-    fact(ui, "mocap-moved", "Bones", "The others stay as they rest on the ones that move", &bones);
-    if !rig.map.missing.is_empty() {
-        let none: Vec<_> = rig.map.missing.iter().map(|p| crate::app::mocap::part_words(*p)).collect();
-        says(ui, Level::Warning, &format!("He has no bone for these: {}", none.join(", ")));
     }
 }

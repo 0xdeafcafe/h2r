@@ -201,36 +201,16 @@ impl Pictures {
     }
 
     fn put(&mut self, gpu: &mut Gpu<'_>, shot: Shot, [w, h]: [u32; 2], rgba: &[u8]) -> Option<()> {
-        if w == 0 || h == 0 || rgba.len() < w as usize * h as usize * 4 {
-            return None;
-        }
-        let extent = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
         if self.person.as_ref().is_none_or(|p| [p.texture.width(), p.texture.height()] != [w, h]) {
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("motion capture picture"),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                // Dear ImGui takes texels as sRGB-encoded already.
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            let id = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())).ok()?;
+            let (texture, id) = texture(gpu, [w, h], rgba)?;
             if let Some(was) = self.person.replace(Held { shot, texture, id }) {
                 let _ = gpu.renderer.unregister_external_texture(was.id);
             }
+            return Some(());
         }
         let held = self.person.as_mut()?;
         held.shot = shot;
-        gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &held.texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            rgba,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
-            extent,
-        );
-        Some(())
+        write(gpu, &held.texture, rgba)
     }
 
     /// Him alone on a clear picture, with what is in his hand.
@@ -574,6 +554,41 @@ fn in_game(app: &mut App) -> Vec<(String, [f32; 4])> {
         (whose.to_owned(), t::LABEL),
         (format!("{head:.1} of {long:.1} s, frame {}", (head * mocap::FPS as f32) as u32 + 1), t::LABEL),
     ]
+}
+
+fn write(gpu: &Gpu<'_>, texture: &wgpu::Texture, rgba: &[u8]) -> Option<()> {
+    let extent = texture.size();
+    if rgba.len() < extent.width as usize * extent.height as usize * 4 {
+        return None;
+    }
+    gpu.queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        rgba,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * extent.width), rows_per_image: Some(extent.height) },
+        extent,
+    );
+    Some(())
+}
+
+/// A picture on the GPU for the page to draw.
+pub(super) fn texture(gpu: &mut Gpu<'_>, [w, h]: [u32; 2], rgba: &[u8]) -> Option<(wgpu::Texture, ExternalTextureId)> {
+    if w == 0 || h == 0 || rgba.len() < w as usize * h as usize * 4 {
+        return None;
+    }
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("motion capture picture"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        // Dear ImGui takes texels as sRGB-encoded already.
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let id = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())).ok()?;
+    write(gpu, &texture, rgba)?;
+    Some((texture, id))
 }
 
 fn you(person: Option<(TextureId, f32)>, mirrored: bool, words: &str) -> Side<'_> {

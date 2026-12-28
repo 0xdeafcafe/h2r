@@ -97,6 +97,8 @@ pub struct Put {
     /// What he has, read once for each character.
     clips: Option<Result<Arc<[AnimSummary]>, String>>,
     graph: Option<Result<Arc<Graph>, String>>,
+    /// The bodies that have his clips.
+    users: Vec<String>,
     /// Those of his clips that were asked for, as the disc has them.
     read: BTreeMap<usize, Result<Arc<AnimDoc>, String>>,
     joining: Option<(Arc<Solved>, Joined, bool, Arc<Joining>)>,
@@ -232,6 +234,18 @@ impl App {
         Ok((graph, put))
     }
 
+    /// The bodies of the level that have his clips, by name.
+    pub(crate) fn mocap_users(&mut self) -> String {
+        let _read = self.mocap_clips();
+        let names = &self.mocap.put.users;
+        match names.as_slice() {
+            [] => "Nobody".to_owned(),
+            [one] => one.clone(),
+            [one, two] => format!("{one}, {two}"),
+            [one, two, rest @ ..] => format!("{one}, {two} and {} more", rest.len()),
+        }
+    }
+
     /// The clips the character has, for the list. What goes over a body that
     /// is moving already, and a grid of aims, are no clips to act out.
     pub(crate) fn mocap_clips(&mut self) -> Result<Arc<[AnimSummary]>, String> {
@@ -240,7 +254,14 @@ impl App {
             return clips.clone();
         }
         let info = self.anim_info(graph).map_err(|e| e.to_string());
-        let clips: Result<Arc<[AnimSummary]>, String> = info.map(|info| info.animations.into_iter().filter(|a| a.kind == "base" && !a.aim_grid).collect());
+        let mut users: Vec<String> = Vec::new();
+        let clips: Result<Arc<[AnimSummary]>, String> = info.map(|info| {
+            users = info.users.iter().map(|u| u.name.rsplit('\\').next().unwrap_or(&u.name).replace('_', " ")).collect();
+            info.animations.into_iter().filter(|a| a.kind == "base" && !a.aim_grid).collect()
+        });
+        users.sort_unstable();
+        users.dedup();
+        self.mocap.put.users = users;
         self.mocap.put.clips = Some(clips.clone());
         clips
     }
