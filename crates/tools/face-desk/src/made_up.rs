@@ -147,7 +147,7 @@ pub fn heard(seconds: f64, quiet: f64) -> Vec<(Observation, Audio)> {
         let look = if time < end { look(time) } else { Look::default() };
         let sound = &pcm[(n * each).min(pcm.len())..((n + 1) * each).min(pcm.len())];
         let audio = Audio { time: (n * each) as f64 / f64::from(SOUND), rate: SOUND, pcm: sound.to_vec() };
-        (Observation { time, face: Some(face(time, look)) }, audio)
+        (Observation { time, duration: None, face: Some(face(time, look)) }, audio)
     };
     (0..((end + quiet) * RATE).round() as usize).map(one).collect()
 }

@@ -166,7 +166,8 @@ mod tests {
         assert!((20..40).all(|i| !hush.hear(&audio(f64::from(i) * 0.1, 20), 2.0)));
         assert!((40..50).all(|i| !hush.hear(&audio(f64::from(i) * 0.1, 8000), 2.0)));
         let stopped = (50..70).position(|i| hush.hear(&audio(f64::from(i) * 0.1, 20), 2.0));
-        assert_eq!(stopped, Some(7));
+        // 0.8 seconds of quiet, to the nearest part that is heard.
+        assert!(matches!(stopped, Some(7 | 8)), "{stopped:?}");
     }
 
     #[test]

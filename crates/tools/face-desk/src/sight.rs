@@ -23,14 +23,6 @@ impl Part {
         }
     }
 
-    /// The groups of a sample that are this part's.
-    fn groups(self) -> &'static [usize] {
-        match self {
-            Self::Mouth => &[0],
-            Self::Brows => &[1, 2],
-            Self::Eyes => &[3, 4],
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,15 +42,21 @@ impl Seen {
     }
 }
 
-/// How well each of [`Part::ALL`] is seen in `sample`.
-pub fn sight(sample: &Sample) -> [Seen; 3] {
-    Part::ALL.map(|part| {
-        let least = part.groups().iter().map(|g| sample.confidence[*g]).fold(1.0, f32::min);
-        match least {
-            c if c >= 0.75 => Seen::Clear,
-            c if c >= 0.45 => Seen::Partly,
-            _ => Seen::No,
-        }
+/// How well each of [`Part::ALL`] is seen in `face`. A head turned far away
+/// hides half of all of them.
+pub fn sight(face: &FaceFrame) -> [Seen; 3] {
+    let p = &face.points;
+    let turned = face.angles[1].unwrap_or_default().abs();
+    let whole = ((1.12 - turned) / 0.46).clamp(0.0, 1.0);
+    let least = [
+        p.inner_lips.confidence.min(p.outer_lips.confidence),
+        p.brows[0].confidence.min(p.brows[1].confidence),
+        p.eyes[0].confidence.min(p.eyes[1].confidence),
+    ];
+    least.map(|seen| match seen * whole {
+        c if c >= 0.75 => Seen::Clear,
+        c if c >= 0.45 => Seen::Partly,
+        _ => Seen::No,
     })
 }
 
@@ -244,6 +242,12 @@ mod tests {
         let heard = Heard::read(&take, &calibration, start, end).unwrap();
         let whys: Vec<_> = guesses(&heard.tracks, &take.observations, start).iter().map(|g| g.why).collect();
         assert_eq!(whys, [Why::Turned, Why::Gone]);
+    }
+
+    #[test]
+    fn a_face_that_looks_away_is_not_seen() {
+        assert_eq!(sight(&made_up::face(0.0, made_up::Look::default())), [Seen::Clear; 3]);
+        assert_eq!(sight(&made_up::face(0.0, made_up::Look { yaw: 1.1, ..Default::default() })), [Seen::No; 3]);
     }
 
     #[test]
