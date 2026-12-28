@@ -81,7 +81,7 @@ impl Materials {
         }
         // render_bridge::native_hud::hud_inputs::function_input. The
         // provider returns one for names outside its switch.
-        let provider = |name| Some(match name {
+        let provider = |name: u32| Some(match name {
             0x0a00_05cf..=0x0a00_05d2 => values[(name - 0x0a00_05cf) as usize],
             0x0900_05ce => if elite { 1.0 } else { 0.0 },
             _ => 1.0,
@@ -204,5 +204,49 @@ impl Pass {
             };
             dst[i] = (out * 255.0).round() as u8;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shaders::psh::bits::*;
+
+    #[test]
+    fn the_material_colours_the_mask_and_tests_its_alpha_before_blending() {
+        let mut words = [0; 60];
+        words[54] = texture_modes([TEX_PROJECT2D, 0, 0, 0]);
+        words[8] = inputs(0, 0, 0, REG_C0);
+        words[9] = final_efg(0, 0, REG_T0 | CHAN_ALPHA, 0);
+        words[43] = 0xff00_78f0;
+        let state = PassState {
+            blend: OverlayBlend::ALPHA,
+            blend_constant: [0.; 4],
+            alpha_test: None,
+            color_write: 0x10101,
+        };
+        let mut pass = Pass::new(&words, state, 1);
+        assert_eq!(pass.shade([0, 255, 0, 0]), None);
+        let pixel = pass.shade([0, 255, 0, 128]).unwrap();
+        assert_eq!(pixel, [0, 120, 240, 128]);
+        let mut dst = [0, 0, 0, 255];
+        pass.blend(&mut dst, pixel);
+        assert_eq!(dst, [0, 60, 120, 255]);
+        pass.state.blend = OverlayBlend::On { source: 1, dest: 0x303, equation: 0x8006 };
+        pass.state.color_write = 1;
+        pass.blend(&mut dst, [20, 40, 100, 128]);
+        assert_eq!(dst, [0, 60, 160, 255]);
+    }
+
+    #[test]
+    fn steady_shields_use_the_players_palette_and_overshield_layers() {
+        let chief = view(false, 0);
+        let rgb = |v: [f32; 3]| v.map(|c| (c * 255.).round() as u8);
+        assert_eq!(chief.scalar(40), Some(1.0));
+        assert_eq!(chief.vector(36), Some([0.; 3]));
+        assert_eq!(rgb(chief.vector(37).unwrap()), [0, 85, 170]);
+        assert_eq!(rgb(chief.vector(38).unwrap()), [0, 120, 240]);
+        assert_eq!(rgb(view(true, 0).vector(38).unwrap()), [156, 70, 193]);
+        assert_eq!(rgb(view(false, 1).vector(38).unwrap()), [255, 0, 0]);
     }
 }

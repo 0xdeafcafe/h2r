@@ -533,7 +533,7 @@ What the picture is drawn at. Nothing here is saved.
 | Heat, Battery | 0 to 100 % |
 | Grenades | How many of each, and which is in the hand |
 | Sight | It looks through the weapon's sight, which hides some pieces and shows others |
-| As the game | Only the pieces the game would draw at this state. Off, every piece is drawn |
+| As the game | On when Studio opens, with a working radar, a full shield and frag grenades selected. Pick a hidden piece in the list. Switch this off to see the alternatives together |
 | Conditions | With **As the game**: the four words of the game's state a piece is shown and hidden by. A known one follows the rows above, the others are set by hand |
 | What the pieces read | The value of each input the HUD's pieces read. One nobody knows is 1 until it is set by hand; its mark puts it back |
 | Drawn with it | The HUDs of a weapon or a vehicle to draw with this one, as the game does. They are looked at and not changed, and the checks find what overlaps |
@@ -574,9 +574,10 @@ it in every split screen.
 ## Limits
 
 One piece is picked at a time, but in the list of a package's HUD, and a drag in the
-picture moves the one whose values show. A HUD piece's turns, curves in time and text
-sizes are not drawn, nor the colours a material works out or the blips of the radar: see
-[hud-editor.md](../../../tools/hud-edit/hud-editor.md#not-modelled). Rounds and
+picture moves the one whose values show. The HUD uses the game's materials for its
+bitmap and text colours. A piece says when Studio can't draw its material.
+The [preview](../../../tools/hud-edit/hud-editor.md#not-modelled) leaves out turns,
+changes over time, text scaling and radar blips. Rounds and
 grenades can't be read from the game, only held in it. A HUD has nothing for a
 team: the colours a team gives it are worked out by its material.
 

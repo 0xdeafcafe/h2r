@@ -347,7 +347,7 @@ impl Flat<'_> {
     /// Hidden alternatives keep their outlines but cannot intercept
     /// another part's click. They can still be picked in the list and moved.
     fn targets(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.parts.len()).rev().filter(|&i| self.parts[i].tone != Tone::Faint || self.picked == Some(i))
+        (0..self.parts.len()).rev().filter(move |&i| self.parts[i].tone != Tone::Faint || self.picked == Some(i))
     }
 
     /// The parts at `p`, the top one first.

@@ -1111,6 +1111,33 @@ mod tests {
         }
     }
 
+    #[test]
+    #[ignore = "needs the owner's disc image (H2_DISC)"]
+    fn disc_settings_checks_compare_draft_captions_to_untouched_words() {
+        let iso = std::env::var_os("H2_DISC")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+        let mut s = UiScreens::default();
+        s.set_disc(Some(&iso));
+        let tag = r"ui\screens\game_shell\settings_screen\settings";
+        s.select(Pick::retail(tag.to_owned())).unwrap();
+        let caption = s.told().into_iter().find(|t| t.piece == "text.1").unwrap();
+        let original = s.shot().unwrap();
+        assert!(original.findings.is_empty(), "{:?}", original.findings);
+        let pixels = original.canvas.rgba.clone();
+        let mut words = caption.words;
+        words[Language::English as usize] = Some("Long caption ".repeat(100));
+        let map = s.map_of(tag);
+        s.set_typed(Typed::from([((map, caption.id), words)]));
+        let draft = s.shot().unwrap();
+        assert!(draft.canvas.rgba != pixels);
+        assert!(draft.findings.iter().any(|f| f.marked() && f.kind == "cut_off"));
+        assert!(s.before().unwrap().canvas.rgba == pixels);
+        assert!(s.checks_in(Say::default()).unwrap().iter().any(Check::marked));
+        s.set_typed(Typed::new());
+        assert!(s.shot().unwrap().findings.is_empty());
+    }
+
     /// The disc supplies retail images and fonts. All focus states of
     /// the four dialogs use the package icon, even before a screen opens.
     #[test]

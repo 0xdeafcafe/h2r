@@ -72,7 +72,7 @@ pub enum Source {
     Known(&'static str),
     /// Set by hand in the state panel.
     Manual,
-    /// Not known: the preview uses 1.
+    /// No dedicated control. A sample value may be overridden by hand.
     Unknown,
 }
 
@@ -238,6 +238,56 @@ pub fn shown_as_engine(state: &[u8], words: [u16; 4], record: Option<GateRecord>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playing_selects_one_grenade_and_tracker_and_keeps_binoculars_separate_from_zoom() {
+        // Word A pairs in Coagulation's ui\hud\masterchief, in bitmap order.
+        let visible = |st: &HudState| {
+            let pairs: [(u16, u16); 8] = [
+                (4, 0x062a), (8, 0x0626), (2, 0x062c),
+                (0x1000, 0x0580), (0x1000, 0x0580), (0x0800, 0x0580),
+                (0x0400, 0), (1, 0x0d80),
+            ];
+            let mut active = Vec::new();
+            for (i, (show, hide)) in pairs.into_iter().enumerate() {
+                let mut state = [0; 20];
+                state[..2].copy_from_slice(&show.to_le_bytes());
+                state[8..10].copy_from_slice(&hide.to_le_bytes());
+                if st.visible(&state, st.masks(), false) {
+                    active.push(i);
+                }
+            }
+            active
+        };
+        let mut st = HudState::playing();
+        assert_eq!(visible(&st), [0, 3, 4, 5]);
+        st.grenade = Grenade::Plasma;
+        assert_eq!(visible(&st), [1, 3, 4, 5]);
+        st.frags = 0;
+        st.plasmas = 0;
+        assert_eq!(visible(&st), [2, 3, 4, 5]);
+        st.words[0] &= !0x0800;
+        assert_eq!(visible(&st), [2, 3, 4, 7]);
+        st.zoomed = true;
+        assert_eq!(visible(&st), [2]);
+        st.words[0] |= 0x0400;
+        assert_eq!(visible(&st), [6]);
+        st.gate = false;
+        assert_eq!(visible(&st).len(), 8);
+    }
+
+    #[test]
+    fn each_weapons_gate_uses_its_own_ammo_threshold() {
+        let mut state = [0; 20];
+        state[4] = 0x10;
+        state[0x11] = 5;
+        let mut st = HudState::playing();
+        st.rounds_loaded = 5;
+        assert!(!st.visible(&state, st.masks(), true));
+        st.rounds_loaded = 4;
+        assert!(st.visible(&state, st.masks(), true));
+        assert!(!st.visible(&state, st.masks(), false));
+    }
 
     /// Word C's threshold bits follow the widget's bytes against the
     /// record (E `0x13ac8f`..`0x13acd3`); without a record it is as given.
