@@ -78,6 +78,7 @@ impl Mix {
                 })?;
                 self.stretch = None;
                 self.picked = vec![id];
+                self.lane = self.track_of(id);
                 Ok(())
             }
         }

@@ -1,6 +1,7 @@
 //! What an editor does to a stretch of time or to some clips: volume, fades,
 //! level, pitch, length, reverse and crossfade. A clip partly in a stretch is
-//! split at its edges first, so the rest of it stays as it was.
+//! split at its edges first, so the rest of it stays as it was; a fade at its
+//! own start or end leaves it whole.
 use super::ops::{Clipboard, Ripple, Selection};
 use super::{Clip, Project};
 use crate::edit::MAX_GAIN_DB;
@@ -129,9 +130,45 @@ impl Project {
         Ok(rows.iter().map(|&r| self.tracks[r].clips.iter().filter(inside).map(|c| c.id).collect()).collect())
     }
 
+    /// A fade in from where a clip starts, or out to where it ends, is that
+    /// clip's own fade: it stays one clip. The clips it is on now, or `None`
+    /// when a row of `sel` has more there or the fade is further in.
+    fn fade_at_end(&mut self, sel: &Selection, change: Change) -> Result<Option<Vec<u64>>, String> {
+        let long = sel.to.saturating_sub(sel.from);
+        let mut on = Vec::new();
+        for row in self.rows_of(sel)? {
+            let mut there = self.tracks[row].clips.iter().filter(|c| c.at < sel.to && c.end() > sel.from);
+            let Some(clip) = there.next() else { continue };
+            let room = clip.frames().saturating_sub(long);
+            let own = match change {
+                Change::FadeIn { .. } => clip.at == sel.from && clip.end() > sel.to && clip.fade_out.len <= room,
+                Change::FadeOut { .. } => clip.end() == sel.to && clip.at < sel.from && clip.fade_in.len <= room,
+                _ => false,
+            };
+            if !own || there.next().is_some() {
+                return Ok(None);
+            }
+            on.push(clip.id);
+        }
+        for &id in &on {
+            let clip = self.clip_mut(id)?;
+            match change {
+                Change::FadeIn { shape } => clip.fade_in = Fade::new(long, shape),
+                Change::FadeOut { shape } => clip.fade_out = Fade::new(long, shape),
+                _ => {}
+            }
+        }
+        Ok((!on.is_empty()).then_some(on))
+    }
+
     /// Does `change` to what it is `on`. The clips it changed.
     pub fn change(&mut self, on: &On, change: Change) -> Result<Vec<u64>, String> {
         change.check()?;
+        if let On::Range(sel) = on
+            && let Some(ids) = self.fade_at_end(sel, change)?
+        {
+            return Ok(ids);
+        }
         let (rows, sel) = match on {
             On::Range(sel) => (self.apart(sel)?, Some(sel)),
             // Each by itself, on its own row.

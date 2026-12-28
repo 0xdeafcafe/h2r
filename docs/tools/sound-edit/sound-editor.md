@@ -94,7 +94,7 @@ of a waveform or one column of a spectrogram.
 | Follow a drag or a knob | `History::amend(name, \|p\| ...)`: part of the last step of that name |
 | Undo, redo | `History::undo`, `History::redo` |
 | Cut, copy, paste, delete | `Project::cut`, `copy`, `paste`, `delete` with a `Selection` and a `Ripple` |
-| Change a stretch or some clips | `Project::change(&on, change)`: volume, fades, level, pitch, length, reverse. `On::Range` cuts the clips at the stretch's edges first |
+| Change a stretch or some clips | `Project::change(&on, change)`: volume, fades, level, pitch, length, reverse. `On::Range` cuts the clips at the stretch's edges first, but a fade at a clip's own start or end is that clip's fade and cuts nothing |
 | Take out, copy what is picked | `Project::take_out(&on, ripple)`, `copy_on(&on)` |
 | Say where the finished sound goes | `project.target`: the sound, the take, its class, distances and pitch |
 | Split, trim, move | `split`, `split_tracks`, `trim`, `trim_to`, `move_clips` |
@@ -241,6 +241,8 @@ opens no audio device without that.
 - `mixdown`, `loop_parts` and `Project::from_sound` work everything out before
   they return, so a long sound holds up the thread they are called on.
 - A split inside a fade ends the fade at the split.
+- The pieces of a clip that was evened out (a normalise effect) keep the gain it
+  had on all of it (`Project::keep_levels`), so a cut changes no loudness.
 - A mix is made at 22,050, 32,000 or 44,100 Hz, the rates a `snd!` names. The
   package build keeps those as they are.
 - Dither is left out when every sample is on a 16-bit step already, so an

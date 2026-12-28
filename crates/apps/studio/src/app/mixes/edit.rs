@@ -170,6 +170,11 @@ fn set_name(name: bool, gain: bool, pan: bool, mute: bool, other: &'static str) 
 }
 
 impl Mix {
+    /// The track `clip` is on.
+    pub fn track_of(&self, clip: u64) -> Option<u64> {
+        self.project().tracks.iter().find(|t| t.clips.iter().any(|c| c.id == clip)).map(|t| t.id)
+    }
+
     /// The clips `on` touches as it is now.
     fn clips_of(&self, on: &On) -> Vec<u64> {
         match on {
@@ -193,7 +198,7 @@ impl Mix {
         if self.clips_of(on).is_empty() {
             return Err("there is no sound there to copy".into());
         }
-        let clips = self.project().copy_on(on)?;
+        let clips = self.project().copy_level(on, &self.pool)?;
         let sounds = clips
             .sources()
             .filter_map(|key| Some((key.to_owned(), self.pool.get(key)?.clone(), self.waves.get(key)?.clone())))
@@ -201,9 +206,21 @@ impl Mix {
         Ok(Copied { clips, sounds })
     }
 
+    /// [`Mix::step`] for what may cut a clip up: the pieces of one that was
+    /// evened out stay as loud as they were.
+    pub(super) fn cutting<T>(&mut self, name: &str, run: Option<u64>, f: impl FnOnce(&mut Project) -> Result<T, String>) -> Result<T, String> {
+        let pool = self.pool.clone();
+        self.step(name, run, |p| {
+            let was = p.clone();
+            let out = f(p)?;
+            p.keep_levels(&was, &pool, &[])?;
+            Ok(out)
+        })
+    }
+
     pub(super) fn cut(&mut self, on: Option<On>) -> Result<(), String> {
         let on = on.unwrap_or_else(|| self.on());
-        self.step("Cut", None, |p| p.take_out(&on, Ripple::Tracks))?;
+        self.cutting("Cut", None, |p| p.take_out(&on, Ripple::Tracks))?;
         self.unpick();
         Ok(())
     }
@@ -216,7 +233,7 @@ impl Mix {
         let over = self.stretch.clone().filter(|_| at.is_none());
         let lane = track.or(over.as_ref().and_then(|s| s.tracks.first().copied())).or(self.lane);
         let at = at.or(over.as_ref().map(|s| s.from)).unwrap_or(self.head);
-        let ids = self.step("Paste", None, |p| {
+        let ids = self.cutting("Paste", None, |p| {
             if let Some(sel) = &over {
                 p.delete(sel, ripple)?;
             }
@@ -236,7 +253,7 @@ impl Mix {
             Edit::Remove { on, ripple } => {
                 let on = picked(on, self);
                 let name = if ripple == Ripple::Off { "Silence" } else { "Delete" };
-                self.step(name, run, |p| p.take_out(&on, ripple))?;
+                self.cutting(name, run, |p| p.take_out(&on, ripple))?;
                 // Silence leaves the stretch, for what is put there next.
                 if ripple == Ripple::Off {
                     self.picked.clear();
@@ -261,19 +278,27 @@ impl Mix {
                 // The rows of a copy are those of its tracks, from the top.
                 let rows = self.project().tracks.iter().map(|t| t.id);
                 let top = rows.filter(|t| sel.tracks.contains(t)).next();
-                let ids = self.step("Copy after", run, |p| p.paste(&held.clips, sel.to, top, Ripple::Tracks))?;
+                let ids = self.cutting("Copy after", run, |p| p.paste(&held.clips, sel.to, top, Ripple::Tracks))?;
                 self.unpick();
                 self.picked.clone_from(&ids);
                 Ok(ids)
             }
             Edit::Keep(sel) => {
                 let sel = sel.or_else(|| self.stretch.clone()).ok_or("pick a stretch of time to keep")?;
-                self.step("Keep only this", run, |p| p.trim_to(&sel))?;
+                self.cutting("Keep only this", run, |p| p.trim_to(&sel))?;
                 Ok(self.clips_of(&On::Range(sel)))
             }
             Edit::Change { on, change } => {
                 let on = picked(on, self);
-                let ids = self.step(change.name(), run, |p| p.change(&on, change))?;
+                let pool = self.pool.clone();
+                let ids = self.step(change.name(), run, |p| {
+                    let was = p.clone();
+                    let ids = p.change(&on, change)?;
+                    // What is being evened out is by itself; the rest stays.
+                    let but: &[u64] = if matches!(change, Change::Level { .. }) { &ids } else { &[] };
+                    p.keep_levels(&was, &pool, but)?;
+                    Ok(ids)
+                })?;
                 // A stretch that got longer is still the stretch.
                 if let (On::Range(_), Change::Stretch { .. }, Some(sel)) = (&on, change, &mut self.stretch)
                     && let Ok(now) = self.history.project().span_of(&ids)
@@ -288,7 +313,7 @@ impl Mix {
                     On::Range(sel) => sel.to - sel.from,
                     On::Clips(_) => u64::from(self.rate()) * ACROSS_MS / 1000,
                 });
-                self.step("Fade across", run, |p| p.fade_across(&on, frames, shape))?;
+                self.cutting("Fade across", run, |p| p.fade_across(&on, frames, shape))?;
                 Ok(self.clips_of(&on))
             }
             Edit::Split { clips, at } => {
@@ -305,7 +330,7 @@ impl Mix {
                 if there.is_empty() {
                     return Err("no clip is at the playhead to cut".into());
                 }
-                self.step("Split", run, |p| there.iter().map(|&c| p.split(c, at)).collect())
+                self.cutting("Split", run, |p| there.iter().map(|&c| p.split(c, at)).collect())
             }
             Edit::Move { clips, by, rows, ripple } => {
                 self.step("Move", run, |p| p.move_clips(&clips, by, rows, ripple))?;

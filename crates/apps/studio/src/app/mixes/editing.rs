@@ -85,9 +85,9 @@ impl Mix {
             Editing::Quiet { selection, threshold_db, minimum, keep } => {
                 let quiet = self.find_quiet(&selection, threshold_db, minimum)?;
                 if let Some(keep) = keep {
-                    self.step("Shorten silence", run, |p| p.shorten_quiet(&selection, &quiet, keep))?;
+                    self.cutting("Shorten silence", run, |p| p.shorten_quiet(&selection, &quiet, keep))?;
                 } else {
-                    self.step("Split at silence", run, |p| p.split_at_quiet(&selection, &quiet))?;
+                    self.cutting("Split at silence", run, |p| p.split_at_quiet(&selection, &quiet))?;
                 }
                 Ok(Vec::new())
             }

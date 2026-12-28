@@ -528,7 +528,9 @@ fn pick(app: &mut App, p: &P) -> Reply {
         Some(On::Clips(clips)) => (None, clips),
         None => (None, Vec::new()),
     };
-    mix.lane = track.or(mix.lane);
+    // As a press on the screen has it: the track of what is picked.
+    let theirs = mix.picked.first().and_then(|c| mix.track_of(*c)).or(mix.stretch.as_ref().and_then(|s| s.tracks.first().copied()));
+    mix.lane = track.or(theirs).or(mix.lane);
     if let Some(head) = head {
         app.mix_seek(id, head, false).map_err(refused)?;
     }
