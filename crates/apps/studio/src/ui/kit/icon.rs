@@ -77,7 +77,7 @@ fn bands(scale: [f32; 2], limit: u32) -> Option<(Vec<Band>, [u32; 2])> {
     // Give the larger framebuffers room across as well as down the texture.
     let preferred_width = sizes.last()?[0]
         .saturating_add(2 * GUTTER)
-        .saturating_mul(20)
+        .saturating_mul(40)
         .max(WIDTH)
         .min(limit);
     let small = |ink| [14.0, VIEW].map(move |side| (texels(side, scale), ink));

@@ -163,6 +163,13 @@ impl Cards {
         self.groups.iter().map(|(_, all)| all.len()).sum()
     }
 
+    /// How many of the things have a change that is picked.
+    pub(super) fn picked(&self, app: &App) -> usize {
+        let things = app.past.holds.things();
+        let all = self.groups.iter().flat_map(|(_, all)| all).filter_map(|n| things.get(*n));
+        all.filter(|h| h.keys.iter().any(|k| app.changes_page.is_picked(k))).count()
+    }
+
     /// The changes of the cards that show, each once.
     pub(super) fn keys(&self, app: &App) -> Vec<RowKey> {
         let mut seen = BTreeSet::new();

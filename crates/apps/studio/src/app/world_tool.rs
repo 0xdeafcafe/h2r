@@ -195,6 +195,8 @@ pub struct WorldState {
     /// palettes name an entry, or `kind:<block>` for a new entry of a block
     /// that has no tag. None before one is picked.
     pub piece: Option<String>,
+    /// Last Library tag put down and number of successful presses on this level.
+    pub(crate) last_piece: Option<(u64, String, usize)>,
     /// The structure is what is worked on: a press on the ground or a wall
     /// picks that part of it. Else it picks nothing.
     pub structure: bool,

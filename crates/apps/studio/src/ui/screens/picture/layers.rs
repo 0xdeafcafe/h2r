@@ -134,8 +134,8 @@ impl Layers {
         let base = nodes.first().map(|n| n.id);
         let only = now.is_some() && now == base && self.more.is_empty();
         let stays = only.then_some(if disc { self.stays } else { "The lowest layer stays" });
-        bar::pane_tools(ui, width, size::TOOL, |end| match end {
-            End::Left => {
+        bar::pane_tools(ui, width, 0.0, |end| {
+            if end == End::Left {
                 if Tool::new("layers-add", Icon::Add, "New layer", "Puts an empty layer over the picked one").key(Bound::None).off(off).show(ui) {
                     ask = Some(Ask::Add);
                 }
@@ -156,8 +156,14 @@ impl Layers {
                         None => {}
                     }
                 }
-            }
-            End::Right => {
+                let shown = node.is_none_or(|n| n.visible);
+                let (name, does) = if shown { ("Hide", "Hides the picked layer. It stays in the picture's file") } else { ("Show", "Shows the picked layer again") };
+                let none = node.is_none().then_some("Pick a layer first");
+                bar::next(ui);
+                if Tool::new("layers-eye", Icon::Show, name, does).key(Bound::None).switch(shown).off(off.or(none)).show(ui) {
+                    ask = node.map(|n| Ask::Hide(n.id));
+                }
+                bar::gap(ui);
                 if Tool::new("layers-remove", Icon::Delete, "Delete", "Takes the picked layers out").key(Bound::None).off(off.or(stays)).show(ui) {
                     ask = Some(Ask::Remove);
                 }

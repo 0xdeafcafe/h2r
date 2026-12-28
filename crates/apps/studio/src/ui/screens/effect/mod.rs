@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use dear_imgui_rs::MouseButton;
-use effect_edit::{CurveId, CurveName, EFFE, Edit, EffectTag, EmitterView, ItemId, Kind, List, Note, Place as When, Reference, TICK, Timeline};
+use effect_edit::{CurveId, CurveName, CurveView, Drive, EFFE, Edit, EffectTag, EmitterView, ItemId, Kind, List, Note, Place as When, Reference, Shape, TICK, Timeline};
 use map::{FourCC, TagId};
 
 use self::alone::{Alone, AloneSide};
@@ -91,12 +91,24 @@ fn front(app: &App, page: Page) -> Option<Front> {
 struct Source {
     view: EmitterView,
     lines: Vec<effect_edit::Line>,
+    /// What each curve was, for those that were changed.
+    was: Vec<Option<Was>>,
+}
+
+/// A curve before it was changed.
+struct Was {
+    bytes: Vec<u8>,
+    drive: Option<Drive>,
+    shape: Shape,
+    line: effect_edit::Line,
 }
 
 /// The effect in front, read.
 struct Open {
     tag: TagId,
     doc: EffectTag,
+    /// The same in each state before this one, the last first.
+    before: Vec<EffectTag>,
     needs: Vec<(String, Option<TagId>)>,
     line: Timeline,
     /// The same as the picture reads it.
@@ -132,7 +144,7 @@ impl Open {
             let key = format!("{}:{}", tags::defs::fourcc_text(k.group), k.path);
             (key.clone(), crate::app::tag_api::find_tag(tags, &key))
         }).collect();
-        Ok(Self { tag, off: tags.refusal(tag), needs, doc, line, read, notes, wrong, sources: RefCell::default() })
+        Ok(Self { tag, off: tags.refusal(tag), before: app.effect_before(tag), needs, doc, line, read, notes, wrong, sources: RefCell::default() })
     }
 
     fn item(&self, id: ItemId) -> Option<&effect_edit::Item> {
@@ -165,7 +177,20 @@ impl Open {
             _ => return None,
         };
         let lines = view.curves.iter().map(|c| self.doc.line(c.id, value::STEPS).ok()).collect::<Option<_>>()?;
-        Some(Source { view, lines })
+        let was = view.curves.iter().map(|c| self.was(c)).collect();
+        Some(Source { view, lines, was })
+    }
+
+    /// What a curve was in the last state that has it another way. A state
+    /// with something else in the item's place says nothing of it.
+    fn was(&self, now: &CurveView) -> Option<Was> {
+        let bytes = self.doc.function(now.id).ok()?.to_bytes();
+        let kind = self.doc.kind(now.id.item).ok()?;
+        self.before.iter().filter(|doc| doc.kind(now.id.item).is_ok_and(|was| was == kind)).find_map(|doc| {
+            let (old, line) = (doc.curve(now.id).ok()?, doc.line(now.id, value::STEPS).ok()?);
+            let was = Was { bytes: doc.function(now.id).ok()?.to_bytes(), drive: old.drive, shape: old.shape, line };
+            (was.bytes != bytes || was.drive != now.drive).then_some(was)
+        })
     }
 }
 
@@ -247,9 +272,7 @@ impl EffectScreen {
             self.line.pick(&items);
         }
         let length = self.length();
-        if !self.trial.game {
-            self.film.step(cx.ui.io().delta_time(), length);
-        }
+        self.film.step(cx.ui.io().delta_time(), length);
         Some(at)
     }
 
@@ -469,9 +492,10 @@ impl Screen for EffectScreen {
             reach(cx, tag);
         }
         match (pane, &self.shown) {
-            ("properties", Some(Shown::Effect(open))) => self.side.draw(cx, open, &mut self.line, &self.film, self.trial.game),
+            ("properties", Some(Shown::Effect(open))) => self.side.draw(cx, open, &mut self.line, &self.film, self.trial.game, &self.beside),
             ("properties", Some(Shown::Alone(alone))) => self.alone.draw(cx, alone),
             ("timeline", Some(Shown::Effect(open))) => {
+                self.line.live = self.trial.game;
                 self.line.draw(cx, open, &mut self.film);
                 self.line.keys(cx, open, self.film.time);
                 if self.line.wants_tag {
@@ -642,6 +666,11 @@ fn effect_lamp_changes_the_level_light_and_keeps_the_preview_in_place() {
     let show = "tools-effect>###effect-show";
     h.step(&mut app, &Step::Click(show.into(), Mouse::Left)).unwrap();
     h.step(&mut app, &Step::Click("###effect-backdrop".into(), Mouse::Left)).unwrap();
+    // The first press beside an open list only closes it.
+    h.step(&mut app, &Step::Click(show.into(), Mouse::Left)).unwrap();
+    for _ in 0..3 {
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+    }
     h.step(&mut app, &Step::Click("tools-effect>##world-light".into(), Mouse::Left)).unwrap();
     h.frame(&mut app, 1.0 / 60.0).unwrap();
     assert_ne!(app.lit(), lit);

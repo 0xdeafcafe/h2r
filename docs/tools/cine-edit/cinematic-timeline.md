@@ -121,6 +121,12 @@ all of it lands, or none.
 
 `ripple` is `off`, `tracks` or `all` where it is taken.
 
+`differs::differs(saved, now)` lists the parts of a document that are not as
+they were saved (`Part`) and whether each was added, changed or taken away
+(`Way`). `differs::put_back` makes one part as it was saved and leaves the
+rest. It refuses, and changes nothing, where the result fails the document's own
+check.
+
 ## The file
 
 `File::save` gives back the text the file had when the document is the one it

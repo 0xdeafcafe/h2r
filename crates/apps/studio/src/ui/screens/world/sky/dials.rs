@@ -224,7 +224,18 @@ impl<'a> Dials<'a> {
                         let (of, step, decimals) = unit(*of);
                         let of = if part == "sun" && field == "strength" { "×" } else { of };
                         let ends = [*lo, said.most.max(*value).min(*hi)];
-                        Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
+                        let field_number = Number::new(&id, tip, w).off(off);
+                        if field == "drift" && part_of(self.sky, part) == "clouds" {
+                            let metres = crate::ui::screens::world::metres::METRES;
+                            let mut speed = *value * metres;
+                            let changed = field_number.ends(ends.map(|v| v * metres)).step(0.1, 1).unit("m/s").show(ui, &mut speed);
+                            if changed {
+                                *value = (speed / metres).clamp(*lo, *hi);
+                            }
+                            changed
+                        } else {
+                            field_number.ends(ends).step(step, decimals).unit(of).show(ui, value)
+                        }
                     }
                     Worth::Colour(value) => {
                         let colour = ColourField::new(&id, tip, w, Kept::Light).strong(STRONGEST).off(off);

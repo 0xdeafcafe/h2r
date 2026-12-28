@@ -419,7 +419,9 @@ impl Model {
             }
         }
         for (key, by) in [(Key::LeftBracket, -1), (Key::RightBracket, 1)] {
-            if ui.is_key_pressed(key) && !f.setup.variants.is_empty() {
+            if ui.is_key_pressed(key) && !f.setup.variants.is_empty()
+                && !(wrapping && self.lay.shows_checker() && !io.key_shift())
+            {
                 let to = f.setup.variant.unwrap_or(0) as isize + by;
                 let to = to.rem_euclid(f.setup.variants.len() as isize) as usize;
                 self.desk.edit(cx.app, f, SetupEdit::Select(Some(to)));

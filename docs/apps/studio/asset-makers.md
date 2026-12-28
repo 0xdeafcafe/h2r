@@ -157,7 +157,7 @@ blank script or a starter. Recent returns to an open document.
 
 For a picture, **From a file** shows the file before it writes anything.
 Choose or drop a picture. Zoom, fit and switch between Colour and Alpha.
-Properties shows the source file, size and transparency, and checks the name, use and destination. **Keep and open** checks
+Properties shows the source file, size, format and transparency, and checks the name, use and destination. **Keep and open** checks
 again, writes the previewed pixels and opens Picture. A marked file from
 the disc is refused. For an existing local destination, the shelf title
 shows **Pictures in** followed by the package name. Each thumbnail shows

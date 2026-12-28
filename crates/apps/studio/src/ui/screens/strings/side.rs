@@ -86,6 +86,12 @@ impl Field {
     }
 }
 
+/// Whether the window's font has the letters of `words`: it has none for
+/// Japanese, Korean or Chinese, and would show a "?" for each.
+pub(super) fn letters_show(words: &str) -> bool {
+    !words.chars().any(|c| matches!(c, '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}'))
+}
+
 /// The corresponding glyph in the font, or its key plate without a disc.
 pub(super) fn line_width(ui: &Ui, sheet: Option<glyphs::Sheet<'_>>, words: &str) -> f32 {
     let side = theme::FONT_SIZE.ceil() + 2.0;
@@ -270,9 +276,18 @@ impl Strings {
                     let key = DraftKey { language: lang.code().to_owned(), ..key.clone() };
                     let draft = cx.app.string_drafts.get(&key);
                     let said = draft.unwrap_or(saved).lines().next().unwrap_or_default();
-                    let note = if draft.is_some() { "Not saved".to_owned() } else { glyph_set::to_tokens(said) };
                     let label = super::language_name(lang);
-                    let detail = format!("Edit the {label} words. {}", glyph_set::to_tokens(said));
+                    let shows = letters_show(said);
+                    let note = match (draft.is_some(), shows) {
+                        (true, _) => "Not saved".to_owned(),
+                        (false, true) => glyph_set::to_tokens(said),
+                        (false, false) => "On disc".to_owned(),
+                    };
+                    let detail = if shows {
+                        format!("Edit the {label} words. {}", glyph_set::to_tokens(said))
+                    } else {
+                        format!("Edit the {label} words. ick's own font has no letters to show them here")
+                    };
                     let hit = Row::new(&format!("string-lang-{}", lang.code()), label)
                         .list().note(&note).does(&detail).selected(selected == lang, cx.focused).show(ui);
                     if hit.clicked || hit.opened {

@@ -373,6 +373,7 @@ mod tests {
         app.stage_picture(&source).unwrap();
         let staged = app.new_asset.staged.as_ref().unwrap();
         assert_eq!((staged.file.as_str(), staged.width, staged.height), ("Relay Paint.png", 8, 4));
+        assert_eq!(staged.format, "PNG");
         assert!(staged.alpha);
         assert_eq!(staged.rgba.as_ref(), rgba.as_slice());
         let revision = staged.revision;

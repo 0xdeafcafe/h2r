@@ -535,6 +535,7 @@ fn playing(src: &str) -> (Arc<Shared>, FakeGuest) {
 /// other game, and one ticked for Slayer alone is not in everything.
 #[test]
 fn a_maps_items_match_the_kind_of_the_script() {
+    use crate::rules::feature::placement_game_for;
     use crate::rules::item_kind::{Named, code};
     use ::rules::builtin;
     use map::scenario_layout::game_types;
@@ -556,6 +557,8 @@ fn a_maps_items_match_the_kind_of_the_script() {
         let name = ::rules::compile(src).unwrap().header.name;
         let got = code(&m, &s, &Named::default());
         assert_eq!(got, Some(want), "{name}");
+        let placement_index = if want == 0 { 4 } else { want };
+        assert_eq!(placement_game_for(&m, Some(&s)), Some(placement_index), "{name}");
         let has = items.map(|slots: [i16; 4]| game_types::first_match(&slots, got).is_some());
         assert_eq!(has, spawns, "{name}");
         // The object still answers with Slayer's body, for the HUD.
@@ -571,22 +574,28 @@ fn a_maps_items_match_the_kind_of_the_script() {
 /// says; with no script to read, and in Firefight, items are Slayer's.
 #[test]
 fn a_machine_that_runs_no_script_matches_items_by_the_records() {
+    use crate::rules::feature::placement_game_for;
     use crate::rules::item_kind::{Named, code};
     let idle = shared(&Local::default(), Box::new(no_fetch));
     let named = Named::default();
     for b in builtins() {
         let (m, _) = script_game(block(prefix(&b.id), 0));
-        let want = ::rules::types::Type::of_engine(b.engine).unwrap().item_code();
+        let ty = ::rules::types::Type::of_engine(b.engine).unwrap();
+        let want = ty.item_code();
         for _ in 0..2 {
             assert_eq!(code(&m, &idle, &named), Some(want), "engine {}", b.engine);
+            assert_eq!(placement_game_for(&m, Some(&idle)), Some(i32::from(ty.engine())));
         }
     }
     let firefight = Ext { script: Script { mode: Mode::Firefight, prefix: [3; 8], options: 0 }, ..Ext::default() };
     for bytes in [[0; LEN], block([9; 8], 0), firefight.encode()] {
         let (m, _) = script_game(bytes);
         assert_eq!(code(&m, &idle, &named), Some(2));
+        assert_eq!(placement_game_for(&m, Some(&idle)), Some(2));
     }
     // Off the script index the engine's own answer stands.
     let (m, _) = guest([0; LEN], SLAYER);
     assert_eq!(code(&m, &idle, &named), None);
+    assert_eq!(placement_game_for(&m, Some(&idle)), Some(SLAYER));
+    assert_eq!(placement_game_for(&m, None), Some(SLAYER));
 }

@@ -98,8 +98,30 @@ fn settings_and_keys_are_listed_by_their_own_letter() {
     assert!(!keys.is_empty() && keys.iter().all(|r| r["kind"] == "help"));
 }
 
-/// With a tag open, `command.list` puts its fields first, best match
-/// first: a label before a path or value; nested list fields carry their
+#[test]
+fn the_window_can_drop_old_searches_and_socket_order_is_the_same() {
+    let dir = Temp::new("command-typing");
+    let mut app = app(&dir);
+    let mut api = Api::new();
+    api.begin_command_bar();
+    for query in ["h", "he", "hel", "hell"] {
+        drop(api.list_commands(&mut app, &json!({"query":query})).unwrap());
+    }
+    let pending = api.list_commands(&mut app, &json!({"query":"hello"})).unwrap();
+    // The following socket request completes after the pending request.
+    let miss = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query":"hello"}));
+    assert_eq!(miss["entries"], json!([]));
+    assert_eq!(pending.take().unwrap().unwrap(), miss);
+    let guide = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query":"getting started"}));
+    assert!(guide["entries"].as_array().unwrap().iter().any(|e| e["id"] == "guide:start"));
+    call(&mut api, &mut app, m::COMMAND_RUN, json!({"query":"getting started", "id":"guide:start"}));
+    assert_eq!(app.guide_page(), "start");
+    let hidden = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query":"shell.front"}));
+    assert!(hidden["entries"].as_array().unwrap().iter().all(|e| e["kind"] != "method" && e["kind"] != "help"));
+}
+
+/// With a tag open, an exact field label ranks before a path or value.
+/// Nested list fields carry their
 /// crumbs; a reference matches by the referenced tag's name; `=` keeps
 /// values only. Running a field row shows and focuses that field in the
 /// Tags tool and clears the panel's search.

@@ -112,6 +112,8 @@ pub struct LibraryUi {
     /// and origin filters while the user is looking at Objects.
     other_text: String,
     objects_active: bool,
+    /// The Library showed Objects when it was last drawn.
+    pub(super) objects_shown: bool,
     other_filters: (usize, usize, Vec<String>),
     cutout_rev: Option<u64>,
     ty: usize,
@@ -1074,7 +1076,6 @@ fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
     );
     match pressed.map(|i| options[i].1) {
         Some(EmptyAction::SetUpLibrary) => {
-            app.frame.library.asked = false;
             app.frame.home_extract = true;
             actions.push(Action::ShowHome);
         }

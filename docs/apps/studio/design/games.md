@@ -94,7 +94,7 @@ multiplayer is listed as the others are.
 | Part | Click | Else |
 |---|---|---|
 | **Add a game...** | Picks a disc image or a map file. A map file adds the folder it is in | A drop anywhere on the page does the same |
-| **Look in a folder...** | Picks a folder, and lists every game in it | |
+| **Look in a folder...** | Picks a folder and lists what is in it, to tick ([below](#looking-in-a-folder)) | |
 | **All, Need you, Ready** | Which games are listed | |
 | A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, cancel a conversion, its log, show it in Finder, take it off. **Converted** shows what opens and the last conversion time when recorded. **Where converted levels are** shows the converted-level folder and lets you move it |
 | The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
@@ -170,7 +170,11 @@ done of its kind, story or multiplayer, since a story level takes minutes and
 the others do not. After the last level the lightmaps and textures of all of
 them are finished, which has no measure: it says "Nearly done".
 
-The log has how long each level took beside its heading.
+Each line of the log has the time it came, by the clock here, and a level's
+heading says how long the level took under the pointer. The converters write
+a line `  at <seconds>` before the lines of each second
+(`h1_import::console::Lines`), which the page reads as a time and does not
+show (`app::imports::log_all`).
 
 | What the page says | What is true |
 |---|---|
@@ -262,6 +266,9 @@ what to do. **Try again** converts the levels that failed and no others.
 grey, and **Count it again** takes that back. **Show the log** brings the Log
 pane to the front at the level.
 
+Below it **Converted** says when that was and how many levels open, with
+**Try again** and **Do all 6 again**, which makes every level from the start.
+
 ### A file that is missing
 
 A Custom Edition level keeps its pictures and sounds in `bitmaps.map` and
@@ -277,8 +284,27 @@ are in the game's row menu when the banner asks for files.
 | Copies | under another name first, then to its own. One that is there already is never written over |
 | Tries again | the levels that lacked it, once a look at the folder has the file |
 
+The file itself dropped on the page, or picked with **Add a game...**, is
+taken the same way.
+
 What does not fit is not copied, and the page says why. This is the one time
 ick writes in a folder of games.
+
+## Looking in a folder
+
+**Look in a folder...**, and **Look in Downloads** on the empty page, look in
+the folder and its immediate subfolders on a worker. What is there comes up as
+a list, **Found in Downloads**, before anything is added.
+
+| A row | |
+|---|---|
+| Ticked | A disc or a folder of maps, with its game and how many levels it has |
+| **Added already** | It is on the list, so it has no tick to give |
+| Grey, with the reason | A kind ick does not read |
+
+**Add 2** puts what is ticked on the list. Where the folder itself holds loose
+maps and is ticked, what was left unticked inside it stays off the list.
+A folder with no game in it says so. One dropped on the page is added whole.
 
 ## Campaign Evolved
 
@@ -294,7 +320,7 @@ fields. **One file...** does so for one `.utoc` or
 
 | Where | Changes |
 |---|---|
-| A narrow list | Size moves to Details first. With less room the level count and headings disappear. The action stays in place and the tooltip keeps the full row. |
+| A narrow list | Size moves to Details first. With less room the level count and headings disappear. The action stays in place and the tooltip keeps the full row, with when the game was converted and by which converter. |
 | A window under 900 points wide | There is no column at the right. The lower half is one part, with Levels, Details, Left out and Log as its tabs. Moving or closing a pane there leaves the wide window as it was |
 | Browser | The disc or folder that is open, its levels as on Home, and a row that says Halo and Halo 3 need ick on the computer. One disc is open at a time, so there is no list to keep. A pane at the right says that the disc stays on the computer, and what is only in the app |
 
@@ -324,6 +350,7 @@ App::games_rows() -> ui::screens::games
 |---|---|
 | `App::games_rows`, `games_picked`, `games_pick`, `games_show` | the list, what is picked in it, and Games on one of them |
 | `App::games_add`, `games_moved`, `games_take_off`, `games_put_back` | the places |
+| `App::games_look_in`, `games_found`, `games_add_found` (`app/games_look.rs`) | what a folder holds, ticked before it is added |
 | `App::games_convert`, `games_leave_alone`, `games_open` | what is done with a game or a level |
 | `App::games_start` (`app/games_start.rs`) | a level of one's own from another |
 | `App::games_copy_in` (`app/games_shared.rs`), `h1_store::shared_maps` | a missing file, looked for, checked and copied |
@@ -342,4 +369,3 @@ levels share the store's.
 | What | Why |
 |---|---|
 | Deleting the levels of Campaign Evolved, the Map Pack and Halo 2 for Windows | They are not converted level by level, so there is no receipt of what one reads |
-| Choosing which games of a folder to list | All are listed, and each can be taken off |

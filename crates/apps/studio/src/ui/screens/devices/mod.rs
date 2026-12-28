@@ -29,7 +29,7 @@ use crate::app::device_hub::told;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 use crate::device_build::{State, Target};
-use crate::devices::{Ask, Device, Kind, Play};
+use crate::devices::{Ask, Device, Kind, Met, Need, Play, SetUp};
 use crate::ui::interact;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -138,6 +138,10 @@ pub(in crate::ui) struct Devices {
     refused: Option<(String, String)>,
     /// What the tools said of a failure is shown.
     said: bool,
+    /// The run whose log was brought up by itself.
+    logged: Option<String>,
+    /// The lines picked of a run's log.
+    run_pick: Pick,
     /// The devices whose files were asked for since the page was opened.
     read: HashSet<String>,
     /// The last frame it was drawn in.
@@ -175,7 +179,17 @@ impl Devices {
             self.read.clear();
             self.look(cx.app);
         }
-        if self.adding {
+        self.settled(cx.app);
+        // What the tools say comes up with the run, once.
+        let run = cx.app.devices.shown().and_then(|d| cx.app.devices.under_way(&d.id)).map(|r| r.device.clone());
+        if run != self.logged {
+            if run.is_some() {
+                self.run_pick.clear();
+                cx.show_pane("run-log");
+            }
+            self.logged = run;
+        }
+        if self.adding || cx.app.devices.board.set_up.is_some() {
             if let Some(now) = &cx.app.devices.board.set_up {
                 self.setup.observe(now);
             } else {
@@ -191,6 +205,34 @@ impl Devices {
         {
             let _ = cx.app.ask_device(&Ask::Read { device: id });
         }
+    }
+
+    /// The set-up of the device that is on the page, which is done there and
+    /// not on a page of its own.
+    fn setting_up<'a>(&self, app: &'a App) -> Option<&'a SetUp> {
+        let (now, device) = (app.devices.board.set_up.as_ref()?, app.devices.shown()?);
+        (!self.adding && now.kind == device.kind).then_some(now)
+    }
+
+    /// A set-up with nothing left to do ends by itself, on the page of the
+    /// device it was for. Linking is not one of its steps there: the button
+    /// that plays does it.
+    fn settled(&mut self, app: &mut App) {
+        let Some(now) = &app.devices.board.set_up else { return };
+        if now.trouble.is_some() || !now.needs.iter().all(|(need, met)| *need == Need::Link || matches!(met, Met::Yes(_))) {
+            return;
+        }
+        let kind = now.kind;
+        let of_kind = |d: &&Device| d.kind == kind && d.reach.here();
+        let hub = &app.devices;
+        let found = now.device.as_deref().and_then(|id| hub.board.device(id))
+            .or_else(|| hub.shown().filter(of_kind))
+            .or_else(|| hub.board.devices.iter().find(of_kind));
+        let Some((id, name)) = found.map(|d| (d.id.clone(), d.name.clone())) else { return };
+        self.pick(app, &id);
+        self.ask(app, "", &Ask::LeaveSetUp);
+        app.devices.board.set_up = None;
+        crate::ui::toast::push(format!("{name} is ready"));
     }
 
     /// Shows the device `id`.
@@ -230,6 +272,14 @@ impl Devices {
         }
     }
 
+    /// Links the device with this computer, as the button said, and plays.
+    fn link_and_play(&mut self, app: &mut App, device: &Device) {
+        if self.ask(app, &device.id, &Ask::Link { device: device.id.clone() }) {
+            app.devices.board.unlinked.retain(|id| *id != device.id);
+            self.play(app, device);
+        }
+    }
+
     fn stop(&mut self, app: &mut App, device: &Device) {
         self.ask(app, &device.id, &Ask::Stop { device: device.id.clone() });
     }
@@ -243,7 +293,8 @@ impl Devices {
     }
 
     fn set_up(&mut self, app: &mut App, kind: Kind) {
-        self.adding = true;
+        // The device that is on the page is set up there.
+        self.adding = app.devices.shown().is_none_or(|d| d.kind != kind);
         self.setup = setup::State::default();
         self.ask(app, "", &Ask::SetUp { kind });
     }
@@ -296,7 +347,11 @@ impl Devices {
             self.watch.sample = None;
         }
         if pressed(Key::P) && cx.app.devices.play_off(&device).is_none() {
-            self.play(cx.app, &device);
+            if cx.app.devices.unlinked(&device.id) {
+                self.link_and_play(cx.app, &device);
+            } else {
+                self.play(cx.app, &device);
+            }
         }
         let runs = cx.app.devices.under_way(&device.id).is_some();
         let live = cx.app.devices.board.live(&device.id);
@@ -339,12 +394,21 @@ impl Screen for Devices {
             }
             let place = if performance { Place::Below } else { Place::Right };
             let extent = if performance { size::DIALOG_REPORT } else { size::DEVICE_INSPECTOR };
-            panes.push(Pane::new("running", "Contents", Icon::Play, place).size(extent));
-            panes.push(Pane::new("crashes", "Crashes", Icon::Warning, place).size(extent));
+            // Nothing to list, no pane: it comes with the first game there.
+            let of = app.devices.shown();
+            if of.is_some_and(|d| holds::to_show(app, d)) {
+                panes.push(Pane::new("running", "Contents", Icon::Play, place).size(extent));
+            }
+            if of.is_some_and(|d| !app.devices.board.crashes(&d.id).is_empty()) {
+                panes.push(Pane::new("crashes", "Crashes", Icon::Warning, place).size(extent));
+            }
         }
         if !adding && app.devices.shown().is_some_and(|d| self.watching(app, d) || performance || app.devices.board.live(&d.id).is_some()) {
             let height = if performance { size::DEVICE_LOG } else { size::DEVICE_GAME_LOG };
             panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot).size(height));
+        }
+        if !adding && app.devices.shown().is_some_and(|d| app.devices.board.run(&d.id).is_some()) {
+            panes.push(Pane::new("run-log", "Log", Icon::Console, Place::Foot).size(size::DEVICE_LOG));
         }
         if app.device_build.state != State::Idle || (!adding && self.command_available(app)) {
             panes.push(Pane::new("log", "Command", Icon::Console, Place::Foot));
@@ -389,6 +453,7 @@ impl Screen for Devices {
             "setup-log" => self.setup_log(cx),
             "running" => self.contents(cx),
             "game-log" => self.log_of_game(cx),
+            "run-log" => self.log_of_run(cx),
             "crashes" => self.crashes_pane(cx),
             _ => self.log_pane(cx),
         }
@@ -447,6 +512,8 @@ impl Screen for Devices {
             Some(d) if self.performance(app, d) => "Choose a second to see its log lines. Esc follows the latest reading. V returns to Game.".into(),
             Some(d) if hub.under_way(&d.id).is_some() => "It goes on when you leave the page. S stops it".to_owned(),
             Some(d) if hub.board.live(&d.id).is_some() => "Play latest builds and sends changes, then starts the game again.".into(),
+            Some(_) if self.setting_up(app).is_some() => "Each step ticks itself off when it is done.".to_owned(),
+            Some(d) if hub.play_off(d).is_none() && hub.unlinked(&d.id) => format!("P links {} and plays on it", d.name),
             Some(d) if hub.play_off(d).is_none() => format!("P plays on {}", d.name),
             _ => "A adds a device, R looks again".to_owned(),
         };

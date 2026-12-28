@@ -101,6 +101,12 @@ impl Cache {
         self.rev.set(self.rev.get().wrapping_add(1));
     }
 
+    /// The command index can see a write without reading a set on the UI thread.
+    #[cfg(feature = "native")]
+    pub(super) fn command_revision(&self) -> (u64, u64) {
+        (self.rev(), self.watch.borrow().as_ref().map_or(0, Watch::now))
+    }
+
     /// Bumped by every [`Self::changed`].
     pub fn rev(&self) -> u64 {
         self.rev.get()

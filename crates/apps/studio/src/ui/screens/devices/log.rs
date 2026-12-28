@@ -45,6 +45,36 @@ fn all(job: &DeviceBuild) -> Vec<String> {
 }
 
 impl Devices {
+    /// What the tools say while the game goes to the device, as they say it.
+    pub(super) fn log_of_run(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let run = cx.app.devices.shown().and_then(|d| cx.app.devices.board.run(&d.id)).cloned();
+        let Some(run) = run.filter(|r| !r.log.is_empty()) else {
+            feedback::empty(ui, "devices-no-run-log", Icon::Console, "Nothing said yet", "The build and the copy say here what they do", None, cx.room);
+            return;
+        };
+        let count = run.log.len();
+        let pick = &mut self.run_pick;
+        let copy = pick.copy_words(count, "Copy the whole log");
+        let mut take = pick.keys(ui, cx.focused);
+        bar::pane_tools(ui, cx.room[0], size::TOOL, |end| match end {
+            End::Left => bar::said(ui, &if run.failed() { "It stopped here".to_owned() } else { crate::app::device_hub::told::doing(&run) }),
+            End::Right => {
+                take |= Tool::new("device-copy-run-log", Icon::Copy, &copy, "Copies every line, or the lines picked").key(Bound::Own("Cmd+C")).show(ui);
+            }
+        });
+        if take {
+            let lines: Vec<String> = run.log.iter().map(|line| line.to_string()).collect();
+            copied(ui, &pick.of(&lines).unwrap_or(&lines).join("\n"));
+        }
+        let reveal = pick.navigate(ui, cx.focused, count);
+        lines::list(ui, "##device-run-log", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], count, true, reveal, |n| {
+            let words = &run.log[n];
+            let bad = words.starts_with("error") || words.contains(": error:");
+            lines::line(ui, "device-run-log", n, pick, "", words, if bad { t::ERROR } else { t::TEXT }, false);
+        });
+    }
+
     pub(super) fn log_pane(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let job = &cx.app.device_build;

@@ -20,8 +20,8 @@ use crate::app::anim::view::Clip;
 pub(super) const VIEW: MethodDef = def(
     m::CLIP_VIEW,
     "What the Clip screen shows, and what it is told to show: the clip by name or number (or a new one by doc), the frame, what plays, the bones and the keys picked, and what a drag in the picture does. The answer lists the tracks under the picture. Nothing in the clip changes. clip.do works on what is picked here",
-    r#"{"tag?":"string (a jmad; default the one shown last)","clip?":"string|integer (its name or number)","doc?":"integer (instead of clip)","model?":"string (who wears it)","over?":"string|integer|null (what an overlay is seen over)","frame?":"number","play?":"boolean","speed?":"number (0.1 to 4)","repeat?":"boolean","range?":"[from,to]|null (frames)","bones?":"[string|integer]","keys?":"[{bone:string|integer,channel:rotation|translation|scale,frame:integer}]","open?":"boolean (the tracks answer with their curves' ends)","only?":"boolean (tracks for what is picked alone)","hands?":"{tool?:pick|turn|move|size,key_as_i_go?:boolean,hold?:boolean,mirror?:boolean,snap?:boolean,catch?:boolean,bones?:boolean}"}"#,
-    r#"{"tag":"string","clip":"{index,name,type,frames,codecs,aim_grid,error}|null","new":"boolean","doc":"integer|null","why":"string|null (it has no keys)","model":"string|null","over":"integer|null","frame":"number","frames":"integer","playing":"boolean","speed":"number","repeat":"boolean","range":"[from,to]|null","bones":"[string]","keys":"[{bone,channel,frame}]","hands":"object","tracks":"[{track:moments|sounds|moves|bone|channel,bone?,channel?,name,note,starts?:[{list,index,frame,to,name}],keys?:[integer],range?:[number,number],wrong?}]","said":"string|null","copied":"boolean"}"#,
+    r#"{"tag?":"string (a jmad; default the one shown last)","clip?":"string|integer (its name or number)","doc?":"integer (instead of clip)","model?":"string (who wears it)","over?":"string|integer|null (what an overlay is seen over)","frame?":"number","play?":"boolean","speed?":"number (0.1 to 4)","repeat?":"boolean","range?":"[from,to]|null (frames)","bones?":"[string|integer]","keys?":"[{bone:string|integer,channel:rotation|translation|scale,frame:integer}]","open?":"boolean (the tracks answer with their curves' ends)","only?":"boolean (tracks for what is picked alone)","only_missing_overlays?":"boolean (filter the Also plays pane)","hands?":"{tool?:pick|turn|move|size,key_as_i_go?:boolean,hold?:boolean,mirror?:boolean,snap?:boolean,catch?:boolean,bones?:boolean}"}"#,
+    r#"{"tag":"string","clip":"{index,name,type,frames,codecs,aim_grid,error}|null","new":"boolean","doc":"integer|null","why":"string|null (it has no keys)","model":"string|null","over":"integer|null","frame":"number","frames":"integer","playing":"boolean","speed":"number","repeat":"boolean","range":"[from,to]|null","bones":"[string]","keys":"[{bone,channel,frame}]","hands":"object","tracks":"[{track:moments|sounds|moves|bone|channel,bone?,channel?,name,note,starts?:[{list,index,frame,to,name}],keys?:[integer],range?:[number,number],wrong?}]","said":"string|null","copied":"boolean","only_missing_overlays":"boolean"}"#,
     r#"{"tag":"jmad:invented\\stickman","clip":"combat:idle","frame":1,"bones":["body"]}"#,
 );
 
@@ -126,6 +126,9 @@ pub(super) fn view(app: &mut App, p: &P) -> Reply {
     if let Some(only) = flag(p, "only")? {
         bench.only = only;
     }
+    if let Some(only) = flag(p, "only_missing_overlays")? {
+        bench.only_missing_overlays = only;
+    }
     if let Some(given) = p.get("hands") {
         // What is not given stays as it is.
         let mut hands = serde_json::to_value(bench.hands).map_err(|e| err(code::FAILED, e.to_string()))?;
@@ -227,6 +230,7 @@ fn answer(app: &mut App, open: bool) -> Reply {
         "tracks": rows.iter().map(|r| row_json(r, name)).collect::<Vec<_>>(),
         "said": bench.said.as_ref().map(|s| match s { Ok(s) | Err(s) => s }),
         "copied": bench.has_copied(),
+        "only_missing_overlays": bench.only_missing_overlays,
     }))
 }
 

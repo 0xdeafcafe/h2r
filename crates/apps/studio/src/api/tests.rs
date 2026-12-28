@@ -980,11 +980,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             c(m::VOICE_SAY, json!({"text": "Superbounce", "play": false}));
             std::fs::create_dir_all(t.path("out/content/announcer")).unwrap();
         }
-        m::VOLUME_LIST | m::VOLUME_SELECT | m::VOLUME_SET | m::VOLUME_REMOVE | m::VOLUME_ADD => {
+        m::VOLUME_LIST | m::VOLUME_SELECT | m::VOLUME_SET | m::VOLUME_REMOVE | m::VOLUME_ADD | m::VOLUME_LINK_KILL => {
             let map = t.path("volumes.map");
             std::fs::write(&map, fixture::fixture_with_volumes()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
-            if name == m::VOLUME_ADD {
+            if name == m::VOLUME_LINK_KILL {
+                c(m::VOLUME_REMOVE, json!({"kind": "kill", "index": 0}));
+            } else if name == m::VOLUME_ADD {
                 // Both blocks are full: make room for a kill volume.
                 c(m::VOLUME_REMOVE, json!({"kind": "kill", "index": 0}));
                 c(m::VOLUME_REMOVE, json!({"index": 1}));
@@ -4421,6 +4423,12 @@ fn volume_set_add_and_remove_edit_through_the_command_layer() {
         json!({"kind": "kill", "index": 0}),
     );
     assert_eq!(gone["kill_triggers"], 0);
+    let linked = call(&mut api, &mut app, m::VOLUME_LINK_KILL, json!({"volume": 1}));
+    assert_eq!(linked["index"], 0);
+    assert_eq!(app.session.volumes().unwrap().kills, [1]);
+    assert!(api.call(&mut app, m::VOLUME_LINK_KILL, json!({"volume": 1})).is_err());
+    undo(&mut api, &mut app);
+    assert!(app.session.volumes().unwrap().kills.is_empty());
     let gone = call(&mut api, &mut app, m::VOLUME_REMOVE, json!({"index": 1}));
     assert_eq!(gone["triggers"], 1);
 
@@ -8738,14 +8746,20 @@ fn the_picture_is_clean_until_a_marker_is_asked_for() {
     assert!(marks.drawn().contains(&target));
     app.dispatch(Action::Select(None));
 
-    // Turned on in Show, the drawn marker is not drawn twice for the pointer.
+    // Turned on in Show, the drawn marker is outlined for the pointer, not
+    // drawn twice, and is as it was once the pointer is gone.
     show_every_marker(&mut app);
     marks.refresh(&app.desk(), &camera, [640, 480]);
     assert_eq!(marks.drawn().len(), marks.index().len());
     let shown = marks.placed().unwrap().clone();
+    marks.refresh(&app.desk(), &camera, [640, 480]);
+    assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &shown), "nothing changed");
     marks.set_focus(Focus { hover: Some(target), ..Focus::default() });
     marks.refresh(&app.desk(), &camera, [640, 480]);
-    assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &shown));
+    assert_eq!(marks.drawn().len(), marks.index().len());
+    marks.set_focus(Focus::default());
+    marks.refresh(&app.desk(), &camera, [640, 480]);
+    assert_eq!(marks.placed().unwrap().geometry, shown.geometry);
 }
 
 /// The World draws Studio's markers and volumes over the game's picture, projected on the CPU for the picture's camera: seen from

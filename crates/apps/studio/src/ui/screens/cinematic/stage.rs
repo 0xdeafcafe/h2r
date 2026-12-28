@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::{MouseButton, Ui};
 use scenario_edit::geometry::{Camera, Vec3};
 
-use ::workspace::cinematic::Player;
+use ::workspace::cinematic::{Cinematic as Document, Player};
 use ::workspace::cinematic::timeline::Kind;
 
 use super::{act, change, drops, game, own};
@@ -100,13 +100,18 @@ pub(super) struct Eye {
 /// The camera of the shown cinematic at `tick`.
 pub(super) fn eye(app: &App, tick: u32) -> Option<Eye> {
     if let Some((doc, _)) = own(app) {
-        let view = Player::new(doc).ok()?.at(f64::from(tick)).camera?;
-        let lens = view.fov.map_or(crate::camera::DEFAULT_FOV, |f| f as f32);
-        return Some(Eye { at: view.position.map(|v| v as f32), turn: view.turn.map(|v| v as f32), lens });
+        return eye_in(doc, tick);
     }
     let tool = &app.cinematics;
     let placed = tool.camera_at_tick(tick)?;
     Some(Eye { at: placed.position, turn: placed.orientation, lens: lens_at(&tool.row()?.timeline, tick) })
+}
+
+/// Where the camera of `doc` is at `tick`.
+pub(super) fn eye_in(doc: &Document, tick: u32) -> Option<Eye> {
+    let view = Player::new(doc).ok()?.at(f64::from(tick)).camera?;
+    let lens = view.fov.map_or(crate::camera::DEFAULT_FOV, |f| f as f32);
+    Some(Eye { at: view.position.map(|v| v as f32), turn: view.turn.map(|v| v as f32), lens })
 }
 
 /// Where the people of the shown cinematic stand at `tick`.

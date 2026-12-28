@@ -160,16 +160,6 @@ pub fn end_frame() -> bool {
     })
 }
 
-/// A fade in on `key` over `rise` seconds (0 snaps) on the current ImGui
-/// context, for a pass with no `Ui` (a popup's fade in,
-/// `crate::ui::kit::popup_anchor::fade`). 1 with no context.
-pub fn fade_ui_current(key: u32, rise: f32) -> f32 {
-    if !sync_current() {
-        return 1.0;
-    }
-    fade(key, true, rise, 0.0)
-}
-
 /// [`end_frame`] for the ImGui frame being drawn: a frame no control
 /// touched has nothing moving.
 pub fn settle(ui: &Ui) -> bool {

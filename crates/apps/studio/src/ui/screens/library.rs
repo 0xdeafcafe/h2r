@@ -72,13 +72,9 @@ impl SharedPane for Library {
         Pane::new("library", "Library", Icon::Folder, Place::Left).size(size::LEFT.0).key(Bound::Own("Cmd+L"))
     }
 
-    /// Home and the pages that open no tags have it while it is
-    /// asked for there: Command and L, a tag that wants its place shown.
-    fn beside(&self, app: &App, page: Page) -> bool {
-        match page {
-            Page::Link(link) => link.library_beside() || app.frame.library.asked,
-            _ => true,
-        }
+    /// Every page has it.
+    fn beside(&self, _: &App, _: Page) -> bool {
+        true
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -150,6 +146,7 @@ impl Library {
     fn header(&mut self, cx: &mut Cx<'_, '_>, head: Area) {
         let ui = cx.ui;
         let on = if self.pieces { 0 } else if cx.app.frame.tags_home.objects { 1 } else { 2 };
+        cx.studio.library.objects_shown = on == 1;
         let strip = head.pad(Pad::sides(crate::ui::kit::bar::PANE_INSET, 0.0));
         #[cfg(feature = "native")]
         if self.pieces && strip.width() >= tabs::switch_width(ui, &[SIDES[0], SIDES[2]]) + space::ICON + size::COMBO_MIN {

@@ -9,6 +9,7 @@
 //! name, or the level does ([`Start`]). A map without something it names
 //! refuses it, and every such thing is in the error.
 pub use cine_edit::doc::*;
+pub use cine_edit::differs;
 pub use cine_edit::{Change, Ease, Edge, Keyed, Player, Ripple, key_curves, play, timeline, walk};
 
 use std::collections::BTreeMap;

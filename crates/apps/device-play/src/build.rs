@@ -54,6 +54,8 @@ pub struct Job<'a> {
     pub clean: bool,
     /// What happens now, and how much of it is done when that is known.
     pub told: &'a dyn Fn(&str, Option<f32>),
+    /// Each whole line a tool says.
+    pub log: &'a dyn Fn(&str),
 }
 
 impl Job<'_> {
@@ -66,6 +68,7 @@ impl Job<'_> {
         self.tools.run(call, self.stop, &mut |line| {
             let line = line.trim();
             if !line.is_empty() {
+                (self.log)(line);
                 (self.told)(&line.chars().take(90).collect::<String>(), None);
             }
         })
@@ -348,6 +351,7 @@ pub(crate) mod tests {
             sends: &Sends::default(),
             clean: false,
             told: &|_, _| {},
+            log: &|_| {},
         })
     }
 

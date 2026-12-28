@@ -59,7 +59,7 @@ pane at the right.
 
 ## The list
 
-Fold a day by its heading. Its count stays visible. Navigation follows the visible entries. A save point has a name and a gold line. The strip still covers the full saved history.
+Fold a group by its heading. Its count stays visible. Navigation follows the visible entries. A save point has a name and a gold line. The strip still covers the full saved history.
 
 | Group | Holds |
 |---|---|

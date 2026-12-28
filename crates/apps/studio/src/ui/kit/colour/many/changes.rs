@@ -9,7 +9,7 @@ use dear_imgui_rs::{Key, MouseCursor, Ui};
 use key_curves::{Curve, Ease, Key as Stop, Keyed};
 
 use super::lanes::plain_ramp;
-use super::shift::{BRIGHTEST, READY, Ramp, Stuff, ink};
+use super::shift::{BRIGHTEST, READY, Ramp, Stuff, Toward, ink};
 use super::{Open, Own, Told, with};
 use crate::theme;
 use crate::ui::kit::bar;
@@ -37,8 +37,10 @@ const NEAR: f32 = 7.0;
 const FAR: f32 = 0.6;
 /// The gradients' names before their bars.
 const NAME_W: f32 = 88.0;
-/// The five looks in the colour pane, by their existing preset IDs.
+/// The five looks in the colour pane and the six for textures, by their
+/// existing preset IDs. The others are in the band's settings.
 const SHOWN: [usize; 5] = [1, 4, 7, 8, 9];
+const TEXTURES_SHOWN: [usize; 6] = [0, 2, 3, 6, 10, 11];
 
 /// What the pointer has hold of on the wheel.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,6 +122,27 @@ fn flag(ui: &Ui, id: &str, tip: Tip<'_>, says: &str, on: &mut bool) {
         let left = size::CHECK + space::tab();
         text(ui, &theme::paint(), x + left, y, size::field(), (w - left).max(0.0), t::DIM, says);
     });
+}
+
+/// The colour they are pulled to, and how far, by these `names`.
+fn toward(ui: &Ui, names: [&str; 2], toward: &mut Toward) {
+    let tip = Tip::new(names[0], "The colour they are pulled to. A picture keeps its lights and darks");
+    let change = if toward.how_far > 0.0 { Change::Everywhere } else { Change::None };
+    let row = Property { id: "colour-many-towards", tip, change, was: "none", ..Property::default() };
+    let mut picked = false;
+    let hit = row.show(ui, |w, _| picked = ColourField::new("colour-many-toward", tip, w, Kept::Screen).show(ui, &mut toward.colour).changed);
+    if picked && toward.how_far == 0.0 {
+        toward.how_far = FAR;
+    }
+    if hit.reset {
+        toward.how_far = 0.0;
+    }
+    share(ui, "colour-many-far", Tip::new(names[1], "From not at all to all the way"), &mut toward.how_far, 0.0, None);
+}
+
+fn keep_brightness(ui: &Ui, toward: &mut Toward) {
+    let tip = Tip::new("Keep brightness", "Each stays as light as it was and only takes the colour");
+    flag(ui, "colour-many-keeps", tip, "", &mut toward.keep_brightness);
 }
 
 impl Open {
@@ -221,9 +244,7 @@ impl Open {
         } else if live && let Some(hand) = HAND.get() {
             self.steer(ui, hand, here);
         }
-        let arrow = |more, less| f32::from(i8::from(on.key(ui, more)) - i8::from(on.key(ui, less))) * if ui.io().key_shift() { 0.1 } else { 1.0 };
-        self.shift.hue = turned(self.shift.hue + 5.0 * arrow(Key::RightArrow, Key::LeftArrow));
-        self.shift.brightness = (self.shift.brightness + 0.05 * arrow(Key::UpArrow, Key::DownArrow)).clamp(-1.0, 1.0);
+        self.arrows(ui, |key| on.key(ui, key));
 
         let dl = theme::paint();
         wheel::face(&dl, centre, r, 1.0);
@@ -245,6 +266,19 @@ impl Open {
             }
         }
         on.ring(ui, &dl, false);
+    }
+
+    /// The arrows: across turns the hue, up and down goes lighter and darker,
+    /// with Shift a tenth as far.
+    pub(super) fn arrows(&mut self, ui: &Ui, pressed: impl Fn(Key) -> bool) {
+        let by = |more, less| f32::from(i8::from(pressed(more)) - i8::from(pressed(less))) * if ui.io().key_shift() { 0.1 } else { 1.0 };
+        let (turn, light) = (by(Key::RightArrow, Key::LeftArrow), by(Key::UpArrow, Key::DownArrow));
+        if turn != 0.0 {
+            self.shift.hue = turned(self.shift.hue + 5.0 * turn);
+        }
+        if light != 0.0 {
+            self.shift.brightness = (self.shift.brightness + 0.05 * light).clamp(-1.0, 1.0);
+        }
     }
 
     fn steer(&mut self, ui: &Ui, hand: Hand, here: [f32; 2]) {
@@ -280,45 +314,54 @@ impl Open {
 
     fn bands(&mut self, ui: &Ui) {
         if self.textures {
-            if self.band(ui, 4, "colour-many-ready", "Ready-made") {
-                for n in 0..READY.len() {
-                    self.ready(ui, n);
-                }
-            }
+            self.ready_band(ui, &TEXTURES_SHOWN, false);
             self.ramps(ui);
             self.movement(ui);
-            self.pull_together(ui);
+            self.copies_band(ui);
         } else {
             self.pull_together(ui);
             self.movement(ui);
         }
         if self.band(ui, 3, "colour-many-leave", "Leave alone") {
+            let left: Vec<&str> = self.items.iter().filter(|i| i.team).map(|i| i.name.as_str()).collect();
+            let left = if left.is_empty() { "None of these is a team's".to_owned() } else { format!("These: {}", left.join(", ")) };
             let [greys, teams] = &mut self.leave;
             flag(ui, "colour-many-greys", Tip::new("Greys", "Leaves what has next to no colour as it is"), "", greys);
-            let tip = Tip::new("Team colours", "Leaves what has red or blue in its name as it is: it tells the teams apart");
+            let tip = Tip::new("Team colours", "Leaves what has red or blue in its name as it is: it tells the teams apart").note(&left);
             flag(ui, "colour-many-teams", tip, "red and blue stay", teams);
         }
         if !self.textures {
-            let mut open = self.bands[4];
-            band_with(ui, "colour-many-ready", "Ready-made", "", &mut open, TOOL, || {
-                Settings::popup(ui, "colour-many-more-gradients", || {
-                    for n in (0..READY.len()).filter(|n| !SHOWN.contains(n)) {
-                        self.ready(ui, n);
-                    }
-                    self.ramps(ui);
-                });
-            });
-            self.bands[4] = open;
-            if open {
-                column(ui, |body| {
-                    for n in SHOWN {
-                        body.put(|_| self.ready(ui, n));
-                    }
-                    body.space(space::ICON);
-                });
-            }
+            self.ready_band(ui, &SHOWN, true);
+            self.copies_band(ui);
         }
-        if let Some(words) = self.copies.clone().or_else(|| self.textures.then(|| "Keep applies the recipes to this level only. Other levels keep their pictures.".to_owned()))
+    }
+
+    /// `shown` of the gradients, and the others in the band's settings.
+    fn ready_band(&mut self, ui: &Ui, shown: &[usize], ramps: bool) {
+        let mut open = self.bands[4];
+        band_with(ui, "colour-many-ready", "Ready-made", "", &mut open, TOOL, || {
+            Settings::popup(ui, "colour-many-more-gradients", || {
+                for n in (0..READY.len()).filter(|n| !shown.contains(n)) {
+                    self.ready(ui, n);
+                }
+                if ramps {
+                    self.ramps(ui);
+                }
+            });
+        });
+        self.bands[4] = open;
+        if open {
+            column(ui, |body| {
+                for n in shown {
+                    body.put(|_| self.ready(ui, *n));
+                }
+                body.space(space::ICON);
+            });
+        }
+    }
+
+    fn copies_band(&mut self, ui: &Ui) {
+        if let Some(words) = self.copies.clone().or_else(|| self.textures.then(|| "This level gets its own copies. Other levels keep their pictures.".to_owned()))
             && self.band(ui, 5, "colour-many-copies", "Copies")
         {
             ui.indent_by(space::EDGE);
@@ -338,8 +381,12 @@ impl Open {
         let colours = ticked(&|i| !i.picture);
         let strong = ticked(&|i| i.most > 1.0);
         let mut open = self.bands[1];
-        band_with(ui, "colour-many-move", "Move them all", "", &mut open, if self.textures { 0.0 } else { TOOL }, || {
+        band_with(ui, "colour-many-move", "Move them all", "", &mut open, TOOL, || {
             Settings::popup(ui, "colour-many-move-options", || {
+                if self.textures {
+                    keep_brightness(ui, &mut self.shift.toward);
+                    return;
+                }
                 let off = (!colours).then_some("A picture is made warmer with Towards");
                 share(ui, "colour-many-warm", Tip::new("Warmth", "Cooler as a clear sky, or warmer as a candle. Pictures take a colour from Towards"), &mut self.shift.warmth, -100.0, off);
             });
@@ -350,7 +397,10 @@ impl Open {
             number(ui, "colour-many-hue", Tip::new("Hue", "Turns every one by the same, round the wheel"), 0.0, &mut s.hue, [-180.0, 180.0], 0, "\u{b0}", None);
             share(ui, "colour-many-rich", Tip::new("Rich", "Nearer to grey, or to the plain colour"), &mut s.saturation, -100.0, None);
             share(ui, "colour-many-light", Tip::new("Light", "Up to four times darker or lighter"), &mut s.brightness, -100.0, None);
-            if !self.textures {
+            if self.textures {
+                share(ui, "colour-many-contrast", Tip::new("Contrast", "The darks and the lights nearer to one grey, or further apart"), &mut s.contrast, -100.0, None);
+                toward(ui, ["Tint", "Tint, how far"], &mut s.toward);
+            } else {
                 let off = (!strong).then_some("Tick a light: a painted colour stops at white");
                 number(ui, "colour-many-strong", Tip::new("Strength", "How many times as strong the lights are"), 1.0, &mut s.strength, [0.0, 4.0], 2, "\u{d7}", off);
             }
@@ -358,22 +408,9 @@ impl Open {
     }
 
     fn pull_together(&mut self, ui: &Ui) {
-        if self.band(ui, 0, "colour-many-together", if self.textures { "Tint" } else { "Pull together" }) {
-            let toward = &mut self.shift.toward;
-            let tip = Tip::new("Towards", "The colour they are pulled to. A picture keeps its lights and darks");
-            let change = if toward.how_far > 0.0 { Change::Everywhere } else { Change::None };
-            let row = Property { id: "colour-many-towards", tip, change, was: "none", ..Property::default() };
-            let mut picked = false;
-            let hit = row.show(ui, |w, _| picked = ColourField::new("colour-many-toward", tip, w, Kept::Screen).show(ui, &mut toward.colour).changed);
-            if picked && toward.how_far == 0.0 {
-                toward.how_far = FAR;
-            }
-            if hit.reset {
-                toward.how_far = 0.0;
-            }
-            share(ui, "colour-many-far", Tip::new("How far", "From not at all to all the way"), &mut toward.how_far, 0.0, None);
-            let tip = Tip::new("Keep brightness", "Each stays as light as it was and only takes the colour");
-            flag(ui, "colour-many-keeps", tip, "", &mut toward.keep_brightness);
+        if self.band(ui, 0, "colour-many-together", "Pull together") {
+            toward(ui, ["Towards", "How far"], &mut self.shift.toward);
+            keep_brightness(ui, &mut self.shift.toward);
         }
     }
 

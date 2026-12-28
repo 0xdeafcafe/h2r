@@ -56,6 +56,7 @@ pub(crate) fn run(device: &str) -> Run {
         ],
         trouble: None,
         stopping: false,
+        log: Arc::new(["   Compiling h2host v0.1.0", "    Finished `release` profile in 47.82s", "Installing on the device", "Sending coagulation.map, 180 MB"].map(Arc::from).to_vec()),
     }
 }
 
@@ -274,6 +275,8 @@ impl Machine for Pretend {
                     board.ended.retain(|l| l.device != device);
                     board.timings.remove(&device);
                 }
+                Ask::Link { device } => board.unlinked.retain(|id| *id != device),
+                Ask::Mended { device } => board.runs.retain(|r| r.device != device || !r.failed()),
                 Ask::Look | Ask::Step { .. } | Ask::Debugger { .. } | Ask::Read { .. } | Ask::Bring { .. } | Ask::Clean { .. } => {}
             }
         }

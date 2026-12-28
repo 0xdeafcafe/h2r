@@ -37,6 +37,9 @@ pub use super::tree::{TreeEntry, find, tree};
 use super::{AnimError, Loaded, PoseAnswer, Raw, id_text};
 use crate::app::App;
 use crate::app::audition::SoundError;
+use crate::app::lips::FaceTrack;
+use crate::app::pose::{IDENTITY, conj, rotate};
+use crate::app::pose_brow::{Brow, brows};
 
 /// The overlay the game blends by the mouth curve.
 pub const TALK: &str = "talk";
@@ -143,6 +146,70 @@ pub struct FacePose {
     pub pose: PoseAnswer,
 }
 
+/// The brow and eyelid channels present on a particular portrait rig.
+pub(crate) struct FaceRig {
+    brows: Vec<Brow>,
+    lids: Vec<(usize, [f32; 3])>,
+}
+
+impl FaceRig {
+    fn read(piece: &scenario_edit::native_view::preview::Piece) -> Self {
+        let rest = super::model_defaults(piece);
+        let nodes: Vec<_> = rest.iter().enumerate().map(|(i, node)| anim_edit::Node {
+            name: piece.node_names.get(i).cloned().flatten(),
+            parent: node.parent,
+        }).collect();
+        let lids = [true, false].into_iter().filter_map(|left| {
+            let find = |upper| nodes.iter().position(|node| {
+                let Some(name) = &node.name else { return false };
+                let name = name.to_ascii_lowercase();
+                let words: Vec<_> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+                words.iter().any(|word| matches!(*word, "eyelid" | "lid"))
+                    && words.iter().find_map(|word| crate::app::pose::side_of(word)) == Some(left)
+                    && words.contains(&if upper { "upper" } else { "lower" })
+            });
+            Some((find(true)?, find(false)?))
+        }).collect::<Vec<_>>();
+        let mut moves = Vec::new();
+        if !lids.is_empty() {
+            let local: Vec<_> = rest.iter().map(|r| (r.rotation, r.translation)).collect();
+            let world = crate::app::pose_ik::world(&nodes, &local);
+            for (upper, lower) in lids {
+                let close = std::array::from_fn(|i| world[lower].1[i] - world[upper].1[i]);
+                let parent = super::parent_of(&nodes, upper).map_or(IDENTITY, |i| world[i].0);
+                if close.iter().any(|value| value.abs() > 1e-5) {
+                    moves.push((upper, rotate(conj(parent), close)));
+                }
+            }
+        }
+        Self { brows: brows(&nodes, &rest), lids: moves }
+    }
+
+    pub(crate) fn moves(&self, track: FaceTrack) -> bool {
+        match track {
+            FaceTrack::Brows => !self.brows.is_empty(),
+            FaceTrack::Blinks => !self.lids.is_empty(),
+        }
+    }
+
+    fn apply(&self, sample: &mut Pose, [brow, blink]: [f32; 2]) {
+        let mut translate = |index: usize, offset: [f32; 3]| {
+            if let Some(node) = sample.nodes.get_mut(index) && offset != [0.0; 3] {
+                for (value, by) in node.translation.iter_mut().zip(offset) {
+                    *value += by;
+                }
+                node.has_translation = true;
+            }
+        };
+        for bone in &self.brows {
+            translate(bone.node, bone.offset(brow * 2.0 - 1.0));
+        }
+        for &(node, close) in &self.lids {
+            translate(node, close.map(|value| value * blink));
+        }
+    }
+}
+
 /// A graph's identity for the face cache, by the object posed.
 type ObjectKey = super::GraphKey;
 
@@ -198,6 +265,28 @@ impl App {
         weight: f32,
         overlay: Option<usize>,
         portrait: bool,
+    ) -> Result<FacePose, AnimError> {
+        self.face_pose_at(object, weight, overlay, portrait, None)
+    }
+
+    pub(crate) fn face_rig(&mut self, object: TagId) -> Result<FaceRig, AnimError> {
+        let graph = self.face_graph(object)?;
+        self.ensure_anim_view(graph, Some(object))?;
+        let loaded = self.anim.loaded.as_ref().expect("loaded");
+        let index = loaded.pick_model(Some(&id_text(object)))?
+            .ok_or_else(|| AnimError::Refused("The speaker has no model to draw".into()))?;
+        let piece = loaded.models[index].1.as_ref().map_err(|why| AnimError::Refused(why.clone()))?;
+        Ok(FaceRig::read(piece))
+    }
+
+    /// Pose the portrait with the timing sheet's facial keys over its mouth.
+    pub(crate) fn face_pose_at(
+        &mut self,
+        object: TagId,
+        weight: f32,
+        overlay: Option<usize>,
+        portrait: bool,
+        facial: Option<(&FaceRig, [f32; 2])>,
     ) -> Result<FacePose, AnimError> {
         let graph = self.face_graph(object)?;
         self.ensure_anim_view(graph, portrait.then_some(object))?;
@@ -305,11 +394,21 @@ impl App {
         } else {
             0.0
         };
+        let combined;
+        let blend = if let Some((rig, value)) = facial {
+            let mut mouth = Pose { nodes: vec![NodeTransform::default(); nodes] };
+            mouth.add_overlay(&sample, weight).map_err(|why| AnimError::Failed(why.to_string()))?;
+            rig.apply(&mut mouth, value);
+            combined = mouth;
+            (&combined, 1.0)
+        } else {
+            (&sample, weight)
+        };
         let mut pose = loaded.pose(
             summary,
             0.0,
             base_pose,
-            Some((&sample, weight)),
+            Some(blend),
             Some(&id_text(object)),
         )?;
         if base.is_none() && !portrait {

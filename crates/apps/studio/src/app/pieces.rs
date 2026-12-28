@@ -781,6 +781,9 @@ mod backdrop;
 #[path = "pieces_game.rs"]
 mod game;
 
+#[cfg(feature = "native")]
+pub(crate) use game::read_picture;
+
 #[cfg(test)]
 mod tests {
     use super::*;

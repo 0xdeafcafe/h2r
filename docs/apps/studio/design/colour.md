@@ -43,7 +43,7 @@ the colour and closes it. [Docked](#docked), it stays open.
 | Part | Does |
 |---|---|
 | Wheel or square | Hue and richness round the wheel, or richness and light in the square. How strong it is stands upright beside it. In the wheel, Shift keeps the hue and Option keeps how rich it is |
-| Before, Now | Side by side. A press on Before goes back to it |
+| Before, Now | Side by side. While Before is held, all that has the colour wears the one it was. A press goes back to it |
 | Bars | Hue, Rich and Light, or red, green and blue as 0 to 255 or 0 to 1 |
 | Strength | How many times as strong as white, for a light. The field says how far it goes |
 | Amount | How much there is of a colour that can be seen through |
@@ -63,6 +63,9 @@ the colour and closes it. [Docked](#docked), it stays open.
 | Return, Escape | Keeps it and closes, or puts it back and closes |
 
 A drag is one step of Undo, sealed when the button is let go (`Hit::done`).
+
+While it is open the status bar says how to use it and what it is on: the
+field's name, or `Stop 4 of 5` (`colour::says`).
 
 ## Docked
 
@@ -87,7 +90,7 @@ colour of the one in hand (`strip`).
 | Move it | A drag, or Left and Right. Tab goes to the next |
 | Copy it | A drag with Option |
 | Take it out | A drag off the bar, or Backspace. The last two stay |
-| Say where it is | A double press on it, then type: a time for a day, a length for a distance |
+| Say where it is | A double press on it, then type: a time for a day, a length for a distance, a percentage for a share. The bar's tooltip says the colour under the pointer and how far along it is |
 | Say how it goes on | **Between**: Step, Linear, Smooth and the eases. The small diamond is where half way falls, and it can be dragged |
 | Turn it round | M |
 | Space evenly, One colour all along, Take one from a picture | Its menu |
@@ -103,7 +106,8 @@ E in the picker, or Shift+I in the World while many are changed. A loupe
 beside the pointer shows the points under it, their code and what they are
 part of (`#8AB4D0, pale blue, from World`). It reads the window as it was
 drawn, so the level's picture, a tag's picture and Studio's own parts are all
-read alike. With no picker open the colour goes to Recent and the clipboard.
+read alike. A drag takes the middle colour of the
+square it goes over. With no picker open the colour goes to Recent and the clipboard.
 
 The frame loop draws that one frame into a picture it can read back
 (`dropper::wants`, `dropper::give`).
@@ -125,6 +129,8 @@ The frame loop draws that one frame into a picture it can read back
 | Yours | Made by hand, or from a picture (up to 12 colours) | `sources/colours.json` in the package that edits go to |
 | The game's | UNSC, Covenant, Forerunner, Flood, and each level's sky, read from the tags on the player's own disc | Studio's cache only |
 
+- A right click on a swatch copies its code, keeps it, and with **Find where
+  it is used** shows only what of the level, or of the tag, has that colour.
 - When Studio shows swatches with a disc attached, it reads the game's sets
   automatically in the background. The swatch menu can read them again.
   The sets stay in Studio's cache (`app::colours::game`).
@@ -163,6 +169,7 @@ one floating window.
 | Dark to light | In the Ready-made menu for colours, or a band for pictures. One gradient for each group of pictures and one for the colours, with what they are beside what they are to be. The one last used has hills under it. A drag of one bar onto another row gives it the same gradient |
 | Move them all | Hue, Rich, Light and Strength. Warmth is in the band's menu |
 | Pull together | Towards one colour, and how far. **Keep brightness** keeps each as light as it was |
+| Left and Right, Up and Down | Turn the hue, and go lighter or darker, wherever in the pane the keyboard is. With Shift a tenth as far |
 | Leave alone | Greys, and what has red or blue in its name. The second is on from the start |
 | Copies | How many of the changed pictures other levels have too. They stay as they are there |
 
@@ -222,8 +229,8 @@ one floating window.
 | `colour.change {set, put? \| take? \| name? \| remove?}` | Changes one of yours |
 | `colour.read_game` | Reads the disc for the game's sets |
 | `colour.found {tag?}` | The colours of a tag, or of the level, numbered |
-| `colour.shift {tag?, which?, hue?, richness?, brightness?, warmth?, strength?, recipe?}` | Changes many together, one step of Undo |
-| `colour.together {shows, hue?, richness?, brightness?, warmth?, strength?, recipe?}` | Opens Colours and Change many for the level. `shows` is `before`, `now` or `both`. Optional adjustment fields preview a shift in the same units as `colour.shift`. With no adjustment fields, the pending shift stays. Answers `shows`, `changed` and `total`. Keep in Studio saves the changes as one undo step |
+| `colour.shift {tag?, which?, hue?, richness?, brightness?, contrast?, warmth?, strength?, recipe?}` | Changes many together, one step of Undo |
+| `colour.together {shows, hue?, richness?, brightness?, contrast?, warmth?, strength?, recipe?}` | Opens Colours and Change many for the level. `shows` is `before`, `now` or `both`. Optional adjustment fields preview a shift in the same units as `colour.shift`. With no adjustment fields, the pending shift stays. Answers `shows`, `changed` and `total`. Keep in Studio saves the changes as one undo step |
 | `colour.pictures` | The level's pictures: what each is of, how much it covers, which other levels have it, its recipe, and why not |
 
 One colour of a tag is `tag.set`, one of the level's sky or water is

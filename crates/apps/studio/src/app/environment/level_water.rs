@@ -258,6 +258,16 @@ impl App {
         self.edit_level_water(ops, None)
     }
 
+    /// Does `op` as a step of Undo that joins no other: a tool's press, not a
+    /// field that is typed in.
+    pub(in crate::app) fn level_water_once(&mut self, op: Op) -> Result<(), String> {
+        level_docs::follow(self)?;
+        if let Some(before) = unlisted(self, &[op])? {
+            environment_undo::note(self, Step::LevelWater(before));
+        }
+        Ok(())
+    }
+
     pub(in crate::app) fn level_water_drag(&mut self, op: &Op, gesture: u64) -> Result<(), String> {
         self.edit_level_water(std::slice::from_ref(op), Some(gesture))
     }

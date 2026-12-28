@@ -5,8 +5,8 @@
 //! and the session keeps it.
 //!
 //! Which of the window's own panes at the foot is open (Problems, Output,
-//! the Console...) is `Frame::drawer`'s, on every page alike, and their
-//! height `Widths::drawer`'s.
+//! the Console...) is `Frame::drawer`'s, on every page alike. Their sizes
+//! are kept under `WINDOW`.
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
@@ -17,11 +17,20 @@ pub const PAGES: &str = "page";
 pub const LIBRARY: &str = "library";
 /// The id of the Level, what is in the level in front.
 pub const LEVEL: &str = "level";
+/// The id of the Package, what is saved to it.
+pub const PACKAGE: &str = "package";
 /// The id of the assistant.
 pub const ASSISTANT: &str = "assistant";
 /// The key the window's own panes are closed under: closed on one page,
 /// they are closed on all.
 pub const WINDOW: &str = "window";
+
+/// The Level, the Library and the Package are part of the window: their
+/// place can be put away to its edge, where their names stay, and nothing
+/// closes them.
+pub fn stays(id: &str) -> bool {
+    [LEVEL, LIBRARY, PACKAGE].contains(&id)
+}
 
 /// Where a pane sits. Those of one place share it, as tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,6 +59,12 @@ impl Place {
     pub fn parse(id: &str) -> Option<Place> {
         Self::ALL.into_iter().find(|p| p.id() == id.trim().to_ascii_lowercase())
     }
+
+    /// The measurement a drawer's grip changes. Both right-hand places
+    /// slide out with the full height of their column.
+    pub fn drawer_size(self) -> Place {
+        if self == Self::Below { Self::Right } else { self }
+    }
 }
 
 /// One screen's arrangement: what differs from how it starts.
@@ -57,6 +72,9 @@ impl Place {
 pub struct Layout {
     /// How wide a place is (how tall, for `Below` and `Foot`).
     pub sizes: BTreeMap<Place, f32>,
+    /// What each pane asks for, by measurement. A null entry uses the
+    /// pane's own default even if the place has a saved size.
+    size_by_pane: BTreeMap<String, BTreeMap<Place, Option<f32>>>,
     /// The pane in front at a place.
     pub front: BTreeMap<Place, String>,
     /// The panes that are not where they start.
@@ -98,15 +116,27 @@ impl Layout {
 
     /// Give a place its size, or `None` for its usual one.
     pub fn resize(&mut self, place: Place, to: Option<f32>) {
+        self.clear_sizes(place);
         match to.filter(|v| v.is_finite() && *v > 0.0) {
             Some(v) => self.sizes.insert(place, v.round()),
             None => self.sizes.remove(&place),
         };
     }
 
+    fn clear_sizes(&mut self, place: Place) {
+        self.size_by_pane.retain(|_, sizes| {
+            sizes.remove(&place);
+            !sizes.is_empty()
+        });
+    }
+
     fn snapshot(&self) -> Value {
         json!({
             "sizes": self.sizes.iter().map(|(p, v)| (p.id().to_owned(), json!(v))).collect::<serde_json::Map<_, _>>(),
+            "size_by_pane": self.size_by_pane.iter().map(|(id, sizes)| {
+                let sizes = sizes.iter().map(|(p, v)| (p.id().to_owned(), json!(v))).collect::<serde_json::Map<_, _>>();
+                (id.clone(), Value::Object(sizes))
+            }).collect::<serde_json::Map<_, _>>(),
             "front": self.front.iter().map(|(p, id)| (p.id().to_owned(), json!(id))).collect::<serde_json::Map<_, _>>(),
             "moved": self.moved.iter().map(|(id, p)| (id.clone(), json!(p.id()))).collect::<serde_json::Map<_, _>>(),
             "shut": self.shut,
@@ -130,8 +160,25 @@ impl Layout {
                 layout.resize(place, size.as_f64().map(|v| v as f32));
             }
         }
+        for (id, sizes) in map("size_by_pane") {
+            for (place, value) in sizes.as_object().into_iter().flatten() {
+                if let Some(place) = Place::parse(place) {
+                    if value.is_null() {
+                        layout.size_by_pane.entry(id.clone()).or_default().insert(place, None);
+                    } else if let Some(value) = points(value.as_f64().map(|n| n as f32)) {
+                        layout.size_by_pane.entry(id.clone()).or_default().insert(place, Some(value));
+                    }
+                }
+            }
+        }
         layout
     }
+}
+
+pub const PANE_MIN: f32 = 80.0;
+
+fn points(value: Option<f32>) -> Option<f32> {
+    value.filter(|v| v.is_finite() && *v > 0.0).map(|v| v.round().max(PANE_MIN))
 }
 
 /// A pane of the page in front, as the last frame had it.
@@ -159,6 +206,8 @@ pub struct Panes {
     /// The key of the page last drawn, and its panes.
     pub screen: &'static str,
     pub seen: Vec<Seen>,
+    /// Pin commands from `shell.panel`, answered by the shell on its next frame.
+    pub(crate) pins: Vec<(&'static str, bool)>,
 }
 
 impl Panes {
@@ -167,12 +216,56 @@ impl Panes {
         if self.screen.is_empty() { PAGES } else { self.screen }
     }
 
+    /// The left put away on one page is away on all, so that the side does
+    /// not come and go between tabs.
     pub fn layout(&self, screen: &str) -> Layout {
-        self.kept.get(screen).cloned().unwrap_or_default()
+        let mut layout = self.kept.get(screen).cloned().unwrap_or_default();
+        layout.shut.retain(|id| !stays(id));
+        if self.kept.get(WINDOW).is_some_and(|l| l.away.contains(&Place::Left)) {
+            layout.away.insert(Place::Left);
+        }
+        layout
+    }
+
+    /// Put `place` away to the window's edge.
+    pub fn put_away(&mut self, screen: &str, place: Place) {
+        self.edit(if place == Place::Left { WINDOW } else { screen }).away.insert(place);
+    }
+
+    /// Dock `place` again.
+    pub fn take_out(&mut self, screen: &str, place: Place) {
+        self.edit(screen).away.remove(&place);
+        if place == Place::Left {
+            self.edit(WINDOW).away.remove(&place);
+        }
+    }
+
+    /// [`Layout::show`] on `screen`, the left taken out for every page.
+    pub fn show(&mut self, screen: &str, id: &str, place: Place) {
+        self.take_out(screen, place);
+        self.edit(screen).show(id, place);
     }
 
     pub fn edit(&mut self, screen: &str) -> &mut Layout {
         self.kept.entry(screen.to_owned()).or_default()
+    }
+
+    /// A pane's saved size, where a saved null selects its own default.
+    pub fn pane_size(&self, screen: &str, pane: &str, at: Place) -> Option<Option<f32>> {
+        self.kept.get(screen)?.size_by_pane.get(pane)?.get(&at).copied()
+    }
+
+    /// Save a size for this pane, including a reset of the place's default.
+    pub fn size_pane(&mut self, screen: &str, pane: &str, at: Place, to: Option<f32>) {
+        self.fresh = false;
+        self.edit(screen).size_by_pane.entry(pane.to_owned()).or_default().insert(at, points(to));
+    }
+
+    /// The window-wide height takes precedence when explicitly set.
+    pub fn clear_foot_sizes(&mut self) {
+        for layout in self.kept.values_mut() {
+            layout.clear_sizes(Place::Foot);
+        }
     }
 
     /// `screen` starts with the panes at `away` put away, for as long as
@@ -196,6 +289,7 @@ impl Panes {
     /// Every pane back where it starts.
     pub fn reset(&mut self) {
         self.kept.clear();
+        self.pins.clear();
         self.fresh = true;
     }
 
@@ -246,10 +340,25 @@ mod tests {
         assert_eq!(back.layout("tag"), panes.layout("tag"));
         assert_eq!(back.layout("tag").sizes.get(&Place::Left), Some(&301.0));
         assert_eq!(back.layout("world"), panes.layout("world"));
-        let bad = Panes::restore(&json!({ "tag": { "sizes": "wide", "moved": { "links": "ceiling" } }, "world": { "shut": ["level"] } }));
+        let bad = Panes::restore(&json!({ "tag": { "sizes": "wide", "moved": { "links": "ceiling" } }, "world": { "shut": ["links"] } }));
         assert_eq!(bad.layout("tag"), Layout::default());
-        assert!(bad.layout("world").shut.contains("level"));
+        assert!(bad.layout("world").shut.contains("links"));
         assert_eq!(Panes::restore(&Value::Null), Panes::default());
+    }
+
+    #[test]
+    fn the_left_is_put_away_for_every_page_and_its_own_tabs_never_close() {
+        let mut panes = Panes::default();
+        panes.put_away("world", Place::Left);
+        assert!(panes.layout("home").away.contains(&Place::Left));
+        panes.show("home", LIBRARY, Place::Left);
+        assert!(!panes.layout("world").away.contains(&Place::Left));
+        panes.put_away("world", Place::Right);
+        assert!(!panes.layout("home").away.contains(&Place::Right));
+        for id in [LEVEL, LIBRARY, PACKAGE] {
+            panes.edit("world").shut.insert(id.to_owned());
+            assert!(panes.layout("world").shows(id, Place::Left), "{id}");
+        }
     }
 
     #[test]

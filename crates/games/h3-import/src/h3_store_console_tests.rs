@@ -130,6 +130,7 @@ fn the_log_is_written_whole() {
     let text = std::fs::read_to_string(path).unwrap();
     assert!(text.contains("== guardian ==") && text.contains("row halo3"));
     assert!(text.contains("total: 1.0 s"));
+    assert!(text.lines().nth(1).is_some_and(|l| l.starts_with("  at ")), "each line's time is known: {text}");
 }
 
 #[test]

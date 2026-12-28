@@ -57,7 +57,7 @@ impl Provider for ModelWrap {
 }
 
 /// What is asked of a wrap, by its words.
-fn op(p: &P) -> Result<WrapOp, RpcError> {
+fn op(p: &P, wearing: crate::app::model_view::bench::Wearing) -> Result<WrapOp, RpcError> {
     let invalid = |why: &str| err(code::INVALID_PARAMS, why);
     let name = p.str("op")?;
     let by = p.get("by");
@@ -74,7 +74,7 @@ fn op(p: &P) -> Result<WrapOp, RpcError> {
         "size" => WrapOp::Size(two().or_else(|| one().map(|v| [v; 2])).ok_or_else(|| invalid("by: how many times as large, one number or two"))?),
         "mirror" => WrapOp::Mirror,
         "straighten" => WrapOp::Straighten,
-        "flat" => WrapOp::Flat,
+        "flat" => wearing.flat(),
         "own" => WrapOp::Own,
         "pack" => WrapOp::Pack,
         "even" => WrapOp::Even,
@@ -143,7 +143,7 @@ fn set(app: &mut App, p: &P) -> Reply {
         "match" => return match_other(app, p),
         _ => {}
     }
-    let (op, paint) = (op(p)?, paint(p)?);
+    let (op, paint) = (op(p, app.model_view.wearing)?, paint(p)?);
     let (tag, of) = (resolve(app, p)?, one_of(app, p)?);
     let Some(laid) = of.laid else { return Err(err(code::REFUSED, "nothing it shows has a material")) };
     if let Some(v) = p.get("corners") {

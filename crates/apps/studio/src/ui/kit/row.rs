@@ -34,7 +34,7 @@ pub(super) fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
         return t::SELECTED;
     }
     let [rest, hover, pressed] = row_colours(selected, focused);
-    on.ease(rest, hover, pressed)
+    on.at_once(rest, hover, pressed)
 }
 
 pub(super) fn row_colours(selected: bool, focused: bool) -> [[f32; 4]; 3] {
@@ -382,7 +382,7 @@ impl<'a> Row<'a> {
         }
         let trail = self.trail.is_some() && grid.end > grid.action;
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
-        let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note);
+        let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note).row();
         let tip = if self.enlarge { tip.picture(self.picture) } else { tip };
         let ink = ui.style_color(StyleColor::Text);
         let natural = selection.is_some() && width == 0.0;
@@ -427,7 +427,7 @@ impl<'a> Row<'a> {
                 _ => [theme::FLAT_BUTTON; 2],
             };
             let colours = if lit || self.selected { [theme::ink(row_fill(&face, self.selected, self.focused)); 2] } else {
-                rest.map(|ink| face.ease(theme::ink(ink), theme::ink(t::TREE_HOVER), theme::ink(t::SELECTED)))
+                rest.map(|ink| face.at_once(theme::ink(ink), theme::ink(t::TREE_HOVER), theme::ink(t::SELECTED)))
             };
             dl.add_rect_down(a, b, colours[0], colours[1]);
         } else if !disabled {
@@ -551,7 +551,7 @@ impl<'a> Row<'a> {
             if let Some((icon, name, does)) = self.trail.filter(|_| trail) {
                 let trail = grid.end - grid.action;
                 ui.same_line_with_spacing(0.0, 0.0);
-                let side = row_target(ui, &format!("##{}-trail", self.id), trail, height, &Tip::new(name, does), disabled);
+                let side = row_target(ui, &format!("##{}-trail", self.id), trail, height, &Tip::new(name, does).row(), disabled);
                 if side.held {
                     fill(&dl, side.min, side.max, t::SELECTED);
                 }
@@ -568,7 +568,7 @@ impl<'a> Row<'a> {
             if self.link_handle && gutter > 0.0 && !disabled {
                 let slot = super::layout::Area::new([x + w - gutter, y], [gutter, height]);
                 slot.overlay(ui, |area| {
-                    let tip = Tip::new("Link", "Drag this dot onto another row to link them");
+                    let tip = Tip::new("Link", "Drag this dot onto another row to link them").row();
                     let dot = row_target(ui, &format!("##{}-link", self.id), area.width(), height, &tip, false);
                     dot.ring(ui, &dl, lit);
                     hit.link = Some(dot);
@@ -869,15 +869,20 @@ fn table_cells(columns: &[Column<'_>], room: f32, lead: f32) -> Vec<(f32, f32)> 
 /// A table's head: a column pressed is answered, to sort by. `sorted` is
 /// the column it is sorted by, and whether from the top down.
 pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
-    table_head_with(ui, id, columns, sorted, None)
+    table_head_with(ui, Some(id), columns, sorted, None)
+}
+
+/// The headings of a table whose rows follow the order of its document.
+pub(crate) fn table_labels(ui: &Ui, columns: &[Column<'_>]) {
+    table_head_with(ui, None, columns, None, None);
 }
 
 /// A binding table uses quiet headings and rules between rows only.
 pub(crate) fn binding_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>, width: f32) -> Option<usize> {
-    table_head_with(ui, id, columns, sorted, Some(width))
+    table_head_with(ui, Some(id), columns, sorted, Some(width))
 }
 
-fn table_head_with(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>, binding_width: Option<f32>) -> Option<usize> {
+fn table_head_with(ui: &Ui, id: Option<&str>, columns: &[Column<'_>], sorted: Option<(usize, bool)>, binding_width: Option<f32>) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let rows = Rows::here(ui);
     let grid = rows.unwrap_or_default().table_grid(ui);
@@ -887,28 +892,35 @@ fn table_head_with(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(us
     fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
     let places = if rows.is_some() { table_cells(columns, w, grid.name - x) } else { columns_at(columns, w) };
     for (n, (c, (cx, cw))) in columns.iter().zip(places).enumerate().filter(|(_, (_, (_, cw)))| *cw > 0.0) {
-        ui.set_cursor_screen_pos([x + cx, y]);
-        let on = tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")));
-        fill(&dl, on.min, on.max, row_fill(&on, false, false));
+        let at = [x + cx, y];
+        let on = id.map(|id| {
+            ui.set_cursor_screen_pos(at);
+            tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")))
+        });
+        if let Some(on) = &on {
+            fill(&dl, on.min, on.max, row_fill(on, false, false));
+        }
         let sort = sorted.filter(|(by, _)| *by == n && cw >= 2.0 * space::edge() + size::ICON);
         let label_ink = if binding_width.is_some() { t::DIM } else { t::LABEL };
-        let ink = if on.held { t::ON_SELECTED } else { label_ink };
+        let ink = if on.as_ref().is_some_and(|on| on.held) { t::ON_SELECTED } else { label_ink };
         let space_for_sort = if sort.is_some() { size::ICON } else { 0.0 };
         if n == 0 && rows.is_some() && !c.right {
             text(ui, &dl, grid.name, y, size::BAND, x + cw - space_for_sort - grid.name, ink, c.title);
         } else {
-            cell(ui, c, on.min, cw - space_for_sort, size::BAND, ink, c.title);
+            cell(ui, c, at, cw - space_for_sort, size::BAND, ink, c.title);
         }
         if let Some((_, down)) = sort {
             let mark = if down { Icon::Down } else { Icon::Opened };
-            icon::draw_at(ui, mark, [on.max[0] - space::edge() - 12.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
+            icon::draw_at(ui, mark, [at[0] + cw - space::edge() - 12.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
         }
         if binding_width.is_none() && n + 1 < columns.len() && cx + cw < w {
-            table_rule(&dl, on.min, cw, size::BAND, t::LINE);
+            table_rule(&dl, at, cw, size::BAND, t::LINE);
         }
-        on.ring(ui, &dl, false);
-        if on.clicked {
-            hit = Some(n);
+        if let Some(on) = on {
+            on.ring(ui, &dl, false);
+            if on.clicked {
+                hit = Some(n);
+            }
         }
     }
     fill(&dl, [x, y + size::BAND - 1.0], [x + w, y + size::BAND], t::LINE);
@@ -1144,7 +1156,7 @@ impl TableRow {
         };
         super::audit::row(ui, id, grid, y, height);
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
-        let on = row_target(ui, &label(tip.name, id), w, height, &tip.key(Bound::Focused("Return")), disabled);
+        let on = row_target(ui, &label(tip.name, id), w, height, &tip.key(Bound::Focused("Return")).row(), disabled);
         super::focus::row(ui);
         let dl = theme::paint();
         let lit = !disabled && row_lit(&on, selected, focused);
@@ -1198,7 +1210,7 @@ impl ChoiceRow<'_> {
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
-            let hit = row_touch(ui, &label(words, id), b - a, &Tip::new(words, "").key(Bound::Focused("Return")), disabled);
+            let hit = row_touch(ui, &label(words, id), b - a, &Tip::new(words, "").key(Bound::Focused("Return")).row(), disabled);
             crate::ui::interact::copy_row(ui, self.cells);
             hit
         };

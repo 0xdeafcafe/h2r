@@ -123,6 +123,7 @@ web = [
 
 [dependencies]
 mesh-recipe = { path = "../../tools/mesh-recipe", optional = true }
+command-search = { path = "../../tools/command-search" }
 texture-upscale = { path = "../../tools/texture-upscale", optional = true }
 resvg = { version = "0.45.1", default-features = false }
 # Terminal Decline v0.4.0, pinned together with its vte fork in the workspace root.

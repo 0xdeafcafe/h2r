@@ -153,6 +153,21 @@ fn read_rows(app: &App, map: &str) -> Result<Vec<DiscTag>, String> {
         .ok_or("Open a map source first")?
         .open_map(map)
         .map_err(|e| format!("{map}: {e}"))?;
+    named_rows(&mut opened, map, app.tags.registry())
+}
+
+/// The command worker reads names without loading every map's payload.
+pub(super) fn command_rows(input: DocInput, map: &str, registry: &'static tags::registry::Registry) -> Result<Vec<DiscTag>, String> {
+    match input {
+        DocInput::Snapshot(doc) => Ok(live_rows(&doc, map)),
+        DocInput::Source(source) => {
+            let mut reader = source?.open().map_err(|e| e.to_string())?;
+            named_rows(&mut reader, map, registry)
+        }
+    }
+}
+
+fn named_rows<R: std::io::Read + std::io::Seek>(opened: &mut map::Map<R>, map: &str, registry: &'static tags::registry::Registry) -> Result<Vec<DiscTag>, String> {
     // Named maps only need the tag index. Stripped maps can still have names
     // in their fields and string tables.
     if opened
@@ -160,8 +175,8 @@ fn read_rows(app: &App, map: &str) -> Result<Vec<DiscTag>, String> {
         .iter()
         .any(|t| t.name.as_deref().and_then(tag_api::path_leaf).is_none())
     {
-        let mut doc = TagDoc::new(app.tags.registry());
-        doc.load(&mut opened).map_err(|e| format!("{map}: {e}"))?;
+        let mut doc = TagDoc::new(registry);
+        doc.load(opened).map_err(|e| format!("{map}: {e}"))?;
         return Ok(live_rows(&doc, map));
     }
     Ok(opened

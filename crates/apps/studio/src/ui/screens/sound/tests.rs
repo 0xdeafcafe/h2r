@@ -472,10 +472,10 @@ fn disc_page(bytes: Vec<u8>, tag: &str, check: impl FnOnce(&mut Headless, &mut A
 #[test]
 fn fading_a_disc_take_keeps_its_destination_and_undo() {
     disc_page(crate::api::sound::tests::sound_map(), r"snd!:objects\test\blaster", |h, app| {
-        for part in ["###sound-wave-clip-1", "##sound-perm-0-0", "###sound-replace", "##sound-play"] {
+        for part in ["###sound-wave-clip-1", "##sound-perm-0-0", "###sound-replace", "##sound-play", "##sound-perm-play-0-0", "###sound-tree-root", "###sound-pick-0-0"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
-        press(h, app, "tools-sound>##sound-rise");
+        press(h, app, "tools-sound>###sound-rise");
         let id = front(app).expect("the editable sound");
         let target = app.mixes.get(id).unwrap().project().target.as_ref().unwrap();
         assert_eq!(target.tag, r"objects\test\blaster");

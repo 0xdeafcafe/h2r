@@ -12,6 +12,8 @@ use hostfs::PathExt;
 pub struct Staged {
     /// The source filename, including its extension.
     pub file: String,
+    /// What the bytes are, whatever the name says.
+    pub format: &'static str,
     pub width: u32,
     pub height: u32,
     pub rgba: Arc<[u8]>,
@@ -44,6 +46,7 @@ impl App {
         new.staged_check.get_mut().clear();
         new.staged = Some(Staged {
             file: file.into_owned(),
+            format: picture_files::format(&bytes),
             width: clip.width,
             height: clip.height,
             rgba: clip.rgba.into(),

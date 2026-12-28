@@ -166,6 +166,11 @@ impl Hub {
 
     /// Why the game can't be played on `device` now; nothing when it can.
     /// One that sleeps or is locked is no refusal: the run asks for it.
+    /// The person has not linked it with this computer yet.
+    pub(crate) fn unlinked(&self, device: &str) -> bool {
+        self.board.unlinked.iter().any(|id| id == device)
+    }
+
     pub(crate) fn play_off(&self, device: &Device) -> Option<String> {
         if let Some(never) = &device.never {
             return Some(never.clone());

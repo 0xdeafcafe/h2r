@@ -7,6 +7,7 @@
 //! [`Change`](::workspace::cinematic::Change)s; a level's own is a script,
 //! shown on the same tracks, and changes what the script can hold.
 
+mod beside;
 mod drops;
 #[cfg(feature = "native")]
 mod game;
@@ -109,6 +110,7 @@ pub(super) struct Cinematic {
     tracks: tracks::Tracks,
     stage: stage::Stage,
     side: side::Side,
+    beside: beside::Beside,
     start: start::Start,
     /// A script draft was open last frame.
     draft: bool,
@@ -121,6 +123,7 @@ impl Default for Cinematic {
             tracks: tracks::Tracks::with_editor_ruler(),
             stage: stage::Stage::default(),
             side: side::Side::default(),
+            beside: beside::Beside::default(),
             start: start::Start::default(),
             draft: false,
         }
@@ -408,6 +411,9 @@ impl Screen for Cinematic {
         let mut panes = vec![
             Pane::new(TREE, "Cinematic", Icon::Film, Place::Left).size(size::LEFT.0),
             Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0),
+            Pane::new(beside::CHANGES, "Changes", Icon::Undo, Place::Right).size(size::RIGHT.0),
+            Pane::new(beside::USED, "Used by", Icon::Link, Place::Right).size(size::RIGHT.0),
+            Pane::new(beside::HISTORY, "History", Icon::Clock, Place::Right).size(size::RIGHT.0),
             Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(height),
         ];
         if app.cinematic_drafts.active.is_some() {
@@ -417,7 +423,15 @@ impl Screen for Cinematic {
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
-        (place == Place::Left).then_some(TREE)
+        match place {
+            Place::Left => Some(TREE),
+            Place::Right => Some(PROPERTIES),
+            _ => None,
+        }
+    }
+
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        beside::note(app, id)
     }
 
     fn pane_title(&self, app: &App, id: &str) -> Option<String> {
@@ -435,6 +449,7 @@ impl Screen for Cinematic {
             TREE => self.tree.draw(cx),
             TIMELINE => self.tracks.draw(cx),
             DRAFT => crate::ui::cinematic_drafts::pane(cx),
+            beside::CHANGES | beside::USED | beside::HISTORY => self.beside.draw(cx, id),
             _ => self.side.draw(cx),
         }
     }

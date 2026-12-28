@@ -847,7 +847,7 @@ fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     }
     bar::next(ui);
     let none = away.or(frames.live().rows.is_empty().then_some("There are no frames to keep"));
-    if Tool::new("vr-keep", Icon::Save, "Keep these frames", "Keeps the live frames as a measurement").key(Bound::Own("K")).off(none).show(ui) {
+    if Tool::new("vr-keep", Icon::Save, "Keep frames", "Keeps the live frames as a measurement").key(Bound::Own("K")).off(none).show(ui) {
         asked = Some(Does::Keep);
     }
     bar::gap(ui);

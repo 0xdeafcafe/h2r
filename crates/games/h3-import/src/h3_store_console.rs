@@ -27,7 +27,7 @@ struct Memory {
     /// What was printed already (an error's identity, [`Console::first`]).
     seen: BTreeSet<String>,
     /// Every log line so far.
-    log: Vec<String>,
+    log: h1_import::console::Lines,
     /// How long each map's tags took ([`Console::took`]).
     took: BTreeMap<String, Duration>,
 }
@@ -143,12 +143,9 @@ impl Console {
         if let Some(dir) = path.parent() {
             hostfs::create_dir_all(dir)?;
         }
-        let mut text = String::from("# Halo 3 import: the full detail of the last run, map by map\n");
-        for l in self.memory().log.iter().chain(timings) {
-            text.push_str(l);
-            text.push('\n');
-        }
-        hostfs::write(path, text)
+        let mut log = self.memory().log.clone();
+        log.extend(timings.iter().cloned());
+        hostfs::write(path, log.text("# Halo 3 import: the full detail of the last run, map by map"))
     }
 }
 

@@ -8,7 +8,7 @@ use crate::app::device_hub::{Hub, told};
 use crate::app::panel_state::Fix;
 use crate::app::shell::LinkPage;
 use crate::app::Action;
-use crate::devices::{Board, Device, Holds, Met, Need, Reach, Stage};
+use crate::devices::{Ask, Board, Device, Holds, Met, Need, Reach, Stage};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::device::{DeviceRow, DeviceRowDetails, Model};
@@ -361,14 +361,16 @@ impl Devices {
             bar::next(ui);
             let (icon, words, does) = if self.adding && !choosing {
                 (Icon::Back, "Back to devices", "Leaves setup for later")
-            } else if cx.app.devices.board.set_up.is_some() {
-                (Icon::Device, "Continue setup", "Returns to the unfinished setup")
             } else {
                 (Icon::Add, "Add a device…", "Shows how to set up a device, one step at a time")
             };
             let button = Button::new("devices-add", words, does).icon(icon).key(Bound::Own("A")).tone(Tone::Link);
             if bar::centred(ui, size::button(), || button.show(ui)) {
                 self.adding = choosing || !self.adding;
+                // Another device is added from its kinds, whatever is under way.
+                if self.adding && cx.app.devices.board.set_up.is_some() {
+                    self.ask(cx.app, "", &Ask::LeaveSetUp);
+                }
             }
             if self.connection_shut && self.connection_device(&cx.app.devices).is_some() {
                 bar::next(ui);

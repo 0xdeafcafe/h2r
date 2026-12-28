@@ -62,6 +62,7 @@ pub fn look(
             sends: &sends(device.kind),
             clean: false,
             told: &|_, _| {},
+            log: &|_| {},
         };
         let current = driver::of(device.kind).and_then(|d| d.current(&job).ok().flatten());
         let holds = memory.of(&device.id).holds(current.as_deref());

@@ -98,6 +98,10 @@ list at the pointer, by group with a search. The Nodes pane also offers
 Add, Duplicate, Delete, Group and Put in order. Tab goes from node to node
 along the lines, arrows move the picked ones, **F** fits what is picked.
 
+With a Pulse selected, **Surface** keeps Cover and Both sides within reach.
+**Cost** lists the occupied nodes, values, pictures and object inputs,
+the surface and glow passes, and which edits recompile the program.
+
 ## Preview
 
 A graph of ours fills the document, with **Library** on the left and

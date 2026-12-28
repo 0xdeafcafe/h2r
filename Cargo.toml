@@ -214,6 +214,10 @@ codegen-units = 16
 [profile.dev]
 debug = false
 
+# The command pane searches the whole library between frames.
+[profile.dev.package.command-search]
+opt-level = 3
+
 # The fixture tests decode ~5M rows; keep them quick in debug builds.
 [profile.dev.package.sse-oracle]
 opt-level = 3
@@ -293,6 +297,39 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.structure-import]
 opt-level = 2
+
+# What draws Studio's window, sixty times a second and more: the interface
+# library (its C++ too, which follows this level), what hands its lists to the
+# graphics card, and what draws the icons. A pointer over a menu waits for a
+# frame of it. None is a crate of this repo, so each is built once.
+[profile.dev.package.dear-imgui-sys]
+opt-level = 3
+[profile.dev.package.dear-imgui-rs]
+opt-level = 3
+[profile.dev.package.dear-imgui-wgpu]
+opt-level = 3
+[profile.dev.package.dear-imgui-winit]
+opt-level = 3
+[profile.dev.package.dear-imguizmo-sys]
+opt-level = 3
+[profile.dev.package.dear-imguizmo]
+opt-level = 3
+[profile.dev.package.resvg]
+opt-level = 3
+[profile.dev.package.usvg]
+opt-level = 3
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+[profile.dev.package.ttf-parser]
+opt-level = 3
+[profile.dev.package."wgpu@30.0.2"]
+opt-level = 3
+[profile.dev.package."wgpu-core@30.0.2"]
+opt-level = 3
+[profile.dev.package."wgpu-hal@30.0.2"]
+opt-level = 3
 
 # Small codec and checksum crates that tests push whole images and maps
 # through. Unoptimised they run 10 to 50 times slower, and they compile in

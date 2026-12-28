@@ -102,7 +102,7 @@ const SECTIONS: [(&str, Bound, &[Way]); 3] = [
     ("Open", Bound::Panel("Open a level"), &OPEN),
     ("Read", Bound::None, &READ),
 ];
-const WAYS: f32 = (MAKE.len() + OPEN.len() + READ.len()) as f32 * size::MENU_ROW
+const WAYS: f32 = (MAKE.len() + OPEN.len() + READ.len()) as f32 * size::LINK_ROW
     + SECTIONS.len() as f32 * (start::SECTION + space::ICON + space::WORD);
 
 /// `no_disc` means there is no source for a level yet.
@@ -187,7 +187,7 @@ fn ways(cx: &Cx<'_, '_>, column: &mut Column<'_>, all: &[Way], no_disc: bool) ->
             _ => Bound::None,
         };
         let link = Link::new(way.id, way.icon, Tip::new(way.words, does).key(key)).off(off.as_deref());
-        if column.band(size::MENU_ROW, |row| way_link(ui, link, row)).unwrap_or(false) {
+        if column.band(size::LINK_ROW, |row| way_link(ui, link, row)).unwrap_or(false) {
             hit = Some(way.goes);
         }
     }

@@ -28,6 +28,8 @@ const TILE: [usize; 2] = [176, 104];
 pub struct Shelved {
     pub entry: Entry,
     pub tile: Option<Arc<Picture>>,
+    /// The pictures used by the source, before making its small card.
+    pub pictures: Vec<[u32; 2]>,
 }
 
 /// A level whose sky can be opened.
@@ -55,6 +57,38 @@ pub struct Looked {
     pub paint: Arc<skybox::Picture>,
     /// The picture of each piece, by its id.
     pub tiles: Vec<(String, Arc<Picture>)>,
+}
+
+impl Looked {
+    /// Turn just the piece under the pointer. The camera orbits its centre
+    /// at the same distance as the still card, even for an enclosing dome.
+    pub(crate) fn turned(&self, cut: &GameCut, degrees: f32) -> Option<Picture> {
+        let layer = self.opened.sky.layers.iter().find(|layer| {
+            matches!(&layer.kind, sky_edit::Kind::Piece(piece) if matches!(&piece.from, Cut::Game(from) if from == cut))
+        })?;
+        let n = self.shown.scene.pieces.iter().position(|p| p.id == layer.id)?;
+        let shape = &self.shown.scene.pieces[n].shape;
+        let mut camera = Camera::on(shape, TILE);
+        let [x, y, _] = shape.middle();
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (dx, dy) = (camera.eye[0] - x, camera.eye[1] - y);
+        camera.eye[0] = x + cos * dx - sin * dy;
+        camera.eye[1] = y + sin * dx + cos * dy;
+        camera.azimuth += degrees;
+        let mut canvas = Canvas::new(TILE[0], TILE[1], BACKGROUND);
+        canvas.shape(&camera, shape, self.shown.paints.get(n)?);
+        Some(picture_of(&canvas))
+    }
+}
+
+/// Sizes of the actual source pictures, never of the fitted thumbnail.
+pub(crate) fn dimensions(shown: &Shown, n: usize) -> Vec<[u32; 2]> {
+    shown.paints.get(n).into_iter().flat_map(|paint| &paint.pictures)
+        .map(|coat| [coat.picture.width, coat.picture.height]).collect()
+}
+
+pub(crate) fn picture_sizes(sizes: &[[u32; 2]]) -> String {
+    sizes.iter().map(|[width, height]| format!("{width} by {height}")).collect::<Vec<_>>().join(", ")
 }
 
 /// The shelf, and what is still being read for it.
@@ -111,11 +145,13 @@ pub fn sort_name(sort: Sort) -> &'static str {
     }
 }
 
+const BACKGROUND: [f32; 3] = [0.13, 0.14, 0.17];
+
 /// A picture of the one thing in `shown`, before a dark sky.
 pub(super) fn tile_of(shown: &Shown) -> Option<Picture> {
     let (piece, paint) = (shown.scene.pieces.first()?, shown.paints.first()?);
     let camera = Camera::on(&piece.shape, TILE);
-    let mut canvas = Canvas::new(TILE[0], TILE[1], [0.13, 0.14, 0.17]);
+    let mut canvas = Canvas::new(TILE[0], TILE[1], BACKGROUND);
     canvas.shape(&camera, &piece.shape, paint);
     Some(picture_of(&canvas))
 }

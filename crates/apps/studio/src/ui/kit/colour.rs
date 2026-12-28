@@ -45,6 +45,17 @@ pub(super) fn end(ui: &Ui) {
     dropper::end(ui);
 }
 
+/// What the status bar says while the picker or the eyedropper is up: how to
+/// use it, and what it is on.
+pub(crate) fn says(ui: &Ui) -> Option<(&'static str, Option<String>)> {
+    let open = picker::says(ui);
+    if dropper::on() {
+        let on = open.map(|(_, on)| on);
+        return Some(("Click to take this colour. Drag takes the middle of a square. Escape lets go.", on));
+    }
+    open.map(|(hint, on)| (hint, Some(on)))
+}
+
 /// What was done to a colour or a gradient this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Hit {

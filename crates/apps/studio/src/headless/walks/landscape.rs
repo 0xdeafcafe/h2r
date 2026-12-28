@@ -9,6 +9,11 @@ use serde_json::json;
 use super::{Button, OPEN, Step, Walk, picture::Rect, walk, world::point};
 use crate::app::{App, pools::Way, terrain::ShapeTool, world_tool::WorldTool};
 
+mod building;
+mod lights;
+mod rows;
+mod shape;
+
 const MAP: &str = "walkyard";
 const GROUND: &str = "##ground-pane";
 const PAINT: &str = "##paint-pane";
@@ -630,6 +635,23 @@ fn set_sky_starting_hour() -> Result<()> {
         });
         let before = w.last.clone();
         let earlier = sky(&w.app)?.clone();
+        w.step("run-and-stop-the-day", |w| {
+            ensure!(!w.app.pairing.environment.playing(), "starter clock was already running");
+            w.click("tools-world>##sky-run")?;
+            ensure!(w.app.pairing.environment.playing(), "Run the day did not start the clock");
+            let running = sky(&w.app)?.clone();
+            let mut expected = earlier.clone();
+            expected.day.clock = running.day.clock;
+            ensure!(running == expected && running != earlier, "Run the day should change only the clock");
+            action(w, SKY, "###sky-clock")?;
+            w.click("###menu-sky-clock-0")?;
+            ensure!(!w.app.pairing.environment.playing(), "Stands still did not stop the clock");
+            w.shortcut(Key::Z, false)?;
+            ensure!(sky(&w.app)? == &running, "stopping the clock joined the previous press");
+            w.shortcut(Key::Z, false)?;
+            ensure!(sky(&w.app)? == &earlier, "Undo lost the initial hour");
+            Ok(())
+        });
         w.step("click-the-clock", |w| {
             w.reveal(SKY, "##sky-day-line")?;
             let ([l, t, r, b], _) = w.h.scene.find("##sky-day-line")?;
@@ -659,7 +681,7 @@ fn set_sky_starting_hour() -> Result<()> {
         let mut w = run.open()?;
         reopen_ground(&mut w);
         w.step("hour-reopened", |w| {
-            ensure!(sky(&w.app)? == &next, "the sky did not reopen at the saved hour");
+            ensure!(sky(&w.app)? == &next && w.app.level_sky_kept(), "the sky did not reopen at the saved hour");
             take(w, WorldTool::Sky)?;
             w.settled()?;
             w.look(EYE, [9., -3., 25.])?;
@@ -668,6 +690,133 @@ fn set_sky_starting_hour() -> Result<()> {
         w.step("evening-retained", |w| w.compare_global(&before, w.view()?, true));
         w.step("game", |w| {
             hand_over(w, "The level starts at the saved evening hour, with the sun and clouds at that hour.")
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn open_sky_pieces() -> Result<()> {
+    walk("landscape-skybox-open", |run| {
+        let mut w = run.open()?;
+        new_ground(&mut w);
+        w.step("open-and-cancel", |w| {
+            skybox(w)?;
+            let before = sky(&w.app)?.clone();
+            w.click("##skybox-open")?;
+            w.click("###skybox-open-cancel")?;
+            ensure!(!w.app.sky_screen.window && sky(&w.app)? == &before, "Cancel changed the sky or left the window open");
+            Ok(())
+        });
+        let before = sky(&w.app)?.clone();
+        w.step("coagulation-pieces", |w| {
+            w.click("##skybox-open")?;
+            w.click("##skybox-open-find")?;
+            w.input(Step::Type("coagulation".into()))?;
+            w.until("Coagulation sky", |w| w.app.sky_looked("coagulation").is_some())?;
+            w.input(Step::Wait(3))?;
+            let looked = w.app.sky_looked("coagulation").context("no sky read")?.as_ref().map_err(|why| anyhow::anyhow!("{why}"))?.clone();
+            let of = looked.opened.sky.layers.len();
+            ensure!(of >= 2, "need two pieces to test leaving one out");
+            action(w, "##skybox-open-side", &format!("###skybox-open-piece-{}", of - 1))?;
+            action(w, "##skybox-open-side", "###skybox-open-light")?;
+            ensure!(sky(&w.app)? == &before, "ticking a piece edited the level before Add");
+            let bring = skybox::Bring { keep: Some((0..of - 1).collect()), light: false, fog: false };
+            let (ops, _) = skybox::take::on_top(&looked.opened, &bring, &before)?;
+            let mut expected = before.clone();
+            for op in ops {
+                expected.apply(&op)?;
+            }
+            w.click("###skybox-open-add")?;
+            ensure!(sky(&w.app)? == &expected, "Add changed more than the ticked pieces");
+            ensure!(expected.layers.len() == before.layers.len() + of - 1, "wrong piece count");
+            ensure!(expected.layers.starts_with(&before.layers), "Add replaced a layer");
+            ensure!(expected.day == before.day && expected.light == before.light && expected.fog == before.fog, "Add changed the day, light or fog");
+            Ok(())
+        });
+        let together = sky(&w.app)?.clone();
+        ensure!(together != before, "the pieces did not reach the sky");
+        sky_history(&mut w, &before, &together);
+        let piece = together.layers.iter().skip(before.layers.len()).rev()
+            .find(|layer| matches!(layer.kind, sky_edit::Kind::Piece(_))).context("no imported mesh")?;
+        let id = &piece.id;
+        w.step("haze-an-imported-piece", |w| {
+            action(w, "##skybox-left", &format!("###sky-layer-{id}"))?;
+            ensure!(w.app.sky_picked().lead().and_then(|item| item.layer()) == Some(id.as_str()));
+            let field = format!("sky-{id}-haze");
+            type_number(w, "##skybox-picked", &format!("##{field}"), "0.35")?;
+            let mut expected = together.clone();
+            let value = sky_edit::Worth::Number { value: 0.35, range: [0., 1.], unit: "" };
+            let op = expected.turn_dial(&format!("{id}.haze"), w.app.sky_hour(), value)?;
+            expected.apply(&op)?;
+            ensure!(sky(&w.app)? == &expected && expected != together, "haze changed another part or did not take");
+            Ok(())
+        });
+        let hazed = sky(&w.app)?.clone();
+        sky_history(&mut w, &together, &hazed);
+        w.step("save-and-build", |w| {
+            wait_sky(w, &hazed)?;
+            build_sky(w)
+        });
+        drop(w);
+        let mut w = run.open()?;
+        reopen_ground(&mut w);
+        w.step("pieces-reopened", |w| {
+            ensure!(sky(&w.app)? == &hazed, "saved sky pieces did not reopen");
+            skybox(w)?;
+            w.until("pieces read back", |w| w.app.level_sky_reading().is_empty())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn key_the_sun_in_skybox() -> Result<()> {
+    walk("landscape-skybox-day", |run| {
+        let mut w = run.open()?;
+        new_ground(&mut w);
+        w.step("sun-at-six", |w| {
+            skybox(w)?;
+            w.click("###sky-layer-clouds")?;
+            action(w, "##skybox-left", "###skybox-pick-sun")?;
+            ensure!(w.app.sky_sun_picked(), "Sun left Clouds picked");
+            w.click("The day###skybox-foot-")?;
+            w.click("pane-skybox-day>##ground-3")?;
+            ensure!((w.app.sky_hour() - 18.).abs() < 0.01, "the last light sample did not set the hour");
+            sky_focus(w)?;
+            w.key(Key::F)?;
+            let [_, up] = sky_edit::angles(sky(&w.app)?.day.sun(18.));
+            ensure!((w.app.sky_screen.look[1] - up.clamp(-85., 85.)).abs() < 0.01, "F missed the sun");
+            w.key(Key::Period)?;
+            ensure!((w.app.sky_hour() - 18.25).abs() < 0.01, "the sky did not step a quarter hour");
+            Ok(())
+        });
+        let before = sky(&w.app)?.clone();
+        w.step("key-sun-only", |w| {
+            w.key(Key::K)?;
+            let after = sky(&w.app)?;
+            let mut expected = before.clone();
+            expected.sun = after.sun.clone();
+            ensure!(after == &expected && after != &before, "K should key only the sun");
+            ensure!(after.dials(18.25).iter().any(|d| d.name.starts_with("sun.") && d.keys.contains(&18.25)), "no sun key here");
+            Ok(())
+        });
+        let keyed = sky(&w.app)?.clone();
+        sky_history(&mut w, &before, &keyed);
+        w.step("save-and-build", |w| {
+            wait_sky(w, &keyed)?;
+            build_sky(w)
+        });
+        drop(w);
+        let mut w = run.open()?;
+        reopen_ground(&mut w);
+        w.step("sun-reopened", |w| {
+            ensure!(sky(&w.app)? == &keyed, "the saved sun keys did not reopen");
+            skybox(w)?;
+            action(w, "##skybox-left", "###skybox-pick-sun")?;
+            w.click("The day###skybox-foot-")
         });
         Ok(())
     })
@@ -690,7 +839,11 @@ fn hide_a_moon_in_skybox() -> Result<()> {
         let shown = sky(&w.app)?.clone();
         let baseline = w.last.clone();
         w.step("hide-by-mouse", |w| {
+            w.input(Step::Click("###skybox-face-moon".into(), Button::Right))?;
             w.click("##skybox-shown")?;
+            if w.h.scene.find("##skybox-shown").is_ok() {
+                w.key(Key::Escape)?;
+            }
             ensure!(sky(&w.app)?.layer("moon").is_some_and(|m| m.hidden), "the mouse did not hide the moon");
             Ok(())
         });
@@ -713,6 +866,14 @@ fn hide_a_moon_in_skybox() -> Result<()> {
             w.compare(&baseline, [l, t, r, b], [x - 55., y - 55., x + 55., y + 55.], true)
         });
         sky_history(&mut w, &shown, &hidden);
+        w.step("moon-history", |w| {
+            w.click("History###skybox-right-")?;
+            w.click("###skybox-history-Undo-0")?;
+            ensure!(sky(&w.app)? == &shown, "History undid more than the visibility change");
+            w.click("###skybox-history-Redo-0")?;
+            ensure!(sky(&w.app)? == &hidden, "History did not restore the hidden moon");
+            Ok(())
+        });
         w.step("save-and-build", |w| {
             wait_sky(w, &hidden)?;
             build_sky(w)
@@ -753,9 +914,30 @@ fn change_the_cloud_cover() -> Result<()> {
     walk("landscape-clouds", |run| {
         let mut w = run.open()?;
         new_ground(&mut w);
-        w.step("pick-clouds", |w| {
+        w.step("pick-sun", |w| {
             skybox(w)?;
-            w.click("###sky-layer-clouds")?;
+            action(w, "##skybox-left", "###skybox-pick-sun")
+        });
+        let still = sky(&w.app)?.clone();
+        w.step("cloud-speed", |w| {
+            type_number(w, "##skybox-left", "##sky-clouds-drift", "6")?;
+            let mut expected = still.clone();
+            let layer = expected.layers.iter_mut().find(|l| l.id == "clouds").context("no clouds")?;
+            let sky_edit::Kind::Clouds(clouds) = &mut layer.kind else { anyhow::bail!("wrong kind") };
+            let speed = sky_edit::day::at(&clouds.drift, w.app.sky_hour());
+            ensure!((speed * 3.048 - 6.).abs() > 0.01, "the starter already had this speed");
+            let actual = sky(&w.app)?;
+            let sky_edit::Kind::Clouds(changed) = &actual.layer("clouds").context("lost clouds")?.kind else { anyhow::bail!("lost sheet") };
+            ensure!((sky_edit::day::at(&changed.drift, w.app.sky_hour()) * 3.048 - 6.).abs() < 0.01, "wrong speed in metres a second");
+            clouds.drift = changed.drift.clone();
+            ensure!(actual == &expected && w.app.sky_sun_picked(), "speed changed another field or lost the sun");
+            Ok(())
+        });
+        let moving = sky(&w.app)?.clone();
+        sky_history(&mut w, &still, &moving);
+        w.step("pick-clouds", |w| {
+            action(w, "##skybox-left", "###sky-cloud-edit")?;
+            ensure!(w.app.sky_picked().lead().and_then(|item| item.layer()) == Some("clouds"), "Edit clouds missed the sheet");
             w.input(Step::Move("2,2".into()))
         });
         let baseline = w.last.clone();
@@ -981,6 +1163,76 @@ fn shape_mist_in_one_place() -> Result<()> {
             w.shortcut(Key::Z, false)?;
             ensure!(place(&w.app)? == laid, "two Undos did not give it its own way again");
             clear_pointer(w)
+        });
+        let document = |app: &App| app.session.fog().cloned().context("missing level fog");
+        let sky_before = sky(&w.app)?.clone();
+        for (id, value) in [
+            ("fog-soft", 0.85_f32), ("fog-edge", 0.75), ("fog-torn", 0.65),
+            ("fog-takes-light", 1.65), ("fog-towards-light", 0.45), ("fog-glow", 0.25),
+        ] {
+            w.step(id, |w| {
+                let before = document(&w.app)?;
+                let mut expected = before.clone();
+                let picked = expected.places.first_mut().context("the box is gone")?;
+                let field = match id {
+                    "fog-soft" => &mut picked.soft,
+                    "fog-edge" => &mut picked.edge,
+                    "fog-torn" => &mut picked.body.patches.torn,
+                    "fog-takes-light" => &mut picked.body.takes,
+                    "fog-towards-light" => &mut picked.body.towards,
+                    "fog-glow" => &mut picked.body.glow,
+                    _ => unreachable!(),
+                };
+                *field = if *field == value { value + 0.1 } else { value };
+                let words = format!("{:.2}", *field);
+                let expected = expected.rounded();
+                type_number(w, FOG, &format!("##{id}"), &words)?;
+                ensure!(document(&w.app)? == expected && expected != before, "{id} did not change just its own value");
+                w.shortcut(Key::Z, false)?;
+                ensure!(document(&w.app)? == before, "Undo lost the previous {id}");
+                w.shortcut(Key::Z, true)?;
+                ensure!(document(&w.app)? == expected && sky(&w.app)? == &sky_before, "Redo changed more than {id}");
+                clear_pointer(w)
+            });
+        }
+        w.step("paint-fill-clear", |w| {
+            let before = document(&w.app)?;
+            bar(w, "##fog-thicken")?;
+            dab(w, [-1., -0.5], false)?;
+            let painted = document(&w.app)?;
+            let plan = place(&w.app)?.brushed.context("the stroke left no paint")?;
+            let [low, high] = plan.ends();
+            ensure!(high > low, "the stroke painted every point equally");
+            let mut expected = before.clone();
+            expected.places[0].brushed = Some(plan);
+            ensure!(painted == expected, "the brush changed more than the paint");
+            action(w, FOG, "###fog-fill-paint")?;
+            let filled = document(&w.app)?;
+            let [low, top] = place(&w.app)?.brushed.context("Fill removed the thicker paint")?.ends();
+            ensure!(low == high && top == high, "Fill did not spread the thickest paint");
+            action(w, FOG, "###fog-unpaint")?;
+            ensure!(document(&w.app)? == before, "Clear did not restore the unpainted box");
+            for expected in [&filled, &painted, &before] {
+                w.shortcut(Key::Z, false)?;
+                ensure!(document(&w.app)? == *expected, "Undo lost a paint step");
+            }
+            w.shortcut(Key::Z, true)?;
+            ensure!(document(&w.app)? == painted, "Redo lost the stroke");
+            clear_pointer(w)
+        });
+        let saved = document(&w.app)?;
+        w.step("save-local-mist", |w| {
+            let at = sources(&w.app);
+            w.until("saved mist box", |_| starter_map::fog::read(&at).ok().flatten().as_ref() == Some(&saved))?;
+            build_sky(w)
+        });
+        drop(w);
+        let mut w = run.open()?;
+        reopen_ground(&mut w);
+        w.step("reopen-local-mist", |w| {
+            ensure!(document(&w.app)? == saved, "the painted box did not reopen as saved");
+            ensure!(sky(&w.app)? == &sky_before, "editing the box changed the sky");
+            ground_view(w, WorldTool::Fog)
         });
         Ok(())
     })

@@ -28,6 +28,7 @@ pub(crate) struct Job {
     pub error: Option<String>,
     pub proposal: Option<Box<Job>>,
     pub queued: bool,
+    began: Option<std::time::Instant>,
     work: work::Work,
     disc: Option<PathBuf>,
     pub(crate) settings: Option<Settings>,
@@ -57,9 +58,24 @@ impl Job {
         !matches!((Upscale::available(root), &self.report), (Some(free), Some(r)) if r.additional_bytes > free)
     }
 
+    /// How long the rest takes at the pace of the pictures made so far.
+    /// Pictures kept from an earlier build cost next to nothing, so they
+    /// count as finished and not towards the pace.
+    fn time_left(&self, finished: u64) -> Option<u64> {
+        let total = self.report.as_ref()?.all.images;
+        let took = self.began?.elapsed().as_secs_f64();
+        let made = self.progress.written;
+        if self.phase != "building" || made < 20 || took < 10.0 {
+            return None;
+        }
+        let rest = total.saturating_sub(finished + self.progress.refused);
+        Some((took / made as f64 * rest as f64).ceil() as u64)
+    }
+
     fn begin_build(&mut self) {
         self.phase = "building";
         self.busy = true;
+        self.began = Some(std::time::Instant::now());
         self.progress = Progress::default();
     }
 }
@@ -434,7 +450,7 @@ mod tests {
         }
         picture.image = 0;
         job.work.observe(&picture, Frame::Making);
-        job.work.observe(&picture, Frame::Ready { hash: "same", blob: "local" });
+        job.work.observe(&picture, Frame::Ready { hash: "same", blob: "local", bytes: 40 });
         picture.image = 1;
         job.work.observe(&picture, Frame::Making);
         drop(job);

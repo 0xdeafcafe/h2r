@@ -207,6 +207,13 @@ pub(crate) trait SharedPane {
     /// Whether it stands beside `page`, which a [`Screen`] draws.
     fn beside(&self, app: &App, page: Page) -> bool;
 
+    /// Whether it may be the one in front beside `page` before another is
+    /// picked.
+    fn leads(&self, app: &App, page: Page) -> bool {
+        let _ = (app, page);
+        true
+    }
+
     /// What its tab says after its name: "9", "2 to save".
     fn note(&self, app: &App) -> Option<String> {
         let _ = app;
@@ -366,6 +373,10 @@ pub(crate) struct Shell {
     seek: Option<u8>,
     /// The pane slid out from the window's edge.
     out: Option<&'static str>,
+    /// Its ImGui window last frame, even when it covers another window's middle.
+    out_window: Option<u32>,
+    /// The pane menu asks for the resize grip's keyboard focus.
+    resize_focus: Option<Part>,
     /// The page last drawn, by its arrangement's key.
     page: Option<(&'static str, Page)>,
     /// The pane picked in the Window menu, for the next frame.
@@ -419,6 +430,8 @@ impl Shell {
             foot: None,
             seek: None,
             out: None,
+            out_window: None,
+            resize_focus: None,
             page: None,
             picked: None,
             tab: None,

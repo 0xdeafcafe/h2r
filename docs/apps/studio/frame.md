@@ -92,7 +92,8 @@ Each kind of item has one place, and none is listed in two (a test in
 | Saves to | the working package ([Saves to](#saves-to)) |
 
 A tool, its menu row and its key are one command of the catalogue, so they
-are off for the same reason, which the tooltip gives.
+are off for the same reason, which a tool's tooltip and a menu row's words in
+the status bar give.
 
 ### Saves to
 
@@ -118,7 +119,7 @@ toolbar's right names the **working package**, the one every Save goes to
 |---|---|
 | The name | The working package's display name. The tooltip gives its ID, its changes (each patch, and each item no patch lowers to) and where the unsaved edits go at the next Save: `3 unsaved edits → Reach BR` |
 | Amber | Saves go to Unsorted and it holds changes |
-| The first rows | The working package (marked), **Unsorted** and the five packages written last; a row's tooltip says `<n> changes · v<release>` |
+| The first rows | The working package (marked), **Unsorted** and the five packages written last; the status bar says of a row `<n> changes · v<release>` |
 | **All packages...**, **Open package** | The [working package's page](design/package.md), with the other packages in the order they load |
 | **New package...** | Names a package in the first row or searches by name and ID for an existing one. The choice becomes the working package. **Move to a package** uses the same picker and excludes the source (`ui/package_dialogs.rs`) |
 | **Save to** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
@@ -143,7 +144,7 @@ and purple in the empty document area or while Home needs the first disc.
 
 | Cell | Says |
 |---|---|
-| The hint | the newest message, else what the pointer is over, else what the next press does (a screen's `status`), else **Ready**; while you play, the level and what you play as |
+| The hint | what the row under the pointer does or why it is off (`tips::row_said`), else the newest message, else what the pointer is over, else what the next press does (a screen's `status`), else **Ready**; while you play, the level and what you play as |
 | Work | the first running task, its share and `and n more`; the tooltip lists them all. A press goes to where it shows itself. A level opening has **Cancel** beside it ([activity.md](activity.md)) |
 | An error | the newest one nobody has seen; a press opens the Console, the cross puts it away |
 | The screen's own | what the screen in front reports ([screens.md](screens.md)) |
@@ -177,7 +178,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | View | Back, Forward, Home (Cmd+1), World, Frame level, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Assistant, Layout ▸ (Fold the panes away, Lock layout, Reset layout) |
 | Level | Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Skybox (⌥⌘K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
 | Tag | Library, Clear tag filters, Extract, Strings, Fonts, Cursors and buttons, Menus and HUD, HUD |
-| Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Running game ▸ (Session, Rendering, Objects), Physics, Profiler, VR |
+| Game | **Run:** Play, Play from here (Cmd+F5), Play set-up. **Hold:** Pause, Resume, Step, Stop, Rebuild. **Where:** Play on ▸ and Bots ▸ (the window's own menu, not the macOS menu bar), Play in the headset. **Look:** Profiler, Take a picture (F12). Then Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Running game ▸ (Session, Rendering, Objects), Physics, VR |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
 | Tools | Check, Devices, Live account, History, Materials, Write rules, Bots and training, Settings (⌘,), Component kit |
 | Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front, then the panes of the page in front, each with its key (⌥1 to ⌥4). A row shows its pane and goes to it, or closes one that shows |
@@ -193,8 +194,7 @@ before resolves to one place.
 
 ### Documents
 
-The Home tab appears first on Home, Games and the Guide, including Getting
-started. Other pages keep Home in the list under the arrow at the right.
+The Home tab is first, and stays until it is closed.
 The document strip (`ui/shell/doc_tabs.rs`) shows the open level,
 its Scripts and Cinematics once they have been opened, the link pages and the
 documents, in the order of [Pages and focus](#pages-and-focus). **World** is
@@ -207,7 +207,7 @@ joins.
 | Icon and name | what the document is; tabs of one name are told apart by the nearest part of their key |
 | `*` | unsaved work |
 | Pin | on the tab in front and the one under the pointer. A preview tab's lies on its side: a press keeps it ([Opening tags](#opening-tags)). An unpinned page closes when you go to another; the level stays until it is closed |
-| Cross | closes the tab, asking about its edits. The level's closes the level. Home has none |
+| Cross | closes the tab, asking about its edits. The level's closes the level |
 | Tooltip | where a tag's edits land (one map, or every map that uses it), and what is unsaved |
 | The arrow at the end | every open document, the hidden ones among them |
 
@@ -231,9 +231,9 @@ it, even if the frame has yet to draw them (`App::open_link_page`).
 | 2 | a library tag is open with no tab and no level | Tag, a page of its own that shows only while in front |
 | 3 | the map's tab is in front, or none with a level open | World, or Scripts, Cinematics or Sky while the level's tools are in front on that tab |
 | 4 | another tab is in front | that document |
-| 5 | nothing else is open | Home |
+| 5 | nothing else is open | Home, or the empty window once Home is closed |
 
-Home is a permanent link page (`LinkPage::Home`). **View > Home** (Cmd+1) brings
+Home is a link page (`LinkPage::Home`) that opens with the window and closes as any tab. **View > Home** (Cmd+1) brings
 it forward.
 The rows over the page and the foot stay in place. Opening a level, a
 package or a file brings it in front of Home.
@@ -374,20 +374,19 @@ The tab store keeps the order tabs were last in front (`Tabs::history`):
 | A tab comes to the front | it is the most recently used; a tab opened twice is one tab, in the history once |
 | An action opens a tool's document | its tab comes to the front; Home gives way to it |
 | A level lands after another page came to the front | its tab opens behind that page (`Tabs::opening`, the page in front once its open started) |
-| The front tab closes | the most recently used tab left open, then World; with neither, Home |
+| The front tab closes | the most recently used tab left open, then World; with neither, the empty page |
 | A tab behind the front closes | the front stays |
-| A tab closes while Home is in front | Home stays |
-| Close Home | Home stays in the list and the front page stays in place |
+| A tab closes while Home is in front | Home stays in front |
+| Home closes | the most recently used tab left open; with none, the empty page |
 | The unsaved-changes prompt is cancelled | nothing changes, the history included |
 
-**Closing.** Home has no close button. The cross on World closes the level. Middle-click, the cross
-and **Close page** close the others (`ui/shell/doc_tabs.rs`).
+**Closing.** Every tab has a cross, Home too. The cross on World closes the level. Middle-click, the cross
+and **Close page** close the others (`ui/shell/doc_tabs.rs`). **View > Home** brings Home back.
 **File > Close level** closes the level after checking for unsaved
 edits. Agents close the level with `shell.close {doc: "map"}`.
 
 `shell.close {doc: "scripts"}`, `"cinematics"` and `"sky"` close those tabs of the open
-level. Closing `home` or `world` through `shell.close` is refused. A chain
-close that would drop Home is also refused (`chain.close`).
+level, and `"home"` closes Home. Closing `world` through `shell.close` is refused.
 
 A setup tab asks first in the pending-edits
 list (Save and close, Discard, Cancel), named in it ("closing the Skulls tab"),
@@ -509,23 +508,27 @@ to its `Area`. Nothing floats, and there are no layout presets.
 +----------------------------------------------+
 ```
 
+What is put away at the left has its names down the window's left edge
+instead, reading downwards.
+
 | Whose panes | Which | Move |
 |---|---|---|
 | The screen's | what its [`panes`](screens.md#the-trait) lists | to any place |
-| Several screens' | Level, Library, Package ([screens.md](screens.md#panes-several-screens-have)) | to any place |
+| The window's side | Level while a level is open, Library, Package ([screens.md](screens.md#panes-several-screens-have)) | to any place. They are on every page, and are put away but never closed. The left put away on one page is away on all |
 | The window's own | Problems, Output, Changes, Review, Console and Chat ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
 
-Panes of one place share it as tabs at its foot. A place with no open pane
+Panes of one place share it as tabs at its foot. A tab has a badge with the count of what waits in it. A place with no open pane
 takes no room, and the document takes it.
 
 | To | Do |
 |---|---|
-| Size a place | drag the gap beside it; a double click gives it its usual size back |
+| Size a pane | Drag the grip on the edge facing the page. The line brightens and the pointer shows the resize direction. Double click gives the pane its usual size. For the keyboard, choose **Resize pane** in its menu, then use the arrows or Return to restore the usual size |
 | Move a pane | drag it by its title: a guide shows the sides it can dock at, and the place lights before you let go. Its menu has the same places |
 | Fill the window with it | double click its title, or **Fill the window**; the same again puts it back, and so does going to another part of the page |
-| Put it away | the pin, or **Hide**: every pane of its place goes to the window's edge, as words over bars |
-| Look at one put away | press its word: it slides out over the page. Escape, or a press elsewhere, sends it back. The pin keeps it open |
-| Close it | the cross. The **Window** menu brings it back where it was |
+| Put it away | The upright pin, **Put it away**, sends the panes at that place to the window's edge, as words over bars |
+| Look at one put away | Press its word to slide it out over the page. Escape or a press on the page puts it away. Output stays in view while it shows running work, and Chat stays in view while its conversation is working |
+| Keep it open | Press the sideways pin, **Keep it open**. The drawer docks at its edge and the page makes room for it |
+| Close it | the cross. The **Window** menu brings it back where it was. Level, Library and Package have none |
 | Fold every pane away | F11, or a double click on the document's tab: all of them go to the window's edge, on every page, and the arrangement is kept. The same again brings them back, and so does asking for any one of them |
 
 One part of the page has the keyboard (`ui/shell/focus.rs`). A pane that has
@@ -543,17 +546,21 @@ that part as it was.
 The arrow keys are a pane's rows' as soon as it has the keyboard; in the
 World's document they stay the camera's.
 
-Each screen keeps its own arrangement (`Panes`, in the session): sizes, the
-pane in front of each place, what moved, closed and was put away. Pages with
-no screen of their own share one. Which pane at the foot is open and how high
-the foot is belong to the window, on every page alike (`Frame::drawer`,
-`Widths::drawer`). A window nobody has arranged docks Problems when the first
-document opens (`Panes::fresh`), and **Reset layout** makes it so again.
-**Lock layout** takes away the gaps' drags and the moves, and refuses
-`layout.set`'s. Panes come and go with no motion.
+Each screen keeps its own arrangement in the session (`Panes`), including
+the size of each pane, which is in front, and what moved, closed or was put
+away. A drawer can grow from 80 points to the room inside the window bars.
+It keeps its size when closed, docked or reopened, within the room available
+at its edge. Pages without a screen of their own share an arrangement.
 
-`layout.get` and `layout.set` read and set all of it
-([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
+The window keeps the size of each foot pane and which one is docked
+(`Frame::drawer`) across pages. A window nobody has arranged docks Problems
+when the first document opens (`Panes::fresh`). **Reset layout** restores
+that arrangement. **Lock layout** disables resizing and moving panes.
+
+Docked panes and drawers use the same `ui/kit/pane.rs` splitter.
+
+`layout.get` reads the [pane layout](agent-api/agent-api-workspace.md#layout).
+`shell.panel {panel, pinned?, size?}` pins, puts away or sizes a named pane.
 
 ### The World's dock
 
@@ -810,7 +817,7 @@ page: showing it never changes the page in front.
 
 | Rule | Behaviour |
 |---|---|
-| Pages | It stands beside World, Scripts, Cinematics, Sky, a tag's tab, a document's editor and the tag tools (Strings, Fonts and Make; `LinkPage::library_beside`). Every other page has the whole width, and has the Library while it is asked for there (`frame.library.asked`): Cmd+L or **Tag > Library** brings it, and closing it or going to a page that starts with it ends that |
+| Pages | It stands beside every page, Home too, with Package after it, and Level before both while a level is open. Closing it puts the left side away: its names stay down the window's edge, and a press on one brings it back. Cmd+L and **Tag > Library** do too |
 | Width | 240 pt; a drag on the gap beside it sets it, a double-click gives the usual one back. The session keeps it with the page's layout (`app/panes.rs`) |
 | Sides | **Pieces** lists what the World places, [**Objects**](design/tags.md#objects) groups objects and their parts, and **Tags** lists the tags. The [art bible](visual-bible.md) offers cards and articles where installed |
 | Tags of | Beside Tags. A narrow pane puts Objects in the filter menu, then folds the sides to a single choice. **All levels**, **Changed** (the tags edited here or changed by a package of your own), **Favourites** and, with a level open, **This level**. A tag a package that ships with the game changes has that package's name on its row and does not count as changed |

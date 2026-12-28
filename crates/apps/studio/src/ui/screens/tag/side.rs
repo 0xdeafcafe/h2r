@@ -78,6 +78,18 @@ impl Panes {
         }
     }
 
+    /// The first `most` things that use the tag, for a list of them in
+    /// another pane.
+    pub(in crate::ui) fn users(&self, most: usize) -> Vec<links::User> {
+        self.links.users(most)
+    }
+
+    /// Open `user` of the tag `t`, with the key that opens beside held or not.
+    pub(in crate::ui) fn open_user(&self, cx: &mut Cx<'_, '_>, t: &TagEntry, user: &links::User) {
+        let beside = cx.ui.io().key_ctrl() || cx.ui.io().key_super();
+        links::open_user(cx.app, &TagKey::new(t.group, t.name.clone()), user, beside, cx.actions);
+    }
+
     /// Pane `id` of tag `t`.
     pub(in crate::ui) fn draw(&mut self, id: &str, cx: &mut Cx<'_, '_>, t: &TagEntry) {
         let key = TagKey::new(t.group, t.name.clone());

@@ -38,7 +38,9 @@ conversation list, one conversation, or Connections.
 | **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
 
 **Take back** reverses the step while it is still the newest of its document
-(`App::can_take_back`); otherwise it is off and says why. Only what is in view
+(`App::can_take_back`); otherwise it is off and says why. When
+Undo took the step back already, **Accept** and **Take back** are both off
+until Redo brings it again (`App::undo_took`). Only what is in view
 is laid out, so a long conversation costs no more than a short one
 (`screens/assistant/said.rs`).
 
@@ -219,28 +221,19 @@ On and off are as for skills.
 
 ## The command pane
 
-There is one row for the assistant in the command pane (`ui/palette/ask.rs`).
-
-| The text | Enter |
+| Text in the [command pane](command-pane.md) | What Return does |
 |---|---|
-| The first row names it: each word is in that row's label or shortcut, a destination's place (a tag's path) or a field's crumbs and value (`api::command::names`) | runs that row; **Ask the assistant** sits under the results |
-| It starts with `>` `#` `@` `:` `=` `/` or `?` | runs the first row of that kind |
-| Anything else | **Ask the assistant** comes first: Enter sends the text to the conversation shown, or a new one, and brings the pane out |
+| Empty | Opens the marked recent or available result |
+| Matches | Runs the marked result. **Ask the assistant** is the last row |
+| No matches | **Nothing found** appears above **Ask the assistant**, the only selectable row |
 
-Several words are a phrase, not letters to scatter: with more than one word, a
-row (fields and tags keep their own matching) is listed only when each word
-starts a word of its label, detail or shortcut
-(`app::commands::bar::starts_words`). One word still matches by letters (`brfl`
-finds `battle_rifle`). The API's methods wait behind one **Show N API methods**
-row.
+Choosing **Ask the assistant** sends the text to the conversation shown
+or starts one (`ui/palette/ask.rs`). If no program answers, the text
+stays in the Assistant's draft.
 
-Words that nobody takes, because no program is there or it is signed out, wait
-in the pane's box.
-
-`shell.command {text}` is the command pane's Enter for a client of the socket
-([agent-api.md](agent-api/agent-api.md#command-pane)). The assistant's own
-socket is refused it (`why: owner_bar`): its text would come back to the same
-conversation.
+[`shell.command`](agent-api/agent-api.md#command-pane) runs the first
+match or sends a miss (`api/command.rs`, `route`). It refuses empty text
+and calls on the assistant's own socket (`owner_bar`).
 
 ## Ask Agent
 

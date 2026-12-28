@@ -203,6 +203,8 @@ pub struct Studio {
     native_entries: Vec<native_menu::Entry>,
     /// The system menu's picks for the frame under way.
     native_picks: Vec<native_menu::Pick>,
+    /// When the system's menu bar last heard every command's state.
+    native_synced: f64,
     fonts: Fonts,
     pub viewport: ViewportView,
     /// The pointer is over the World's picture, whether or not there is one
@@ -409,6 +411,7 @@ impl Studio {
             native_menu: false,
             native_entries: Vec::new(),
             native_picks: Vec::new(),
+            native_synced: f64::NEG_INFINITY,
             fonts,
             viewport: ViewportView::new(),
             over_level: false,
@@ -630,6 +633,7 @@ impl Studio {
         } else if app.board.show.of_game() {
             app.board.show = crate::app::pieces::Show::Now;
         }
+        sandbox::game_picture::service(app, api);
         // The About photo, uploaded once a widget shows it (`ui::about`).
         about::upload(gpu, &mut self.map_list);
         // The kit's icons, once.
@@ -682,7 +686,7 @@ impl Studio {
             || self.palette.is_open(ui) || self.console.keyboard_active() || self.viewport.modal_active();
         self.shortcuts(ui, app, &mut actions);
         // The add and pie menus and the More lists a key opened, at the cursor.
-        viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
+        viewport_menus::draw(ui, app, &mut self.viewport, &mut self.library.show_uses, &mut actions);
         if app.rules_view.focus_owner != "editor" && !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui, app);
         }
@@ -765,11 +769,9 @@ impl Studio {
         crate::ui::kit::popup_anchor::paint_edges();
         // The text field being typed in keeps one steady outline.
         crate::ui::kit::focus::active_field_ring();
-        // A popup or tooltip that opened fades in; then, while any
-        // transition is still under way, the next frame is drawn at full
-        // rate, and a settled window idles (docs/apps/studio/design-standards.md,
-        // "Motion").
-        crate::ui::kit::popup_anchor::fade();
+        // While any transition is under way the next frame is drawn at
+        // full rate, and a settled window idles
+        // (docs/apps/studio/design-interaction.md, "Motion").
         if theme::motion::settle(ui) {
             crate::perf::keep_drawing("motion");
         }

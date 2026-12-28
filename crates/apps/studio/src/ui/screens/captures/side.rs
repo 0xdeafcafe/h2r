@@ -145,7 +145,7 @@ impl Side {
         }
         let ask = self.siblings(cx, f);
         if file {
-            return self.file(ui, f.path.clone(), &f.root, f.bytes).or(ask);
+            return self.file(ui, "Film", f.path.clone(), &f.root, f.bytes).or(ask);
         }
         ask
     }
@@ -232,14 +232,14 @@ impl Side {
                 }
             }
         }
-        self.file(ui, s.path.clone(), &s.root, s.bytes).or(ask)
+        self.file(ui, "Picture", s.path.clone(), &s.root, s.bytes).or(ask)
     }
 
-    fn file(&mut self, ui: &Ui, path: PathBuf, root: &std::path::Path, bytes: u64) -> Option<Ask> {
+    fn file(&mut self, ui: &Ui, what: &str, path: PathBuf, root: &std::path::Path, bytes: u64) -> Option<Ask> {
         if !band(ui, &mut self.shut, "captures-file-band", "File", "") {
             return None;
         }
-        fact(ui, "captures-name", "Name", "What the file is called", &leaf(&path));
+        fact(ui, "captures-name", what, "What the file is called", &leaf(&path));
         fact(ui, "captures-folder", "Folder", "The folder of the game that made it", &leaf(root));
         fact(ui, "captures-bytes", "Size", "The room it takes on the disk", &films::size_line(bytes));
         let id = "captures-reveal-file";

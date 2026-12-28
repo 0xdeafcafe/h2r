@@ -39,6 +39,18 @@ const SWATCHES: f32 = 192.0;
 /// packed one is a byte to a part.
 const SAME: f32 = 0.004;
 
+/// How long Before is held before letting go puts the colour back, in
+/// seconds: less is a click.
+const LOOKS: f64 = 0.3;
+
+/// The colour while Before is held.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    now: Colour,
+    hsv: [f32; 3],
+    since: f64,
+}
+
 /// What the picker is open on.
 #[derive(Clone, Debug)]
 pub(super) struct Open {
@@ -59,6 +71,8 @@ pub(super) struct Open {
     pub strip: Option<Strip>,
     /// What it was until [`Open::exchange`] showed the one before.
     aside: Option<(Colour, Option<Stops>)>,
+    /// What it is, while Before is held to see what it was.
+    held: Option<Held>,
     /// It is docked at the page's side.
     docked: bool,
     /// `now` was changed where the field could not see it.
@@ -178,6 +192,7 @@ impl Open {
             hsv: held([0.0; 3], c.shown),
             strip: None,
             aside: None,
+            held: None,
             docked: false,
             given: false,
             reopens: false,
@@ -199,7 +214,7 @@ impl Open {
         if near(self.kept.read(self.kept.write(self.now)), c) {
             return;
         }
-        (self.before, self.now, self.aside) = (c, c, None);
+        (self.before, self.now, self.aside, self.held) = (c, c, None, None);
         self.hsv = held(self.hsv, c.shown);
     }
 
@@ -257,6 +272,7 @@ impl Open {
 
     /// All of it as it was when the picker opened.
     pub(super) fn put_back(&mut self) {
+        self.held = None;
         match &mut self.strip {
             Some(s) => {
                 s.stops = s.before.clone();
@@ -270,6 +286,31 @@ impl Open {
     /// The colour in hand as it was.
     pub(super) fn put_back_colour(&mut self) {
         self.set(self.before);
+    }
+
+    /// Before is pressed: all that has the colour wears the one before.
+    pub(super) fn hold(&mut self, at: f64) {
+        self.held = Some(Held { now: self.now, hsv: self.hsv, since: at });
+        self.put_back_colour();
+    }
+
+    /// Before is let go. Held, it was a look at what it was. A click goes
+    /// back to it.
+    pub(super) fn let_go(&mut self, at: f64, clicked: bool) {
+        if let Some(h) = self.held.take()
+            && (!clicked || at - h.since >= LOOKS)
+        {
+            (self.now, self.hsv) = (h.now, h.hsv);
+        }
+    }
+
+    pub(super) fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// What it is, also while Before is held.
+    pub(super) fn current(&self) -> Colour {
+        self.held.map_or(self.now, |h| h.now)
     }
 
     /// The colour is that of the stop in hand.
@@ -564,6 +605,23 @@ pub(super) fn room(ui: &Ui) {
 /// The docked picker's name, while there is one.
 pub(super) fn docked() -> Option<String> {
     OPEN.with(|o| o.borrow().as_ref().filter(|o| o.docked).map(|o| o.name.clone()))
+}
+
+/// What the status bar says while the picker is open: how to use it, and what
+/// it is open on.
+pub(super) fn says(ui: &Ui) -> Option<(&'static str, String)> {
+    let here = ui.frame_count();
+    OPEN.with(|o| {
+        let o = o.borrow();
+        let o = o.as_ref().filter(|o| here.saturating_sub(o.seen) <= 1)?;
+        let hint = match (&o.strip, o.docked) {
+            (Some(_), _) => "Click the bar for a new stop. Drag a stop off it to take it out.",
+            (None, true) => "Pinned. It follows the colour field you pick.",
+            (None, false) => "Drag in the wheel. Shift keeps the hue, Option keeps how rich it is.",
+        };
+        let of = o.strip.as_ref().map(|s| format!("Stop {} of {}", s.on + 1, super::stops::count(&s.stops)));
+        Some((hint, of.unwrap_or_else(|| o.name.clone())))
+    })
 }
 
 /// Whether it came, or went on to another field, since the last call.

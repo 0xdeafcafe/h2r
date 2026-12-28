@@ -426,12 +426,39 @@ impl App {
         let row = pack.index.get(key).ok_or_else(|| format!("the pack has no structure {key}"))?;
         let name = row.summary.recipe.name.clone();
         let turn = super::structure_shelf::facing(at, self.session.camera().eye());
+        let seam = self.structure_seam(&pack, key, at, turn);
+        let Stand { at, turn } = seam.as_ref().map_or(Stand { at, turn }, |seam| seam.stand);
         let change = Change { add: vec![Add { key: key.to_owned(), at, turn }], ..Change::default() };
         let ids = self.change_structures(format!("stand {name}"), |all| all.change(&pack.index, &change))?;
         self.structure_shelf.picked = None;
         self.pick_structure(ids.first().copied());
-        self.info(format!("{name} stands there: {}", self.stage().words()));
+        match seam {
+            None => self.info(format!("{name} stands there: {}", self.stage().words())),
+            Some(seam) => {
+                let to = self.structure_name(seam.to)?;
+                let outline = if seam.shut { "Their outlines match" } else { "Their outlines differ, so look for gaps round it" };
+                self.info(format!("{name} joins {to} at {}. {outline}: {}", seam.opening, self.stage().words()));
+            }
+        }
         Ok(())
+    }
+
+    /// The opening of a structure of the map that `key`, let go at `at`,
+    /// joins, unless joining is turned off.
+    fn structure_seam(&mut self, pack: &Pack, key: &str, at: Vec3, turn: f32) -> Option<super::structure_shelf::Seam> {
+        if self.structure_shelf.loose {
+            return None;
+        }
+        let standing: Vec<(u32, String, Stand)> = self.standing.now.placed.iter().map(|p| (p.id, p.key.clone(), p.stand())).collect();
+        for of in standing.iter().map(|(_, of, _)| of.as_str()).chain([key]) {
+            let joins = pack.index.get(of).is_some_and(|row| row.summary.joints > 0);
+            if joins && !self.structure_shelf.ends.contains_key(of) {
+                self.read_ends(pack, of);
+            }
+        }
+        let ends = |of: &str| self.structure_shelf.ends.get(of).and_then(Option::as_deref);
+        let there: Vec<_> = standing.iter().filter_map(|(id, of, stand)| Some((*id, *stand, ends(of)?))).collect();
+        super::structure_shelf::seam(ends(key)?, &there, at, turn)
     }
 
     pub(super) fn run_stand(&mut self, action: StandAction) {

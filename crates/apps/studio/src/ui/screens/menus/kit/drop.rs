@@ -2,7 +2,7 @@
 //! The green box is in the same picture space as the placed widgets.
 
 use super::*;
-use crate::theme;
+use crate::ui::kit::card::picture::frame;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::flat::View;
 use crate::ui::screens::parts::facts::band;
@@ -21,7 +21,10 @@ pub(super) fn paint_trial(cx: &mut Cx<'_, '_>, view: &View, corner: [f32; 2], to
     if !text && let Some(id) = picture {
         mark::part(ui, id, a, b, [0.0; 2], [1.0; 2]);
     }
-    theme::paint().add_rect(a.map(|p| p - 1.0), b.map(|p| p + 1.0), theme::ink(t::OK)).thickness(2.0).build();
+    // Two points thick, round the outside.
+    for out in [1.0, 2.0] {
+        frame(ui, [a.map(|p| p - out), b.map(|p| p + out)], [0.0; 4], Some(t::OK));
+    }
 }
 
 fn px([w, h]: [u16; 2]) -> String {

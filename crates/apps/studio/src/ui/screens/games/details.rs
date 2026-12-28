@@ -6,7 +6,7 @@ use std::path::Path;
 use dear_imgui_rs::{StyleVar, Ui};
 
 use super::list::{AGAIN, DELETE, OFF, converting, show_in_manager};
-use super::{Ask, Games, Keep, evolved, levels};
+use super::{Ask, Games, Keep, again, evolved, levels};
 use crate::app::App;
 use crate::app::films::size_line;
 use crate::app::frame::plural;
@@ -84,6 +84,8 @@ pub(super) fn failed_level<'a>(row: &'a Row, picked: Option<&str>) -> Option<&'a
     picked.and_then(|stem| failed().find(|level| level.stem.eq_ignore_ascii_case(stem))).or_else(|| failed().next())
 }
 
+const PUT_OFF: &str = "Puts this away until ick is opened again. The game stays in the list";
+
 impl Games {
     /// What the row says over its details; nothing when all is well.
     fn told(&self, app: &mut App, row: &Row, dialogs: bool) -> Option<Told> {
@@ -122,9 +124,11 @@ impl Games {
             State::Next(after) => Told::new(Meant::Info, format!("Next, when {after} is done"), "One game is converted at a time. You can keep working.")
                 .act(Button::new("games-queue-cancel", "Cancel", "Takes this game out of the conversion queue"), Ask::CancelConversion(id())),
             State::New if count == 0 => return None,
+            State::New | State::Older if self.put_off.contains(&row.id) => return None,
             State::New => {
                 let about = format!("{}. {MAKE}", plural(count, "level", "levels"));
                 Told::new(Meant::Info, format!("{} can be converted", row.name), about).act(convert("Convert", "Converts every level of it"), Ask::Convert(id(), What::rest()))
+                    .act(Button::new("games-later", "Later", PUT_OFF), Ask::PutOff(id()))
             }
             State::Part => Told::new(Meant::Info, format!("{} of {count} converted", row.open()), MAKE)
                 .act(convert("Convert the rest", "Converts those that are not there yet"), Ask::Convert(id(), What::rest())),
@@ -133,6 +137,7 @@ impl Games {
                 let about = format!("{open}. Update makes them again with what this ick has learned. Your own levels stay as they are.");
                 Told::new(Meant::Warning, format!("{} was read by an older ick", row.name), about)
                     .act(convert("Update", "Makes its levels again. The ones you have open until then"), Ask::Convert(id(), What::rest()))
+                    .act(Button::new("games-not-now", "Not now", PUT_OFF), Ask::PutOff(id()))
             }
             State::Failed => {
                 let one = failed_level(row, app.imports.picked.as_deref())?;
@@ -279,6 +284,7 @@ impl Games {
                 ask = self.few_left_out(cx, &row, None).or(ask.take());
             }
             if matches!(row.state, State::Failed | State::Stopped(_)) {
+                ask = self.converted(cx, &row).or(ask.take());
                 // With a level picked the key deletes that.
                 let key = if row.deletes() && level.is_some() { Bound::None } else { Bound::Own("Backspace") };
                 let off = Button::new("games-take-off", "Remove from list…", OFF).key(key).off(cx.app.games_stays(&row));
@@ -352,6 +358,29 @@ impl Games {
             }
         });
         ask
+    }
+
+    /// What a conversion that went wrong left, and the two ways to do it
+    /// again.
+    fn converted(&mut self, cx: &mut Cx<'_, '_>, row: &Row) -> Option<Ask> {
+        let ui = cx.ui;
+        let game = row.store.filter(|_| row.converts())?;
+        if !band(ui, &mut self.shut, "games-did", "Converted", "") {
+            return None;
+        }
+        if let Some(ms) = cx.app.imports_header(game).1 {
+            fact(ui, "games-did-when", "When", &format!("The last time something of {} was converted", label(game)), &stamp(ms));
+        }
+        fact(ui, "games-did-opens", "Opens", "How many of its levels open", &format!("{} of {}", row.open(), plural(row.levels.len(), "level", "levels")));
+        let stopped = matches!(row.state, State::Stopped(_));
+        let none = (row.failed().next().is_none() && !stopped).then_some("No level of it failed");
+        let does = if stopped { "Goes on from where it stopped" } else { "Converts the levels that failed, and no others" };
+        let all = format!("Do all {} again", row.levels.len());
+        let acts = [
+            Button::new("games-try-failed", "Try again", does).key(Bound::Own("R")).off(none),
+            Button::new("games-do-all", &all, AGAIN).off(converting(&row.state)),
+        ];
+        buttons(ui, &acts).map(|n| Ask::Convert(row.id.clone(), if n == 0 { again(row) } else { What::all() }))
     }
 
     /// When it was converted, how much of it, and the way to do it again.

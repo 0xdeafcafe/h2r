@@ -516,12 +516,13 @@ fn ink_over(c: Colour) -> [f32; 4] {
 
 /// Before and now, side by side. Before is pressed to go back to it.
 fn sides(ui: &Ui, o: &mut Open, wide: f32) {
-    let words = [o.before.words(), o.now.words()];
-    let back = Tip::new("Before", "What it was when the picker opened. Press it to go back to it").key(Bound::Own("X")).note(&words[0]);
+    let words = [o.before.words(), o.current().words()];
+    let back = Tip::new("Before", "What it was when the picker opened. Hold it to see that on everything that has the colour, press it to go back").key(Bound::Own("X")).note(&words[0]);
     let now = Tip::new("Now", "What it is now. Drag it on to any colour, or into Yours").note(&words[1]);
-    let mut restore = false;
+    let mut on_before = (false, false, false);
+    let current = o.current();
     cells(ui, [wide, SIDES], &[Len::REST; 2], 0.0, |n, cell| {
-        let (id, tip, c) = if n == 0 { ("##colour-before", back, o.before) } else { ("##colour-now", now, o.now) };
+        let (id, tip, c) = if n == 0 { ("##colour-before", back, o.before) } else { ("##colour-now", now, current) };
         let at = touch(ui, id, cell.size(), &tip);
         let dl = theme::paint();
         let c = Colour { alpha: if o.sheer { c.alpha } else { 1.0 }, ..c };
@@ -533,12 +534,20 @@ fn sides(ui: &Ui, o: &mut Open, wide: f32) {
         line(&dl, at.min, at.max, t::FIELD_LINE);
         at.ring(ui, &dl, false);
         if n == 0 {
-            restore = at.clicked;
+            on_before = (at.pressed, at.held, at.clicked);
         } else {
-            swatches::carry(ui, &at, o.now);
+            swatches::carry(ui, &at, current);
         }
     });
-    if restore && acts() {
+    if !acts() {
+        return;
+    }
+    let (pressed, held, clicked) = on_before;
+    if o.is_held() && !held {
+        o.let_go(ui.time(), clicked);
+    } else if pressed && !clicked {
+        o.hold(ui.time());
+    } else if clicked {
         o.put_back_colour();
     }
 }

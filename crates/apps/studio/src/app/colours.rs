@@ -23,7 +23,7 @@ use timeline::host_clock::Instant;
 
 use super::App;
 use crate::fields::colour as form;
-use crate::ui::kit::colour::{Clip, ClipStop, Colour, Kept};
+use crate::ui::kit::colour::{Clip, ClipStop, Colour, Kept, many};
 use crate::ui::kit::colour::swatches::{self, Ask, Set, Source, Swatch};
 
 pub(crate) mod compare;
@@ -189,6 +189,14 @@ impl App {
             Ask::Picture => pick_picture().map_or(Ok(()), |file| self.colours_from_picture(&file).map(drop)),
             Ask::Read => self.game_colours_read(),
             Ask::Many(source) => self.colours_many(source),
+            Ask::Find(source, colour) => {
+                // One that is open keeps what was done in it.
+                if !many::is_open() {
+                    self.colours_many(source)?;
+                }
+                many::find(colour);
+                Ok(())
+            }
         }
     }
 

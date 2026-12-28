@@ -90,11 +90,38 @@ pub(crate) fn owns(ui: &Ui, id: sys::ImGuiID) -> bool {
     }
 }
 
+/// The item that has the keyboard, or none (0).
+pub(super) fn holder() -> sys::ImGuiID {
+    // SAFETY: reads the context on the thread drawing it.
+    unsafe { (*sys::igGetCurrentContext()).NavId }
+}
+
+/// Bring the keyboard and its ring to the last item, `id`, and it into sight.
+pub(super) fn land(ui: &Ui, id: sys::ImGuiID) {
+    if id == 0 {
+        return;
+    }
+    // SAFETY: names the item just drawn in the current window as the
+    // keyboard's, on the UI thread.
+    unsafe { sys::igSetFocusID(id, sys::igGetCurrentWindow()) };
+    super::keys::take();
+    ui.set_nav_cursor_visible(true);
+    ui.set_scroll_here_y(0.5);
+}
+
 /// The page took this frame's arrow for a pick of its own: the ring stays
 /// where it is, and Return is not some other pane's.
 pub(crate) fn stay(_ui: &Ui) {
     // SAFETY: edits the current context on the UI thread.
     unsafe { sys::igNavMoveRequestCancel() };
+}
+
+/// Give the next control the keyboard and show its focus ring.
+pub(crate) fn next(ui: &Ui) {
+    super::keys::take();
+    ui.set_keyboard_focus_here();
+    // SAFETY: this changes the navigation cursor of the current UI context.
+    unsafe { sys::igSetNavCursorVisible(true) };
 }
 
 /// Record the last item as a row, in drawing order within its list window.

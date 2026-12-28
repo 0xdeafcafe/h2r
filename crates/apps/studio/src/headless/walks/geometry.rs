@@ -10,6 +10,7 @@ use super::{Button, Step, Walk, walk, world::point};
 use crate::app::{App, Doc, bsp_build::{BuildOp, Way}, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
 use crate::app::bsp_edit::properties::{self, Palette};
 
+mod ops;
 mod wall;
 use wall::Wall;
 
@@ -19,6 +20,50 @@ const WORLD: &str = "screen-world";
 const STATUS: &str = "##status-row";
 const SAVE: &str = "###geometry-save";
 const DISTANCE: f32 = 0.35;
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn inspect_compares_the_shared_edge_clicked_in_the_picture() -> Result<()> {
+    use geometry_edit::mesh_edit::{math::scale, seams::{self, Tolerances}};
+    use studio_proto::method::{INSPECT_FACE, VIEW_CAMERA};
+
+    walk("geometry-inspect-edge", |run| {
+        let mut w = run.open()?;
+        w.level(MAP);
+        w.step("gold-edge", |w| {
+            let level = w.app.level_soup(0, None).map_err(anyhow::Error::msg)?;
+            let soup = level.soup();
+            let (address, face, from, to, distance) = (0..level.source.triangles.len() as u32).find_map(|i| {
+                let address = level.address_of(0, i)?;
+                let face = seams::face(&soup, i);
+                let [a, b, c] = face.positions;
+                let width = length(sub(b, a)).max(length(sub(c, b))).max(length(sub(a, c)));
+                if width < 0.5 || face.area < 0.16 * width * width || face.face_normal[2].abs() > 0.9 {
+                    return None;
+                }
+                let shared = seams::neighbours(&soup, i, &Tolerances::default());
+                let mut edges = shared.iter().filter(|edge| edge.triangle.is_some()).map(|edge| edge.edge as usize);
+                Some((address, face, edges.next()?, edges.next()?, width * 1.8))
+            }).context("no suitable Coagulation face with two neighbours")?;
+            let reply = w.h.api.call(&mut w.app, INSPECT_FACE, json!({"address": address.rest(), "show": true, "edge": from}))
+                .map_err(|why| anyhow!("{}", why.message))?;
+            ensure!(reply["edge"] == from, "the initial edge did not take");
+            let [x, y, z] = face.face_normal;
+            w.h.api.call(&mut w.app, VIEW_CAMERA, json!({
+                "target": centroid(&face.positions), "distance": distance,
+                "yaw": y.atan2(x).to_degrees(), "pitch": z.asin().to_degrees()
+            })).map_err(|why| anyhow!("{}", why.message))?;
+            w.settled()?;
+            let mid = scale(add(face.positions[to], face.positions[(to + 1) % 3]), 0.5);
+            w.click(&point(w.project(mid)?))?;
+            let inspect = &w.app.pairing.inspect;
+            ensure!(inspect.edge == to, "the selected edge did not follow the click");
+            ensure!(inspect.landed.as_ref() == Some(&address.address()) && inspect.asks.is_empty(), "the edge click picked another surface");
+            Ok(())
+        });
+        Ok(())
+    })
+}
 
 fn geometry(w: &mut Walk<'_>) -> Result<()> {
     ensure!(w.app.session.is_open(), "no open level");
@@ -534,6 +579,9 @@ fn coagulation_base_wall() -> Result<()> {
         });
         w.step("material-row", |w| material_row(w, wall()?, paint_slot()?));
         w.step("round-edge", |w| round_edge(w, wall()?, paint_slot()?));
+        if let (Ok(wall), Ok(slot)) = (wall(), paint_slot()) {
+            ops::all(&mut w, wall, slot);
+        }
         w.step("room-properties", |w| room_properties(w, wall()?));
         w.step("refused-bridge", refuse);
         w.step("finished-wall", |w| {

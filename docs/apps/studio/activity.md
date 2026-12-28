@@ -26,6 +26,7 @@ status bar, after the hint:
 | A scan for installed games (`App::content_scanning`) | `games-scan`, `Looking for games` | none |
 | The tag library's build (`App::index_status`) | `index`, `Reading your disc`, or `Listing the tags` once the levels are off it. A press on either opens [Getting ready](home.md#getting-ready) | `n of m levels` |
 | The palettes' catalogue (`App::palettes_read`, [level-palettes.md](level-palettes.md)) | `palettes`, `Reading the disc for the palettes`, step the last map | `n of m`; none before the maps are counted |
+| A level building (`App::new_map_running`), also with its waiting box put away | `new-map`, `Building <title>`, step `Building the map` | none |
 | A map being shared (`App::sharing`, [shared-recipes.md](shared-recipes.md)) | `share`, `Sharing <map>`, step what is being built | none |
 | A running job (`Jobs::running`) | `job:<id>`, its label, step its last output line | none |
 | … a lightmap bake (`App::light_bake_status`) | `<label>: <map>`, step `Baking BSP 2 (1 done) · 12 s`, with `map 2 of 5` in a Generate lightmaps queue | the BSPs done of all, as a share |

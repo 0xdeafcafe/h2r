@@ -121,6 +121,8 @@ pub(crate) struct Pictures {
     /// The draft waits, and the World wears what is kept.
     hidden: bool,
     flash: Option<Flash>,
+    /// The picture whose card the pointer rests on: lit as long as it does.
+    over: Option<u32>,
     /// What the World is to wear, and what the painter was last asked for,
     /// which has a flash over it.
     worn: Recipes,
@@ -154,6 +156,11 @@ impl Pictures {
         &self.worn
     }
 
+    /// Lights every face that wears `tag`, or none any more.
+    pub(super) fn over(&mut self, tag: Option<TagId>) {
+        self.over = tag.map(|tag| tag.0);
+    }
+
     /// Shows what is kept in the draft's place, or the draft again.
     pub(super) fn hide(&mut self, hidden: bool) {
         self.hidden = hidden;
@@ -176,16 +183,16 @@ impl Pictures {
 fn said_of(of: &[Arc<Vec<String>>]) -> Option<String> {
     let shared: Vec<_> = of.iter().filter(|levels| !levels.is_empty()).collect();
     let levels: BTreeSet<&String> = shared.iter().flat_map(|levels| levels.iter()).collect();
-    let (are, stay) = match shared.len() {
-        1 => ("1 of the pictures is".to_owned(), "stays as it is"),
-        n => (format!("{n} of the pictures are"), "stay as they are"),
+    let are = match shared.len() {
+        1 => "1 of the pictures is".to_owned(),
+        n => format!("{n} of the pictures are"),
     };
-    let other = match levels.len() {
+    let (other, stay) = match levels.len() {
         0 => return None,
-        1 => "1 other level".to_owned(),
-        n => format!("{n} other levels"),
+        1 => ("1 other level".to_owned(), "stays as it is"),
+        n => (format!("{n} other levels"), "stay as they are"),
     };
-    Some(format!("{are} in {other} too, and {stay} there. This level gets its own."))
+    Some(format!("This level gets its own copies. {are} in {other} too, which {stay}."))
 }
 
 /// `over` in the place of what `kept` has for the same picture. A recipe
@@ -355,6 +362,9 @@ impl App {
             now.insert(flash.tag, loud());
             crate::perf::keep_drawing("a picture shown where it is");
         }
+        if let Some(over) = p.over.filter(|_| !p.hidden) {
+            now.insert(over, loud());
+        }
         if now == p.asked {
             return;
         }
@@ -402,6 +412,20 @@ impl App {
     /// Shows where in the level picture `tag` is, for a moment.
     pub(super) fn pictures_flash(&mut self, tag: TagId) {
         self.colours.pictures.flash = Some(Flash { tag: tag.0, since: Instant::now() });
+    }
+
+    /// Brings the camera to the largest face of the level itself that wears
+    /// picture `tag`, and lights it for a moment.
+    pub(super) fn pictures_look(&mut self, tag: TagId) -> Result<(), String> {
+        let all = self.colours.pictures.all();
+        let worn = all.iter().find(|w| w.tag == tag).ok_or("The level does not wear this picture")?;
+        let (centre, radius) = worn.at.ok_or_else(|| format!("{} is only on things that stand in the level", worn.name()))?;
+        let to = crate::camera::frame_sphere(self.session.camera(), centre, radius);
+        let camera = self.session.camera_mut();
+        *camera = to;
+        camera.exact = None;
+        self.pictures_flash(tag);
+        Ok(())
     }
 
     /// Keeps the draft in the package, as one step of Undo. Answers what to
@@ -503,8 +527,8 @@ mod tests {
     fn a_picture_other_levels_have_is_said_to_stay_there() {
         let of = |levels: &[&str]| Arc::new(levels.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>());
         assert_eq!(said_of(&[of(&[]), of(&[])]), None);
-        assert_eq!(said_of(&[of(&["A"]), of(&[])]).unwrap(), "1 of the pictures is in 1 other level too, and stays as it is there. This level gets its own.");
-        assert!(said_of(&[of(&["A", "B"]), of(&["B", "C"])]).unwrap().starts_with("2 of the pictures are in 3 other levels too, and stay"));
+        assert_eq!(said_of(&[of(&["A"]), of(&[])]).unwrap(), "This level gets its own copies. 1 of the pictures is in 1 other level too, which stays as it is.");
+        assert!(said_of(&[of(&["A", "B"]), of(&["B", "C"])]).unwrap().ends_with("2 of the pictures are in 3 other levels too, which stay as they are."));
     }
 
     #[test]

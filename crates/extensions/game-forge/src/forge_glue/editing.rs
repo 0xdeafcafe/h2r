@@ -1898,8 +1898,7 @@ impl Editor {
 
     /// One game tick. `ui_up`: a screen is up over the world, ours or the
     /// game's (`forge_screens::ui_up`). `game`: the session's game type, as
-    /// the variant record's engine index, which decides the things the
-    /// Objects tool aims at.
+    /// the retail engine index used for placements and goals.
     pub fn tick(
         &mut self,
         tick: u32,
@@ -2606,6 +2605,16 @@ impl Editor {
             DocLink::Device { .. } => "Its device group applies on Rebuild map.".into(),
         };
         sheet::link(&self.endpoint(from), &self.endpoint(to), &writes)
+    }
+
+    pub(super) fn choose_tool(&mut self, tick: u32, tool: ToolKind) -> Result<(), String> {
+        if self.busy() {
+            return Err("Wait for the current Forge action to finish.".into());
+        }
+        if self.area.is_some() || self.tool.draft.is_some() {
+            return Err("Finish or cancel the current resize first.".into());
+        }
+        self.choose(tick, Choice::Tool(tool))
     }
 
     /// A screen's choice.

@@ -42,7 +42,7 @@ impl<'a> Along<'a> {
     /// A day, midnight to midnight.
     pub(crate) const HOURS: Along<'static> = Along { name: "Hour", ends: [0.0, 24.0], unit: "h", step: 0.25, decimals: 2, clock: true };
     /// From the start of something to its end, as a share.
-    pub(crate) const SHARE: Along<'static> = Along { name: "At", ends: [0.0, 1.0], unit: "", step: 0.01, decimals: 2, clock: false };
+    pub(crate) const SHARE: Along<'static> = Along { name: "At", ends: [0.0, 1.0], unit: "%", step: 0.01, decimals: 0, clock: false };
 
     /// A length in world units.
     pub(crate) fn units(name: &'a str, ends: [f64; 2]) -> Self {
@@ -55,6 +55,12 @@ impl<'a> Along<'a> {
 
     pub(super) fn long(&self) -> f64 {
         (self.ends[1] - self.ends[0]).abs().max(f64::MIN_POSITIVE)
+    }
+
+    /// What a place on it is said as many times of: a share is said out of a
+    /// hundred.
+    pub(super) fn by(&self) -> f64 {
+        if self.unit == "%" && self.ends == [0.0, 1.0] { 100.0 } else { 1.0 }
     }
 
     /// Where `at` is, 0 to 1.
@@ -80,8 +86,8 @@ impl<'a> Along<'a> {
             let minutes = (at * 60.0).round() as i64;
             return format!("{:02}:{:02}", minutes / 60, minutes % 60);
         }
-        let space = if self.unit.is_empty() { "" } else { " " };
-        format!("{at:.*}{space}{}", self.decimals, self.unit)
+        let space = if matches!(self.unit, "" | "%") { "" } else { " " };
+        format!("{:.*}{space}{}", self.decimals, at * self.by(), self.unit)
     }
 }
 
@@ -603,6 +609,7 @@ mod tests {
     #[test]
     fn a_place_is_said_as_what_it_is_along() {
         assert_eq!(Along::HOURS.say(14.5), "14:30");
+        assert_eq!(Along::SHARE.say(0.88), "88%");
         assert_eq!(Along::units("Distance", [0.0, 400.0]).say(120.0), "120 units");
         assert_eq!((Along::units("Height", [0.0, 400.0]).step, Along::units("Height", [0.0, 3.0]).step), (5.0, 0.05));
         assert_eq!(Along::HOURS.snapped(14.6), 14.5);

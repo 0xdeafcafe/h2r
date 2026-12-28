@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::items::{changed, grouped, levels, name, open};
 use super::kinds::is;
-use crate::app::shell::{Doc, Page};
+use crate::app::shell::Page;
 use crate::app::{Action, App};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -106,13 +106,9 @@ impl SharedPane for Beside {
         Pane::new("package", "Package", Icon::Package, Place::Left).size(size::LEFT.0)
     }
 
-    /// Not beside a package's own page, which lists the packages itself.
-    fn beside(&self, _app: &App, page: Page) -> bool {
-        match page {
-            Page::Link(link) => link.library_beside(),
-            Page::Doc(Doc::Package) => false,
-            _ => true,
-        }
+    /// Every page has it.
+    fn beside(&self, _: &App, _: Page) -> bool {
+        true
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {

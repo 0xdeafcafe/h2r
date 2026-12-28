@@ -75,8 +75,9 @@ fn layout([w, h]: [f32; 2], frame: Frame) -> Layout {
     let width = frame.width().min(w - margin).max(1.0);
     let head = frame.title_height();
     let foot = frame.footer_height();
-    let height = if frame == Frame::Command {
-        (h - Frame::command_top() - space::dialog_margin()).min(super::find::SIZE[1])
+    let height = if let Frame::Command(rows) = frame {
+        let fit = super::find::height(rows) + frame.body_top() + body_bottom();
+        (h - Frame::command_top() - space::dialog_margin()).min(fit).min(super::find::SIZE[1])
     } else {
         frame.fixed_height().map_or(h - margin, |height| height.min(h - margin))
     };
@@ -130,9 +131,9 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// The command results open below the toolbar in a fixed-height frame.
-    pub(crate) fn command(mut self) -> Self {
-        self.frame = Frame::Command;
+    /// The command results open below the toolbar and shrink to a short list.
+    pub(crate) fn command(mut self, rows: usize) -> Self {
+        self.frame = Frame::Command(rows);
         self
     }
 
@@ -198,7 +199,7 @@ impl<'a> Dialog<'a> {
         let bounds = layout([w, h], self.frame);
         let width = bounds.width;
         let height = bounds.head + bounds.body_max + bounds.foot;
-        let (top, pivot, min_height) = if self.frame == Frame::Command {
+        let (top, pivot, min_height) = if matches!(self.frame, Frame::Command(_)) {
             (Frame::command_top(), 0.0, height)
         } else {
             (h * 0.5, 0.5, self.frame.fixed_height().map_or(0.0, |_| height))
@@ -229,13 +230,14 @@ impl<'a> Dialog<'a> {
         let _density = t::density::density(ui, t::density::Density::Comfortable);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         let under = covered(ui);
-        let close = self.head(ui, &bounds);
+        let has_foot = bounds.foot > 0.0;
+        let close = bounds.head > 0.0 && self.head(ui, &bounds);
         let d = Body {
             ui, id, bounds, frame: self.frame, lead: self.body_lead(), under, close, appearing: ui.is_window_appearing(),
             escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), return_taken: Cell::new(false), note: Default::default(), inline_error: Default::default(),
         };
         let done = draw(&d);
-        let cancel = if !d.foot.get() { d.dismiss() } else { d.cancelled() };
+        let cancel = if has_foot && !d.foot.get() { d.dismiss() } else { d.cancelled() };
         if done || cancel {
             forget(id);
             ui.close_current_popup();
@@ -321,12 +323,9 @@ impl Body<'_> {
         self.body_named("##dialog-body", draw)
     }
 
-    /// Give the results the space left by the modal's chrome and any error.
-    pub(crate) fn command_results<T: Default>(&self, error: &str, draw: impl FnOnce([f32; 2]) -> T) -> T {
+    /// A command search has its own single line of keys or errors.
+    pub(crate) fn command_results<T: Default>(&self, draw: impl FnOnce([f32; 2]) -> T) -> T {
         self.body(|| {
-            if !error.is_empty() {
-                self.error(error);
-            }
             let [w, h] = self.ui.content_region_avail();
             draw([w.max(1.0), (h - body_bottom()).max(1.0)])
         })
@@ -339,7 +338,7 @@ impl Body<'_> {
         let pad = self.frame.body_inset();
         let mut result = T::default();
         let mut flags = ChildFlags::NAV_FLATTENED | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-        let height = if self.frame == Frame::Command {
+        let height = if matches!(self.frame, Frame::Command(_)) {
             self.bounds.body_max
         } else {
             popup_anchor::next_window_bounds([w, 0.0], [w, self.bounds.body_max]);

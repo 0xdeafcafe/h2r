@@ -62,7 +62,8 @@ the value up to 300. Beside a short list the entry has its own 112-point
 label column. A deeper level takes its rail from the label's side. A number and its unit, a pair of limits or a vector share the column.
 
 The vehicle form leads with type, flags, forward and reverse speed, turn
-rate and Seats. Each seat starts with its label, entry marker, entry radius,
+rate and Seats. Seat rows include their role and the third person camera
+and weapon flags when they are set. Each seat starts with its label, entry marker, entry radius,
 turn limits and flags. The rest of the definition follows. **Its own fields
 first** changes the order of the sections and keeps those controls together.
 A scalar at zero shows the start of its bar even
@@ -373,7 +374,8 @@ A repeated name includes the type of tag or its folder. Search accepts
 the display name as well as the tag path. A mounted gun links to a weapon with its own parts.
 
 **Recent** keeps the last five objects opened, newest first. It shows zero before the first one opens. The list
-continues with Weapons, Vehicles, Characters, Equipment and Scenery.
+continues with Weapons, Vehicles, Characters, Equipment, Scenery, Lights,
+Sounds and Devices.
 Object rows use a small model cut-out when available. Parts show their
 kind's icon. Hover over the object for its picture, name and levels.
 Enter opens it. Drag a placeable object into the level, or right-click
@@ -395,7 +397,9 @@ reference index.
 |---|---|
 | Weapons, Vehicles, Equipment | `weap`, `vehi`, `eqip` |
 | Characters | A biped or creature (`bipd`, `crea`). The AI definitions that choose it belong with it |
-| Scenery | Scenery, crates, machines, controls, light fixtures and sound scenery |
+| Scenery | Scenery and crates (`scen`, `bloc`) |
+| Lights, Sounds | Light fixtures (`lifi`) and sound scenery (`ssce`). A light or sound that an object uses is one of its parts |
+| Devices | Machines and controls (`mach`, `ctrl`) |
 | Levels and skies | A scenario (`scnr`) or sky (`sky`) |
 | Menus and HUD | Screens, screen collections, shared UI and HUD globals. A weapon's HUD interface belongs with the weapon |
 

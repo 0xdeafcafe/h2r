@@ -25,9 +25,9 @@ middle of the document and its docks follow one selection.
 
 | View | Left | Document | Below | Properties |
 |---|---|---|---|---|
-| Wave (`snd!`) | Pitch ranges and takes | One wave per channel on a 24-point ruler beside a 160-point name rail | Takes, 220 high to start, with 36-point rows for levels, length, playback chance and mouth ticks | Take, playback, carrying distance, encoding, replacement and preview |
+| Wave (`snd!`) | [The tree](#the-tree) | One wave per channel on a 24-point ruler beside a 160-point name rail | Takes, 220 high to start, with 36-point rows for levels, length, playback chance and mouth ticks | Take, playback, carrying distance, encoding, replacement and preview |
 | Lines (`udlg`) | Search the recorded lines by name or sound | The chosen line's Wave | Takes of that line | Character, linked sound, take and playback |
-| Music (`lsnd`) | Tracks, pieces and occasional sounds | Graph with waveform previews of the main and alternate paths, or Waves along those paths | Takes and, on desktop, a 248-point Timeline rehearsal with a 24-point ruler and 34-point waveform rows | Piece, track and rehearsal settings |
+| Music (`lsnd`) | [The tree](#the-tree), with tracks, pieces and occasional sounds | Graph with waveform previews of the main and alternate paths, or Waves along those paths | Takes and, on desktop, a 248-point Timeline rehearsal with a 24-point ruler and 34-point waveform rows | Piece, track and rehearsal settings |
 | Edit | Library available from the edge | Editable clips, labels, volume lines and sample pencil | Effects and Takes | Selection and destination available from the edge |
 | Record | Microphone | Meter, growing take, recorded takes, Best parts and cleanup comparison | | Clean it up and Properties |
 | In the game | What is it? | Textured level from above with distance rings and listener | Takes and Effects | Sound destination, playback and variation |
@@ -39,8 +39,7 @@ available. On desktop a sound held by another map plays from there.
 Properties names the map to open for editing.
 
 In `wave.rs`, drag across the wave to select a stretch on all channels.
-**Play** hears that stretch or starts at the playhead. **Cut**, **Fade in**
-and **Fade out** open the take on tracks and make one undoable edit.
+**Play** hears that stretch or starts at the playhead.
 **Edit on tracks** carries the selection across without an edit. A take
 with an existing edit opens where it was left. Select on those tracks to
 change it further. Package sounds and files open on tracks too. Save keeps
@@ -51,6 +50,64 @@ music rehearsal need the desktop. **Download it** gives the finished sound
 as a WAV. Save puts the sound and its tracks in
 the package in the page's own files
 ([web-editor.md](../../studio-web/web-editor.md#saving)).
+
+### The tree
+
+The pane at the left of a disc sound or loop (`tree.rs`).
+
+| Part | Is |
+|---|---|
+| **Add** | An empty sound on tracks, or a file in the picked take's place |
+| Search sounds | Narrows the takes, what plays it and the folder. A folded group opens while it is searched |
+| Filter | Hides or shows the takes, **Played by** and the folder |
+| Takes | Each take with its length. A click puts it on the timeline |
+| A loop | In place of the takes: each track with its pieces, then **Now and then** |
+| Played by | What names the sound, and the levels that hold it. A click opens it. A long list ends in **Show all of them**, which opens the Used by pane |
+| The folder | The other sounds beside it on the disc |
+
+### Playing and changing a take
+
+The row over the wave:
+
+| Control | Does |
+|---|---|
+| To the start, Play, To the end, Go round | Moves the playhead, plays the stretch or from the playhead, repeats it |
+| Speed | How fast it plays here. The game plays it at its own speed. It is off while the take goes round, and Go round is off at another speed |
+| Snap, Split | Catches a drag on the ends and the playhead. Split cuts the take on its tracks |
+| Wave or Pitches | Draws the waveform, or which notes are in the take |
+| Seconds or Frames | What the ruler counts in |
+| Record, Copy, Paste, Fit | Record opens the tracks and turns the microphone on. Paste puts what was copied at the playhead |
+
+The changes in the bar open the take on its tracks and are one step of Undo
+there:
+
+| Change | Is on |
+|---|---|
+| Cut, Keep only this, Silence | The stretch, which they need |
+| Fade in, Fade out, Louder (3 dB) | The stretch, or the whole take |
+| Even out | The whole take, to -14 LUFS with no sample over -1 dB |
+| Join the ends | Marks the stretch, or the whole take, as the part that goes round |
+| Volume line | Opens the tracks with a line over the wave |
+
+A take that already has edits is not cut by its place on this page: Split,
+Paste, Join the ends and a change to a stretch say to pick the part on its
+tracks.
+
+The Takes table plays a take from its row. **Changed** names what an open
+edit does to it.
+
+In Properties, the take's volume and the sound's kind, pitch, **Full up to**
+and **Gone at** are changed where they are shown, and the change opens the
+take's tracks. A distance the kind of sound sets is shown and not changed. The
+take's name and how often it plays, and the sound's own volume and how much it
+varies, are shown only.
+
+### Changes to this take
+
+On the tracks, Properties lists the fades, volume and effects of each clip.
+A tick takes one off and puts it back as it was (`side/changes.rs`). Each press
+is a step of Undo. A fade or volume that is off is remembered until the editor
+closes. An effect keeps its own switch in the saved project.
 
 Opening a WAV item from a package opens its Sound document. It reads the saved
 project beside the item when there is one, otherwise it puts the source and its
@@ -209,6 +266,19 @@ loop fades out over a fifth of a second while the end plays. The game plays it
 where something names it: a Sound clip of a cinematic, a script, or a tag with
 a looping sound in it.
 
+### Rehearsing a loop
+
+On the desktop a loop's bar and the row over its Timeline ask for what a
+script asks for (`crates/apps/studio/src/ui/music.rs`).
+
+| Control | Does |
+|---|---|
+| Track | Picks a track |
+| **Try the other loop** | While it plays, asks for the other loop now. Stopped, puts the change on the timeline to drag. **Keep the first loop** takes it off |
+| **Stop as the game would** | Asks it to stop now, and the end plays when the take is over |
+| To the start, Play, To the end | Moves the playhead and plays all the tracks |
+| Snap, Seconds or Frames, Show all of it | How the timeline is dragged and drawn |
+
 ### Its parts
 
 A looping sound of the level and one of the package are given parts in the
@@ -290,6 +360,7 @@ a take. Comping, cleanup and comparison use takes already in the document.
 | Clip | Of the picked clips, else those under the stretch: name, which take, volume, left or right, fades, **Leave it out** and effects |
 | Track | Of the picked track: name, volume, left or right, **Leave it out**, **Play it alone** and effects |
 | Loop | Of the part that repeats, when there is one: its ends, **Blend**, its join and **Hear the join** |
+| Still needs | Of a sound with nothing in it: a take, with **Bring in**, and how far it carries |
 | Goes into | The table under this one |
 | In the game | How it is heard at a distance |
 | Finished sound | Volume, its loudest point, **Even out** and effects |
@@ -447,7 +518,7 @@ open again with the sound. Nothing is saved until **Save**.
 
 | State | Shows |
 |---|---|
-| Nothing in it | The centred choices bring in a file, choose a game sound, record a take or open a voice. Takes starts empty |
+| Nothing in it | The centred choices bring in a file, choose a game sound, record a take or open a voice. Takes starts empty. The status bar says "No sound yet", and Record names the microphone it listens with |
 | A file is being read | "Reading the sound" |
 | A change is being worked out | The clip is heard as it was, and the status bar says how many are left |
 | Too loud | The finished sound would be cut off at its loudest: how many samples, in the status bar. A press on it evens it out |
@@ -477,6 +548,7 @@ open again with the sound. Nothing is saved until **Save**.
 | X | Fade across |
 | R | Reverse |
 | N | Even out |
+| S, on a take | Silence where the stretch is |
 | V | Shows the volume lines of clips, of tracks, or none |
 | G | The picked track's spectrogram, or its waveform again |
 | P | A volume point at the playhead: on the picked clip there, or the picked track |

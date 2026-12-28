@@ -43,6 +43,9 @@ impl App {
                 return;
             }
         }
+        if crate::ui::sandbox::editing(self) && self.sandbox_design.picture_view.of_game() {
+            return;
+        }
         let view = match self.board.show {
             Show::Game => StageView::Game,
             Show::Difference => StageView::Diff,
@@ -132,7 +135,7 @@ impl App {
     }
 }
 
-fn read_picture(path: &str) -> Result<Picture, String> {
+pub(crate) fn read_picture(path: &str) -> Result<Picture, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let (width, height, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| format!("{path}: {e}"))?;
     Ok(Picture { width, height, rgba })

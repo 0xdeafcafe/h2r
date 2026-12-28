@@ -50,7 +50,7 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 | Focus | A 2 pt inset accent outline follows the control’s radius |
 | Baseline | Plain text beside a control sits on the control's text line: a painted control up to 28 pt high gives its line the baseline a framed widget gives (`kit::touch::touch`), and a row that starts with plain text calls `align_text_to_frame_padding`. A link beside a heading is centred on the heading's line |
 | Radius | Tag data wells and their focus rings have square corners. For the other controls, see [Surfaces and controls](frame-content.md#surfaces-and-controls) |
-| Floating surfaces | Menus, combo lists and tooltips have 12 × 8 pt padding and the same 1 pt bevel as dialogs |
+| Floating surfaces | A menu and a drop-down list have rows that reach the 1 pt border on every side, so no strip inside it belongs to no row. A tooltip has 8 pt inside |
 
 ## Menus
 
@@ -58,7 +58,7 @@ Every menu draws one row, `theme::menu_row`: the bar dropdowns and
 viewport popovers as rich menus (`ui/kit/menu/rich.rs` `rich_menu`,
 `rich_rows`, `rich_row`), and every other menu item, a right-click menu's
 or a ⋯ menu's, as a `menu::rich::MenuEntry` (or `menu::rich::menu_item`). A row is
-44 pt tall (30 without an explainer) and reads left to right:
+44 pt tall (28 without an explainer, 26 in a drop-down list) and reads left to right:
 
 ```text
 +--------------------------------------------------------------+
@@ -74,20 +74,22 @@ or a ⋯ menu's, as a `menu::rich::MenuEntry` (or `menu::rich::menu_item`). A ro
 | Part | Rule |
 |---|---|
 | Icon | 16 pt in a 28 pt column, dim at rest; a type glyph keeps its type's ink |
-| Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades its icon and title and says why in place of its explainer, in unfaded `#A0A0A0`. A cut title or explainer has the whole text as its tooltip |
+| Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades its icon and title and says why in place of its explainer, in unfaded `#A0A0A0`. The status bar has the whole of a cut title or explainer |
 | Right side | the key chord in dim ink at the text size, from the shortcut table (`app::shortcuts::text`, so it cannot drift) and in the Mac's glyphs, `⇧⌘T` (`host_shell::words::keys`); a submenu's chevron; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
 | Current | the place or choice in effect has the selected fill and a 2 pt accent rule at its left |
 | Danger | a destructive command (Delete, Remove, Clear, Discard) draws its icon and title in the error ink (`MenuEntry::danger`) |
-| Off | greyed, with its reason as the tooltip ([Control states](#control-states)) |
-| Groups | small caps faint labels (`theme::menu_group`) and 1 pt rules (`theme::menu_rule`) |
+| Off | greyed, with its reason in the status bar while it is pointed at ([Control states](#control-states)) |
+| Groups | small caps faint labels (`theme::menu_group`) and 1 pt rules with 5 pt above and below (`theme::menu_rule`) |
 | Width | as wide as its widest title and explainer, 240 pt at least and 420 pt at most with the popup padding |
-| Tiles | a short set of things to add is a tile menu (`rich_tiles`, `theme::menu_tile`): 104 × 76 pt tiles, three to a line, the type glyph at 24 pt in its ink over the name; the explainer is the tooltip. **Add placement** is one |
+| Tiles | a short set of things to add is a tile menu (`rich_tiles`, `theme::menu_tile`): 104 × 76 pt tiles, three to a line, the type glyph at 24 pt in its ink over the name; the explainer is in the status bar. **Add placement** is one |
 
 Controls that are not commands (the fly speed bar, Camera's mode
 segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
-A menu row explains its command, or why it is off, in its tooltip. An
+A menu row explains its command, or why it is off, in the status bar. No
+tooltip lies over a menu ([Tooltips](component-kit.md#tooltips)). An icon has
+one meaning and is in a menu once; a row with no good icon has none. An
 explanation is at most 60 characters (the catalogue's test holds it). The
 rows come from the command catalogue (`app/commands/catalogue.rs`,
 [frame.md](frame.md#menus)).
@@ -358,8 +360,8 @@ The timings are the constants `theme::ANIM_*`, in seconds.
 | A tab's underline, a segmented pill | slides to the new place, ease-out cubic | 0.16 (`ANIM_MOVE`) |
 | A switch's thumb and track | slides and cross-fades | 0.12 (`ANIM_SWITCH`) |
 | A fold's chevron | turns; the body appears at once | 0.10 (`ANIM_FOLD`) |
-| A popup, a menu | fades in and rises 4 pt; closes at once | 0.09 (`ANIM_POPUP`) |
-| A tooltip | opens 0.4 s into a hover, fades in; a neighbour's within 0.3 s swaps in at once | 0.4, 0.09 (`TOOLTIP_DELAY`, `ANIM_POPUP`, `TOOLTIP_SWAP`) |
+| A popup, a menu | opens and closes at once, at full strength; its highlight does not fade | 0 |
+| A tooltip | opens whole 0.4 s into a hover; a neighbour's within 0.3 s swaps in at once | 0.4 (`TOOLTIP_DELAY`, `TOOLTIP_SWAP`) |
 | A preview's picture or waveform | fades in over its skeleton, same rectangle | 0.12 (`ANIM_PREVIEW`) |
 | A load's spinner (`states::loading`) | shows only once the load has run 0.15 s: a short load never flashes it | 0.15 (`states::LOADING_SHOW`) |
 | A keyboard focus ring | fades in | 0.08 (`ANIM_FOCUS`) |
@@ -393,7 +395,7 @@ The shared controls draw through it:
 
 | Control | What eases |
 |---|---|
-| `paint_face` (buttons of every kind, icon, toggle and rail buttons, chips, field buttons, map cards, menu rows) | fill and border, rest to hover to press; the drop edge goes as it is pressed |
+| `paint_face` (buttons of every kind, icon, toggle and rail buttons, chips, field buttons, map cards) | fill and border, rest to hover to press; the drop edge goes as it is pressed |
 | button, icon, tool, search and menu-button labels | ink, `DIM` to `TEXT` |
 | `tree_row`, `tree_node`, folds, the drawer's `Row` | row fill, hover and press |
 | tabs (`tab_face`, the drawer's strip) | hover fill and ink; the underline slides (`slid_span`) |
@@ -413,7 +415,7 @@ The shared controls draw through it:
 
 ### The idle rule
 
-`Studio::frame` ends with `kit::popup_anchor::fade` and `motion::settle`:
+`Studio::frame` ends with `motion::settle`:
 while any value is between rest and target it asks for the next frame
 (`perf::keep_drawing("motion")`); a settled frame asks for nothing and the
 window idles. Headless captures snap every ease

@@ -768,7 +768,7 @@ pub struct BitmapPreview {
     /// What wears it, laid on a picture of its size.
     skin: Option<((GraphKey, String, [u32; 2]), Got<Arc<Skin>>)>,
     /// Squares as large as the picture.
-    checker: Option<Arc<Picture>>,
+    checker: Option<(Option<u32>, Arc<Picture>)>,
     /// Other pictures of what wears it that are painted too, as they are now.
     over: Vec<(Painted, Arc<Picture>)>,
     /// What was put on the pictures things have from far away.
@@ -869,16 +869,23 @@ impl BitmapPreview {
 
     /// Squares as large as the picture of `size` ([`Look::Checker`]).
     pub(crate) fn checker(&mut self, [width, height]: [u32; 2]) -> Arc<Picture> {
+        self.checker_each([width, height], None)
+    }
+
+    pub(crate) fn checker_each(&mut self, [width, height]: [u32; 2], each: Option<u32>) -> Arc<Picture> {
         match &self.checker {
-            Some(p) if [p.width, p.height] == [width, height] => p.clone(),
+            Some((cell, p)) if *cell == each && [p.width, p.height] == [width, height] => p.clone(),
             _ => {
-                let rgba = unwrap::checker(width, height);
+                let rgba = match each {
+                    Some(side) => unwrap::checker_each(width, height, side),
+                    None => unwrap::checker(width, height),
+                };
                 let made = Arc::new(Picture {
                     width,
                     height,
                     rgba,
                 });
-                self.checker.insert(made).clone()
+                self.checker.insert((each, made)).1.clone()
             }
         }
     }

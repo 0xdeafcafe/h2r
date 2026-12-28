@@ -47,6 +47,8 @@ pub(super) struct Form {
     heights: Vec<land::Draft<f32>>,
     filter: Option<&'static str>,
     find: String,
+    /// Next offer seed, held as text to keep every bit of an agent-supplied seed.
+    seed: Option<(u64, String, String)>,
     name: Option<Draft<(u64, String)>>,
 }
 
@@ -68,6 +70,7 @@ impl Default for Form {
             heights: Vec::new(),
             filter: None,
             find: String::new(),
+            seed: None,
             name: None,
         }
     }
@@ -96,6 +99,11 @@ impl Form {
                 }
             }
         });
+    }
+
+    pub(super) fn show_edges(&mut self) {
+        self.outline_open = true;
+        self.edge_rows = true;
     }
 
     pub(super) fn to_checks(&mut self) {
@@ -136,7 +144,22 @@ impl Form {
                     run(cx.app, &asked);
                 }
             }
-            place(cx);
+            let rev = cx.app.session.world_rev();
+            let name = cx.app.building.name();
+            if self.seed.as_ref().is_some_and(|(world, of, _)| *world != rev || of != name) {
+                self.seed = None;
+            }
+            let mut value = self.seed.as_ref().map(|(_, _, text)| text.clone())
+                .unwrap_or_else(|| cx.app.building.offer().seed.wrapping_add(1).to_string());
+            let tip = Tip::new("Seed", "The number Show more starts from. Use the same seed to repeat a set");
+            land::property(ui, "building-seed", tip, None, |w| {
+                if TextField::new("building-seed", tip, "A whole number", w).off(busy.then_some(WAIT)).show(ui, &mut value) {
+                    self.seed = Some((rev, name.to_owned(), value.clone()));
+                }
+            });
+            if place(cx, value.trim().parse().ok()) {
+                self.seed = None;
+            }
         }
 
         if let Some(part) = floor {
@@ -536,7 +559,7 @@ fn name(cx: &mut Cx<'_, '_>, draft: &mut Option<Draft<(u64, String)>>, files: &[
 }
 
 /// What is done with the building as a whole.
-fn place(cx: &mut Cx<'_, '_>) {
+fn place(cx: &mut Cx<'_, '_>, seed: Option<u64>) -> bool {
     let ui = cx.ui;
     let tool = &cx.app.building;
     let (busy, stands, as_is) = (tool.is_busy(), tool.stands().is_some(), tool.is_as_it_stands());
@@ -555,7 +578,8 @@ fn place(cx: &mut Cx<'_, '_>) {
         ("Place", "Builds the map again with the building in it, and joins the ground to it")
     };
     let more = format!("Show {COUNT} more");
-    let like = Button::new("building-like", &more, "Makes other buildings that go on from this one").off(busy.then_some(WAIT));
+    let why = busy.then_some(WAIT).or(seed.is_none().then_some("Enter a whole number from zero upwards for Seed"));
+    let like = Button::new("building-like", &more, "Makes other buildings that go on from this one").off(why);
     let place = Button::new("building-place", words, does).tone(Tone::Primary).off(off.as_deref());
     let width = like.natural(ui) + space::word() + place.natural(ui);
     let pad = Pad { top: space::GROUP, ..Pad::sides(space::EDGE + space::FIELD, 0.0) };
@@ -566,12 +590,12 @@ fn place(cx: &mut Cx<'_, '_>) {
             })
         })
     })).flatten().unwrap_or_default();
-    if others {
-        let seed = cx.app.building.offer().seed.wrapping_add(1);
+    if others && let Some(seed) = seed {
         let ask = Ask { seed, count: COUNT, like: Some(Like::Hand), ..Ask::default() };
         let done = cx.app.building_offer(None, ask);
         if told(cx.app, done).is_some() {
             cx.show_pane(OFFER);
+            return true;
         }
     }
     if stand {
@@ -580,6 +604,7 @@ fn place(cx: &mut Cx<'_, '_>) {
             cx.app.info(format!("The ground does not meet the building: {why}"));
         }
     }
+    false
 }
 
 fn acts(cx: &mut Cx<'_, '_>) {

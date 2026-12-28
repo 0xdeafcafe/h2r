@@ -527,6 +527,9 @@ pub const PRIMARY_INK: [f32; 4] = rgb(255, 255, 255);
 pub const POPUP: [f32; 4] = WELL;
 pub const OVERLAY: [f32; 4] = POPUP;
 pub const POPUP_HOVER: [f32; 4] = rgb(51, 51, 52);
+/// The row pointed at in a menu, a submenu and a drop-down's list: far
+/// enough from [`POPUP`] to be seen at a glance.
+pub const MENU_HOVER: [f32; 4] = rgb(68, 68, 73);
 /// Row separators, a waveform's centre line, table cell lines. Never on a
 /// card ([`RULE`] there).
 pub const LINE_SOFT: [f32; 4] = INPUT;
@@ -1061,7 +1064,9 @@ pub const DISABLED_ALPHA: f32 = 0.5;
 // asks for frames while it runs and stops when it ends, and nothing loops
 // at rest. With the system's Reduce Motion on every duration is 0.
 
-/// A hover fill fading in, and out (rows, ghost buttons, tabs).
+/// A hover fill fading in, and out (rows of a page, ghost buttons, tabs). A
+/// row of a menu or a list has neither: it is lit or it is not. No popup, menu
+/// or tooltip fades in.
 pub const ANIM_HOVER_IN: f32 = 0.0;
 pub const ANIM_HOVER_OUT: f32 = 0.08;
 /// Something sliding to a new place: a tab's underline, a segmented pill.
@@ -1070,8 +1075,6 @@ pub const ANIM_MOVE: f32 = 0.16;
 pub const ANIM_SWITCH: f32 = 0.12;
 /// A fold's chevron turning (its body appears at once).
 pub const ANIM_FOLD: f32 = 0.10;
-/// Floating surfaces fade in at their final position and close at once.
-pub const ANIM_POPUP: f32 = 0.08;
 /// A keyboard focus ring fading in.
 pub const ANIM_FOCUS: f32 = 0.08;
 /// A toast sliding 12 pt in and fading, and fading out.
@@ -1537,6 +1540,28 @@ impl Paint {
         }
         if before.is_some() && crate::paint_probe::vertices(self) > before {
             crate::paint_probe::drawn_text(self, at, text, ink);
+        }
+    }
+    /// Text that reads downwards, turned a quarter to the right, its middle
+    /// at `middle`. `size` is what it takes unturned.
+    pub(crate) fn add_text_down(&self, middle: [f32; 2], size: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
+        // A whole pixel stays one when the middle is on a corner of four.
+        let middle = middle.map(f32::round);
+        let at = [middle[0] - (size[0] * 0.5).round(), middle[1] - (size[1] * 0.5).round()];
+        let end = [at[0] + size[0].max(size[1]) + 1.0, at[1] + size[0].max(size[1]) + 1.0];
+        // SAFETY: the frame's live draw list. The text is drawn where it is
+        // not cut, and the corners it added are turned about its middle.
+        unsafe {
+            let dl = self.0;
+            dear_imgui_rs::sys::ImDrawList_PushClipRect(dl, v2([at[0] - 1.0, at[1] - end[0] + at[0]]), v2(end), false);
+            let from = (*dl).VtxBuffer.Size.max(0) as usize;
+            self.add_text(at, colour, text);
+            let to = (*dl).VtxBuffer.Size.max(0) as usize;
+            for k in from..to {
+                let v = &mut (*(*dl).VtxBuffer.Data.add(k)).pos;
+                (v.x, v.y) = (middle[0] - (v.y - middle[1]), middle[1] + (v.x - middle[0]));
+            }
+            dear_imgui_rs::sys::ImDrawList_PopClipRect(dl);
         }
     }
     /// A rectangle filled from `left` at its left edge to `right` at its

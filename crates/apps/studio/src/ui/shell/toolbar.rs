@@ -21,7 +21,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::bar;
 use crate::ui::native_menu::bound;
-use crate::ui::play::{PAUSE, launch_options::{Picker, setup_words}};
+use crate::ui::play::{PAUSE, launch_options::{Picker, bot_counts, bot_skill, setup_words}};
 use crate::ui::{Studio, package_bar, package_dialogs, play_on, rebuild};
 
 /// Between "Saves to" and its box.
@@ -234,13 +234,32 @@ impl Studio {
         }
     }
 
-    /// Under the ways to play: where Play goes, who you are in the running
-    /// level, and the game's own code where it is built here.
-    fn play_where(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    /// Where Play goes, for a list of the ways to play.
+    pub(in crate::ui) fn play_on_row(&mut self, ui: &Ui, app: &mut App) {
         let shown = play_on::shown(app);
         menu::sub_with_icon(ui, "bar-play-on", &format!("Play on: {shown}"), "Here, or on a device or a headset of yours", None, Some(Icon::Device), || {
             play_on::rows(ui, app, &self.fonts);
         });
+    }
+
+    /// How many bots play from the next start, and how well.
+    pub(in crate::ui) fn bots_row(&mut self, ui: &Ui, app: &App) {
+        let off = if app.session.map_name().is_none() {
+            Some("Open a level first")
+        } else {
+            self.play.campaign(app).then_some("A mission plays as itself")
+        };
+        menu::sub_with_icon(ui, "game-bots", "Bots", "How many play, and how well, from the next start", off, Some(Icon::Bot), || {
+            bot_counts(ui, &mut self.play.play);
+            menu::rule(ui);
+            bot_skill(ui, &mut self.play.play);
+        });
+    }
+
+    /// Under the ways to play: where Play goes, who you are in the running
+    /// level, and the game's own code where it is built here.
+    fn play_where(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        self.play_on_row(ui, app);
         let state = &app.pairing.possession;
         let seated = state.seated();
         let words = match state.label() {
@@ -250,7 +269,7 @@ impl Studio {
         };
         let does = "The vehicles and characters near you, to drive one or be one. Escape gives it back";
         let off = possession::off(app);
-        menu::sub_with_icon(ui, "bar-possess", &words, does, off.as_deref(), Some(if seated { Icon::Vehicle } else { Icon::Players }), || {
+        menu::sub_with_icon(ui, "bar-possess", &words, does, off.as_deref(), Some(if seated { Icon::Vehicle } else { Icon::Hand }), || {
             if ui.is_window_appearing() && !app.pairing.possession.busy() {
                 crate::ui::play::possession::send(app, Op::Refresh);
             }

@@ -52,6 +52,13 @@ pub(crate) fn selected(app: &App) -> Option<LiveObject> {
     Some(read(sample, object, |tag| app.tags.tag(tag).map(|t| t.name.clone())))
 }
 
+/// The player at this machine, as the running game has them.
+pub(crate) fn yours(app: &App) -> Option<LiveObject> {
+    let (_, object) = app.pairing.player()?;
+    let sample = app.pairing.shown.as_ref()?;
+    Some(read(sample, object, |tag| app.tags.tag(tag).map(|t| t.name.clone())))
+}
+
 fn read(sample: &Sample, object: &Object, name: impl Fn(TagId) -> Option<String>) -> LiveObject {
     // An object by its tag's name, or its handle.
     let called = |id: u32| {

@@ -906,9 +906,12 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
         }
     });
     let off = (!cx.app.session.is_open()).then_some("Open a level first");
+    let no_squads = cx.app.session.encounters().is_some_and(|encounters| {
+        encounters.error.is_none() && encounters.source.squads.is_empty()
+    });
     let mut mixer = std::mem::take(&mut cx.app.sandbox_design.mixer);
     let change = axes.draw(ui, |axes| {
-        rows(ui, axes.width(), off, &mut mixer, || setup::sources(cx.app))
+        rows(ui, axes.width(), off, no_squads, &mut mixer, || setup::sources(cx.app))
     }).flatten();
     if let Some(change) = change {
         mixer.row_edit(change);
@@ -923,6 +926,7 @@ fn rows(
     ui: &Ui,
     width: f32,
     off: Option<&str>,
+    no_squads: bool,
     mixer: &mut Mixer,
     sources: impl Fn() -> Vec<SandboxOffer>,
 ) -> Option<RowEdit> {
@@ -1009,12 +1013,19 @@ fn rows(
                     });
                 });
                 let pending = baseline.as_ref().is_some_and(|c| c.source(mode, axis) != source);
-                if pending || explicit.is_none() {
-                    let note = if pending { "Next load" } else { "Follows" };
+                let no_cast = axis == Axis::Characters && no_squads;
+                if no_cast || pending || explicit.is_none() {
+                    let (note, help) = if no_cast {
+                        ("No squads", "The open level’s source has no squads to recast")
+                    } else if pending {
+                        ("Next load", detail.as_str())
+                    } else {
+                        ("Follows", detail.as_str())
+                    };
                     note_cell.stick(Stick::Left, [note_cell.width(), size::row()]).draw(ui, |cell| {
                         let note = crate::ui::kit::words::fit(ui, note, cell.width());
                         crate::ui::kit::words::muted(ui, &note);
-                        tips::says(ui, &detail);
+                        tips::says(ui, help);
                     });
                 }
                 if asks_menu {
@@ -1226,6 +1237,7 @@ fn source_and_history_buttons_change_the_choices_and_the_properties() {
                         ui,
                         840.0,
                         None,
+                        false,
                         mixer,
                         Vec::new,
                     ) {

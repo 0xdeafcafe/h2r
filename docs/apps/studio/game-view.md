@@ -970,9 +970,14 @@ zero-tick frame before mounting the simulation.
 
 World opens **Game** beside the picture when a round starts
 (`ui/screens/world/mod.rs`, `ui/play.rs`). Click the Spartan picture to
-play. Escape gives back a borrowed unit first, then releases the keys.
+play. The picture offers this only when a click takes the controls. Inspect,
+an armed Forge piece and the level editor keep their own clicks. Escape
+gives back a borrowed unit first, then releases the keys.
 The picture toolbar switches between **Spartan** and **Free cam** and takes
 or releases the controls. **Playing** shows the map, game mode, live player count and who has the keys.
+The count includes a breakdown of seated bots when the roster is available.
+The Controls tip follows the picture. With the keys in ick, F6 switches Edit
+and Play for a game ick started, or pauses and resumes a paired session.
 **Advanced** holds the controller choices, Director, Grip and session diagnostics.
 The Game pane closes when the round ends. Pending edits shows the game
 journal, its save destination and the choices for conflicts. The browser has
@@ -1042,6 +1047,8 @@ Forge document edit ──► the document's op ──► forge.propose {op} ─
 | Variant | the open Forge document, when its map is the level's, is written as `forge.h2mapvariant` in the launch scratch and passed as `--map-variant`; another map's is left out and the log says so ([forge-editing.md](../../extensions/forge/forge-editing.md#starting-in-forge)) |
 | Edits | **Place** (an add op: palette index and position), **Move** (an entry op setting the position; the position box in the window while the game is in Forge) and **Delete** (an entry op removing the entry) append one op each to the document and send that op as `forge.propose`. A base entry is named with its print, from the document's own entry ops or the game's `forge.things` |
 | List | each `forge.propose` answer, accepted or refused, asks `forge.things` again; the window's line shows its things and how many the session changes (`LiveThings`). A refusal's sentence stays under it |
+| Tools | Objects, Links, Nav and AI switch the paired game's monitor tool through `forge.tool`. The selection comes from `forge.status`. Links, Nav and AI need the own game running in Forge. |
+| Status | The base level's edit state excludes the variant's preview placements. The picture rate appears when Studio receives a game picture. |
 | Without a game | the edits stay in the document and nothing is sent; `forge.propose` and `forge.things` are refused while the launched game is not running in Forge, or when the session is a connected game |
 
 A field edit (`forge.variant.set`), an undo and a redo change the

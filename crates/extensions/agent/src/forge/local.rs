@@ -7,7 +7,7 @@ use ::forge::look::{Refusal, monitors::Who};
 use ::forge::{BlockKind, Frame, PaletteItem, Session, World};
 use agent_proto::forge::{
     GROUND_WAIT_TICKS, GroundBuildParams, NAV_WAIT_TICKS, NavParams, THING_KINDS, ThingsParams,
-    WavesParams, method, refusal,
+    Tool, ToolParams, WavesParams, method, refusal,
 };
 use agent_proto::{Boundary, Kind, ObjectId, RpcError, code};
 use guest_layout::GuestMemory;
@@ -610,6 +610,9 @@ pub trait LocalApi: Send + Sync + 'static {
     fn document(&self) -> Result<ForgeDoc, String>;
     fn log(&self, since: u32) -> Result<Vec<Entry>, String>;
     fn input(&self, m: &dyn GuestMemory, input: ::forge::tool::Input) -> Result<(), String>;
+    fn tool(&self, _m: &dyn GuestMemory, _tick: u32, _tool: Tool) -> Result<(), String> {
+        Err("This Forge host does not offer monitor tools.".into())
+    }
     fn propose(&self, tick: u32, op: Op, was: Option<Sha256>) -> Result<ProposalReply, String>;
     /// Apply a group in one tick-boundary transaction.
     fn propose_batch(&self, _tick: u32, _ops: Vec<Op>) -> Result<BatchReply, String> {
@@ -844,6 +847,15 @@ pub fn install(agent: &Agent, backend: impl LocalApi) {
         let input = tool_input(v)?;
         ctx.with_guest(|m| host.input(m, input).map_err(refused))?;
         Ok(json!({"queued":true}))
+    });
+    let host = backend.clone();
+    agent.add_game_method(method::TOOL, Access::Act, move |v, ctx| {
+        let tick = ctx.at.tick.filter(|_| {
+            ctx.at.boundary == Boundary::Tick && ctx.at.mode.as_deref() == Some("multiplayer")
+        }).ok_or_else(|| super::unavailable("Forge tools need a local multiplayer tick."))?;
+        let p: ToolParams = serde_json::from_value(v).map_err(|e| super::invalid(e.to_string()))?;
+        ctx.with_guest(|m| host.tool(m, tick as u32, p.tool).map_err(refused))?;
+        Ok(json!({"tool": p.tool}))
     });
     let host = backend.clone();
     agent.add_game_method(method::GROUND, Access::Read, move |v, _| {

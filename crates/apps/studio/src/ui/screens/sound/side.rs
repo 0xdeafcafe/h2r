@@ -4,6 +4,7 @@
 //! A number goes to the sound as it is dragged and is one step of Undo once
 //! it is let go of ([`Held`]). Words go once they are typed.
 
+mod changes;
 mod looping;
 mod record;
 
@@ -31,6 +32,7 @@ use crate::ui::kit::field::{Change as Mark, Number, Shown, TagField, TagHit, Tex
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::{self, Draft as NameDraft};
+use crate::ui::kit::row::Row as FactRow;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::touch::scroll;
 use crate::ui::screens::world::land;
@@ -45,7 +47,7 @@ const AGAIN: [&str; 2] = ["This take of it is saved over, the others stay", "Sav
 /// Metres in a world unit.
 const METRES: f64 = 3.048;
 /// How far a distance's field goes, world units.
-const FAR: f32 = 500.0;
+pub(super) const FAR: f32 = 500.0;
 /// Where a sound with nothing to say how far it is heard starts at.
 const REACH: [f64; 2] = [1.0, 20.0];
 
@@ -236,7 +238,7 @@ pub(super) fn class_words(n: u8) -> &'static str {
 }
 
 /// `reach` with its end `i` at `to`, the nearer still the nearer.
-fn reached(mut reach: [f64; 2], i: usize, to: f64) -> [f64; 2] {
+pub(super) fn reached(mut reach: [f64; 2], i: usize, to: f64) -> [f64; 2] {
     /// The least there is from one to the other.
     const APART: f64 = 0.1;
     reach[i] = to.max(0.0);
@@ -259,6 +261,7 @@ pub(super) struct Side {
     track_name: Option<NameDraft<(u64, Words, String)>>,
     /// The sample beside the join that is looked at.
     near: Option<usize>,
+    undone: changes::Undone,
 }
 
 /// Which of the takes it goes into of a sound that has some: `own`, the
@@ -379,9 +382,13 @@ impl Side {
         let (project, picked, stretch, lane) = (mix.project().clone(), mix.picked.clone(), mix.stretch.clone(), mix.lane);
         scroll(ui, "##sound-side", room, || {
             self.record(cx, id);
+            if project.tracks.iter().all(|t| t.clips.is_empty()) {
+                self.needs(cx, id);
+            }
             if let Some((whose, n)) = point {
                 self.point(cx, id, &project, whose, n, held);
             }
+            self.changes(cx, id, &project);
             let clips = clips(&project, &picked, stretch.as_ref());
             if !clips.is_empty() {
                 self.clips(cx, id, &clips, stretch.as_ref(), held);
@@ -405,6 +412,26 @@ impl Side {
         if let Some(t) = &mut self.typed {
             t.seen = false;
         }
+    }
+
+    /// What a sound with nothing on its tracks has still to be given before
+    /// the game plays it.
+    fn needs(&mut self, cx: &mut Cx<'_, '_>, id: u64) {
+        let ui = cx.ui;
+        if !self.band(ui, "sound-needs", "Still needs", "") {
+            return;
+        }
+        FactRow::new("sound-needs-take", "A take").icon(Icon::Wave).subtitle("Silent until it has one").show(ui);
+        let mut hit = false;
+        land::acts(ui, |w| hit = Button::new("sound-needs-bring", "Bring in", "Puts a WAV or a FLAC on its first track").width(w).show(ui));
+        if hit {
+            super::import(cx, id);
+        }
+        let (icon, words) = match cx.app.mix_reach(id) {
+            Some([near, far]) => (Icon::Done, format!("Full to {near:.0}, gone at {far:.0} units")),
+            None => (Icon::Info, "Its kind says. Open a level to see it here".to_owned()),
+        };
+        FactRow::new("sound-needs-reach", "How far it carries").icon(icon).subtitle(&words).show(ui);
     }
 
     /// A band's head. Whether it is open.

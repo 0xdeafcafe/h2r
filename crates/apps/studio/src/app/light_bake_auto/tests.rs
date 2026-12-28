@@ -74,6 +74,25 @@ fn a_moved_light_bakes_the_pages_under_where_it_was_and_where_it_is() {
 }
 
 #[test]
+fn an_area_out_of_date_says_how_many_of_its_lights_changed_since_its_bake() {
+    let mut auto = Auto::default();
+    auto.observe("ascension", lit(Bundle::Current, lamp(1.0, 1)), 0);
+    auto.surfaces = floor();
+    assert!(auto.out_of_date().is_empty());
+    auto.observe("ascension", lit(Bundle::Stale, lamp(7.0, 1)), 100);
+    assert_eq!(auto.out_of_date(), [(0, Some(1))], "a light moved is one light");
+    // Moved again: it is still one since the bake.
+    auto.observe("ascension", lit(Bundle::Stale, lamp(5.0, 1)), 200);
+    assert_eq!(auto.out_of_date(), [(0, Some(1))]);
+    // A level opened out of date does not know what changed.
+    let mut auto = Auto::default();
+    auto.observe("ascension", lit(Bundle::Stale, lamp(1.0, 1)), 0);
+    auto.surfaces = floor();
+    assert_eq!(auto.out_of_date(), [(0, None)]);
+    assert_eq!(auto.bsps(), 1);
+}
+
+#[test]
 fn a_light_drawn_live_only_dirties_nothing_and_its_bsps_bundle_is_refiled() {
     use content_hash::Sha256;
     use level_packs::lightmap_bundle::{Bundle as File, Manifest};

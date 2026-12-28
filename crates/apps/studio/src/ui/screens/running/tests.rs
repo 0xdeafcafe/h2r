@@ -311,6 +311,17 @@ fn a_pass_is_left_out_and_drawn_again() {
     });
 }
 
+#[test]
+fn the_passes_held_by_h_say_so_and_go_on_from_the_status_bar() {
+    filled("running-passes-held", LinkPage::Rendering, |h, app| {
+        press(h, app, &format!("{DOC}###running-pass-pass.post"));
+        key(h, app, Key::H);
+        assert!(app.pairing.engine_live.hold);
+        press(h, app, "##status-row>###held");
+        assert!(!app.pairing.engine_live.hold);
+    });
+}
+
 /// While a level loads the pane says so, with the age of what it shows, and
 /// a line comes only once the game has given its value.
 #[test]

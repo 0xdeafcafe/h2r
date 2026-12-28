@@ -1208,7 +1208,7 @@ impl WebStudio {
     }
 
     fn view_menu(&mut self, ui: &Ui) {
-        menu::sub_with_icon(ui, "theme", "Theme", "Choose the colours of ick", None, Some(Icon::Settings), || {
+        menu::sub_with_icon(ui, "theme", "Theme", "Choose the colours of ick", None, Some(Icon::Colour), || {
             for theme in Theme::ALL {
                 let (id, name, tip) = theme.command();
                 if MenuRow::new(id, name).does(tip).radio(theme::choice() == theme).show(ui)

@@ -62,7 +62,7 @@ fn open_tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
     let is_tag_row = |label: &str| label.contains("###command-pane-") && label.to_ascii_lowercase().starts_with(&leaf);
     w.until("tag search result", |w| w.h.scene.items.iter().any(|item| is_tag_row(&item.label)))?;
     let label = w.h.scene.items.iter().find(|item| is_tag_row(&item.label)).context("tag row")?.label.clone();
-    w.input(Step::Click(label, Button::Double))?;
+    w.input(Step::Click(label, Button::Left))?;
     w.until("tag in front", |w| w.app.visible_doc() == Some(Doc::Tag(tag)))?;
     Ok(tag)
 }
@@ -148,6 +148,141 @@ fn new_clip(w: &mut Walk<'_>) -> Result<()> {
     w.click("pane-clip-clips>##clips-new")?;
     w.click("screen-clip>##clip-start-pose")?;
     w.shortcut(Key::DownArrow, false)
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn animation_filters_also_plays_without_editing_the_graph() -> Result<()> {
+    walk("motion-overlays", |run| {
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("overlays", |w| {
+            open_tag(w, *b"jmad", GRAPH)?;
+            w.until("animation ready", |w| w.app.clip_graph_read().is_some() && w.h.scene.find("###clip-display-1").is_ok())?;
+            w.click("###clip-display-1")?;
+            let filter = "###clip-only-missing";
+            w.until("Also plays filter", |w| w.h.scene.find(filter).is_ok())?;
+            let before = w.app.clip_graph_read().context("no graph shown")?;
+            let selected = w.app.anim.bench.clip;
+            w.click(filter)?;
+            ensure!(w.app.anim.bench.only_missing_overlays, "the mouse did not filter the overlay list");
+            let mode = before.modes.first();
+            let kind = mode.and_then(|m| m.classes.first()).and_then(|c| c.types.first()).context("no Warthog animation set")?;
+            for (i, overlay) in kind.overlays.iter().enumerate() {
+                if overlay.clip.local().is_some_and(|n| n < before.clips.len()) {
+                    ensure!(w.h.scene.find(&format!("###clip-graph-overlay-{i}")).is_err(), "a local clip remained in the missing rows");
+                }
+            }
+            w.click(filter)?;
+            ensure!(!w.app.anim.bench.only_missing_overlays, "the filter stayed on");
+            ensure!(w.app.anim.bench.clip == selected, "filtering selected another clip");
+            ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "filtering edited the graph");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn animation_draws_a_transition_and_reopens_the_graph() -> Result<()> {
+    use anim_edit::graph::{ClipRef, Set};
+
+    struct Pair {
+        tag: String,
+        set: Set,
+        choices: [usize; 3],
+        nodes: [usize; 2],
+        states: [String; 2],
+    }
+
+    let transition = |app: &App, tag, pair: &Pair| {
+        let graph = app.anim_graph(tag).map_err(anyhow::Error::msg)?;
+        let (_, kind) = graph.set(&pair.set).context("the edited animation set is missing")?;
+        let clip = kind.transitions.iter().filter(|row| row.state == pair.states[0]).flat_map(|row| &row.to)
+            .find(|way| way.mode == pair.set.mode && way.state == pair.states[1]).map(|way| way.clip);
+        Ok::<_, anyhow::Error>(clip)
+    };
+
+    walk("motion-transition", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        let mut pair = None;
+        w.step("draw-way", |w| {
+            w.until("Delta Approach tags", |w| w.app.session.map_name() == Some(LIPS_MAP) && !w.app.shown_tags().tags().is_empty())?;
+            'tags: for entry in w.app.shown_tags().tags().iter()
+                .filter(|tag| tag.group == FourCC(*b"jmad") && tag.name.starts_with(r"objects\characters\")) {
+                let Ok(graph) = w.app.anim_graph(entry.id) else { continue };
+                if graph.clips.len() < 2 { continue }
+                for (m, mode) in graph.modes.iter().enumerate() {
+                    for (c, class) in mode.classes.iter().enumerate() {
+                        for (k, kind) in class.types.iter().enumerate() {
+                            let actions: Vec<_> = kind.actions.iter().take(4).enumerate()
+                                .filter(|(_, action)| action.clip.local().is_some()).collect();
+                            for &(i, from) in &actions {
+                                for &(j, to) in &actions {
+                                    if i == j || kind.transitions.iter().any(|row| row.state == from.name
+                                        && row.to.iter().any(|way| way.mode == mode.name && way.state == to.name)) { continue }
+                                    pair = Some(Pair {
+                                        tag: entry.name.clone(), set: Set::new(&mode.name, &class.name, &kind.name),
+                                        choices: [m, c, k], nodes: [i, j], states: [from.name.clone(), to.name.clone()],
+                                    });
+                                    break 'tags;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let pair = pair.as_ref().context("no pair of local character actions to join")?;
+            let tag = open_tag(w, *b"jmad", &pair.tag)?;
+            w.until("animation ready", |w| w.app.clip_graph_read().is_some() && w.h.scene.find("###clip-display-1").is_ok())?;
+            w.click("###clip-display-1")?;
+            for ((field, i), name) in ["mode", "class", "type"].into_iter().zip(pair.choices)
+                .zip([&pair.set.mode, &pair.set.class, &pair.set.kind]) {
+                if i == 0 { continue }
+                let field = format!("clip-graph-{field}");
+                w.click(&format!("###{field}"))?;
+                let row = format!("###{field}-{i}");
+                if w.h.scene.find(&row).is_err() {
+                    w.input(Step::Type(name.clone()))?;
+                }
+                w.click(&row)?;
+            }
+            let from = format!("##clip-graph-out-{}-0", pair.nodes[0]);
+            let to = format!("##clip-graph-in-{}-0", pair.nodes[1]);
+            w.until("transition dots", |w| w.h.scene.find(&from).is_ok() && w.h.scene.find(&to).is_ok())?;
+            w.input(Step::Move(from))?;
+            w.input(Step::Down)?;
+            let moved = w.input(Step::Move(to));
+            let released = w.input(Step::Up);
+            moved.and(released)?;
+            ensure!(transition(&w.app, tag, pair)?.is_none(), "drag wrote a transition before a clip was picked");
+            let before = w.app.anim_graph(tag).map_err(anyhow::Error::msg)?;
+            w.until("transition clip field", |w| w.h.scene.find("###clip-route-name").is_ok())?;
+            w.click("###clip-route-name")?;
+            w.click("###clip-route-name-0")?;
+            ensure!(transition(&w.app, tag, pair)? == Some(ClipRef::own(0)), "the chosen clip did not join the states");
+            let after = w.app.anim_graph(tag).map_err(anyhow::Error::msg)?;
+            ensure!(before.clips == after.clips, "assigning a route edited a clip");
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.anim_graph(tag).map_err(anyhow::Error::msg)? == before, "Undo did not take back the whole route");
+            w.shortcut(Key::Z, true)?;
+            ensure!(w.app.anim_graph(tag).map_err(anyhow::Error::msg)? == after, "Redo did not recover the route");
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("reopened", |w| {
+            let pair = pair.as_ref().context("no transition was drawn")?;
+            let tag = open_tag(w, *b"jmad", &pair.tag)?;
+            ensure!(transition(&w.app, tag, pair)? == Some(ClipRef::own(0)), "the transition did not reopen");
+            Ok(())
+        });
+        Ok(())
+    })
 }
 
 /// The Warthog's own graph has its body, its wheels and what they hang on;
@@ -523,6 +658,152 @@ fn lip_sync_keys_the_mouth_and_reopens_the_line() -> Result<()> {
             "level": LIPS_MAP, "sound": SOUND, "take": take, "mouth_tick": tick,
             "verify": "Play the scene that says this line on the built package level. Check the actor's mouth during the line and listen for the original audio."
         })));
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn lip_sync_keys_the_brows_and_blinks_without_changing_the_mouth() -> Result<()> {
+    use lips::FaceTrack::{Blinks, Brows};
+
+    walk("motion-lips-face", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        let mut original = None;
+        w.step("line", |w| {
+            lips_page(w)?;
+            w.click(&at(w, "##lips-ruler", 0.43, 0.5)?)?;
+            original = Some(mouth(w)?);
+            rest_pointer(w)
+        });
+        let before = w.last.clone();
+        let mut brows = Vec::new();
+        w.step("mouse-brows", |w| {
+            let tick = lips::tick_at(w.app.lips.head);
+            w.click(&at(w, "##lips-brows-field", 0.93, 0.5)?)?;
+            let s = mouth(w)?;
+            brows = s.sheet.face_keys(Brows).to_vec();
+            ensure!(brows.len() == 1 && brows[0].tick == tick && brows[0].value > 0.75, "the brow field did not key the current tick");
+            let original = original.as_ref().context("missing original mouth")?;
+            ensure!(s.curve == original.curve && s.sheet.face_keys(Blinks).is_empty(), "the brow field edited another track");
+            rest_pointer(w)
+        });
+        w.step("raised-brows", |w| {
+            let field = bounds(w, LIPS_PICTURE)?;
+            w.compare(&before, field, part(field, [0.26, 0.15, 0.74, 0.65]), true)
+        });
+        let mut blinks = Vec::new();
+        w.step("keyboard-blinks", |w| {
+            let tick = lips::tick_at(w.app.lips.head);
+            w.click("###lips-track-7")?;
+            w.key(Key::K)?;
+            let s = mouth(w)?;
+            blinks = s.sheet.face_keys(Blinks).to_vec();
+            ensure!(blinks.len() == 1 && blinks[0].tick == tick, "K did not key the Blinks track at the playhead");
+            w.click(&at(w, "##lips-blinks-field", 0.85, 0.5)?)?;
+            let s = mouth(w)?;
+            blinks = s.sheet.face_keys(Blinks).to_vec();
+            ensure!(blinks.len() == 1 && blinks[0].value > 0.5, "the blink field did not update its key");
+            ensure!(s.sheet.face_keys(Brows) == brows, "the blink field edited the brows");
+            Ok(())
+        });
+        w.step("undo-redo-save", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(mouth(w)?.sheet.face_keys(Blinks).first().is_some_and(|key| key.value == 0.0), "Undo did not open the lids");
+            w.shortcut(Key::Z, true)?;
+            ensure!(mouth(w)?.sheet.face_keys(Blinks) == blinks, "Redo did not recover the blink");
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("reopened", |w| {
+            lips_page(w)?;
+            let s = mouth(w)?;
+            let original = original.as_ref().context("missing original mouth")?;
+            ensure!(s.take == original.take && s.curve == original.curve, "the face edits changed the saved mouth");
+            ensure!(s.sheet.face_keys(Brows) == brows && s.sheet.face_keys(Blinks) == blinks, "the facial keys did not reopen");
+            Ok(())
+        });
+        w.step("curves", |w| {
+            w.click("###lips-sides-1")?;
+            ensure!(w.app.lips.curves, "Curves did not open");
+            ensure!(w.h.scene.find("##lips-high-6").is_ok(), "the brow curve is missing");
+            w.click("###lips-sides-0")?;
+            ensure!(!w.app.lips.curves, "Clips did not return");
+            Ok(())
+        });
+        w.step("key-the-picked-track", |w| {
+            w.click(&at(w, "##lips-ruler", 0.66, 0.5)?)?;
+            let tick = lips::tick_at(w.app.lips.head);
+            w.click("###lips-track-6")?;
+            w.click("##lips-key")?;
+            let s = mouth(w)?;
+            let original = original.as_ref().context("missing original mouth")?;
+            ensure!(s.sheet.face_keys(Brows).iter().any(|key| key.tick == tick), "the key button did not key the picked brows");
+            ensure!(s.curve == original.curve && s.sheet.face_keys(Blinks) == blinks, "the key button changed another track");
+            Ok(())
+        });
+        w.step("speed", |w| {
+            w.click("###lips-speed")?;
+            w.click("###lips-speed-1")?;
+            ensure!(w.app.lips.speed == 0.5, "the line did not take half speed");
+            w.click(&at(w, "##lips-ruler", 0.43, 0.5)?)?;
+            let start = w.app.lips.head;
+            w.click("##lips-play")?;
+            w.until("line advancing at half speed", |w| w.app.lips_playing() && w.app.lips.head > start)?;
+            w.click("##lips-play")?;
+            ensure!(!w.app.lips_playing() && w.app.lips.head > start, "the line did not pause at its source time");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn lip_sync_smooths_the_mouth_between_keys_and_reopens() -> Result<()> {
+    use sound_edit::lipsync::{Between, Key as MouthKey};
+
+    walk("motion-lips-between", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        let mut smooth = None;
+        w.step("between-keys", |w| {
+            lips_page(w)?;
+            let keys = vec![MouthKey { tick: 0, value: 0.0 }, MouthKey { tick: 4, value: 1.0 }];
+            w.app.lips_act(&lips::Act::Keys { keys: keys.clone() }).map_err(anyhow::Error::msg)?;
+            w.settled()?;
+            let before = mouth(w)?;
+            const FIELD: &str = "###lips-between";
+            w.reveal("##lips-side", FIELD)?;
+            w.click(FIELD)?;
+            w.click("###lips-between-1")?;
+            let after = mouth(w)?;
+            ensure!(after.sheet.between == Between::Smooth && after.keys == keys, "Smooth changed the key values");
+            ensure!(after.curve[..5] == [0, 40, 128, 215, 255], "Smooth did not change the in-between mouth values");
+            ensure!(after.sheet.words == before.sheet.words && after.wave == before.wave, "Smooth changed the line or its sound");
+            smooth = Some(after.curve.clone());
+            w.shortcut(Key::Z, false)?;
+            let undone = mouth(w)?;
+            ensure!(undone.curve == before.curve && undone.sheet.between == Between::Linear, "Undo did not restore straight lines");
+            w.shortcut(Key::Z, true)?;
+            let redone = mouth(w)?;
+            ensure!(redone.curve == after.curve && redone.sheet.between == Between::Smooth, "Redo did not restore smooth joins");
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("reopened", |w| {
+            lips_page(w)?;
+            let after = mouth(w)?;
+            ensure!(Some(after.curve.clone()) == smooth && after.sheet.between == Between::Smooth, "the smooth curve did not reopen");
+            Ok(())
+        });
         Ok(())
     })
 }

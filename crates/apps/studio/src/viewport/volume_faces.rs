@@ -10,7 +10,7 @@ use super::{Over, StageAction, ViewportView};
 use crate::ui::kit::{marks, overlay, tips, tokens, touch};
 
 const MIN_SIDE: f32 = 0.01;
-const FACE_NAMES: [&str; 6] = ["Near face", "Far face", "Right face", "Left face", "Bottom face", "Top face"];
+pub(crate) const FACE_NAMES: [&str; 6] = ["Near face", "Far face", "Right face", "Left face", "Bottom face", "Top face"];
 const FACE_IDS: [&str; 6] = [
     "##volume-face-0",
     "##volume-face-1",
@@ -286,7 +286,8 @@ impl ViewportView {
                 && let (Some(a), Some(b)) = (project_to_picture(from), project_to_picture(to))
             {
                 let delta = dot(sub(to, from), normal);
-                over.measure(ui, a, b, &format!("{delta:+.2} units"));
+                let direction = if delta < 0.0 { "In" } else { "Out" };
+                over.measure(ui, a, b, &format!("{direction} {:.2} units", delta.abs()));
             }
         }
         let face = self.volume_face.min(5);

@@ -958,11 +958,14 @@ impl App {
         if facial.is_some() && !given {
             return Err(SoundError::Refused("Open the level as a package to give the sound a facial sequence.".into()));
         }
-        if given {
+        let key = self.sound_key(id).0;
+        let slot = (key.clone(), id, range, permutation);
+        let shown = self.audition.mouth.edits.get(&slot).map_or_else(|| own.clone(), |e| e.drawn.clone());
+        let changed = shown.iter().zip(curve).filter(|(a, b)| a != b).count();
+        if given && (changed != 0 || facial.is_some()) {
             // So that a save has nothing left to read of the disc.
             self.sound_mouths_copied(id)?;
         }
-        let key = self.sound_key(id).0;
         let stored_facial = facial.as_ref().map(|_| self.sound_facial_own(id, range, permutation)).transpose()?;
         // Other maps' edits are gone with their map.
         self.audition.mouth.edits.retain(|s, _| s.0 == key);
@@ -970,7 +973,6 @@ impl App {
         self.audition.mouth.redo.retain(|s| s.slot.0 == key);
         self.audition.mouth.sheets.retain(|s, _| s.0 == key);
         self.audition.mouth.copied.retain(|s, _| s.0 == key);
-        let slot = (key, id, range, permutation);
         let pending_facial = self.audition.mouth.edits.get(&slot).and_then(|e| e.facial.clone());
         let facial_step = facial.as_ref().zip(stored_facial.as_ref()).map(|(new, saved)| {
             [pending_facial.clone().unwrap_or_else(|| saved.clone()), new.clone()]
@@ -979,13 +981,6 @@ impl App {
             (Some(new), Some(saved)) => (new != saved).then_some(new),
             _ => pending_facial,
         };
-        let shown: Arc<[u8]> = self
-            .audition
-            .mouth
-            .edits
-            .get(&slot)
-            .map_or_else(|| own.clone(), |e| e.drawn.clone());
-        let changed = shown.iter().zip(curve).filter(|(a, b)| a != b).count();
         let before = if given { Some(shown) } else { self.mouth_edited(id, range, permutation) };
         let edited = curve != &*own || facial.is_some();
         let sheets = sheets.map(|(previous, sheet)| {
@@ -996,14 +991,18 @@ impl App {
             serial: self.tags.next_step(),
             slot: slot.clone(),
             place: place.clone(),
+            after: if changed == 0 { before.clone() } else { (given || edited).then_some(curve.into()) },
             before,
-            after: (given || edited).then_some(curve.into()),
             sheets: sheets.clone(),
             facial: facial_step,
             run,
         });
         if let Some([_, Some(sheet)]) = sheets {
             self.audition.mouth.sheets.insert(slot.clone(), sheet);
+        }
+        if changed == 0 && facial.is_none() {
+            self.push_sound_changes();
+            return Ok(MouthWrite { ticks: curve.len(), changed, edited });
         }
         // Permutations that share a descriptor share the bytes: the last
         // drawing wins for all of them.

@@ -85,6 +85,7 @@ pub struct Bench {
     pub(crate) hands: Hands,
     /// Only what is picked has tracks.
     pub(crate) only: bool,
+    pub(crate) only_missing_overlays: bool,
     pub(crate) curves: bool,
     /// Times are written in frames.
     pub(crate) counts: bool,
@@ -151,6 +152,7 @@ impl Default for Bench {
             view: View::default(),
             hands: Hands::default(),
             only: false,
+            only_missing_overlays: false,
             curves: false,
             counts: true,
             range: None,

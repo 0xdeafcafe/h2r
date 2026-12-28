@@ -32,6 +32,17 @@ pub fn read(bytes: &[u8]) -> Result<Clip, String> {
     Ok(Clip { width, height, rgba })
 }
 
+/// What kind of picture `bytes` are, by the marks [`read`] goes by.
+pub(crate) fn format(bytes: &[u8]) -> &'static str {
+    match bytes {
+        [0xff, 0xd8, ..] => "JPG",
+        [0x89, b'P', b'N', b'G', ..] => "PNG",
+        [b'8', b'B', b'P', b'S', ..] => "PSD",
+        [b'D', b'D', b'S', b' ', ..] => "DDS",
+        _ => "TGA",
+    }
+}
+
 /// The picture in the file at `path`, and its name.
 pub fn open(path: &Path) -> Result<(String, Clip), String> {
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();

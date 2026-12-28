@@ -244,6 +244,10 @@ both sides equally. Each length stops at 0.01 units. **Isolate** hides other
 trigger outlines. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
 picks the far face. Sides 0 to 5 are near, far, right, left, bottom and top.
 
+The picture gives the box dimensions and the first linked event, with a
+count of any others. The status bar names the chosen face. Tab cycles
+through the faces. Return keeps a drag and Escape cancels it.
+
 The plus beside **Used by** opens Events to link a trigger.
 **Open event** in **Used by** opens the matching trigger, condition or action in the open
 events script. **Other uses** lists kill and structure links by volume index,
@@ -356,9 +360,16 @@ is seen where it will be before it is put down
 
 | Options bar | Then |
 |---|---|
-| **One** | Each press puts one down |
+| **One** | Click to place a piece. Drag left or right to turn it before release. Shift click keeps its height |
 | **Along a path** | Takes the Path tool with the piece as what it lays |
 | **Scatter** | A drag draws a box or a circle. Every point shows its piece, and **Place n** in the pane puts them down as one step of Undo |
+
+**How it lands** sets where the piece rests, how much it leans with the
+slope and how far it sinks. **Each one differs** sets the turn and the
+smallest and largest size for pieces that can scale. The preview and the
+placed piece use the same size and orientation. Undo removes the whole
+placement. The picture reports the last piece placed and the number put
+down this session on the open level.
 
 Hold Place or right-click **Any way round** for the other placement options.
 The list menu beside **New path** switches between One, Along a path and Scatter.

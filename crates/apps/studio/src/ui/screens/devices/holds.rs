@@ -133,6 +133,15 @@ fn commands<'a>(can: &Choices, off: Option<&'a str>) -> [Command<'a>; 3] {
     ]
 }
 
+/// There is something to say of what is on `device`: a list, one being read
+/// again, or a tool that failed. That nothing was played there yet is not.
+pub(super) fn to_show(app: &crate::app::App, device: &Device) -> bool {
+    app.devices.board.live(&device.id).is_some()
+        || app.devices.board.store(&device.id).is_some_and(|store| {
+            !store.items.is_empty() || store.trouble.as_ref().is_some_and(|t| !t.said.is_empty())
+        })
+}
+
 impl Devices {
     pub(super) fn store(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         let ui = cx.ui;

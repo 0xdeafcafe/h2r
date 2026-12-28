@@ -117,7 +117,10 @@ status bar: no place to come from, an end no rule makes for, an area that is
 gone. With no flock picked the pane has what the next one is.
 
 Choose a flock in **Level → Flocks** to take the Creature tool.
-**Level** stays in front. The **Flocks** tab beside it searches the list.
+The **Flocks** tab beside **Level** searches the list. In **Level** the
+picked flock has numbered entries and exits marked **In** and **Out**.
+Select one to edit it or double click to frame it. **Areas** opens each
+box used by the flocks in Volume. A shared area appears once.
 The count in the status bar follows the current BSP. Pick a flock to
 see its numbered entries and exits. The right pane keeps the population
 and the selected rule's values together. The maximum controls the population.

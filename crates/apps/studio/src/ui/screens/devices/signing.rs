@@ -1,4 +1,5 @@
-//! Devices shows the projects' development team IDs and a manual team ID.
+//! Who signs a build: the teams this Mac has, or one that is typed. When
+//! there is one team and the project names none, it is taken by itself.
 //! Signing keys and developer accounts stay with the platform tools.
 
 use std::path::PathBuf;
@@ -172,7 +173,7 @@ impl Signing {
             column.gap(space::GROUP);
             column.put(|width| feedback::message(ui, Level::Info, self.teams.note.as_deref().unwrap_or(message), width));
             column.put(|width| words::paragraph(ui, "Add an account in Xcode, then read the teams again. You can also enter a team ID here.", t::DIM, width));
-            column.put(|_| Button::new("setup-read-teams", "Read teams again", "Reads team IDs from the Xcode projects")
+            column.put(|_| Button::new("setup-read-teams", "Read teams again", "Asks Xcode which teams your account is in")
                 .icon(Icon::Refresh).off(off).show(ui))
         }));
         if read && let Some(root) = root {
@@ -224,7 +225,14 @@ impl Signing {
         let slot = usize::from(target == Target::Tvos);
         let configured = if slot == 0 { &self.teams.ios_team } else { &self.teams.tvos_team };
         let (draft, selected, previous) = (&mut self.draft[slot], &mut self.selected[slot], &mut self.previous[slot]);
-        let mut items = vec![(String::new(), "Project team for installs".to_owned())];
+        // One team and nothing else to go by: it is the one.
+        if dialogs && selected.is_empty() && previous.is_empty() && draft.is_none() && configured.is_none()
+            && let [only] = self.teams.teams.as_slice()
+        {
+            selected.clone_from(&only.id);
+        }
+        let none = if configured.is_some() { "The project's own team" } else { "No team, build only" };
+        let mut items = vec![(String::new(), none.to_owned())];
         items.extend(self.teams.teams.iter().map(|team| (team.id.clone(), format!("{}, {}", team.name, team.id))));
         if let Some(id) = configured
             && !items.iter().any(|(t, _)| t == id)
@@ -269,7 +277,7 @@ impl Signing {
                             *draft = None;
                         }
                     }));
-                    let tool = Tool::new("device-team-refresh", Icon::Refresh, "Read the teams again", "Reads team IDs from the Xcode projects");
+                    let tool = Tool::new("device-team-refresh", Icon::Refresh, "Read the teams again", "Asks Xcode which teams your account is in");
                     again = row.item(tool_w, |ui| tool.side(size::field()).off(looking).show(ui));
                 });
             }));
@@ -327,7 +335,11 @@ impl Signing {
             if !setup && let Some(note) = &self.teams.note {
                 column.put(|_| said(ui, None, note));
             } else if !setup && draft.is_none() && selected.is_empty() && configured.is_none() && self.pending.is_none() {
-                column.put(|_| said(ui, Some(Level::Warning), "Install needs a team. Pick one here, or set one in the Xcode project."));
+                column.put(|_| said(ui, Some(Level::Warning), if self.teams.teams.is_empty() {
+                    "No signing team was found. Add your Apple account in Xcode, under Settings > Accounts, then read the teams again."
+                } else {
+                    "To install it, pick the team that signs it."
+                }));
             }
             open
         });

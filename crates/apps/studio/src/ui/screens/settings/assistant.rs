@@ -801,6 +801,8 @@ mod tests {
         click(&mut h, app, "settings-skill-h2-rules-more");
         click(&mut h, app, "settings-skill-h2-rules-on");
         assert!(app.assistant.settings().own_off.contains("h2-rules"));
+        // The first press beside an open menu only closes it.
+        click(&mut h, app, "settings-skill-add");
         click(&mut h, app, "settings-skill-add");
         h.step(app, &Step::Click("###menu-settings-skill-link".into(), Press::Left)).unwrap();
         frames(&mut h, app);

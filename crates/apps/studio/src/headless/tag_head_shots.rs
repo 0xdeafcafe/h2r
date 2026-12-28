@@ -101,7 +101,7 @@ fn the_sound_tags_head_at_each_width_clean_and_dirty() {
         open(&mut h, &mut app, slot2(), "primary");
         h.scene.find("win:###screen-sound").expect("the Sound document");
         let (bar, _) = h.scene.find("win:###tools-sound").unwrap();
-        for id in ["##sound-play", "##tag-head-more"] {
+        for id in ["##sound-cut", "##tag-head-more"] {
             let (r, _) = h.scene.find(&format!("tools-sound>{id}")).unwrap();
             assert!(r[1] >= bar[1] && r[3] <= bar[3], "{width}: {id} inside the bar {bar:?}, got {r:?}");
         }

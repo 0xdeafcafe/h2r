@@ -913,7 +913,6 @@ fn scene_tools(ui: &Ui, app: &mut App, studio: &mut Studio, view: &mut View, map
                 view.hide_names = !names;
             }
             if show_summary {
-                ui.same_line_with_spacing(0.0, 0.0);
                 bar::gap(ui);
                 bar::said(ui, &summary);
             }
@@ -1157,7 +1156,7 @@ fn cancel_leaves_lightmaps_without_starting_a_job() {
     assert!(h.scene.find("###lq-bsps").is_err(), "no area picker without a custom level");
     assert!(h.scene.find("###lq-generate").is_ok());
     h.step(&mut app, &Step::Click("##lq-title-Pane menu".into(), Mouse::Left)).unwrap();
-    h.step(&mut app, &Step::Click("###lq-cancel".into(), Mouse::Left)).unwrap();
+    h.step(&mut app, &Step::Click("###menu-lq-cancel".into(), Mouse::Left)).unwrap();
     h.frame(&mut app, 1.0/60.0).unwrap();
     assert!(!app.light_bake.dialog.open);
     assert!(!app.light_bake.queue.active());

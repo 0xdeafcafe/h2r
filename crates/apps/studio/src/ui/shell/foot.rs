@@ -206,6 +206,8 @@ impl Studio {
             let opening = format!("Opening {}", one_line(&plain::said(title)));
             crate::ui::states::loading(ui, &crate::app::panel_state::Loading::step(&opening).quiet());
             opening
+        } else if let Some(row) = crate::ui::kit::tips::row_said(ui) {
+            row
         } else if let Some(hint) = self.hint.as_deref().filter(|s| !s.is_empty()) {
             host_shell::words::say(hint).into_owned()
         } else if let Some(map) = app.session.map_name().filter(|_| playing) {

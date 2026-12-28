@@ -4,12 +4,13 @@
 
 use effect_edit::{Kind, Line, Shape, keys, sample};
 use map::{FourCC, TagId};
+use tags::effects::function::Function;
 
 use super::curve::{Curves, Did, Of};
 use super::film;
 use super::line::{OwnCurve, own_unit};
 use super::plain::by_path;
-use super::value::STEPS;
+use super::value::{STEPS, drawn};
 use crate::app::effect_edit::{EffectAction, OWN_CURVES, own_carries};
 use crate::app::fx::{self, Effect, Particle, Read, render};
 use crate::app::{Action, App, NavAction};
@@ -115,10 +116,12 @@ fn curve_says(field: &str) -> (&'static str, &'static str) {
 }
 
 /// One of a particle's own curves.
-struct Own {
-    field: &'static str,
+pub(super) struct Own {
+    pub field: &'static str,
     shape: Shape,
     line: Line,
+    /// What it was, for one that was changed.
+    pub was: Option<Function>,
 }
 
 /// The tag in front, read.
@@ -126,7 +129,7 @@ pub(super) struct Alone {
     pub tag: TagId,
     pub read: Result<Read, String>,
     pub name: String,
-    own: Vec<Own>,
+    pub own: Vec<Own>,
 }
 
 impl Alone {
@@ -134,7 +137,10 @@ impl Alone {
         let doc = app.shown_tags();
         let read = fx::read(doc, tag);
         let own = match &read {
-            Ok(Read::Particle(p)) => OWN_CURVES.iter().filter_map(|(field, at)| own(p, *field, *at)).collect(),
+            Ok(Read::Particle(p)) => {
+                let before = app.own_curves_before(tag);
+                OWN_CURVES.iter().filter_map(|(field, at)| own(p, field, *at, &before)).collect()
+            }
             _ => Vec::new(),
         };
         Self { tag, read, name: doc.tag(tag).map_or_else(String::new, |t| leaf(&t.name).to_owned()), own }
@@ -176,10 +182,14 @@ impl Alone {
     }
 }
 
-fn own(p: &Particle, field: &'static str, at: u32) -> Option<Own> {
+/// The curve `field` of a particle, and what it was in the last of the
+/// states `before` that has it another way.
+fn own(p: &Particle, field: &'static str, at: u32, before: &[Vec<(&'static str, Function)>]) -> Option<Own> {
     let f = p.prop(at)?.function.as_ref().ok()?;
     let carries = own_carries(field);
-    Some(Own { field, shape: keys(f, carries), line: sample(f, carries, STEPS) })
+    let mut states = before.iter().filter_map(|all| all.iter().find(|(name, _)| *name == field));
+    let was = states.find(|(_, was)| was.to_bytes() != f.to_bytes()).map(|(_, was)| was.clone());
+    Some(Own { field, shape: keys(f, carries), line: sample(f, carries, STEPS), was })
 }
 
 /// The pane beside it, and which effect a particle is seen in.
@@ -323,9 +333,16 @@ impl AloneSide {
         for own in &alone.own {
             let (words, does) = curve_says(own.field);
             let id = format!("effect-own-{}", own.field);
-            let of = Of { id: &id, tip: Tip::new(words, does), shape: &own.shape, line: &own.line, unit: own_unit(own.field), drive: None, off, wide: false };
-            if let Some(Did::Shape(shape, run)) = self.curves.row(cx.ui, &mut self.run, &of) {
-                cx.actions.push(Action::Effect(EffectAction::Curve { tag: alone.tag, field: own.field, shape, run }));
+            let (tag, field, unit) = (alone.tag, own.field, own_unit(own.field));
+            let was = own.was.as_ref().map(|f| {
+                let carries = own_carries(field);
+                drawn(&keys(f, carries), &sample(f, carries, STEPS), unit, None).shown
+            });
+            let of = Of { id: &id, tip: Tip::new(words, does), shape: &own.shape, line: &own.line, unit, drive: None, off, was: was.as_deref(), wide: false };
+            match (self.curves.row(cx.ui, &mut self.run, &of), &own.was) {
+                (Some(Did::Shape(shape, run)), _) => cx.actions.push(Action::Effect(EffectAction::Curve { tag, field, shape, run })),
+                (Some(Did::Back), Some(was)) => cx.actions.push(Action::Effect(EffectAction::CurveBack { tag, field, bytes: was.to_bytes() })),
+                _ => {}
             }
         }
     }

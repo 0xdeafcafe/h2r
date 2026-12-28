@@ -1,7 +1,7 @@
 //! Which part of the page has the keyboard, and giving it to another. A
 //! part may be several windows (an old page draws its own), so it is known
-//! by where it is: the window with the keyboard belongs to the part its
-//! middle is in.
+//! by where it is. The drawer lies over other parts and is identified by
+//! its window.
 
 use std::ffi::CStr;
 
@@ -23,8 +23,8 @@ pub(super) enum Part {
 /// The window with the keyboard, or the one a menu of it stands on.
 pub(super) enum Holder {
     Nothing,
-    /// The middle of a window of the frame.
-    At([f32; 2]),
+    /// The window of the frame and its middle.
+    At(u32, [f32; 2]),
     /// A dialog, or something else that floats.
     Other,
 }
@@ -52,9 +52,21 @@ pub(super) fn holder() -> Holder {
         }
         let root = (*(*ctx).NavWindow).RootWindowPopupTree;
         match root.as_ref() {
-            Some(w) if pinned(w) => Holder::At(middle(w)),
+            Some(w) if pinned(w) => Holder::At(w.ID, middle(w)),
             _ => Holder::Other,
         }
+    }
+}
+
+/// Keep the drawer above the page without taking the keyboard from it.
+pub(super) fn drawer_window(raise: bool) -> u32 {
+    // SAFETY: called within the drawer's live window on the UI thread.
+    unsafe {
+        let window = sys::igGetCurrentWindow();
+        if raise {
+            sys::igBringWindowToDisplayFront(window);
+        }
+        (*window).ID
     }
 }
 
@@ -78,7 +90,7 @@ pub(super) fn part_at(parts: &[(Part, Area)], at: [f32; 2]) -> Option<Part> {
 
 /// Give the keyboard to the biggest window drawn in `r` last frame.
 /// Whether there was one.
-pub(super) fn take(ui: &Ui, r: Area) -> bool {
+pub(super) fn take(ui: &Ui, r: Area, except: Option<u32>) -> bool {
     let mut best: Option<(f32, String)> = None;
     // SAFETY: as [`holder`]; a window's name lives as long as it does.
     unsafe {
@@ -90,7 +102,9 @@ pub(super) fn take(ui: &Ui, r: Area) -> bool {
         for i in 0..list.Size.max(0) as usize {
             let Some(w) = (*list.Data.add(i)).as_ref() else { continue };
             let child = w.Flags & sys::ImGuiWindowFlags_ChildWindow != 0;
-            if !(w.WasActive || w.Active) || child || !pinned(w) || w.Name.is_null() || !inside(middle(w), r) {
+            if !(w.WasActive || w.Active) || child || !pinned(w)
+                || w.Name.is_null() || Some(w.ID) == except || !inside(middle(w), r)
+            {
                 continue;
             }
             let area = w.Size.x * w.Size.y;

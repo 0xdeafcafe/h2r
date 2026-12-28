@@ -124,16 +124,33 @@ fn rows(ui: &Ui, app: &mut App, play: &mut Play, kept: &mut Picker, doc: &str) {
     if let Some(mode) = picked {
         app.pairing.modes.set(doc, mode);
     }
+    bot_rows(ui, play);
+    menu::rule(ui);
+    if MenuRow::new("bar-loadout", "Sandbox and loadout").does("The rules and weapons it plays with, and what each player starts with").show(ui) {
+        let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
+    }
+}
+
+/// The bots of the next start: how many, and how well they play.
+fn bot_rows(ui: &Ui, play: &mut Play) {
+    menu::sub(ui, "bar-bots", "Bots", "How many bots play, hosted on this Mac only", None, || bot_counts(ui, play));
+    bot_skill(ui, play);
+}
+
+pub(in crate::ui) fn bot_counts(ui: &Ui, play: &mut Play) {
     let count = play.bots.map_or(0, |b| b.count);
     let skill = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
-    menu::sub(ui, "bar-bots", "Bots", "How many bots play, hosted on this Mac only", None, || {
-        for n in 0..=15u8 {
-            let words = if n == 0 { "None".to_owned() } else { n.to_string() };
-            if MenuRow::new(&format!("bots-{n}"), &words).does("Bots in the game from its next start").radio(n == count).show(ui) {
-                play.bots = Bots::new(n, skill).ok();
-            }
+    for n in 0..=15u8 {
+        let words = if n == 0 { "None".to_owned() } else { n.to_string() };
+        if MenuRow::new(&format!("bots-{n}"), &words).does("Bots in the game from its next start").radio(n == count).show(ui) {
+            play.bots = Bots::new(n, skill).ok();
         }
-    });
+    }
+}
+
+pub(in crate::ui) fn bot_skill(ui: &Ui, play: &mut Play) {
+    let count = play.bots.map_or(0, |b| b.count);
+    let skill = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
     menu::sub(ui, "bar-skill", "How well they play", "The bots' skill", (count == 0).then_some("Add a bot first"), || {
         for d in Difficulty::ALL {
             if MenuRow::new(d.label(), d.label()).does("Mixed is Normal, Heroic and Easy in turn").radio(d == skill).show(ui) {
@@ -141,10 +158,6 @@ fn rows(ui: &Ui, app: &mut App, play: &mut Play, kept: &mut Picker, doc: &str) {
             }
         }
     });
-    menu::rule(ui);
-    if MenuRow::new("bar-loadout", "Sandbox and loadout").does("The rules and weapons it plays with, and what each player starts with").show(ui) {
-        let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
-    }
 }
 
 #[cfg(test)]

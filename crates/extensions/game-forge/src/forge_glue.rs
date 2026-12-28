@@ -539,12 +539,8 @@ impl Driver {
                     Err(why) => e.say(why, tick),
                 }
             }
-            // The session's game type decides which things the tool aims
-            // at (docs/extensions/forge/forge-map-variants.md, "Game types").
-            let game = GameGlobals::current(m)
-                .ok()
-                .flatten()
-                .and_then(|g| g.options().variant().engine(m).ok());
+            // The placement type drives markers, aiming and the Goals group.
+            let game = game_rules::rules::feature::placement_game(m);
             // The block-out settings of the profile's store, and the ones the
             // player changed on a screen written back to it.
             if let Some(store) = self.store.as_deref() {
@@ -964,6 +960,15 @@ impl LocalApi for Backend {
             return Err("Forge input requires the active local session.".into());
         }
         controls::enqueue(input)
+    }
+
+    fn tool(&self, m: &dyn guest_layout::GuestMemory, tick: u32, tool: agent_proto::forge::Tool) -> Result<(), String> {
+        let mut driver = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !driver.loaded.as_ref().is_some_and(|loaded| loaded.matches(m)) {
+            return Err("Forge tools need the active local session.".into());
+        }
+        let editor = driver.editor.as_mut().ok_or("Forge tools need an open session.")?;
+        editor.choose_tool(tick, tool)
     }
 
     fn propose(&self, tick: u32, op: Op, was: Option<Sha256>) -> Result<ProposalReply, String> {

@@ -292,6 +292,7 @@ impl Day {
     fn lead(app: &App, whose: Whose) -> Option<Line> {
         match whose {
             Whose::Fog => Some(app.fog.placing.picked.clone().map_or(Line::Level, Line::Place)),
+            Whose::Sky if app.sky_sun_picked() => Some(Line::Sky("sun".into())),
             Whose::Sky => app.sky_picked().lead().and_then(sky_list::Item::layer).map(|id| Line::Sky(id.to_owned())),
         }
     }
@@ -470,6 +471,7 @@ impl Day {
         match line {
             Some(Line::Place(id)) => app.fog.placing.pick(Some(id)),
             Some(Line::Air | Line::Level) => app.fog.placing.pick(None),
+            Some(Line::Sky(part)) if part == "sun" && self.span.picked.len() == 1 => app.sky_pick_sun(),
             Some(Line::Sky(_)) => {
                 // What of the sky is not in its list, as the horizon, picks nothing.
                 let mut picked = Vec::new();

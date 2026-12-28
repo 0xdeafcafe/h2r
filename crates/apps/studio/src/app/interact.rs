@@ -868,7 +868,7 @@ impl App {
         }
         // With Games in front it is one more for the list.
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Games) && (is_source(&path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc"))) {
-            return self.games_add(&path);
+            return self.games_take(&path);
         }
         if let Some(id) = self.cover_drop_target()
             && path.extension().is_some_and(|ext| ["png", "jpg", "jpeg"].iter().any(|e| ext.eq_ignore_ascii_case(*e)))
@@ -1974,6 +1974,23 @@ impl App {
     /// Run a drop: what [`Self::drop_check`] said, as one undo step. The
     /// line for the status bar (empty when the edit logged its own).
     pub fn drop_apply(&mut self, payload: &Payload, target: &Target) -> Result<String, String> {
+        self.drop_with_pose(payload, target, None)
+    }
+
+    pub(super) fn run_piece(&mut self, asset: String, placed: crate::viewport::placing::Placed) {
+        let target = Target::Viewport { at: placed.at };
+        match self.drop_with_pose(&Payload::Tag(asset.clone()), &target, Some(placed)) {
+            Ok(said) => {
+                let rev = self.session.world_rev();
+                let count = self.world.last_piece.as_ref().filter(|old| old.0 == rev).map_or(1, |old| old.2 + 1);
+                self.world.last_piece = Some((rev, asset, count));
+                self.info(said);
+            }
+            Err(why) => self.error(why),
+        }
+    }
+
+    fn drop_with_pose(&mut self, payload: &Payload, target: &Target, pose: Option<crate::viewport::placing::Placed>) -> Result<String, String> {
         if !matches!(payload, Payload::Files(_) | Payload::Placements(_)) {
             self.sync_tags();
         }
@@ -1982,7 +1999,7 @@ impl App {
         if let (Payload::Tag(asset), Target::Viewport { at }) = (payload, target)
             && self.brings_placed(asset)
         {
-            return self.drop_brought(asset, *at);
+            return self.drop_brought(asset, *at, pose);
         }
         #[cfg(feature = "native")]
         if let Payload::Tag(asset) = payload
@@ -2062,6 +2079,23 @@ impl App {
                 }
                 let index = s.block(kind).len();
                 ops.push(Op::Add { block: kind, entry });
+                // Keep the pose in the add command. A failed drop must never
+                // rotate the previously selected object.
+                if let Some(placed) = pose {
+                    use scenario_edit::{Value as FieldValue, edit::SetField};
+                    let def = scenario_edit::layout::block(kind);
+                    let mut set = |field, value| ops.push(Op::Set(SetField { block: kind, index, field, value }));
+                    if placed.turned {
+                        if let Some(f) = def.role(Role::Rotation) {
+                            set(f.name, FieldValue::Vec3(placed.ypr));
+                        } else if let Some(f) = def.role(Role::Facing) {
+                            set(f.name, FieldValue::Float(placed.ypr[0]));
+                        }
+                    }
+                    if placed.scale != 1.0 && let Some(f) = def.role(Role::Scale) {
+                        set(f.name, FieldValue::Float(placed.scale));
+                    }
+                }
                 self.session
                     .apply(Command { label: format!("place {name}"), ops, merge: None })
                     .map_err(|e| e.to_string())?;

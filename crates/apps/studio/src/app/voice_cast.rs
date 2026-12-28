@@ -104,6 +104,36 @@ fn check_ends(ends: &[String]) -> Result<Vec<String>, VoiceError> {
     Ok(out)
 }
 
+/// Names alone, for the command worker. Do not read datasets or load a
+/// voice model just to find a document.
+pub(super) fn command_names(root: &std::path::Path) -> Vec<(String, String)> {
+    let mut names: std::collections::BTreeMap<_, _> = dataset::CHARACTERS.iter()
+        .map(|c| (c.id.to_owned(), c.name.to_owned())).collect();
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let Some(id) = entry.file_name().to_str().map(str::to_owned) else { continue };
+        if dataset::check_id(&id).is_err() { continue; }
+        if let Ok(cast) = read_cast(&entry.path().join(CAST))
+            && (cast.own || names.contains_key(&id))
+        {
+            if let Some(name) = cast.name {
+                names.insert(id, name);
+            } else {
+                names.entry(id.clone()).or_insert(id);
+            }
+        }
+    }
+    names.insert(ANNOUNCER.into(), "Announcer".into());
+    names.into_iter().collect()
+}
+
+fn read_cast(file: &std::path::Path) -> Result<Cast, VoiceError> {
+    match std::fs::read(file) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| VoiceError::Io(format!("{}: {e}", file.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Cast::default()),
+        Err(e) => Err(VoiceError::Io(format!("{}: {e}", file.display()))),
+    }
+}
+
 impl App {
     fn cast_file(&self, voice: &str) -> PathBuf {
         self.voices_dir().join(voice).join(CAST)
@@ -111,12 +141,7 @@ impl App {
 
     /// What the user set about `voice`, or why its file does not read.
     pub fn voice_cast(&self, voice: &str) -> Result<Cast, VoiceError> {
-        let file = self.cast_file(voice);
-        match std::fs::read(&file) {
-            Ok(b) => serde_json::from_slice(&b).map_err(|e| VoiceError::Io(format!("{}: {e}", file.display()))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Cast::default()),
-            Err(e) => Err(VoiceError::Io(format!("{}: {e}", file.display()))),
-        }
+        read_cast(&self.cast_file(voice))
     }
 
     /// The user's own voices, in order of id.

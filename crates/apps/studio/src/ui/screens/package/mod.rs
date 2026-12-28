@@ -157,7 +157,7 @@ impl Package {
             let off = cx.app.source().is_none().then_some("Open your disc or a folder of levels first");
             #[cfg(not(feature = "native"))]
             let off = cx.app.package_build_off();
-            let build = MenuRow::new("package-build", "Build every level").icon(Icon::Building).does("Builds every level it changes, and says which would not");
+            let build = MenuRow::new("package-build", "Build every level").does("Builds every level it changes, and says which would not");
             if build.off(off).show(ui) {
                 command(cx, m::PACKAGE_BUILD, json!({"id": id}));
                 // The levels stand there, each to download.
@@ -359,20 +359,21 @@ impl Screen for Package {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(read) = read(cx.app) else { return };
         let ui = cx.ui;
-        bar::tools(ui, "package-bar", cx.room[0], size::SHELF_SEARCH, |end, _| match end {
+        let editable = read["editable"] == true;
+        let past = if editable { Changes::past_width(ui) + bar::gap_width() } else { 0.0 };
+        bar::tools(ui, "package-bar", cx.room[0], past + size::SHELF_SEARCH, |end, _| match end {
             bar::End::Left => {
-                let editable = read["editable"] == true;
                 if editable {
                     self.changes.own_views(cx);
                     bar::gap(ui);
                 }
                 self.verbs(cx, &read);
-                if editable {
-                    bar::gap(ui);
-                    self.changes.past_button(cx);
-                }
             }
             bar::End::Right => {
+                if editable {
+                    self.changes.past_button(cx);
+                    bar::gap(ui);
+                }
                 bar::centred(ui, size::SEARCH, || {
                     let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");
                     // One search for its changes, its levels and its items.

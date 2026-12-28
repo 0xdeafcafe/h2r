@@ -845,6 +845,8 @@ impl App {
         notes.receipt = Some(out.clone());
         if of == TagsOf::Open {
             self.sync_edit_lines();
+            #[cfg(feature = "native")]
+            self.unpackaged_saved();
         }
         Ok(out)
     }
@@ -1261,7 +1263,15 @@ impl App {
         if let Some(why) = self.put_refusal(id) {
             return self.error(why);
         }
-        let (of, package) = (self.shown_of(), self.patch_package(None));
+        self.put_tag(self.shown_of(), id);
+    }
+
+    /// [`Self::put_in_package`] for tag `id` of document `of`.
+    pub(crate) fn put_tag(&mut self, of: TagsOf, id: TagId) {
+        let package = match self.save_package(None) {
+            Ok(package) => package,
+            Err(why) => return self.error(why),
+        };
         let name = self.package_name(&package);
         match self.save_tags(of, &package, Some(id), None) {
             Ok(receipt) if receipt.clean() => self.info(receipt.line_to(&name)),

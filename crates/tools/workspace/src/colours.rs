@@ -67,6 +67,8 @@ struct ReadPicture {
     richness: f32,
     #[serde(default)]
     light: f32,
+    #[serde(default)]
+    contrast: f32,
     tint: Option<Tint>,
     gradient: Option<Ramp>,
 }
@@ -96,6 +98,7 @@ impl ColoursDoc {
                 hue: p.hue,
                 richness: p.richness,
                 light: p.light,
+                contrast: p.contrast,
                 tint: p.tint,
                 gradient: p.gradient,
             };
@@ -128,7 +131,7 @@ impl ColoursDoc {
         for (tag, how) in self.pictures.iter().filter(|(_, how)| !how.is_nothing()) {
             let mut line = |l: String| writeln!(out, "{l}").expect("a string");
             line(format!("\n[[picture]]\ntag = {}", text(tag)));
-            for (name, v) in [("hue", how.hue), ("richness", how.richness), ("light", how.light)] {
+            for (name, v) in [("hue", how.hue), ("richness", how.richness), ("light", how.light), ("contrast", how.contrast)] {
                 if v != 0.0 {
                     line(format!("{name} = {v:?}"));
                 }

@@ -522,6 +522,26 @@ fn a_tag_is_put_in_the_package_on_its_own() {
     assert_eq!(unsaved(&mut app), 0);
 }
 
+/// A changed tag is a warning of Problems until a package holds the change,
+/// and the row's link puts that tag in the package edits go to.
+#[test]
+fn a_changed_tag_is_a_problem_until_its_link_adds_it_to_the_package() {
+    let t = Temp::new("edit-problem");
+    let mut app = open(&t, true);
+    let of_tags = |app: &App| -> Vec<_> { app.problems.rows.iter().filter(|p| p.area == "tags.unpackaged").cloned().collect() };
+    app.refresh_problems_over(Some("check"), &[]);
+    assert!(of_tags(&app).is_empty());
+    api_set_speed(&mut app, 4.0).unwrap();
+    app.refresh_problems_over(Some("check"), &[]);
+    let rows = of_tags(&app);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].message.ends_with(" is changed and not in a package"), "{}", rows[0].message);
+    assert_eq!(rows[0].asset, Some(format!("tag:{}", weap_ref(&app))));
+    app.dispatch(crate::app::Action::RepairProblem(rows[0].clone()));
+    assert!(read(&edits_path(&app)).contains("speed"));
+    assert!(of_tags(&app).is_empty(), "the list drops what is saved");
+}
+
 /// The API's account and Save of one tag: tag.changes counts what the
 /// write chip counts, tag.save answers the verified receipt, and the
 /// change is then a saved row held by the package's patch.

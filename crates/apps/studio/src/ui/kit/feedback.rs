@@ -395,9 +395,15 @@ pub(crate) fn empty(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act:
 
 /// [`empty`] whose button a key presses too.
 pub(crate) fn empty_keyed(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act: Option<(&str, &str, Bound)>, area: [f32; 2]) -> bool {
-    let button = act.map(|(words, does, key)| (Button::new(id, words, does).key(key), None));
+    let button = act.map(|(words, does, key)| Button::new(id, words, does).key(key));
+    empty_choices(ui, icon, words, hint, button.as_slice(), area).is_some()
+}
+
+/// [`empty`] with more than one way to put something there, side by side.
+/// Which was pressed.
+pub(crate) fn empty_choices(ui: &Ui, icon: Icon, words: &str, hint: &str, buttons: &[Button<'_>], area: [f32; 2]) -> Option<usize> {
     let draw_icon = |_: &theme::Paint, at, side| icon::draw_at(ui, icon, at, side, 0.8);
-    empty_contents(ui, area, words, hint, button, Some(draw_icon), false)
+    empty_contents(ui, area, words, hint, buttons, None, Some(draw_icon), false)
 }
 
 /// The action that can fill an empty preview.
@@ -438,12 +444,13 @@ pub(crate) fn empty_card(
 ) -> bool {
     let button = action.map(|cmd| {
         let button = Button::new(cmd.id, cmd.label, cmd.does).tone(Tone::Primary).off(cmd.off);
-        (button, Some(label(cmd.label, cmd.id)))
+        (button, label(cmd.label, cmd.id))
     });
+    let (button, audit) = button.unzip();
     let draw_icon = |dl: &theme::Paint, [x, y]: [f32; 2], side: f32| {
         empty_glyph(ui, dl, [x + side * 0.5, y], glyph, t::LINK);
     };
-    empty_contents(ui, area, title, hint, button, (!glyph.is_empty()).then_some(draw_icon), true)
+    empty_contents(ui, area, title, hint, button.as_slice(), audit, (!glyph.is_empty()).then_some(draw_icon), true).is_some()
 }
 
 fn empty_contents(
@@ -451,10 +458,11 @@ fn empty_contents(
     [w, h]: [f32; 2],
     words: &str,
     hint: &str,
-    button: Option<(Button<'_>, Option<String>)>,
+    buttons: &[Button<'_>],
+    audit_label: Option<String>,
     draw_icon: Option<impl FnOnce(&theme::Paint, [f32; 2], f32)>,
     card: bool,
-) -> bool {
+) -> Option<usize> {
     let (words, hint) = (plain::shown(words), plain::shown(hint));
     let [x, y] = ui.cursor_screen_pos();
     let pad = if card { space::dialog_margin() } else { space::EDGE };
@@ -462,15 +470,25 @@ fn empty_contents(
     let centre = x + w * 0.5;
     let left = |width: f32| (centre - width * 0.5).round();
     let room = (h - 2.0 * pad).max(0.0);
-    let button = button.and_then(|(button, audit_label)| {
-        let wide = button.measured_width(ui);
-        (room >= size::button() && wide <= width).then_some((button, audit_label, wide))
-    });
-    let button_h = button.as_ref().map_or(0.0, |_| size::button());
+    // As many as fit in one row, the first of them first.
+    let mut buttons_w = 0.0_f32;
+    let fit: Vec<(&Button<'_>, f32)> = buttons
+        .iter()
+        .map(|button| (button, button.measured_width(ui)))
+        .take_while(|(_, wide)| {
+            let gap = if buttons_w > 0.0 { space::WORD } else { 0.0 };
+            let fits = room >= size::button() && buttons_w + gap + wide <= width;
+            if fits {
+                buttons_w += gap + wide;
+            }
+            fits
+        })
+        .collect();
+    let button_h = if fit.is_empty() { 0.0 } else { size::button() };
     let text_room = (room - button_h - space::WORD).max(0.0);
     let [title_rows, hint_rows] = preview_lines(text_room, size::row(), ui.text_line_height());
     let copy = EmptyCopy::new(ui, &words, &hint, width, [title_rows, hint_rows]);
-    let gap = if button.is_some() && copy.height() > 0.0 { space::WORD } else { 0.0 };
+    let gap = if !fit.is_empty() && copy.height() > 0.0 { space::WORD } else { 0.0 };
     let without_icon = copy.height() + gap + button_h;
     let glyph_h = EMPTY_GLYPH + space::WORD;
     let draw_icon = draw_icon.filter(|_| width >= EMPTY_GLYPH && room >= without_icon + glyph_h);
@@ -479,7 +497,7 @@ fn empty_contents(
     let dl = theme::paint();
     if card && total > 0.0 {
         let used = copy.width
-            .max(button.as_ref().map_or(0.0, |(_, _, width)| *width))
+            .max(buttons_w)
             .max(draw_icon.as_ref().map_or(0.0, |_| EMPTY_GLYPH));
         let a = [(left(used) - pad).max(x), (at - pad).max(y)];
         let b = [(left(used) + used + pad).min(x + w), (at + total + pad).min(y + h)];
@@ -503,13 +521,17 @@ fn empty_contents(
             ui.tooltip_text(format!("{words} · {hint}"));
         }
     }
-    let mut hit = false;
-    if let Some((button, audit_label, wide)) = button {
-        ui.set_cursor_screen_pos([left(wide), at]);
-        hit = button.show(ui);
-        if let Some(audit_label) = audit_label {
-            super::audit::record(super::audit::Kind::Action, &audit_label);
+    let mut hit = None;
+    let mut from = left(buttons_w);
+    for (n, (button, wide)) in fit.iter().enumerate() {
+        ui.set_cursor_screen_pos([from, at]);
+        if button.show(ui) {
+            hit = Some(n);
         }
+        if let Some(audit_label) = &audit_label {
+            super::audit::record(super::audit::Kind::Action, audit_label);
+        }
+        from += wide + space::WORD;
     }
     ui.set_cursor_screen_pos([x, y]);
     ui.dummy([w, h]);

@@ -62,6 +62,7 @@ pub mod recipe;
 pub mod regenerate;
 pub mod resize;
 mod ridges;
+pub mod roam;
 pub mod rules;
 pub mod run;
 pub mod seen;

@@ -235,7 +235,7 @@ impl Def {
     /// command pane lists it as a setting, with which way it stands.
     pub fn switch(&self) -> bool {
         matches!(self.group, "Write rules" | "Snapping" | "Switches" | "Start the game" | "Theme")
-            || matches!(self.id, "overlay" | "fold-panes" | "lock-layout" | "local-axes")
+            || matches!(self.id, "overlay" | "fold-panes" | "lock-layout" | "local-axes" | "play-headset" | "game-edit")
     }
 
     /// Shown in menus and found by the command pane and `shell.menus`.
@@ -298,7 +298,7 @@ fn unsaved(app: &App) -> Option<String> {
 fn closable(app: &App) -> Option<String> {
     match app.front_page() {
         Page::Doc(Doc::Map) | Page::World => Some("World is pinned: File > Close level closes it".to_owned()),
-        Page::Link(link) => link.close_off().map(str::to_owned),
+        page @ Page::Link(_) => (!app.strip_pages().contains(&page)).then(|| "Nothing is open".to_owned()),
         Page::Doc(_) | Page::Scripts | Page::Cinematics | Page::Sky => None,
         page @ Page::Tag => Some(format!("{} stays open", app.page_title(page))),
     }
@@ -547,15 +547,15 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("import-mesh", M::File, "New", Some(Icon::Mesh), "New level from mesh...", "Build a level around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-made", M::File, "New", Some(Icon::Vehicle), "New asset...", "A new vehicle, weapon or skybox, one step at a time", R::Window(W::NewMade)),
     def("new-asset", M::File, "New", Some(Icon::Picture), "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
-    def("new-like", M::File, "New", Some(Icon::Picture), "New picture like another...", "Three to pick from, in the style of one of the game's", R::Act(new_like)),
+    def("new-like", M::File, "New", Some(Icon::Clone), "New picture like another...", "Three to pick from, in the style of one of the game's", R::Act(new_like)),
     def("new-picture-references", M::File, "New", Some(Icon::Star), picture_actions::NEW, picture_actions::NEW_DOES, R::Act(new_picture_references)),
     def("new-code", M::File, "New", Some(Icon::Script), "New picture or sound from code...", "A script makes it, with a slider for each of its values", R::Act(new_from_code)),
     def("new-material", M::File, "New", Some(Icon::Material), "New material", "Build a material by joining parts", R::Act(new_material)),
     def("new-sound", M::File, "New", Some(Icon::Sound), "New sound...", "Start a sound mix in New", R::Act(new_sound)),
-    def("new-sound-file", M::File, "New", Some(Icon::Sound), "New sound from a file...", "Put a WAV in the package saves go to", R::Window(W::ImportWav)),
+    def("new-sound-file", M::File, "New", Some(Icon::Wave), "New sound from a file...", "Put a WAV in the package saves go to", R::Window(W::ImportWav)),
     def("new-model-file", M::File, "New", Some(Icon::Crate), "New model from a file...", "A model.yaml with its PNG atlas beside it", R::Window(W::ImportModel)),
     def("new-effect", M::File, "New", Some(Icon::Effect), "New effect...", "A tag for sparks, smoke or a blast, with its usual values", R::Act(new_effect)),
-    def("new-tag", M::File, "New", Some(Icon::New), "New tag...", "A tag of any class, with its usual values", R::Act(new_tag)),
+    def("new-tag", M::File, "New", Some(Icon::Label), "New tag...", "A tag of any class, with its usual values", R::Act(new_tag)),
     def("maps", M::File, "Open", Some(Icon::Level), "Open a level...", "Pick a level from your games", R::Row(Row::Maps)).key(K::Row("maps")),
     def("open-source", M::File, "Open", Some(Icon::Disc), "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", Some(Icon::FolderOpen), "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
@@ -568,9 +568,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("replace-structure", M::File, "Import", Some(Icon::Mesh), "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
     def("import-png", M::File, "Import", Some(Icon::Picture), "Bring in a picture...", "Put a picture's file on the one in front", R::Window(W::ImportPng)),
     def("export-map", M::File, "Export", Some(Icon::Upload), "Export map for this game...", "Write the open level as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
-    def("export-xbox", M::File, "Export", Some(Icon::Upload), "Export map for the original Xbox (2004)...", "Says what it leaves out, then writes the .map file", R::Window(W::ExportXbox)),
-    def("share-map", M::File, "Export", Some(Icon::Upload), "Share map", "Make a copy others build from their own disc", R::Window(W::ShareMap)),
-    def("export-hud", M::File, "Export", Some(Icon::Upload), "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
+    def("export-xbox", M::File, "Export", Some(Icon::Disc), "Export map for the original Xbox (2004)...", "Says what it leaves out, then writes the .map file", R::Window(W::ExportXbox)),
+    def("share-map", M::File, "Export", Some(Icon::Package), "Share map", "Make a copy others build from their own disc", R::Window(W::ShareMap)),
+    def("export-hud", M::File, "Export", None, "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
     def("export-structure", M::File, "Export", Some(Icon::Mesh), "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
     def("export-png", M::File, "Export", Some(Icon::Picture), "Write out the picture...", "Write the picture in front as a PNG", R::Window(W::ExportPng)),
     // Codex's rows: agent methods.
@@ -620,7 +620,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("level-colours", M::Level, "Level", Some(Icon::Colour), "Change colours together", "Gives the sky, water, lights and pictures other colours", R::Act(level_colours)).key(K::Row("level-colours")).when(scenario),
     def("level-picture", M::Level, "Level", Some(Icon::Picture), "Level picture", "Frame the picture the game lists the level by", R::Act(level_picture)).key(K::Row("level-picture")).when(level_picture_off),
     def("forge", M::Level, "Level", Some(Icon::Rules), "Forge", "Edit the open level as a map variant", R::Act(forge)).key(K::Tool("forge")).when(scenario),
-    def("block-out", M::Level, "Level", Some(Icon::Crate), "Block-out", "Builds the level's rough shape out of plain brushes", R::Window(W::Blockout)).key(K::Tool("blockout")),
+    def("block-out", M::Level, "Level", Some(Icon::Room), "Block-out", "Builds the level's rough shape out of plain brushes", R::Window(W::Blockout)).key(K::Tool("blockout")),
     def("select-tool", M::Level, "Arrange", Some(Icon::Select), "Select", "Picks things in the picture, one or several", R::Tool(WorldTool::Select)).key(K::Take(WorldTool::Select)).when(world_open),
     def("move-gizmo", M::Level, "Arrange", Some(Icon::Move), "Move", "Moves what is selected along an arrow", R::Tool(WorldTool::Move)).key(K::Take(WorldTool::Move)).when(world_open),
     def("rotate-gizmo", M::Level, "Arrange", Some(Icon::Rotate), "Rotate", "Turns what is selected round a ring", R::Tool(WorldTool::Rotate)).key(K::Take(WorldTool::Rotate)).when(world_open),
@@ -638,7 +638,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("paint-tool", M::Level, "Land", Some(Icon::Paint), "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),
     def("place-water", M::Level, "Land", Some(Icon::Water), "Water", "Draws a sheet of water, a filled hollow or a stream", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
     def("sky-tool", M::Level, "Land", Some(Icon::Sky), "Sky", "Sets the time of day, the sky, the clouds and the air", R::Tool(WorldTool::Sky)).key(K::Take(WorldTool::Sky)),
-    def("skybox", M::Level, "Land", Some(Icon::Sky), "Skybox", "Changes what is in the sky: hills, moons, ships and clouds", R::Act(skybox)).key(K::Row("skybox")).when(level_page),
+    def("skybox", M::Level, "Land", Some(Icon::Moon), "Skybox", "Changes what is in the sky: hills, moons, ships and clouds", R::Act(skybox)).key(K::Row("skybox")).when(level_page),
     def("fog-tool", M::Level, "Land", Some(Icon::Fog), "Fog", "Sets how far one sees, and the mist that lies over the level", R::Tool(WorldTool::Fog)).key(K::Take(WorldTool::Fog)),
     def("light-tool", M::Level, "Land", Some(Icon::Light), "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
     def("geometry-tool", M::Level, "Land", Some(Icon::Mesh), "Geometry", "Changes the level's own walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
@@ -649,24 +649,29 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // Tag: the library, and the game's words, fonts and screens.
     def("tags", M::Tag, "Library", Some(Icon::Folder), "Library", "Every tag of every level, beside the page in front", R::Page("tags")),
     def("all", M::Tag, "Library", Some(Icon::Filter), "Clear tag filters", "Show every tag in the Library", R::Row(Row::All)),
-    def("extract", M::Tag, "Library", Some(Icon::FolderOpen), "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
+    def("extract", M::Tag, "Library", Some(Icon::Upload), "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
     def("only-here", M::Tag, "Edits apply to", Some(Icon::Duplicate), "Only here", "Give one thing on the level a tag of its own", R::Act(only_here)).when(no_own_target),
     def("back-to-shared", M::Tag, "Edits apply to", Some(Icon::Undo), "Back to shared", "Give it the shared tag again and drop its copy", R::Act(back_to_shared)).when(already_shared),
-    def("text", M::Tag, "Screens", Some(Icon::Text), "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
+    def("text", M::Tag, "Screens", Some(Icon::List), "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Tag, "Screens", Some(Icon::Text), "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
     def("controls", M::Tag, "Screens", Some(Icon::Controller), "Cursors and buttons", "Edit menu cursors, headset pointers and controller prompts", R::Page("controls")),
     def("engine-ui", M::Tag, "Screens", Some(Icon::Picture), "Menus and HUD", "Every menu and HUD: where it leads and what it is made of", R::Page("ui")),
-    def("engine-hud", M::Tag, "Screens", Some(Icon::Picture), "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
+    def("engine-hud", M::Tag, "Screens", Some(Icon::Target), "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
     def("play", M::Game, "Run", Some(Icon::Play), "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),
-    def("stop", M::Game, "Run", Some(Icon::Stop), "Stop", "Stop the game and return to the editor", R::Window(W::Stop)).panel_key("Stop the game"),
-    def("pause", M::Game, "Run", Some(Icon::Pause), "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
-    def("resume", M::Game, "Run", Some(Icon::Play), "Resume", "Let the paused game run again", R::Window(W::Resume)),
-    def("step", M::Game, "Run", Some(Icon::ToEnd), "Step", "Run the paused game a few ticks", R::Window(W::Step)),
-    def("rebuild-game", M::Game, "Run", Some(Icon::Refresh), "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
+    def("play-from-here", M::Game, "Run", Some(Icon::Camera), "Play from here", "Puts you in the level where the camera is", R::Window(W::PlayHere)).key(K::Row("play-from-here")),
+    def("play-setup", M::Game, "Run", Some(Icon::Players), "Play set-up\u{2026}", "The level's sandbox and what each player starts with", R::Window(W::PlaySetup)),
+    def("pause", M::Game, "Hold", Some(Icon::Pause), "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
+    def("resume", M::Game, "Hold", None, "Resume", "Let the paused game run again", R::Window(W::Resume)),
+    def("step", M::Game, "Hold", Some(Icon::ToEnd), "Step", "Run the paused game a few ticks", R::Window(W::Step)),
+    def("stop", M::Game, "Hold", Some(Icon::Stop), "Stop", "Stop the game and return to the editor", R::Window(W::Stop)).panel_key("Stop the game"),
+    def("rebuild-game", M::Game, "Hold", Some(Icon::Refresh), "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
+    def("play-headset", M::Game, "Where", Some(Icon::Headset), "Play in the headset", "Sends the game's two eyes to a headset on USB, or stops", R::Window(W::PlayHeadset)),
+    def("profiler", M::Game, "Look", Some(Icon::Profile), "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
+    def("take-picture", M::Game, "Look", Some(Icon::Picture), "Take a picture", "Keeps the game's picture in Captures", R::Window(W::TakePicture)).key(K::Row("take-picture")),
     def("hand-controller", M::Game, "Control", Some(Icon::Controller), "Hand over the controller", "To the game you play, or back to the Free cam", R::Act(hand_over_controller)).when(controller_stays),
     def("take-over", M::Game, "Control", Some(Icon::Hand), "Get in or take over", "Drive or be what is picked, or what the player looks at", R::Act(take_over)).when(nobody),
-    def("give-back", M::Game, "Control", Some(Icon::Hand), "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
+    def("give-back", M::Game, "Control", Some(Icon::Undo), "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
     def("run-apart", M::Game, "Control", Some(Icon::Play), "Run a mission with no picture", "Runs the open campaign level out of sight, or ends it", R::Act(apart)).when(apart_off),
     def("game-edit", M::Game, "Live editing", Some(Icon::Paint), "Send edits to the game", "Send edits to the running game as they are made", R::Window(W::Edit)),
     def("preview-in-game", M::Game, "Live editing", Some(Icon::Camera), "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),
@@ -674,7 +679,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("skulls", M::Game, "Game types", Some(Icon::Skull), "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),
     def("campaigns", M::Game, "Game types", Some(Icon::Flag), "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Page("campaigns")),
     def("firefight", M::Game, "Game types", Some(Icon::Encounter), "Firefight", "Waves, drops and crates on a multiplayer map", R::Act(firefight)),
-    def("siege", M::Game, "Game types", Some(Icon::Flag), "Siege", "Phases, sites and gates on a multiplayer map", R::Act(siege)),
+    def("siege", M::Game, "Game types", Some(Icon::Door), "Siege", "Phases, sites and gates on a multiplayer map", R::Act(siege)),
     def("rules-script", M::Game, "Game types", Some(Icon::Script), "Rules script", "Write and check a .rules game type script", R::Page("rules")),
     def("playlists", M::Game, "Game types", Some(Icon::Playlist), "Playlists", "The playlists Live serves: maps and variants", R::Page("playlists")).admin(),
     def("save-playlist", M::Game, "Game types", Some(Icon::Save), "Save playlist file", "Save the playlist file in the edit target package", R::Command(MenuCommand::SavePlaylist)),
@@ -691,15 +696,14 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-session", M::Game, "Running game", Some(Icon::Controller), "Session", "The running game's level, process, code and players", R::Page("session")),
     def("engine-rendering", M::Game, "Running game", Some(Icon::Layers), "Rendering", "The passes of its picture, to leave out, see alone and time", R::Page("rendering")),
     def("engine-objects", M::Game, "Running game", Some(Icon::Crate), "Objects", "The objects alive in the running game, and its memory", R::Page("objects")),
-    def("engine-physics", M::Game, "Inspect", Some(Icon::Settings), "Physics", "What moves in the running game, and what it is against", R::Row(Row::EnginePhysics)),
-    def("profiler", M::Game, "Inspect", Some(Icon::Profile), "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
+    def("engine-physics", M::Game, "Inspect", Some(Icon::Collide), "Physics", "What moves in the running game, and what it is against", R::Row(Row::EnginePhysics)),
     def("engine-vr", M::Game, "Inspect", Some(Icon::Headset), "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Animate: poses, cinematics and films.
     def("pose", M::Animate, "", Some(Icon::Players), "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
     def("new-mocap", M::Animate, "", Some(Icon::Record), "New motion capture", "Act it out in front of a camera, and a character does it", R::Act(new_mocap)),
-    def("new-short-film", M::Animate, "", Some(Icon::Film), "New short film", "Pick where, who and what happens, and make a video of it", R::Act(new_short_film)),
-    def("new-cinematic", M::Animate, "Cinematics", Some(Icon::Film), "New cinematic", "Asks how it starts, and makes it in the open level", R::Act(new_cinematic)),
-    def("cinematic-drafts", M::Animate, "Cinematics", Some(Icon::Film), "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
+    def("new-short-film", M::Animate, "", None, "New short film", "Pick where, who and what happens, and make a video of it", R::Act(new_short_film)),
+    def("new-cinematic", M::Animate, "Cinematics", Some(Icon::New), "New cinematic", "Asks how it starts, and makes it in the open level", R::Act(new_cinematic)),
+    def("cinematic-drafts", M::Animate, "Cinematics", Some(Icon::Clip), "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
     def("films", M::Animate, "Films", Some(Icon::Film), "Captures", "Films, screenshots and Theater's clips", R::Page("films")),
     // Tools.
     def("check", M::Tools, "", Some(Icon::Done), "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
@@ -708,16 +712,16 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("history", M::Tools, "", Some(Icon::Clock), "History", "See what changed and go back to an earlier step", R::Page("history")),
     def("training", M::Tools, "Bots", Some(Icon::Bot), "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
     def("blockout-materials", M::Tools, "Materials", Some(Icon::Material), "Block-out materials", "One for each role a face has in the block-out", R::Act(blockout_materials)).when(scenario),
-    def("concept-look", M::Tools, "Materials", Some(Icon::Material), "Material look from a concept", "The look is made from the painting picked on its board", R::Act(concept_look)).when(scenario),
+    def("concept-look", M::Tools, "Materials", Some(Icon::Picture), "Material look from a concept", "The look is made from the painting picked on its board", R::Act(concept_look)).when(scenario),
     def("allow-growth", M::Tools, "Write rules", None, "Allow growing full blocks", "Let a full block grow past what the map had", R::Command(MenuCommand::AllowGrowth)),
     def("allow-unverified-geometry", M::Tools, "Write rules", Some(Icon::Warning), "Allow unverified geometry writes", "Write geometry no check has passed yet", R::Command(MenuCommand::AllowUnverifiedGeometry)),
     def("settings", M::Tools, "Settings", Some(Icon::Settings), "Settings", "Choose a theme, notifications and assistant settings", R::Page("settings")).key(K::Row("settings")),
-    def("kit", M::Tools, "Kit", Some(Icon::Building), "Component kit", "Every part of the window in every state", R::Page("kit")),
+    def("kit", M::Tools, "Kit", Some(Icon::Tiles), "Component kit", "Every part of the window in every state", R::Page("kit")),
     // Window: the tabs, and the window itself.
     def("next-tab", M::Window, "Tabs", Some(Icon::Forward), "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).key(K::NextPage).when(tabs),
     def("previous-tab", M::Window, "Tabs", Some(Icon::Back), "Previous tab", "The tab to the left of the one in front", R::Act(previous_tab)).key(K::PreviousPage).when(tabs),
     def("close-page", M::Window, "Tabs", Some(Icon::Close), "Close page", "Close the page in front, asking about its edits", R::Act(close_page)).key(K::ClosePage).when(closable),
-    def("close-others", M::Window, "Tabs", Some(Icon::Close), "Close others", "Close other saved documents; edits stay", R::Act(close_others)).key(K::CloseOthers).when(others_saved),
+    def("close-others", M::Window, "Tabs", None, "Close others", "Close other saved documents; edits stay", R::Act(close_others)).key(K::CloseOthers).when(others_saved),
     def("reopen-closed", M::Window, "Tabs", Some(Icon::Undo), "Reopen closed tab", "Bring back the tag tab closed last", R::Act(reopen_closed)).key(K::ReopenClosed).when(reopenable),
     def("minimize", M::Window, "", None, "Minimize", "Put the window in the Dock", R::System(System::Minimize)),
     def("zoom", M::Window, "", None, "Zoom", "Fill the screen with the window", R::System(System::Zoom)),
@@ -1066,7 +1070,9 @@ mod tests {
         assert_eq!(ids(Menu::Animate), ["pose", "new-mocap", "new-short-film", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "training", "blockout-materials", "concept-look", "allow-growth", "allow-unverified-geometry", "settings", "kit"]);
         assert_eq!(group(Menu::Game, "Running game").unwrap(), ["engine-session", "engine-rendering", "engine-objects"]);
-        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-physics", "profiler", "engine-vr"]);
+        assert_eq!(group(Menu::Game, "Run").unwrap(), ["play", "play-from-here", "play-setup"]);
+        assert_eq!(group(Menu::Game, "Look").unwrap(), ["profiler", "take-picture"]);
+        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-physics", "engine-vr"]);
         assert_eq!(group(Menu::File, "Open").unwrap(), ["maps", "open-source", "open-folder", "open-package"]);
         assert_eq!(group(Menu::View, "Layout").unwrap(), ["fold-panes", "lock-layout", "reset-layout"]);
         for id in ["side-panel", "dock-side"] {
@@ -1182,15 +1188,14 @@ mod tests {
     }
 
     #[test]
-    fn close_page_is_off_on_home_even_with_other_pages_open() {
+    fn close_page_closes_home_and_is_off_with_nothing_open() {
         let mut app = App::new();
         let close = keyed(K::ClosePage).unwrap();
-        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
-        app.open_page("games").unwrap();
-        assert!(matches!(action(&app, close), Some(Action::ClosePage)));
         app.open_page("home").unwrap();
+        assert!(matches!(action(&app, close), Some(Action::ClosePage)));
+        app.close_front_page().unwrap();
         assert!(action(&app, close).is_none());
-        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Nothing is open"));
     }
 
     /// The rows of the open level are off with none open and say why;

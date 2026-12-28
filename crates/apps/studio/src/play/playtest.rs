@@ -242,7 +242,7 @@ pub(super) enum Destination {
 }
 
 impl Play {
-    pub(super) fn own_game(&self) -> bool {
+    pub(crate) fn own_game(&self) -> bool {
         self.child_endpoint.is_some() && self.child_endpoint.as_ref() == self.endpoint()
     }
 

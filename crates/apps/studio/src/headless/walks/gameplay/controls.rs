@@ -3,6 +3,7 @@ use dear_imgui_rs::Key;
 use serde_json::json;
 
 use super::{Walk, local_row};
+use crate::app::controls::View;
 use crate::script::Button;
 
 const CURSOR: &str = "##controls-picture";
@@ -115,6 +116,66 @@ fn cursor_hot_spot() -> Result<()> {
         w.step("game", |w| w.gameplay_package("Cursors", FILE,
             "Use the Spartan cursor in the runtime menu. Check that the pointer's visible point and click target coincide at rest and pressed.",
             json!([["packages.list", {}], ["game.menu", {}], ["render.capture", {}]])));
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs the Halo 2 disc and a graphics adapter"]
+fn headset_cursor_settings() -> Result<()> {
+    super::super::walk("headset-cursor-settings", |run| {
+        let mut w = run.open()?;
+        w.step("open-headset", |w| {
+            controls(w)?;
+            w.click("###controls-headset")?;
+            ensure!(w.app.controls.view == View::Headset, "Headset did not open");
+            Ok(())
+        });
+        let initial = w.app.controls.headset();
+        let mut edited = initial;
+        w.step("both-eyes", |w| {
+            let both = w.app.controls.both;
+            w.click("###controls-both")?;
+            ensure!(w.app.controls.both != both, "Both eyes did not change");
+            ensure!(w.app.controls.headset() == initial, "Both eyes edited the headset settings");
+            Ok(())
+        });
+        w.step("cursor-and-hand", |w| {
+            let cursor = usize::from(initial.picture);
+            w.click(&format!("###controls-vr-show-{cursor}"))?;
+            let mut to = initial;
+            to.picture = !initial.picture;
+            ensure!(w.app.controls.headset() == to, "The choice did not change just the cursor");
+            let hand = usize::from(initial.dominant_left);
+            w.click(&format!("###controls-hand-{hand}"))?;
+            to.dominant_left = !initial.dominant_left;
+            ensure!(w.app.controls.headset() == to, "The choice did not change just the aiming hand");
+            edited = to;
+            Ok(())
+        });
+        w.step("undo-redo-save", |w| {
+            w.shortcut(Key::Z, false)?;
+            let mut cursor_only = edited;
+            cursor_only.dominant_left = initial.dominant_left;
+            ensure!(w.app.controls.headset() == cursor_only, "Undo also changed the cursor");
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.controls.headset() == initial, "Undo did not restore the headset");
+            w.shortcut(Key::Z, true)?;
+            w.shortcut(Key::Z, true)?;
+            ensure!(w.app.controls.headset() == edited, "Redo did not restore the headset edits");
+            w.shortcut(Key::S, false)?;
+            ensure!(!w.app.controls.dirty(), "Headset settings stayed dirty after Save");
+            Ok(())
+        });
+        drop(w);
+
+        let mut w = run.open()?;
+        w.step("reopen", |w| {
+            controls(w)?;
+            w.click("###controls-headset")?;
+            ensure!(w.app.controls.headset() == edited, "Headset settings did not reopen");
+            Ok(())
+        });
         Ok(())
     })
 }

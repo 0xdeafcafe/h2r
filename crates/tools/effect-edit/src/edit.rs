@@ -58,6 +58,8 @@ pub enum Edit {
     LoopTo {
         event: usize,
     },
+    /// It plays once, also when what plays it would loop it.
+    PlayOnce,
     /// A new item. One that needs a tag can be given it later.
     Add {
         kind: Kind,
@@ -145,6 +147,7 @@ impl Edit {
             Self::MoveEvent { .. } => "move an event",
             Self::Event { .. } => "change an event",
             Self::LoopTo { .. } => "change where it loops to",
+            Self::PlayOnce => "play it once",
             Self::Add { kind, .. } => return format!("add {}", kind.label().to_lowercase()),
             Self::Remove { items } if items.len() == 1 => "remove an item",
             Self::Remove { items } => return format!("remove {} items", items.len()),
@@ -204,6 +207,7 @@ pub(crate) fn apply(effect: &mut Record, edit: &Edit) -> Result<Vec<ItemId>> {
             }
             *slot(effect, "loop_start_event")? = Val::Int(*event as i64);
         }
+        Edit::PlayOnce => *slot(effect, "loop_start_event")? = Val::Int(-1),
         Edit::Add {
             kind,
             reference,

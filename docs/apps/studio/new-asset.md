@@ -35,7 +35,7 @@ and Properties on the right. Wrap becomes available once the picture opens.
 | Bring one in | Choose or drop a file to preview it at its own size. Inspect colour and alpha, then use **Keep and open** (K) to write the checked name and destination. **Back** leaves the preview without saving |
 | Have one made | what it is, in words, and an art brief. The picture opens at **Make**, with the words in it |
 | Name, Used as, Kept in | the tag's name and folder, what it is for (texture, icon, decal, sprite) and a local package or a new one. What is wrong with one stands under it, and the ways are off until it is put right |
-| Picture | its size, and what it is kept as: its kind, its smaller copies and the most it takes |
+| Picture | its size, **Kept as** and **Smaller copies**, both to choose, and the most it takes |
 | Made for you | what `asset.new` made and nobody has kept: a press keeps it and opens it |
 
 `asset.new.open` shows the page with **Have one made** and its fields filled;

@@ -33,7 +33,7 @@ use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::shell::{Cx, Pane, Place, Status};
+use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 pub(super) use places::under_the_level;
 use starts::Starts;
 
@@ -776,7 +776,16 @@ impl Hand for Fog {
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
         if let Some(place) = app.placed_mist() {
-            return Some((pools::words(&place.id), places::kind(place)));
+            let mut detail = places::kind(place);
+            if place.hidden {
+                detail.push_str(", hidden");
+            } else if app.level_mist().is_some_and(|mist| mist.hidden) {
+                detail.push_str(", ground mist hidden");
+            }
+            return Some((pools::words(&place.id), detail));
+        }
+        if app.level_mist().is_some_and(|mist| mist.hidden) {
+            return Some((places::OVER_ALL.to_owned(), "whole level, hidden".to_owned()));
         }
         if let Some(mist) = app.mist_now() {
             return Some((places::OVER_ALL.to_owned(), format!("whole level, up to {:.2}", mist.height)));
@@ -785,8 +794,14 @@ impl Hand for Fog {
     }
 
     fn status(&self, app: &App) -> Status {
+        let name = app.placed_mist().map(|place| pools::words(&place.id))
+            .or_else(|| app.level_mist().map(|_| places::OVER_ALL.to_owned()));
+        let cells = name.map(|name| Cell {
+            id: "fog-scope", words: format!("{name}, this level only"),
+            does: "The mist belongs to this level", acts: false,
+        }).into_iter().collect();
         if let Some(hint) = places::hint(app) {
-            return Status { hint: hint.to_owned(), cells: Vec::new() };
+            return Status { hint: hint.to_owned(), cells };
         }
         let hint = match (app.level_sight().is_some(), app.mist_now().is_some()) {
             (true, true) => "Drag the ring to set how far you see, and the arrow for how high the mist lies.",
@@ -794,7 +809,7 @@ impl Hand for Fog {
             (false, true) => "Drag the arrow for how high the mist lies. The gold arrow is which way it drifts.",
             (false, false) => "Pick air and mist to start from in the Fog pane.",
         };
-        Status { hint: hint.to_owned(), cells: Vec::new() }
+        Status { hint: hint.to_owned(), cells }
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {

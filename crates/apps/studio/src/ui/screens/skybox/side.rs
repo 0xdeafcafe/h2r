@@ -272,6 +272,9 @@ impl Side {
         if (matches!(layer.kind, Kind::Piece(_)) || !said.is_empty()) && self.band(ui, IN_GAME, "") {
             if said.is_empty() {
                 land::say(ui, Level::Done, "Drawn as you see it");
+                if matches!(layer.kind, Kind::Piece(_)) {
+                    land::say(ui, Level::Info, "Its light is painted in, so it does not change with the hour.");
+                }
             }
             for why in said {
                 land::say(ui, Level::Info, &why);
@@ -286,12 +289,20 @@ impl Side {
         let face = cx.app.sky_small_picture(&layer.id).and_then(|(key, face)| cx.studio.map_list.picture(cx.gpu, &key, &face));
         let note = match &layer.kind {
             Kind::Piece(piece) => match &piece.from {
-                Cut::Game(cut) => format!("From {}", cx.app.name_of_map(&cut.map)),
+                Cut::Game(cut) => {
+                    let from = format!("From {}", cx.app.name_of_map(&cut.map));
+                    match cx.app.sky_shelf.piece(cut) {
+                        Some(source) => format!("{}, {from}", crate::app::sky_shelf::piece_name(&source.entry)),
+                        None => from,
+                    }
+                }
                 Cut::Own { .. } => "A mesh of yours".to_owned(),
             },
             Kind::Moon(orb) | Kind::Planet(orb) if orb.art.is_some() => "With a picture of yours".to_owned(),
             kind => format!("Painted: {}", kind_name(kind)),
         };
+        let sizes = cx.app.sky_picture_sizes(layer);
+        let note = if sizes.is_empty() { note } else { format!("{note}, {sizes}") };
         let name = pools::words(&layer.id);
         let tip = Tip::new(&name, "Press to look at it").key(Bound::Panel("Look at what is picked"));
         let id = format!("skybox-face-{}", layer.id);
@@ -306,7 +317,7 @@ impl Side {
             } else {
                 column(ui, |head| {
                     head.gap(space::FIELD);
-                    head.put(|_| ui.text(words::fit(ui, &name, cell.width())));
+                    head.put(|_| words::body(ui, words::fit(ui, &name, cell.width())));
                     head.put(|_| words::muted(ui, words::fit(ui, &note, cell.width())));
                     head.put(|_| bar::action_group_spaced(ui, space::FIELD, |buttons| {
                         let off = (!piece).then_some("A piece of the game's skies can be swapped");
@@ -403,6 +414,43 @@ fn ground_light(cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
         land::property(ui, "skybox-ground-shadows", tip, None, |w| {
             Shown::new("skybox-ground-shadows", tip, lighting.label(), w).show(ui);
         });
+    }
+}
+
+/// The same steps as the Sky tool, including edits to the level's sky tags.
+pub(super) fn history(cx: &mut Cx<'_, '_>) {
+    use crate::app::step_words::LISTED;
+    use crate::ui::kit::row::Row;
+
+    let ui = cx.ui;
+    let mut chosen = None;
+    Area::here(ui, cx.room).scroll(ui, "##skybox-history", |body| {
+        for (undo, verb) in [(true, "Undo"), (false, "Redo")] {
+            let steps = cx.app.sky_steps(undo, LISTED + 1);
+            body.put(|_| words::section(ui, verb));
+            if steps.is_empty() {
+                body.put(|_| words::muted(ui, if undo { "Nothing to undo" } else { "Nothing to redo" }));
+            }
+            for (index, name) in steps.iter().take(LISTED).enumerate() {
+                let id = format!("skybox-history-{verb}-{index}");
+                let count = index + 1;
+                let tip = if count == 1 { format!("{verb} this change") } else { format!("{verb} {count} changes up to and including this one") };
+                if body.put(|_| Row::new(&id, name).list().does(&tip).show(ui).clicked) {
+                    chosen = Some((undo, count));
+                }
+            }
+            if steps.len() > LISTED {
+                body.put(|_| words::muted(ui, "More steps follow these"));
+            }
+        }
+    });
+    if let Some((undo, count)) = chosen {
+        for _ in 0..count {
+            if !cx.app.environment_step(undo) {
+                cx.app.info("That change is no longer available");
+                break;
+            }
+        }
     }
 }
 

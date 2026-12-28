@@ -2,7 +2,12 @@
 //! sentence, then its shortcut, its limits, or why it is off
 //! (docs/apps/studio/component-kit.md, "Tooltips"). A part offers its tip
 //! as it draws, and the one under the pointer is drawn after the frame's
-//! last window ([`draw`]), so an off part's tip is not greyed.
+//! last window ([`draw`]), so an off part's tip is not greyed. It stands
+//! beside its part, never over it, and covers what is under it whole.
+//!
+//! A row of a menu or a list has no tooltip, which would lie over its
+//! neighbours: what it does, or why it is off, is in the status bar while it
+//! is pointed at ([`row_said`]).
 
 use std::cell::RefCell;
 
@@ -61,6 +66,8 @@ pub(crate) struct Tip<'a> {
     /// It shows beside the window the part is in, level with the part, so
     /// that what is round the part stays in view.
     pub beside: bool,
+    /// It is a row of a menu or a list: the status bar says it.
+    pub row: bool,
 }
 
 impl<'a> Tip<'a> {
@@ -96,6 +103,11 @@ impl<'a> Tip<'a> {
         self
     }
 
+    pub(crate) fn row(mut self) -> Self {
+        self.row = true;
+        self
+    }
+
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
         self.picture = picture;
         self
@@ -125,6 +137,8 @@ struct Asked {
     cutout: Option<(TextureId, [f32; 2])>,
     /// The sides of the window the part is in, and the part's top.
     beside: Option<([f32; 2], f32)>,
+    /// The part, which the tip stands clear of.
+    part: Option<[[f32; 2]; 2]>,
 }
 
 #[derive(Default)]
@@ -161,6 +175,39 @@ struct Old {
 
 thread_local! {
     static TIPS: RefCell<Tips> = RefCell::default();
+    /// What the row pointed at says, and the frame it said it in.
+    static POINTED: RefCell<(usize, String)> = const { RefCell::new((0, String::new())) };
+}
+
+/// What the row under the pointer does, or why it is off, for the status bar.
+/// The bar may be drawn before the row is, so last frame's counts.
+pub(crate) fn row_said(ui: &Ui) -> Option<String> {
+    POINTED.with_borrow(|(frame, words)| (ui.frame_count().wrapping_sub(*frame) <= 1 && !words.is_empty()).then(|| words.clone()))
+}
+
+/// What the row pointed at last said, and forget it.
+#[cfg(test)]
+pub(crate) fn row_taken() -> String {
+    POINTED.take().1
+}
+
+/// The one line a row has in the status bar. A `named` row leads with its
+/// name, which its list may have cut; a menu is as wide as its rows.
+fn row_words(named: bool, name: &str, does: &str, note: &str, why: &str) -> String {
+    let what = if why.is_empty() { does } else { why };
+    let mut said = String::new();
+    if named || (what.is_empty() && note.is_empty()) {
+        said.push_str(name);
+    }
+    if !what.is_empty() {
+        said.push_str(if said.is_empty() { "" } else { ": " });
+        said.push_str(what);
+    }
+    if !note.is_empty() && why.is_empty() {
+        said.push_str(if said.is_empty() { "" } else { " \u{b7} " });
+        said.push_str(note);
+    }
+    said.replace('\n', " \u{b7} ")
 }
 
 /// Before the frame's first part: the context it is drawn in.
@@ -329,7 +376,7 @@ pub(crate) fn off(ui: &Ui, why: &str) -> bool {
     });
     let why = say(why).into_owned();
     let (name, why) = if name.is_empty() { (why, String::new()) } else { (name, why) };
-    let asked = Asked { id, name, does: String::new(), note: String::new(), why, key: String::new(), picture: None, cutout: None, beside: None };
+    let asked = Asked { id, name, does: String::new(), note: String::new(), why, key: String::new(), picture: None, cutout: None, beside: None, part: Some([ui.item_rect_min(), ui.item_rect_max()]) };
     if !ui.is_mouse_down(MouseButton::Left) {
         TIPS.with(|s| s.borrow_mut().asked = Some(asked));
     }
@@ -375,15 +422,27 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     }
     let ended = || TIPS.with(|s| Some(s.borrow().old.why.clone()).filter(|_| s.borrow().old.id == id));
     let why = crate::ui::kit::touch::disabled::off_now().or_else(ended).unwrap_or_default();
-    let beside = tip.beside.then(|| {
-        // SAFETY: reads the window being drawn on the UI thread's context.
-        let (x, w) = unsafe {
-            let window = sys::igGetCurrentWindow();
-            let root = if (*window).RootWindow.is_null() { window } else { (*window).RootWindow };
-            ((*root).Pos.x, (*root).Size.x)
-        };
-        ([x, x + w], min[1])
-    });
+    // SAFETY: reads the window being drawn on the UI thread's context.
+    let ([x, w], menu, cut, dialog) = unsafe {
+        let window = sys::igGetCurrentWindow();
+        let root = if (*window).RootWindow.is_null() { window } else { (*window).RootWindow };
+        let menu = (*root).Flags & sys::ImGuiWindowFlags_Popup != 0 && (*root).Flags & sys::ImGuiWindowFlags_Modal == 0;
+        ([(*root).Pos.x, (*root).Size.x], menu, window != root, !sys::igGetTopMostPopupModal().is_null())
+    };
+    // A dialog lies over the status bar, and a picture needs a tooltip: a
+    // row's then stands beside the row, clear of its neighbours.
+    let aside = tip.row && (dialog || tip.picture.is_some());
+    if tip.row && !aside {
+        let words = row_words(!menu || cut, &say(tip.name), &say(tip.does), &say(tip.note), &say(&why));
+        POINTED.set((ui.frame_count(), words));
+        return;
+    }
+    // In a menu or a list the tip stands beside the whole of it.
+    let beside = if tip.beside || menu {
+        Some(([x, x + w], min[1]))
+    } else {
+        aside.then_some(([min[0], max[0]], min[1]))
+    };
     let asked = Asked {
         id,
         name: say(tip.name).into_owned(),
@@ -394,6 +453,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         picture: tip.shown(),
         cutout: None,
         beside,
+        part: Some([min, max]),
     };
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
 }
@@ -416,6 +476,7 @@ pub(super) fn over_mark(ui: &Ui, id: &str, tip: Tip<'_>) {
         picture: None,
         cutout: None,
         beside: None,
+        part: None,
     };
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
 }
@@ -439,6 +500,7 @@ pub(crate) fn cutout(at: &super::touch::Touch, name: &str, used: &str, picture: 
             picture: None,
             cutout: picture,
             beside: Some(([at.min[0], at.max[0]], at.min[1])),
+            part: None,
         });
     });
 }
@@ -459,6 +521,55 @@ pub(crate) fn nameless() -> Vec<String> {
 /// when one was up a moment ago.
 fn due(since: f64, shown: Option<f64>, now: f64) -> bool {
     shown.is_some_and(|at| now - at < theme::TOOLTIP_SWAP) || now - since >= f64::from(theme::TOOLTIP_DELAY)
+}
+
+/// A part as large as this both ways is a picture or a page of its own.
+const LARGE: f32 = 240.0;
+
+/// Where the tip of `part` goes, `size` large and clear of it: under it, over
+/// it, or at its side, and the corner of the tip that is there. Along a part
+/// wider or taller than the tip it stays by the pointer. None for a part so
+/// large that the tip can only be by the pointer.
+fn place([a, b]: [[f32; 2]; 2], [w, h]: [f32; 2], pointer: [f32; 2], screen: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+    const CLEAR: f32 = 4.0;
+    if b[0] - a[0] >= LARGE && b[1] - a[1] >= LARGE {
+        return None;
+    }
+    let inside = |at: f32, size: f32, room: f32| at.min(room - CLEAR - size).max(CLEAR);
+    let x = inside(if b[0] - a[0] > w { pointer[0].clamp(a[0], b[0] - w) } else { a[0] }, w, screen[0]);
+    let y = inside(if b[1] - a[1] > h { pointer[1].clamp(a[1], b[1] - h) } else { a[1] }, h, screen[1]);
+    if b[1] + 2.0 * CLEAR + h <= screen[1] {
+        Some(([x, b[1] + CLEAR], [0.0, 0.0]))
+    } else if a[1] - 2.0 * CLEAR - h >= 0.0 {
+        Some(([x, a[1] - CLEAR], [0.0, 1.0]))
+    } else if b[0] + 2.0 * CLEAR + w <= screen[0] {
+        Some(([b[0] + CLEAR, y], [0.0, 0.0]))
+    } else if a[0] - 2.0 * CLEAR - w >= 0.0 {
+        Some(([a[0] - CLEAR, y], [1.0, 0.0]))
+    } else {
+        None
+    }
+}
+
+/// How large `tip` is with lines of `width`, as [`face`] draws it. It chooses
+/// the side of the part; the corner there is held whatever the size.
+fn measured(ui: &Ui, tip: &Asked, width: f32) -> [f32; 2] {
+    let _body = ui.push_font_with_size(None, 12.0);
+    let line = (ROW - ui.text_line_height()).max(0.0);
+    let art = match tip.picture {
+        Some((_, true)) => [0.0, width * 0.75 + 4.0],
+        Some((_, false)) => [104.0 + GAP, 0.0],
+        None => [0.0; 2],
+    };
+    let mut size = [0.0f32; 2];
+    for words in [&tip.name, &tip.does, &tip.note, &tip.why] {
+        if !words.is_empty() {
+            let [w, h] = ui.calc_text_size_with_opts(words, false, width - art[0]);
+            size = [size[0].max(w), size[1] + h + line + 4.0];
+        }
+    }
+    let key = if tip.key.is_empty() { 0.0 } else { cap::width(ui, &tip.key) + GAP };
+    [(size[0] + key + art[0]).min(width) + 2.0 * INSET, size[1] + art[1] + 2.0 * INSET]
 }
 
 /// Show the tip under the pointer, once it has rested. Called after the
@@ -501,6 +612,13 @@ pub(super) fn draw(ui: &Ui) {
         } else { y };
         // SAFETY: sets the next window's place on the UI thread's context.
         unsafe { sys::igSetNextWindowPos(sys::ImVec2_c { x, y }, sys::ImGuiCond_Always, sys::ImVec2_c { x: pivot, y: 0.0 }) };
+    } else if let Some((at, pivot)) =
+        tip.part.and_then(|part| place(part, measured(ui, &tip, wide), ui.io().mouse_pos(), ui.io().display_size()))
+    {
+        // SAFETY: as above.
+        unsafe {
+            sys::igSetNextWindowPos(sys::ImVec2_c { x: at[0], y: at[1] }, sys::ImGuiCond_Always, sys::ImVec2_c { x: pivot[0], y: pivot[1] });
+        }
     }
     ui.tooltip(|| {
         let a = ui.window_pos();
@@ -547,10 +665,9 @@ const CUTOUT_HEIGHT: f32 = 140.0;
 const ROW: f32 = 16.0;
 const GAP: f32 = 8.0;
 
-fn surface(a: [f32; 2], b: [f32; 2]) {
-    let top = theme::faded(theme::ink(t::TIP_TOP), 242.0 / 255.0);
-    let bottom = theme::faded(theme::ink(t::TIP_BASE), 242.0 / 255.0);
-    theme::paint().add_rect_down(a, b, top, bottom);
+/// Nothing under a tip shows through it.
+pub(super) fn surface(a: [f32; 2], b: [f32; 2]) {
+    theme::paint().add_rect_down(a, b, theme::ink(t::TIP_TOP), theme::ink(t::TIP_BASE));
 }
 
 /// A tip's lines, `width` across from the cursor.
@@ -617,7 +734,39 @@ pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bound, Tip, due, named, words};
+    use super::{Bound, Tip, due, named, place, row_words, words};
+
+    const SCREEN: [f32; 2] = [1000.0, 700.0];
+
+    #[test]
+    fn a_tip_never_lies_over_its_part() {
+        let size = [200.0, 60.0];
+        for (at, part) in [
+            ("a button", [[100.0, 100.0], [160.0, 124.0]]),
+            ("at the foot", [[100.0, 676.0], [160.0, 700.0]]),
+            ("at the right", [[960.0, 100.0], [1000.0, 124.0]]),
+            ("a tall edge", [[500.0, 0.0], [504.0, 700.0]]),
+            ("a tall edge at the right", [[990.0, 0.0], [1000.0, 700.0]]),
+            ("a bar", [[0.0, 0.0], [1000.0, 28.0]]),
+        ] {
+            let [a, b] = part;
+            let (corner, pivot) = place(part, size, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5], SCREEN).expect(at);
+            let min = [corner[0] - size[0] * pivot[0], corner[1] - size[1] * pivot[1]];
+            let max = [min[0] + size[0], min[1] + size[1]];
+            assert!(max[0] <= a[0] || min[0] >= b[0] || max[1] <= a[1] || min[1] >= b[1], "{at}: {min:?} to {max:?}");
+            assert!(min[0] >= 0.0 && min[1] >= 0.0 && max[0] <= SCREEN[0] && max[1] <= SCREEN[1], "{at}: {min:?} to {max:?}");
+        }
+        assert_eq!(place([[0.0, 0.0], [900.0, 600.0]], size, [400.0, 300.0], SCREEN), None, "a picture: by the pointer");
+    }
+
+    #[test]
+    fn a_row_says_what_it_does_or_why_it_is_off() {
+        assert_eq!(row_words(false, "Paste", "Puts it here", "", ""), "Puts it here");
+        assert_eq!(row_words(false, "Paste", "Puts it here", "", "Nothing is copied"), "Nothing is copied");
+        assert_eq!(row_words(false, "Paste", "", "", ""), "Paste");
+        assert_eq!(row_words(true, "warthog", "Picks it", "12 uses", ""), "warthog: Picks it \u{b7} 12 uses");
+        assert_eq!(row_words(true, "warthog", "", "objects\nvehicles", ""), "warthog \u{b7} objects \u{b7} vehicles");
+    }
 
     #[test]
     fn a_tip_tells_the_whole_of_what_its_part_shortened_once() {

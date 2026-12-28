@@ -23,6 +23,7 @@ use crate::ui::kit::menu;
 use crate::ui::kit::button::{Button, Tool, check};
 use crate::ui::kit::field::{Combo, Number, Shown, TextField};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words::paragraph;
@@ -590,6 +591,7 @@ fn played(cx: &mut Cx<'_, '_>, d: Option<&Draft>) {
     let ui = cx.ui;
     let tags: Vec<String> = d.into_iter().flat_map(|d| d.kept.iter().map(|k| norm(&k.tag)).chain(d.becomes.replaces.as_deref().map(norm))).collect();
     let now = cx.app.events_now();
+    let level = cx.app.loaded_map().unwrap_or_default().to_owned();
     let mut any = false;
     for (i, e) in now.list.events.iter().enumerate() {
         let plays = e.actions.iter().any(|a| matches!(a, ::rules::events::Action::PlaySound { sound, .. } if tags.contains(&norm(sound))));
@@ -597,13 +599,12 @@ fn played(cx: &mut Cx<'_, '_>, d: Option<&Draft>) {
             continue;
         }
         any = true;
-        let tip = Tip::new("Event", "Goes to the event that plays it, in the level");
-        property(ui, &format!("voice-event-{i}-row"), tip, "", None, |w| {
-            if Shown::opens(&format!("voice-event-{i}"), tip, &e.name, w).show(ui).clicked {
-                cx.actions.push(Action::Event(EventAction::Select(Some(i))));
-                cx.actions.push(Action::FocusDoc(Doc::Map));
-            }
-        });
+        let does = "Goes to the event that plays it, in the level";
+        let hit = Row::new(&format!("voice-event-{i}"), &e.name).icon(Icon::Event).subtitle(&level).trail(Icon::Target, "See", does).does(does).show(ui);
+        if hit.clicked || hit.trail {
+            cx.actions.push(Action::Event(EventAction::Select(Some(i))));
+            cx.actions.push(Action::FocusDoc(Doc::Map));
+        }
     }
     if !any {
         words_in(ui, if tags.is_empty() { "Keep a take first. An event of the level can play it then" } else { "No event of this level plays it. Add one in the level, with Play a sound" });

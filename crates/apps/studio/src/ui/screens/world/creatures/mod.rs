@@ -334,7 +334,8 @@ impl Creatures {
             (Some(Put::Sink), Some((f, flock))) => format!("Click the ground to add a place {} goes to.", title(flock, f)),
             (Some(Put::Area), Some((f, flock))) => format!("Drag over the ground to draw where {} stays.", title(flock, f)),
             (Some(_), None) => "Click a flock to pick it.".into(),
-            (None, _) => "Click a flock or a place of one to pick it, and drag a place to move it.".into(),
+            (None, Some(_)) => "Drag a number to see the flock change. Pull a line off Turn to stop a rule.".into(),
+            (None, None) => "Click a flock or a place of one to pick it, and drag a place to move it.".into(),
         }
     }
 }

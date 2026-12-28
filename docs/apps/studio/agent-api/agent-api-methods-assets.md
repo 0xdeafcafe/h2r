@@ -236,7 +236,7 @@ Notes on some:
 - **Lips.** `lips.view {tag?, range?, permutation?, at?, ...}` answers what
   the Lips screen shows of a line ([lips.md](../lips.md)): its `text`, its
   `words` (`{text, from, to, heard, pieces}`, a piece `{letters, shape, much,
-  from, to}`), the `keys` of the curve, what drew it (`by`), `gain`, `softer`,
+  from, to}`), the `keys` of the curve, what drew it (`by`), `gain`, `softer`, `between`,
   what the level shows for it in each language (`shown`), the `speaker`, and
   `why` when it cannot be changed. Words and keys are in ticks, 30 a second;
   `at`, `length` and `repeat` are seconds. Its other parameters set what is
@@ -244,7 +244,8 @@ Notes on some:
   `seen`, `show`. `lips.do {do, ...}` does what a press does, one step of Undo:
   `from_words`, `from_sound {file? | line?}`, `fit`, `revert`,
   `words {text}`, `word {word, from?, to?}`, `shape {word, piece, shape?,
-  much?, from?, to?}`, `open {open, at?}`, `keys {keys}`, `unkey`,
+  much?, from?, to?}`, `open {open, at?}`, `keys {keys}`,
+  `between {shape:linear|smooth}`, `unkey`,
   `finish {gain?, softer?}`, `speaker {who?}`. It takes the `tag`, `range` and
   `permutation` of `lips.view` too, else it works on the line shown. A take
   that came without a mouth has `by` `missing` until something draws it, and

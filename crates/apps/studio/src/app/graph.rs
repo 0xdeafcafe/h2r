@@ -79,6 +79,8 @@ const OTHER_KINDS: &[&str] = &[
     // Home, Devices, and Games, which an older session has by the name its
     // conversions had (docs/apps/studio/imports.md).
     "home", "devices", "games", "imports",
+    // Getting the disc ready (docs/apps/studio/frame.md).
+    "disc",
     // The tools' pages (docs/apps/studio/frame.md, "Tool pages").
     "tool",
     // The Pose page (docs/apps/studio/pose-studio.md).
@@ -1229,6 +1231,7 @@ pub(crate) struct IndexReading {
 #[cfg(feature = "native")]
 #[derive(Default)]
 pub struct GraphState {
+    pub(super) revision: u64,
     /// The tree the Index (or the running job) is for.
     root: Option<PathBuf>,
     index: Option<Arc<Index>>,
@@ -1247,7 +1250,7 @@ impl GraphState {
         if let Some(job) = &self.job {
             job.abandoned.store(true, Ordering::Release);
         }
-        *self = GraphState::default();
+        *self = GraphState { revision: self.revision.wrapping_add(1), ..Default::default() };
     }
 }
 

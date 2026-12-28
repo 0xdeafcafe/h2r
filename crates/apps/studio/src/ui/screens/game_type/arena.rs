@@ -132,7 +132,7 @@ fn across_bases(session: &Session, point: Vec3, far: Vec3, fallback: Camera) -> 
     let across = [dx / span, dy / span, 0.0];
     let right = [across[1], -across[0], 0.0];
     let distance = (span * 0.16).clamp(5.0, 20.0);
-    let offset = add(add(scale(across, -1.0), scale(right, -0.22)), [0.0, 0.28, 0.0]);
+    let offset = add(add(scale(across, -1.0), scale(right, -0.22)), [0.0, 0.0, 0.28]);
     let mut eye = add(point, scale(offset, distance));
     if let Some(collision) = session.collision() {
         let origin = add(point, [0.0, 0.0, 0.5]);

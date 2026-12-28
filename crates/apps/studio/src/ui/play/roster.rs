@@ -7,6 +7,7 @@ use dear_imgui_rs::Ui;
 use crate::play::Play;
 use crate::play::roster::{Action, Roster};
 use crate::ui::kit::{
+    bar,
     button::Tool,
     form,
     feedback::Level,
@@ -51,13 +52,13 @@ fn controls(
         .map(|(_, why)| format!("{add_help}\n{why}"));
     let read_detail = roster.read_error.as_ref().map(|why| format!("{read_help}\n{why}"));
     let count = roster.bots.as_ref().map(|list| format!("{} in this round", list.len())).unwrap_or_default();
-    form::band_with(ui, "play-roster", "Bots", &count, open, 2.0 * size::TOOL, || {
+    form::band_with(ui, "play-roster", "Bots", &count, open, 2.0 * size::TOOL + bar::next_width(), || {
         if Tool::new("#play-roster-add", Icon::Add, "Add bot", add_detail.as_deref().unwrap_or(add_help))
             .key(Bound::Focused("Return")).off(off(Action::Add)).show(ui)
         {
             action = Some(Action::Add);
         }
-        ui.same_line_with_spacing(0.0, 0.0);
+        bar::next(ui);
         if Tool::new("#play-roster-refresh", Icon::Refresh, "Refresh", read_detail.as_deref().unwrap_or(read_help))
             .key(Bound::Focused("Return")).off(off(Action::Refresh)).show(ui)
         {

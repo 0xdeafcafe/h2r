@@ -8,7 +8,7 @@ use sky_edit::day;
 
 use super::land;
 use crate::theme;
-use crate::ui::kit::layout::{Area, Stick};
+use crate::ui::kit::layout::{Area, Stick, measured};
 use crate::ui::kit::colour::{Along, ColourField, Gradient, Kept};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::tips::Tip;
@@ -43,10 +43,7 @@ pub(super) fn key(ui: &Ui, id: &str, here: bool, keyed: bool, off: Option<&str>)
 
 /// Whether the pointer is on what `rows` draws, one under the other.
 pub(super) fn pointed(ui: &Ui, rows: impl FnOnce()) -> bool {
-    let from = ui.cursor_screen_pos();
-    let wide = ui.content_region_avail()[0];
-    rows();
-    let to = [from[0] + wide, ui.cursor_screen_pos()[1]];
+    let (from, to) = measured(ui, ui.content_region_avail()[0], rows).corners();
     ui.is_window_hovered() && ui.is_mouse_hovering_rect(from, to)
 }
 

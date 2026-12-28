@@ -95,6 +95,16 @@ impl Left {
             edit(cx.app, &ops);
             let runs = cx.app.pairing.environment.playing();
             let dials = Dials::new(&sky, hour, runs);
+            if "sun".contains(&self.typed.trim().to_lowercase()) {
+                let up = sky_edit::angles(sky.day.sun(hour))[1];
+                let note = if up >= 0.0 { format!("{up:.0}° up") } else { "Below horizon".into() };
+                let sun = Row::new("skybox-pick-sun", "Sun").icon(Icon::Sky).list().selected(cx.app.sky_sun_picked(), cx.focused)
+                    .note(&note).does("Shows the sun at this hour, its place, colour and light");
+                if body.put(|width| sun.show_width(ui, width)).clicked {
+                    cx.app.sky_pick_sun();
+                    cx.show_pane(super::PICKED);
+                }
+            }
             body.put(|_| self.behind(cx, &dials));
             if let Some(air) = air {
                 body.put(|_| air.draw_skybox_air(cx, &dials));
@@ -133,7 +143,7 @@ impl Left {
             Backdrop::Picture(_) => "a picture",
             Backdrop::Plain(_) => "one colour",
         };
-        let picked = cx.app.sky_picked().all().is_empty();
+        let picked = cx.app.sky_picked().all().is_empty() && !cx.app.sky_sun_picked();
         let does = "Behind all of the sky. Its numbers are under Sky, at the right";
         if Row::new("skybox-behind", "Behind it all").icon(Icon::Colour).list().selected(picked, cx.focused).note(what).does(does).show(ui).clicked {
             cx.app.sky_pick(Vec::new());

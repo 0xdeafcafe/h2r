@@ -89,21 +89,14 @@ impl DocTab<'_> {
     }
 
     fn after_name(&self, tools: f32) -> f32 {
-        if self.on && tools > 0.0 {
-            TAB_ACTIVE_RIGHT + tools + TAB_GAP + ACTIVE_SPACER
-        } else if self.on {
-            TAB_ACTIVE_RIGHT
-        } else if tools > 0.0 {
-            TAB_ACTIVE_RIGHT + tools
-        } else {
-            space::tab()
-        }
+        if tools > 0.0 { TAB_ACTIVE_RIGHT + tools + TAB_GAP + ACTIVE_SPACER } else { space::tab() }
     }
 
-    /// The front tab reserves room for its tools. On hover, the tools on
-    /// any other tab use its existing width.
+    /// Every tab has room for its pin and its cross, shown or not: its name
+    /// stays whole under the pointer, and no tab moves when another comes to
+    /// the front.
     pub(crate) fn width(&self, ui: &Ui) -> f32 {
-        let tools = if self.on { self.tools() } else { 0.0 };
+        let tools = self.tools();
         (self.name_at() + ui.calc_text_size(self.shown())[0] + self.after_name(tools)).ceil()
     }
 
@@ -141,9 +134,10 @@ impl DocTab<'_> {
         } else if self.on {
             fill(&dl, a, b, t::SELECTED_IDLE);
         } else if hot {
-            fill(&dl, a, b, t::ACCENT_HOVER);
+            // Not the blue of the tab in front: one tab looks picked.
+            fill(&dl, a, b, t::TREE_HOVER);
         }
-        let lit = accent || (hot && !self.on);
+        let lit = accent;
         if let Some(icon) = self.icon.filter(|_| width >= space::tab() + CHROME_ICON) {
             let at = [x + space::tab(), mid(y, size::TAB, CHROME_ICON)];
             match self.ring {
@@ -420,29 +414,100 @@ pub(crate) fn choice(ui: &Ui, name: &str, options: &[&str], does: &[&str], id: &
     picked
 }
 
+/// A pane's tab: its name, and what is said beside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PaneTab<'a> {
+    pub words: &'a str,
+    /// A number is a count and has a badge round it. Anything else is said
+    /// after the name.
+    pub note: Option<&'a str>,
+}
+
+impl<'a> PaneTab<'a> {
+    pub(crate) fn new(words: &'a str) -> Self {
+        Self { words, note: None }
+    }
+
+    pub(crate) fn note(mut self, note: Option<&'a str>) -> Self {
+        self.note = note;
+        self
+    }
+
+    fn counts(&self) -> bool {
+        self.note.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    }
+
+    /// The room its note takes along the tab, with the gap before it.
+    fn beside(&self, ui: &Ui) -> f32 {
+        match self.note {
+            None => 0.0,
+            Some(n) if self.counts() => COUNT_GAP + count_width(ui, n),
+            Some(n) => space::icon() + ui.calc_text_size(n)[0],
+        }
+    }
+
+    /// Draw the note from `x`, on the row at `y` that is `h` tall.
+    fn draw_note(&self, ui: &Ui, dl: &theme::Paint, x: f32, y: f32, h: f32) {
+        let Some(note) = self.note else { return };
+        if self.counts() {
+            count(ui, dl, [x + COUNT_GAP, y + ((h - COUNT) * 0.5).round()], note);
+        } else {
+            text(ui, dl, x + space::icon(), y, h, f32::MAX, t::DIM, note);
+        }
+    }
+
+    fn does(&self, does: &str) -> String {
+        if self.counts() { format!("{does}. {} waiting in it", self.note.unwrap_or_default()) } else { does.to_owned() }
+    }
+}
+
+/// How tall the badge round a count is, and the gap before it.
+const COUNT: f32 = 14.0;
+const COUNT_GAP: f32 = 6.0;
+
+fn count_width(ui: &Ui, n: &str) -> f32 {
+    (crate::ui::kit::words::caption_width(ui, n) + 8.0).ceil().max(COUNT + 2.0)
+}
+
+/// A count in its badge, its top left at `at`.
+fn count(ui: &Ui, dl: &theme::Paint, at: [f32; 2], n: &str) {
+    let w = count_width(ui, n);
+    dl.add_rect(at, [at[0] + w, at[1] + COUNT], theme::ink(t::LINE)).filled(true).rounding(COUNT * 0.5).build();
+    let x = at[0] + ((w - crate::ui::kit::words::caption_width(ui, n)) * 0.5).round();
+    let y = at[1] + ((COUNT - theme::CAPTION_SIZE) * 0.5).round();
+    crate::ui::kit::words::caption_text(ui, dl, [x, y], theme::ink(t::TEXT), n);
+}
+
 /// The panes that share a place, at its foot. The one shown joins it.
 pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32) -> Option<usize> {
     foot_tabs_told(ui, id, words, &[], on, width)
 }
 
 pub(crate) fn foot_tabs_told(ui: &Ui, id: &str, words: &[&str], tips: &[&str], on: usize, width: f32) -> Option<usize> {
+    let all: Vec<PaneTab<'_>> = words.iter().map(|words| PaneTab::new(words)).collect();
+    pane_tabs(ui, id, &all, tips, on, width)
+}
+
+/// [`foot_tabs`] of panes with something to say.
+pub(crate) fn pane_tabs(ui: &Ui, id: &str, all: &[PaneTab<'_>], tips: &[&str], on: usize, width: f32) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + size::FOOT_TAB], t::WINDOW);
     let mut hit = None;
     let mut left = x;
-    for (n, word) in words.iter().enumerate() {
+    for (n, tab) in all.iter().enumerate() {
+        let (word, beside) = (tab.words, tab.beside(ui));
         let room = (x + width - left).max(0.0);
         let shown = n == on;
         let inset = space::tab() + if shown { 1.0 } else { 0.0 };
-        let w = (ui.calc_text_size(word)[0] + 2.0 * inset).ceil().min(room);
-        if w < 2.0 * inset {
+        let w = (ui.calc_text_size(word)[0] + beside + 2.0 * inset).ceil().min(room);
+        if w < beside + 2.0 * inset {
             break;
         }
         ui.set_cursor_screen_pos([left, y]);
         tab_focus(ui, id, n);
         let does = tips.get(n).copied().unwrap_or("Shows this pane");
-        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, does)));
+        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, &tab.does(does))));
         let face = if shown { t::PANE } else { at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS) };
         fill(&dl, at.min, at.max, face);
         if shown {
@@ -453,9 +518,10 @@ pub(crate) fn foot_tabs_told(ui: &Ui, id: &str, words: &[&str], tips: &[&str], o
             fill(&dl, [left, foot - 1.0], [right, foot], t::LINE);
         }
         let ink = if shown { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
-        name_of(ui, &dl, &at, [left + inset, y], 22.0, w - 2.0 * inset, ink, word);
+        name_of(ui, &dl, &at, [left + inset, y], 22.0, w - beside - 2.0 * inset, ink, word);
+        tab.draw_note(ui, &dl, left + w - inset - beside, y, 22.0);
         at.ring(ui, &dl, false);
-        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);
+        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, all.len(), |_| true)).or(hit);
         left += w;
     }
     end_at(ui, [x, y + size::FOOT_TAB]);
@@ -463,28 +529,70 @@ pub(crate) fn foot_tabs_told(ui: &Ui, id: &str, words: &[&str], tips: &[&str], o
 }
 
 /// The panes put away along the window's foot (Error List, Output), each
-/// over a bar, as its id and its words. Pressing one slides it out; `on`
+/// over a bar, as its id and its tab. Pressing one slides it out; `on`
 /// is the one that is.
-pub(crate) fn edge_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: Option<usize>) -> Option<usize> {
-    const BAR: f32 = 4.0;
+pub(crate) fn edge_tabs(ui: &Ui, id: &str, all: &[(&str, PaneTab<'_>)], on: Option<usize>) -> Option<usize> {
     let mut hit = None;
-    for (n, (key, word)) in words.iter().enumerate() {
+    for (n, (key, tab)) in all.iter().enumerate() {
+        let word = tab.words;
         if n > 0 {
             ui.same_line_with_spacing(0.0, 12.0);
         }
-        let w = ui.calc_text_size(word)[0];
+        let name = ui.calc_text_size(word)[0];
+        let w = name + tab.beside(ui);
         let h = size::button() + BAR;
         tab_focus(ui, id, n);
-        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{key}")), [w, h], &Tip::new(word, "Slides the pane out, and puts it away again")));
+        let does = tab.does("Slides the pane out, and puts it away again");
+        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{key}")), [w, h], &Tip::new(word, &does)));
         let dl = theme::paint();
         let up = on == Some(n);
         let ink = if up { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
-        text(ui, &dl, at.min[0], at.min[1] + 1.0, size::button(), w + 1.0, ink, word);
+        text(ui, &dl, at.min[0], at.min[1] + 1.0, size::button(), name + 1.0, ink, word);
+        tab.draw_note(ui, &dl, at.min[0] + name, at.min[1] + 1.0, size::button());
         let bar = if up { t::ACCENT } else { at.ease(t::LINE, t::ACCENT_HOVER, t::ACCENT) };
         fill(&dl, [at.min[0], at.max[1] - BAR], at.max, bar);
         at.ring(ui, &dl, false);
-        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);
+        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, all.len(), |_| true)).or(hit);
     }
+    hit
+}
+
+/// The bar along the tab of a pane put away.
+const BAR: f32 = 4.0;
+
+/// The panes put away at the window's left, down its edge, `room` tall:
+/// each beside a bar, its name reading downwards. They are never out of
+/// sight: with too little room the names are cut.
+pub(crate) fn side_tabs(ui: &Ui, id: &str, all: &[(&str, PaneTab<'_>)], on: Option<usize>, [wide, room]: [f32; 2]) -> Option<usize> {
+    const GAP: f32 = 12.0;
+    let [x, mut y] = ui.cursor_screen_pos();
+    let most = ((room + GAP) / all.len().max(1) as f32 - GAP).max(0.0);
+    let mut hit = None;
+    for (n, (key, tab)) in all.iter().enumerate() {
+        let below = if tab.counts() { COUNT_GAP + COUNT } else { 0.0 };
+        let word = crate::ui::kit::words::fit(ui, tab.words, (most - below).max(0.0));
+        let took = ui.calc_text_size(&word);
+        let tall = (took[0] + below).ceil().max(1.0);
+        ui.set_cursor_screen_pos([x, y]);
+        tab_focus(ui, id, n);
+        let does = tab.does("Slides the pane out, and puts it away again");
+        let at = tight(ui, || touch(ui, &label(tab.words, &format!("{id}-{key}")), [wide, tall], &Tip::new(tab.words, &does)));
+        cut_to(tab.words, &word);
+        let dl = theme::paint();
+        let up = on == Some(n);
+        let bar = if up { t::ACCENT } else { at.ease(t::LINE, t::ACCENT_HOVER, t::ACCENT) };
+        fill(&dl, at.min, [at.min[0] + BAR, at.max[1]], bar);
+        let ink = if up { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
+        let middle = (at.min[0] + BAR + at.max[0]) * 0.5;
+        dl.add_text_down([middle, at.min[1] + took[0] * 0.5], took, theme::ink(ink), &word);
+        if let Some(note) = tab.note.filter(|_| tab.counts()) {
+            count(ui, &dl, [(middle - count_width(ui, note) * 0.5).round(), at.max[1] - COUNT], note);
+        }
+        at.ring(ui, &dl, false);
+        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, all.len(), |_| true)).or(hit);
+        y += tall + GAP;
+    }
+    end_at(ui, [x, (y - GAP).max(0.0)]);
     hit
 }
 

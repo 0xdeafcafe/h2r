@@ -419,11 +419,18 @@ impl App {
         if wide || self.on_repository() { Body::Bench } else { Body::Dock }
     }
 
-    /// Home is pinned first, then World while a level is open with the
+    /// Home has a tab: it opens with the window and stays until it is closed.
+    pub(crate) fn home_open(&self) -> bool {
+        let home = |address: &Address| LinkPage::of(address) == Some(LinkPage::Home);
+        self.tabs.links.iter().any(|(page, _)| *page == LinkPage::Home) || self.frame.chain.current().is_some_and(|l| home(&l.address))
+    }
+
+    /// Home first while it is open, then World while a level is open with the
     /// pages of it that were opened, then the remaining link pages and
     /// document tabs.
     pub fn strip_pages(&self) -> Vec<Page> {
-        let mut pages = vec![Page::Link(LinkPage::Home)];
+        let mut pages = Vec::new();
+        pages.extend(self.home_open().then_some(Page::Link(LinkPage::Home)));
         if self.tabs.has(Doc::Map) {
             pages.push(Page::World);
         }
@@ -437,6 +444,7 @@ impl App {
         }
         pages.extend(self.tabs.links.iter().filter(|(link, _)| *link != LinkPage::Home).map(|(link, _)| Page::Link(*link)));
         if let front @ Page::Link(_) = self.front_page()
+            && front != Page::Link(LinkPage::Home)
             && !pages.contains(&front)
         {
             pages.push(front);
@@ -790,7 +798,7 @@ impl App {
 
     /// Close the page in front as the strip's **Close page** does: a
     /// document's tab (its editor asking about unsaved edits first), a link
-    /// page or the level's Scripts and Cinematics. Home and World stay.
+    /// page or the level's Scripts and Cinematics. World stays.
     pub fn close_front_page(&mut self) -> Result<(), String> {
         match self.front_page() {
             Page::Doc(Doc::Map) | Page::World => Err("World is pinned: File > Close level closes it".into()),
@@ -799,8 +807,8 @@ impl App {
                 Ok(())
             }
             Page::Link(link) => {
-                if let Some(why) = link.close_off() {
-                    return Err(why.to_owned());
+                if !self.strip_pages().contains(&Page::Link(link)) {
+                    return Err("Nothing is open".into());
                 }
                 self.close_link_page(link);
                 Ok(())
@@ -947,64 +955,57 @@ impl App {
         Ok(())
     }
 
-    /// Whether the page in front starts with the Library beside it: a
-    /// document's own pages and the tag tools ([`LinkPage::library_beside`]).
-    /// Any other page has it only while it is asked for.
-    pub fn library_beside(&self) -> bool {
-        match self.front_page() {
-            Page::Link(link) => link.library_beside(),
-            _ => true,
-        }
-    }
-
     /// Whether the Library shows beside the page in front, or will at the
     /// next draw.
     pub fn library_open(&self) -> bool {
         let library = &self.frame.library;
-        library.focus || (library.asked || self.library_beside()) && self.frame.panes.layout(self.frame.panes.key()).shows(LIBRARY, Place::Left)
+        library.focus || self.frame.panes.layout(self.frame.panes.key()).shows(LIBRARY, Place::Left)
     }
 
     /// The Library opened beside the page in front, the keyboard left where
     /// it is.
     pub fn open_library(&mut self) {
-        self.frame.library.asked = !self.library_beside();
-        let layout = self.frame.panes.edit(self.frame.panes.key());
-        layout.show(LIBRARY, layout.place(LIBRARY, Place::Left));
+        let key = self.frame.panes.key();
+        let place = self.frame.panes.layout(key).place(LIBRARY, Place::Left);
+        self.frame.panes.show(key, LIBRARY, place);
     }
 
     /// How wide the place the Library is at was made (how tall, at the
     /// foot); `None` is its usual size.
     pub fn library_width(&self) -> Option<f32> {
-        let layout = self.frame.panes.layout(self.frame.panes.key());
-        match layout.place(LIBRARY, Place::Left) {
+        let key = self.frame.panes.key();
+        let layout = self.frame.panes.layout(key);
+        let place = layout.place(LIBRARY, Place::Left);
+        let kept = self.frame.panes.pane_size(key, LIBRARY, place);
+        kept.unwrap_or_else(|| match place {
             Place::Foot => self.frame.widths.drawer,
             place => layout.sizes.get(&place).copied(),
-        }
+        })
     }
 
     pub fn set_library_width(&mut self, to: Option<f32>) {
         let layout = self.frame.panes.edit(self.frame.panes.key());
         match layout.place(LIBRARY, Place::Left) {
-            Place::Foot => self.frame.widths.drawer = to,
+            Place::Foot => {
+                self.frame.panes.clear_foot_sizes();
+                self.frame.widths.drawer = to;
+            }
             place => layout.resize(place, to),
         }
     }
 
-    /// The Library closed on the page in front.
+    /// The Library put away to the window's edge, with what shares its place.
     pub fn close_library(&mut self) {
         (self.frame.library.focus, self.frame.library.inside) = (false, false);
-        if self.library_beside() {
-            self.frame.panes.edit(self.frame.panes.key()).shut.insert(LIBRARY.to_owned());
-        } else {
-            self.frame.library.asked = false;
-        }
+        let key = self.frame.panes.key();
+        let place = self.frame.panes.layout(key).place(LIBRARY, Place::Left);
+        self.frame.panes.put_away(key, place);
     }
 
     /// The Library shown and its search focused (Tag > Library, Cmd+L,
     /// `shell.open {page: "tags"}`), on whatever page is in front at the
     /// next draw. `scope` sets what it lists; This level needs a level open.
     pub fn show_library(&mut self, scope: Option<frame::LibraryScope>) {
-        self.frame.library.asked = !self.library_beside();
         self.frame.library.focus = true;
         if let Some(scope) = scope {
             self.set_library_scope(scope);
@@ -1111,11 +1112,9 @@ impl App {
     }
 
     /// Closing a link page reveals the front document, then the newest
-    /// remaining link page, then Home. A pinned page stays where it is.
+    /// remaining link page, then Home if it is open. With none left the
+    /// window is empty (`ui::shell::empty`).
     pub fn close_link_page(&mut self, page: LinkPage) {
-        if page.close_off().is_some() {
-            return;
-        }
         self.tabs.links.retain(|(p, _)| *p != page);
         let front = self.frame.chain.current().is_some_and(|l| LinkPage::of(&l.address) == Some(page));
         if front {
@@ -1126,7 +1125,7 @@ impl App {
                 (None, Some(key)) => {
                     let _ = self.open_page(key);
                 }
-                // With no further link or document, front_page returns Home.
+                // Home, open behind it or not, is the page with nothing else.
                 (None, None) => {}
             }
         }
@@ -1172,7 +1171,7 @@ impl App {
                 let mut v = json!({
                     "key": self.page_key(page),
                     "title": self.page_title(page),
-                    "pinned": matches!(page, Page::World | Page::Link(LinkPage::Home)),
+                    "pinned": page == Page::World,
                     "front": page == front,
                 });
                 // Editors with their own history while their page is in front.

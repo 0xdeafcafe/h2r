@@ -21,7 +21,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool, toggle};
 use crate::ui::kit::{icon, menu};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::field::{Combo, Shown};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::row::Row;
@@ -619,9 +619,8 @@ fn drive_tools(ui: &Ui, app: &mut App, width: f32) -> Option<Op> {
         }
         let places = ["Range", "Open level"];
         let on = usize::from(!range);
-        let tip = Tip::new("Test location", "Choose the grid range or the level open in Studio");
-        let _ = Combo::new("tag-try-place", tip, places[on], size::dialog_label() + space::WORD).bar()
-            .icon(place_icon(on)).off(Some("End this trial to choose another location")).choose(ui, &places, on);
+        let tip = Tip::new("Test location", "Where this trial runs. End it to choose another location");
+        Shown::new("tag-try-place", tip, places[on], size::dialog_label() + space::WORD).show(ui);
         const OPTIONS: &str = "##tag-range-options";
         if range || view.seats.len() > 1 {
             bar::next(ui);

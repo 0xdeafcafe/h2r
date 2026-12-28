@@ -1,5 +1,5 @@
 //! What is done to many colours at once, and what a colour comes to with
-//! it: warmer, round the wheel, richer, lighter, then pulled towards one
+//! it: warmer, round the wheel, richer, lighter, starker, then pulled towards one
 //! colour, then laid along a gradient from dark to light, then stronger.
 
 use key_curves::{Ease, Keyed};
@@ -11,6 +11,8 @@ const WHITE: f32 = 6_600.0;
 const PULL: [f32; 2] = [2_200.0, 20_000.0];
 /// A whole bar of brightness is this many times lighter or darker.
 const LIGHTER: f32 = 4.0;
+/// A whole bar of contrast is this many times further from the middle.
+const STARKER: f32 = 4.0;
 /// The gradient's places go to this: a share of white, in hundredths.
 pub(crate) const BRIGHTEST: f64 = 100.0;
 /// The most stops a gradient is kept with.
@@ -51,6 +53,8 @@ pub(crate) struct Shift {
     pub saturation: f32,
     /// -1 is a quarter as bright, 1 four times.
     pub brightness: f32,
+    /// -1 is all one grey level, 1 four times as far from the middle.
+    pub contrast: f32,
     /// -1 is cooler, 1 warmer.
     pub warmth: f32,
     pub toward: Toward,
@@ -61,7 +65,7 @@ pub(crate) struct Shift {
 
 impl Default for Shift {
     fn default() -> Self {
-        Self { hue: 0.0, saturation: 0.0, brightness: 0.0, warmth: 0.0, toward: Toward::default(), ramp: Ramp::default(), strength: 1.0 }
+        Self { hue: 0.0, saturation: 0.0, brightness: 0.0, contrast: 0.0, warmth: 0.0, toward: Toward::default(), ramp: Ramp::default(), strength: 1.0 }
     }
 }
 
@@ -147,7 +151,7 @@ impl Shift {
     /// Whether every colour stays as it was.
     pub(crate) fn is_nothing(&self) -> bool {
         self.hue.rem_euclid(360.0) == 0.0
-            && [self.saturation, self.brightness, self.warmth].iter().all(|v| *v == 0.0)
+            && [self.saturation, self.brightness, self.contrast, self.warmth].iter().all(|v| *v == 0.0)
             && self.toward.how_far <= 0.0
             && self.ramp.is_nothing()
             && self.strength == 1.0
@@ -177,6 +181,12 @@ impl Shift {
         if self.brightness != 0.0 {
             out = brighter(out, LIGHTER.powf(self.brightness.clamp(-1.0, 1.0)), most);
         }
+        if self.contrast != 0.0 {
+            // As `bitmap_edit::Recolour` has it, so a card is its pixels.
+            let k = self.contrast.clamp(-1.0, 1.0);
+            let by = if k < 0.0 { 1.0 + k } else { 1.0 + (STARKER - 1.0) * k };
+            out.shown = out.shown.map(|v| (0.5 + (v - 0.5) * by).clamp(0.0, 1.0));
+        }
         if self.toward.how_far > 0.0 {
             out.shown = self.toward.of(out.shown);
         }
@@ -204,6 +214,8 @@ pub(crate) enum Stuff {
     Bark,
     /// A building, or a thing that stands in the level.
     Made,
+    /// The fine grain laid over another picture.
+    Detail,
 }
 
 /// Places in hundredths of white and their colours.
@@ -235,14 +247,14 @@ impl Ready {
             Stuff::Rock => self.rock,
             Stuff::Leaves => self.leaves,
             Stuff::Bark => self.bark,
-            Stuff::Other | Stuff::Ground | Stuff::Made => &[],
+            Stuff::Other | Stuff::Ground | Stuff::Made | Stuff::Detail => &[],
         };
         if own.is_empty() { self.all } else { own }
     }
 }
 
 /// They are ick's own.
-pub(crate) const READY: [Ready; 10] = [
+pub(crate) const READY: [Ready; 12] = [
     Ready::new("Moonlit", &[(0.0, 0x070B16), (45.0, 0x2B4663), (100.0, 0xB4CEDF)]).with([
         &[(0.0, 0x080A14), (45.0, 0x33455F), (100.0, 0xBCC8DA)],
         &[(0.0, 0x050C12), (45.0, 0x21444C), (100.0, 0x9CC6C6)],
@@ -281,6 +293,16 @@ pub(crate) const READY: [Ready; 10] = [
     ]),
     Ready::new("Forerunner", &[(0.0, 0x3C4468), (50.0, 0x657396), (100.0, 0xCBCCE7)]),
     Ready::new("Washed out", &[(0.0, 0x6C6C70), (50.0, 0xA5A5A8), (100.0, 0xDADADA)]),
+    Ready::new("Wet", &[(0.0, 0x0B1012), (55.0, 0x3A4A48), (100.0, 0xA8BCB8)]).with([
+        &[(0.0, 0x0C1014), (55.0, 0x3C464C), (100.0, 0xAEBCC4)],
+        &[(0.0, 0x08140C), (55.0, 0x2C5230), (100.0, 0x9CC48C)],
+        &[(0.0, 0x0C0A08), (55.0, 0x3A3028), (100.0, 0x8C7C6C)],
+    ]),
+    Ready::new("Alien", &[(0.0, 0x140A26), (50.0, 0x2E7A6A), (100.0, 0xC8F08A)]).with([
+        &[(0.0, 0x1A1030), (50.0, 0x5A4A8A), (100.0, 0xC4B0E8)],
+        &[(0.0, 0x26082C), (50.0, 0xB03A7A), (100.0, 0xFFB45A)],
+        &[(0.0, 0x0E1020), (50.0, 0x2C4A5A), (100.0, 0x7EB0A8)],
+    ]),
 ];
 
 /// A stop's colour out of its `0xRRGGBB`.
@@ -381,7 +403,7 @@ mod tests {
     #[test]
     fn the_ready_ones_go_from_dark_to_light() {
         for ready in READY {
-            for stuff in [Stuff::Other, Stuff::Ground, Stuff::Rock, Stuff::Leaves, Stuff::Bark, Stuff::Made] {
+            for stuff in [Stuff::Other, Stuff::Ground, Stuff::Rock, Stuff::Leaves, Stuff::Bark, Stuff::Made, Stuff::Detail] {
                 let stops = ready.on(stuff);
                 let climbs = |w: &[(f64, u32)]| w[0].0 < w[1].0 && luminance(ink(w[0].1)) < luminance(ink(w[1].1));
                 assert!((2..=STOPS).contains(&stops.len()) && stops.windows(2).all(climbs), "{} on {stuff:?}", ready.name);

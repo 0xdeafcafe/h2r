@@ -59,10 +59,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing) {
 /// The face at the playhead. What is to be said of it.
 fn face(cx: &mut Cx<'_, '_>, s: &Showing, actor: TagId) -> Option<&'static str> {
     let ui = cx.ui;
-    let byte = (s.open(cx.app.lips.head) * 255.0).round() as u8;
     let scale = ui.io().display_framebuffer_scale()[0];
     let held = ui.is_mouse_down(MouseButton::Left);
-    let shot = cx.studio.lips_face.face(cx.app, cx.gpu, actor, byte, cx.room, scale, held);
+    let shot = cx.studio.lips_face.face(cx.app, cx.gpu, actor, s, cx.room, scale, held);
     let (picture, words, note) = match &shot {
         Ok(shot) => (Some(shot.picture), "", shot.note),
         Err(why) => (None, why.as_str(), None),

@@ -145,7 +145,7 @@ fn close_drops_the_link_and_those_past_it() {
 }
 
 #[test]
-fn chain_close_refuses_to_remove_home_directly_or_by_truncation() {
+fn chain_close_removes_home_as_any_link() {
     let mut app = App::new();
     let mut api = Api::new();
     app.open_page("home").unwrap();
@@ -153,14 +153,10 @@ fn chain_close_refuses_to_remove_home_directly_or_by_truncation() {
     assert_eq!(home.address.to_string(), "home:Home");
     app.open_page("games").unwrap();
     app.frame.chain.hop(home);
-    let before = app.frame.chain.clone();
-    for index in [1, 0] {
-        let refused = api.call(&mut app, m::CHAIN_CLOSE, json!({"index": index})).unwrap_err();
-        assert_eq!(refused.code, code::REFUSED);
-        assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
-        assert_eq!(app.frame.chain, before);
-        assert!(app.home_front());
-    }
+    let last = app.frame.chain.links.len() - 1;
+    call(&mut api, &mut app, m::CHAIN_CLOSE, json!({"index": last}));
+    assert_eq!(app.frame.chain.links.len(), last);
+    assert!(!app.home_front());
 }
 
 #[test]

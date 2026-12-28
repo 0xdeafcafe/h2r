@@ -141,6 +141,13 @@ pub(super) fn within<T>(limit: [f32; 2], draw: impl FnOnce() -> T) -> T {
 /// An item of `size` at the cursor. `label` is its Dear ImGui label:
 /// `word###id`, or `##id` for one with no word. `tip` names it.
 pub(crate) fn touch(ui: &Ui, label: &str, size: [f32; 2], tip: &Tip<'_>) -> Touch {
+    let on = bare_touch(ui, label, size);
+    if on.id != 0 { tips::offer(ui, tip, on.min, on.max); }
+    on
+}
+
+/// For a row that already shows its complete explanation in the list.
+pub(super) fn bare_touch(ui: &Ui, label: &str, size: [f32; 2]) -> Touch {
     if let Some(out) = left_out(ui, size) {
         return out;
     }
@@ -160,7 +167,6 @@ pub(crate) fn touch(ui: &Ui, label: &str, size: [f32; 2], tip: &Tip<'_>) -> Touc
         max: ui.item_rect_max(),
         id,
     };
-    tips::offer(ui, tip, on.min, on.max);
     on
 }
 
@@ -169,6 +175,18 @@ impl Touch {
     pub(crate) fn ease(&self, rest: [f32; 4], hover: [f32; 4], held: [f32; 4]) -> [f32; 4] {
         let (h, p) = motion::item_states(self.hovered, self.held);
         motion::blend(motion::blend(rest, hover, h), held, p)
+    }
+
+    /// [`Self::ease`] with nothing eased: a row of a list, where a colour that
+    /// lingers would trail the pointer.
+    pub(super) fn at_once(&self, rest: [f32; 4], hover: [f32; 4], held: [f32; 4]) -> [f32; 4] {
+        if self.held {
+            held
+        } else if self.hovered {
+            hover
+        } else {
+            rest
+        }
     }
 
     /// A key pressed while it has the keyboard. The part owns the key for

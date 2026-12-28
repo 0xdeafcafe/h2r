@@ -130,6 +130,11 @@ has no level height and is refused. Studio gives a game the meshes instead
 
 ## The sky
 
+World shows the hour, sun direction and whether the sky is kept for this
+level. Sky lists the source tag with the presets. Day contains the clock
+and Clouds sits above Fog. Run the day and Stands still each take one step
+of Undo. An arrow press on the day line starts a new step after a drag.
+
 ```
  Sky ─► at(hour, seconds, picture) ─► Now ─┬─► colour(way)     what one sees
   ▲                                        ├─► light()         sun, moon, above, below, horizon

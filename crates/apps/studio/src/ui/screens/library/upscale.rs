@@ -18,7 +18,7 @@ use crate::ui::kit::{
 use dear_imgui_rs::Ui;
 use texture_upscale::{Kind, Settings};
 
-fn amount(bytes: u64) -> String {
+pub(crate) fn amount(bytes: u64) -> String {
     if bytes >= 1 << 30 {
         format!("{:.2} GiB", bytes as f64 / 1073741824.)
     } else {

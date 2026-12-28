@@ -43,7 +43,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts, top: i32) {
                 X,
                 45.0,
                 760.0,
-                "A part that can’t be used says why in its tooltip. A wrong value keeps its red edge and says what is wrong under the pointer and in the status bar. It is never put back without asking.",
+                "A part that can’t be used says why in its tooltip, and a row in the status bar. A wrong value keeps its red edge and says what is wrong under the pointer and in the status bar. It is never put back without asking.",
             );
             super::sheet_states::draw(ui, fonts, [X, 85.0]);
         }
@@ -174,7 +174,7 @@ fn sizes(ui: &Ui) {
             "Bars and panes",
             [
                 ("Title row", "30", size::TITLE, "With the search box at its right"),
-                ("Menu row, menu item", "22", size::MENU_ROW, ""),
+                ("Menu row, menu item", "24", size::MENU_ROW, "A drop-down's row is 26"),
                 ("Toolbar, pane tools, tool options", "26", size::toolbar(), "A 24 tool with 2 above and below"),
                 ("Document tab", "20 + 2", size::TAB, "The line is part of the 24"),
                 ("Pane title", "21", size::PANE_TITLE, ""),
@@ -345,10 +345,10 @@ fn motion(ui: &Ui, top: f32) {
     let mut y = top + 45.0;
     for (name, time, note) in [
         ("Hover, press, select", "0 ms", "At once, always"),
-        ("Hover leaving", "80 ms", "Fades"),
-        ("Tooltip", "400 ms", "Then 80 fade. The next one in the group, at once"),
+        ("Hover leaving", "80 ms", "Fades. In a menu or a list, at once"),
+        ("Tooltip", "400 ms", "Then whole. The next one in the group, at once"),
         ("Shortcut labels, ⌥ held", "300 ms", "Then at once. Gone on any key"),
-        ("Menu, picker, command pane", "80 ms", "Fades in. Closes at once"),
+        ("Menu, picker, command pane", "0 ms", "Open and close at once"),
         ("Section folding", "100 ms", "Slides"),
         ("Pane docking", "120 ms", "Eases out"),
         ("Camera to a thing", "250 ms", "Eases in and out. Any input stops it"),

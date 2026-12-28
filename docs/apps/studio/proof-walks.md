@@ -18,6 +18,10 @@ from that camera and no later than the displayed frame. The frame must show
 the latest edited copy. A wait has a 60 second limit, and the World's
 picture 180 seconds: a campaign level's first one reads and uploads all of it.
 
+`walks/geometry/ops.rs` keeps Inset, a tapered pull, Cut, Slice, Copy half,
+Mirror, Divide and Delete on the pulled wall, and takes each back with one
+Undo.
+
 On Coagulation, Tab takes Geometry. The walk checks the bar, all twelve tiles,
 the facts chip and the status bar. `geometry/wall.rs` finds a broad vertical
 face by a flag stand that can be seen from two angles. The walk checks that
@@ -35,18 +39,58 @@ numbers change. Both camera angles have picture checks.
 The placement walks in `headless/walks/placement.rs` use the World context
 menu and Shift+A to place scenery, weapons, vehicles, player starts and CTF
 markers on Coagulation. The flag walk also types a return goal in Properties.
+`turn_a_library_piece` picks scenery in the Library, types the slope, depth
+and size, drags to turn a piece and Shift clicks to keep the second one's
+height. It checks the original scenery entries through Undo, Redo and a
+fresh launch.
 Separate walks drag a trigger volume, place a squad and a firing position on
-Delta Approach, and save and reopen a Forge variant. Each walk checks the
+Delta Approach, and save and reopen a Forge variant. `placement/path.rs` draws a path,
+changes its spaces, its pieces and one point, places it, and takes it away again.
+`placement/camera.rs` looks through a level camera, frames the level's picture,
+then moves and turns the camera from its fields and from the view. The squad walk
+also types a facing for the second member and checks that the first
+member stays unchanged. Each walk checks the
 edited entries, picture, Undo and Redo, and the saved package after a fresh
 launch. Its `game/check.json` describes the in-game check.
+`resize_and_link_trigger` moves the near face by 0.75 units with the opposite
+face fixed and ticks **Kills on entry**. It checks each edit through Undo
+and Redo, then checks the saved box and the kill trigger on reopening.
+
+The `set_flock_population` walk chooses a creature from the disc, draws
+its area on Coagulation, picks its entry in Level, pauses and restarts the
+preview, and changes the maximum population. It checks the box and flock
+together through Undo and Redo and compares the reopened flock document.
+
+The `shape_a_building` walk uses a Ground starter. It turns a carried
+building, switches the three floor views and requests variations from
+a typed seed. It compares the recipe through a handle edit, Undo, Redo
+and reopening the saved building file.
+
+The `set_event_delay` walk starts an event script in World on Coagulation,
+adds a named event and edits **After**. It compares all event fields before
+and after Undo and Redo, then opens the saved script from Game types and
+checks the text and parsed events.
+
+`open_sky_pieces` cancels once, opens Coagulation's sky and leaves out
+one piece and its light. It sets the haze of a single imported piece
+and checks the resulting layers and their order
+through Undo, Redo and a fresh launch.
+
+`key_the_sun_in_skybox` switches from Clouds to Sun, presses the evening
+light sample, looks at the sun and keys it a quarter of an hour later.
+It compares the whole document after Undo, Redo and reopening the level.
 
 The motion walks each have their own test and data root:
 
 | Walk | Input | Checks |
 |---|---|---|
 | Animation | Coagulation's Warthog graph | Key the front left wheel's suspension with a field drag and a typed turn. Save the clip and its action, then pick the saved clip on reopening the graph |
+| Animation overlays | Coagulation's Warthog graph | Filter Also plays and check that the graph and selected clip stay the same |
+| Animation transitions | A character graph on Delta Approach | Drag between states, choose the clip, then undo, redo, save and reopen the connection |
 | Pose | Lockout's Master Chief | Turn the forearm, apply the reopened shelf preset, then save an animation of it for the game |
 | Lip sync | A Miranda line on Delta Approach | Key the opening with the slider and its keyboard control, then reopen the same take |
+| Lip sync face | The same Miranda line | Key the brows and blinks, check the portrait, undo and redo, then reopen both tracks with the original mouth curve |
+| Lip sync between keys | The same Miranda line | Select Smooth, check the baked aperture, then undo, redo and reopen the curve |
 | Cinematic | Delta Control | Follow a disc scene to BSP 3 and author two title cues. Reopen the package cinematic and scrub to its second title |
 | Theater | A ten minute stand-in for a Lockout recording, which the walk writes (`app::films::tests::write_film`) | Mark and save two ranges using the transport and keys, then reopen Theater's saved list |
 
@@ -62,6 +106,16 @@ under test. Field and asset readers verify the edits, and each save walk
 opens a fresh Studio on the same data folder. For Fonts, `font.read` opens
 the saved file in the second Studio because the native file chooser has no
 headless window.
+
+The walks that go with one drawing each sit in `headless/walks/assets/`, a file
+to an area. `pictures.rs` has a level's textures moved together and kept, the
+tools over a picture's layers, and a new picture with the format and the smaller
+copies it was asked for. `effects.rs` has the effect page, an effect with nothing in it, the
+colour picker and Change many.
+
+`film_and_text.rs` has a cinematic of two shots with one change put back from
+Changes, a string given words and an icon, and a font given an advance and a
+kerning pair. `sounds.rs` has a sound, an empty one, its loops and a voice.
 
 ## Interfaces
 
@@ -114,9 +168,27 @@ mixer need an extracted tag store with Lockout and the imported Halo and
 Halo 3 sandbox sources. Set `H2_TAGS` to that store. Each walk keeps its
 personal HUD design beside an isolated view of the store.
 
+The three HUD walks switch to Before and back to Now after editing a piece and
+check the piece's drawn position and its draft offset.
+
+Each walk also clicks Follow and feeds a test player sample to the paired
+readout. It checks that shield and health follow the sample and that
+the hand-set values return when Follow is turned off.
+
+With a test game socket, each walk clicks Hold in game and Release and
+checks the renderer inputs sent on the connection. Game and Difference
+share one test capture, and Now returns to the local drawing.
+
+The Halo walk clicks each of the four health samples. The Halo 3 walk
+checks the three shield levels and starts Recharge.
+
 Playlists uses the offline Live fixture for admin access. The walk opens
 and saves through the editor, then reopens the file from the command pane's
 `doc.open` form in a fresh Studio.
+
+The headset cursor walk opens Headset, switches Both eyes, and changes
+the cursor style and aiming hand. It checks that Both eyes is a preview
+choice, then checks the other two through Undo, Redo, Save and reopen.
 
 Select the motion walks with `-E 'test(headless::walks::motion::)'`.
 Each walk writes its own evidence directory. Native ImGui
@@ -187,7 +259,14 @@ service in their respective runtime.
 ## Landscape
 
 `headless/walks/landscape.rs` opens the disc and makes a Ground starter in
-a temporary data folder. Its ten tests use the landscape tools' controls.
+a temporary data folder. Its tests use the landscape tools' controls, and `landscape/shape.rs`
+takes each tool of Ground in turn, new ground, weather and the water level.
+`landscape/lights.rs` puts down a point light and a spot, names one and changes its numbers.
+`landscape/rows.rs` changes each row of the Water pane and each limit of a paint layer.
+The local mist walk edits the edge, falloff, movement and lighting of one
+box, then paints, fills and clears it. It compares the whole fog document at
+each step of Undo and Redo and after reopening. The sky walk switches the
+clock on and off before setting the hour with the pointer and arrow keys.
 They check the ground recipe, placed things, water, sky, fog and lightmaps
 after reopening the level package. The ground, water, rocks and sky walks
 build the edited level through Studio before copying it into their game
@@ -210,3 +289,15 @@ Mac whose Vision finds a body in the drawing, and say so when it does not.
 |---|---|---|
 | `a_video_is_a_take_that_is_trimmed_undone_and_there_again` | no disc (`walk_bare`) | the take, Trim to the action, Undo and Redo, and the same after opening the capture again |
 | `a_video_becomes_a_clip_of_his` | the disc | also the blend and its Undo, Save, Put the old one back, Save again, and the package after reopening |
+
+## Drawn controls
+
+`headless/walks/drawn/` presses the drawn controls no page's own walk
+presses, a file for each group of drawings: `menus`, `start`, `package`,
+`panes` and `devices`. They need the disc and start no game. Select them
+with `-E 'test(headless::walks::drawn::)'`.
+
+| Walk | Presses |
+|---|---|
+| `drawn-game-menu` | Game: Take a picture with no game, Bots, Play set-up |
+| `drawn-object-menu` | The menu on an object: Swap for with undo and redo, Copy, Open its tag |

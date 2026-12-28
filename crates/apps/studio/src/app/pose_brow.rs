@@ -49,6 +49,11 @@ pub struct Brow {
 }
 
 impl Brow {
+    /// Local translation added at this weight.
+    pub(super) fn offset(&self, weight: f32) -> [f32; 3] {
+        self.up.map(|component| component * weight)
+    }
+
     /// The weight of a bone at `translation`, at `rest` at 0.
     fn weight(&self, translation: [f32; 3], rest: [f32; 3]) -> f32 {
         let dot = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| a[k] * b[k]).sum::<f32>();
@@ -130,7 +135,8 @@ impl App {
                 return refused(format!("{} is no brow bone", self.pose_bone_name(node)));
             };
             let (at, rest) = (self.pose_local(node)?.1, c.rest[node].translation);
-            let to: [f32; 3] = std::array::from_fn(|k| at[k] + brow.up[k] * (weight - now));
+            let offset = brow.offset(weight - now);
+            let to: [f32; 3] = std::array::from_fn(|k| at[k] + offset[k]);
             let rests = (0..3).all(|k| (to[k] - rest[k]).abs() < 1e-6);
             moves.push((node, (!rests).then_some(to)));
         }

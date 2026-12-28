@@ -14,13 +14,13 @@ use crate::app::{
     tag_api,
 };
 
-struct TreeTag {
-    name: String,
-    group: String,
-    maps: BTreeSet<String>,
+pub(super) struct TreeTag {
+    pub(super) name: String,
+    pub(super) group: String,
+    pub(super) maps: BTreeSet<String>,
 }
 
-pub(crate) struct QuickTags(BTreeMap<TagKey, TreeTag>);
+pub(crate) struct QuickTags(pub(super) BTreeMap<TagKey, TreeTag>);
 
 /// Where a tag of `group` stands among others that a search finds as well
 /// as it: what is driven, held or lived in first, then the other things a

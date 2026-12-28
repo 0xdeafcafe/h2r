@@ -167,6 +167,11 @@ impl Hand for Squads {
         let zone = |z: i16| state.now.zones.get(usize::try_from(z).ok()?).map(|z| z.name());
         let more = match target {
             Target::Squad(s) => state.now.squads.get(s).and_then(|q| zone(q.zone())),
+            Target::Start(s, i) => {
+                let start = state.now.squads.get(s)?.starts.get(i)?;
+                let degrees = scenario_edit::encounters::start_facing(start)[0].to_degrees().rem_euclid(360.0);
+                Some(format!("Faces {:.0}°", degrees.round().rem_euclid(360.0)))
+            }
             Target::Area(z, _) | Target::Position(z, _) => zone(z as i16),
             _ => None,
         };
@@ -410,7 +415,7 @@ fn hint(app: &App) -> String {
     let picked = app.desk().encounter_selected();
     let name = |target| readable(app).map(|state| names::title(state, &Names::read(app, state), target).0).unwrap_or_default();
     match (app.encounters.placing, squad_of(picked)) {
-        (None, _) => "Click a member or firing point to select it.".into(),
+        (None, _) => "Drag a start to move it. End drops it to the floor. Double click an area to edit its firing points.".into(),
         (Some(Placing::Start), Some(s)) => format!("Click the ground to add one to {}.", name(Target::Squad(s))),
         (Some(Placing::Squad | Placing::Start), _) => "Click the ground to put a new squad there.".into(),
         (Some(Placing::Position), _) => match readable(app).and_then(|state| area_of(state, picked)) {

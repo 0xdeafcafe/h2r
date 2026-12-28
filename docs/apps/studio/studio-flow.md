@@ -55,7 +55,7 @@ they leave the same tab in front:
    the item builds (`app::assets::open_item`).
 2. **The command pane** (Cmd/Ctrl+K, `command.list` and `command.run`) searches
    mounted tags, extracted assets and commands. Tag queries accept
-   fuzzy names and paths, `group:` for a tag class and `in:` for a map.
+   [names, paths and initials](command-pane.md#matching), `group:` for a tag class and `in:` for a level.
 3. **A link** on another asset ("Links").
 4. **A Problems row** (`App::open_problem`).
 
@@ -307,9 +307,8 @@ Voices are assets, and a new line starts from a voice or from a sound.
 
 - **A voice is a document.** The command pane lists each
   character of `voice::dataset::CHARACTERS` and the announcer's Fish
-  Audio voice (`App::voice_asset_list`, `voice:<id>` rows), each with its
-  minutes of speech and whether it is fine-tuned
-  (`app::voices::VoiceStatus`). Opening one (`App::open_voice`) gives the
+  Audio voice (`app::voice_cast::command_names`, `voice:<id>` rows).
+  Opening one (`App::open_voice`) gives the
   [Voice screen](design/voice.md), `Doc::Voice`: its **Lines**, with a new
   one over them, and its **Set up**. A voice with no dataset opens on Set up,
   one that has one on Lines, and the voice becomes the batch's default. The

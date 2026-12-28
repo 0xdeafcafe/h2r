@@ -179,17 +179,22 @@ fn open_from(cx: &mut Cx<'_, '_>, path: &std::path::Path) {
     }
 }
 
+/// Which file the font called `name` is to be saved to, asked beside `now`.
+#[cfg(feature = "native")]
+fn ask_where(name: &str, now: &str) -> Option<std::path::PathBuf> {
+    let mut dialog = FileDialog::new().set_title(format!("Save {name} as")).set_file_name(name.to_owned());
+    if let Some(folder) = std::path::Path::new(now.trim()).parent().filter(|dir| dir.is_dir()) {
+        dialog = dialog.set_directory(folder);
+    }
+    dialog.save_file()
+}
+
 /// Where **Save font as…** writes the open font.
 #[cfg(feature = "native")]
 fn save_as(app: &mut App) {
     let fe = &app.font_edit;
     let Some(open) = &fe.open else { return };
-    let mut dialog = FileDialog::new().set_title(format!("Save {} as", open.name)).set_file_name(open.name.clone());
-    let to = std::path::Path::new(fe.save_path.trim());
-    if let Some(folder) = to.parent().filter(|dir| dir.is_dir()) {
-        dialog = dialog.set_directory(folder);
-    }
-    if let Some(out) = dialog.save_file() {
+    if let Some(out) = ask_where(&open.name, &fe.save_path) {
         let done = app.save_font_draft_as(&out);
         app.font_edit.status = Some(done.map(|()| format!("Saved to {}", out.display())));
     }

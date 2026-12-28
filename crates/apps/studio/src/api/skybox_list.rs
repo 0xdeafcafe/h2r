@@ -13,11 +13,11 @@ use crate::App;
 use crate::app::sky_list::{Arrange, Item, Turns};
 
 const ROWS: &str =
-    r#"{"layers":"[{id,name,kind,hidden,picked,left_out}]","lead":"string|null","turns":"sun|sky|picked"}"#;
+    r#"{"layers":"[{id,name,kind,hidden,picked,left_out}]","lead":"string|null","sun":"boolean","turns":"sun|sky|picked"}"#;
 
 const LIST: MethodDef = def(
     m::SKYBOX_LIST,
-    "What is in the level's sky, the nearest first, as the Sky tool lists it. Each layer of the sky document has its `id`, its `name` in words and its `kind`, whether it is `hidden` and `picked`, and in `left_out` why a build leaves it out. A level whose document has no clouds may have some in a `clds` tag: those are first, have no `id` and clouds.* changes them. `lead` is the one whose numbers show, `turns` what a drag over the sky turns",
+    "What is in the level's sky, the nearest first, as the Sky tool lists it. Each layer of the sky document has its `id`, its `name` in words and its `kind`, whether it is `hidden` and `picked`, and in `left_out` why a build leaves it out. A level whose document has no clouds may have some in a `clds` tag: those are first, have no `id` and clouds.* changes them. `lead` is the layer whose numbers show, `sun` says whether the sun is picked, `turns` what a drag over the sky turns",
     r#"{}"#,
     ROWS,
     r#"{}"#,
@@ -25,8 +25,8 @@ const LIST: MethodDef = def(
 
 const SELECT: MethodDef = def(
     m::SKYBOX_SELECT,
-    "Pick layers of the level's sky, the first of `ids` the one whose numbers show. `depth` picks the clouds of the level's `clds` tag as well. None let go of all. `show` brings the Sky tool in hand with the list in view. REFUSED for a layer that is not there",
-    r#"{"ids?":"[string]","depth?":"boolean","show?":"boolean"}"#,
+    "Pick layers of the level's sky, the first of `ids` the one whose numbers show. `depth` picks the clouds of the level's `clds` tag as well. `sun` picks the sun alone. None let go of all. `show` brings the Sky tool in hand with the list in view. REFUSED for a layer that is not there",
+    r#"{"ids?":"[string]","depth?":"boolean","sun?":"boolean","show?":"boolean"}"#,
     ROWS,
     r#"{"ids":["spire"]}"#,
 );
@@ -109,7 +109,7 @@ fn rows(app: &mut App) -> Value {
         Turns::Sky => "sky",
         Turns::Picked => "picked",
     };
-    json!({"layers": layers, "lead": lead, "turns": turns})
+    json!({"layers": layers, "lead": lead, "sun": app.sky_sun_picked(), "turns": turns})
 }
 
 fn list(app: &mut App, _: &P) -> Reply {
@@ -137,7 +137,17 @@ fn pick(app: &mut App, p: &P) -> Result<(), agent_proto::RpcError> {
 }
 
 fn select(app: &mut App, p: &P) -> Reply {
-    if p.has("ids") {
+    let show = p.bool("show")?;
+    let sun = p.bool("sun")?;
+    if sun {
+        if p.has("ids") || p.bool("depth")? {
+            return Err(err(code::INVALID_PARAMS, "Pick the sun on its own"));
+        }
+        if app.level_sky().is_none() {
+            return Err(refused("Make the level's sky yours first"));
+        }
+        app.sky_pick_sun();
+    } else if p.has("ids") {
         pick(app, p)?;
     } else if p.bool("depth")? {
         if !app.sky_items().contains(&Item::Volume) {
@@ -147,7 +157,10 @@ fn select(app: &mut App, p: &P) -> Reply {
     } else {
         app.sky_pick(Vec::new());
     }
-    if p.bool("show")? {
+    if !sun && app.sky_sun_picked() {
+        app.pairing.environment.picked = Some(crate::app::environment::SkyPick::Sky);
+    }
+    if show {
         app.open_skybox(None).map_err(refused)?;
     }
     Ok(rows(app))

@@ -804,7 +804,7 @@ impl Screen for World {
             return (variant.status)(app);
         }
         if self.player_view(app) {
-            let hint = playing(app).unwrap_or("Click the picture to play, or choose Free cam to edit the level");
+            let hint = Self::player_hint(app);
             return Status { hint: hint.to_owned(), cells: Vec::new() };
         }
         let hand = self.hand(app).status(app);
@@ -903,6 +903,16 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
 
 #[cfg(not(feature = "native"))]
 impl World {
+    fn player_hint(_app: &App) -> &'static str {
+        "Use the selected tool in the picture"
+    }
+
+    fn placement_facts(app: &App) -> Option<(String, String)> {
+        let piece = app.world.piece.as_deref()?;
+        let what = piece.strip_prefix("tag:").map_or("New entry", |_| "Piece in hand");
+        Some((place::piece_words(piece), what.to_owned()))
+    }
+
     fn variant(_app: &App) -> Option<Variant> {
         None
     }
@@ -947,6 +957,17 @@ pub(in crate::ui) fn page_level(cx: &mut Cx<'_, '_>) -> bool {
 
 #[cfg(feature = "native")]
 impl World {
+    fn player_hint(app: &App) -> &'static str {
+        crate::ui::game_view::picture_tip(app, true).does
+    }
+
+    fn placement_facts(app: &App) -> Option<(String, String)> {
+        let (rev, id, count) = app.world.last_piece.as_ref()?;
+        (*rev == app.session.world_rev()).then(|| {
+            (format!("{} placed", place::piece_words(id)), format!("{count} this session"))
+        })
+    }
+
     fn variant(app: &App) -> Option<Variant> {
         crate::ui::forge_variant::page(app)
     }

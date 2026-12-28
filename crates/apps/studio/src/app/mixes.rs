@@ -47,7 +47,7 @@ pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
 pub use editing::Editing;
 pub use game::{KindDefaults, TakeMeasure};
 pub use rich::CompareSide;
-pub use look::{Lines, Look, PlaySpeed, SoundPage};
+pub use look::{Lines, Look, Pitches, PlaySpeed, SoundPage};
 pub use looping::{Round, rounds};
 use looping::{Around, PARTS};
 #[cfg(not(feature = "native"))]

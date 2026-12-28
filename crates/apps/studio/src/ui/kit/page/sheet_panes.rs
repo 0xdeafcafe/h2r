@@ -214,7 +214,7 @@ fn tooltips(ui: &Ui, [x, y]: [f32; 2]) {
         ui,
         [x, y + 240.0],
         360.0,
-        &[("", "A tooltip on everything: name and key, what it does, or why it can’t. A tag shows its picture and facts.")],
+        &[("", "A tooltip on everything: name and key, what it does, or why it can’t. A tag shows its picture and facts. A row of a menu or a list says it in the status bar.")],
     );
 }
 
@@ -222,8 +222,7 @@ fn tooltip_face(at: [f32; 2], width: f32, height: f32) {
     let dl = theme::paint();
     let end = [at[0] + width, at[1] + height];
     bar::drop_shadow(at, end, 4.0, 12.0, 0.53, |a, b, ink| fill(&dl, a, b, ink));
-    let tint = |colour| theme::faded(theme::ink(colour), 242.0 / 255.0);
-    dl.add_rect_down(at, end, tint(t::TIP_TOP), tint(t::TIP_BASE));
+    crate::ui::kit::tips::surface(at, end);
     line(&dl, at, end, t::TIP_EDGE);
 }
 
@@ -266,7 +265,7 @@ fn surface(at: [f32; 2], size: [f32; 2], ground: [f32; 4], edge: [f32; 4]) {
 
 const MENU_WIDTH: f32 = 264.0;
 const PICKER_WIDTH: f32 = 296.0;
-const MENU_HEIGHT: f32 = 2.0 * 3.0 + 6.0 * size::MENU_ROW + 2.0 * 7.0;
+const MENU_HEIGHT: f32 = 2.0 * menu::POPUP_INSET[1] + 6.0 * size::MENU_ROW + 2.0 * menu::RULE_HEIGHT;
 #[inline(always)]
 fn picker_height() -> f32 {
     2.0 + size::SEARCH + 2.0 * 4.0 + 10.0 * size::row()
@@ -287,7 +286,7 @@ pub(super) fn popups(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
         &[
             (
                 "",
-                "A list of up to 12 opens as a menu with the choice in hand under the pointer. Longer than 12 opens the picker: a search box, then groups.",
+                "A list opens under its field, as wide, with the choice in hand marked and in sight. Longer than 12 has a search box over it.",
             ),
             (
                 "",
@@ -300,8 +299,8 @@ pub(super) fn popups(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
 
 fn sample_menu(ui: &Ui, [x, y]: [f32; 2]) {
     popup_surface([x, y], [MENU_WIDTH, MENU_HEIGHT], t::LINE);
-    ui.set_cursor_screen_pos([x + 1.0, y + 3.0]);
-    flush(ui, "sheet-menu", [MENU_WIDTH - 2.0, MENU_HEIGHT - 6.0], || {
+    ui.set_cursor_screen_pos([x + menu::POPUP_INSET[0], y + menu::POPUP_INSET[1]]);
+    flush(ui, "sheet-menu", [MENU_WIDTH - 2.0, MENU_HEIGHT - 2.0 * menu::POPUP_INSET[1]], || {
         MenuRow::new("sheet-open", "Open warthog.vehicle").icon(Icon::Open).note("Return").show(ui);
         {
             let _hover = crate::ui::kit::touch::pose(Some(Pose::Hovered));

@@ -41,11 +41,18 @@ Things that look the same share one tag. Change it and they all change. *Edits a
 4. *Change your mind*: Press *Back to shared*, or `Cmd+Z`.
 
 ## Finding anything with Cmd+K
-Begin with one of these to look for one kind of thing.
+Press `Cmd+K` or `Cmd+P` to see recent work. Type part of a name, several words or the first letters of words in a row. Try `hll` for `hinge_light_long`. A long word can have one letter missing, wrong or swapped with its neighbour.
+
+- Move with the arrows, `Page Up`, `Page Down`, `Home` or `End`. Click or press `Return` to open the result. Press `Esc` or click outside to close.
+- Press `Cmd+Return` to open a tag beside this one. Right-click for more actions.
+- Press `Tab` on a tag to find its fields or `Cmd+U` to see what uses it. Press `Backspace` with an empty search to go back.
+- Pick *Ask the assistant* at the end of the list to send what you typed. If nothing matches, it is the only choice.
+
+Begin with one of these to narrow the list.
 
 - `#` a tag, and `@` a thing in the level
 - `:` a setting of this tag, and `=` a value it has
-- `>` something ick can do, `/` a switch of ick and `?` a key
+- `>` commands and API actions, `/` a switch of ick and `?` a keyboard shortcut
 
 ## More of the level's data
 - *Strings*: Every word the game shows, in *Tag > Strings*

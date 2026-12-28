@@ -1,0 +1,13 @@
+[package]
+name = "command-search"
+description = "Rank names, initials and spelling corrections for the Studio command pane"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/command-pane.md"]
+
+[lints]
+workspace = true

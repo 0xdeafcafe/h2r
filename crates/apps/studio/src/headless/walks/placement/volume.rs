@@ -40,6 +40,77 @@ fn frame(w: &Walk<'_>, index: usize) -> Result<Frame> {
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn resize_and_link_trigger() -> Result<()> {
+    walk("trigger-properties", |run| {
+        let mut w = run.open()?;
+        w.level(MP);
+        let floor = Floor::find(&w.app, |_| true)?;
+        let index = count(&w);
+        let kills = w.app.session.volumes().context("no volumes")?.kills.clone();
+        let mut linked = kills.clone();
+        linked.push(i16::try_from(index)?);
+        let pane = "##world-properties-volume";
+        w.step("draw", |w| {
+            floor.look(w)?;
+            w.click("strip-world>##volume")?;
+            aim(w, floor.at[0])?;
+            w.input(super::Step::Down)?;
+            aim(w, floor.at[1])?;
+            w.input(super::Step::Up)?;
+            ensure!(w.app.session.selected_volume() == Some(index), "box was not selected");
+            Ok(())
+        });
+        let original = frame(&w, index)?;
+        let mut expected = original;
+        expected.size[0] += 0.75;
+        expected.origin[0] -= expected.size[0] - original.size[0];
+        w.step("move-near-face", |w| {
+            w.click("tools-world>###volume-faces")?;
+            w.click("tools-world>###volume-isolate")?;
+            ensure!(w.h.studio.viewport.volume_isolate, "Isolate stayed off");
+            w.reveal(pane, "##volume-distance-press")?;
+            w.click(&format!("{pane}>##volume-distance-press"))?;
+            w.input(super::Step::Type("0.75".into()))?;
+            w.key(Key::Enter)?;
+            ensure!(frame(w, index)? == expected, "the opposite face moved or the offset was lost");
+            w.shortcut(Key::Z, false)?;
+            ensure!(frame(w, index)? == original, "Undo did not put the near face back");
+            w.shortcut(Key::Z, true)?;
+            ensure!(frame(w, index)? == expected, "Redo did not move the near face");
+            w.click("tools-world>###volume-isolate")?;
+            w.click("tools-world>###volume-box")?;
+            ensure!(!w.h.studio.viewport.volume_faces && !w.h.studio.viewport.volume_isolate);
+            Ok(())
+        });
+        w.step("kill-on-entry", |w| {
+            w.reveal(pane, "###volume-kills")?;
+            w.click(&format!("{pane}>###volume-kills"))?;
+            ensure!(w.app.session.volumes().context("no volumes")?.kills == linked);
+            ensure!(count(w) == index + 1 && frame(w, index)? == expected);
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.session.volumes().context("no volumes")?.kills == kills);
+            ensure!(frame(w, index)? == expected);
+            w.shortcut(Key::Z, true)?;
+            ensure!(w.app.session.volumes().context("no volumes")?.kills == linked);
+            save_level(w, MP)
+        });
+        drop(w);
+        let mut w = run.open()?;
+        w.level(MP);
+        w.step("reopen", |w| {
+            ensure!(count(w) == index + 1 && frame(w, index)? == expected);
+            ensure!(w.app.session.volumes().context("no volumes")?.kills == linked);
+            floor.look(w)
+        });
+        w.step("game", |w| hand_level(w, MP, floor, json!({
+            "volume": index, "origin": expected.origin, "size": expected.size, "kill": true,
+        }), "Cross the extended near face and check that entering the box kills the player."));
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
 fn draw_trigger_volume() -> Result<()> {
     walk("trigger-volume", |run| {
         let mut w = run.open()?;
@@ -60,6 +131,11 @@ fn draw_trigger_volume() -> Result<()> {
                 "click did not take Volume"
             );
             aim(w, floor.at[0])?;
+            let picture = crate::probe::items().into_iter()
+                .find(|item| item.label == "##game-view-picture")
+                .context("missing World picture under the Volume tool")?;
+            w.check(picture.tip.contains("selected tool") && !picture.tip.contains("play"),
+                format!("Volume picture offered the wrong action: {}", picture.tip));
             w.input(super::Step::Down)?;
             aim(w, floor.at[1])?;
             w.input(super::Step::Up)?;

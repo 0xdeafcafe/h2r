@@ -306,6 +306,7 @@ impl Disc {
             n => format!("{n} things not drawn"),
         };
         let on = match (&self.on, &self.look) {
+            (On::Whole { fresh: false }, _) => "Reading the changes…",
             (On::Whole { .. }, _) if self.whole.size().is_some() => "",
             (On::Reading | On::Whole { .. }, _) | (_, None) => return "Reading it\u{2026}".to_owned(),
             (_, Some(Err(why))) => return why.clone(),

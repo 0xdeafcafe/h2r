@@ -11,12 +11,12 @@ use super::{Devices, content, copied, fact, prop, said, target_of};
 use crate::app::App;
 use crate::app::device_hub::told;
 use crate::device_build::{self, Action, Options, Target};
-use crate::devices::{Ask, Device, Kind, Sends};
+use crate::devices::{Ask, Device, Kind, Mend, Sends};
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::TextField;
+use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Len, Stick};
@@ -41,6 +41,11 @@ pub(super) struct Details {
     kept: Sends,
     sends: Sends,
     signing: Signing,
+    /// The discs of the folder they are in.
+    discs: content::Discs,
+    /// The commands one by one are shown, and which of them.
+    by_hand: bool,
+    command: usize,
     /// The Quest's other app, which shows what this computer draws.
     viewer: bool,
     /// The screen of the game's UI that Reload sends.
@@ -139,6 +144,14 @@ impl Details {
                 Ok(()) => {
                     self.error = None;
                     self.kept = self.sends.clone();
+                    // What a run stopped for was put right here.
+                    let mended = app.devices.board.runs.iter().find(|run| {
+                        let mend = run.trouble.as_ref().and_then(|t| t.mend.as_ref());
+                        matches!(mend, Some(Mend::ChooseDisc | Mend::Signing)) && app.devices.board.device(&run.device).is_some_and(|d| d.kind == kind)
+                    }).map(|run| run.device.clone());
+                    if let Some(device) = mended {
+                        let _ = app.ask_device(&Ask::Mended { device });
+                    }
                 }
                 Err(_) => {
                     // Show the saved choice again and avoid retrying a failed write every frame.
@@ -205,7 +218,9 @@ impl Devices {
             }
             row::group(ui, &format!("What goes on every {}", device.kind.words()));
             let root = self.details.root().cloned();
-            content::rows(ui, device.kind, &mut self.details.sends, root.as_deref(), cx.studio.dialogs);
+            let open_disc = cx.app.play_disc().and_then(|d| d.parent().map(std::path::Path::to_path_buf));
+            let Details { sends, discs, .. } = &mut self.details;
+            content::rows(ui, device.kind, sends, discs, root.as_deref(), open_disc.as_deref(), cx.studio.dialogs);
             if std::mem::take(&mut self.details.to_signing) {
                 ui.set_scroll_here_y(0.1);
             }
@@ -214,15 +229,20 @@ impl Devices {
             if !ui.is_any_item_active() {
                 self.details.keep(cx.app);
             }
-            self.by_hand(cx, device);
             self.over(cx, device);
+            self.by_hand(cx, device);
         });
     }
 
     /// The recipes one by one: what Play does by itself.
     fn by_hand(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         let ui = cx.ui;
-        row::group(ui, "By hand");
+        let mut open = self.details.by_hand;
+        form::band(ui, "device-by-hand", "Commands", "What Play does, one at a time, for a terminal", &mut open);
+        self.details.by_hand = open;
+        if !open {
+            return;
+        }
         if let Some(Err(why)) = &self.details.root {
             said(ui, Some(Level::Error), &format!("There is no checkout to build from. {why}"));
             return;
@@ -238,60 +258,64 @@ impl Devices {
             });
         }
         let target = if device.kind == Kind::Quest && details.viewer { Target::QuestViewer } else { target_of(device.kind) };
-        if target.supports_reload() {
+        let all: Vec<Action> = actions(target).collect();
+        details.command = details.command.min(all.len().saturating_sub(1));
+        let action = all[details.command];
+        let options = details.options(device, target, action);
+        let command = options.preview(action);
+        let signs = details.signing.problem(target, action).map(str::to_owned);
+        let off = command.as_ref().err().cloned().or(signs).or_else(|| cx.app.device_build.busy().then(|| "A command is running".to_owned()));
+        let signed = matches!(action, Action::Build | Action::Install).then(|| details.signing.summary(target, action)).unwrap_or_default();
+        let mut start = None;
+        prop("device-command", Tip::new("Command", does(target, action)).note(&signed)).form(ui, |w, _| {
+            let run = Button::new("device-command-run", "Run", does(target, action)).beside_field().off(off.as_deref());
+            let run_w = run.natural(ui);
+            let cells = [Len::REST, Len::Is(run_w), Len::Is(size::field())];
+            layout::across(ui, [w, size::field()], &cells, space::icon(), |n, cell| match n {
+                0 => {
+                    let names: Vec<&str> = all.iter().map(|a| words(*a)).collect();
+                    let combo = Combo::new("device-command", Tip::new("Command", "Which of them"), words(action), cell.width());
+                    if let Some(to) = combo.choose(ui, &names, details.command) {
+                        details.command = to;
+                    }
+                }
+                1 => {
+                    if run.width(cell.width()).show(ui) {
+                        start = Some(action);
+                    }
+                }
+                _ => {
+                    let none = command.is_err().then_some("It needs something first");
+                    if Tool::new("device-command-copy", Icon::Copy, "Copy the command", "It runs in the checkout").side(cell.width()).off(none).show(ui)
+                        && let Ok(command) = &command
+                    {
+                        copied(ui, command);
+                    }
+                }
+            });
+        });
+        said(ui, None, does(target, action));
+        match &command {
+            Ok(command) => said(ui, None, command),
+            Err(why) => said(ui, Some(Level::Info), why),
+        }
+        if action == Action::Reload {
             let tip = Tip::new("Screen", "The screen of the game's UI that Reload sends: a .yaml of content/ui/screens");
             prop("device-screen", tip).form(ui, |w, _| {
                 let browse = Button::new("device-screen-browse", "Choose…", "Picks the file").beside_field();
                 let browse_w = if cx.studio.dialogs { browse.natural(ui) + space::icon() } else { 0.0 };
                 bar::action_group_spaced(ui, space::icon(), |row| {
                     row.item(w - browse_w, |ui| TextField::new("device-screen", tip, "content/ui/screens/skulls.yaml", w - browse_w).show(ui, &mut details.screen));
-                    if browse_w > 0.0 {
-                        if row.show(browse)
-                            && let Some(path) = FileDialog::new().add_filter("UI screen", &["yaml"]).set_title("Choose a screen").pick_file()
-                        {
-                            details.screen = path.display().to_string();
-                        }
+                    if browse_w > 0.0
+                        && row.show(browse)
+                        && let Some(path) = FileDialog::new().add_filter("UI screen", &["yaml"]).set_title("Choose a screen").pick_file()
+                    {
+                        details.screen = path.display().to_string();
                     }
                 });
             });
         }
-        let mut start = None;
-        for action in actions(target) {
-            let options = details.options(device, target, action);
-            let command = options.preview(action);
-            let signs = details.signing.problem(target, action).map(str::to_owned);
-            let off = command.as_ref().err().cloned().or(signs).or_else(|| cx.app.device_build.busy().then(|| "A command is running".to_owned()));
-            let id = format!("device-by-hand-{}", action.name());
-            let signed = matches!(action, Action::Build | Action::Install).then(|| details.signing.summary(target, action)).unwrap_or_default();
-            prop(&id, Tip::new(words(action), does(target, action)).note(&signed)).form(ui, |w, _| {
-                let run = Button::new(&id, "Run", does(target, action)).beside_field().off(off.as_deref());
-                let run_w = run.natural(ui);
-                let mut launch = false;
-                if let Ok(command) = &command {
-                    let cells = [Len::Is(run_w), Len::Is(size::field()), Len::REST];
-                    let copy_id = format!("{id}-copy");
-                    layout::across(ui, [w, size::field()], &cells, space::icon(), |n, cell| match n {
-                        0 => launch = run.width(cell.width()).show(ui),
-                        1 => {
-                            if Tool::new(&copy_id, Icon::Copy, "Copy the command", "It runs in the checkout").side(cell.width()).show(ui) {
-                                copied(ui, command);
-                            }
-                        }
-                        _ => {
-                            cell.stick(Stick::Left, [cell.width(), ui.text_line_height()]).draw(ui, |area| {
-                                words::coloured(ui, t::DIM, words::fit(ui, command, area.width()));
-                            });
-                        }
-                    });
-                } else {
-                    launch = run.width(run_w.min(w)).show(ui);
-                }
-                if launch {
-                    start = Some((options, action));
-                }
-            });
-        }
-        if let Some((options, action)) = start {
+        if let Some(action) = start {
             details.keep(cx.app);
             details.error = cx.app.device_build.start(options, action).err();
             if details.error.is_none() {
@@ -306,25 +330,25 @@ impl Devices {
 
     fn over(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         let ui = cx.ui;
-        row::group(ui, "Start over");
         let busy = cx.app.devices.under_way(&device.id).is_some().then_some("The game is on its way there");
-        let does = "The next Play builds everything anew and sends all of it, which takes much longer";
-        prop("device-clean", Tip::new("Build it all again", does)).form(ui, |_, _| {
-            if Button::new("device-clean", "Clean", does).beside_field().off(busy).show(ui)
-                && self.ask(cx.app, &device.id, &Ask::Clean { device: device.id.clone() })
-            {
-                crate::ui::toast::push(format!("The next Play on {} starts from nothing", device.name));
-            }
+        let anew = "The next Play builds everything again and sends all of it, which takes much longer";
+        let gone = "It leaves the list until it is found again, and is linked again the next time. What is on it stays";
+        let (mut clean, mut forget) = (false, false);
+        prop("device-over", Tip::new("Start over", "For when something on it is stuck")).form(ui, |_, _| {
+            bar::action_group_spaced(ui, space::icon(), |row| {
+                clean = row.show(Button::new("device-clean", "Build it all again", anew).beside_field().off(busy));
+                forget = row.show(Button::new("device-forget", "Forget this device", gone).beside_field().off(busy));
+            });
         });
-        let does = "It leaves the list until it is found again, and can't be followed until it is set up again. What is on it stays";
-        prop("device-forget", Tip::new("Forget this device", does)).form(ui, |_, _| {
-            if Button::new("device-forget", "Forget", does).beside_field().off(busy).show(ui) && self.ask(cx.app, "", &Ask::Forget { device: device.id.clone() }) {
-                if cx.app.devices.goes().device.as_deref() == Some(device.id.as_str()) {
-                    self.details.error = cx.app.play_on(None).err();
-                }
-                cx.app.devices.picked = None;
+        if clean && self.ask(cx.app, &device.id, &Ask::Clean { device: device.id.clone() }) {
+            crate::ui::toast::push(format!("The next Play on {} starts from nothing", device.name));
+        }
+        if forget && self.ask(cx.app, "", &Ask::Forget { device: device.id.clone() }) {
+            if cx.app.devices.goes().device.as_deref() == Some(device.id.as_str()) {
+                self.details.error = cx.app.play_on(None).err();
             }
-        });
+            cx.app.devices.picked = None;
+        }
         if let Some(when) = cx.app.device_build.done(target_of(device.kind), Action::Install).map(|d| told::ago(d.at)) {
             fact(ui, "device-installed", "Installed by hand", "When Install last ended well", &when);
         }

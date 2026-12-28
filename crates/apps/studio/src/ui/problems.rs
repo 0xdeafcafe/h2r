@@ -11,7 +11,8 @@ use std::collections::{HashMap, HashSet};
 use dear_imgui_rs::{ListClipper, Ui};
 
 use crate::api::checks::Severity;
-use crate::app::problems::level::Target;
+use crate::app::problems::level::{self as level_checks, Target};
+use crate::app::problems::unpackaged;
 use crate::app::panel_state::Panel;
 use crate::app::problems::{Problem, SOURCES, source_label};
 use crate::app::{Action, App, bsp_problems, flag_rules, rebuild, xbox};
@@ -99,7 +100,9 @@ fn grouped(rows: &[Problem], keep: impl Fn(&Problem) -> bool) -> Vec<Vec<usize>>
     let mut groups = Vec::<Vec<usize>>::new();
     for (i, p) in rows.iter().enumerate().filter(|(_, p)| keep(p)) {
         let single = (p.area == bsp_problems::AREA).then_some(i);
-        let key = (p.source, &p.area, &p.code, p.severity.name(), &p.message, single);
+        // A level check's code goes on with what it is about.
+        let code = if p.area == level_checks::AREA { p.code.split('.').next().unwrap_or_default() } else { &p.code };
+        let key = (p.source, &p.area, code, p.severity.name(), &p.message, single);
         let pos = *keys.entry(key).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1
@@ -116,16 +119,22 @@ fn place(p: &Problem) -> &str {
 
 /// A row's link: its words and what it does. Empty for a finding that
 /// names nothing to go to.
-fn fix(p: &Problem) -> (String, &'static str) {
+fn fix(app: &App, p: &Problem) -> (String, &'static str) {
     let goes = |words: &str, does| (words.to_owned(), does);
     if p.area == bsp_problems::AREA {
         return goes("Fix", "Correct this structure assignment in one undo step");
+    }
+    if p.area == unpackaged::AREA {
+        let words = format!("Add to {}", app.package_name(&app.write_target_name()));
+        return (words, "Saves this one's changes into the package edits go to, and no other's");
     }
     match Target::of(p) {
         Some(Target::Start(_)) => return goes("Move it out", "Looks for nearby clear floor, moves the start in one undo step and checks it again"),
         Some(Target::Pair(..)) => return goes("Show both", "Selects both pieces of scenery in the level"),
         Some(Target::Lighting) => return goes("Bake level", "Opens Lightmaps for the current level"),
         Some(Target::Gap(_)) => return goes("Show the gap", "Frames the disconnected part of the walkable floor"),
+        Some(Target::Trap(_)) => return goes("Show me", "Frames the place players can drop to and not walk back from"),
+        Some(Target::Area(_)) => return goes("Bake this area", "Bakes the light of this BSP now, as the level was last saved"),
         None => {}
     }
     if p.area == flag_rules::AREA {
@@ -151,6 +160,7 @@ fn fix(p: &Problem) -> (String, &'static str) {
         Some("tag") if p.field.is_some() => return goes("Show the field", "Opens the tag at the field"),
         Some("tag") => return goes("Open the tag", "Opens the tag"),
         Some("package") => return goes("Open the package", "Opens the package"),
+        Some("item") => return goes("Open the package", "Opens the package that lists the item"),
         Some(_) => return goes("Show it", "Shows what it is about"),
         None => {}
     }
@@ -178,17 +188,20 @@ enum Line<'a> {
 /// search over the list of findings.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
     let ui = cx.ui;
-    let [w, h] = cx.room;
     st.shown.clear();
+    cx.app.poll_problem_floor();
     let pick = cx.app.problems.pick_for_view.take()
         .and_then(|pick| cx.app.problems.rows.iter().position(|row| *row == pick));
-    if !cx.app.problems.checked && cx.app.problems.rows.is_empty() {
-        states::pane(ui, &cx.app.panel_state(Panel::Problems), "problems-none", Icon::Warning, [w, h]);
-        return;
-    }
+    let unread = !cx.app.problems.checked && cx.app.problems.rows.is_empty();
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     dock.top(size::PANE_TOOLS, |area| tools(cx, st, area.paint(t::WINDOW).width()));
-    dock.fill(|area| list(cx, st, area.size(), pick));
+    dock.fill(|area| {
+        if unread {
+            states::pane(ui, &cx.app.panel_state(Panel::Problems), "problems-none", Icon::Warning, area.size());
+        } else {
+            list(cx, st, area.size(), pick);
+        }
+    });
 }
 
 fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
@@ -291,7 +304,7 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2], pick: Option
     if let Some((by, down)) = st.sorted {
         let key = |g: &Vec<usize>| {
             let p = &problems.rows[g[0]];
-            [p.message.to_lowercase(), place(p).to_lowercase(), fix(p).0][by.min(2)].clone()
+            [p.message.to_lowercase(), place(p).to_lowercase(), fix(cx.app, p).0][by.min(2)].clone()
         };
         groups.sort_by_cached_key(key);
         if !down {
@@ -365,13 +378,13 @@ fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut P
         && let Some(i) = st.menu
         && let Some(p) = problems.get(i)
     {
-        menu_rows(ui, p, i, actions);
+        menu_rows(ui, app, p, i, actions);
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn one(ui: &Ui, app: &App, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, actions: &mut Vec<Action>, focused: bool) {
-    let (words, does) = fix(p);
+    let (words, does) = fix(app, p);
     let more: Vec<String> = [Some(p.code.clone()), p.asset.clone(), p.field.as_ref().map(|f| format!("field {f}")), p.path.clone()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
     let (id, more) = (format!("problem-{i}"), more.join("\n"));
     let row = Finding::new(&id, level(p.severity), &p.message, place(p)).does(&more).fix(&words, does).inside(inside).selected(st.selected == Some(i), focused);
@@ -404,20 +417,21 @@ fn one(ui: &Ui, app: &App, p: &Problem, i: usize, inside: bool, st: &mut Problem
 
 fn repair(p: &Problem, i: usize) -> Action {
     match Target::of(p) {
-        Some(Target::Start(_)) => Action::MoveBlockedStart(p.clone()),
+        Some(Target::Start(_) | Target::Area(_)) => Action::RepairProblem(p.clone()),
+        _ if p.area == unpackaged::AREA => Action::RepairProblem(p.clone()),
         _ if p.area == bsp_problems::AREA => Action::FixBsps(p.field.clone()),
         _ if p.area == flag_rules::AREA => Action::FixLeftOutFlags,
         _ => Action::OpenProblem(i),
     }
 }
 
-fn menu_rows(ui: &Ui, p: &Problem, i: usize, actions: &mut Vec<Action>) {
-    let (words, does) = fix(p);
+fn menu_rows(ui: &Ui, app: &App, p: &Problem, i: usize, actions: &mut Vec<Action>) {
+    let (words, does) = fix(app, p);
     let why = words.is_empty().then_some("It names no tag, file or page to open");
     if MenuRow::new("problem-open", "Go to it").does("Opens what it is about").off(why).show(ui) {
         actions.push(Action::OpenProblem(i));
     }
-    if (matches!(p.area.as_str(), bsp_problems::AREA | flag_rules::AREA) || matches!(Target::of(p), Some(Target::Start(_)))) && MenuRow::new("problem-fix", &words).does(does).show(ui) {
+    if (matches!(p.area.as_str(), bsp_problems::AREA | flag_rules::AREA | unpackaged::AREA) || matches!(Target::of(p), Some(Target::Start(_) | Target::Area(_)))) && MenuRow::new("problem-fix", &words).does(does).show(ui) {
         actions.push(repair(p, i));
     }
     menu::rule(ui);
@@ -468,6 +482,8 @@ mod tests {
     /// names nothing has none.
     #[test]
     fn a_finding_links_to_what_it_is_about() {
+        let app = App::new();
+        let fix = |p: &Problem| super::fix(&app, p);
         let bare = Problem {
             source: "check", area: "models".into(), code: "x".into(), severity: Severity::Error,
             message: "x".into(), target: String::new(), asset: None,
@@ -481,6 +497,13 @@ mod tests {
         assert_eq!(fix(&Problem { at: Some((12, 1)), ..bare.clone() }).0, "Go to line 12");
         assert_eq!(fix(&Problem { tool: Some(crate::app::ToolKind::Hud), ..bare.clone() }).0, "Open HUD");
         assert_eq!(fix(&Problem { area: flag_rules::AREA.into(), ..bare.clone() }).0, "Fix all flags");
-        assert_eq!(fix(&Problem { area: "jobs".into(), path: Some("/a/b.log".into()), ..bare }).0, "Open the log");
+        assert_eq!(fix(&Problem { area: "jobs".into(), path: Some("/a/b.log".into()), ..bare.clone() }).0, "Open the log");
+        let level = |code: &str| Problem { area: level_checks::AREA.into(), code: code.into(), ..bare.clone() };
+        assert_eq!(fix(&level("start.14.0.0.0")).0, "Move it out");
+        assert_eq!(fix(&level("area.2")).0, "Bake this area");
+        assert_eq!(fix(&level("trap.0")).0, "Show me");
+        let tag = Problem { area: unpackaged::AREA.into(), ..bare.clone() };
+        assert!(fix(&tag).0.starts_with("Add to "));
+        assert!(matches!(repair(&tag, 0), Action::RepairProblem(_)));
     }
 }

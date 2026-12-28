@@ -10,6 +10,9 @@ use super::curve::{Curves, Did, Of};
 use super::film::Film;
 use super::line::{Line, curve_words, edit};
 use super::plain::{Plainly, TagAsked, TagRow, WIDE, back, field};
+use super::value::drawn;
+use crate::app::Action;
+use crate::app::effect_edit::EffectAction;
 use crate::app::fx::way;
 use crate::app::tag_api;
 use crate::fields::row::is_angle;
@@ -19,15 +22,19 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, Number, Vector, note};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::parts::{Run, leaf, opens, row, words_in};
 use crate::ui::screens::pick::Pick;
+use crate::ui::screens::tag::side::Panes;
 use crate::ui::shell::Cx;
 
 const PMOV: FourCC = FourCC(*b"pmov");
 const LSND: FourCC = FourCC(*b"lsnd");
 const NOWHERE: &str = "Where the effect is";
+/// The things that use it the pane lists. The rest are in the Used by pane.
+const USERS: usize = 6;
 
 const COMES_OUT: [CurveName; 3] = [CurveName::SpawnRate, CurveName::Lifespan, CurveName::Speed];
 const LIFE: [CurveName; 4] = [CurveName::Size, CurveName::Spin, CurveName::Tint, CurveName::Alpha];
@@ -43,6 +50,7 @@ pub(super) struct Side {
     own: bool,
     own_more: bool,
     first_event_open: bool,
+    used: bool,
     emitter: usize,
     of: Option<ItemId>,
 }
@@ -52,7 +60,7 @@ impl Default for Side {
         Self {
             curves: Curves::default(), run: Run::default(), pick: Pick::default(),
             open: [true, true, true, false, false], particles: true, own: true,
-            own_more: false, first_event_open: false, emitter: 0, of: None,
+            own_more: false, first_event_open: false, used: true, emitter: 0, of: None,
         }
     }
 }
@@ -89,7 +97,7 @@ fn does(curve: CurveName) -> &'static str {
 }
 
 impl Side {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: &Open, line: &mut Line, film: &Film, live: bool) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: &Open, line: &mut Line, film: &Film, live: bool, beside: &Panes) {
         self.run.settle(cx.ui);
         self.curves.settle(cx.ui);
         let ask = std::mem::take(&mut line.wants_tag);
@@ -100,13 +108,13 @@ impl Side {
         match (picked.as_slice(), line.event()) {
             ([one], _) => self.item(cx, open, *one, film, ask, live),
             ([], Some(0)) => {
-                self.effect(cx, open);
+                self.effect(cx, open, beside);
                 if opens(cx.ui, "effect-first-event", "Event", "", &mut self.first_event_open) {
                     self.event(cx, open, 0);
                 }
             }
             ([], Some(event)) => self.event(cx, open, event),
-            ([], None) => self.effect(cx, open),
+            ([], None) => self.effect(cx, open, beside),
             (many, _) => {
                 words_in(cx.ui, &format!("{} things are picked. Pick one to see its values", many.len()));
                 let ui = cx.ui;
@@ -298,10 +306,18 @@ impl Side {
         let near = (curve.off > 1e-3).then(|| format!("Its keys come within {} of the game's own line", super::value::number(curve.off * unit.by)));
         let tip = Tip::new(words, does(curve.id.curve)).note(near.as_deref().unwrap_or(""));
         let id = format!("effect-curve-{:x}", super::line::code(super::line::Part::Curve(curve.id)));
-        let of = Of { id: &id, tip, shape: &curve.shape, line, unit, drive: curve.drive, off: open.off, wide: false };
+        let was = source.was[n].as_ref();
+        let was_words = was.map(|w| drawn(&w.shape, &w.line, unit, None).shown);
+        let of = Of { id: &id, tip, shape: &curve.shape, line, unit, drive: curve.drive, off: open.off, was: was_words.as_deref(), wide: false };
         match self.curves.row(cx.ui, &mut self.run, &of) {
             Some(Did::Shape(shape, run)) => cx.actions.push(edit(open.tag, Edit::Curve { at: curve.id, shape }, run)),
             Some(Did::Drive(by)) => cx.actions.push(edit(open.tag, Edit::Drive { at: curve.id, by }, None)),
+            Some(Did::Back) => {
+                let Some(was) = was else { return };
+                let mut edits = vec![Edit::Function { at: curve.id, bytes: was.bytes.clone() }];
+                edits.extend(was.drive.filter(|by| Some(*by) != curve.drive).map(|by| Edit::Drive { at: curve.id, by }));
+                cx.actions.push(Action::Effect(EffectAction::Edit { tag: open.tag, edits, run: None }));
+            }
             None => {}
         }
     }
@@ -357,10 +373,10 @@ impl Side {
             }
         });
         let tip = Tip::new("Repeats", "What loops the effect goes back to this event");
-        let mut on = open.line.loops_to == event;
+        let mut on = open.line.loops && open.line.loops_to == event;
         row(ui, false, &Property { id: "effect-loops", tip, off: open.off, ..Property::default() }, |_| {
-            if check(ui, "effect-loops-here", &Tip::new("From here", tip.does), &mut on, false, open.off) && on {
-                to = Some(Edit::LoopTo { event });
+            if check(ui, "effect-loops-here", &Tip::new("From here", tip.does), &mut on, false, open.off) {
+                to = Some(if on { Edit::LoopTo { event } } else { Edit::PlayOnce });
             }
         });
         if let Some(to) = to {
@@ -369,7 +385,7 @@ impl Side {
         }
     }
 
-    fn effect(&mut self, cx: &mut Cx<'_, '_>, open: &Open) {
+    fn effect(&mut self, cx: &mut Cx<'_, '_>, open: &Open, beside: &Panes) {
         let ui = cx.ui;
         for note in open.notes.iter().filter(|n| n.item.is_none()) {
             feedback::message(ui, Level::Warning, &note.what, ui.content_region_avail()[0]);
@@ -384,17 +400,27 @@ impl Side {
         };
         row(ui, false, &Property { id: "effect-kind", tip: Tip::new("Kind", "What the tag is"), ..Property::default() }, |_| note(ui, &kind));
         if !opens(ui, "effect-own", "Effect", "", &mut self.own) {
-            return;
+            return self.used_by(cx, open, beside);
         }
         let names: Vec<String> = open.line.events.iter().map(|e| if e.start < effect_edit::TICK * 0.5 { "The start".to_owned() } else { format!("{:.2} s", e.start) }).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let tip = Tip::new("Repeats from", "Where it goes back to when what plays it loops it");
-        row(ui, false, &Property { id: "effect-repeats", tip, off: open.off, ..Property::default() }, |w| {
-            let shown = names.get(open.line.loops_to).copied().unwrap_or("The start");
-            if let Some(event) = Combo::new("effect-repeats-list", tip, shown, w).off(open.off).choose(ui, &names, open.line.loops_to) {
-                cx.actions.push(edit(open.tag, Edit::LoopTo { event }, None));
+        let tip = Tip::new("Repeats", "It goes back and plays on for as long as what plays it wants it");
+        let mut repeats = open.line.loops;
+        let off = open.off.or(open.line.events.is_empty().then_some("There is nothing in it to repeat yet"));
+        row(ui, false, &Property { id: "effect-repeat", tip, off, ..Property::default() }, |_| {
+            if check(ui, "effect-repeat-on", &tip, &mut repeats, false, off) {
+                cx.actions.push(edit(open.tag, if repeats { Edit::LoopTo { event: 0 } } else { Edit::PlayOnce }, None));
             }
         });
+        let tip = Tip::new("Repeats from", "Where it goes back to when what plays it loops it");
+        if open.line.loops && names.len() > 1 {
+            row(ui, false, &Property { id: "effect-repeats", tip, off: open.off, ..Property::default() }, |w| {
+                let shown = names.get(open.line.loops_to).copied().unwrap_or("The start");
+                if let Some(event) = Combo::new("effect-repeats-list", tip, shown, w).off(open.off).choose(ui, &names, open.line.loops_to) {
+                    cx.actions.push(edit(open.tag, Edit::LoopTo { event }, None));
+                }
+            });
+        }
         let tip = Tip::new("Hum", "The sound that goes on for as long as the effect does");
         let now = open.line.sound.as_ref().map_or("", |s| s.path.as_str());
         let asked = TagRow { id: "effect-hum", tip, now, groups: &[LSND], path: "looping_sound", off: open.off, ask: false }.show(cx, open.tag, &mut self.pick);
@@ -412,6 +438,30 @@ impl Side {
                     cx.actions.push(edit(open.tag, Edit::EffectField { field: f.field.to_owned(), value }, run));
                 }
             }
+        }
+        self.used_by(cx, open, beside);
+    }
+
+    /// The things that play it, each a press away.
+    fn used_by(&mut self, cx: &mut Cx<'_, '_>, open: &Open, beside: &Panes) {
+        let count = beside.note("used-by").unwrap_or_default();
+        if !opens(cx.ui, "effect-used-by", "Used by", &count, &mut self.used) {
+            return;
+        }
+        let users = beside.users(USERS);
+        if users.is_empty() {
+            words_in(cx.ui, "nothing yet");
+        }
+        for (n, user) in users.iter().enumerate() {
+            let hit = Row::new(&format!("effect-user-{n}"), &user.name).icon(user.icon).note(&user.does).does("Opens it. With Command it opens beside this one").show(cx.ui);
+            if hit.clicked
+                && let Some(entry) = cx.app.shown_tags().tag(open.tag).cloned()
+            {
+                beside.open_user(cx, &entry, user);
+            }
+        }
+        if users.len() == USERS {
+            words_in(cx.ui, "The Used by pane has all of them");
         }
     }
 }

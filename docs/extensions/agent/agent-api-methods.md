@@ -160,7 +160,7 @@ connection to hold `session.claim`.
 | `sim.vehicle.seats` | read | [Vehicle seats and entry labels](agent-api-sim.md#simvehicleseats) |
 | `sim.*` | read or act | [`sim`](agent-api-sim.md#sim-simulated-players-and-direct-state) |
 | `probe.spawns` | read | [Player starting locations](agent-api.md#probespawns) |
-| `forge.status`, `forge.things`, `forge.doc`, `forge.log`, `forge.propose`, `forge.input`, `forge.look`, `forge.look.set`, `forge.status.monitors`, `forge.ground`, `forge.ground.build`, `forge.nav`, `forge.waves`, `forge.waves.test`, `forge.pieces` | read or act | [Local Forge session](agent-api-modes.md#local-forge-session) |
+| `forge.status`, `forge.things`, `forge.doc`, `forge.log`, `forge.propose`, `forge.input`, `forge.tool`, `forge.look`, `forge.look.set`, `forge.status.monitors`, `forge.ground`, `forge.ground.build`, `forge.nav`, `forge.waves`, `forge.waves.test`, `forge.pieces` | read or act | [Local Forge session](agent-api-modes.md#local-forge-session) |
 | `forge.capacity`, `forge.probe` | read, act | [Forge probes](agent-api-modes.md#forge-probes) |
 | `firefight.state`, `firefight.kit` | read | [Firefight](agent-api-modes.md#firefight) |
 | `firefight.command` | act | [Firefight](agent-api-modes.md#firefight) |

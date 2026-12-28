@@ -367,37 +367,12 @@ have no right column and no Game):
   **Cinematics**
   ([cinematics.md](cinematics.md)) and **Pending** are
   tabs beside Game in Level.
-**Command pane.** Cmd/Ctrl+K or Cmd/Ctrl+P searches everything with a name,
-runs any command and sends what nothing names to the agent
-(`ui/palette.rs` over `command.list` and `command.run`,
-[frame-content.md](frame-content.md#command-pane)). How it looks and its
-keys are the kit's ([component-kit.md](component-kit.md#command-pane)).
-
-- **Order.** With a tag open (the Tags tool or a tag document in front) its
-  fields come first, then the other kinds by their best row. Recent places
-  and commands that ran rise among fuzzy matches. Tags that match as well
-  as each other come by what they are (`quick_open::standing`): vehicles,
-  weapons and characters, then other objects, then models, then the rest.
-  With several words, each
-  must start a word of the row (fields and tags keep their own matching).
-- **Field rows** (`fields::find`, the field panel's search). Words match
-  the label, the name, the path, the description, the type words, choice
-  and switch names, and the value text (a number, a choice, the switches
-  on, a referenced tag's name, a list's size). Hits are ranked: the label
-  word for word, the label, the name or path, the value, then the other
-  text; the walk's order within each. Return runs `tag.view {tag, field}`:
-  the Tags tool shows the field from the root, opens its lists, scrolls to
-  it and clears the panel's filters.
-
-| Prefix | Search |
-|---|---|
-| `#` | Tags in mounted maps, the extracted tree and active packages. The Disc browser's `group:` and `in:` filters work here. |
-| `@` | Objects in the open level. Return selects the placement. |
-| `:` | The open tag's fields; all of them with nothing typed. |
-| `=` | The open tag's fields, by value only (`=plasma`, `=0.5`). |
-| `>` | Commands, settings, the panes to go to, and the actions registered with the Studio agent API. |
-| `/` | What is on or off (`catalogue::Def::switch`), with which way it stands. |
-| `?` | Every key of the shortcut table. |
+**Command pane.** Cmd/Ctrl+K or Cmd/Ctrl+P opens one
+[ranked list](command-pane.md) over the workspace and available commands.
+The [kit](component-kit.md#command-pane) draws the visible rows.
+The [socket](agent-api/agent-api.md#command-pane) lists and runs the same
+destinations. An open tag contributes its fields by label, path and value.
+Picking a field brings it into view and clears the field panel's filters.
 
 ### The browser
 

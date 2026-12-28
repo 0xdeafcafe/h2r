@@ -172,9 +172,23 @@ impl App {
         from_ms: u64,
         region_ms: Option<(u64, u64)>,
     ) -> Result<Started, SoundError> {
+        self.sound_play_at_speed(id, range, permutation, from_ms, region_ms, 1.0)
+    }
+
+    /// Play a tag at another speed while keeping seeks and the displayed
+    /// playhead in the source clip's time.
+    pub(crate) fn sound_play_at_speed(
+        &mut self,
+        id: TagId,
+        range: usize,
+        permutation: usize,
+        from_ms: u64,
+        region_ms: Option<(u64, u64)>,
+        speed: f32,
+    ) -> Result<Started, SoundError> {
         let clip = self.sound_clip(id, range, permutation)?;
         let out = self.audition.output()?;
-        let rate = out.rate();
+        let rate = (out.rate() as f32 / speed).round().max(1.0) as u32;
         let frame = |ms: u64| (ms.saturating_mul(u64::from(rate)) / 1000) as usize;
         out.play_looped(
             clip.stereo(rate).into(),
@@ -184,6 +198,7 @@ impl App {
         let output = out.name();
         self.audition.draft = None;
         self.audition.now = Some((id, range, permutation));
+        self.audition.clip_clock = Some(rate);
         Ok(Started {
             frames: clip.frames(),
             rate: clip.rate,

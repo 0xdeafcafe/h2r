@@ -202,6 +202,30 @@ impl Spectra {
     }
 }
 
+/// The spectrograms of a take that is on no tracks, a side of it each.
+#[derive(Default)]
+pub struct Pitches(Spectra);
+
+impl Pitches {
+    /// How long a frame may spend on them.
+    const SPEND: std::time::Duration = std::time::Duration::from_millis(6);
+
+    /// Frames `from` to `to` of side `side`, whose sound is `audio`, and
+    /// whether all of it is worked out.
+    pub fn picture(&mut self, side: u64, audio: &Audio, [from, to]: [f64; 2], [width, height]: [usize; 2]) -> Result<(Arc<Picture>, bool), String> {
+        let look = Look::default();
+        let [low_hz, high_hz] = look.ends(audio.rate());
+        let view = View { from, to, width, height, low_hz, high_hz, scale: look.scale };
+        self.0.picture(side, audio, view, vec![1.0; width])
+    }
+
+    /// Work on what is not done yet. Whether it all is.
+    pub fn work(&mut self) -> bool {
+        let began = timeline::host_clock::Instant::now();
+        self.0.work(&mut || began.elapsed() < Self::SPEND)
+    }
+}
+
 impl Kept {
     fn draw(&mut self, colours: &[[u8; 4]]) {
         let levels = self.of.picture(&self.view);

@@ -15,6 +15,7 @@ mod asset_join;
 mod assets;
 mod face;
 mod film;
+mod drawn;
 mod geometry;
 mod gameplay;
 mod landscape;

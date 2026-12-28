@@ -136,7 +136,7 @@ fn mine(app: &App) -> Vec<Group> {
     let mut sound = Group::new("sound", "Sound", Icon::Sound, "Lines, music and noises", "none");
     let heard = |c: &Clip| match &c.what {
         What::Dialogue(_) => "line",
-        What::Sound(Sound { source: SoundSource::Tag { looped: false, .. }, .. }) => "noise",
+        What::Sound(Sound { source: SoundSource::Tag { looped: false, .. }, .. }) => "noises",
         _ => "music",
     };
     sound.entries = clips(Kind::Sound, Icon::Sound, "Music, or a noise").chain(clips(Kind::Dialogue, Icon::Mic, "A line somebody says")).collect();

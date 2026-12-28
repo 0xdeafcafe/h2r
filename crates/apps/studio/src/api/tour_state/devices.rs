@@ -167,7 +167,7 @@ pub(super) fn apply(app: &mut App, pose: Devices) {
         stand_in::give(app, board(pose));
         let setup = matches!(pose, Devices::Setup);
         app.devices.tour = Some(TourDevices {
-            computer: "Work Mac (stand-in)",
+            computer: "Work computer (stand-in)",
             ticked: if matches!(pose, Devices::List) { &["tour-stand-in-0", "tour-stand-in-6"] } else { &[] },
             setup_team: setup.then_some("M6T9KL2"),
             setup_log: if setup {
@@ -243,7 +243,7 @@ mod tests {
         let mut app = App::new();
         apply(&mut app, Devices::Setup);
         let fixture = app.devices.tour.as_ref().unwrap();
-        assert_eq!(fixture.computer, "Work Mac (stand-in)");
+        assert_eq!(fixture.computer, "Work computer (stand-in)");
         assert_eq!(fixture.setup_team.unwrap().len(), 7);
         assert_eq!(fixture.setup_log.len(), 4);
         assert_eq!(app.devices.picked.as_deref(), Some("phone"));

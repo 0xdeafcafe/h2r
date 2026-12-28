@@ -18,7 +18,7 @@ const PROBLEMS: &str = "win:###pane-window-problems";
 fn the_top_pane_can_ask_for_height_without_changing_the_column_width() {
     let preview = Pane::new("preview", "Preview", crate::ui::kit::icon::Icon::Show, Place::Right);
     let changes = Pane::new("changes", "Changes", crate::ui::kit::icon::Icon::Undo, Place::Below);
-    let mut items = [Item { pane: preview, kind: Kind::Own }, Item { pane: changes, kind: Kind::Own }];
+    let mut items = [Item { pane: preview, kind: Kind::Own, leads: true }, Item { pane: changes, kind: Kind::Own, leads: true }];
     let groups = [Group { place: Place::Right, here: vec![0], on: 0 }, Group { place: Place::Below, here: vec![1], on: 0 }];
     assert_eq!(usual(&items, &groups, Place::Below, 768.0), changes.size);
     items[0].pane.top_height = Some(size::TAG_PREVIEW);
@@ -69,6 +69,18 @@ impl Rig {
         self.h.scene.find(target).ok().map(|(r, _)| r)
     }
 
+    fn drag(&mut self, from: [f32; 2], by: [f32; 2]) {
+        self.step(Step::Move(format!("{},{}", from[0], from[1])));
+        self.step(Step::Down);
+        self.step(Step::Move(format!("{},{}", from[0] + by[0], from[1] + by[1])));
+        self.step(Step::Up);
+    }
+
+    fn drag_item(&mut self, target: &str, by: [f32; 2]) {
+        let [left, top, right, bottom] = self.rect(target).expect(target);
+        self.drag([(left + right) * 0.5, (top + bottom) * 0.5], by);
+    }
+
     fn has(&self) -> Part {
         self.h.studio.shell.has
     }
@@ -98,8 +110,8 @@ fn no_page_with_a_pane_of_its_own_at_the_left_starts_on_the_library() {
     let shell = Shell::new();
     let mut had = Vec::new();
     for (n, screen) in shell.screens.iter().enumerate() {
-        let shared = shell.shared.iter().enumerate().map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i) });
-        let own = screen.panes(&app).into_iter().map(|pane| Item { pane, kind: Kind::Own });
+        let shared = shell.shared.iter().enumerate().map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i), leads: true });
+        let own = screen.panes(&app).into_iter().map(|pane| Item { pane, kind: Kind::Own, leads: true });
         let items: Vec<Item> = shared.chain(own).collect();
         let here: Vec<usize> = (0..items.len()).filter(|&i| items[i].pane.place == Place::Left).collect();
         let front = &items[here[shell.starts(Some(n), Place::Left, &items, &here)]];
@@ -203,6 +215,166 @@ fn the_pin_docks_a_pane_and_puts_it_away() {
     assert_eq!(rig.rect("win:###screen-shortcuts"), Some(page));
 }
 
+#[test]
+fn dragging_the_open_output_edge_and_pinning_on_the_first_press() {
+    let mut rig = Rig::new().expect("headless Studio");
+    let output = "win:###pane-window-jobs";
+    let page = "win:###screen-shortcuts";
+    let before = rig.rect(page).unwrap();
+    rig.click("##edge-row>###edge-jobs");
+    let [x, y, right, bottom] = rig.rect(output).unwrap();
+    rig.drag([(x + right) * 0.5, y + size::PANE_GAP * 0.5], [0.0, -72.0]);
+    let grown = rig.rect(output).expect("a drag keeps the drawer open");
+    assert!((grown[1] - (y - 72.0)).abs() <= 2.0, "{grown:?}, was {y} to {bottom}");
+    assert_eq!(rig.rect(page), Some(before));
+    rig.click("##jobs-Pin");
+    assert_eq!(rig.app.frame.drawer, Some(Drawer::Jobs));
+    let docked = rig.rect(output).unwrap();
+    assert_eq!(docked[3] - docked[1], grown[3] - grown[1]);
+    assert!(rig.rect(page).unwrap()[3] < before[3]);
+}
+
+#[test]
+fn each_side_drawer_keeps_its_size_when_it_docks_and_resets_at_the_grip() {
+    let page = "win:###screen-shortcuts";
+    let grip = "##drawer-grip-places";
+    for (side, edge, drag) in [
+        (Place::Left, "##edge-side>###edge-places", [64.0, 0.0]),
+        (Place::Right, "##edge-row>###edge-places", [-64.0, 0.0]),
+    ] {
+        let mut rig = Rig::new().expect("headless Studio");
+        rig.app.frame.panes.edit("shortcuts").dock("places", side, Place::Left);
+        rig.wait();
+        rig.click("##places-Hide");
+        let document = rig.rect(page).unwrap();
+        rig.click(edge);
+        let width = |rig: &Rig| {
+            let [left, _, right, _] = rig.rect(PLACES).expect("Places stays open");
+            right - left
+        };
+        let usual = width(&rig);
+        rig.drag_item(grip, drag);
+        assert_eq!(width(&rig), usual + 64.0, "{side:?}");
+        assert_eq!(rig.rect(page), Some(document), "{side:?}");
+        rig.click("##places-Pin");
+        assert_eq!(width(&rig), usual + 64.0, "{side:?}");
+        assert_ne!(rig.rect(page), Some(document), "{side:?}");
+        rig.click("700,300");
+        assert_eq!(width(&rig), usual + 64.0, "a pinned pane keeps its room");
+
+        let splitter = format!("win:###splitter-{}", side.id());
+        rig.step(Step::Click(splitter, Button::Double));
+        assert_eq!(width(&rig), usual, "{side:?}");
+        rig.click("##places-Hide");
+        rig.click(edge);
+        rig.drag_item(grip, drag);
+        rig.step(Step::Click(grip.into(), Button::Double));
+        assert_eq!(width(&rig), usual, "{side:?}");
+        rig.click("700,300");
+        assert!(rig.rect(PLACES).is_none(), "{side:?}");
+    }
+}
+
+#[test]
+fn the_foot_drawers_keep_separate_heights_across_a_session_restore() {
+    let mut rig = Rig::new().expect("headless Studio");
+    let jobs = "win:###pane-window-jobs";
+    let height = |rig: &Rig, pane: &str| {
+        let [_, y, _, bottom] = rig.rect(pane).expect(pane);
+        bottom - y
+    };
+    rig.click("##edge-row>###edge-jobs");
+    let usual = height(&rig, jobs);
+    rig.drag_item("##drawer-grip-jobs", [0.0, -90.0]);
+    rig.click("##edge-row>###edge-jobs");
+    rig.click("##edge-row>###edge-problems");
+    assert_eq!(height(&rig, PROBLEMS), usual, "each pane has its own height");
+    rig.drag_item("##drawer-grip-problems", [0.0, 500.0]);
+    assert_eq!(height(&rig, PROBLEMS), 80.0);
+    rig.click("##problems-Close");
+
+    let saved = rig.app.restore_snapshot();
+    rig.app = App::new();
+    rig.app.apply_restore(&saved);
+    rig.app.dispatch(Action::OpenPage("shortcuts".into()));
+    rig.h.studio.shell = Shell::new();
+    rig.wait();
+    rig.click("##edge-row>###edge-jobs");
+    assert_eq!(height(&rig, jobs), usual + 90.0);
+    rig.click("##jobs-Pin");
+    let splitter = "win:###splitter-foot";
+    rig.drag_item(splitter, [0.0, -32.0]);
+    assert_eq!(height(&rig, jobs), usual + 122.0);
+    rig.step(Step::Click(splitter.into(), Button::Double));
+    assert_eq!(height(&rig, jobs), usual);
+    assert_eq!(rig.app.frame.panes.pane_size(WINDOW, "problems", Place::Foot), Some(Some(80.0)));
+}
+
+#[test]
+fn an_outside_press_leaves_running_output_open_until_it_is_closed_explicitly() {
+    let mut rig = Rig::new().expect("headless Studio");
+    let dir = tempfile::tempdir().unwrap();
+    rig.app.jobs.tour_entry(dir.path(), "check-package", "running", "Checking the package", Some(0.5)).unwrap();
+    let jobs = "win:###pane-window-jobs";
+    rig.click("##edge-row>###edge-jobs");
+    rig.click("win:###screen-shortcuts@700,100");
+    assert!(rig.rect(jobs).is_some());
+    rig.app.dispatch(Action::ShowHome);
+    rig.wait();
+    assert!(rig.rect(jobs).is_some(), "running work stays in view across pages");
+    rig.click("##jobs-Close");
+    assert!(rig.rect(jobs).is_none());
+    assert!(rig.app.jobs.running().next().is_some(), "closing the panel leaves the work running");
+}
+
+#[test]
+fn the_pane_menu_sends_the_arrows_and_return_to_the_grip() {
+    let mut rig = Rig::new().expect("headless Studio");
+    let height = |rig: &Rig| {
+        let [_, y, _, bottom] = rig.rect(PROBLEMS).expect("Problems stays open");
+        bottom - y
+    };
+    rig.click("##edge-row>###edge-problems");
+    for pinned in [false, true] {
+        if pinned {
+            rig.click("##problems-Pin");
+        }
+        let usual = height(&rig);
+        rig.click("##problems-Pane menu");
+        rig.click("###menu-pane-resize");
+        rig.step(Step::Key(Key::UpArrow, 1));
+        assert_eq!(height(&rig), usual + 8.0, "pinned: {pinned}");
+        rig.step(Step::Key(Key::Enter, 1));
+        assert_eq!(height(&rig), usual, "pinned: {pinned}");
+    }
+}
+
+#[test]
+fn shell_panel_uses_the_same_pin_and_saved_sizes_as_the_drawer() {
+    use serde_json::json;
+    use studio_proto::method;
+
+    let mut rig = Rig::new().expect("headless Studio");
+    let mut api = crate::api::Api::new();
+    let jobs = "win:###pane-window-jobs";
+    let set = |api: &mut crate::api::Api, rig: &mut Rig, state| {
+        let result = api.call(&mut rig.app, method::SHELL_PANEL, state).unwrap();
+        rig.wait();
+        result
+    };
+    set(&mut api, &mut rig, json!({"panel":"jobs", "size":420, "pinned":true}));
+    let [_, top, _, bottom] = rig.rect(jobs).unwrap();
+    assert_eq!(bottom - top, 420.0);
+    set(&mut api, &mut rig, json!({"panel":"jobs", "pinned":false}));
+    assert!(rig.rect(jobs).is_none());
+    rig.click("##edge-row>###edge-jobs");
+    let [_, top, _, bottom] = rig.rect(jobs).unwrap();
+    assert_eq!(bottom - top, 420.0);
+    set(&mut api, &mut rig, json!({"panel":"jobs", "size":null}));
+    let [_, top, _, bottom] = rig.rect(jobs).unwrap();
+    assert_eq!(bottom - top, size::DRAWER_HEIGHT);
+}
+
 /// Option and a number go to a docked pane, Option and 0 to the document,
 /// and the document's tab is only lit while the document has the keyboard.
 #[test]
@@ -229,7 +401,7 @@ fn every_pane_folds_away_and_comes_back() {
     assert!(rig.rect(PLACES).is_none());
     assert!(rig.rect("win:###screen-shortcuts").unwrap()[0] < page[0], "the document takes the room");
     assert!(rig.app.frame.panes.layout("shortcuts").away.is_empty(), "the arrangement is as it was");
-    rig.click("##edge-row>###edge-places");
+    rig.click("##edge-side>###edge-places");
     assert_eq!(rig.has(), Part::Out, "one slides out while the rest stay away");
     rig.step(Step::Key(Key::F11, 1));
     assert_eq!((rig.rect(PLACES), rig.rect("win:###screen-shortcuts")), (Some(pane), Some(page)));
@@ -245,12 +417,43 @@ fn every_pane_folds_away_and_comes_back() {
     assert_eq!(rig.rect(PLACES), Some(pane));
 }
 
+/// The Library and the Package are beside every page, the Level with one
+/// open. The left put away leaves their names down the window's side, on
+/// this page and the next.
+#[test]
+fn nothing_hides_the_names_at_the_left() {
+    let Some(mut rig) = Rig::new() else { return };
+    let app = App::new();
+    let shell = Shell::new();
+    for page in [Page::World, Page::Link(crate::app::shell::LinkPage::Home), Page::Link(crate::app::shell::LinkPage::Settings), Page::Doc(crate::app::Doc::Package)] {
+        let left: Vec<_> = shell.items(None, &app, page, false).iter().filter(|i| i.pane.place == Place::Left).map(|i| i.pane.id).collect();
+        assert_eq!(left, [LIBRARY, "package"], "{page:?}");
+    }
+    let names = ["##edge-side>###edge-places", "##edge-side>###edge-library", "##edge-side>###edge-package"];
+    assert!(rig.rect(names[1]).is_none(), "docked, they are its tabs");
+    rig.app.frame.panes.put_away("shortcuts", Place::Left);
+    rig.wait();
+    let at = names.map(|name| rig.rect(name).expect(name));
+    assert!(at.windows(2).all(|p| p[0][3] <= p[1][1]) && at.iter().all(|r| r[3] - r[1] > r[2] - r[0]), "{at:?}");
+    rig.app.dispatch(Action::ShowHome);
+    rig.wait();
+    assert!(rig.rect(names[1]).is_some() && rig.rect(names[2]).is_some(), "Home keeps them");
+    rig.click(names[1]);
+    assert!(rig.rect("win:###pane-home-library").is_some() || rig.has() == Part::Out);
+    // Closing it from the Window menu puts it away, no more.
+    rig.app.frame.panes.show("home", LIBRARY, Place::Left);
+    rig.wait();
+    assert!(rig.rect(names[1]).is_none());
+    rig.pick(LIBRARY);
+    assert!(rig.rect(names[1]).is_some());
+}
+
 /// Cmd and ; goes to the pane at the left, from away too: to its search
 /// when it has one (`the_left_panes_search_has_a_key`), else to its rows.
 #[test]
 fn the_left_pane_with_no_search_takes_the_keyboard_itself() {
     let Some(mut rig) = Rig::new() else { return };
-    rig.app.frame.panes.edit("shortcuts").away.insert(Place::Left);
+    rig.app.frame.panes.put_away("shortcuts", Place::Left);
     rig.wait();
     assert!(rig.rect(PLACES).is_none());
     rig.h.hold(Key::ModCtrl, true);

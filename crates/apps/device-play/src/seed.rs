@@ -294,6 +294,7 @@ mod tests {
                 sends,
                 clean: false,
                 told: job.told,
+                log: job.log,
             })
         })
     }

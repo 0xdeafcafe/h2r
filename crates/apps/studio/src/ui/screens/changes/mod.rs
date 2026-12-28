@@ -280,10 +280,18 @@ impl Changes {
 
     fn list(cx: &mut Cx<'_, '_>) {
         let list = cx.app.changes_page.list;
-        let does = "Show each value in a sortable row or each subject as a picture";
-        if Tool::new("changes-list", Icon::List, "As a list", does).key(Bound::Panel(LIST)).on(list).show(cx.ui) {
-            cx.app.changes_page.list = !list;
-            cx.app.changes_page.sought += 1;
+        let views = [
+            ("changes-cards-view", Icon::Grid, "As pictures", "Shows each subject as a picture", false),
+            ("changes-list", Icon::List, "As a list", "Shows each value in a sortable row", true),
+        ];
+        for (n, (id, icon, name, does, rows)) in views.into_iter().enumerate() {
+            if n > 0 {
+                bar::next(cx.ui);
+            }
+            if Tool::new(id, icon, name, does).key(Bound::Panel(LIST)).on(list == rows).show(cx.ui) && list != rows {
+                cx.app.changes_page.list = rows;
+                cx.app.changes_page.sought += 1;
+            }
         }
     }
 
@@ -291,7 +299,7 @@ impl Changes {
         let ui = cx.ui;
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         pane.top(size::PANE_TOOLS, |area| {
-            bar::pane_bar(ui, "changes-filters", area.width(), size::TOOL, |end, width| match end {
+            bar::pane_bar(ui, "changes-filters", area.width(), 2.0 * size::TOOL, |end, width| match end {
                 bar::End::Left => self.cards.filters(ui, width),
                 bar::End::Right => Self::list(cx),
             });
@@ -310,10 +318,18 @@ impl Changes {
         self.views(cx);
     }
 
+    fn past_control() -> crate::ui::kit::button::Button<'static> {
+        crate::ui::kit::button::Button::new("changes-past", "Its history", "Everything that was done to it, in History")
+            .icon(Icon::Clock).key(Bound::Panel(PAST))
+    }
+
+    /// The room [`Self::past_button`] takes.
+    pub(in crate::ui::screens) fn past_width(ui: &Ui) -> f32 {
+        Self::past_control().natural(ui)
+    }
+
     pub(in crate::ui::screens) fn past_button(&self, cx: &mut Cx<'_, '_>) {
-        if crate::ui::kit::button::Button::new("changes-past", "Its history", "Everything that was done to it, in History")
-            .icon(Icon::Clock).key(Bound::Panel(PAST)).show(cx.ui)
-        {
+        if Self::past_control().show(cx.ui) {
             cx.app.changes_past(&self.shown);
         }
     }
@@ -476,7 +492,7 @@ impl Changes {
         let page = &app.changes_page;
         let shown = view_of(app);
         let (hint, count) = match shown {
-            View::Changes if !page.list => ("Return opens it where it is edited. Shift and Command pick more", counted(self.cards.count(), "thing")),
+            View::Changes if !page.list => ("Return opens it where it is edited. Drag it to another package to move it", counted(self.cards.count(), "thing")),
             View::Files | View::Sharing => {
                 let items = app.package_document.read.as_ref().and_then(|r| r["items"].as_array()).map_or(0, Vec::len);
                 ("Return opens a file. Delete takes it out of the package", counted(items, "item"))
@@ -484,15 +500,26 @@ impl Changes {
             View::Changes | View::History => ("Return opens it where it is edited. Shift and Command pick more", counted(self.rows.keys().len(), "change")),
             View::Levels => ("Return opens it where it is edited", counted(self.levels.count(), "level")),
         };
-        let mut cells = vec![Cell { id: "shown", words: count, does: "How many the page lists", acts: false }];
-        if matches!(shown, View::Changes | View::Levels) && page.picked().len() > 1 {
-            let words = format!("{} picked", counted(page.picked().len(), "change"));
-            cells.insert(0, Cell { id: "picked", words, does: "What is picked. Shift and Command pick more", acts: false });
+        let cards = shown == View::Changes && !page.list;
+        let picked = if cards { self.cards.picked(app) } else { page.picked().len() };
+        let mut cells = Vec::new();
+        if cards && picked > 0 {
+            let words = format!("{picked} of {} picked", self.cards.count());
+            cells.push(Cell { id: "picked", words, does: "What is picked. Shift and Command pick more", acts: false });
+        } else {
+            cells.push(Cell { id: "shown", words: count, does: "How many the page lists", acts: false });
+            if matches!(shown, View::Changes | View::Levels) && picked > 1 {
+                let words = format!("{} picked", counted(picked, "change"));
+                cells.insert(0, Cell { id: "picked", words, does: "What is picked. Shift and Command pick more", acts: false });
+            }
         }
-        let unsaved = app.unsaved_count();
-        if unsaved > 0 {
-            cells.insert(0, Cell { id: "unsaved", words: format!("{unsaved} not saved"), does: "Edits that are not saved. Press to save them all", acts: true });
+        if shown == View::Changes && let Some(levels) = page.lead().and_then(|key| self.side.reach(key)) {
+            cells.push(Cell { id: "reach", words: counted(levels, "level"), does: "How many levels the change picked is looked for on", acts: false });
         }
+        cells.push(match app.unsaved_count() {
+            0 => Cell { id: "saved", words: "All saved".to_owned(), does: "No edit is left to save", acts: false },
+            left => Cell { id: "unsaved", words: format!("{left} not saved"), does: "Edits that are not saved. Press to save them all", acts: true },
+        });
         Status { hint: hint.to_owned(), cells }
     }
 

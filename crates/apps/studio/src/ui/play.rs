@@ -144,8 +144,73 @@ fn follow_halo1_way(app: &mut App, stem: &str, way: &crate::app::world::Halo1Way
     }
 }
 
+/// **You**: the player at this machine, from the sample the picture has.
+fn you_details(ui: &Ui, you: &play::live_object::LiveObject) {
+    use crate::ui::kit::{field::Shown, form::Property, tips::Tip, tokens};
+    let fact = |id: &str, name: &str, help: &str, text: &str| {
+        let tip = Tip::new(name, help);
+        Property { id, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
+            Shown { ink: tokens::TEXT, ..Shown::new(id, tip, text, width) }.show(ui);
+        });
+    };
+    let leaf = |name: &Option<String>| name.as_deref().map_or("Nothing", |n| n.rsplit('\\').next().unwrap_or(n)).to_owned();
+    let percent = |part: f32| format!("{:.0}%", part * 100.0);
+    fact("you-health", "Health", "What is left of your health", &percent(you.body));
+    fact("you-shield", "Shield", "What is left of your shield", &percent(you.shield));
+    fact("you-holding", "Holding", "The weapon in your hands", &leaf(&you.holds));
+    if let Some([x, y, z]) = you.position {
+        fact("you-position", "Position", "Where you stand in the level", &format!("{x:.2}  {y:.2}  {z:.2}"));
+    }
+    fact("you-riding", "Riding", "The vehicle you are in", &leaf(&you.on));
+    if you.stale {
+        words::muted(ui, "The game has stopped sending. This is the last it said.");
+    }
+}
+
+/// **Try things**: what the game itself can be told while you play. A game
+/// ick did not start keeps its own rules.
+fn try_details(ui: &Ui, app: &mut App, own: bool) {
+    use crate::play::inspect::{Ask, SPEEDS};
+    use crate::ui::kit::{field::Combo, form::Property, tips::Tip};
+    let state = &mut app.pairing.inspect;
+    if state.tries.is_none() && !state.tries_asked && !state.asks.contains(&Ask::Tries) {
+        state.asks.push(Ask::Tries);
+    }
+    let theirs = (!own).then_some("Only a game ick started can be changed");
+    let tries = state.tries.clone();
+    for (i, id, name, does) in [
+        (0, "try-unhurt", "Can\u{2019}t be hurt", "Nothing takes your health or shield"),
+        (1, "try-ammo", "Endless ammo", "Your weapons never run out"),
+    ] {
+        let tried = tries.as_ref().map(|t| &t[i]);
+        let off = theirs
+            .or_else(|| tried.is_none().then_some("Waiting for the game to say"))
+            .or_else(|| tried.and_then(|t| t.refused.as_deref()));
+        let mut on = tried.is_some_and(|t| t.on);
+        if (Property { id, tip: Tip::new(name, does), off, ..Default::default() }).tick(ui, &mut on) {
+            state.asks.push(Ask::Try(i, on));
+        }
+    }
+    let tip = Tip::new("Speed", "How fast the game goes by");
+    let speeds = SPEEDS.map(|(_, speed)| format!("{speed:.2}\u{d7}"));
+    let speeds = speeds.each_ref().map(String::as_str);
+    let now = state.speed.min(SPEEDS.len() - 1);
+    let mut picked = None;
+    Property { id: "try-speed", tip, off: theirs, ..Default::default() }.show(ui, |width, _| {
+        picked = Combo::new("try-speeds", tip, speeds[now], width).off(theirs).choose(ui, &speeds, now);
+    });
+    if let Some(i) = picked.filter(|i| *i != now) {
+        state.asks.push(Ask::Speed(i));
+    }
+    if let Some(why) = &state.tries_note {
+        words::wrapped(ui, why);
+    }
+}
+
 struct GameSections {
     playing: bool,
+    you: bool,
+    tries: bool,
     bots: bool,
     next: bool,
     during: bool,
@@ -184,7 +249,7 @@ impl Default for PlayUi {
     fn default() -> Self {
         Self {
             sections: GameSections {
-                playing: true, bots: true, next: true, during: true, stop: true, player: false, advanced: false,
+                playing: true, you: true, tries: true, bots: true, next: true, during: true, stop: true, player: false, advanced: false,
             },
             play: Play::discovering(),
             step_ticks: 1,
@@ -603,6 +668,19 @@ impl PlayUi {
         self.play.request(Request::WalkHere(at));
     }
 
+    /// Why nobody can be put where the camera is.
+    pub(super) fn walk_off(&self, app: &App) -> Option<&'static str> {
+        let view = self.play.displayed_link(app);
+        let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
+        if app.session.map_name().is_none() {
+            Some("Open a level first")
+        } else if view.game_never {
+            Some(play::pair::GAME_NEVER)
+        } else {
+            (!held && !view.play_waits).then_some("Wait until the live view of the level is ready")
+        }
+    }
+
     /// A pick of the Play tool's list: walk with or without Superbounce,
     /// which stays the choice for the next walk and key.
     pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
@@ -776,6 +854,23 @@ impl PlayUi {
                     self.playing_details(ui, app, view);
                 }
             });
+            let you = play::live_object::yours(app).filter(|_| view.paired);
+            if let Some(you) = you {
+                pane.put(|_| {
+                    band(ui, "You", "You", "", &mut self.sections.you);
+                    if self.sections.you {
+                        you_details(ui, &you);
+                    }
+                });
+            }
+            if view.paired {
+                pane.put(|_| {
+                    band(ui, "Try things", "Try things", "", &mut self.sections.tries);
+                    if self.sections.tries {
+                        try_details(ui, app, self.play.own_game());
+                    }
+                });
+            }
             pane.put(|_| roster::show(ui, &mut self.play, &mut self.sections.bots));
             pane.put(|width| {
                 band(ui, "Next start", "Next start", "", &mut self.sections.next);
@@ -837,10 +932,23 @@ impl PlayUi {
             fact("play-game-type", "Game type", "The mode reported by the running game", kind);
         }
         if let Some(sample) = app.pairing.shown.as_ref().filter(|s| !s.stale && view.paired) {
-            fact("play-players", "Players", "Players in the running game, including bots", &sample.players.len().to_string());
+            let total = sample.players.len();
+            let roster = &self.play.roster;
+            let players = match &roster.bots {
+                Some(list) if roster.read_error.is_none() => {
+                    let joined = list.iter().filter(|bot| bot.player.is_some()).count();
+                    match joined {
+                        1 if total >= 1 => format!("{total} including 1 bot"),
+                        n if n > 1 && n <= total => format!("{total} including {n} bots"),
+                        _ => total.to_string(),
+                    }
+                }
+                _ => total.to_string(),
+            };
+            fact("play-players", "Players", "Players in the running game, including bots", &players);
         }
         let keys = if app.pairing.input.captured() { "With the game" } else { "With ick" };
-        fact("play-controls", "Controls", "Click the picture to play. Escape returns the keys to Studio", keys);
+        fact("play-controls", "Controls", super::game_view::picture_tip(app, true).does, keys);
         if let Some(report) = &app.preview.report {
             crate::ui::kit::words::section(ui, "Preview");
             let state = report["state"].as_str().unwrap_or("running");

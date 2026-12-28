@@ -248,6 +248,8 @@ pub struct Timeline {
     pub length: f64,
     /// The event it goes back to when whatever plays it loops it.
     pub loops_to: usize,
+    /// Whether it goes back at all.
+    pub loops: bool,
     /// The markers it plays at. None is where the effect is.
     pub markers: Vec<Option<String>>,
     /// The sound that lasts as long as the effect does.
@@ -418,6 +420,7 @@ pub(crate) fn timeline(
     Ok(Timeline {
         length,
         loops_to: usize::try_from(int(effect, "loop_start_event")?).unwrap_or(0),
+        loops: int(effect, "loop_start_event")? >= 0,
         sound: reference(effect.get("looping_sound")),
         events,
         items,

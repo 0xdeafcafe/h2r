@@ -29,6 +29,8 @@ use crate::ui::kit::colour::many::Tones;
 const SMALL: u32 = 96;
 /// A pixel with less in the alpha is seen through.
 const SOLID: u8 = 128;
+/// A face is looked at from no nearer than this, in world units.
+const LOOK: f32 = 1.5;
 /// Folders of pictures every level has and none looks like.
 const PLAIN: [&str; 3] = ["default_bitmaps", "rasterizer\\", "ui\\"];
 /// Maps of the disc that are no level.
@@ -39,22 +41,25 @@ const NO_LEVEL: [&str; 3] = ["shared", "single_player_shared", "mainmenu"];
 pub(crate) enum Kind {
     Ground,
     Rock,
-    Bark,
-    Leaves,
     Built,
+    Leaves,
+    Bark,
+    /// The fine grain laid over another picture.
+    Detail,
     Prop,
 }
 
 impl Kind {
-    pub(crate) const ALL: [Kind; 6] = [Kind::Ground, Kind::Rock, Kind::Bark, Kind::Leaves, Kind::Built, Kind::Prop];
+    pub(crate) const ALL: [Kind; 7] = [Kind::Ground, Kind::Rock, Kind::Built, Kind::Leaves, Kind::Bark, Kind::Detail, Kind::Prop];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             Kind::Ground => "Ground",
             Kind::Rock => "Rock",
-            Kind::Bark => "Bark and wood",
-            Kind::Leaves => "Leaves and grass",
-            Kind::Built => "Buildings",
+            Kind::Bark => "Bark",
+            Kind::Leaves => "Leaves",
+            Kind::Built => "Built",
+            Kind::Detail => "Fine detail",
             Kind::Prop => "Things that stand in it",
         }
     }
@@ -67,6 +72,7 @@ impl Kind {
             Kind::Bark => "bark",
             Kind::Leaves => "leaves",
             Kind::Built => "building",
+            Kind::Detail => "detail",
             Kind::Prop => "prop",
         }
     }
@@ -84,6 +90,9 @@ impl Kind {
         let leaf = path.rsplit('\\').next().unwrap_or(path).to_ascii_lowercase();
         let surface = surface.to_ascii_lowercase();
         let has = |text: &str, words: &[&str]| text.split(['_', ' ']).any(|part| words.iter().any(|w| part.starts_with(w)));
+        if has(&leaf, &["detail"]) {
+            return Kind::Detail;
+        }
         let named = |text: &str| WORDS.iter().find(|(_, words)| has(text, words)).map(|(kind, _)| *kind);
         // Its own name first: a wall of stone blocks is stone under foot.
         let kind = if stands { named(&leaf).filter(|kind| *kind != Kind::Ground) } else { named(&leaf).or_else(|| named(&surface)) };
@@ -106,6 +115,9 @@ pub(crate) struct Worn {
     pub size: [u32; 2],
     /// It, no larger than the sheet shows it.
     pub small: Arc<Picture>,
+    /// The middle of the largest face of the level itself that has it, and
+    /// how far round that to look.
+    pub at: Option<([f32; 3], f32)>,
     /// How much of it is how light.
     pub tones: Arc<Tones>,
     /// The colour there is most light of.
@@ -132,6 +144,8 @@ struct Material {
     area: f64,
     /// Of `area`, on things that stand in the level.
     stands: f64,
+    /// The largest face of the level itself, and its middle.
+    largest: Option<(f64, [f32; 3])>,
     plant: bool,
     surface: String,
 }
@@ -141,6 +155,7 @@ struct Material {
 struct Sum {
     area: f64,
     plant: bool,
+    largest: Option<(f64, [f32; 3])>,
     /// How much of each kind.
     kinds: BTreeMap<Kind, f64>,
     on: Vec<(f64, String)>,
@@ -151,6 +166,13 @@ fn area(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> f64 {
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     let twice = n.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>().sqrt();
     if twice.is_finite() { twice * 0.5 } else { 0.0 }
+}
+
+/// `most` is `other` when that face is larger.
+fn larger(most: &mut Option<(f64, [f32; 3])>, other: Option<(f64, [f32; 3])>) {
+    if let Some(other) = other.filter(|o| o.0 > most.map_or(0.0, |m| m.0)) {
+        *most = Some(other);
+    }
 }
 
 /// Whether a picture's colours are seen: not a bump map or a mask, and not
@@ -179,8 +201,13 @@ pub(super) fn read(from: &Origin, stands: &Stands, stop: &AtomicBool) -> Result<
     let (parts, _) = geometry::world_parts(&mut map, &mut raw).map_err(|e| format!("the level's geometry did not read: {e}"))?;
     for part in &parts {
         let on = |i: u32| part.positions.get(i as usize).copied();
-        let all = part.tris.iter().filter_map(|t| Some(area(on(t[0])?, on(t[1])?, on(t[2])?)));
-        materials.entry(part.shader.0).or_default().area += all.sum::<f64>();
+        let material = materials.entry(part.shader.0).or_default();
+        for t in &part.tris {
+            let (Some(a), Some(b), Some(c)) = (on(t[0]), on(t[1]), on(t[2])) else { continue };
+            let face = area(a, b, c);
+            material.area += face;
+            larger(&mut material.largest, Some((face, [0, 1, 2].map(|i| (a[i] + b[i] + c[i]) / 3.0))));
+        }
     }
     drop(parts);
 
@@ -224,6 +251,7 @@ pub(super) fn read(from: &Origin, stands: &Stands, stop: &AtomicBool) -> Result<
             let sum = sums.entry(id.0).or_default();
             sum.area += material.area;
             sum.plant |= material.plant;
+            larger(&mut sum.largest, material.largest);
             let stands = material.stands * 2.0 > material.area;
             let kind = if material.plant && material.area == 0.0 { Kind::Leaves } else { Kind::of(&path, &material.surface, stands) };
             *sum.kinds.entry(kind).or_default() += material.area.max(f64::MIN_POSITIVE);
@@ -247,7 +275,8 @@ pub(super) fn read(from: &Origin, stands: &Stands, stop: &AtomicBool) -> Result<
         let size = [picture.width, picture.height];
         let small = small(picture);
         let tones = Arc::new(tones(&small));
-        out.push(Worn { tag, path, kind, share, on, size, small: Arc::new(small), tones, colour });
+        let at = sum.largest.map(|(face, middle)| (middle, (face.sqrt() as f32).max(LOOK)));
+        out.push(Worn { tag, path, kind, share, on, size, small: Arc::new(small), at, tones, colour });
     }
     out.sort_by(|a, b| b.share.unwrap_or(0.0).total_cmp(&a.share.unwrap_or(0.0)).then_with(|| a.path.cmp(&b.path)));
     Ok(out)
@@ -315,6 +344,7 @@ mod tests {
             ("objects\\sandbag\\sandbag_a", "", true, Kind::Prop),
             // A part of a word is no word: `price` has no ice in it.
             ("scenarios\\bitmaps\\price", "", false, Kind::Built),
+            ("scenarios\\bitmaps\\detail_rock_a", "hard_terrain_stone", false, Kind::Detail),
         ] {
             assert_eq!(Kind::of(path, surface, stands), want, "{path}");
         }
@@ -332,6 +362,11 @@ mod tests {
     fn a_face_has_its_area_and_a_broken_one_none() {
         assert_eq!(area([0.0; 3], [2.0, 0.0, 0.0], [0.0, 3.0, 0.0]), 3.0);
         assert_eq!(area([0.0; 3], [f32::NAN, 0.0, 0.0], [0.0, 3.0, 0.0]), 0.0);
+        let mut most = None;
+        for face in [Some((0.0, [9.0; 3])), Some((2.0, [1.0; 3])), None, Some((1.0, [2.0; 3]))] {
+            larger(&mut most, face);
+        }
+        assert_eq!(most, Some((2.0, [1.0; 3])), "one with no size is never looked at");
     }
 
     #[test]

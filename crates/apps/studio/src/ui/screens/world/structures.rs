@@ -12,6 +12,7 @@ pub(super) use super::metres::size;
 use super::metres::METRES;
 use super::{Inspection, PROPERTIES, land};
 use crate::app::standing::StandAction;
+use crate::app::structure_shelf::{SAME_SIZE, opening_name as join_name};
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::kit::button::{self, Button, Tone};
@@ -450,12 +451,6 @@ pub(super) fn inspect(cx: &mut Cx<'_, '_>) {
     });
 }
 
-fn join_name(end: &Joint) -> String {
-    let mut name = end.name.replace('-', " ");
-    if let Some(initial) = name.get_mut(..1) { initial.make_ascii_uppercase(); }
-    name
-}
-
 struct Match<'a> {
     cut: &'a Summary,
     id: String,
@@ -470,15 +465,15 @@ impl Match<'_> {
     }
 }
 
-/// Keep the same tolerance and opposing-floor test as the pack. Nothing
-/// about a size match implies a checked outline or a safe drop.
+/// Keep the same tolerance and opposing-floor test as the pack. A size match
+/// says nothing of the outlines, which are looked at when it is let go.
 fn matches<'a>(app: &App, pack: &'a Pack, key: &str, i: usize, end: &Joint) -> Vec<Match<'a>> {
     let mut found = Vec::new();
     for row in &pack.index.structures {
         let other = &row.summary.recipe.key;
         if other == key { continue; }
         let Some(Some(ends)) = app.structure_shelf.ends.get(other) else { continue };
-        for (n, joint) in ends.iter().enumerate().filter(|(_, j)| end.fits(j, 0.001)) {
+        for (n, joint) in ends.iter().enumerate().filter(|(_, j)| end.fits(j, SAME_SIZE)) {
             let here = app.session.stood().iter().any(|s| app.standing.get(s.id).is_some_and(|p| &p.key == other));
             let [w, h] = joint.size.map(|v| v * METRES);
             found.push(Match {
@@ -531,10 +526,15 @@ fn openings(cx: &mut Cx<'_, '_>, pack: &Pack, s: &Summary) {
     } else {
         land::say(ui, Level::Info, "No match in the cuts read so far");
     }
-    fact(ui, "source-outline", Icon::Info, "Outline check", "Unavailable", "The floor, outline and clearance still need checking");
+    let mut snap = !cx.app.structure_shelf.loose;
+    let when = if snap { "On drop" } else { "Off" };
+    fact(ui, "source-outline", Icon::Info, "Outline check", when, "Whether the open edges of both lie on each other. It is said once it joins one in the level");
     inset(ui, Pad::sides(space::EDGE, space::GROUP), |_| {
-        let tip = Tip::new(if door { "Snap matching doorways" } else { "Snap to opening" }, "Align two matching edges");
-        button::check(ui, "snap-source", &tip, &mut false, false, Some("The level cannot check the seam and clearance yet"));
+        let does = "Let go by a free opening of the same size, it turns and stands against it";
+        let tip = Tip::new(if door { "Snap matching doorways" } else { "Snap to opening" }, does);
+        if button::check(ui, "snap-source", &tip, &mut snap, false, None) {
+            cx.app.structure_shelf.loose = !snap;
+        }
     });
 }
 
@@ -600,8 +600,7 @@ fn matching(cx: &mut Cx<'_, '_>) {
     }
 }
 
-/// Show joins controls the actual comparison pane. Snapping a cut to the
-/// outlines would require more than the pack's size check.
+/// Show joins controls the actual comparison pane.
 pub(super) fn show_joins(cx: &mut Cx<'_, '_>) {
     let mut shown = cx.app.frame.panes.rect(MATCHES).is_some();
     let off = cx.app.structure_shelf.picked_summary().is_none_or(|s| s.joints == 0).then_some("Choose a structure with openings");

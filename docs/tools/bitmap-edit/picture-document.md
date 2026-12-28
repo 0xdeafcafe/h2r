@@ -219,8 +219,9 @@ size of it, and how see-through a pixel is never changes.
 | 1 | `hue` | turns round the wheel, in degrees |
 | 1 | `richness` | -1 is grey; 1 is as rich as it goes, a weak colour four times as rich |
 | 2 | `light` | -1 is a quarter as light; 1 lifts the darks four times and leaves white white |
-| 3 | `tint` | pulls towards a colour, as through glass or with each pixel's brightness kept |
-| 4 | `gradient` | lays colours by how bright a pixel is, from the dark to the light |
+| 3 | `contrast` | -1 is all one middle grey; 1 is four times as far from the middle |
+| 4 | `tint` | pulls towards a colour, as through glass or with each pixel's brightness kept |
+| 5 | `gradient` | lays colours by how bright a pixel is, from the dark to the light |
 
 The default changes no byte. `check` says what is wrong with a recipe.
 

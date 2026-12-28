@@ -3,7 +3,7 @@
 Status: Partly built. Shots, people, sound and titles over time, played in the
 level. The screen, its tracks and its calls are in; [Limits](#limits) has what
 is drawn and not there, and [In the browser](#in-the-browser) what a page does.
-Code: `crates/apps/studio/src/ui/screens/cinematic/`, `crates/apps/studio/src/app/cinematics.rs`, `crates/apps/studio/src/app/cinematics/{sheet,acts,line,authored}.rs`, `crates/tools/cine-edit/src/change.rs` ([Changes](../../../tools/cine-edit/cinematic-timeline.md#changes)).
+Code: `crates/apps/studio/src/ui/screens/cinematic/`, `crates/apps/studio/src/app/cinematics.rs`, `crates/apps/studio/src/app/cinematics/{sheet,acts,line,authored}.rs`, `crates/tools/cine-edit/src/differs.rs`, `crates/tools/cine-edit/src/change.rs` ([Changes](../../../tools/cine-edit/cinematic-timeline.md#changes)).
 Switch: none.
 
 ```text
@@ -24,6 +24,17 @@ Switch: none.
 The left pane is **Cinematic**: shots, who is in it, marks, titles, sound,
 camera points and moments, and under them the level's other cinematics.
 What a row, a bar or a key is of shows in **Properties** at the right.
+
+A field of the cinematic, a shot or its camera that is not as the package
+holds it has a mark and says what it was. A press on the mark puts it back.
+One that no package holds yet has no marks. Beside Properties are three
+more tabs (`beside.rs`):
+
+| Tab | Shows |
+|---|---|
+| Changes | each shot, title, person, mark and setting that is not saved, and how it differs. **Put back** on a row makes that part as it was saved, as one step of Undo. A press picks it, Return shows it in Properties |
+| Used by | the level, the scripts and the cinematics that start this one. A press opens the one it names |
+| History | each time it was saved into a package, with who and when. A press opens that change |
 
 | Size | Points |
 |---|---|
@@ -168,7 +179,8 @@ scripts are here; one of the package can be made meanwhile, and stays shown
 | A recording's keys | `cine.set {recording}` |
 | A look at a moment under the pointer | `cinematic.skim` |
 | The main menu's flythrough and its props | `cine.set {menu}` and `{prop}` |
-| Changes, Used by, History, Problems, Output | not on this screen |
+| Problems, Output | not on this screen: they are panes of the window |
+| Marks of what was saved | on the cinematic's, a shot's and its camera's fields. A title, a line, a light or an effect is put back whole, under Changes |
 
 ## Calls
 

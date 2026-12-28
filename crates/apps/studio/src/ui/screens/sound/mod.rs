@@ -16,6 +16,7 @@ mod record;
 mod side;
 mod tools;
 mod tracks;
+mod tree;
 mod wave;
 
 use std::collections::BTreeMap;
@@ -453,22 +454,28 @@ impl Sound {
             let off = None;
             #[cfg(not(feature = "native"))]
             let off = Some(crate::app::mixes::NOT_HERE);
+            let name = cx.app.mixes.get(id).map(|m| m.title()).unwrap_or_default();
+            let asked = if name.is_empty() || name.starts_with("New sound") { "What should it sound like?".to_owned() } else { format!("What does {} sound like?", disc::leaf(&name).replace('_', " ")) };
+            let from = match cx.app.mix_inputs() {
+                (inputs, Some(n), _) => format!("From {}", inputs[n].name),
+                (_, None, _) => "From the microphone the system chooses".to_owned(),
+            };
             let height = size::ROW + 4.0 * (CHOICE + space::WORD);
             area.pad(Pad::all(space::EDGE)).stick(Stick::Centre, [size::START_CHOICES, height])
                 .scroll(ui, "##sound-start", |column| {
                     column.gap(space::WORD);
-                    column.put(|_| words::bold_text(ui, &cx.studio.fonts(), "What should it sound like?"));
+                    column.put(|_| words::bold_text(ui, &cx.studio.fonts(), &asked));
                     let mut choice = |id, name, note, icon, selected, off| column.put(|width| {
                         Card { id, tip: Tip::new(name, note), note, picture: None, icon, selected, off }
                             .choice(ui, width).clicked
                     });
-                    if choice("sound-import", "Bring in a file", "WAV or FLAC. Drop several and each is a take", Icon::FolderOpen, true, None) {
+                    if choice("sound-import", "Bring in a file", "WAV or FLAC. Drop several and each has a track of its own", Icon::Download, true, None) {
                         import(cx, id);
                     }
-                    if choice("sound-library", "Start from one in the game", "Drag a sound from the Library onto this page", Icon::Sound, false, None) {
+                    if choice("sound-library", "Start from one in the game", "Drag a sound from the Library onto this page", Icon::Search, false, None) {
                         cx.show_pane("library");
                     }
-                    if choice("sound-mic", "Record it here", "Set up the microphone and record a take", Icon::Record, false, off) {
+                    if choice("sound-mic", "Record it here", from.as_str(), Icon::Record, false, off) {
                         look(cx.app, id, |l| l.page = SoundPage::Record);
                         side::press(cx, id);
                     }
@@ -670,11 +677,12 @@ impl Screen for Sound {
     fn status(&self, app: &App) -> Status {
         let Some(mix) = front(app).and_then(|id| app.mixes.get(id).ok()) else {
             let hint = match disc::front(app, app.front_page()).map(|k| k.group) {
-                Some(crate::app::lsnd::LSND) => "Pick a piece to see its takes. Double click to hear it.",
+                Some(crate::app::lsnd::LSND) => "Double click a piece to hear it. Ask for the other loop: it comes in when this take ends.",
+                Some(crate::app::lsnd::SND) => "Drag to pick a stretch. Delete takes it out, S makes it silent.",
                 Some(_) => "Click to play from a point. Drag to select a stretch. Space plays or stops it.",
                 None => return Status::default(),
             };
-            return Status { hint: hint.into(), ..Status::default() };
+            return Status { hint: hint.into(), cells: self.disc.cells(app) };
         };
         let rate = mix.rate();
         let pencil = mix.look.pencil.then(|| self.pencil.shown(app, mix.id)).flatten();
@@ -694,7 +702,7 @@ impl Screen for Sound {
             }
             _ if view.is_some_and(|v| v.has_points()) => "Volume points are picked. Drag them, or press an arrow. Delete takes them away.".to_owned(),
             _ if mix.reading() > 0 => "Reading the sound.".to_owned(),
-            _ if mix.project().tracks.is_empty() => "Drop a sound here, or press Import.".to_owned(),
+            _ if mix.project().tracks.is_empty() => "Drop a WAV or FLAC anywhere on this page.".to_owned(),
             (Some(s), _) => {
                 let tracks = if s.tracks.len() == 1 { "1 track".to_owned() } else { format!("{} tracks", s.tracks.len()) };
                 format!("{} of {tracks}. Delete closes the gap, Shift+Delete leaves silence.", says_time(s.to - s.from, rate))
@@ -703,6 +711,10 @@ impl Screen for Sound {
             (None, n) if n > 1 => format!("{n} clips are picked. A change is on them."),
             _ => "Drag over a waveform to pick a stretch. A change with nothing picked is on all of it.".to_owned(),
         };
+        if mix.project().tracks.iter().all(|t| t.clips.is_empty()) {
+            let does = "Nothing is on its tracks. The game plays silence for it";
+            return Status { hint, cells: vec![Cell { id: "sound-none", words: "No sound yet".into(), does, acts: false }] };
+        }
         let mut cells = Vec::new();
         if let Some((samples, ms)) = pencil {
             cells.push(Cell { id: "sound-samples-shown", words: format!("{ms:.2} ms on show, {samples} samples"), does: "How many frames are in view", acts: false });

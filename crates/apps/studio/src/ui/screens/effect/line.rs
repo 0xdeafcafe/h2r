@@ -194,6 +194,8 @@ pub(super) struct Line {
     clip: Option<Shape>,
     /// An item to find another tag for, for the pane beside.
     pub wants_tag: bool,
+    /// The running level is in the picture: its bar steps a tick at a time.
+    pub live: bool,
 }
 
 impl Default for Line {
@@ -211,7 +213,7 @@ impl Default for Line {
             run: Run::default(),
             menu: (None, 0.0),
             clip: None,
-            wants_tag: false,
+            wants_tag: false, live: false,
         }
     }
 }
@@ -444,7 +446,7 @@ impl Line {
         self.tools(cx, film, length, empty.then_some("There is nothing in it yet"), Some(open));
         let mut lanes = BTreeMap::new();
         let rows = self.rows(open, &mut lanes);
-        let loops = open.line.events.get(open.line.loops_to).filter(|_| open.line.loops_to > 0);
+        let loops = open.line.events.get(open.line.loops_to).filter(|_| open.line.loops && open.line.loops_to > 0);
         let marks: Vec<Mark<'_>> = loops.map(|e| Mark { at: e.start as f32, name: "Repeats from here" }).into_iter().collect();
         for hit in self.show(cx, &rows, &marks, length, film, true) {
             self.answer(cx, open, film, &lanes, hit);
@@ -547,6 +549,17 @@ impl Line {
                     bar::gap(ui);
                     if let Some(n) = tabs::switch(ui, "effect-line-view", &VIEWS, usize::from(self.curves)) {
                         self.curves = n == 1;
+                    }
+                }
+                if self.live {
+                    bar::gap(ui);
+                    bar::word(ui, "One tick at a time");
+                    if Tool::new("effect-tick-back", Icon::Back, "A tick back", "Puts the clock one tick of the game before this").off(off).show(ui) {
+                        film.tick(-1.0, length);
+                    }
+                    bar::next(ui);
+                    if Tool::new("effect-tick-on", Icon::Forward, "A tick on", "Puts the clock one tick of the game after this").off(off).show(ui) {
+                        film.tick(1.0, length);
                     }
                 }
             }
@@ -842,9 +855,9 @@ impl Line {
             return;
         }
         if let Some(Part::Event(event)) = on {
-            let on = open.line.loops_to == event;
+            let on = open.line.loops && open.line.loops_to == event;
             if MenuRow::new("line-loop", "Repeat from here").does("Where it goes back to when what plays it loops it").check(on).off(open.off).show(ui) {
-                cx.actions.push(edit(tag, Edit::LoopTo { event }, None));
+                cx.actions.push(edit(tag, if on { Edit::PlayOnce } else { Edit::LoopTo { event } }, None));
             }
             let last = (open.line.events.len() < 2).then_some("An effect has at least one");
             if MenuRow::new("line-event-delete", "Delete").does("Takes it out with all that plays with it").icon(Icon::Delete).off(open.off.or(last)).danger().show(ui) {
@@ -972,7 +985,7 @@ pub(super) fn curve_words(curve: CurveName) -> (&'static str, Unit) {
     match curve {
         CurveName::SpawnRate => ("How many", Unit::NONE),
         CurveName::Lifespan => ("Lives for", Unit::SECONDS),
-        CurveName::Speed => ("Speed", Unit::NONE),
+        CurveName::Speed => ("Speed", Unit::UNITS_A_SECOND),
         CurveName::Spin => ("Turn", Unit::TURN),
         CurveName::Size => ("Size", Unit::NONE),
         CurveName::Tint | CurveName::BeamColour => ("Colour", Unit::NONE),

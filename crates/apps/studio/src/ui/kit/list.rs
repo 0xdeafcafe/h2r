@@ -515,7 +515,7 @@ impl<'a> BlockList<'a> {
         let name = if entry.name.is_empty() { "Unnamed" } else { &entry.name };
         let [x, y] = ui.cursor_screen_pos();
         let does = if found.is_none() { "Drag to select entries. Drag a grip to move them." } else { "Drag to select matching entries." };
-        let tip = Tip::new(name, self.off.unwrap_or(does)).note(&entry.facts);
+        let tip = Tip::new(name, self.off.unwrap_or(does)).note(&entry.facts).row();
         let on = tight(ui, || touch(ui, &label(name, &id), [w, self.pitch], &tip));
         let is = picked.preview.map_or_else(|| picked.all.contains(&n), |at| at == n || (picked.all.len() > 1 && picked.all.contains(&n)));
         let lit = row_lit(&on, is, focused);

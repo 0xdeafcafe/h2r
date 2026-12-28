@@ -351,6 +351,7 @@ impl Voice {
         let hint = match app.voices.pane {
             Shows::Lines if draft(app, voice).is_some_and(|d| d.front().is_some()) => "Space plays a take, Return keeps it.",
             Shows::Lines => "Type a line, then Command Return says it.",
+            Shows::Setup if running.is_some() => return Status { hint: running.map(|c| c.title).unwrap_or_default(), cells: cells.into_iter().filter(|c| c.id != "step").collect() },
             Shows::Setup => "The steps go from the top. Stop, over them, ends the one that runs.",
             Shows::Teach => "",
         };

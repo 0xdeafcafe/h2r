@@ -15,6 +15,7 @@ use super::icon::Icon;
 use super::menu::{self, MenuRow};
 use super::row::{self, Column, Row, Rows};
 use super::tips::Tip;
+use super::tokens::size;
 use super::{field, layout, tabs};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::layout_check;
@@ -101,6 +102,10 @@ const PARTS: &[Part] = &[
     ("tabs at the foot", |ui, w| {
         let names = vec![w.name; w.many.clamp(1, 12)];
         tabs::foot_tabs(ui, "foot", &names, 0, w.room);
+    }),
+    ("tabs down the side", |ui, w| {
+        let all = vec![("side", tabs::PaneTab::new(w.name).note(Some("12"))); w.many.clamp(1, 4)];
+        tabs::side_tabs(ui, "side", &all, None, [size::FOOT_TAB, w.room]);
     }),
     ("fields", |ui, w| {
         let tip = Tip::new("Field", "Holds a value");

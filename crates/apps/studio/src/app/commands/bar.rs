@@ -1,13 +1,16 @@
 //! The command pane's rows. The socket and the window ask for the same
 //! ones and run the picked one through the same API.
-use std::cmp::Reverse;
+use command_search::{Bias, Index, Rank};
+use crate::app::{disc_search, guide};
+mod library;
+use library::{Library, LibraryInput};
 use std::collections::{BTreeSet, HashSet};
 
 use serde_json::{Value, json};
 use tags::repo::TagKey;
 
 use super::{
-    Action, App, Palette, QuickTags, Selection, assets, catalogue, levels, other_assets,
+    Action, App, Palette, QuickTags, Selection, assets, levels, package_assets,
 };
 use crate::app::disc_search::Query;
 use crate::app::shortcuts;
@@ -106,12 +109,6 @@ const PREFIXES: [(char, Mode); 7] = [
     ('?', Mode::Help),
 ];
 
-/// Whether `text` starts with a character that makes it a search of one
-/// kind.
-pub(crate) fn prefixed(text: &str) -> bool {
-    text.trim_start().starts_with(PREFIXES.map(|(c, _)| c))
-}
-
 impl Mode {
     fn parse(text: &str) -> (Self, &str) {
         let text = text.trim_start();
@@ -125,7 +122,7 @@ impl Mode {
 
     fn includes(self, kind: &str) -> bool {
         match self {
-            Self::All => true,
+            Self::All => !matches!(kind, "method" | "help"),
             Self::Commands => matches!(kind, "command" | "method" | "panel" | "setting"),
             Self::Tags => kind == "tag",
             Self::Objects => kind == "object",
@@ -140,17 +137,6 @@ impl Mode {
 // Recency breaks ties and promotes close abbreviations without hiding an exact name.
 pub(super) fn recent_bonus(index: usize) -> i32 {
     32usize.saturating_sub(index) as i32
-}
-
-/// Filesystem-backed rows are read once per popup. Live maps, placements,
-/// open tabs, scope and menu availability are evaluated for each request.
-#[derive(Default)]
-pub(crate) struct CommandSources {
-    set: Option<::workspace::GameSet>,
-    tags: Option<QuickTags>,
-    assets: Option<Palette>,
-    projects: Option<Vec<::workspace::project::Listed>>,
-    objects: Option<((u64, u64), Vec<BarEntry>)>,
 }
 
 fn add_documents(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
@@ -173,13 +159,8 @@ fn add_documents(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
     }
 }
 
-fn objects(app: &App) -> Vec<BarEntry> {
+fn objects(scenario: &scenario_edit::Scenario, map: &str, checksum: u32) -> Vec<BarEntry> {
     let mut rows = Vec::new();
-    let Some(scenario) = app.session.scenario() else {
-        return rows;
-    };
-    let map = app.session.map_name().unwrap_or_default();
-    let checksum = app.session.source_checksum().unwrap_or_default();
     for block in &scenario.blocks {
         let kind = block.def.kind;
         for index in 0..block.len() {
@@ -237,7 +218,10 @@ fn add_panels(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
         }
         // An editor opens on its main panel. Keep the View editor names
         // searchable without showing a second destination for the same panel.
+        let available = panel.available(app);
         let detail = match panel.id {
+            _ if !available && panel.level_tab().is_some() => "Open a level first",
+            _ if !available => "Open its document first",
             "outliner" => "Open editor: Level",
             "playlists-list" => "Open editor: Playlists",
             _ => "Focus panel",
@@ -248,7 +232,7 @@ fn add_panels(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
                 "panel",
                 panel.label,
                 detail,
-                if panel.available(app) {
+                if available {
                     method("shell.panel", json!({"panel":panel.id}))
                 } else {
                     BarTarget::Disabled
@@ -259,16 +243,10 @@ fn add_panels(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
     }
 }
 
-/// The keys: every row of the shortcut table, each opening the page that
-/// lists them. `all` is every kind together, where a key whose command
-/// has its own row is left to that row.
-fn add_help(all: bool, add: &mut impl FnMut(BarEntry, i32)) {
+/// The shortcut table is searchable only through its own prefix.
+fn add_help(add: &mut impl FnMut(BarEntry, i32)) {
     let mut seen = HashSet::new();
     for row in shortcuts::all() {
-        let said = matches!(row.run, shortcuts::Run::Shell(k) if catalogue::keyed(k).is_some_and(|d| d.listed()));
-        if all && said {
-            continue;
-        }
         let chord = row.chord.label();
         let id = format!("help:{}:{chord}:{}", row.context.id(), row.label);
         if !seen.insert(id.clone()) {
@@ -279,38 +257,6 @@ fn add_help(all: bool, add: &mut impl FnMut(BarEntry, i32)) {
         entry.shortcut = chord;
         add(entry, 0);
     }
-}
-
-fn priority(kind: &str) -> u8 {
-    match kind {
-        "recent" => 0,
-        "project" => 1,
-        "level" => 2,
-        "panel" => 3,
-        "command" => 4,
-        "setting" => 5,
-        "help" => 7,
-        _ => 6,
-    }
-}
-
-/// Where a row stands among rows of its kind: a tag by what it is
-/// ([`super::quick_open::standing`]), every other row the same.
-fn standing(row: &BarEntry) -> u8 {
-    let tag = row.id.strip_prefix("tag:").and_then(|rest| rest.split(':').nth(1));
-    tag.map_or(0, super::quick_open::standing)
-}
-
-fn rank(rows: &mut [(i32, BarEntry)]) {
-    rows.sort_by(|(s, a), (t, b)| {
-        (Reverse(s), priority(a.kind), standing(a), &a.label, &a.id).cmp(&(
-            Reverse(t),
-            priority(b.kind),
-            standing(b),
-            &b.label,
-            &b.id,
-        ))
-    });
 }
 
 /// The tag whose fields the pane searches when it is told of no other:
@@ -324,30 +270,32 @@ pub(crate) fn open_tag(app: &App) -> Option<map::TagId> {
     doc.selected.filter(|&id| doc.tag(id).is_some())
 }
 
-/// `tag`'s fields `text` names, best first ([`crate::fields::find::rank`]),
-/// at most `limit`; every one with no text, and `values` matches the value
-/// text only. Each row runs `tag.view {tag, field}` (a browsed map's tag
-/// opens through the Disc browser), which shows the field and focuses it.
-fn field_rows(app: &App, tag: map::TagId, text: &str, values: bool, limit: usize) -> Vec<BarEntry> {
+struct Fields {
+    doc: Box<crate::app::TagDoc>,
+    tag: map::TagId,
+    browsing: Option<String>,
+    unnamed: bool,
+    link: crate::fields::Link,
+    issues: Option<std::sync::Arc<crate::play::issues::IssueIndex>>,
+}
+
+/// Walk the snapshot once, including nested values. Separate postings for
+/// values keep '=' scoped without walking the tag again.
+fn field_rows(input: Fields) -> Vec<BarEntry> {
     use crate::fields::{self, find};
-    let doc = app.shown_tags();
-    let query = if values { format!("={text}") } else { text.to_owned() };
-    let link = fields::Link::of(app);
-    let issues = match (link, &app.pairing.link) {
-        (fields::Link::Off, _) | (_, None) => crate::play::issues::IssueIndex::empty(),
-        (_, Some(l)) => l.issues.as_ref(),
-    };
-    let mut found = find::find_from(
+    let Fields { doc, tag, browsing, unnamed, link, issues } = input;
+    let doc = doc.as_ref();
+    let issues = issues.as_deref().unwrap_or_else(|| crate::play::issues::IssueIndex::empty());
+    let found = find::find_from(
         doc,
         tag,
         &mut Vec::new(),
         link,
         issues,
-        &query,
+        "",
         false,
-        app.tag_fields.unnamed,
+        unnamed,
     );
-    find::rank(&mut found.hits);
     let tag_crumb = fields::row::breadcrumbs(doc, tag, &[])
         .into_iter()
         .next()
@@ -356,7 +304,6 @@ fn field_rows(app: &App, tag: map::TagId, text: &str, values: bool, limit: usize
     found
         .hits
         .into_iter()
-        .take(limit)
         .map(|hit| {
             let path = hit.row["path"].as_str().unwrap_or_default().to_owned();
             let label = hit.row["label"].as_str().unwrap_or_default().to_owned();
@@ -364,7 +311,7 @@ fn field_rows(app: &App, tag: map::TagId, text: &str, values: bool, limit: usize
             let type_words = hit.row["type"].as_str().unwrap_or_default().to_owned();
             // `tag.view {field}` focuses the field from the root and
             // clears the panel's filters, as a hit of its own list does.
-            let target = match app.browsing() {
+            let target = match browsing.as_deref() {
                 Some(map) => BarTarget::Action(Action::Disc(crate::app::disc::DiscAction::Open {
                     map: map.to_owned(),
                     tag,
@@ -398,214 +345,287 @@ fn field_rows(app: &App, tag: map::TagId, text: &str, values: bool, limit: usize
         .collect()
 }
 
-/// Whether each of `terms` (lower case) starts a word of `hay`: at its
-/// start or after a character that is not a letter or digit, so "save as"
-/// finds "Save as" and "doc.save_as" but a sentence finds no row by
-/// letters scattered through its description.
-fn starts_words(terms: &[String], hay: &str) -> bool {
-    let hay = hay.to_lowercase();
-    terms.iter().all(|term| {
-        hay.match_indices(term.as_str())
-            .any(|(at, _)| hay[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric()))
-    })
+/// Cheap identities only. Reading a stamp must never start a disc scan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Content {
+    source: Option<std::path::PathBuf>,
+    tree: std::path::PathBuf,
+    data: std::path::PathBuf,
+    shown: Option<String>,
+    world: u64,
+    markers: u64,
+    tags: u64,
+    shape: u64,
+    tree_revision: u64,
+    packages: (u64, u64),
+    within: Option<map::TagId>,
+    field: Option<map::TagId>,
+    unnamed: bool,
 }
 
-/// The pane's rows for `text`: with a tag open, its fields first
-/// ([`field_rows`], at most `limit`), then the other kinds ranked
-/// together, at most `limit`. `within` is the tag being searched inside:
-/// its fields are then all there is, every one of them with no text.
-pub(crate) fn command_rows(
-    app: &App,
-    text: &str,
-    within: Option<map::TagId>,
-    commands: impl FnOnce() -> Vec<BarEntry>,
-    recents: &[String],
-    limit: usize,
-    sources: &mut CommandSources,
-) -> Vec<BarEntry> {
-    let (mode, text) = Mode::parse(text);
-    if limit == 0 {
-        return Vec::new();
+impl Content {
+    pub(crate) fn read(app: &App, within: Option<map::TagId>) -> Self {
+        Self {
+            source: app.source().map(|s| s.path().to_owned()),
+            tree: app.tags_root(),
+            data: app.data_root(),
+            shown: app.shown_map_name().map(str::to_owned),
+            world: app.session.world_rev(),
+            markers: app.session.markers_rev(),
+            tags: app.shown_tags().rev(),
+            shape: app.shown_tags().shape_rev(),
+            tree_revision: app.graph.revision,
+            packages: app.package_sets.command_revision(),
+            within,
+            field: within.or_else(|| open_tag(app)),
+            unnamed: app.tag_fields.unnamed,
+        }
     }
-    if let Some(tag) = within {
-        return field_rows(app, tag, text, mode == Mode::Values, limit);
-    }
-    // With every kind listed and nothing typed, a tag's hundred fields
-    // would be all there is to see.
-    let fields = match open_tag(app) {
-        Some(tag) if mode.includes("field") && (mode != Mode::All || !text.is_empty()) => {
-            field_rows(app, tag, text, mode == Mode::Values, limit)
-        }
-        _ => Vec::new(),
-    };
-    if matches!(mode, Mode::Fields | Mode::Values) {
-        return fields;
-    }
-    let commands = if mode.includes("command") || mode.includes("setting") { commands() } else { Vec::new() };
-    let query = Query::parse(text, false);
-    let mut ranked: Vec<(i32, BarEntry)> = Vec::new();
-    let score = |entry: &BarEntry, base: i32| -> Option<i32> {
-        if !mode.includes(entry.kind) {
-            return None;
-        }
-        // Several words are a phrase, not letters to scatter: each must
-        // start a word of the row ([`starts_words`]).
-        if query.terms().len() > 1
-            && !starts_words(query.terms(), &format!("{} {} {}", entry.label, entry.detail, entry.shortcut))
-        {
-            return None;
-        }
-        let relevance = if entry.shortcut.is_empty() {
-            query.score(&entry.label, &entry.detail, entry.kind, "")
-        } else {
-            query.score(
-                &entry.label,
-                &format!("{} {}", entry.detail, entry.shortcut),
-                entry.kind,
-                "",
-            )
-        }?;
-        let boost = recents
-            .iter()
-            .position(|id| id == &entry.id)
-            .map_or(0, recent_bonus);
-        Some(relevance.saturating_add(boost.max(base)))
-    };
-    let mut add = |entry: BarEntry, base: i32| {
-        if let Some(score) = score(&entry, base) {
-            ranked.push((score, entry));
-        }
-    };
 
-    for entry in commands {
-        add(entry, 0);
+    pub(crate) fn current(&self, app: &App) -> bool {
+        *self == Self::read(app, self.within)
     }
-    if mode.includes("help") {
-        add_help(mode == Mode::All, &mut add);
+
+    fn same_library(&self, before: &Self) -> bool {
+        self.source == before.source && self.tree == before.tree && self.data == before.data
+            && self.shown == before.shown && self.world == before.world && self.shape == before.shape
+            && self.tree_revision == before.tree_revision && self.packages == before.packages
     }
-    if mode.includes("panel") {
-        add_panels(app, &mut add);
-    }
-    if mode.includes("command") {
-        add_rendered_bsps(app, &mut add);
-    }
-    if mode.includes("level") {
-        levels(app, |id, name, detail, action| {
-            add(
-                BarEntry::new(id, "level", name, detail, BarTarget::Action(action)),
-                0,
-            )
-        });
-        let projects = sources
-            .projects
-            .get_or_insert_with(|| ::workspace::project::list(&app.project_roots()));
-        for project in projects.iter() {
-            let Some(name) = project.level.as_deref().or(project.name.as_deref()) else {
-                continue;
-            };
-            add(
-                BarEntry::new(
-                    format!("project:{name}"),
-                    "project",
-                    name,
-                    &project.path,
-                    method("doc.open", json!({"project":name})),
-                ),
-                0,
-            );
-        }
+}
+
+/// A worker receives owned read views, never the editor or the GPU.
+pub(crate) struct Snapshot {
+    live: Vec<(BarEntry, i32)>,
+    recent: Vec<String>,
+    shown: String,
+    voices: std::path::PathBuf,
+    library: Option<LibraryInput>,
+    objects: Option<Option<(scenario_edit::Scenario, String, u32)>>,
+    fields: Option<Option<Fields>>,
+}
+
+impl Snapshot {
+    pub(crate) fn capture(app: &App, content: &Content, old: Option<&Content>, entries: Vec<BarEntry>, recent: &[String]) -> Self {
+        let mut live: Vec<_> = entries.into_iter().map(|entry| (entry, 0)).collect();
+        let mut add = |row, base| live.push((row, base));
         add_documents(app, &mut add);
-    }
-    if mode.includes("package") {
-        let set = sources
-            .set
-            .get_or_insert_with(|| assets::read_set(&app.data_root()));
-        let rows = sources.assets.get_or_insert_with(|| {
-            let mut palette = Palette::default();
-            other_assets(app, "", set, usize::MAX, usize::MAX, &mut palette);
-            palette
+        add_panels(app, &mut add);
+        add_rendered_bsps(app, &mut add);
+        levels(app, |id, name, detail, action| {
+            add(BarEntry::new(id, "level", name, detail, BarTarget::Action(action)), 0);
         });
-        for entry in &rows.entries {
-            if let Action::OpenAsset { asset, .. } = &entry.action {
-                add(
-                    BarEntry::new(
-                        asset.clone(),
-                        entry.kind.name(),
-                        &entry.label,
-                        &entry.detail,
-                        method("shell.open", json!({"asset":asset})),
-                    ),
-                    0,
-                );
+        let mut recent = recent.to_vec();
+        recent.extend(app.recent_command_tags());
+        let reload = old.is_none_or(|o| !content.same_library(o));
+        let placements = old.is_none_or(|o| o.world != content.world || o.markers != content.markers || o.source != content.source);
+        Self {
+            live, recent,
+            shown: content.shown.clone().unwrap_or_default(),
+            voices: app.voices_dir(),
+            library: reload.then(|| LibraryInput::capture(app)),
+            objects: placements.then(|| app.session.scenario().map(|level| (
+                level.clone(), app.session.map_name().unwrap_or_default().to_owned(), app.session.source_checksum().unwrap_or_default(),
+            ))),
+            fields: (old != Some(content)).then(|| content.field.map(|tag| Fields {
+                doc: Box::new(app.shown_tags().search_snapshot()),
+                tag, browsing: app.browsing().map(str::to_owned), unnamed: content.unnamed,
+                link: crate::fields::Link::of(app),
+                issues: app.pairing.link.as_ref().map(|l| l.issues.clone()),
+            })),
+        }
+    }
+}
+
+fn boost(n: usize) -> u8 {
+    u8::MAX.saturating_sub(n.min(254) as u8)
+}
+
+#[derive(Default)]
+struct Rows {
+    rows: Vec<BarEntry>,
+    names: Index,
+}
+
+impl Rows {
+    fn push(&mut self, row: BarEntry, bias: Bias) {
+        let alias = match &row.field {
+            Some(field) => format!("{} {}", field.path, field.value),
+            None if row.kind == "object" => row.detail.split(" · (").next().unwrap_or("").to_owned(),
+            None if row.kind == "setting" || row.kind == "command" && row.id.starts_with("menu:") => {
+                let detail = row.detail.strip_prefix("On · ").or_else(|| row.detail.strip_prefix("Off · ")).unwrap_or(&row.detail);
+                let place = detail.split(" · ").next().unwrap_or("");
+                format!("{} {place}", row.shortcut)
+            }
+            None if row.kind == "panel" && row.detail.starts_with("Open editor") => row.detail.clone(),
+            None if row.kind == "level" => row.detail.split('.').next().unwrap_or("").to_owned(),
+            None => row.shortcut.clone(),
+        };
+        self.names.push(&row.label, &alias, bias);
+        self.rows.push(row);
+    }
+
+    fn recent(&mut self, recent: &[String]) {
+        for (i, row) in self.rows.iter().enumerate() {
+            if row.kind != "recent" {
+                self.names.bias_mut(i).recent = recent.iter().position(|id| id == &row.id).map_or(0, boost);
             }
         }
     }
-    if mode.includes("object") {
-        let rev = (app.session.world_rev(), app.session.markers_rev());
-        if sources
-            .objects
-            .as_ref()
-            .is_none_or(|(cached, _)| *cached != rev)
-        {
-            sources.objects = Some((rev, objects(app)));
-        }
-        if let Some((_, rows)) = &sources.objects {
-            ranked.extend(
-                rows.iter()
-                    .filter_map(|entry| Some((score(entry, 0)?, entry.clone()))),
-            );
+
+    fn find(&self, mode: Mode, text: &str, limit: usize, out: &mut Vec<(Rank, BarEntry)>) {
+        let include = |n: usize| mode.includes(self.rows[n].kind);
+        for hit in self.names.search(text, limit, Some(&include)) {
+            let mut row = self.rows[hit.row].clone();
+            if let Some(f) = &mut row.field {
+                let holds = |s: &str| {
+                    let s = s.to_lowercase();
+                    text.split_whitespace().all(|word| s.contains(&word.to_lowercase()))
+                };
+                if !holds(&row.label) {
+                    (f.on, f.matched) = if holds(&f.path) { ("name", f.path.clone()) }
+                        else if holds(&f.value) { ("value", f.value.clone()) }
+                        else { ("spread", row.label.clone()) };
+                }
+            }
+            out.push((hit.rank, row));
         }
     }
-    if mode.includes("tag") {
-        ranked.extend(tag_rows(app, &query, None, recents, limit, sources));
-    }
-    rank(&mut ranked);
-    fields
-        .into_iter()
-        .chain(ranked.into_iter().take(limit).map(|(_, entry)| entry))
-        .collect()
 }
 
-/// The pane's rows for `text` among `users` alone: the tags that use the
-/// one it was asked about.
-pub(crate) fn user_rows(
-    app: &App,
-    text: &str,
-    users: &BTreeSet<TagKey>,
-    recents: &[String],
-    limit: usize,
-    sources: &mut CommandSources,
-) -> Vec<BarEntry> {
-    let query = Query::parse(Mode::parse(text).1, false);
-    let mut ranked = tag_rows(app, &query, Some(users), recents, limit, sources);
-    rank(&mut ranked);
-    ranked.into_iter().map(|(_, entry)| entry).collect()
+/// Kept by a single worker across openings. A live menu update does not
+/// invalidate the library, placements or the open tag's value walk.
+#[derive(Default)]
+pub(crate) struct CommandSources {
+    input: Option<LibraryInput>,
+    library: Library,
+    live: Rows,
+    placed: Rows,
+    fields: Rows,
+    values: Index,
+    recent: Vec<String>,
+    shown: String,
 }
 
-/// The tags `query` finds, of `only` when it is given.
-fn tag_rows(
-    app: &App,
-    query: &Query,
-    only: Option<&BTreeSet<TagKey>>,
-    recents: &[String],
-    limit: usize,
-    sources: &mut CommandSources,
-) -> Vec<(i32, BarEntry)> {
-    let set = sources
-        .set
-        .get_or_insert_with(|| assets::read_set(&app.data_root()));
-    let tags = sources
-        .tags
-        .get_or_insert_with(|| QuickTags::read(&app.tags_root(), set));
-    let (_, matches) = tags.matches(app, query, only, limit, Some(recents));
-    let row = |(score, id, mut entry): (i32, String, super::Entry)| {
-        if let Action::OpenAsset { map: Some(map), .. } = &entry.action {
-            entry.detail.push_str(" · ");
-            entry.detail.push_str(map);
+impl CommandSources {
+    pub(crate) fn update(&mut self, snapshot: Snapshot) {
+        let Snapshot { mut live, recent, shown, voices, library, objects: level, fields } = snapshot;
+        if let Some(input) = library {
+            self.input = Some(input);
         }
-        (score, BarEntry::new(id, "tag", entry.label, entry.detail, BarTarget::Action(entry.action)))
-    };
-    matches.into_iter().map(row).collect()
+        self.shown = shown;
+        self.recent = recent;
+        self.live = Rows::default();
+        add_help(&mut |row, base| live.push((row, base)));
+        for shelf in [guide::Shelf::Alone].into_iter().chain(guide::Shelf::FOLDERS) {
+            for id in guide::pages(shelf) {
+                let page = format!("guide:{id}");
+                live.push((BarEntry::new(page.clone(), "guide", guide::title(id), shelf.title(),
+                    method("shell.open", json!({"page":page}))), 0));
+            }
+        }
+        for (id, name) in crate::app::voice_cast::command_names(&voices) {
+            let asset = format!("voice:{id}");
+            live.push((BarEntry::new(asset.clone(), "voice", name, "Voice", method("shell.open", json!({"asset":asset}))), 0));
+        }
+        for (row, base) in live {
+            let current = match row.kind {
+                "level" => row.id.strip_prefix("level:h2:").is_some_and(|stem| stem.eq_ignore_ascii_case(&self.shown)),
+                "command" | "panel" => !matches!(row.target, BarTarget::Disabled),
+                _ => false,
+            };
+            let class = match row.kind {
+                "command" | "panel" | "setting" => 1,
+                "method" | "guide" => 6,
+                _ => 4,
+            };
+            self.live.push(row, Bias { recent: base as u8, current, class });
+        }
+        if let Some(level) = level {
+            self.placed = Rows::default();
+            if let Some((level, map, checksum)) = level {
+                for row in objects(&level, &map, checksum) {
+                    self.placed.push(row, Bias { current: true, class: 4, ..Bias::default() });
+                }
+            }
+        }
+        if let Some(fields) = fields {
+            self.fields = Rows::default();
+            self.values = Index::default();
+            if let Some(input) = fields {
+                for row in field_rows(input) {
+                    let bias = Bias { current: true, ..Bias::default() };
+                    self.values.push(&row.field.as_ref().unwrap().value, "", bias);
+                    self.fields.push(row, bias);
+                }
+            }
+        }
+        self.live.recent(&self.recent);
+        self.fields.recent(&self.recent);
+        self.placed.recent(&self.recent);
+        self.library.recent(&self.recent);
+    }
+
+    pub(crate) fn search(&mut self, text: &str, within: bool, users: Option<&BTreeSet<TagKey>>, limit: usize) -> Vec<BarEntry> {
+        let (mode, text) = Mode::parse(text);
+        let mode = if users.is_some() { Mode::Tags } else if within && mode != Mode::Values { Mode::Fields } else { mode };
+        let mut out = Vec::new();
+        // A blank search is a return to recent work. There is no reason to
+        // read every level before showing it when there is no library history.
+        let browse = mode == Mode::All && text.is_empty();
+        let library = !browse || self.recent.iter().any(|id| {
+            matches!(id.split(':').next(), Some("tag" | "item" | "package" | "project"))
+        });
+        if library && mode.includes("tag") {
+            if let Some(input) = self.input.take() {
+                self.library = Library::read(input, self.shown.clone());
+                self.library.recent(&self.recent);
+            }
+            self.library.search(text, users, limit, &mut out);
+        }
+        if library && mode == Mode::All {
+            self.library.assets.find(mode, text, limit, &mut out);
+        }
+        if mode.includes("object") {
+            self.placed.find(mode, text, limit, &mut out);
+        }
+        if mode == Mode::Values {
+            for hit in self.values.search(text, limit, None) {
+                let mut row = self.fields.rows[hit.row].clone();
+                if let Some(field) = &mut row.field {
+                    field.on = "value";
+                    field.matched.clone_from(&field.value);
+                }
+                out.push((hit.rank, row));
+            }
+        } else if mode == Mode::Fields || mode == Mode::All && (!text.is_empty() || self.recent.iter().any(|id| id.starts_with("field:"))) {
+            self.fields.find(mode, text, limit, &mut out);
+        }
+        if matches!(mode, Mode::All | Mode::Commands | Mode::Settings | Mode::Help) {
+            self.live.find(mode, text, limit, &mut out);
+        }
+        if out.iter().any(|(rank, _)| !rank.corrected()) {
+            out.retain(|(rank, _)| !rank.corrected());
+        }
+        out.sort_by_key(|(rank, _)| *rank);
+        out.into_iter().take(limit).map(|(_, row)| row).collect()
+    }
+
+    pub(crate) fn warning(&self) -> Option<&str> {
+        self.library.warnings.first().map(String::as_str)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn command_rows(app: &App, text: &str, within: Option<map::TagId>, commands: impl FnOnce() -> Vec<BarEntry>,
+    recent: &[String], limit: usize, sources: &mut CommandSources) -> Vec<BarEntry> {
+    sources.update(Snapshot::capture(app, &Content::read(app, within), None, commands(), recent));
+    sources.search(text, within.is_some(), None, limit)
+}
+
+#[cfg(test)]
+fn user_rows(app: &App, text: &str, users: &BTreeSet<TagKey>, recent: &[String], limit: usize, sources: &mut CommandSources) -> Vec<BarEntry> {
+    sources.update(Snapshot::capture(app, &Content::read(app, None), None, Vec::new(), recent));
+    sources.search(text, false, Some(users), limit)
 }
 
 #[cfg(test)]
@@ -626,14 +646,14 @@ mod tests {
         ] {
             let text = format!("  {prefix}  find me ");
             assert_eq!(Mode::parse(&text), (mode, "find me"));
-            assert!(prefixed(&text), "{prefix}");
+            assert_ne!(Mode::parse(&text).0, Mode::All);
             assert!(mode.includes(kind));
             assert!(!mode.includes("level"));
         }
         assert_eq!(Mode::parse(" ##tag"), (Mode::Tags, "#tag"));
         assert_eq!(Mode::parse("  battle rifle "), (Mode::All, "battle rifle"));
-        assert!(!prefixed("battle rifle"));
-        for kind in ["level", "command", "field", "setting", "help"] {
+        assert!(!Mode::All.includes("method") && !Mode::All.includes("help"));
+        for kind in ["level", "command", "field", "setting"] {
             assert!(Mode::All.includes(kind), "{kind}");
         }
     }
@@ -647,6 +667,7 @@ mod tests {
         let rows = || super::super::menu_bar::entries(&app);
         let list = |q: &str| command_rows(&app, q, None, rows, &[], 1000, &mut CommandSources::default());
         let settings = list("/");
+        assert!(list("/theme").iter().any(|r| r.id == "menu:theme-system"));
         assert!(settings.iter().all(|r| r.kind == "setting"));
         let growth = settings.iter().find(|r| r.id == "menu:allow-growth").unwrap();
         assert_eq!(growth.on, Some(true), "blocks may grow unless it is switched off");
@@ -672,7 +693,7 @@ mod tests {
         ];
         let rows = command_rows(
             &app,
-            "> smplactn",
+            "> sa act",
             None,
             || extras,
             &["c".into(), "b".into()],
@@ -703,7 +724,7 @@ mod tests {
         };
         assert_eq!(list(">save"), ["menu:save", "method:doc.save", "menu:save-as"]);
         assert_eq!(list(" SAVE ")[0], "menu:save");
-        assert_eq!(list("sav").len(), 3, "part of a name finds it too");
+        assert_eq!(list("sav").len(), 2, "part of a name finds it too");
         let first = command_rows(&app, "save", None, rows, &[], 20, &mut CommandSources::default());
         assert_eq!(first[0].id, "menu:save", "above every file and tag");
     }
@@ -722,7 +743,7 @@ mod tests {
         let wanted = &all.last().unwrap().id;
         let ranked = list("#", std::slice::from_ref(wanted), 1, &mut sources);
         assert_eq!(&ranked[0].id, wanted);
-        let filtered = list("#group:weap in:example blstr", &[], 1, &mut sources);
+        let filtered = list("#group:weap in:example blast", &[], 1, &mut sources);
         assert_eq!(filtered[0].label, "blaster");
         assert!(filtered[0].detail.contains("example"));
         assert!(list("#group:weap in:other", &[], 1, &mut sources).is_empty());
@@ -740,97 +761,16 @@ mod tests {
         assert!(found("nothing", &mut sources).is_empty());
     }
 
-    /// Tags that the words find as well as each other come by what they
-    /// are: the vehicle before its model, its graph and its shaders.
-    #[test]
-    fn a_thing_comes_before_the_tags_it_is_made_of() {
-        let q = Query::parse("wart", false);
-        let tag = |group: &str, name: &str| {
-            let score = q.score(name, "", group, "").unwrap();
-            let id = format!("tag:some_level:{group}:objects\\{name}");
-            (score, BarEntry::new(id, "tag", name, "", BarTarget::Disabled))
-        };
-        let mut ranked = vec![
-            tag("bitm", "wart"),
-            tag("bitm", "wart_glass"),
-            tag("jmad", "warthog"),
-            tag("hlmt", "warthog"),
-            tag("scen", "warthog"),
-            tag("vehi", "warthog"),
-            tag("weap", "stalwart"),
-        ];
-        rank(&mut ranked);
-        let order: Vec<_> = ranked.iter().map(|(_, row)| row.id.split(':').nth(2).unwrap()).collect();
-        // The whole name is still first, and part of a name last.
-        assert_eq!(order, ["bitm", "vehi", "scen", "hlmt", "bitm", "jmad", "weap"]);
-    }
 
     #[test]
-    fn exact_names_win_then_recency_orders_equal_fuzzy_matches() {
-        let q = Query::parse("rifle", false);
-        let rows = [
-            ("Rifle barrel", 2),
-            ("Battle rifle", 0),
-            ("Rifle case", 1),
-            ("Rifle", 32),
-        ];
-        let mut ranked: Vec<_> = rows
-            .into_iter()
-            .map(|(name, rank)| {
-                let score = q.score(name, "", "", "").unwrap() + recent_bonus(rank);
-                (
-                    score,
-                    BarEntry::new(name.into(), "tag", name, "", BarTarget::Disabled),
-                )
-            })
-            .collect();
-        rank(&mut ranked);
-        assert_eq!(
-            ranked
-                .into_iter()
-                .map(|(_, row)| row.label)
-                .collect::<Vec<_>>(),
-            ["Rifle", "Rifle case", "Rifle barrel", "Battle rifle"]
-        );
-    }
-}
-
-#[cfg(test)]
-mod phrase_tests {
-    use super::*;
-
-    /// Several words find a row only when each starts one of its words:
-    /// a sentence for the agent lists no method by scattered letters.
-    #[test]
-    fn several_words_each_start_a_word_of_the_row() {
-        let terms = |q: &str| q.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();
-        assert!(starts_words(&terms("save as"), "Save as File"));
-        assert!(starts_words(&terms("doc save"), "doc.save_as"));
-        assert!(starts_words(&terms("scene out"), "Scene outliner Open editor"));
-        assert!(!starts_words(&terms("scene outliner"), "cine.set Edit a cutscene's set piece"));
+    fn only_a_filter_offers_help_or_api_methods() {
         let app = App::new();
-        let rows = || {
-            vec![
-                BarEntry::new("menu:save-as".into(), "command", "Save as", "File", BarTarget::Disabled),
-                BarEntry::new(
-                    "method:make.code.keep".into(),
-                    "method",
-                    "make.code.keep",
-                    "The owner's Keep (refused to the assistant): a finished run's output imported as a tag",
-                    BarTarget::Disabled,
-                ),
-            ]
-        };
-        let list = |q: &str| {
-            command_rows(&app, q, None, rows, &[], 20, &mut CommandSources::default())
-                .into_iter()
-                .filter(|r| matches!(r.kind, "command" | "method"))
-                .map(|r| r.id)
-                .collect::<Vec<_>>()
-        };
-        assert!(list("make the grunts on the bridge more aggressive").is_empty());
-        assert_eq!(list("save as"), ["menu:save-as"]);
-        // One word still matches by letters ("brfl" finds "battle_rifle").
-        assert_eq!(list("mck"), ["method:make.code.keep"]);
+        let list = |q: &str| command_rows(&app, q, None, || vec![
+            BarEntry::new("method:hinge.light.long".into(), "method", "hinge.light.long", "", BarTarget::Disabled),
+        ], &[], 200, &mut CommandSources::default());
+        assert!(list("hello").is_empty());
+        assert!(list("hll").iter().all(|r| r.kind != "method"));
+        assert!(list(">hll").iter().any(|r| r.kind == "method"));
+        assert!(list("getting started").iter().any(|r| r.id == "guide:start"));
     }
 }

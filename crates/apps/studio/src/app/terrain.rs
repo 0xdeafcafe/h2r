@@ -23,6 +23,7 @@ use ground_edit::{
     Area, Brush, Cave, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Look, Mirror, Op, Ramp, Regenerate, Resize, Run, Side, Slice, Stamp, Stretch,
     Stroke, Style, Symmetry, Weights,
 };
+use scenario_edit::BlockKind;
 use scenario_edit::geometry::{Ray, Vec3};
 use timeline::host_clock::Instant;
 
@@ -546,6 +547,21 @@ pub struct Tally {
     pub steep: Vec<(String, Option<f32>)>,
     /// The part of the ground each layer is, 0 to 1.
     pub paint: [f32; 4],
+    /// Where people get to on it; none while that is being worked out.
+    pub roam: Option<Roam>,
+}
+
+/// Where people get to on the whole ground, on foot or on wheels
+/// (`ground_edit::roam`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Roam {
+    /// Player starts that stand on the ground sheet's level.
+    pub starts: usize,
+    /// Where a player who begins at a start walks off the sheet's edge:
+    /// `Some(None)` for nowhere, none when it cannot be told.
+    pub off: Option<Option<[f64; 2]>>,
+    /// How many places each climber cannot climb, none when not known.
+    pub slopes: Vec<(String, Option<usize>)>,
 }
 
 /// Ground's and Paint's state, `App::terrain`.
@@ -622,6 +638,9 @@ pub struct TerrainTool {
     climbers: Vec<Climber>,
     counted: BTreeMap<BlockId, Counted>,
     uncounted: BTreeSet<BlockId>,
+    /// Where people get to, for the sheet's revision and the starts it was
+    /// worked out from.
+    roam: Option<((u64, Vec<[u32; 2]>), Roam)>,
     /// The sheet the blocks of `outbox`, `undrawn` and these are of: at
     /// another size each has another number.
     laid: Option<Resize>,
@@ -668,6 +687,7 @@ impl Default for TerrainTool {
             climbers: Vec::new(),
             counted: BTreeMap::new(),
             uncounted: BTreeSet::new(),
+            roam: None,
             laid: None,
         }
     }
@@ -843,6 +863,7 @@ impl TerrainTool {
             holes: self.counted.values().map(|c| u64::from(c.holes)).sum(),
             steep: steep.collect(),
             paint,
+            roam: self.roam.as_ref().filter(|((rev, _), _)| *rev == sheet.rev()).map(|(_, roam)| roam.clone()),
         }
     }
 
@@ -1241,6 +1262,7 @@ impl DeskMut<'_> {
         g.undrawn.clear();
         g.counted.clear();
         g.uncounted.clear();
+        g.roam = None;
         g.layer = 0;
         g.picked = Default::default();
         g.copies = Copies::default();
@@ -1273,6 +1295,7 @@ impl DeskMut<'_> {
         let climbers = self.blockout.gauges.as_ref().map(|g| g.climbers()).unwrap_or_default();
         if climbers != self.terrain.climbers {
             self.terrain.climbers = climbers;
+            self.terrain.roam = None;
             self.terrain.counted.clear();
             if let Some(sheet) = &self.terrain.sheet {
                 self.terrain.uncounted = sheet.ground().block_ids().collect();
@@ -1314,7 +1337,32 @@ impl DeskMut<'_> {
         self.terrain.count();
         if !self.terrain.uncounted.is_empty() {
             crate::perf::keep_drawing("ground counted");
+        } else if self.terrain.holding == Holding::Shape && !self.terrain.busy() {
+            self.terrain_roam();
         }
+    }
+
+    /// Works out where people get to when the ground or a player start moved.
+    fn terrain_roam(&mut self) {
+        let Some(sheet) = &self.terrain.sheet else { return };
+        let block = BlockKind::StartingLocations;
+        let starts: Vec<[f32; 2]> = self.session.scenario().map_or_else(Vec::new, |scn| {
+            let at = |i| scn.get(block, i, "position").ok()?.as_vec3().map(|[x, y, _]| [x, y]);
+            (0..scn.block(block).len()).filter_map(at).collect()
+        });
+        let key = (sheet.rev(), starts.iter().map(|at| at.map(f32::to_bits)).collect());
+        if self.terrain.roam.as_ref().is_some_and(|(was, _)| *was == key) {
+            return;
+        }
+        let (ground, climbers) = (sheet.ground(), &self.terrain.climbers);
+        let roam = Roam {
+            starts: starts.len(),
+            // The player is the first of them.
+            off: climbers.first().and_then(|player| ground.way_off(&starts, player)),
+            slopes: climbers.iter().map(|who| (who.name.clone(), ground.slopes(who))).collect(),
+        };
+        self.terrain.roam = Some((key, roam));
+        crate::perf::keep_drawing("ground counted");
     }
 
     /// The next step of the weather or the new ground.

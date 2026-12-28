@@ -3,12 +3,12 @@
 use super::{size, space};
 
 pub(crate) const MENU_ROW_H: f32 = 44.0;
-pub(crate) const MENU_ROW_H_BARE: f32 = 30.0;
+pub(crate) const MENU_ROW_H_BARE: f32 = size::MENU_ROW;
 pub(crate) const MENU_PAD_X: f32 = space::WORD;
 pub(crate) const MENU_ICON_COL: f32 = 28.0;
 pub(crate) const MENU_ICON_SIZE: f32 = size::ICON;
 pub(crate) const MENU_GAP: f32 = 24.0;
-pub(crate) const MENU_RULE_H: f32 = 9.0;
+pub(crate) const MENU_RULE_H: f32 = 11.0;
 pub(crate) const MENU_MAX_W: f32 = 420.0;
 pub(crate) const MENU_MIN_ROW_W: f32 = 240.0;
 

@@ -4,7 +4,7 @@ use super::{Cx, Film, Open, TagId, bar, size, space};
 use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::{field::Combo, menu, menu::MenuRow, tips::Tip, words};
+use crate::ui::kit::{field::Combo, menu, tabs, menu::MenuRow, tips::Tip, words};
 use crate::ui::screens::tag::try_it;
 
 #[derive(Default)]
@@ -63,6 +63,11 @@ impl Trial {
     }
 
     pub(super) fn tools(&mut self, ui: &dear_imgui_rs::Ui) {
+        const WHERE: [(&str, &str); 2] = [("Preview", "The local picture and its clock"), ("In the game", "The picture of the running level")];
+        if tabs::switch(ui, "effect-where", &WHERE, 1) == Some(0) {
+            self.show(false);
+        }
+        bar::gap(ui);
         let off = Some("The game cannot play or stop an individual effect yet");
         // The extra hash keeps the IDs of these former text buttons.
         Tool::new("#effect-play-here", Icon::Play, "Play here", "Start at the chosen target").off(off).show(ui);
@@ -71,11 +76,29 @@ impl Trial {
         bar::next(ui);
         Tool::new("#effect-stop", Icon::Stop, "Stop", "End this burst").off(off).show(ui);
         bar::gap(ui);
-        let label = if self.marker { "Pick a point" } else { "Use a marker" };
-        if Tool::new("#effect-target", Icon::Target, label, "Switch between the level surface and a live object").switch(self.marker).show(ui) {
-            self.marker = !self.marker;
-            self.why = None;
+        bar::word(ui, "At");
+        let tip = Tip::new("At", "Where in the running level it is: a point you press in the picture, or a marker of a live object");
+        let place = self.place().unwrap_or_else(|| "Nowhere yet".to_owned());
+        Combo::new("effect-target", tip, &place, size::FORM_INLINE_MIN).bar().icon(Icon::Target).list(ui, || {
+            for (id, words, does, marker) in [
+                ("effect-at-point", "Pick a point", "Press a wall or the ground in the game's picture", false),
+                ("effect-at-marker", "Use a marker\u{2026}", "Goes with a named point of a live object", true),
+            ] {
+                if MenuRow::new(id, words).does(does).radio(self.marker == marker).show(ui) {
+                    self.marker = marker;
+                    self.why = None;
+                    ui.close_current_popup();
+                }
+            }
+        });
+    }
+
+    /// Where it is, in words, once that is said.
+    fn place(&self) -> Option<String> {
+        if self.marker {
+            return self.instance.and(self.name.clone());
         }
+        self.point.map(|[[a, b, c], _]| format!("{a:.2}, {b:.2}, {c:.2}"))
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area, open: &Open, film: &mut Film) -> Option<Area> {

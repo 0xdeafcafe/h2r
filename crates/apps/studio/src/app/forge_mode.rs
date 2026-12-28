@@ -36,6 +36,8 @@ pub struct ForgeMode {
     pub on: bool,
     /// The level's own history and selection, underneath the Forge preview.
     preview: Option<Box<scenario_edit::TryOut>>,
+    /// The level's dirty flag before showing placements from the variant.
+    level_dirty: bool,
     /// The gizmo drag in progress: the placement and where it started.
     gesture: Option<Gesture>,
     /// The variant's op counts after each finished drag that is shown in
@@ -108,6 +110,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::GestureScale(_)
         | Action::MovePlacement { .. }
         | Action::PlaceAt(..)
+        | Action::PlacePiece(..)
         | Action::PlaceLabelAt { .. }
         | Action::PlaceMapTextAt(_)
         | Action::Delete
@@ -115,7 +118,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::Add(_)
         | Action::DeleteEntry(..)
         | Action::DuplicateEntry(..)
-        | Action::MoveBlockedStart(_)
+        | Action::RepairProblem(_)
         | Action::FixBsps(_)
         | Action::FixLeftOutFlags => PLACEMENTS,
         Action::VolumeGesture(_)
@@ -123,6 +126,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::AddVolume { .. }
         | Action::NameVolume { .. }
         | Action::LinkBsp(_)
+        | Action::LinkKill(_)
         | Action::RemoveVolume(..) => HIDDEN[6].1,
         Action::BuildGround | Action::Encounter(_) | Action::Creature(_) => HIDDEN[4].1,
         Action::Script(_) | Action::Cinematic(_) => HIDDEN[3].1,
@@ -168,7 +172,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if method.starts_with("blockout.") && !BLOCKOUT_READS.contains(&method) {
         return Some(GEOMETRY);
     }
-    if matches!(method, "volume.set" | "volume.add" | "volume.link_bsp" | "volume.remove") {
+    if matches!(method, "volume.set" | "volume.add" | "volume.link_bsp" | "volume.link_kill" | "volume.remove") {
         return Some(HIDDEN[6].1);
     }
     if method == "model.bumps.make" {
@@ -312,6 +316,14 @@ impl App {
     /// Whether Forge mode is on.
     pub fn forge_mode_on(&self) -> bool {
         self.forge_mode.on
+    }
+
+    pub(crate) fn forge_base_dirty(&self) -> bool {
+        if self.forge_mode_on() {
+            self.forge_mode.level_dirty
+        } else {
+            self.doc_dirty(Doc::Map)
+        }
     }
 
     /// The gate every action passes: in Forge mode a scenario edit is
@@ -858,6 +870,7 @@ impl App {
                 self.forge_variants.open = Some(Open::new(&file, Origin::Store, doc));
             }
         }
+        self.forge_mode.level_dirty = self.doc_dirty(Doc::Map);
         self.forge_mode.preview = Some(Box::new(self.session.try_out().ok_or("Forge mode needs an editable level open")?));
         self.forge_mode.on = true;
         // The variant is shown over the map as it is: every op that adds,

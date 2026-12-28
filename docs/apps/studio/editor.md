@@ -136,12 +136,10 @@ no menu bar of its own: the menus are the system's
   command, then Back, New, Open, Save, Undo, Play and the package saves go to.
   The running game is the status bar's last cell.
   [The window](frame.md#the-window)
-- **Command pane** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
-  fields by name and value, then tags (`group:weap in:lockout` narrows
-  them), packages, items, voices, maps, placements and commands.
-  Text that none of them names goes to the assistant
-  ([assistant.md](assistant.md#the-command-pane)).
-  Cmd/Ctrl+P opens it too. Keys: [component-kit.md](component-kit.md#command-pane).
+- **[Command pane](command-pane.md)** (Cmd/Ctrl+K or Cmd/Ctrl+P,
+  `ui/palette.rs`) searches the workspace, guide titles and commands
+  together. A tag in front adds its fields and values. The last row
+  offers to [ask the assistant](assistant.md#the-command-pane).
 - **View → Home** (Cmd+1) brings Home forward. The strip below the toolbar
   switches between the open level, tags and other documents. The toolbar's
   **Open** opens the level picker.

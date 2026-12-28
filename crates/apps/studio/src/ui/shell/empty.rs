@@ -1,9 +1,7 @@
-//! The document area when there is nothing to edit. Home remains a page
-//! reached explicitly by its shortcut, menu or the link here.
+//! The document area with every tab closed, Home's too. Home comes back by
+//! its shortcut, its menu row or the link here.
 
 use super::{Cx, Page, Pane, Place, level_drag, row};
-#[cfg(feature = "native")]
-use crate::app::level_catalog::StartState;
 #[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
 #[cfg(feature = "native")]
@@ -26,11 +24,7 @@ pub(super) const PROPERTIES: Pane = Pane::new("empty-properties", "Properties", 
 
 #[cfg(feature = "native")]
 pub(super) fn shows(app: &App, page: Page) -> bool {
-    page == Page::Link(LinkPage::Home)
-        && app.frame.chain.current().is_none()
-        && app.front_tab_name().is_none()
-        && !app.frame.home_extract
-        && app.content_summary().state() == StartState::Ready
+    page == Page::Link(LinkPage::Home) && !app.home_open() && !app.frame.home_extract
 }
 
 #[cfg(not(feature = "native"))]
@@ -43,7 +37,7 @@ pub(super) fn tab_strip(ui: &dear_imgui_rs::Ui, app: &mut App, r: Area, actions:
         let strip = Area::here(ui, r.size()).paint(t::WINDOW);
         Dock::new(ui, strip).bottom(size::TAB_LINE, |line| tabs::doc_line(ui, line.width(), false));
         let (start, end) = strip.corners();
-        if let Some(open) = level_drag::land(ui, start, end) {
+        if let Some(open) = level_drag::land_tab(ui, start, end) {
             level_drag::open(app, actions, open);
         }
     });

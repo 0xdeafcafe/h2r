@@ -2,6 +2,7 @@
 //! selections below are also available through the Studio socket API.
 pub(crate) mod art;
 mod canvas;
+pub(crate) mod game_picture;
 pub(crate) mod compare;
 mod load;
 mod save;
@@ -34,6 +35,8 @@ pub(crate) enum Mode {
 #[derive(Default)]
 pub(crate) struct Desk {
     pub(crate) playback: playback::Playback,
+    pub(crate) follow_player: bool,
+    pub(crate) hold_in_game: bool,
     pub(crate) mode: Mode,
     pub(crate) game: usize,
     pub(crate) pick: Option<WidgetKey>,
@@ -55,7 +58,8 @@ pub(crate) struct Desk {
     return_to: Option<Doc>,
     pub(crate) failure: Option<String>,
     free_drag: bool,
-    before: bool,
+    pub(crate) picture_view: crate::app::pieces::Show,
+    game_picture: game_picture::GamePicture,
 }
 
 impl Desk {
@@ -74,6 +78,10 @@ pub(crate) struct Sandbox;
 
 pub(crate) fn editing(app: &App) -> bool {
     app.sandbox_design.mode != Mode::Off && app.front_doc() == Some(Doc::Hud)
+}
+
+pub(crate) fn hold_off(app: &App) -> Option<&str> {
+    app.pairing.link.as_ref().map_or(Some("No game is paired"), |link| link.hud_hold_off.as_deref())
 }
 
 pub(crate) fn history(app: &App) -> (bool, bool) {
@@ -116,6 +124,13 @@ pub(crate) fn enter(app: &mut App, mode: Mode) {
     if mode == Mode::Mixer {
         app.sandbox_design.playback = Default::default();
     }
+    if matches!(mode, Mode::Mixer | Mode::Compare) && app.sandbox_design.picture_view.of_game() {
+        game_picture::pick(app, crate::app::pieces::Show::Now, false);
+    }
+    if mode != Mode::Design {
+        app.sandbox_design.follow_player = false;
+        app.sandbox_design.hold_in_game = false;
+    }
     app.sandbox_design.mode = mode;
     let (name, left, right) = match mode {
         Mode::Mixer => ("sandbox", "mixes", "mix-properties"),
@@ -129,8 +144,10 @@ pub(crate) fn enter(app: &mut App, mode: Mode) {
 }
 pub(crate) fn exit(app: &mut App) {
     app.sandbox_design.playback = Default::default();
+    app.sandbox_design.hold_in_game = false;
+    app.sandbox_design.follow_player = false;
     app.sandbox_design.mode = Mode::Off;
-    app.sandbox_design.before = false;
+    game_picture::pick(app, crate::app::pieces::Show::Now, false);
     if let Some(doc) = app.sandbox_design.return_to.take() {
         app.dispatch(crate::app::Action::FocusDoc(doc));
     }
@@ -454,6 +471,9 @@ pub(crate) fn panel(app: &mut App, name: &str) -> Result<(), String> {
 }
 
 pub(crate) fn render(app: &mut App, game: usize, path: &std::path::Path) -> Result<(), String> {
+    if app.sandbox_design.picture_view.of_game() {
+        return game_picture::export(app, path);
+    }
     let mut session = app.sandbox_design.sessions[game]
         .take()
         .ok_or("Open the HUD first")?;
@@ -582,7 +602,17 @@ impl Screen for Sandbox {
     }
 
     fn status(&self, app: &App) -> Status {
+        use crate::app::pieces::Show;
         let cell = |id, words: String, does| Cell { id, words, does, acts: false };
+        let showing = app.sandbox_design.picture_view;
+        if showing.of_game() {
+            let (words, hint) = if showing == Show::Difference {
+                ("Difference", "Differences between the game picture and the current preview")
+            } else {
+                ("Game", "Picture of the paired game. Press Game again to take another")
+            };
+            return Status { hint: hint.into(), cells: vec![cell("sandbox-preview", words.into(), hint)] };
+        }
         let preview = || cell("sandbox-preview", "Preview".into(), "Shows the editor's local preview");
         let (hint, cells) = match app.sandbox_design.mode {
             Mode::Mixer => ("Choose a game for each part.", vec![preview()]),

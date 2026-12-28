@@ -283,6 +283,9 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
+            if p.has("pinned") || p.has("size") {
+                return super::layout::edit_pane(app, id, p);
+            }
             if let Some(query) = p.opt_str("query")? {
                 if id != "console" || query.len() > 4096 || query.chars().any(char::is_control) {
                     return Err(err(code::INVALID_PARAMS, "query takes one line of at most 4096 bytes for the console panel"));
@@ -396,9 +399,6 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             // A link page leaves the strip, as its Close page does; the
             // page under it shows again.
             if let Some(page) = tab_param(p)?.or(p.opt_str("page")?).and_then(LinkPage::from_key) {
-                if let Some(why) = page.close_off() {
-                    return Err(err(code::REFUSED, why));
-                }
                 app.close_link_page(page);
                 app.sync_tabs();
                 let view = app.frame_view();

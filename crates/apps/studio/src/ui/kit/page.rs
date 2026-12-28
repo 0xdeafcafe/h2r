@@ -227,7 +227,7 @@ impl Default for Sample {
             lines: lines::Pick::default(),
             bytes: bytes::Bytes::default(),
             game: live::Game::default(),
-            command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
+            command: CommandPane { typed: "wart".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
     }
@@ -860,7 +860,10 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     ui.dummy([1.0, space::edge()]);
     tabs::foot_tabs(ui, "kit-foot", &["Library", "Level", "Package"], 0, 284.0);
     ui.dummy([1.0, space::edge()]);
-    tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
+    let tab = tabs::PaneTab::new;
+    tabs::edge_tabs(ui, "kit-edge", &[("problems", tab("Problems").note(Some("12"))), ("output", tab("Output")), ("changes", tab("Changes")), ("review", tab("Review").note(Some("2"))), ("console", tab("Console"))], Some(2));
+    ui.dummy([1.0, space::edge()]);
+    tabs::side_tabs(ui, "kit-side", &[("level", tab("Level")), ("library", tab("Library")), ("package", tab("Package").note(Some("3")))], Some(1), [size::FOOT_TAB, 220.0]);
     heading(ui, "What a search found");
     scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 5.0 * size::row()], || {
         row::found(ui, "kit-found-close", "2 fields with", "spread");
@@ -1055,7 +1058,6 @@ fn preview_settings(ui: &Ui, light: &mut usize, brightness: &mut f32) {
 fn found() -> Vec<Found> {
     let f = |kind, icon, words: &str, note: &str| Found::new(kind, icon, words, note);
     let tag = |icon, words, note| Found {
-        facts: vec!["Changed in coagulation: 1 field".into(), "Placed twice in this level".into(), "Used by 14 tags".into()],
         beside: true,
         tree: "the Library",
         inside: true,
@@ -1063,20 +1065,49 @@ fn found() -> Vec<Found> {
         ..f(Kind::Tag, icon, words, note)
     };
     vec![
-        tag(Icon::Vehicle, "warthog.vehicle", "objects\\vehicles\\warthog"),
-        tag(Icon::Crate, "warthog.model", "objects\\vehicles\\warthog"),
-        tag(Icon::Sound, "warthog_engine.sound_looping", "sound\\vehicles\\warthog"),
-        tag(Icon::Crate, "warthog.render_model", "objects\\vehicles\\warthog"),
-        f(Kind::Placed, Icon::Vehicle, "Warthog, Blue base", "coagulation"),
-        f(Kind::Placed, Icon::Vehicle, "Warthog, Red base", "coagulation"),
-        f(Kind::Field, Icon::Label, "Seats \u{203a} warthog_d \u{203a} Label", "warthog_d"),
-        f(Kind::Field, Icon::Settings, "Maximum forward speed", "7.5 units a second"),
-        Found { keys: "Shift+Cmd+D".into(), ..f(Kind::Command, Icon::Play, "Drive the Warthog", "in the preview") },
-        Found { off: Some("No level is open".into()), ..f(Kind::Command, Icon::Add, "Place a Warthog", "in coagulation") },
-        f(Kind::Setting, Icon::Settings, "Interface size", "How big Studio draws its text and tools"),
-        f(Kind::Recent, Icon::Level, "coagulation", "2 minutes ago"),
-        f(Kind::Recent, Icon::Script, "oddball.rules", "yesterday"),
+        tag(Icon::Vehicle, "warthog", "vehicle, Coagulation"),
+        tag(Icon::Crate, "warthog", "model, Coagulation"),
+        tag(Icon::Sound, "warthog_engine", "looping sound, Coagulation"),
+        tag(Icon::Crate, "warthog", "render model, Coagulation"),
+        f(Kind::Placed, Icon::Vehicle, "Warthog, Blue base", "object, Coagulation"),
+        f(Kind::Placed, Icon::Vehicle, "Warthog, Red base", "object, Coagulation"),
+        f(Kind::Field, Icon::Label, "Label", "field, Seats · warthog_d"),
+        f(Kind::Field, Icon::Settings, "Maximum forward speed", "field · 7.5"),
+        Found { keys: "Shift+Cmd+D".into(), ..f(Kind::Command, Icon::Play, "Drive the Warthog", "command") },
+        Found { off: Some("No level is open".into()), ..f(Kind::Command, Icon::Add, "Place a Warthog", "command") },
+        f(Kind::Setting, Icon::Settings, "Interface size", "setting, View"),
+        f(Kind::Recent, Icon::Level, "Coagulation", "recent tab"),
+        f(Kind::Recent, Icon::Script, "Oddball", "recent tab"),
     ]
+}
+
+/// A menu and a drop-down with its list open, as `theme` has them.
+fn menu_and_list(ui: &Ui, theme: theme::Theme) {
+    let _theme = theme::photograph(theme);
+    let _still = passed_by(ui);
+    let name = theme.key();
+    let row = |pose, row: MenuRow<'_>| {
+        let _pose = crate::ui::kit::touch::pose(Some(pose));
+        row.show(ui);
+    };
+    menu::popup_face(ui, || {
+        row(Pose::Rest, MenuRow::new(&format!("{name}-undo"), "Undo").icon(Icon::Undo).key(Bound::Own("Cmd+Z")));
+        row(Pose::Hovered, MenuRow::new(&format!("{name}-copy"), "Copy").icon(Icon::Copy).key(Bound::Own("Cmd+C")));
+        row(Pose::Rest, MenuRow::new(&format!("{name}-paste"), "Paste").icon(Icon::Paste).off(Some("Nothing is copied")));
+        menu::rule(ui);
+        row(Pose::Rest, MenuRow::new(&format!("{name}-more"), "Add").more());
+    });
+    ui.dummy([1.0, space::edge()]);
+    {
+        let _pose = crate::ui::kit::touch::pose(Some(Pose::Rest));
+        Combo::new(&format!("{name}-game"), Tip::new("Game type", "Chooses what is played"), "Oddball", 152.0).choose(ui, &["Oddball"], 0);
+    }
+    menu::list_face(ui, || {
+        for (at, words) in ["Slayer", "Oddball", "Territories"].into_iter().enumerate() {
+            let pose = if at == 2 { Pose::Hovered } else { Pose::Rest };
+            row(pose, MenuRow::new(&format!("{name}-{at}"), words).radio(at == 1));
+        }
+    });
 }
 
 fn floats(ui: &Ui) {
@@ -1096,6 +1127,14 @@ fn floats(ui: &Ui) {
     ui.dummy([1.0, space::edge()]);
     bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0, false);
     ui.dummy([1.0, space::edge()]);
+    let [left, top] = ui.cursor_screen_pos();
+    let mut below = top;
+    for (n, theme) in [theme::Theme::Dark, theme::Theme::Light].into_iter().enumerate() {
+        ui.set_cursor_screen_pos([left + n as f32 * 160.0, top]);
+        ui.group(|| menu_and_list(ui, theme));
+        below = below.max(ui.item_rect_max()[1]);
+    }
+    ui.set_cursor_screen_pos([left, below + space::edge()]);
     {
         let _still = passed_by(ui);
         menu::popup_face(ui, || {
@@ -1151,10 +1190,17 @@ fn floats(ui: &Ui) {
 /// The command pane, with what it finds for "wart".
 fn command(ui: &Ui, s: &mut Sample) {
     let (kind, words) = find::asked(&s.command.typed);
-    let shown: Vec<Found> = found()
-        .into_iter()
-        .filter(|f| kind.is_none_or(|k| k == f.kind) && (words == "wart" || find::fits(&f.words, words).is_some()))
-        .collect();
+    let rows = found();
+    let mut index = command_search::Index::default();
+    for row in &rows {
+        index.push(&row.words, "", Default::default());
+    }
+    let include = |n: usize| kind.is_none_or(|k| k == rows[n].kind);
+    let mut shown: Vec<_> = index.search(words, rows.len(), Some(&include)).into_iter().map(|hit| rows[hit.row].clone()).collect();
+    s.command.none = shown.is_empty().then_some("Nothing found");
+    if !s.command.typed.trim().is_empty() {
+        shown.push(Found::new(Kind::Agent, Icon::Chat, "Ask the assistant", ""));
+    }
     if let Some((n, go)) = s.command.show(ui, find::SIZE, &shown, &mut |_, _, _| false) {
         s.said = format!("{go:?}: {}", shown[n].words);
     }

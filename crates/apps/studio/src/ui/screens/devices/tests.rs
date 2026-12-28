@@ -68,7 +68,8 @@ fn on(app: &mut App, id: &str) {
 
 /// Scrolls the document until `label` is in it, and presses it.
 fn press(h: &mut Headless, app: &mut App, label: &str) {
-    let window = if label.contains("device-need-") {
+    let own = h.scene.find("win:##device-setup").is_ok();
+    let window = if label.contains("device-need-") && own {
         "win:##device-setup"
     } else if label.contains("device-item") || label.contains("device-remove") {
         "win:##device-contents"
@@ -112,10 +113,25 @@ fn a_run_on_its_way_is_a_line_of_stages_with_the_time_left() {
         for stage in 0..6 {
             assert!(has(h, &format!("##device-stages-{stage}")));
         }
+        assert!(has(h, "win:pane-devices-run-log"), "what the tools say is at the foot");
         h.capture(app, 1).unwrap();
         h.step(app, &click("###device-stop-run")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::Stop { device: "tv".into() }));
         app.devices.board.runs = vec![stand_in::run("tv")];
+    });
+}
+
+/// Playing on a device that is not linked links it: one press.
+#[test]
+fn an_unlinked_device_is_linked_and_played_on_in_one_press() {
+    let board = || Board { unlinked: vec!["tv".into()], ..stand_in::board() };
+    state("unlinked", board, |h, app, asked| {
+        assert!(!has(h, "###device-mend"), "nothing is red before anything was tried");
+        h.step(app, &click("Link and play on Living Room###device-play")).unwrap();
+        let link = Ask::Link { device: "tv".into() };
+        let at = |what: &dyn Fn(&Ask) -> bool| asked.borrow().iter().position(what);
+        let (linked, played) = (at(&|a| *a == link), at(&|a| matches!(a, Ask::Play { device, .. } if device == "tv")));
+        assert!(linked.is_some() && linked < played, "{:?}", asked.borrow());
     });
 }
 
@@ -238,19 +254,20 @@ fn a_save_that_is_only_there_is_asked_about_before_it_goes() {
 
 #[test]
 fn details_has_what_is_sent_who_signs_and_the_commands() {
-    for (id, there) in [("tv", "device-team"), ("quest", "device-iso"), ("xbox", "device-xbox-keys")] {
+    for (id, there) in [("tv", "device-team"), ("quest", "device-discs"), ("xbox", "device-xbox-keys")] {
         state(&format!("details-{id}"), stand_in::board, |h, app, asked| {
             h.step(app, &click(&format!("###device-{id}"))).unwrap();
             h.step(app, &Step::Key(Key::D, 1)).unwrap();
             h.capture(app, 3).unwrap();
-            assert!(has(h, "device-iso"));
+            assert!(has(h, "device-discs"), "the folder the discs are in");
             assert!(has(h, there), "{id}: {there}");
             assert!(!has(h, "###device-key-export") && !has(h, "###device-key-import"));
-            for action in ["install", "run"] {
-                assert!(has(h, &format!("###device-by-hand-{action}")), "{action}");
-            }
-            press(h, app, "Clean###device-clean");
+            assert!(!has(h, "###device-command-run"), "the commands are shut until they are asked for");
+            press(h, app, "Build it all again###device-clean");
             assert_eq!(asked.borrow().last(), Some(&Ask::Clean { device: id.into() }));
+            press(h, app, "###device-by-hand");
+            h.frames(app, 3).unwrap();
+            assert!(has(h, "###device-command-run"), "one list, one Run");
         });
     }
 }
@@ -287,7 +304,7 @@ fn game_access_waits_for_allow_after_signing() {
         Board { set_up: Some(setup), ..stand_in::board() }
     };
     state("phone-link", board, |h, app, asked| {
-        h.step(app, &click("###devices-add")).unwrap();
+        app.devices.adds = true;
         h.frames(app, 3).unwrap();
         assert!(has(h, "win:##setup-checks") && has(h, "##setup-event-0"));
         assert!(has(h, "win:##devices-connection"), "one phone matches the ongoing setup");
@@ -303,7 +320,25 @@ fn game_access_waits_for_allow_after_signing() {
 }
 
 #[test]
-fn a_set_up_that_is_done_plays_on_the_device() {
+fn developer_mode_of_a_headset_shows_how_and_waits_to_be_told() {
+    let board = || {
+        let mut setup = stand_in::set_up(Kind::Quest);
+        for (need, met) in &mut setup.needs {
+            *met = if *need == Need::DeveloperMode { Met::Unseen } else { Met::Yes("Done".into()) };
+        }
+        Board { set_up: Some(setup), ..stand_in::board() }
+    };
+    state("quest-developer", board, |h, app, asked| {
+        app.devices.adds = true;
+        h.frames(app, 3).unwrap();
+        assert!(has(h, "It is done###device-need-said"), "the page about it does not do it");
+        press(h, app, "Show how…###device-need-act");
+        assert!(asked.borrow().iter().any(|op| matches!(op, Ask::Need { kind: Kind::Quest, need: Need::DeveloperMode, .. })));
+    });
+}
+
+#[test]
+fn a_set_up_that_is_done_ends_by_itself_on_the_devices_page() {
     let board = || {
         let mut now = stand_in::set_up(Kind::Phone);
         now.needs.iter_mut().for_each(|(_, met)| *met = Met::Yes("Done".into()));
@@ -311,9 +346,9 @@ fn a_set_up_that_is_done_plays_on_the_device() {
         Board { set_up: Some(now), ..stand_in::board() }
     };
     state("set-up-done", board, |h, app, asked| {
-        h.step(app, &click("###devices-add")).unwrap();
-        h.capture(app, 2).unwrap();
-        h.step(app, &click("Play on Sam's iPhone###device-setup-play")).unwrap();
+        assert!(asked.borrow().contains(&Ask::LeaveSetUp));
+        assert!(app.devices.board.set_up.is_none());
+        h.step(app, &click("Play on Sam's iPhone###device-play")).unwrap();
         assert!(asked.borrow().iter().any(|a| matches!(a, Ask::Play { device, .. } if device == "phone")));
     });
 }
@@ -421,6 +456,9 @@ fn a_device_that_is_not_ready_says_what_is_next() {
         h.capture(app, 3).unwrap();
         h.step(app, &click("Set up Sam's iPhone###device-set-up")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::SetUp { kind: Kind::Phone }));
+        h.capture(app, 3).unwrap();
+        assert!(has(h, "###device-phone") && !has(h, "win:##setup-checks"), "it is set up on its own page");
+        assert!(has(h, "device-need-"), "with what is next in it");
         app.devices.board.set_up = None;
         for id in ["pad", "xbox"] {
             h.step(app, &click(&format!("###device-{id}"))).unwrap();

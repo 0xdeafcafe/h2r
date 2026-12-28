@@ -14,7 +14,7 @@ next: packages = what a change belongs to; picture = pictures made from words; w
 
 ## Things people do first
 1. *Connect*: Press *Connections*. Claude or Codex has to be on this computer. *Sign in* opens its own sign-in in a terminal, and ick sees no password.
-2. *Ask*: Type what you want and press `Return`. Or press `Cmd+K` anywhere: words that name no command go to the assistant.
+2. *Ask*: Type what you want and press `Return`. Or press `Cmd+K` anywhere, type a question and choose *Ask the assistant* at the end of the list. With no matches, `Return` asks it straight away.
 3. *Show it something*: Drop a tag, a thing in the level, a picture or a file on it.
 4. *Look at a change*: Each one is a card with what it was and what it is now. *Accept* keeps it, *Undo* puts it back.
 5. *Look at bigger work*: Open *View > Review* and pick a proposal in History. *Accept* or *Keep* keeps it. *Discard* leaves it out.

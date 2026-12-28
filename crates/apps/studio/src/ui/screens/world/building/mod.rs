@@ -110,7 +110,7 @@ fn hint(app: &App) -> &'static str {
             _ => "Press on the wall where the opening goes. Escape leaves it.",
         }
     } else if tool.is_carried() {
-        "Press on the ground to put it down."
+        "Press on the ground to put it down. The wheel turns the building."
     } else if tool.fitting().is_some_and(|fit| !fit.list.is_empty()) {
         "Choose a piece below to fit it here."
     } else if tool.is_as_it_stands() {
@@ -210,6 +210,16 @@ impl Hand for Building {
             let words = if wrong == 1 { "1 check fails".into() } else { format!("{wrong} checks fail") };
             cells.push(Cell { id: "building-wrong", words, does: "Shows what is wrong with the building", acts: true });
         }
+        if let Some(hand) = app.building.hand() {
+            let edges = hand.handles.iter().filter(|h| h.pulls == building_chunks::Pulls::Joint).count();
+            if edges > 0 {
+                let words = if edges == 1 { "1 open edge".to_owned() } else { format!("{edges} open edges") };
+                cells.push(Cell { id: "building-edges", words, does: "Shows the open edges in the building outline", acts: true });
+            }
+            let count = crate::ui::kit::words::thousands;
+            let words = format!("{} of {} faces", count(hand.held.judged.faces), count(building_chunks::grow::FACES));
+            cells.push(Cell { id: "building-faces", words, does: "Building triangles against the level limit", acts: false });
+        }
         Status { hint: hint(app).to_owned(), cells }
     }
 
@@ -217,6 +227,10 @@ impl Hand for Building {
         match id {
             "building-work" => {
                 cx.app.building_stop();
+            }
+            "building-edges" => {
+                self.form.show_edges();
+                cx.show_pane(OUTLINE);
             }
             "building-wrong" => {
                 self.form.to_checks();

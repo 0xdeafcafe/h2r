@@ -27,6 +27,9 @@ can queue one pack behind the current build. Only one pack writes at a
 time. Studio checks available space again when the next build starts on
 systems that report it. Stop cancels the queued start and keeps completed
 pictures. A failed build also leaves the next pack unstarted.
+A build under way shows the disk space it was allowed. After 20 pictures and
+10 seconds it also shows how long is left, at the pace of the pictures made
+so far (`Job::time_left`).
 The switch and exclusions take effect on the next level load. The browser
 explains that this needs the desktop app.
 
@@ -53,8 +56,13 @@ A 4× pack supplies the 2× sample from its first smaller level when it
 has one. Missing sizes show **Waiting**. The comparison uploads only
 tiles visible in a strip or in the loupe. It leaves the paint layers alone.
 
-The Queue shows the pack's completed and total pictures and lists the
-frames from the disc check, with each frame’s status at the right of its row.
+The Queue shows the pack's completed and total pictures, the gigabytes
+written of those it needs, and the time left. The time goes by the pace of
+the pictures made in this run and shows once eight are made. Under it are the
+first frames of the disc check, each with its status at the right of its row.
+**Show all** lists every one. **Properties**, the tab beside Queue, has the
+same rows Picture has for the one in front: its size, how it is kept and what
+it takes.
 Search by picture or level. Click a frame
 from the open level or press Return to compare it. Open the corresponding
 level first for pictures on another map. The context menu offers Open,
