@@ -158,6 +158,7 @@ impl Material {
                 sheet.begun |= source.is_some();
                 sheet.settle(cx.ui);
                 sheet.follow(cx.app, id, cx.ui.time());
+                sheet.locate_missing(cx.app);
                 if let Some(node) = sheet.reveal_limit.take() {
                     sheet.go(node);
                     cx.show_pane("problems");
@@ -588,13 +589,17 @@ impl Screen for Material {
                 if errors > 0 {
                     cells.push(Cell { id: "problems", words: frame::plural(errors, "error", "errors"), does: "Shows what is wrong with the material", acts: true });
                 }
+                cells.push(Cell {
+                    id: "graph-live", words: "Preview in Studio".to_owned(), acts: false,
+                    does: "The game cannot load this graph. The Studio preview keeps the last version that worked",
+                });
                 if let Some(part) = self.preview.selected_part() {
                     cells.push(Cell { id: "part", words: format!("On the {part} only"), does: "Only this part wears the material in the preview", acts: false });
                 }
                 let hint = self.hint.clone()
-                    .or_else(|| sheet.and_then(Sheet::picture_problem_status))
+                    .or_else(|| sheet.and_then(|s| s.picture_problem_status(app)))
                     .unwrap_or_else(|| if self.preview_above_graph {
-                        "Drag a wire onto a dot to join it. Shift+A adds a node. F fits the selection.".to_owned()
+                        "Drag a wire onto a dot to join it. Shift+A searches nodes. F fits the selection.".to_owned()
                     } else {
                         "Drag from a dot to join two nodes. Drop it on nothing to add one there.".to_owned()
                     });

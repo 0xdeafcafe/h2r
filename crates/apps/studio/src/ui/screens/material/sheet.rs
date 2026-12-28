@@ -692,10 +692,38 @@ impl Sheet {
         super::glass_note(ui, area, edge, "material-facts", None, &parts);
     }
 
-    pub(super) fn picture_problem_status(&self) -> Option<String> {
+    /// A tag missing here may still be in another level. Only widen
+    /// the wording once the disc index covers the level we are editing.
+    pub(super) fn locate_missing(&mut self, app: &mut App) {
+        if !self.wrong.iter().any(|w| w.missing_picture.is_some()) {
+            return;
+        }
+        let _ = app.index();
+        for wrong in &mut self.wrong {
+            let Some(path) = wrong.missing_picture.as_deref() else { continue };
+            let Some(node) = wrong.node.and_then(|id| self.graph.node(id)) else { continue };
+            let where_ = Self::missing_where(app, path);
+            wrong.why = format!("{} has a picture that is not in {where_}", node.title());
+        }
+    }
+
+    fn missing_where(app: &App, path: &str) -> &'static str {
+        if let Some(ix) = app.index_now()
+            && ix.problems.is_empty()
+            && app.session.map_name().is_some_and(|map| ix.maps.contains_key(map))
+            && !ix.has_tag(&::tags::repo::TagKey::new(words::BITM, path))
+        {
+            "any level"
+        } else {
+            "this level"
+        }
+    }
+
+    pub(super) fn picture_problem_status(&self, app: &App) -> Option<String> {
         let wrong = self.wrong.iter().find(|w| w.error && w.missing_picture.is_some())?;
         let path = wrong.missing_picture.as_deref()?;
-        let mut status = format!("{} is not in this level.", words::leaf(path));
+        let where_ = Self::missing_where(app, path);
+        let mut status = format!("{} is not in {where_}.", words::leaf(path));
         if let Some(Fix::Edit(label, _)) = &wrong.fix
             && let Some(suggestion) = label.strip_prefix("Use ")
         {

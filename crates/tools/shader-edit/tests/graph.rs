@@ -407,7 +407,7 @@ fn only_what_the_surface_reads_is_in_the_text() {
 #[test]
 fn metal_keeps_its_start_and_edits_tiling_and_tint_without_recompiling() {
     let graph = Template::Metal.graph();
-    let node = |name| graph.nodes.iter().find(|n| n.title() == name).unwrap().id;
+    let node = |name: &str| graph.nodes.iter().find(|n| n.title() == name).unwrap().id;
     let (dirt, paint) = (node("Dirt"), node("Paint"));
     let mut doc = Document::open(graph).unwrap();
     doc.apply(&Op::Settings { node: dirt, kind: texture("test/dirt") }).unwrap();

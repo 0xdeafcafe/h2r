@@ -225,7 +225,7 @@ impl Side {
 
     fn used_by(&mut self, ui: &Ui, graph: &Graph, at: NodeId, sheet: &mut Sheet) {
         let users: Vec<_> = graph.wires.iter().filter(|w| w.from.node == at).collect();
-        if opens(ui, "node-users", "Used by", &users.len().to_string(), &mut self.open[2]) {
+        if opens(ui, "node-users", "Feeds", &users.len().to_string(), &mut self.open[2]) {
             for (i, w) in users.iter().enumerate() {
                 let Some(to) = graph.node(w.to.node) else { continue };
                 let port = to.kind.input(&w.to.port).map_or("", |p| p.label);
@@ -331,7 +331,8 @@ impl Side {
 
     fn limits(&mut self, ui: &Ui, sheet: &Sheet) {
         let Some(cost) = &sheet.cost else { return };
-        if !opens(ui, "material-limits", "Cost", "per draw", &mut self.open[3]) {
+        let title = if sheet.graph.template == Some(shader_edit::graph::Template::Metal) { "Limits" } else { "Cost" };
+        if !opens(ui, "material-limits", title, "per draw", &mut self.open[3]) {
             return;
         }
         for (id, name, does, now, most) in [

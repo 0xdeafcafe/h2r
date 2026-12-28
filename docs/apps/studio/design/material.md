@@ -103,7 +103,7 @@ Duplicate, Delete, Group and Put in order. Tab goes from node to node
 along the lines, arrows move the picked ones, **F** fits what is picked.
 
 With a Pulse selected, **Surface** keeps Cover and Both sides within reach.
-**Cost** lists the occupied nodes, values, pictures and object inputs,
+**Cost** (**Limits** on Metal) lists the occupied nodes, values, pictures and object inputs,
 the surface and glow passes, and which edits recompile the program.
 
 ## Preview
@@ -118,7 +118,8 @@ the steps available to undo or redo. For a graph made from a level, **Used
 by** previews it on objects that wear the source material.
 **Properties** shows the selected node's values, the selected Pulse and
 the graph's **Limits**. Pick a texture to reveal its extra output channels.
-Limits count all nodes, value slots including wired defaults, reached
+**Feeds** lists connections to other nodes. **Used by** names the parts
+wearing the graph in the preview. Limits count all nodes, value slots including wired defaults, reached
 picture and sampling mode pairs, and named object functions.
 
 In the Preview menu, **Drawing cost** shows the passes and what needs to
@@ -168,7 +169,7 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 |---|---|
 | New | The seven starts as pictures: metal, glass, shield, hologram, water, skin, glow strip, and Empty |
 | Building it | The preview keeps the last one, with a thin bar under its title |
-| Something is missing | The repair card shows the missing path, offers the nearest picture when there is one, and opens the picture picker for this level. Studio keeps the last working preview and shows its age. If a series of edits arrived before the first frame, the preview uses the latest valid graph from the undo history |
+| Something is missing | Problems checks the open level first. With a complete disc index covering that level it can also say when no level has the picture. The repair card shows the missing path, offers the nearest picture when there is one, and opens the picture picker for this level. Studio keeps the last working preview and shows its age. If a series of edits arrived before the first frame, the preview uses the latest valid graph from the undo history |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
 | A mask has no overlay | Problems offers to take the mask out, joining its base colour through. A chosen solid overlay counts as a value |
 | Colour and Reflection are both full white | Problems points to Surface when both values are known constants. It makes no claim about unknown picture samples |
