@@ -106,7 +106,7 @@ impl BuildingInput {
             if let Some(p) = middle.and_then(place) {
                 let keys = if offer > 1 { "Tab next, Return keeps it" } else { "Return keeps it" };
                 tool_readout(ui, area, [p[0] + size::ICON, p[1] - 2.0 * size::TOOL], &title, t::TEXT);
-                tool_readout(ui, area, [p[0] + size::ICON, p[1] - size::TOOL + space::WORD], keys, t::TEXT_DIM);
+                tool_readout(ui, area, [p[0] + size::ICON, p[1] - size::TOOL + space::WORD], keys, t::DIM);
             }
         }
         let foot = [origin[0] + space::ICON, origin[1] + picture[1] - size::TOOL - space::ICON];

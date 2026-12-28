@@ -16,7 +16,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use building_chunks::card::Card;
-use building_chunks::{Frame, footing, outline};
+use building_chunks::{Frame, footing};
 use building_kit::{Role, Style};
 use building_rooms::doc::{Light, Sides};
 use building_rooms::offer::{self, Offer};
@@ -27,7 +27,7 @@ use scenario_edit::geometry::Vec3;
 use scenario_edit::native_view::preview::Piece;
 
 use super::job::{Progress, Say, Shown};
-use super::{CARD, Kept, LINES, Names, picture};
+use super::{CARD, Kept, Names, picture};
 use crate::app::App;
 use crate::app::structure::StructureError::{self, Failed, Invalid, NoDocument, Refused};
 use crate::app::world_tool::BuildingView;
@@ -60,7 +60,6 @@ pub(crate) struct InRooms {
     pub checks: Vec<Check>,
     pub frame: Frame,
     /// As [`super::InHand`]'s: its middle over 0,0 and +x its front.
-    pub lines: Vec<[Vec3; 2]>,
     pub rims: Vec<Vec<Vec3>>,
     pub pads: Vec<Vec<Vec3>>,
 }
@@ -81,7 +80,7 @@ impl InRooms {
         Ok(InRooms {
             open: stood.open(&building),
             checks: check::checks(&building, &stood, library, &body),
-            lines: outline(&body.mass, LINES).into_iter().map(|ends| ends.map(|p| frame.point(p))).collect(),
+
             rims: rings(foot.rims),
             pads: rings(foot.pads),
             frame,
@@ -127,11 +126,7 @@ impl InRooms {
         }
     }
 
-    /// The box round a room, as the building stands.
-    pub(crate) fn room_box(&self, room: u32) -> Option<[Vec3; 2]> {
-        let own = self.building.room(room).ok()?.bounds(self.building.floor_height);
-        Some(own.map(|p| self.frame.point(p)))
-    }
+
 }
 
 /// What is picked in the tree, or by a press on the building.
@@ -265,9 +260,6 @@ impl Rooms {
         self.pieces.as_ref().map(|(_, p)| p)
     }
 
-    pub(crate) fn style(&self) -> Option<&Style> {
-        self.style.as_ref()
-    }
 
     pub(crate) fn is_reading(&self) -> bool {
         self.reading.is_some()

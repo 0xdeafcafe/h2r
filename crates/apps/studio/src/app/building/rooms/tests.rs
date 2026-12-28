@@ -75,7 +75,7 @@ fn a_file_gives_the_same_building_again() {
     let was = app.building.rooms().unwrap().building.clone();
     let read = Building::parse(&was.to_yaml().unwrap()).unwrap();
     assert_eq!(read, was);
-    let style = app.building.rooms.style().unwrap().clone();
+    let style = app.building.rooms().unwrap().pieces.library.style.clone();
     let names = Names { name: "invented-1".into(), ..Names::default() };
     app.rooms_open(style, read, names, true).unwrap();
     assert_eq!(app.building.rooms().unwrap().building, was);

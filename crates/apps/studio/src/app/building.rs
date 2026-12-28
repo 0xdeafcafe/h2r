@@ -207,14 +207,6 @@ impl Kept {
             Kept::Pieces(hand) => hand.building.to_yaml().map_err(|e| Failed(e.to_string())),
         }
     }
-
-    /// Its lines, its middle over 0,0 and its front to +x.
-    pub(crate) fn lines(&self) -> &[[Vec3; 2]] {
-        match self {
-            Kept::Whole(hand) => &hand.lines,
-            Kept::Pieces(hand) => &hand.lines,
-        }
-    }
 }
 
 /// A building's file, of either kind.
