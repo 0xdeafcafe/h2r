@@ -52,7 +52,7 @@ fn first_mount_groups_picture_rows_and_keeps_the_library_filters() {
         }
         let (long_rect, _) = h.scene.find(&row(&long)).unwrap();
         let (short_rect, _) = h.scene.find(&row(&short)).unwrap();
-        assert_eq!(short_rect[1] - long_rect[1], CHOICE);
+        assert_eq!(short_rect[1] - long_rect[1], crate::ui::kit::card::CHOICE);
         assert!(h.scene.find(&widget(REFRESH)).is_ok());
 
         app.films.kind = Kind::Shots;

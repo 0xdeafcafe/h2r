@@ -396,7 +396,7 @@ impl Poses {
         let item = Item::Clip(entry.name.clone());
         let revision = clip_revision(cx.app, entry, key);
         let prepared = self.prepared(&item.id(), revision, c, || cx.app.pose_clip_start(&entry.name));
-        self.row(cx, c, key, item, &spoken(&entry.name), "First frame", Icon::Clip, width, revision, prepared);
+        self.row(cx, c, key, item, &spoken(&entry.name), "First frame", Icon::Clip, width, pictures, revision, prepared);
     }
 
     #[allow(clippy::too_many_arguments)]
