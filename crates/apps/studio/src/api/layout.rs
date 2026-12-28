@@ -79,6 +79,7 @@ fn get(app: &App) -> Value {
         .seen
         .iter()
         .map(|p| {
+            let owner = if p.home.is_none() { WINDOW } else { app.frame.panes.key() };
             json!({
                 "id": p.id,
                 "label": p.words,
@@ -88,12 +89,17 @@ fn get(app: &App) -> Value {
                 "docked": p.docked,
                 "shown": p.rect.is_some(),
                 "rect": p.rect,
+                "size": app.frame.panes.pane_size(owner, p.id, p.place.drawer_size()).flatten(),
             })
         })
         .collect();
     let layout = app.frame.panes.layout(app.frame.panes.screen);
+    let drawer_height = app.frame.drawer.and_then(|drawer| app.frame.panes.pane_size(WINDOW, drawer.id(), Place::Foot))
+        .unwrap_or(app.frame.widths.drawer);
     let sizes = Place::ALL.map(|place| {
-        let kept = if place == Place::Foot { app.frame.widths.drawer } else { layout.sizes.get(&place).copied() };
+        let current = app.frame.panes.seen.iter().find(|p| p.place == place && p.docked && p.rect.is_some())
+            .and_then(|p| app.frame.panes.pane_size(if p.home.is_none() { WINDOW } else { app.frame.panes.key() }, p.id, place));
+        let kept = current.unwrap_or_else(|| if place == Place::Foot { drawer_height } else { layout.sizes.get(&place).copied() });
         (place.id().to_owned(), json!(kept))
     });
     let away: Vec<&str> = layout.away.iter().map(|p| p.id()).collect();
@@ -118,7 +124,7 @@ fn get(app: &App) -> Value {
         "side_open": dock.side_open(),
         "side_width": dock.side_width,
         "drawer": app.frame.drawer.map(Drawer::id),
-        "drawer_height": app.frame.widths.drawer,
+        "drawer_height": drawer_height,
         "world_mode": app.level_tab().map(LevelTab::id),
         "world_beside": app.frame.world_beside,
         "regions": regions,
@@ -132,6 +138,48 @@ fn get(app: &App) -> Value {
 
 fn invalid(why: impl Into<String>) -> super::RpcError {
     err(code::INVALID_PARAMS, why.into())
+}
+
+/// Resize the named pane and queue the same pin command as its title.
+pub(super) fn edit_pane(app: &mut App, id: &str, p: &P) -> Reply {
+    if p.has("connections") || p.has("conversation") || p.has("query") {
+        return Err(invalid("Set the pane's size or pin independently of its contents"));
+    }
+    let pinned = p.has("pinned").then(|| p.bool("pinned")).transpose()?;
+    let to = size(p, "size")?;
+    if to.is_some() && app.frame.panel.locked {
+        return Err(err(code::REFUSED, "The layout is locked: unlock it in View, Layout first"));
+    }
+
+    let id = match id {
+        "review-drawer" => "review",
+        "log" => "console",
+        id => id,
+    };
+    let panes = &mut app.frame.panes;
+    let found = panes.seen.iter().find(|pane| pane.id == id);
+    let (pane, place, owner) = match found {
+        Some(pane) => (pane.id, pane.place, if pane.home.is_none() { WINDOW } else { panes.key() }),
+        None => {
+            let Some(drawer) = Drawer::parse(id) else {
+                return Err(invalid(format!("No pane {id:?} on this page. layout.get lists the panes after a frame is drawn")));
+            };
+            (drawer.id(), Place::Foot, WINDOW)
+        }
+    };
+    let at = place.drawer_size();
+    if let Some(to) = to {
+        panes.size_pane(owner, pane, at, to);
+    }
+    if let Some(pinned) = pinned {
+        panes.pins.push((pane, pinned));
+    }
+    Ok(json!({
+        "panel": pane,
+        "place": place.id(),
+        "size": panes.pane_size(owner, pane, at).flatten(),
+        "pin_queued": pinned,
+    }))
 }
 
 /// A size in points: a positive number, or null for the window's own.
@@ -245,6 +293,7 @@ impl PaneAsks {
         }
         for (place, to) in self.sizes {
             if place == Place::Foot {
+                app.frame.panes.clear_foot_sizes();
                 app.frame.widths.drawer = to;
             } else {
                 app.frame.panes.edit(screen).resize(place, to);
@@ -331,6 +380,7 @@ fn set(app: &mut App, p: &P) -> Reply {
         None => {}
     }
     if let Some(h) = drawer_height {
+        app.frame.panes.clear_foot_sizes();
         app.frame.widths.drawer = h;
     }
     if let Some(d) = drawer {

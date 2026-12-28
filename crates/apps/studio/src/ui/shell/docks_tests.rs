@@ -76,6 +76,11 @@ impl Rig {
         self.step(Step::Up);
     }
 
+    fn drag_item(&mut self, target: &str, by: [f32; 2]) {
+        let [left, top, right, bottom] = self.rect(target).expect(target);
+        self.drag([(left + right) * 0.5, (top + bottom) * 0.5], by);
+    }
+
     fn has(&self) -> Part {
         self.h.studio.shell.has
     }
@@ -227,6 +232,122 @@ fn dragging_the_open_output_edge_and_pinning_on_the_first_press() {
     let docked = rig.rect(output).unwrap();
     assert_eq!(docked[3] - docked[1], grown[3] - grown[1]);
     assert!(rig.rect(page).unwrap()[3] < before[3]);
+}
+
+#[test]
+fn each_side_drawer_keeps_its_size_when_it_docks_and_resets_at_the_grip() {
+    let page = "win:###screen-shortcuts";
+    let grip = "##drawer-grip-places";
+    for (side, edge, drag) in [
+        (Place::Left, "##edge-side>###edge-places", [64.0, 0.0]),
+        (Place::Right, "##edge-row>###edge-places", [-64.0, 0.0]),
+    ] {
+        let mut rig = Rig::new().expect("headless Studio");
+        rig.app.frame.panes.edit("shortcuts").dock("places", side, Place::Left);
+        rig.wait();
+        rig.click("##places-Hide");
+        let document = rig.rect(page).unwrap();
+        rig.click(edge);
+        let width = |rig: &Rig| {
+            let [left, _, right, _] = rig.rect(PLACES).expect("Places stays open");
+            right - left
+        };
+        let usual = width(&rig);
+        rig.drag_item(grip, drag);
+        assert_eq!(width(&rig), usual + 64.0, "{side:?}");
+        assert_eq!(rig.rect(page), Some(document), "{side:?}");
+        rig.click("##places-Pin");
+        assert_eq!(width(&rig), usual + 64.0, "{side:?}");
+        assert_ne!(rig.rect(page), Some(document), "{side:?}");
+        rig.click("700,300");
+        assert_eq!(width(&rig), usual + 64.0, "a pinned pane keeps its room");
+
+        let splitter = format!("win:###splitter-{}", side.id());
+        rig.step(Step::Click(splitter, Button::Double));
+        assert_eq!(width(&rig), usual, "{side:?}");
+        rig.click("##places-Hide");
+        rig.click(edge);
+        rig.drag_item(grip, drag);
+        rig.step(Step::Click(grip.into(), Button::Double));
+        assert_eq!(width(&rig), usual, "{side:?}");
+        rig.click("700,300");
+        assert!(rig.rect(PLACES).is_none(), "{side:?}");
+    }
+}
+
+#[test]
+fn the_foot_drawers_keep_separate_heights_across_a_session_restore() {
+    let mut rig = Rig::new().expect("headless Studio");
+    let jobs = "win:###pane-window-jobs";
+    let height = |rig: &Rig, pane: &str| {
+        let [_, y, _, bottom] = rig.rect(pane).expect(pane);
+        bottom - y
+    };
+    rig.click("##edge-row>###edge-jobs");
+    let usual = height(&rig, jobs);
+    rig.drag_item("##drawer-grip-jobs", [0.0, -90.0]);
+    rig.click("##edge-row>###edge-jobs");
+    rig.click("##edge-row>###edge-problems");
+    assert_eq!(height(&rig, PROBLEMS), usual, "each pane has its own height");
+    rig.drag_item("##drawer-grip-problems", [0.0, 500.0]);
+    assert_eq!(height(&rig, PROBLEMS), 80.0);
+    rig.click("##problems-Close");
+
+    let saved = rig.app.restore_snapshot();
+    rig.app = App::new();
+    rig.app.apply_restore(&saved);
+    rig.app.dispatch(Action::OpenPage("shortcuts".into()));
+    rig.h.studio.shell = Shell::new();
+    rig.wait();
+    rig.click("##edge-row>###edge-jobs");
+    assert_eq!(height(&rig, jobs), usual + 90.0);
+    rig.click("##jobs-Pin");
+    let splitter = "win:###splitter-foot";
+    rig.drag_item(splitter, [0.0, -32.0]);
+    assert_eq!(height(&rig, jobs), usual + 122.0);
+    rig.step(Step::Click(splitter.into(), Button::Double));
+    assert_eq!(height(&rig, jobs), usual);
+    assert_eq!(rig.app.frame.panes.pane_size(WINDOW, "problems", Place::Foot), Some(Some(80.0)));
+}
+
+#[test]
+fn an_outside_press_leaves_running_output_open_until_it_is_closed_explicitly() {
+    let mut rig = Rig::new().expect("headless Studio");
+    let dir = tempfile::tempdir().unwrap();
+    rig.app.jobs.tour_entry(dir.path(), "check-package", "running", "Checking the package", Some(0.5)).unwrap();
+    let jobs = "win:###pane-window-jobs";
+    rig.click("##edge-row>###edge-jobs");
+    rig.click("win:###screen-shortcuts@700,100");
+    assert!(rig.rect(jobs).is_some());
+    rig.click("##jobs-Close");
+    assert!(rig.rect(jobs).is_none());
+    assert!(rig.app.jobs.running().next().is_some(), "closing the panel leaves the work running");
+}
+
+#[test]
+fn shell_panel_uses_the_same_pin_and_saved_sizes_as_the_drawer() {
+    use serde_json::json;
+    use studio_proto::method;
+
+    let mut rig = Rig::new().expect("headless Studio");
+    let mut api = crate::api::Api::new();
+    let jobs = "win:###pane-window-jobs";
+    let set = |api: &mut crate::api::Api, rig: &mut Rig, state| {
+        let result = api.call(&mut rig.app, method::SHELL_PANEL, state).unwrap();
+        rig.wait();
+        result
+    };
+    set(&mut api, &mut rig, json!({"panel":"jobs", "size":420, "pinned":true}));
+    let [_, top, _, bottom] = rig.rect(jobs).unwrap();
+    assert_eq!(bottom - top, 420.0);
+    set(&mut api, &mut rig, json!({"panel":"jobs", "pinned":false}));
+    assert!(rig.rect(jobs).is_none());
+    rig.click("##edge-row>###edge-jobs");
+    let [_, top, _, bottom] = rig.rect(jobs).unwrap();
+    assert_eq!(bottom - top, 420.0);
+    set(&mut api, &mut rig, json!({"panel":"jobs", "size":null}));
+    let [_, top, _, bottom] = rig.rect(jobs).unwrap();
+    assert_eq!(bottom - top, size::DRAWER_HEIGHT);
 }
 
 /// Option and a number go to a docked pane, Option and 0 to the document,

@@ -121,6 +121,7 @@ enum Ask {
     Fill(usize),
     PutAway(Place),
     Pin(usize),
+    Resize(Part),
     /// Its pin lifts it off the page.
     Float(usize),
     Move(usize, Place),
@@ -356,6 +357,7 @@ impl Shell {
         if self.page != Some(now) {
             self.page = Some(now);
             (self.filled, self.out) = (None, None);
+            self.resize_focus = None;
             self.parts.clear();
             if !matches!(self.has, Part::Pane(_)) && !matches!(self.want, Some((Part::Pane(_), _))) {
                 self.has = Part::Document;
@@ -540,7 +542,14 @@ impl Shell {
             seen.push((i, r));
         } else {
             self.filled = None;
-            let placed = sized(cx, id, &items, &docked, r, locked);
+            let focus = match self.resize_focus {
+                Some(Part::Pane(place)) => {
+                    self.resize_focus = None;
+                    Some(place)
+                }
+                _ => None,
+            };
+            let placed = sized(cx, id, &items, &docked, r, locked, focus);
             for (nth, g) in (1..).zip(&docked) {
                 let Some(at) = placed.at(g.place) else { continue };
                 self.parts.push((Part::Pane(g.place), at));
@@ -762,6 +771,7 @@ impl Shell {
         let p = item.pane;
         let over = if let Look::Out { fresh, .. } = look { Some(fresh) } else { None };
         let me = if over.is_some() { Part::Out } else { Part::Pane(g.place) };
+        let resize_focus = over.is_some() && self.resize_focus.take_if(|part| *part == Part::Out).is_some();
         let has = self.has == me;
         let n = self.now;
         let foot = if g.here.len() > 1 { size::FOOT_TAB } else { 0.0 };
@@ -795,6 +805,10 @@ impl Shell {
                 let mut to = places::extent(r, grip.place);
                 let locked = cx.app.frame.panel.locked;
                 let grip_id = format!("drawer-grip-{}", p.id);
+                if resize_focus && !locked {
+                    keys::take();
+                    ui.set_keyboard_focus_here();
+                }
                 if grip.show(ui, &grip_id, rail, &mut to, locked) {
                     resize(cx.app, id, item, grip.place, grip.saved_size(to));
                 }
@@ -880,6 +894,10 @@ impl Shell {
         let place = |cx: &Cx<'_, '_>, i: usize| place_of(&cx.app.frame.panes.layout(id), &items[i]);
         match ask {
             Ask::Keys(part) => self.want = (part != Part::Out).then_some((part, TRIES)),
+            Ask::Resize(part) => {
+                self.resize_focus = Some(part);
+                keys::take();
+            }
             Ask::Pin(i) => {
                 let item = &items[i];
                 let at = place(cx, i).drawer_size();
@@ -889,6 +907,7 @@ impl Shell {
                     resize(cx.app, id, item, at, Some(places::extent(*area, at)));
                 }
                 self.show(cx, id, item);
+                self.filled = None;
                 self.want = Some((Part::Pane(place(cx, i)), TRIES));
             }
             Ask::Front(i) => {
@@ -992,7 +1011,7 @@ impl Shell {
     /// Escape: a pane gives the keyboard back to the document, and one
     /// that slid out goes away. Whether there was one.
     pub(in crate::ui) fn step_out(&mut self) -> bool {
-        let inside = self.has != Part::Document;
+        let inside = self.has != Part::Document || self.out.is_some();
         if inside {
             self.go(Go::Document);
             self.stepped = true;
@@ -1032,7 +1051,7 @@ fn place_of(layout: &Layout, item: &Item) -> Place {
 }
 
 /// The page cut up, after what was dragged this frame.
-fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Area, locked: bool) -> Placed {
+fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Area, locked: bool, focus: Option<Place>) -> Placed {
     let has = |place| docked.iter().any(|g| g.place == place);
     let cut = |app: &App| {
         let layout = app.frame.panes.layout(id);
@@ -1050,9 +1069,16 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Are
             usual: if *place == Place::Below { usual(items, docked, *place, r.height()) } else { usual_pane(item, *place) },
         };
         let gap_id = format!("splitter-{}", place.id());
+        let window = format!("###{gap_id}");
         let mut to = now;
         let mut changed = false;
-        part(cx, &format!("###{gap_id}"), *gap, false, None, |cx| {
+        part(cx, &window, *gap, false, None, |cx| {
+            let owner = if *place == Place::Right && !has(Place::Right) { Place::Below } else { *place };
+            if focus == Some(owner) && !locked {
+                cx.ui.set_window_focus(Some(&window));
+                keys::take();
+                cx.ui.set_keyboard_focus_here();
+            }
             changed = grip.show(cx.ui, &gap_id, *gap, &mut to, locked);
         });
         if changed {
@@ -1117,6 +1143,20 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
     }
     menu::rule(ui);
     let filled = matches!(look, Look::Filled);
+    let resize_off = if locked {
+        Some("The layout is locked: unlock it in View, Layout first")
+    } else if filled {
+        Some("Return the pane to its place to resize it")
+    } else {
+        None
+    };
+    if MenuRow::new("pane-resize", "Resize pane")
+        .does("Focuses the grip. Use the arrow keys to resize it or Return for its usual size")
+        .off(resize_off)
+        .show(ui)
+    {
+        asks.push(Ask::Resize(me));
+    }
     let (fill, does) = if filled {
         ("Back to its place", "Shows the rest of the page again")
     } else {

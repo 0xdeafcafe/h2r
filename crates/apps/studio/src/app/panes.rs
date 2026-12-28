@@ -116,10 +116,18 @@ impl Layout {
 
     /// Give a place its size, or `None` for its usual one.
     pub fn resize(&mut self, place: Place, to: Option<f32>) {
+        self.clear_sizes(place);
         match to.filter(|v| v.is_finite() && *v > 0.0) {
             Some(v) => self.sizes.insert(place, v.round()),
             None => self.sizes.remove(&place),
         };
+    }
+
+    fn clear_sizes(&mut self, place: Place) {
+        self.size_by_pane.retain(|_, sizes| {
+            sizes.remove(&place);
+            !sizes.is_empty()
+        });
     }
 
     fn snapshot(&self) -> Value {
@@ -250,6 +258,13 @@ impl Panes {
     /// Save a size for this pane, including a reset of the place's default.
     pub fn size_pane(&mut self, screen: &str, pane: &str, at: Place, to: Option<f32>) {
         self.edit(screen).size_by_pane.entry(pane.to_owned()).or_default().insert(at, points(to));
+    }
+
+    /// The window-wide height takes precedence when explicitly set.
+    pub fn clear_foot_sizes(&mut self) {
+        for layout in self.kept.values_mut() {
+            layout.clear_sizes(Place::Foot);
+        }
     }
 
     /// `screen` starts with the panes at `away` put away, for as long as

@@ -959,17 +959,23 @@ impl App {
     /// How wide the place the Library is at was made (how tall, at the
     /// foot); `None` is its usual size.
     pub fn library_width(&self) -> Option<f32> {
-        let layout = self.frame.panes.layout(self.frame.panes.key());
-        match layout.place(LIBRARY, Place::Left) {
+        let key = self.frame.panes.key();
+        let layout = self.frame.panes.layout(key);
+        let place = layout.place(LIBRARY, Place::Left);
+        let kept = self.frame.panes.pane_size(key, LIBRARY, place);
+        kept.unwrap_or_else(|| match place {
             Place::Foot => self.frame.widths.drawer,
             place => layout.sizes.get(&place).copied(),
-        }
+        })
     }
 
     pub fn set_library_width(&mut self, to: Option<f32>) {
         let layout = self.frame.panes.edit(self.frame.panes.key());
         match layout.place(LIBRARY, Place::Left) {
-            Place::Foot => self.frame.widths.drawer = to,
+            Place::Foot => {
+                self.frame.panes.clear_foot_sizes();
+                self.frame.widths.drawer = to;
+            }
             place => layout.resize(place, to),
         }
     }
