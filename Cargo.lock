@@ -1984,6 +1984,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
  "perf-cli",
+ "play-check",
  "png 0.18.1",
  "proc-macro2",
  "quote",
@@ -10415,6 +10416,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "play-check"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "png"
 version = "0.17.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13480,6 +13489,7 @@ dependencies = [
  "pathfind",
  "perf-recording",
  "plan-gen",
+ "play-check",
  "png 0.18.1",
  "pollster",
  "portable-pty",

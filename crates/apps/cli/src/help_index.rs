@@ -34,6 +34,7 @@ pub(crate) static INDEX: Index = Index {
             hidden: false,
             rows: &[
                 ("agent CALL", "call a running game's agent API"),
+                ("play-check", "check installed levels through a private headless game"),
                 ("studio [CALL]", "open Studio and prepare the game, or send a call to a running editor"),
                 ("rules", "write, check and run game type scripts"),
                 ("variants", "import variants as game type presets; export a preset"),
@@ -164,6 +165,7 @@ pub(crate) static INDEX: Index = Index {
                 ("serve DISC", "run headless with the agent API; --system-link --host-light"),
                 ("host run|pack", "run dedicated matches for Live leases"),
                 ("agent CALL", "call a running game's agent API"),
+                ("play-check", "check installed levels through a private headless game"),
                 ("sim run|batch|compare", "bot matches without rendering"),
                 ("theater play FILM", "replay a host film headlessly"),
                 ("film stat FILE", "report a film's keyframes and field change rates"),
@@ -431,7 +433,7 @@ mod tests {
         let listed = INDEX.commands();
         for word in [
             "build", "run", "update", "play", "vr", "serve", "agent", "studio", "lab", "settings", "sim", "theater", "film",
-            "mem", "host", "live", "coop", "coop-probe", "bots", "server-map", "lockstep", "parity", "import",
+            "mem", "host", "live", "coop", "coop-probe", "bots", "server-map", "lockstep", "parity", "play-check", "import",
             "import-mappack", "maps", "tags", "tag", "ui", "bitmap", "sound", "font", "anim", "lighting", "movies",
             "extract", "extract-xbe", "info", "ls", "lift", "emit", "analyze", "fpstats", "symbols", "disasm",
             "graph", "port", "zword", "pogo", "flood-pod", "firefight", "forge", "package", "testmap", "rules",

@@ -139,6 +139,8 @@ mod lightmap_bake;
 #[cfg(feature = "desktop")]
 mod play_cmd;
 #[cfg(feature = "desktop")]
+mod play_check_cmd;
+#[cfg(feature = "desktop")]
 mod starter_serve;
 #[cfg(feature = "desktop")]
 mod vr_cmd;
@@ -339,6 +341,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
         };
         refresh_store_levels(&args);
         return r;
+    }
+    if cmd == "play-check" {
+        return play_check_cmd::run(args.collect());
     }
     if cmd == "parity" {
         return parity::run(args.collect());

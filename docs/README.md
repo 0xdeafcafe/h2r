@@ -42,6 +42,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [switches.md](runtime/switches.md): every env var and `H2_FEATURES` switch left, one line each, and the experiments still waiting for a measurement
 - [cli-tools.md](apps/h2-tools/cli-tools.md): `h2-tools`, the offline map, tag and script tools in a binary without the game; `h2 <tool>` runs it, `cargo h2-tools` builds only it
 - [help.md](apps/cli/help.md): the one format of every `h2` and `h2-tools` command's help (`cli-help`), the grouped command list, and the tests that keep help and parsers in step
+- [play-check.md](apps/cli/play-check.md) covers unattended level checks, physics evidence and Studio retry.
 - [building.md](apps/cli/building.md): the root `justfile`: building every target (Mac, Apple TV, iPhone, Windows, Xbox) from your disc, `just doctor`, `maps=demo|all`
 - [app.md](apps/app/app.md): the host shell, `h2 play`, `h2 play --follow` and `h2 play --watch` (`crates/apps/app`): flags, pacing, frame stats, embedded hosts (tvOS, iOS)
 - [app-overlays.md](apps/app/app-overlays.md): app: the `--frame-stats` overlay and the watermark
