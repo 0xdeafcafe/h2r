@@ -16,10 +16,11 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::search;
 use crate::ui::kit::graph::{Canvas, Dot, End, Group, Hit, Node, Now, On, View, Wire};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Dock, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{scroll, still};
+use crate::ui::kit::touch::still;
 use crate::ui::kit::{bar, drag};
 use crate::ui::kit::words as say;
 use crate::ui::shell::Cx;
@@ -27,8 +28,8 @@ use crate::ui::shell::Cx;
 const MENU: &str = "##material-menu";
 const ADD: &str = "##material-add";
 /// The list of nodes to add.
-const ADD_W: f32 = 260.0;
-const ADD_ROWS: f32 = 14.0;
+const ADD_W: f32 = size::DIALOG_CAP;
+const ADD_ROWS: usize = 14;
 /// How far a copy lies from what it is of.
 const BESIDE: f32 = 24.0;
 /// A point of drag on a number.
@@ -210,62 +211,88 @@ impl Sheet {
     }
 
     pub(super) fn inventory(&mut self, cx: &mut Cx<'_, '_>, preview: &mut super::Preview) {
-        use crate::ui::kit::{card::Card, form, row::Row};
         let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::SEARCH, |bar| {
+            search(ui, "graph-inventory-find", Tip::new("Search nodes", "Shows the nodes with these words"), "Search nodes", &mut self.inventory_find, bar.width());
+        });
         let graph = self.graph.clone();
         let pictures = preview.small(cx.app, cx.gpu, &graph);
-        search(ui, "graph-inventory-find", Tip::new("Search nodes", "Shows the nodes with these words"), "Search nodes", &mut self.inventory_find, cx.room[0]);
         let query = self.inventory_find.trim().to_lowercase();
         let matches = |words: &str| words.to_lowercase().contains(&query);
-        scroll(ui, "##graph-inventory", ui.content_region_avail(), || {
-            for (i, title) in words::GROUPS.iter().enumerate() {
-                let nodes: Vec<_> = graph.nodes.iter().filter(|n| words::group(&n.kind) == i && (matches(n.title()) || matches(n.kind.label()))).collect();
-                if nodes.is_empty() {
-                    continue;
-                }
-                let key = format!("graph-inventory-group-{i}");
-                let open = &mut self.inventory_groups[i];
-                let count = nodes.len().to_string();
-                let hit = Row::new(&key, title).tree(0, Some(*open)).note(&count).does("Folds and opens these nodes").show(ui);
-                *open = hit.fold.unwrap_or(if hit.clicked { !*open } else { *open });
-                if !*open {
-                    continue;
-                }
-                for n in nodes {
-                    let id = format!("graph-node-{}", n.id.0);
-                    if Row::new(&id, n.title()).icon(words::icon(&n.kind)).tree(1, None)
-                        .selected(self.view.picked.contains(&n.id.0), cx.focused)
-                        .does("Frame this node, expand its outputs and show its values").show(ui).clicked {
-                        self.go(n.id);
-                        cx.show_pane("properties");
-                    }
-                }
-            }
-            let used = words::read(&graph);
-            let mut shown = std::collections::BTreeSet::new();
-            let pictures_in_use: Vec<_> = graph.nodes.iter().filter(|n| !n.off && used.contains(&n.id))
-                .filter_map(|n| Some((n, n.kind.picture().filter(|p| !p.is_empty())?)))
-                .filter(|(n, path)| (matches(n.title()) || matches(path)) && shown.insert(*path))
-                .collect();
-            if pictures_in_use.is_empty() {
-                return;
-            }
-            form::band(ui, "graph-pictures-in-use", "Pictures in use", &pictures_in_use.len().to_string(), &mut self.pictures_open);
-            if self.pictures_open {
-                for (i, (n, path)) in pictures_in_use.into_iter().enumerate() {
-                    let id = format!("graph-picture-{}", n.id.0);
-                    let width = size::SCREEN_THUMB[0].min(ui.content_region_avail()[0]);
-                    if i != 0 {
-                        bar::same_line_with_room(ui, width + space::FIELD);
-                    }
-                    let tip = Tip::new(n.title(), path).note(words::leaf(path));
-                    let card = Card { id: &id, tip, note: "", icon: Icon::Picture, picture: pictures.get(&n.id).copied(), selected: self.view.picked.contains(&n.id.0), off: None };
-                    if card.small(ui, width, "").clicked {
-                        self.go(n.id);
-                    }
-                }
-            }
+        dock.fill(|area| {
+            area.scroll(ui, "##graph-inventory", |column| {
+                column.put(|width| self.inventory_nodes(cx, &graph, width, &matches));
+                self.inventory_pictures(ui, &graph, &pictures, column, &matches);
+            });
         });
+    }
+
+    fn inventory_nodes(&mut self, cx: &mut Cx<'_, '_>, graph: &Graph, width: f32, matches: &impl Fn(&str) -> bool) {
+        use crate::ui::kit::row::Row;
+
+        let ui = cx.ui;
+        for (i, title) in words::GROUPS.iter().enumerate() {
+            let nodes: Vec<_> = graph.nodes.iter().filter(|n| words::group(&n.kind) == i && (matches(n.title()) || matches(n.kind.label()))).collect();
+            if nodes.is_empty() {
+                continue;
+            }
+            let key = format!("graph-inventory-group-{i}");
+            let open = &mut self.inventory_groups[i];
+            let count = nodes.len().to_string();
+            let hit = Row::new(&key, title).tree(0, Some(*open)).note(&count).does("Folds and opens these nodes").show_width(ui, width);
+            *open = hit.fold.unwrap_or(if hit.clicked { !*open } else { *open });
+            if !*open {
+                continue;
+            }
+            for n in nodes {
+                let id = format!("graph-node-{}", n.id.0);
+                if Row::new(&id, n.title()).icon(words::icon(&n.kind)).tree(1, None)
+                    .selected(self.view.picked.contains(&n.id.0), cx.focused)
+                    .does("Frame this node, expand its outputs and show its values").show_width(ui, width).clicked {
+                    self.go(n.id);
+                    cx.show_pane("properties");
+                }
+            }
+        }
+    }
+
+    fn inventory_pictures(
+        &mut self,
+        ui: &Ui,
+        graph: &Graph,
+        pictures: &std::collections::BTreeMap<NodeId, TextureId>,
+        column: &mut Column<'_>,
+        matches: &impl Fn(&str) -> bool,
+    ) {
+        use crate::ui::kit::{card::{self, Card}, form};
+
+        let used = words::read(graph);
+        let mut shown = std::collections::BTreeSet::new();
+        let pictures_in_use: Vec<_> = graph.nodes.iter().filter(|n| !n.off && used.contains(&n.id))
+            .filter_map(|n| Some((n, n.kind.picture().filter(|p| !p.is_empty())?)))
+            .filter(|(n, path)| (matches(n.title()) || matches(path)) && shown.insert(*path))
+            .collect();
+        if pictures_in_use.is_empty() {
+            return;
+        }
+        column.put(|_| form::band(ui, "graph-pictures-in-use", "Pictures in use", &pictures_in_use.len().to_string(), &mut self.pictures_open));
+        if self.pictures_open {
+            column.inset(Pad::all(space::EDGE), |column| {
+                column.put(|width| {
+                    let sizes = vec![[size::SCREEN_THUMB[0], card::SMALL[1]]; pictures_in_use.len()];
+                    layout::flow(ui, width, [space::EDGE; 2], &sizes, |i, tile| {
+                        let (n, path) = pictures_in_use[i];
+                        let id = format!("graph-picture-{}", n.id.0);
+                        let tip = Tip::new(n.title(), path).note(words::leaf(path));
+                        let card = Card { id: &id, tip, note: "", icon: Icon::Picture, picture: pictures.get(&n.id).copied(), selected: self.view.picked.contains(&n.id.0), off: None };
+                        if card.small(ui, tile.width(), "").clicked {
+                            self.go(n.id);
+                        }
+                    });
+                });
+            });
+        }
     }
 
     /// Pick `node` alone and bring it into sight.
@@ -302,14 +329,30 @@ impl Sheet {
         }
     }
 
-    /// The sheet over the whole of `size`. `clip` is what was copied last,
-    /// from any material; `picture` answers a node's small picture.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, size: [f32; 2], clip: &mut Option<Clip>, above: bool, picture: &dyn Fn(NodeId) -> Option<TextureId>) {
+    /// The graph in its canvas area, with the current clipboard and node pictures.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, area: Area, clip: &mut Option<Clip>, above: bool, picture: &dyn Fn(NodeId) -> Option<TextureId>) {
         let ui = cx.ui;
-        let corner = ui.cursor_screen_pos();
-        let hits = self.canvas(ui, size, picture);
-        let pointer = ui.io().mouse_pos();
-        let end = [corner[0] + size[0], corner[1] + size[1]];
+        let hits = self.canvas(ui, area.size(), picture);
+        self.drop_picture(cx, id, area);
+        for hit in hits {
+            self.answer(cx, id, hit, clip);
+        }
+        self.facts(ui, area, above);
+        self.banner(ui, area);
+        self.call(cx, id, area.corners().0, area.size());
+        area.draw(ui, |area| {
+            // Asked for from the bar, a node goes in the middle of what is seen.
+            if std::mem::take(&mut self.wants_add) {
+                let at = self.view.sheet(area.size().map(|s| s * 0.5));
+                self.ask(ui, at, None);
+            }
+            self.menus(cx, id, clip);
+        });
+    }
+
+    fn drop_picture(&mut self, cx: &mut Cx<'_, '_>, id: u64, area: Area) {
+        let ui = cx.ui;
+        let (corner, end) = area.corners();
         let dropped = drag::land(ui, corner, end, |c| match &c.what {
             drag::Cargo::Tag { class, .. } if class == "bitm" => {
                 let kind = Kind::Texture { picture: String::new(), repeat: true };
@@ -318,24 +361,12 @@ impl Sheet {
             _ => None,
         });
         if let Some(drag::Carried { what: drag::Cargo::Tag { path, .. }, .. }) = dropped {
+            let pointer = ui.io().mouse_pos();
             let at = self.view.sheet([pointer[0] - corner[0], pointer[1] - corner[1]]);
             let kind = Kind::Texture { picture: path, repeat: true };
             let action = self.make(id, vec![Op::Add { kind, at }]);
             cx.actions.push(action);
         }
-        for hit in hits {
-            self.answer(cx, id, hit, clip);
-        }
-        self.facts(ui, corner, size, above);
-        self.banner(ui, corner);
-        self.call(cx, id, corner, size);
-        ui.set_cursor_screen_pos(corner);
-        // Asked for from the bar, a node goes in the middle of what is seen.
-        if std::mem::take(&mut self.wants_add) {
-            let at = self.view.sheet(size.map(|s| s * 0.5));
-            self.ask(ui, at, None);
-        }
-        self.menus(cx, id, clip);
     }
 
     fn canvas(&mut self, ui: &Ui, size: [f32; 2], picture: &dyn Fn(NodeId) -> Option<TextureId>) -> Vec<Hit> {
@@ -539,7 +570,7 @@ impl Sheet {
 
     /// How much there is of what, on glass at the sheet's foot.
     /// Counts from the open graph, at the edge matching the preview layout.
-    fn facts(&self, ui: &Ui, corner: [f32; 2], room: [f32; 2], above: bool) {
+    fn facts(&self, ui: &Ui, area: Area, above: bool) {
         let nodes = crate::app::frame::plural(self.graph.nodes.len(), "node", "nodes");
         let (other, ink) = if above {
             (crate::app::frame::plural(self.graph.wires.len(), "wire", "wires"), t::TEXT)
@@ -548,14 +579,8 @@ impl Sheet {
         };
         let zoom = format!("{:.0}%", self.view.zoom() * 100.0);
         let parts = [(nodes.as_str(), t::TEXT), (other.as_str(), ink), (zoom.as_str(), ink)];
-        let y = corner[1] + room[1] - space::EDGE - size::CHIP;
-        if above {
-            let words = parts.iter().map(|(words, _)| ui.calc_text_size(words)[0].ceil()).sum::<f32>();
-            let width = words + 2.0 * (space::EDGE + space::WORD * (parts.len() - 1) as f32);
-            super::on_glass(ui, "material-facts", [(corner[0] + room[0] - space::EDGE - width).max(corner[0]), y], None, &parts);
-        } else {
-            super::on_glass(ui, "material-facts", [corner[0] + space::EDGE, y], None, &parts);
-        }
+        let edge = if above { Stick::BottomRight } else { Stick::BottomLeft };
+        super::glass_note(ui, area, edge, "material-facts", None, &parts);
     }
 
     pub(super) fn picture_problem_status(&self) -> Option<String> {
@@ -571,13 +596,13 @@ impl Sheet {
     }
 
     /// That the preview is not of the graph as it is.
-    fn banner(&self, ui: &Ui, corner: [f32; 2]) {
+    fn banner(&self, ui: &Ui, area: Area) {
         if self.built.last_good().is_some() {
             let words = [("The preview shows the last one that worked", t::TEXT)];
-            super::on_glass(ui, "material-old", corner.map(|v| v + space::EDGE), Some(Level::Error), &words);
+            super::glass_note(ui, area, Stick::TopLeft, "material-old", Some(Level::Error), &words);
         } else if self.alone.is_some() {
             let words = [("The preview shows one node alone", t::TEXT), ("Right click for the whole", t::DIM)];
-            super::on_glass(ui, "material-alone", corner.map(|v| v + space::EDGE), Some(Level::Info), &words);
+            super::glass_note(ui, area, Stick::TopLeft, "material-alone", Some(Level::Info), &words);
         }
     }
 
@@ -752,7 +777,9 @@ impl Sheet {
         if opening {
             ui.set_keyboard_focus_here();
         }
-        search(ui, "material-find", Tip::new("Find a node", "Shows only the nodes with these words"), "Find a node", &mut self.typed, ADD_W);
+        layout::column_wide(ui, ADD_W, |column| {
+            column.put(|width| search(ui, "material-find", Tip::new("Find a node", "Shows only the nodes with these words"), "Find a node", &mut self.typed, width));
+        });
         let enter = !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
         let end = adding.end.and_then(|e| Some((e.gives, end_of(&self.graph, e)?)));
         let loose = end.as_ref().and_then(|(gives, end)| {
@@ -762,7 +789,7 @@ impl Sheet {
         let found = sg::find(&self.typed, loose);
         let mut picked = None;
         let row = |f: &sg::Found| MenuRow::new(&format!("add-{}", f.label), f.label).does(f.about).icon(words::icon(&f.kind)).off(words::full(&self.graph, &f.kind)).show(ui);
-        scroll(ui, "##material-kinds", [ADD_W, ADD_ROWS * size::dialog_row()], || {
+        Area::here(ui, [ADD_W, ADD_ROWS as f32 * size::dialog_row()]).scroll(ui, "##material-kinds", |column| column.put(|_| {
             if found.is_empty() {
                 menu::group(ui, "No node by that name");
             } else if self.typed.trim().is_empty() {
@@ -785,7 +812,7 @@ impl Sheet {
                     }
                 }
             }
-        });
+        }));
         let found = picked?;
         ui.close_current_popup();
         let node = self.graph.next_id();

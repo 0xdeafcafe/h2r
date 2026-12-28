@@ -34,7 +34,7 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Pad, Stick};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::still;
@@ -44,9 +44,9 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 /// Default space for Properties under a docked preview at 1440 by 900.
 const SIDE_PROPERTIES_H: f32 = size::FORM_W;
 /// The upper picture strip in the authored material drawing.
-const AUTHOR_PREVIEW_H: f32 = 292.0;
+const AUTHOR_PREVIEW_H: f32 = size::DIALOG_PREVIEW;
 const PROBLEMS_H: f32 = 156.0;
-const STARTS_W: f32 = 120.0;
+const STARTS_W: f32 = size::FORM_INLINE_MIN;
 const REACH_W: f32 = size::COMBO_MIN;
 
 /// What is in front.
@@ -464,25 +464,34 @@ impl Screen for Material {
                     let name = sheet.graph.name.clone();
                     return start::draw(cx, id, &name, sheet, &mut self.preview);
                 }
-                if self.preview_above_graph {
-                    let ui = cx.ui;
-                    let room = cx.room;
-                    cx.room[1] = AUTHOR_PREVIEW_H.min(room[1] * 0.46);
-                    still(ui, "##pane-preview", cx.room, || graph_preview(cx, id, sheet, &mut self.preview, &mut self.ball, true));
-                    let title = pane::Title {
-                        id: "material-authoring", words: if self.graph_as_form { "Form" } else { "Graph" },
-                        focused: cx.focused, pin: pane::Pin::None, menu: false, closes: false, moves: false, fills: false, key: Bound::None,
-                    };
-                    title.show(ui, room[0]);
-                    cx.room = [room[0], ui.content_region_avail()[1].max(1.0)];
-                }
-                if self.graph_as_form {
-                    return self.side.form(cx, id, sheet);
-                }
-                let small = self.preview.small(cx.app, cx.gpu, &sheet.graph);
+                let ui = cx.ui;
                 let room = cx.room;
-                sheet.draw(cx, id, room, &mut self.clip, self.preview_above_graph, &|n| small.get(&n).copied());
-                self.hint = sheet.view.why.clone();
+                let mut dock = Dock::new(ui, Area::here(ui, room));
+                if self.preview_above_graph {
+                    let preview = Len::Part { share: 0.46, least: 0.0, most: AUTHOR_PREVIEW_H };
+                    dock.gap(size::PANE_GAP).cut(Edge::Top, preview).draw(ui, |area| {
+                        cx.room = area.size();
+                        still(ui, "##pane-preview", area.size(), || graph_preview(cx, id, sheet, &mut self.preview, &mut self.ball, true));
+                    });
+                    dock.gap(0.0).top(size::PANE_TITLE, |area| {
+                        let title = pane::Title {
+                            id: "material-authoring", words: if self.graph_as_form { "Form" } else { "Graph" },
+                            focused: cx.focused, pin: pane::Pin::None, menu: false, closes: false, moves: false, fills: false, key: Bound::None,
+                        };
+                        title.show(ui, area.width());
+                    });
+                }
+                dock.fill(|area| {
+                    cx.room = area.size();
+                    if self.graph_as_form {
+                        self.side.form(cx, id, sheet);
+                        return;
+                    }
+                    let small = self.preview.small(cx.app, cx.gpu, &sheet.graph);
+                    sheet.draw(cx, id, area, &mut self.clip, self.preview_above_graph, &|n| small.get(&n).copied());
+                    self.hint = sheet.view.why.clone();
+                });
+                cx.room = room;
             }
             Some(Front::Disc(tag)) => {
                 self.disc_document(cx, tag);
