@@ -619,7 +619,9 @@ impl Screen for Clip {
             return;
         }
         if id == PREVIEW {
-            if let Front::Here(s) = front.as_ref() {
+            if let Some(why) = self.graph.unavailable {
+                feedback::empty(cx.ui, "clip-route-unavailable", Icon::Film, why, "", None, cx.room);
+            } else if let Front::Here(s) = front.as_ref() {
                 self.view.preview(cx, s);
             }
             return;

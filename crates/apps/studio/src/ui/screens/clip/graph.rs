@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use anim_edit::graph::{Graph, Type};
+use anim_edit::graph::{Clip, ClipRef, Graph, Type};
 use dear_imgui_rs::{StyleVar, Ui};
 
 use super::Shown;
@@ -16,7 +16,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Column, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::shell::Cx;
 
 const PICK_WIDTH: f32 = size::COMBO_MIN;
@@ -34,30 +34,31 @@ pub(super) struct Routes {
     view: View,
     picked: Option<usize>,
     route_folded: bool,
+    pub(super) unavailable: Option<&'static str>,
     mode: usize,
 }
 
 impl Default for Routes {
     fn default() -> Self {
-        Self { set: [0; 3], view: View::walking(), picked: None, route_folded: false, mode: 0 }
+        Self { set: [0; 3], view: View::walking(), picked: None, route_folded: false, unavailable: None, mode: 0 }
     }
 }
 
 struct Route {
     from: u32,
     to: u32,
-    clip: Option<usize>,
+    clip: ClipRef,
 }
 
 #[derive(Default)]
 struct Network {
     names: BTreeMap<String, u32>,
-    states: Vec<(String, Option<usize>)>,
+    states: Vec<(String, ClipRef)>,
     routes: Vec<Route>,
 }
 
 impl Network {
-    fn state(&mut self, name: String, clip: Option<usize>) -> u32 {
+    fn state(&mut self, name: String, clip: ClipRef) -> u32 {
         if let Some(&id) = self.names.get(&name) {
             return id;
         }
@@ -70,18 +71,18 @@ impl Network {
     fn read(kind: &Type, mode: &str) -> Self {
         let mut net = Self::default();
         for action in &kind.actions {
-            net.state(action.name.clone(), action.clip.local());
+            net.state(action.name.clone(), action.clip);
         }
         for start in &kind.transitions {
-            let from = net.state(start.state.clone(), None);
+            let from = net.state(start.state.clone(), ClipRef::NONE);
             for end in &start.to {
                 let name = if end.mode.is_empty() || end.mode == mode {
                     end.state.clone()
                 } else {
                     format!("{}: {}", end.mode, end.state)
                 };
-                let to = net.state(name, None);
-                net.routes.push(Route { from, to, clip: end.clip.local() });
+                let to = net.state(name, ClipRef::NONE);
+                net.routes.push(Route { from, to, clip: end.clip });
             }
         }
         net
@@ -99,6 +100,9 @@ impl Routes {
 
     pub(super) fn show(&mut self, mode: usize) {
         self.mode = mode;
+        if mode == 0 {
+            self.unavailable = None;
+        }
         self.view.fit(false);
     }
 
@@ -142,6 +146,7 @@ impl Routes {
         if changed {
             self.view = View::walking();
             self.picked = None;
+            self.unavailable = None;
         }
     }
 
@@ -157,7 +162,7 @@ impl Routes {
         }
         // Name storage outlives the canvas and its tooltips.
         let labels: Vec<_> = net.states.iter().map(|(name, clip)| {
-            clip.and_then(|n| graph.clips.get(n)).map_or_else(|| name.clone(), |c| format!("{name} · {}", c.frames))
+            local(graph, *clip).map_or_else(|| name.clone(), |c| format!("{name} · {}", c.frames))
         }).collect();
         let dot = |does: &'static str| Dot { name: "", does, colour: t::LINK, joined: true, ..Dot::default() };
         let mut nodes: Vec<_> = labels.iter().enumerate().map(|(i, name)| Node {
@@ -188,15 +193,20 @@ impl Routes {
                 Hit::Picked => {
                     let wire = self.view.wire;
                     self.picked = wire.and_then(|end| wires.iter().position(|w| if end.gives { w.from == end } else { w.to == end }));
-                    let clip = self.picked.and_then(|n| net.routes[n].clip).or_else(|| {
+                    let clip = self.picked.map(|n| net.routes[n].clip).or_else(|| {
                         let id = self.view.picked.first()?;
-                        net.states.get(*id as usize)?.1
+                        net.states.get(*id as usize).map(|state| state.1)
                     });
-                    pick(cx.app, graph, clip);
+                    self.unavailable = None;
+                    if let Some(clip) = clip {
+                        self.select(cx.app, graph, clip);
+                    }
                 }
                 Hit::Picture(id) => {
-                    if pick(cx.app, graph, net.states.get(id as usize).and_then(|s| s.1)) {
-                        self.show(0);
+                    if let Some((_, clip)) = net.states.get(id as usize) {
+                        if self.select(cx.app, graph, *clip) {
+                            self.show(0);
+                        }
                     }
                 }
                 _ => {}
@@ -214,43 +224,45 @@ impl Routes {
             Column { title: "Lasts", width: size::COMBO_MIN, right: true },
         ];
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
-        row::table_head(ui, "clip-route-head", &columns, None);
-        scroll(ui, "##clip-route-list", [cx.room[0], (cx.room[1] - size::BAND).max(size::ROW)], || {
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::BAND, |_| row::table_head(ui, "clip-route-head", &columns, None));
+        pane.rest().scroll(ui, "##clip-route-list", |column| column.put(|_| {
             for (i, route) in net.routes.iter().enumerate() {
-                let clip = route.clip.and_then(|n| graph.clips.get(n));
+                let clip = local(graph, route.clip);
                 let length = clip.map(|c| format!("{} frames", c.frames)).unwrap_or_default();
                 let cells = [
                     net.states[route.from as usize].0.as_str(),
                     net.states[route.to as usize].0.as_str(),
-                    clip.map_or("", |c| c.name.as_str()),
+                    clip.map_or(why(route.clip), |c| c.name.as_str()),
                     &length,
                 ];
                 if row::table_row(ui, &format!("clip-route-{i}"), &columns, &cells, self.picked == Some(i), cx.focused, None).clicked {
                     self.picked = Some(i);
-                    pick(cx.app, graph, route.clip);
+                    self.select(cx.app, graph, route.clip);
                 }
             }
-        });
+        }));
     }
 
-    pub(super) fn overlays(&self, cx: &mut Cx<'_, '_>, graph: &Graph) {
+    pub(super) fn overlays(&mut self, cx: &mut Cx<'_, '_>, graph: &Graph) {
         let Some((_, kind)) = self.scope(graph) else { return };
         let ui = cx.ui;
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
-        scroll(ui, "##clip-graph-overlays", cx.room, || {
+        Area::here(ui, cx.room).scroll(ui, "##clip-graph-overlays", |column| column.put(|_| {
             if kind.overlays.is_empty() {
                 crate::ui::kit::words::muted(ui, "This set has no overlays");
             }
             for (i, overlay) in kind.overlays.iter().enumerate() {
-                let clip = overlay.clip.local().and_then(|n| graph.clips.get(n));
+                let clip = local(graph, overlay.clip);
                 let length = clip.map(|c| format!("{} frames", c.frames)).unwrap_or_default();
                 if Row::new(&format!("clip-graph-overlay-{i}"), &overlay.name)
-                    .note(&length).icon(Icon::Film).does(clip.map_or("This clip is inherited", |c| c.name.as_str())).show(ui).clicked
+                    .note(&length).icon(Icon::Film).does(clip.map_or(why(overlay.clip), |c| c.name.as_str())).show(ui).clicked
                 {
-                    pick(cx.app, graph, overlay.clip.local());
+                    self.picked = None;
+                    self.select(cx.app, graph, overlay.clip);
                 }
             }
-        });
+        }));
     }
 
     pub(super) fn properties(&mut self, ui: &Ui, graph: &Graph) -> bool {
@@ -262,19 +274,35 @@ impl Routes {
         let mut open = !self.route_folded;
         crate::ui::kit::form::band(ui, "clip-graph-route", "Goes through", &title, &mut open);
         if open {
-            if let Some(clip) = route.clip.and_then(|n| graph.clips.get(n)) {
-                let fact = super::super::parts::fact;
-                fact(ui, "clip-graph-route-name", "Clip", "The clip played during this transition", &clip.name);
+            let fact = super::super::parts::fact;
+            let clip = local(graph, route.clip);
+            let name = clip.map_or(why(route.clip), |c| c.name.as_str());
+            fact(ui, "clip-graph-route-name", "Clip", "The clip played during this transition", name);
+            if let Some(clip) = clip {
                 fact(ui, "clip-graph-route-length", "Lasts", "How long this clip takes", &format!("{} frames", clip.frames));
             }
         }
         self.route_folded = !open;
         true
     }
+
+    fn select(&mut self, app: &mut App, graph: &Graph, clip: ClipRef) -> bool {
+        let index = clip.local().filter(|n| graph.clips.get(*n).is_some());
+        self.unavailable = index.is_none().then(|| why(clip));
+        let Some(index) = index else { return false };
+        app.clip_pick(Shown::Retail(index));
+        true
+    }
 }
 
-fn pick(app: &mut App, graph: &Graph, index: Option<usize>) -> bool {
-    let Some(index) = index.filter(|n| graph.clips.get(*n).is_some()) else { return false };
-    app.clip_pick(Shown::Retail(index));
-    true
+fn local(graph: &Graph, clip: ClipRef) -> Option<&Clip> {
+    clip.local().and_then(|n| graph.clips.get(n))
+}
+
+fn why(clip: ClipRef) -> &'static str {
+    match (clip.graph, clip.clip) {
+        (_, n) if n < 0 => "No clip",
+        (-1, _) => "Clip unavailable",
+        _ => "Inherited clip",
+    }
 }

@@ -33,12 +33,12 @@ use crate::ui::screens::model::parts::tidy;
 use crate::ui::shell::Cx;
 
 /// How tall the pane starts.
-pub(super) const HIGH: f32 = 328.0;
+pub(super) const HIGH: f32 = size::RIGHT.0;
 /// How tall a curve is.
 const CURVE: f32 = 56.0;
 const FRAME: f32 = 1.0 / HZ;
 const MENU: &str = "##clip-menu";
-const SPEED_W: f32 = 64.0;
+const SPEED_W: f32 = size::VALUE_ROW_INLINE;
 
 const SIDES: [(&str, &str); 2] = [("Clips", "The keys of each bone, with its curves where one is folded open"), ("Curves", "The curves of every bone listed")];
 const TIMES: [(&str, &str); 2] = [("Seconds", "Writes times in seconds"), ("Frames", "Writes times in frames, 30 a second")];
