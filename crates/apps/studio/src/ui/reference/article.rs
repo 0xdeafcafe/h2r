@@ -2,7 +2,7 @@
 //! what an `article:<slug>` address opens in the frame. The body's markdown
 //! (`reference_kit::encyclopedia::markdown`) is drawn as headings, wrapped
 //! paragraphs, lists and tables; each `[[link]]` is a clickable word that
-//! opens its article, a broken one is marked. Below it: **See also**,
+//! opens its article, a broken one is marked. Alongside it: **See also**,
 //! **Linked from**, **Cards** and **Sources**.
 //!
 //! [`words`] and [`wrap`] are the layout, free of the UI so a test can run
@@ -233,7 +233,6 @@ impl ArticleUi {
         };
         let a = &v.article;
         let mut open: Option<String> = None;
-        let mut card: Option<String> = None;
         crate::ui::kit::words::title(ui, fonts, a.name());
         crate::ui::kit::words::caption(ui, fonts, &subtitle(a), None);
         if !a.summary.is_empty() {
@@ -243,15 +242,38 @@ impl ArticleUi {
         ui.spacing();
         let title_of = |s: &str| v.titles.get(s).cloned();
         draw_blocks(ui, fonts, &v.blocks, &a.name().to_ascii_lowercase(), &title_of, &mut open);
-        ui.spacing();
+        if let Some(slug) = open {
+            super::reader::follow(app, "article", slug);
+        }
+    }
+
+    pub(super) fn details(&mut self, ui: &Ui, app: &mut App, slug: &str) {
+        self.load(app, slug);
+        let Some(read) = &self.read else { return };
+        let Ok(v) = &read.view else { return };
+        let (mut open, mut card) = (None, None);
+        // Inline links also have focusable rows. Keep only links that
+        // do not already have a row in one of the neighbouring lists.
+        let mut inline: Vec<_> = v.titles.iter()
+            .filter(|(slug, _)| !v.see_also.iter().chain(&v.from).any(|l| l.slug == slug.as_str()))
+            .collect();
+        inline.sort_by_key(|(slug, title)| (*title, *slug));
+        if !inline.is_empty() && crate::ui::kit::disclosure::fold_count(ui, "In this article##article-inline", inline.len(), true) {
+            for (slug, title) in inline {
+                let id = format!("article-inline-{slug}");
+                if crate::ui::kit::row::facts::kv_link(ui, &id, "Article", title) {
+                    open = Some(slug.clone());
+                }
+            }
+        }
         see_also(ui, "See also##article-see-also", "article-see", &v.see_also, &mut open);
         see_also(ui, "Linked from##article-from", "article-from", &v.from, &mut open);
         cards(ui, v, &mut card);
-        sources(ui, a);
+        sources(ui, &v.article);
         if let Some(slug) = open {
-            app.article_open(&slug);
+            super::reader::follow(app, "article", slug);
         } else if let Some(id) = card {
-            app.reference_open(&id);
+            super::reader::follow(app, "reference", id);
         }
     }
 }

@@ -85,7 +85,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
     use super::frame::docking::Document;
     use super::tool_pages::Tools;
     vec![
-        Box::new(super::frame::docking::Reading),
+        Box::new(crate::ui::reference::Reader),
         Box::new(home::Home::default()),
         Box::new(guide::Guide::default()),
         Box::new(games::Games::default()),

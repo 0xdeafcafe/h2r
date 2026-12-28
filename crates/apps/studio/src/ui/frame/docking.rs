@@ -125,31 +125,6 @@ impl Studio {
     }
 }
 
-/// Library reading links have no document tab. They also work with just
-/// Home open, so the registry must try this before the landing page.
-pub(in crate::ui) struct Reading;
-
-impl Screen for Reading {
-    fn id(&self) -> &'static str { "reading" }
-
-    fn shows(&self, app: &App, _: Page) -> bool {
-        matches!(app.drawn_link().map(|l| &l.address),
-            Some(Address::Other { kind, .. }) if kind == "reference" || kind == "article")
-    }
-
-    fn document(&mut self, cx: &mut Cx<'_, '_>) {
-        let Some(frame::Link { address: Address::Other { kind, rest }, .. }) = cx.app.drawn_link().cloned() else { return };
-        let studio = &mut *cx.studio;
-        kit::pane::window::inset(cx.ui, &kind, cx.room, || {
-            if kind == "reference" {
-                studio.reference.draw(cx.ui, cx.app, cx.gpu, &studio.fonts, &rest);
-            } else {
-                studio.article.draw(cx.ui, cx.app, &studio.fonts, &rest);
-            }
-        });
-    }
-}
-
 /// Editors supplied by other modules can use the standard tag bar and
 /// related panes, even when their central view has its own drawing code.
 pub(in crate::ui) struct Document {
