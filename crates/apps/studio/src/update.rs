@@ -1,9 +1,9 @@
 //! Out of date, and restart (docs/apps/studio/update.md). Studio notices
 //! when its own executable on disk is newer than the running one, and when
 //! the `h2` binary of the game it started has been replaced since. The
-//! bar shows an item for each ("Update ready · Restart", "Game out of date
+//! bar shows an item for each ("Restart to update", "Game out of date
 //! · Restart game"), and for settings that only apply on a restart
-//! ("Restart needed"); `studio.update` reads the same state and
+//! ("Restart ick"); `studio.update` reads the same state and
 //! `studio.restart` acts on it.
 
 use std::ffi::OsString;
