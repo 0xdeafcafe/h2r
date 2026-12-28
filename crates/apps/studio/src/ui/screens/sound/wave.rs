@@ -173,7 +173,7 @@ pub(super) fn sources(cx: &mut Cx<'_, '_>, id: u64) {
     let Ok(mix) = cx.app.mixes.get(id) else { return };
     let project = mix.project().clone();
     if project.tracks.iter().all(|t| t.clips.is_empty()) {
-        words::wrapped(cx.ui, "Each file you drop here is a take. The game picks one each time.");
+        words::wrapped(cx.ui, "Bring in a sound or record a take to see it here.");
         return;
     }
     crate::ui::kit::touch::scroll(cx.ui, "##sound-sources", cx.room, || {

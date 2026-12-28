@@ -32,6 +32,7 @@ use crate::ui::kit::field::{Change as Mark, Number, Shown, TagField, TagHit, Tex
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::{self, Draft as NameDraft};
+use crate::ui::kit::row::Row as FactRow;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::touch::scroll;
 use crate::ui::screens::world::land;
@@ -381,6 +382,9 @@ impl Side {
         let (project, picked, stretch, lane) = (mix.project().clone(), mix.picked.clone(), mix.stretch.clone(), mix.lane);
         scroll(ui, "##sound-side", room, || {
             self.record(cx, id);
+            if project.tracks.iter().all(|t| t.clips.is_empty()) {
+                self.needs(cx, id);
+            }
             if let Some((whose, n)) = point {
                 self.point(cx, id, &project, whose, n, held);
             }
@@ -408,6 +412,26 @@ impl Side {
         if let Some(t) = &mut self.typed {
             t.seen = false;
         }
+    }
+
+    /// What a sound with nothing on its tracks has still to be given before
+    /// the game plays it.
+    fn needs(&mut self, cx: &mut Cx<'_, '_>, id: u64) {
+        let ui = cx.ui;
+        if !self.band(ui, "sound-needs", "Still needs", "") {
+            return;
+        }
+        FactRow::new("sound-needs-take", "A take").icon(Icon::Wave).subtitle("Silent until it has one").show(ui);
+        let mut hit = false;
+        land::acts(ui, |w| hit = Button::new("sound-needs-bring", "Bring in", "Puts a WAV or a FLAC on its first track").width(w).show(ui));
+        if hit {
+            super::import(cx, id);
+        }
+        let (icon, words) = match cx.app.mix_reach(id) {
+            Some([near, far]) => (Icon::Done, format!("Full to {near:.0}, gone at {far:.0} units")),
+            None => (Icon::Info, "Its kind says. Open a level to see it here".to_owned()),
+        };
+        FactRow::new("sound-needs-reach", "How far it carries").icon(icon).subtitle(&words).show(ui);
     }
 
     /// A band's head. Whether it is open.

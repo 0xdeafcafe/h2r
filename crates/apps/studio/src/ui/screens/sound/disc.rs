@@ -26,7 +26,7 @@ use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, form, words};
-use crate::ui::shell::{Cx, Pane, Place};
+use crate::ui::shell::{Cell, Cx, Pane, Place};
 use crate::ui::sound::{self, Bank, Read, SoundUi, Take};
 
 pub(super) const TAKES: &str = "takes";
@@ -342,6 +342,20 @@ impl Disc {
             SOUND => self.dialogue.as_ref().map(|d| d.lines.len().to_string()),
             _ => self.beside.note(id),
         }
+    }
+
+    /// What the status bar says of the page: the stretch that is picked, or
+    /// how a loop is played.
+    pub(super) fn cells(&self, app: &App) -> Vec<Cell> {
+        if self.music.is_some() {
+            let map = app.shown_map_name().map(|words| Cell { id: "sound-map", words: words.to_owned(), does: "The level the loop is read from", acts: false });
+            let many = self.counts.values().any(|n| *n > 1);
+            let order = many.then(|| Cell { id: "sound-order", words: "A new order is played each time".into(), does: "A piece with several takes plays one of them at random each time it comes round", acts: false });
+            return order.into_iter().chain(map).collect();
+        }
+        let Some(s) = &self.view.wave.span.stretch else { return Vec::new() };
+        let words = format!("{:.2} to {:.2} s, {:.2} s picked", s.from, s.to, s.to - s.from);
+        vec![Cell { id: "sound-picked", words, does: "The stretch that a change is on", acts: false }]
     }
 
     pub(super) fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
