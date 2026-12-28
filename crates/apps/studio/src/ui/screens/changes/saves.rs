@@ -232,7 +232,7 @@ impl Saves {
             let field = TextField::new("history-save-name", tip, "Name", width);
             if name.field_checked(ui, field, true, |words| cx.app.change_rename(package, &c.id, words).map(drop)).is_some() {
                 self.name = None;
-            } else if rename::focused(ui) {
+            } else if !ui.is_item_active() && rename::focused(ui) {
                 name.focus();
             }
         }

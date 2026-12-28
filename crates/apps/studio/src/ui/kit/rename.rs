@@ -31,6 +31,22 @@ pub(crate) fn focused(ui: &Ui) -> bool {
     super::focus::owns(ui, id)
 }
 
+/// Repeat F2 in a name field that already owns the keyboard.
+pub(crate) fn reselect(ui: &Ui) -> bool {
+    if !focused(ui) || !ui.is_item_active() {
+        return false;
+    }
+    // SAFETY: the active input state belongs to the field just drawn.
+    unsafe {
+        let g = &mut *sys::igGetCurrentContext();
+        if g.InputTextState.ID != g.LastItemData.ID {
+            return false;
+        }
+        sys::ImGuiInputTextState_SelectAll(&mut g.InputTextState);
+    }
+    true
+}
+
 /// The decision made in the name field just drawn.
 pub(crate) fn finish(ui: &Ui, keeps_on_leave: bool) -> Option<bool> {
     if interact::cancelled_edit(ui) {
@@ -143,6 +159,7 @@ impl<T> Draft<T> {
         });
         let before = self.problem.as_ref().map(|_| self.typed.clone());
         let entered = field(width - gap, &mut self.typed, &mut self.end);
+        reselect(ui);
         let done = finish(ui, keeps_on_leave).or(entered.then_some(true));
         let left = ui.is_item_deactivated();
         if before.is_some_and(|text| text != self.typed) && done != Some(false) {

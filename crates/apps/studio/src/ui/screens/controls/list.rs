@@ -69,11 +69,13 @@ impl List {
         if std::mem::take(&mut entry.focus) {
             ui.set_keyboard_focus_here();
         }
-        let done = touch::tight(ui, || {
+        let (done, escape) = touch::tight(ui, || {
             TextField::new(id, tip.key(Bound::Own("Return")), "", width).select_all().show(ui, &mut entry.value);
-            rename::finish(ui, true).or_else(|| ui.is_item_deactivated().then_some(false))
+            rename::reselect(ui);
+            let escape = ui.is_key_pressed_with_repeat(Key::Escape, false);
+            (rename::finish(ui, true).or_else(|| ui.is_item_deactivated().then_some(false)), escape)
         });
-        if done == Some(false) && entry.new && ui.is_key_pressed(Key::Escape) && app.controls.dirty() {
+        if done == Some(false) && entry.new && escape && app.controls.dirty() {
             app.controls.error = app.controls_finish_copy(None).err();
         } else if done == Some(true) {
             let name = entry.value.trim();

@@ -291,7 +291,7 @@ impl History {
                     self.asks.push(Ask::Rename { key: entry.key.clone(), words: words.trim().to_owned() });
                 }
                 self.front.renaming = None;
-            } else if !taking_focus && rename::focused(ui) {
+            } else if !taking_focus && !rename::reselect(ui) && rename::focused(ui) {
                 *focus = true;
             }
             return;
