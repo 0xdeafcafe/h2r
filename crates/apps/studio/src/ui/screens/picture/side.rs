@@ -347,19 +347,52 @@ const TAKES_DOES: &str = "What it and its smaller copies take of the memory of a
 
 /// How the picture at `path` is kept once it is made and a package adds it
 /// (`workspace::stored_picture`).
-pub(super) fn own_facts(ui: &Ui, app: &App, path: &str, size: [u32; 2]) {
+/// `picked` is how it is to be kept, once that is not the usual way.
+pub(super) fn own_facts(ui: &Ui, app: &App, path: &str, size: [u32; 2], picked: &mut Option<Stored>) {
     let usual = Stored::usual(path, size);
-    let (words, does) = usual.format.map_or(
-        ("Automatic".to_owned(), "Choose the smallest format that preserves the picture when you save"),
-        |f| kept(f, Alpha::Clear),
-    );
-    shown(ui, "picture-kept", Tip::new("Kept as", does), &words);
+    let now = picked.unwrap_or(usual);
+    let bumps = usual.format == Some(PixelFormat::P8Bump);
+    let automatic = ("Automatic".to_owned(), "Choose the smallest format that preserves the picture when you save");
+    let (words, does) = now.format.map_or_else(|| automatic.clone(), |f| kept(f, Alpha::Clear));
+    let mut to = None;
+    let tip = Tip::new("Kept as", does);
+    let hit = Property { id: "picture-kept", tip, change: change(picked.is_none()), was: "As usual", value: &words, ..Property::default() }.show(ui, |w, _| {
+        Combo::new("picture-format", tip, &words, w).list(ui, || {
+            if !bumps {
+                if MenuRow::new("kept-best", &automatic.0).icon(Icon::Star).does(automatic.1).radio(now.format.is_none()).show(ui) {
+                    to = Some(Stored { format: None, ..now });
+                }
+                menu::rule(ui);
+            }
+            for &format in ways(bumps) {
+                let (words, does) = kept(format, Alpha::Clear);
+                let one = Stored { format: Some(format), ..now };
+                if MenuRow::new(&format!("kept-{format:?}"), &words).does(does).radio(now.format == one.format).off(one.suits(size).err().as_deref()).show(ui) {
+                    to = Some(one);
+                }
+            }
+        });
+    });
+    if hit.reset {
+        *picked = None;
+    }
     // The most it can come to, for no pixel is there yet.
-    let most = Stored { format: usual.format.or(Some(PixelFormat::Dxt5)), ..usual };
-    match kept_as(size, most, &[], app.bump_table().as_ref()) {
+    let most = Stored { format: now.format.or(Some(PixelFormat::Dxt5)), ..now };
+    let is = kept_as(size, most, &[], app.bump_table().as_ref());
+    let count = some(is.as_ref().map_or(0, |k| k.copies));
+    let off = (!is_even(size) && !now.copies).then_some("Its sides have to be 4, 8, 16 and on");
+    Property { id: "picture-copies", tip: Tip::new("Smaller copies", COPIES_DOES), value: &count, off, ..Property::default() }.show(ui, |_, _| {
+        let mut on = now.copies;
+        if button::toggle(ui, "picture-copies-on", &Tip::new(&count, COPIES_DOES), &mut on, false, off) {
+            to = Some(Stored { copies: on, mip_count: None, ..now });
+        }
+    });
+    if let Some(to) = to {
+        *picked = (to != usual).then_some(to);
+    }
+    match is {
         Ok(is) => {
-            shown(ui, "picture-copies", Tip::new("Smaller copies", COPIES_DOES), &some(is.copies));
-            let words = if usual.format.is_some() { bytes(is.bytes) } else { format!("Up to {}", bytes(is.bytes)) };
+            let words = if now.format.is_some() { bytes(is.bytes) } else { format!("Up to {}", bytes(is.bytes)) };
             shown(ui, "picture-takes", Tip::new("Takes", TAKES_DOES), &words);
         }
         Err(why) => words_in(ui, &why),
