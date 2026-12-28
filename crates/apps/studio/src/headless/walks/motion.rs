@@ -1,6 +1,7 @@
-//! The native motion editors, over retail content and a real Theater recording.
+//! The native motion editors, over retail content and a stand-in for a
+//! Theater recording.
 
-use std::{fs, path::PathBuf, sync::Arc};
+use std::{fs, sync::Arc};
 
 use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::Key;
@@ -554,7 +555,7 @@ fn picture_at(w: &mut Walk<'_>, across: f32) -> Result<()> {
 
 fn title_area(w: &Walk<'_>) -> Result<(Rect, Rect)> {
     let field = w.view()?;
-    Ok((field, part(field, [0.38, 0.71, 0.62, 0.93])))
+    Ok((field, part(field, [0.44, 0.78, 0.56, 0.88])))
 }
 
 #[test]
@@ -655,6 +656,10 @@ fn cinematic_follows_the_bsp_and_reopens_two_titles() -> Result<()> {
             cine_page(w)?;
             let script = script.as_deref().context("no saved cinematic name")?;
             let picked = format!("###cine-row-scene-{script}");
+            // With a cinematic shown, the level's own are folded away.
+            if w.h.scene.find(&format!("##cine-rows>{picked}")).is_err() {
+                w.click("##cine-rows>###cine-group-level")?;
+            }
             w.reveal("##cine-rows", &picked)?;
             w.click(&picked)?;
             ensure!(Some(cine_doc(&w.app)?) == saved.as_ref(), "the saved cinematic changed when reopened");
@@ -702,17 +707,16 @@ fn film_ranges(w: &Walk<'_>, path: &std::path::Path) -> Vec<(u64, u64)> {
 }
 
 #[test]
-#[ignore = "needs a Halo 2 disc, graphics adapter and H2_WALK_FILM"]
+#[ignore = "needs a Halo 2 disc and graphics adapter"]
 fn theater_marks_two_clips_and_reopens_the_film() -> Result<()> {
     const RULER: &str = "##captures-ruler";
     walk("motion-theater", |run| {
-        let recording = std::env::var_os("H2_WALK_FILM")
-            .map(PathBuf::from)
-            .context("set H2_WALK_FILM to a short recording made by the game")?;
         let root = run.data.path().join("data");
         let path = root.join("films").join(FILM_FILE);
         fs::create_dir_all(path.parent().context("film directory")?)?;
-        fs::copy(&recording, &path).with_context(|| format!("copying {}", recording.display()))?;
+        // Ten minutes of nothing on Lockout: the editor marks times of it
+        // and does not play it.
+        films::tests::write_film(&path, LOCKOUT, 30 * 600);
         let read = films::read_film(&path, &root);
         ensure!(
             read.problem.is_none() && read.retired.is_none() && read.seconds() >= 4.,
@@ -802,7 +806,7 @@ fn theater_marks_two_clips_and_reopens_the_film() -> Result<()> {
             fs::write(game.join("check.json"), serde_json::to_vec_pretty(&json!({
                 "film": format!("films/{FILM_FILE}"), "level": read.map, "clips": saved,
                 "calls": [["theater.state", {}], ["render.capture", {}]],
-                "verify": "Use this game data folder. Play the first clip from the Theater Clips tab. Check that it starts at the saved in point and pauses at the out point."
+                "verify": "The film here is a stand-in with no play in it. Record ten minutes on this level and put that film in its place under the same name, then use this game data folder. Play the first clip from the Theater Clips tab. Check that it starts at the saved in point and pauses at the out point."
             }))?)?;
             Ok(())
         });
