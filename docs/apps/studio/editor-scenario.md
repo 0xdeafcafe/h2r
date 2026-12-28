@@ -238,17 +238,10 @@ overlay when there is none.
 
 ### The Maps list's cards
 
-Every card of the map grid is drawn the same way (`ui::map_list::Row`):
-a map with a card shows a thumbnail of its picture (18 pt tall) beside
-the game's name for it, and on hover the whole picture (shrunk to 260 pt
-wide when larger), the name, the description wrapped at 260 pt, and a
-dim line with the file and where it comes from
-(`03a_oldmombasa.map, on the Halo 2 disc`). A map with no card keeps its
-file name and icon, and its tooltip says what it is: `mainmenu`,
-`shared` and `single_player_shared` are not levels
-(`map_cards::halo2_note`, `halo1_note`). The pictures go to the GPU once
-each, in one cache keyed by the row
-(`MapListUi::texture`: `map-<name>`, `h1-<name>`), and are replaced when a card's picture changes.
+`ui::screens::home::levels` reads each level name and picture from the
+level catalogue. The Guide uses the same pictures as Home. Each picture
+is uploaded to the GPU once per key and replaced when its source changes
+(`ui::map_list::MapListUi::picture`, with keys such as `home-<id>`).
 
 `editor_core::map_groups::MapGroup` classifies source maps using the
 cache type and reserved file names. `MapSource::map_groups` and
@@ -256,8 +249,7 @@ cache type and reserved file names. `MapSource::map_groups` and
 without a recognised type uses its menu card's kind when available and
 falls under **Other maps** otherwise. `app::map_cards::MapEntry` supplies
 the display name and case-insensitive ordering to Maps, Tags, HUD and
-`source.maps`. The **Shared and menu** rows use a layers icon and the
-subtitle “Shared resources and menu screens”. The Playlists picker uses
+`source.maps`. The Playlists picker uses
 the multiplayer catalogue with the same name sort.
 
 Where each map's picture comes from, best first (`app::map_cards`,
