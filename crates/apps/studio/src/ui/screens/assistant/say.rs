@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use dear_imgui_rs::Key;
+use dear_imgui_rs::{Key, MouseButton};
 
 use crate::app::assistants::WorksIn;
 use crate::assistant::conversation::Choice;
@@ -30,17 +30,37 @@ const NO_DIALOGS: &str = "File pickers open in the window only";
 
 #[derive(Default)]
 pub(super) struct Foot {
-    /// The box takes the keyboard at the next frame.
-    takes: bool,
+    /// Frames left in which the box is still to take the keyboard. It is
+    /// asked for again until it has it: a menu that closes gives the keyboard
+    /// back to where it was, after the box asked.
+    takes: u8,
     /// The caret goes to the end when it next has it.
     end: bool,
     /// How tall all of it but the box was at the last frame.
     rest: f32,
 }
 
+/// How long it goes on asking for the keyboard, in frames.
+const TRIES: u8 = 8;
+
 impl Foot {
     pub(super) fn take(&mut self) {
-        (self.takes, self.end) = (true, true);
+        (self.takes, self.end) = (TRIES, true);
+    }
+
+    /// Whether to ask for the keyboard this frame: every other one, as what
+    /// was asked for comes a frame later.
+    fn asks(&self) -> bool {
+        self.takes > 0 && self.takes.is_multiple_of(2)
+    }
+
+    /// After the box: whether it has the keyboard, or the person went
+    /// elsewhere meanwhile.
+    fn took(&mut self, has: bool, elsewhere: bool) {
+        self.takes = if has || elsewhere { 0 } else { self.takes.saturating_sub(1) };
+        if self.takes > 0 {
+            crate::perf::keep_drawing("assistant");
+        }
     }
 
     fn say(width: f32, take: bool) -> Say<'static> {
@@ -160,10 +180,12 @@ impl Assistant {
         self.waiting(cx, id, body);
         body.put(|width| self.along(cx, width));
         let (sent, height) = body.put(|width| {
-            let say = Foot::say(width, std::mem::take(&mut self.say.takes));
+            let say = Foot::say(width, self.say.asks());
             let height = say.height(ui, &cx.app.assistant.draft.text);
             let was = cx.app.assistant.draft.text.len();
             let hit = say.show(ui, &mut cx.app.assistant.draft.text, &mut self.say.end);
+            let clicked = ui.is_mouse_clicked(MouseButton::Left) || ui.is_mouse_clicked(MouseButton::Right);
+            self.say.took(hit.typing, clicked || ui.is_key_pressed(Key::Escape));
             if cx.app.assistant.draft.text.len() != was {
                 self.wrong.clear();
             }
@@ -400,6 +422,28 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_box_asks_for_the_keyboard_until_it_has_it_or_the_person_goes_elsewhere() {
+        let mut foot = Foot::default();
+        assert!(!foot.asks());
+        foot.take();
+        assert!(foot.asks());
+        foot.took(false, false);
+        assert!(!foot.asks(), "what was asked for comes a frame later");
+        foot.took(false, false);
+        assert!(foot.asks(), "a closing menu took it back");
+        foot.took(true, false);
+        assert_eq!(foot.takes, 0);
+        foot.take();
+        foot.took(false, true);
+        assert_eq!(foot.takes, 0);
+        foot.take();
+        for _ in 0..TRIES {
+            foot.took(false, false);
+        }
+        assert_eq!(foot.takes, 0, "it gives up");
+    }
 
     #[test]
     fn a_tag_and_a_thing_go_along_and_a_colour_does_not() {

@@ -45,7 +45,8 @@ pub(crate) struct Say<'a> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SayHit {
     pub sent: bool,
-    pub focused: bool,
+    /// What is typed goes into it.
+    pub typing: bool,
 }
 
 impl Say<'_> {
@@ -81,7 +82,7 @@ impl Say<'_> {
             ui.input_text_multiline(format!("##{}", self.id), value, [self.width, tall]).flags(flags).callback(InputTextCallback::ALWAYS, CaretEnd(end)).build()
         });
         theme::pop_vars(1);
-        let focused = item_focused(ui);
+        let (focused, typing) = (item_focused(ui), ui.is_item_active());
         // Escape leaves the box. Dear ImGui would put back what was there
         // before it was typed in, and the message is lost.
         if ui.is_item_deactivated() && ui.is_key_pressed(Key::Escape) {
@@ -94,7 +95,7 @@ impl Say<'_> {
         line(&dl, [x, y], max, t::FIELD_LINE);
         finish(ui, &dl, [x, y], max, focused, false);
         end_at(ui, [x, y + tall]);
-        SayHit { sent: entered, focused }
+        SayHit { sent: entered, typing }
     }
 }
 
