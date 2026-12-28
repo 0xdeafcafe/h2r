@@ -12,7 +12,7 @@
 
 use crate::ui::kit::words;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
@@ -23,7 +23,7 @@ use super::map_list::MapListUi;
 use super::states;
 use crate::api::reference::page::{Page, page};
 use crate::app::App;
-use crate::app::map_pack::Picture;
+use crate::app::file_pictures::{self, FilePictures, Seen, Stamp};
 use crate::app::reference::{self as bible, Entry, FACTIONS, Notes};
 use crate::app::review::{Kind as ReviewKind, Target};
 use crate::theme::{self, Fonts, icon};
@@ -358,8 +358,10 @@ struct Read {
     at: Instant,
     rev: u64,
     page: Result<Page, String>,
-    /// The capture pictures, by capture id.
-    pics: HashMap<String, Option<Arc<Picture>>>,
+    /// The files of its captures, by capture id, as they were at that read.
+    files: Vec<(String, PathBuf, Stamp)>,
+    /// What there is of their pictures now.
+    pics: HashMap<String, Seen>,
 }
 
 /// The card page's UI-only state: the page as last read, and its pictures
@@ -367,6 +369,8 @@ struct Read {
 #[derive(Default)]
 pub struct CardUi {
     read: Option<Read>,
+    /// The captures as read, each once until its file is another.
+    captures: FilePictures,
     pictures: MapListUi,
 }
 
@@ -386,31 +390,26 @@ impl CardUi {
     fn load(&mut self, app: &mut App, gpu: &mut Gpu<'_>, id: &str) {
         let rev = app.reference.rev;
         let stale = self.read.as_ref().is_none_or(|r| r.id != id || r.rev != rev || r.at.elapsed() > FRESH);
-        if !stale {
-            return;
-        }
-        if self.read.as_ref().is_some_and(|r| r.id != id) {
-            self.pictures.forget(gpu, "reference/");
-        }
-        let page = page(app, &app.reference.dir(), id);
-        let mut pics = HashMap::new();
-        if let Ok(p) = &page {
-            for c in &p.captures {
-                let pic = c.png.as_ref().and_then(|f| super::small_picture::picture(f));
-                pics.insert(c.id.clone(), pic);
+        if stale {
+            if self.read.as_ref().is_some_and(|r| r.id != id) {
+                self.pictures.forget(gpu, "reference/");
+                self.captures = FilePictures::default();
             }
-            // A picture the file still holds keeps its texture.
-            if let Some(old) = self.read.as_ref().filter(|r| r.id == id) {
-                for (cid, pic) in pics.iter_mut() {
-                    if let (Some(new), Some(Some(was))) = (pic.as_ref(), old.pics.get(cid))
-                        && new.rgba == was.rgba
-                    {
-                        *pic = Some(was.clone());
-                    }
-                }
-            }
+            let page = page(app, &app.reference.dir(), id);
+            let captures = page.as_ref().map(|p| p.captures.as_slice()).unwrap_or_default();
+            let files = captures.iter().filter_map(|c| {
+                let file = c.png.clone()?;
+                let stamp = file_pictures::stamp(&file);
+                Some((c.id.clone(), file, stamp))
+            }).collect();
+            self.read = Some(Read { id: id.to_owned(), at: Instant::now(), rev, page, files, pics: HashMap::new() });
         }
-        self.read = Some(Read { id: id.to_owned(), at: Instant::now(), rev, page, pics });
+        let aside = app.reads_kept_aside();
+        let Some(read) = &mut self.read else { return };
+        for (id, file, stamp) in &read.files {
+            let seen = self.captures.get(file, *stamp, aside, super::small_picture::picture);
+            read.pics.insert(id.clone(), seen);
+        }
     }
 
     /// Draw the page of card `id` in the current window.
@@ -582,7 +581,7 @@ fn review(app: &mut App, p: &Page) {
 }
 
 /// **Evidence**: the card's local captures, shown only here.
-fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics: &HashMap<String, Option<Arc<Picture>>>, id: &str, width: f32) {
+fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics: &HashMap<String, Seen>, id: &str, width: f32) {
     if !crate::ui::kit::disclosure::fold_count(ui, "Evidence##card-evidence", p.captures.len(), true) {
         return;
     }
@@ -600,9 +599,17 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
         return;
     }
     for c in &p.captures {
-        let Some(Some(pic)) = pics.get(&c.id) else {
-            crate::ui::kit::row::facts::kv(ui, &c.id, if c.png.is_some() { "does not read" } else { "not captured on this disc" });
-            continue;
+        let pic = match pics.get(&c.id) {
+            Some(Seen::Is(pic)) => pic,
+            none => {
+                let why = match none {
+                    Some(Seen::Reading) => "is being read",
+                    _ if c.png.is_some() => "does not read",
+                    _ => "not captured on this disc",
+                };
+                crate::ui::kit::row::facts::kv(ui, &c.id, why);
+                continue;
+            }
         };
         crate::ui::kit::words::caption_label(ui, &c.id);
         if let Some(tex) = pictures.picture(gpu, &format!("reference/{id}/{}", c.id), pic) {

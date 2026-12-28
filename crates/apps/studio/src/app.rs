@@ -134,6 +134,7 @@ pub mod globals;
 pub use map_facts::{MapFacts, limit_of};
 pub(crate) use map_facts::placed_now;
 pub mod map_pack;
+pub(crate) mod file_pictures;
 pub mod map_text;
 pub mod draft_journal;
 pub(crate) mod localized_strings;

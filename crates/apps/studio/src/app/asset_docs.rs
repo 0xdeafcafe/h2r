@@ -8,13 +8,13 @@
 //! A picture or a model made on the way is a file with a number of its own
 //! that is never written over, so Undo finds the one before.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use asset_flow::{Asset, Fix, History, Kind, Start, State, Step, StepId, steps};
 
 use super::App;
+use super::file_pictures::{FilePictures, Seen};
 use super::into_package::Puts;
 use super::map_pack::Picture;
 use super::package_doc;
@@ -224,8 +224,9 @@ pub struct Found {
 pub struct AssetDocs {
     open: Vec<Open>,
     last: u64,
-    /// Pictures of the packages, by their file. None is one that does not read.
-    pictures: HashMap<PathBuf, Option<Arc<Picture>>>,
+    /// Pictures of the packages, by their file. Each is a file of its own that
+    /// is never written over.
+    pictures: FilePictures,
     /// The asset whose model AI builds, what it is at, and how far.
     building: Option<(u64, String, Option<f32>)>,
 }
@@ -577,14 +578,20 @@ impl App {
         self.asset_model_ai_turn();
     }
 
-    /// The picture in the file `rel` of the asset's package.
+    /// The picture in the file `rel` of the asset's package, once it is read.
     pub(crate) fn asset_picture(&mut self, id: u64, rel: &str) -> Option<Arc<Picture>> {
-        let path = self.asset_file(id, rel).ok()?;
-        self.asset_docs.pictures.entry(path).or_insert_with_key(|path| {
+        self.asset_picture_seen(id, rel).picture()
+    }
+
+    /// [`Self::asset_picture`], for a page that says why there is none.
+    pub(crate) fn asset_picture_seen(&mut self, id: u64, rel: &str) -> Seen {
+        let aside = self.reads_kept_aside();
+        let Ok(path) = self.asset_file(id, rel) else { return Seen::Unreadable };
+        self.asset_docs.pictures.get(&path, None, aside, |path| {
             let bytes = hostfs::read(path).ok()?;
             let (width, height, rgba) = decode(&bytes).ok()?;
             Some(Arc::new(Picture { width, height, rgba }))
-        }).clone()
+        })
     }
 }
 

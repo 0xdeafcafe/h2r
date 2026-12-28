@@ -110,6 +110,11 @@ fn nothing(ui: &Ui, area: Area, icon: Icon, words: &str, hint: &str) {
     area.draw(ui, |area| feedback::empty(ui, "asset-nothing", icon, words, hint, None, area.size()));
 }
 
+/// A picture whose file is not in yet.
+fn reads(ui: &Ui, area: Area) {
+    area.draw(ui, |_| crate::ui::kit::words::muted(ui, "The picture is being read"));
+}
+
 fn fix_words(fix: &Fix) -> (String, &'static str) {
     match fix {
         Fix::Cut(most) => (format!("Cut down to {}", crate::ui::screens::model::parts::thousands(*most)), "Takes away the triangles that show least"),

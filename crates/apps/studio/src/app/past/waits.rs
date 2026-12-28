@@ -188,6 +188,7 @@ impl App {
                 }
             },
             Some(Target::Bitmap { bitmap, image }) => {
+                crate::perf::reads_files("a picture that waits, before and after");
                 let after = item.image.as_ref().and_then(|c| c.picture.as_ref()).and_then(|file| std::fs::read(file).ok()).and_then(|b| detail::art(&b));
                 let tag = self.resolve_bitmap(bitmap).ok();
                 let before = tag.and_then(|tag| self.bitmap_picture(tag, *image).ok()).map(std::sync::Arc::new);

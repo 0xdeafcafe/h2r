@@ -16,6 +16,7 @@ use super::steps::{icon, leaf, sentence};
 use super::things::Things;
 use super::{act, edit, go_to, nothing, say};
 use crate::app::asset_docs::{AssetAction, Loaded, group_of};
+use crate::app::file_pictures::Seen;
 use crate::app::map_pack::Picture;
 use crate::app::model_build::Inks;
 use crate::app::shell::{Dest, LinkPage};
@@ -339,8 +340,12 @@ impl Rest {
     fn sky(&mut self, cx: &mut Cx<'_, '_>, id: u64, asset: &Asset, area: Area) {
         let ui = cx.ui;
         let rel = asset.materials.get("sky").and_then(|m| m.colour.clone()).or_else(|| asset.picture().map(|p| p.picture.clone()));
-        let Some(picture) = rel.and_then(|rel| cx.app.asset_picture(id, &rel)) else {
-            return nothing(ui, area, Icon::Sky, "No sky picture yet", "Make one on the Concept page, or bring one in at the right");
+        let picture = match rel.map(|rel| cx.app.asset_picture_seen(id, &rel)) {
+            Some(Seen::Is(picture)) => picture,
+            Some(Seen::Reading) => return super::reads(ui, area),
+            Some(Seen::Unreadable) | None => {
+                return nothing(ui, area, Icon::Sky, "No sky picture yet", "Make one on the Concept page, or bring one in at the right");
+            }
         };
         super::concept::fitted(area, [picture.width, picture.height]).draw(ui, |area| {
             let texture = cx.studio.map_list.picture(cx.gpu, &format!("asset-{id}-sky"), &picture);
