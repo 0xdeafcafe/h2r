@@ -43,7 +43,7 @@ the colour and closes it. [Docked](#docked), it stays open.
 | Part | Does |
 |---|---|
 | Wheel or square | Hue and richness round the wheel, or richness and light in the square. How strong it is stands upright beside it. In the wheel, Shift keeps the hue and Option keeps how rich it is |
-| Before, Now | Side by side. A press on Before goes back to it |
+| Before, Now | Side by side. While Before is held, all that has the colour wears the one it was. A press goes back to it |
 | Bars | Hue, Rich and Light, or red, green and blue as 0 to 255 or 0 to 1 |
 | Strength | How many times as strong as white, for a light. The field says how far it goes |
 | Amount | How much there is of a colour that can be seen through |
@@ -63,6 +63,9 @@ the colour and closes it. [Docked](#docked), it stays open.
 | Return, Escape | Keeps it and closes, or puts it back and closes |
 
 A drag is one step of Undo, sealed when the button is let go (`Hit::done`).
+
+While it is open the status bar says how to use it and what it is on: the
+field's name, or `Stop 4 of 5` (`colour::says`).
 
 ## Docked
 
@@ -87,7 +90,7 @@ colour of the one in hand (`strip`).
 | Move it | A drag, or Left and Right. Tab goes to the next |
 | Copy it | A drag with Option |
 | Take it out | A drag off the bar, or Backspace. The last two stay |
-| Say where it is | A double press on it, then type: a time for a day, a length for a distance |
+| Say where it is | A double press on it, then type: a time for a day, a length for a distance, a percentage for a share. The bar's tooltip says the colour under the pointer and how far along it is |
 | Say how it goes on | **Between**: Step, Linear, Smooth and the eases. The small diamond is where half way falls, and it can be dragged |
 | Turn it round | M |
 | Space evenly, One colour all along, Take one from a picture | Its menu |
@@ -103,7 +106,8 @@ E in the picker, or Shift+I in the World while many are changed. A loupe
 beside the pointer shows the points under it, their code and what they are
 part of (`#8AB4D0, pale blue, from World`). It reads the window as it was
 drawn, so the level's picture, a tag's picture and Studio's own parts are all
-read alike. With no picker open the colour goes to Recent and the clipboard.
+read alike. A drag takes the middle colour of the
+square it goes over. With no picker open the colour goes to Recent and the clipboard.
 
 The frame loop draws that one frame into a picture it can read back
 (`dropper::wants`, `dropper::give`).

@@ -533,6 +533,12 @@ impl Shell {
         if let Some(hint) = window_panes::status_hint(cx, drawer, drawer_has_keys) {
             said.hint = hint.to_owned();
         }
+        if let Some((hint, on)) = crate::ui::kit::colour::says(ui) {
+            said.hint = hint.to_owned();
+            if let Some(words) = on {
+                said.cells.insert(0, super::Cell { id: "colour", words, does: "What the colour picker is open on", acts: false });
+            }
+        }
         cx.studio.chrome.said = said;
         cx.studio.status_row(ui, cx.app, status);
         if let Some(pick) = picked {
