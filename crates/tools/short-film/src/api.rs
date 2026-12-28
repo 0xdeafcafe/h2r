@@ -7,6 +7,7 @@ pub struct Frame {
     pub people: Vec<Acting>,
     pub props: Vec<Prop>,
     pub lights: Vec<Light>,
+    pub ambient: Colour,
     pub shot: Option<Id>,
     /// Position, target and roll already include the sampled shake.
     pub camera: Camera,
@@ -20,6 +21,8 @@ pub struct Frame {
 pub struct Acting {
     pub id: Id,
     pub model: String,
+    pub map: Option<String>,
+    pub variant: Option<String>,
     pub place: Place,
     pub animation: Option<Animation>,
     pub animation_time: f64,
@@ -27,6 +30,8 @@ pub struct Acting {
     pub look: Option<Vec3>,
     pub face: Face,
     pub mouth: Amounts,
+    pub nod: f64,
+    pub blink: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

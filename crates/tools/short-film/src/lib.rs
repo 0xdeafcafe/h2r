@@ -1,7 +1,7 @@
 //! A short film in seconds, playable anywhere Studio runs.
 
 pub use cine_edit::key_curves::mouth::{Amounts, MouthKeys};
-pub use mocap::Hand;
+pub use mocap;
 use serde::{Deserialize, Serialize};
 
 pub const VERSION: u32 = 1;
@@ -17,6 +17,7 @@ pub struct Film {
     pub people: Vec<Person>,
     pub props: Vec<Prop>,
     pub lights: Vec<Light>,
+    pub look: Option<Look>,
     pub shots: Vec<Shot>,
     pub lines: Vec<Line>,
     pub sounds: Vec<AudioCue>,
@@ -25,6 +26,7 @@ pub struct Film {
     pub titles: Vec<Title>,
     pub black_bars: bool,
     pub subtitles: bool,
+    pub cuts_on_words: bool,
     /// The export window, in seconds on the timeline.
     pub range: Span,
     pub fades: Vec<Fade>,
@@ -62,11 +64,15 @@ pub struct Person {
     pub id: Id,
     pub name: String,
     pub model: String,
+    pub map: Option<String>,
+    pub variant: Option<String>,
     pub place: Place,
     pub head_height: f64,
     pub idle: Option<Animation>,
     pub walk: Option<Animation>,
     pub dance: Option<Animation>,
+    pub nods: bool,
+    pub blinks: bool,
     pub actions: Vec<Action>,
 }
 
@@ -116,6 +122,13 @@ pub enum ActionKind {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hand {
+    Left,
+    Right,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Face {
@@ -140,6 +153,8 @@ pub struct Prop {
     pub id: Id,
     pub name: String,
     pub model: String,
+    pub map: Option<String>,
+    pub variant: Option<String>,
     pub place: Place,
     pub scale: f64,
 }
@@ -192,10 +207,11 @@ pub struct Shot {
     pub name: String,
     pub at: f64,
     pub camera: ShotCamera,
+    pub comes_in: Arrival,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "mode", rename_all = "snake_case")]
 pub enum ShotCamera {
     Manual {
         camera: Camera,
@@ -206,7 +222,35 @@ pub enum ShotCamera {
         kind: Suggestion,
         subject: Option<Id>,
         other: Option<Id>,
+        changes: ShotChanges,
     },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Arrival {
+    #[default]
+    Cut,
+    ThroughBlack {
+        seconds: f64,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ShotChanges {
+    pub fov: Option<f64>,
+    pub roll: Option<f64>,
+    pub focus: Option<Focus>,
+    pub shake: Option<Shake>,
+    pub moves: Option<CameraMove>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraMove {
+    Still,
+    Closer,
+    Away,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -231,6 +275,8 @@ pub struct Push {
 pub struct Focus {
     pub distance: f64,
     pub blur: f64,
+    pub on: Option<Id>,
+    pub follows_talker: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -252,6 +298,10 @@ pub struct Line {
     /// Optional authored or sound-derived curves, in line-relative seconds.
     pub mouth: Option<MouthKeys>,
     pub audio: Option<AudioSource>,
+    pub takes: Vec<Id>,
+    pub subtitle: bool,
+    pub lips: bool,
+    pub feel: String,
     pub gain: f32,
 }
 
@@ -321,6 +371,7 @@ pub enum Command {
     Range(Span),
     BlackBars(bool),
     Subtitles(bool),
+    CutsOnWords(bool),
     SetLook(Look),
     PutPerson(Person),
     PutProp(Prop),
@@ -335,6 +386,7 @@ pub enum Command {
     Remove(Id),
     ReplaceShots(Vec<Shot>),
     CutForMe,
+    MoveCut { shot: Id, to: f64, tolerance: f64 },
     SnapCut { shot: Id, near: f64, tolerance: f64 },
 }
 
