@@ -132,7 +132,7 @@ What each waits for:
 
 | Part | Waits for |
 |---|---|
-| the shell's rows | `web/shell.rs` groups browser commands under File, Edit, View, Level, Tag, Game, Animate, Tools, Window and Help. A narrow window puts the middle headings under More. The command strip shares the kit and the New, Open, Save, Undo and Redo actions with the menus and shortcuts. Document tabs, docks and the foot use the shared shell |
+| the shell's rows | `crates/apps/studio/src/web/shell.rs` groups browser commands under File, Edit, View, Level, Tag, Game, Animate, Tools, Window and Help. A narrow window puts the middle headings under More. The command strip shares the kit and the New, Open, Save, Undo and Redo actions with the menus and shortcuts. Document tabs, docks and the foot use the shared shell |
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | Path: a piece's own length | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it |
