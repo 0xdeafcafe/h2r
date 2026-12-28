@@ -175,18 +175,12 @@ impl PlayUi {
     ) {
         let link = self.play.displayed_link(app);
         let line = line(app, &link, self.play.game_load().is_some());
-        let buttons = line.as_ref().is_some_and(|l| l.way.is_some() || l.details);
-        // The pane keeps a line, which a row of buttons is taller than; or it
-        // keeps none.
-        let kept = if crate::ui::game_view::keeps_line(app) { ui.text_line_height_with_spacing() } else { 0.0 };
-        let below = match (&line, buttons) {
-            (_, true) => ui.frame_height_with_spacing() - kept,
-            (Some(_), false) => ui.text_line_height_with_spacing() - kept,
-            (None, false) => 0.0,
-        };
         let [x, y] = ui.cursor_screen_pos();
-        let Some([w, h]) = self.level_view.draw_level(ui, app, gpu, viewport, &self.play, below, cancel, actions) else {
+        let Some([w, h]) = self.level_view.draw_level(ui, app, gpu, viewport, &self.play, cancel, actions) else {
             viewport.hide_surface();
+            let ([w, h], _) = crate::ui::game_view::pane(ui, app);
+            ui.dummy([w, h]);
+            self.overlay(ui, app, Some([x, y, w, h]));
             return;
         };
         self.walk_key(ui, app, ui.is_window_hovered());
@@ -201,7 +195,19 @@ impl PlayUi {
             self.level_details = false;
         }
         if let Some(line) = &line {
-            self.level_line(ui, app, &link, line);
+            use crate::ui::kit::anchored::{Anchor, Host, anchored_window};
+            use crate::ui::kit::tokens::space;
+            use dear_imgui_rs::WindowFlags;
+            let rect = [x, y, w, h];
+            if line.way.is_none() && !line.details && line.share.is_none() {
+                recovery::busy(ui, rect, &line.text);
+            } else {
+                let flags = WindowFlags::NO_DECORATION | WindowFlags::NO_FOCUS_ON_APPEARING | WindowFlags::ALWAYS_AUTO_RESIZE;
+                let width = (w - 2.0 * space::edge()).max(1.0);
+                anchored_window(ui, "##world-game-progress", Host::rect(rect), Anchor::Top, [0.0, space::edge()], flags)
+                    .size_constraints([1.0, 1.0], [width, h])
+                    .build(|| self.level_line(ui, app, &link, line, width - 2.0 * space::edge()));
+            }
         }
         if self.level_details {
             if ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input() {
@@ -213,7 +219,7 @@ impl PlayUi {
         toasts::draw(ui, &self.play, [x, y, w, h]);
     }
 
-    fn level_line(&mut self, ui: &Ui, app: &mut App, link: &LinkView, line: &Line) {
+    fn level_line(&mut self, ui: &Ui, app: &mut App, link: &LinkView, line: &Line, width: f32) {
         let gap = ui.clone_style().item_spacing()[0];
         let button = line.way.map(Way::button);
         let kind = crate::ui::kit::button::ButtonKind::Secondary;
@@ -223,7 +229,7 @@ impl PlayUi {
             + if line.details { detail_width + gap } else { 0.0 }
             + line.share.map_or(0.0, |_| BAR[0] + gap);
         let top = ui.cursor_screen_pos()[1];
-        let text = crate::ui::kit::words::fit(ui, &line.text, (ui.content_region_avail()[0] - kept).max(1.0));
+        let text = crate::ui::kit::words::fit(ui, &line.text, (width - kept).max(1.0));
         crate::ui::kit::bar::action_group(ui, |row| {
             row.item(ui.calc_text_size(&text)[0], |ui| {
                 if button.is_some() || line.details {

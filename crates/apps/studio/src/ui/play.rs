@@ -701,7 +701,17 @@ impl PlayUi {
         // game’s controls in the Game pane (`PlayUi::game_details`).
         // Every way to play is on the toolbar; a click on the Spartan's
         // picture takes control and Escape gives it back.
+        let [x, y] = ui.cursor_screen_pos();
+        let ([w, h], _) = super::game_view::pane(ui, app);
+        let rect = [x, y, w, h];
         self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
+        let captured = app.pairing.input.captured();
+        if let Some(busy) = &app.pairing.busy {
+            recovery::busy(ui, rect, &busy.line());
+        } else {
+            super::game_view::notice(ui, rect, &self.game_view.line, captured);
+        }
+        toasts::draw(ui, &self.play, rect);
         self.walk_key(ui, app, ui.is_window_hovered());
         if app.pairing.input.captured() && let Some(keys) = app.pairing.possession.input_hint() {
             *hint = Some(keys);

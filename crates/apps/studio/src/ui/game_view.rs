@@ -54,7 +54,7 @@ pub struct GameViewUi {
     wait: FrameWait,
     texture: Option<Texture>,
     surface: Option<SurfaceTextures>,
-    /// The line under the picture, as last drawn.
+    /// What the last frame said about the feed.
     pub line: String,
     /// The frame (`rev`, size) the texture holds.
     pub uploaded: Option<(u64, [u32; 2])>,
@@ -114,8 +114,7 @@ impl GameViewUi {
         }
     }
 
-    /// Draws the picture, or why there is none. The game's state is the
-    /// bar's chip alone: no line of it above the picture.
+    /// Draws the picture, or its loading or failure state.
     /// `viewport` lends the picture its tools, its gizmo and its settings.
     pub(super) fn draw(
         &mut self,
@@ -128,32 +127,34 @@ impl GameViewUi {
         actions: &mut Vec<crate::app::Action>,
     ) {
         let now = Instant::now();
-        if app.pairing.picture.is_none() {
-            app.pairing.pane.want(None, now);
-            self.line.clear();
-            self.uploaded = None;
-            crate::ui::kit::words::muted(ui, "Start a game to see its picture.");
-            return;
-        }
-        let cinema = super::frame::cinematics_in_front(app);
         let (room, pane_px) = pane(ui, app);
         let screen = app.xbox_picture();
         let pane_px = screen.unwrap_or(pane_px);
         let whole = screen.is_some() || app.pairing.view.mode() == Mode::Player || app.pairing.input.captured();
         let still = intentionally_still(app, play);
-        let Some(picture) = app.pairing.picture.as_mut() else { return };
+        let Some(picture) = app.pairing.picture.as_mut() else {
+            self.line.clear();
+            viewport.hide_surface();
+            return;
+        };
         picture.show(now);
         picture.poll(now);
         let stats = picture.stats(now);
-        let (line, warning) = self.frame_line(picture.serial(), &stats, still, play.game_load(), now);
-        self.line = line;
+        self.line = self.frame_line(picture.serial(), &stats, still, play.game_load(), now);
         match &stats.state {
             State::Failed(why) => {
-                crate::ui::states::failed(ui, "The game's picture did not open", why);
+                viewport.hide_surface();
+                crate::ui::kit::feedback::empty(ui, "world-picture-failed", crate::ui::kit::icon::Icon::Warning,
+                    "The game's picture did not open", &crate::plain::said(why), None, room);
+                self.line.clear();
                 return;
             }
             State::Connecting => {
-                crate::ui::states::loading_step(ui, "Opening the game's picture");
+                viewport.hide_surface();
+                let [x, y] = ui.cursor_screen_pos();
+                crate::ui::kit::feedback::picture_notice(ui, [x, y, room[0], room[1]], &self.line,
+                    crate::ui::kit::feedback::PictureNotice::Waiting);
+                self.line.clear();
                 return;
             }
             _ => {}
@@ -251,17 +252,12 @@ impl GameViewUi {
                 crate::ui::states::loading_step(ui, "Waiting for the game's first frame");
             }
         }
-        let colour = if warning { theme::WARN } else { theme::OK };
-        if !cinema && !self.line.is_empty() {
-            crate::ui::kit::words::coloured(ui, colour, &self.line);
-        }
     }
 
     /// The open level's picture from the renderer's own process
     /// (`play::level_view`), edited in as the game's is: the same tools and
-    /// overlays, over the camera its frame was drawn from. `below` is what
-    /// the caller keeps for the line under it. The size it was drawn at,
-    /// once there is a frame.
+    /// overlays, over the camera its frame was drawn from. Returns the size
+    /// drawn once there is a frame.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_level(
         &mut self,
@@ -270,13 +266,11 @@ impl GameViewUi {
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
         play: &crate::play::Play,
-        below: f32,
         cancel: bool,
         actions: &mut Vec<crate::app::Action>,
     ) -> Option<[f32; 2]> {
         use crate::play::pane_size;
-        let (pane, _) = pane(ui, app);
-        let size = [pane[0], (pane[1] - below).max(1.0)];
+        let (size, _) = pane(ui, app);
         let scale = ui.io().display_framebuffer_scale();
         let pane_px: [u32; 2] = std::array::from_fn(|i| (size[i] * scale[i]).round() as u32);
         // The VR page's lenses are out of it a frame or two after the page.
@@ -907,45 +901,62 @@ impl FrameWait {
 }
 
 impl GameViewUi {
-    pub(super) fn frame_line(&mut self, serial: u64, stats: &Stats, still: bool, load: Option<&agent_proto::LoadState>, now: Instant) -> (String, bool) {
+    pub(super) fn frame_line(&mut self, serial: u64, stats: &Stats, still: bool, load: Option<&agent_proto::LoadState>, now: Instant) -> String {
         if matches!(stats.state, State::Open | State::Stalled)
             && let Some(line) = self.wait.observe(serial, still, load, now)
         {
-            return (line, false);
+            return line;
         }
         let age = self.wait.age(stats.age.unwrap_or_default(), now);
         if stats.state == State::Stalled && age <= crate::play::picture::STALL {
-            return (String::new(), false);
+            return String::new();
         }
-        (line(stats, age), !matches!(stats.state, State::Open))
+        line(stats, age)
     }
 }
 
 fn line(stats: &Stats, age: Duration) -> String {
-    // The picture's size is in the World's foot line, once.
-    let size = "";
     match &stats.state {
-        State::Stalled => format!(
-            "{size}no new frame for {:.1} s",
-            age.as_secs_f64()
-        ),
-        State::Closed => "the game closed its picture".to_owned(),
+        State::Stalled => format!("No new frame for {:.1} s", age.as_secs_f64()),
+        State::Closed => "The game closed its picture".to_owned(),
         State::Failed(why) => why.clone(),
-        State::Connecting => "opening the picture".to_owned(),
-        // Nothing until a whole second of frames is in since the pane came
-        // back: a part-second rate is noise.
-        State::Open if stats.measuring => String::new(),
-        // Dropped in the last second, and only when some were: the count
-        // since the picture opened only ever grows.
-        State::Open => format!(
-            "{size}{:.0} fps{}{}",
-            stats.fps,
-            if stats.dropped_per_s > 0 { format!(" · {} dropped/s", stats.dropped_per_s) } else { String::new() },
-            stats
-                .tick
-                .filter(|t| *t > 0)
-                .map_or_else(String::new, |t| format!(" · tick {t}")),
-        ),
+        State::Connecting => "Opening the game's picture…".to_owned(),
+        State::Open => String::new(),
+    }
+}
+
+pub(super) fn notice(ui: &Ui, rect: [f32; 4], line: &str, captured: bool) {
+    let message = if !line.is_empty() {
+        line
+    } else if captured {
+        "You have the controls. Esc gives them back. Shift+F5 stops the game."
+    } else {
+        return;
+    };
+    crate::ui::kit::feedback::picture_notice(ui, rect, message, crate::ui::kit::feedback::PictureNotice::Busy);
+}
+
+#[cfg(test)]
+#[test]
+fn game_picture_calls_out_controls_or_feed_status_once() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use dear_imgui_rs::Condition;
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else { return };
+    for (line, captured, expected) in [
+        ("", false, None),
+        ("", true, Some("You have the controls.")),
+        ("No new frame for 2.0 s", true, Some("No new frame for 2.0 s")),
+    ] {
+        h.draw(|ui| {
+            ui.window("World###picture-notice-test").size([600.0, 400.0], Condition::Always)
+                .build(|| notice(ui, [0.0, 0.0, 600.0, 400.0], line, captured));
+        }).unwrap();
+        assert_eq!(h.overlay.len(), usize::from(expected.is_some()));
+        if let Some(expected) = expected {
+            assert!(h.overlay[0].text.starts_with(expected));
+        }
     }
 }
 

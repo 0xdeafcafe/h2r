@@ -160,8 +160,7 @@ pub struct Stats {
     /// Frames the game published that were never taken (the panel polled
     /// less often than the game published).
     pub dropped: u64,
-    /// Of [`Stats::dropped`], those in the last second: the World's line
-    /// shows this rate, not the count since the picture opened.
+    /// Of [`Stats::dropped`], those in the last second.
     pub dropped_per_s: u64,
     /// Frames taken a second, over the last second.
     pub fps: f64,

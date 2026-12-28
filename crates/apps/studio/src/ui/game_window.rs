@@ -11,7 +11,6 @@
 //! (`game_view::play_input`), and only while this window has the focus
 //! (`GameWindow::feeds`).
 
-use crate::ui::kit::words;
 use std::time::Instant;
 
 use dear_imgui_rs::{Condition, Ui, WindowFlags};
@@ -58,11 +57,15 @@ impl GameWindowUi {
     }
 
     fn show(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, play: &crate::play::Play) {
+        use kit::feedback::{self, PictureNotice};
         let now = Instant::now();
         let still = game_view::intentionally_still(app, play);
+        let [x, y] = ui.cursor_screen_pos();
+        let room = ui.content_region_avail();
+        let rect = [x, y, room[0], room[1]];
         self.picture.retain_feed(app.pairing.picture.as_ref(), gpu);
         let Some(picture) = app.pairing.picture.as_mut() else {
-            words::muted(ui, "Start a game to see its picture (F5).");
+            feedback::empty(ui, "detached-no-picture", Icon::Play, "No game picture", "Press F5 to start playing the open level", None, room);
             return;
         };
         picture.show(now);
@@ -70,34 +73,30 @@ impl GameWindowUi {
         let stats = picture.stats(now);
         match &stats.state {
             State::Failed(why) => {
-                words::wrapped(ui, format!("The game's picture did not open: {}", crate::plain::said(why)));
+                feedback::empty(ui, "detached-picture-failed", Icon::Warning, "The game's picture did not open",
+                    &crate::plain::said(why), None, room);
                 return;
             }
             State::Connecting => {
-                words::muted(ui, "Opening the game's picture...");
+                feedback::picture_notice(ui, rect, "Opening the game's picture…", PictureNotice::Waiting);
                 return;
             }
             _ => {}
         }
         let texture = self.picture.upload(picture, gpu);
         let frame = picture.frame().map(|f| (f.width, f.height));
-        let (line, _) = self.picture.frame_line(picture.serial(), &stats, still, play.game_load(), now);
+        let line = self.picture.frame_line(picture.serial(), &stats, still, play.game_load(), now);
         let (Some(texture), Some((w, h))) = (texture, frame) else {
-            words::muted(ui, "Waiting for the game's first frame...");
+            let message = if line.is_empty() { "Waiting for the game's first frame…" } else { &line };
+            feedback::picture_notice(ui, rect, message, PictureNotice::Waiting);
             return;
         };
-        // The picture's aspect, as large as fits above the status line,
-        // centred.
-        let avail = ui.content_region_avail();
-        let info = ui.text_line_height_with_spacing();
-        let room = [avail[0], (avail[1] - info).max(1.0)];
+        // The whole game frame stays centred while the window resizes.
         let scale = ui.io().display_framebuffer_scale();
         let px = app.xbox_picture().unwrap_or([(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32]);
         app.pairing.pane.want(Some(px), now);
         let size = crate::play::pane_size::letterbox(room, [w, h]);
-        let wide = size[0];
-        let mut origin = ui.cursor_screen_pos();
-        origin[0] += (avail[0] - wide).max(0.0) * 0.5;
+        let origin = [x + (room[0] - size[0]) * 0.5, y + (room[1] - size[1]) * 0.5];
         ui.set_cursor_screen_pos(origin);
         ui.image(texture, size);
         let hovered = ui.is_item_hovered();
@@ -107,9 +106,7 @@ impl GameWindowUi {
             // The window lost the focus: nobody holds the keys.
             app.pairing.input.request_release();
         }
-        if !line.is_empty() {
-            words::muted(ui, line);
-        }
+        game_view::notice(ui, rect, &line, app.pairing.input.captured());
     }
 }
 

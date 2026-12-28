@@ -862,9 +862,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         let view = &h.studio.play.game_view;
         assert_eq!(view.uploaded, Some((1, [4, 2])), "the frame reached the texture");
-        // The World's foot line (`game_view::line`) waits for a whole
-        // second of frames before it gives a rate.
-        assert_eq!(view.line, "", "no part-second rate");
+        assert_eq!(view.line, "", "a ready picture has no feed notice");
         let stats = app.pairing.picture.as_ref().unwrap().stats(Instant::now());
         assert_eq!((stats.tick, stats.measuring), (Some(5), true));
 
