@@ -157,10 +157,13 @@ fn a_script_runs_only_with_a_name_and_a_place() {
 #[test]
 fn the_librarys_new_lists_every_kind_there_is_to_make() {
     page("maker-new", true, |h, app, _| {
+        app.frame.tags_home.objects = false;
+        app.show_library(None);
+        frames(h, app, 4);
         h.step(app, &Step::Click("##library-new".into(), Press::Right)).unwrap();
         frames(h, app, 3);
         let kinds = CATALOGUE.iter().filter(|d| d.menu == Menu::File && d.group == "New");
-        let missing: Vec<&str> = kinds.map(|d| d.id).filter(|id| !has(h, &format!("##menu-{id}"))).collect();
+        let missing: Vec<&str> = kinds.map(|d| d.id).filter(|id| !has(h, &format!("###menu-{id}"))).collect();
         assert!(missing.is_empty(), "{missing:?}");
         app.open_page("home").unwrap();
         let from_code = catalogue::action(app, catalogue::get("new-code")).unwrap();

@@ -67,7 +67,13 @@ fn on(app: &mut App, id: &str) {
 
 /// Scrolls the document until `label` is in it, and presses it.
 fn press(h: &mut Headless, app: &mut App, label: &str) {
-    let window = if label.contains("device-item") || label.contains("device-remove") { "win:##device-contents" } else { "win:##device-front" };
+    let window = if label.contains("device-need-") {
+        "win:##device-setup"
+    } else if label.contains("device-item") || label.contains("device-remove") {
+        "win:##device-contents"
+    } else {
+        "win:##device-front"
+    };
     for _ in 0..40 {
         let ([_, top, _, foot], _) = h.scene.find(window).unwrap();
         let ([_, a, _, b], _) = h.scene.find(label).unwrap();
@@ -274,7 +280,7 @@ fn a_set_up_goes_a_step_at_a_time_and_ticks_itself_off() {
 fn game_access_waits_for_allow_after_signing() {
     let board = || {
         let mut setup = stand_in::set_up(Kind::Phone);
-        for (_, met) in &mut setup.needs[..5] {
+        for (_, met) in setup.needs.iter_mut().take_while(|(need, _)| *need != Need::Link) {
             *met = Met::Yes("Private information".into());
         }
         Board { set_up: Some(setup), ..stand_in::board() }
@@ -286,8 +292,10 @@ fn game_access_waits_for_allow_after_signing() {
         assert!(has(h, "win:##devices-connection"), "one phone matches the ongoing setup");
         assert!(!has(h, "##device-need-typed") && !has(h, "###device-need-said"));
         assert!(!asked.borrow().iter().any(|op| matches!(op, Ask::Need { need: Need::Link, .. })));
-        h.step(app, &click("Allow###device-need-act")).unwrap();
+        assert_eq!(app.devices.board.set_up.as_ref().unwrap().next(), Some(Need::Link));
+        press(h, app, "Allow###device-need-act");
         h.frames(app, 3).unwrap();
+        assert!(asked.borrow().iter().any(|op| matches!(op, Ask::Need { need: Need::Link, .. })));
         assert_eq!(app.devices.board.set_up.as_ref().unwrap().next(), Some(Need::Disc));
         assert!(has(h, "Choose…###device-need-act"));
     });
@@ -453,6 +461,10 @@ fn play_goes_to_the_device_picked_beside_it() {
     state("picker", board, |h, app, asked| {
         app.dispatch(Action::ShowHome);
         h.frames(app, 3).unwrap();
+        let compact = has(h, "##bar-more-game");
+        if compact {
+            h.step(app, &click("##bar-more-game")).unwrap();
+        }
         h.step(app, &click("###bar-play-on")).unwrap();
         for id in ["tv", "phone", "quest", "xbox"] {
             assert!(has(h, &format!("###menu-play-on-{id}")), "{id}");
@@ -461,7 +473,10 @@ fn play_goes_to_the_device_picked_beside_it() {
         h.step(app, &click("###menu-play-on-quest")).unwrap();
         h.frames(app, 3).unwrap();
         assert_eq!(app.devices.target_name(), Some("Quest 3"));
-        h.step(app, &click("##bar-play")).unwrap();
+        if compact && has(h, "###bar-play-on") {
+            h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        }
+        h.step(app, &click("##studio-bar>###bar-play")).unwrap();
         h.frames(app, 3).unwrap();
         assert!(asked.borrow().iter().any(|a| matches!(a, Ask::Play { device, play: Play::Game } if device == "quest")));
         h.capture(app, 2).unwrap();

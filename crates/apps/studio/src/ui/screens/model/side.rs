@@ -816,7 +816,8 @@ mod rename_tests {
         app.model_setup_edit(tag, SetupEdit::New { name: "taken".into() }).unwrap();
         app.model_setup_edit(tag, SetupEdit::Select(Some(0))).unwrap();
         app.dispatch(Action::OpenDoc(Doc::Tag(tag)));
-        app.model_view.state.set_bench(Bench::Looks);
+        app.show_tag_tab(tag, "biped", None).unwrap();
+        app.model_view.state_for(tag).set_bench(Bench::Looks);
         h.frames(&mut app, 4).unwrap();
         h.studio.shell.focus_pane(&mut app, "properties");
         h.frames(&mut app, 3).unwrap();

@@ -120,10 +120,9 @@ impl<T> Draft<T> {
         check: impl FnOnce(&str) -> Result<(), String>,
     ) -> Option<Option<String>> {
         let width = field.width();
-        let field = if self.all { field.select_all() } else { field };
+        let field = (if self.all { field.select_all() } else { field }).on_return();
         self.edit(ui, width, keeps_on_leave, |w, text, end| {
-            field.with_width(w).show_at_end(ui, text, end);
-            false
+            field.with_width(w).show_at_end(ui, text, end)
         }, check)
     }
 
@@ -171,7 +170,16 @@ impl<T> Draft<T> {
         }
         match done {
             Some(false) => Some(None),
-            Some(true) => self.answer(check),
+            Some(true) => {
+                let answer = self.answer(check);
+                if self.focus {
+                    // This input is still the last item. Queue its focus
+                    // now, so the first frame after Return reopens it.
+                    ui.set_keyboard_focus_here_with_offset(-1);
+                    self.focus = false;
+                }
+                answer
+            }
             None if left && self.problem.is_none() => Some(None),
             None => None,
         }

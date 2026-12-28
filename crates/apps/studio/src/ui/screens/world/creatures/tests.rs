@@ -10,7 +10,11 @@ use crate::ui::screens::world::tests::window;
 
 fn level(t: &Temp) -> App {
     let map = t.0.join("arena.map");
-    std::fs::write(&map, fixture::fixture_with_spare(*b"crea")).unwrap();
+    let mut bytes = fixture::fixture_with_spare(*b"crea");
+    // The test creature needs a flying body to exercise the Flight tool.
+    let physics_flags = fixture::META_FILE + fixture::PAYLOADS[3].0 + 0xd4;
+    bytes[physics_flags..physics_flags + 4].copy_from_slice(&0x10u32.to_le_bytes());
+    std::fs::write(&map, bytes).unwrap();
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));
     app.edits_to_target();
@@ -55,6 +59,7 @@ fn a_picked_flock_has_its_rows_and_its_graph() {
     let sizes = [row("##flock-size_low-press"), row("##flock-size_high-press")];
     assert_eq!(sizes[0][1], sizes[1][1]);
     assert!(sizes[0][2] <= sizes[1][0]);
+    assert!(app.creatures.life.flies(0), "the fixture has a flying body");
     click(&mut h, &mut app, "pane-world-behaviour>###creature-flight");
     assert!(app.creatures.show_flight);
     click(&mut h, &mut app, "##creature-moving");

@@ -228,6 +228,7 @@ impl Shortcuts {
         if !others.is_empty() {
             self.editing = Some(n);
             self.clash = Some(Clash { chord, others });
+            self.reveal = Some(n);
         } else {
             let mut keys = self.layout.clone();
             keys[n] = Some(chord);

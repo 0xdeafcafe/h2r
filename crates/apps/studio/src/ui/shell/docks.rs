@@ -478,9 +478,15 @@ impl Shell {
             }
         }
 
-        for asked in std::mem::take(cx.asked) {
-            if let Some(item) = items.iter().find(|i| i.pane.id == asked) {
-                self.show(cx, id, item);
+        let asked = std::mem::take(cx.asked);
+        if !asked.is_empty() {
+            // A pane can change the active tool while this frame is drawn.
+            // Its requests refer to the panes of the tool now in hand.
+            let current = self.items(n, cx.app, cx.page);
+            for pane in asked {
+                if let Some(item) = current.iter().find(|i| i.pane.id == pane) {
+                    self.show(cx, id, item);
+                }
             }
         }
         for ask in asks {

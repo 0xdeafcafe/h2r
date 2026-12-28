@@ -315,10 +315,13 @@ impl List {
                         .selected(checked, cx.focused)
                         .does(&does)
                         .show(ui);
-                    if cx.focused && focus::owns(ui, hit.at.id) {
+                    let has_focus = cx.focused && focus::owns(ui, hit.at.id);
+                    if has_focus {
                         focused_tag = Some(item.tag);
                     }
-                    if hit.clicked && sweep.is_none() {
+                    let space = has_focus && !crate::ui::interact::text_active(ui)
+                        && ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Space, false);
+                    if (hit.clicked || space) && sweep.is_none() {
                         take = Some(if ui.io().key_shift() { Pick::To(item.tag) } else { Pick::One(item.tag) });
                     }
                     if let Some(_menu) = menu::context(ui, &id, &hit.at) {

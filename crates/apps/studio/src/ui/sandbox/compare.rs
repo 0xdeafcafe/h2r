@@ -1195,8 +1195,9 @@ mod tests {
         assert!(h.scene.find("Undo###compare-undo").is_ok());
         press(&mut h, &mut app, "Undo###compare-undo");
         assert_eq!(target(&app), &before);
-        assert!(h.scene.find("Redo###compare-redo").is_ok());
-        press(&mut h, &mut app, "Redo###compare-redo");
+        draw(&mut h, &mut app);
+        assert!(h.scene.find("###compare-redo").is_ok());
+        press(&mut h, &mut app, "###compare-redo");
         assert_eq!(target(&app).bitmap(), Some(art));
     }
 }

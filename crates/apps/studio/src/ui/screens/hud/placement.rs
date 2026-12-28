@@ -28,6 +28,7 @@ use crate::ui::shell::Cx;
 #[derive(Default)]
 pub(super) struct Placement {
     layer: Option<(Front, u64, String, Arc<Picture>)>,
+    focus: Option<usize>,
 }
 
 struct Choice {
@@ -125,6 +126,7 @@ impl Placement {
         let pitch = (scale * high).round() + size::row() + space::icon();
         let does = format!("Preview {} at this size and position. Its offsets stay the same", p.name);
         let note = if !p.drawn { "The piece is hidden in this state" } else if picture.is_none() { "Only the outline is available" } else { "" };
+        let focus = self.focus.take();
         for (n, choice) in choices.iter().enumerate() {
             let view = choice.project(p);
             let left = x + width * (n % cols) as f32 + (width - view.pixels[0] * scale) * 0.5;
@@ -137,8 +139,22 @@ impl Placement {
                 mark: None,
                 selected: choice.selected(cx),
             };
-            if plate.projected(ui, &view, scale, ground).clicked {
+            if cx.focused && focus == Some(n) {
+                ui.set_keyboard_focus_here();
+            }
+            let hit = plate.projected(ui, &view, scale, ground);
+            if hit.clicked || hit.return_pressed(ui) {
                 choice.choose(cx);
+            }
+            if cx.focused && crate::ui::kit::focus::owns(ui, hit.id) && !crate::ui::interact::text_active(ui) {
+                let to = [
+                    (dear_imgui_rs::Key::LeftArrow, n.checked_sub(1)),
+                    (dear_imgui_rs::Key::RightArrow, (n + 1 < choices.len()).then_some(n + 1)),
+                ].into_iter().find_map(|(key, to)| ui.is_key_pressed(key).then_some(to).flatten());
+                if let Some(to) = to {
+                    self.focus = Some(to);
+                    crate::perf::keep_drawing("focus the HUD placement preview");
+                }
             }
         }
         end_at(ui, [x, y + space::icon() + pitch * choices.len().div_ceil(cols) as f32]);

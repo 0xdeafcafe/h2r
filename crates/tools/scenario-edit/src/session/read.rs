@@ -194,7 +194,7 @@ pub fn read_map_offering(
     let scene = key.as_ref().and_then(|key| options.scenes.iter()
         .find(|(k, _)| k == key).map(|(_, hit)| hit.clone()));
     let art = key.filter(|_| scene.is_none()).map(|key| Art {
-        key, source: source.clone(), raw, bsps: lit.bsps, objects: placed_objects(&scenario, &markers),
+        key, source: source.clone(), raw, bsps: lit.bsps.clone(), objects: placed_objects(&scenario, &markers),
     });
     began.push(("the opening camera", Instant::now()));
     let poses = OpeningPoses::of(&scenario, &markers, map.header().cache_type == map::CacheType::Multiplayer);
@@ -221,6 +221,8 @@ pub fn read_map_offering(
     let tag_memory = map::writer::max_metadata_size(map.header().cache_type)
         .ok()
         .map(|limit| (limit, map.header().meta_size));
+    // The collision read takes the glass. The picker, when kept, takes the rest whole.
+    let see_through = lit.parts.iter().filter(|part| part.transparent).cloned().collect();
     let doc = Doc {
         tag_memory,
         cache_type: map.header().cache_type,
@@ -269,7 +271,7 @@ pub fn read_map_offering(
     let mut details = Box::new(ReadDetails {
         map,
         collision: Some(crate::collision_view::CollisionRead::new(
-            index, doc.world.clone(), lit.parts, doc.scenario.structure_bsps().unwrap_or_default(),
+            index, doc.world.clone(), see_through, doc.scenario.structure_bsps().unwrap_or_default(),
         )),
         art,
         times: times.clone(),

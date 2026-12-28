@@ -183,6 +183,15 @@ impl Touch {
         ui.is_key_pressed(key)
     }
 
+    /// Activate a preview or row that explicitly offers Return after a
+    /// pointer pick, even while the navigation ring is hidden.
+    pub(crate) fn return_pressed(&self, ui: &Ui) -> bool {
+        crate::ui::kit::touch::posed().is_none()
+            && !crate::ui::interact::text_active(ui)
+            && super::focus::owns(ui, self.id)
+            && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false))
+    }
+
     /// Its menu is asked for: a right click on it, or the menu key or
     /// Shift+F10 while it has the keyboard.
     pub(crate) fn asks_menu(&self, ui: &Ui) -> bool {

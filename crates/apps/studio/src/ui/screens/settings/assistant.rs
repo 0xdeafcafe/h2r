@@ -661,7 +661,9 @@ mod tests {
         click(&mut h, app, "settings-skill-h2-rules-on");
         assert!(app.assistant.settings().own_off.contains("h2-rules"));
         click(&mut h, app, "settings-skill-add");
-        click(&mut h, app, "settings-skill-link");
+        h.step(app, &Step::Click("###menu-settings-skill-link".into(), Press::Left)).unwrap();
+        frames(&mut h, app);
+        assert!(h.scene.find("##settings-link").is_ok());
         // The dialog shows what a folder has as it does what a link has.
         app.assistant_look_at(&from.path().display().to_string());
         let until = std::time::Instant::now() + std::time::Duration::from_secs(20);

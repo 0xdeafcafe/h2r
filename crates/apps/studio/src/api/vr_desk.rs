@@ -639,6 +639,7 @@ pub(crate) fn test_setup(app: &mut App, dir: &std::path::Path) {
     use crate::play::vr_editor::RowKind;
     let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/vr");
     let root = dir.join("vr");
+    let measurements = dir.join("data").join("studio").join("vr-frames");
     for file in ["tuning.vr.yaml", "grips/battle_rifle.grip.yaml", "grips/smg.grip.yaml", "sights/battle_rifle.sight.yaml"] {
         let to = root.join(file);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -646,7 +647,7 @@ pub(crate) fn test_setup(app: &mut App, dir: &std::path::Path) {
     }
     let desk = &mut app.vr_desk;
     desk.open(root);
-    desk.frames.runs.open(&dir.join("vr-frames"));
+    desk.frames.runs.open(&measurements);
     let head = Head { name: "Kept".into(), ended: 1, stand_in: true, refresh_hz: Some(72.0), ..Head::default() };
     desk.frames.runs.add(Run { head, rows: sample_rows(30) }).unwrap();
     desk.frames.follow(Some(1));

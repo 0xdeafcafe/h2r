@@ -186,9 +186,6 @@ impl Text {
         // it the keyboard and is brought into view.
         let pending = d.caret.edit.is_some();
         let reveal = std::mem::take(&mut d.caret.reveal) || pending;
-        if pending && !was_typing {
-            ui.set_keyboard_focus_here();
-        }
         let before = (d.text.clone(), d.caret.at);
         let mut accepted = false;
         let (mut typed, mut want) = (None, None);
@@ -197,7 +194,12 @@ impl Text {
             let caret = Caret { want: &mut want, edit: &mut d.caret.edit, cursor: &mut d.caret.at, accept, accepted: &mut accepted, hold, swallow, typed: &mut typed };
             ui.set_cursor_pos([x + gutter, y]);
             let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
-            crate::ui::kit::code::editor(ui, &id, &mut d.text, [width, height], caret);
+            let draw = || crate::ui::kit::code::editor(ui, &id, &mut d.text, [width, height], caret);
+            if pending && !was_typing {
+                crate::ui::kit::focus::activate_text(ui.get_id(&id).raw(), draw);
+            } else {
+                draw();
+            }
         }
         d.caret.typing = ui.is_item_active();
         // Cmd+Return leaves the widget in the frame it is pressed.
