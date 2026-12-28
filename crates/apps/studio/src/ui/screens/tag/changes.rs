@@ -18,7 +18,8 @@ use crate::app::level_values::{FieldValues, Reach};
 use crate::app::tag_api;
 use crate::app::tag_changes::{Counts, Record, SaveReceipt, State};
 use crate::app::tag_doc::TagDoc;
-use crate::app::{Action, App, TagAction, edit_lines};
+use crate::app::model_view::shape::ShapeChange;
+use crate::app::{Action, App, TagAction, ToolKind, edit_lines};
 use crate::fields::row as field_row;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -111,6 +112,8 @@ struct Line {
     back: Option<Back>,
     /// The package that holds it, its patch there, and whether that is on.
     patch: Option<(String, String, bool)>,
+    /// It is a mesh that was edited, not a field: a click goes to Shape.
+    shape: bool,
 }
 
 /// The pane's own choices, and the rows it last made.
@@ -136,6 +139,9 @@ struct Made {
     rev: u64,
     load: Option<u64>,
     records: Vec<Record>,
+    shapes: Vec<ShapeChange>,
+    /// The level holds what no Save has taken.
+    dirty: bool,
 }
 
 /// A number as short as it reads whole: `1.0`, `0.21`.
@@ -232,6 +238,24 @@ fn line(doc: &TagDoc, r: &Record, own: Option<&FieldValues>, locked: bool) -> Li
         back,
         patch: r.package.clone().zip(r.patch.clone()).map(|(package, id)| (package, id, r.state != State::Off)),
         path,
+        shape: false,
+    }
+}
+
+/// The row of an edited mesh.
+fn shape_line(c: &ShapeChange, unsaved: bool) -> Line {
+    let stands = if unsaved { "Not saved yet" } else { "Saved with the level" };
+    Line {
+        tag: c.mode,
+        path: format!("shape-{}", c.section),
+        words: format!("Shape of {}", c.part),
+        values: c.did.join(", "),
+        does: format!("{stands}. A click goes to Shape"),
+        unsaved,
+        change: Change::Everywhere,
+        back: None,
+        patch: None,
+        shape: true,
     }
 }
 
@@ -331,7 +355,7 @@ fn tree<'a>(lines: &[&'a Line], shut: &BTreeSet<TagId>) -> Vec<Item<'a>> {
 
 /// How many changes the pane lists of the tag `id`.
 pub(super) fn count(cx: &mut Cx<'_, '_>, id: TagId) -> usize {
-    account::records(cx.app, &mut cx.studio.tags.changes, Some(id), true).len()
+    cx.app.shape_changes(Some(id)).len() + account::records(cx.app, &mut cx.studio.tags.changes, Some(id), true).len()
 }
 
 /// The pane, of the tag `id`.
@@ -343,16 +367,22 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
     let mine = account::records(cx.app, &mut st.changes, Some(id), true).to_vec();
     let view = &mut st.changes_view;
     let records = if view.all { account::records(cx.app, &mut st.changes, None, true).to_vec() } else { mine.clone() };
-    let counts = Counts::of(&records);
-    let made = Made { rev: cx.app.shown_tags().rev(), load: cx.app.shown_tags().for_rev, records };
+    let mut counts = Counts::of(&records);
+    let dirty = cx.app.tool_dirty(ToolKind::Scenario);
+    let shapes = cx.app.shape_changes((!view.all).then_some(id));
+    let made = Made { rev: cx.app.shown_tags().rev(), load: cx.app.shown_tags().for_rev, records, shapes, dirty };
+    *(if dirty { &mut counts.unsaved } else { &mut counts.saved }) += made.shapes.len();
     if view.made.as_ref().is_none_or(|(of, _)| *of != made) {
         let only = (!view.all).then_some(id);
-        let lines = lines(cx.app, &made.records, only);
+        let mut lines = lines(cx.app, &made.records, only);
+        lines.extend(made.shapes.iter().map(|c| shape_line(c, dirty)));
         view.made = Some((made, lines));
     }
-    let (made, all) = view.made.take().unwrap_or_else(|| (Made { rev: 0, load: None, records: Vec::new() }, Vec::new()));
+    let (made, all) = view.made.take().unwrap_or_else(|| (Made { rev: 0, load: None, records: Vec::new(), shapes: Vec::new(), dirty }, Vec::new()));
     let only = view.only;
-    let shown: Vec<&Line> = all.iter().zip(&made.records).filter(|(_, r)| only.is_none_or(|o| o.keeps(&r.state))).map(|(l, _)| l).collect();
+    let shape = if dirty { State::Unsaved } else { State::Saved };
+    let states = made.records.iter().map(|r| &r.state).chain(made.shapes.iter().map(|_| &shape));
+    let shown: Vec<&Line> = all.iter().zip(states).filter(|(_, s)| only.is_none_or(|o| o.keeps(s))).map(|(l, _)| l).collect();
 
     dock.top(size::PANE_TOOLS, |bar| tools(ui, bar.width(), cx.app, view, id, &mine, &shown, &counts, cx.actions));
     if view.copied.is_some() {
@@ -369,7 +399,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
         let room = list.rest();
         layout::column_wide(ui, body.width(), |column| {
             if shown.is_empty() {
-                let clear = made.records.is_empty();
+                let clear = all.is_empty();
                 let words = match (clear, view.all) {
                     (true, false) => "No changes in this tag",
                     (true, true) => "No changes in this level",
@@ -452,7 +482,12 @@ fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2]
                         levels = l.patch.as_ref().map(|(package, id, _)| (package.clone(), id.clone(), l.words.clone()));
                     } else if hit.clicked || hit.opened || matches!(asked, Some(Did::Go)) {
                         view.picked = Some((l.tag, l.path.clone()));
-                        go_to(app, l.tag, &l.path, actions);
+                        if l.shape {
+                            app.model_view.state_for(l.tag).shape = true;
+                            actions.push(app.brings(l.tag));
+                        } else {
+                            go_to(app, l.tag, &l.path, actions);
+                        }
                     }
                 }
             }
@@ -630,6 +665,7 @@ mod tests {
             change: Change::Everywhere,
             back: None,
             patch: None,
+            shape: false,
         }
     }
 
@@ -652,6 +688,15 @@ mod tests {
         assert!(Only::Skipped.keeps(&State::Skipped("map has 4".into())));
         assert!(!Only::Unsaved.keeps(&State::Saved));
         assert!(Only::NeedsExport.keeps(&State::NeedsExport("grown".into())));
+    }
+
+    #[test]
+    fn an_edited_mesh_has_a_row_with_what_was_done() {
+        let c = ShapeChange { mode: TagId(7), section: 3, part: "hull, base".into(), did: vec!["extrude", "inset"] };
+        let l = shape_line(&c, true);
+        assert_eq!((l.words.as_str(), l.values.as_str()), ("Shape of hull, base", "extrude, inset"));
+        assert!(l.unsaved && l.shape && l.back.is_none());
+        assert!(shape_line(&c, false).does.starts_with("Saved"));
     }
 
     #[test]

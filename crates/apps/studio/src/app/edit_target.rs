@@ -153,8 +153,15 @@ pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
         return vec![format!("{}: the map has no such tag", e.tag)];
     };
     let mut failed = Vec::new();
+    // A build has a list for each look, where the document may have one for
+    // several: each line goes to its own look alone.
+    let looks = doc.tag(tag).is_some_and(|t| t.group.0 == *b"hlmt");
+    let in_look = |path: &str| looks && path.starts_with("variants[");
     for b in &e.block {
         let r = (|| -> Result<(), String> {
+            if in_look(&b.path) {
+                doc.own_lists(tag, &b.path)?;
+            }
             let (at, _, f) = tag_api::resolve(doc, tag, &b.path)?;
             let Kind::Block(child) = &f.kind else {
                 return Err("not a list".into());
@@ -183,8 +190,13 @@ pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
             failed.push(format!("{} {} ({:?}): {why}", e.tag, b.path, b.op));
         }
     }
+    let mut owned = BTreeSet::new();
     for l in &e.set {
         let r = (|| -> Result<(), String> {
+            let list = l.path.rfind('[').map_or("", |end| &l.path[..end]);
+            if in_look(&l.path) && owned.insert(list) {
+                doc.own_lists(tag, l.path.strip_suffix(super::field_addr::FieldPath::DATA).unwrap_or(&l.path))?;
+            }
             let v = serde_json::to_value(&l.value).map_err(|e| e.to_string())?;
             let path = super::field_addr::FieldPath::new(l.path.as_str());
             if !path.is_data() && path.offset().is_some() {

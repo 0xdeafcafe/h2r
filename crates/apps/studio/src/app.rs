@@ -3166,6 +3166,7 @@ impl App {
         // The file that was looked at was for a tag of the map before.
         self.model_view.mesh = None;
         self.model_view.build = None;
+        self.model_view.forget_state();
         let Some(source) = self.session.source().cloned() else {
             return;
         };
