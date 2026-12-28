@@ -334,7 +334,7 @@ impl Lips {
         }
         bar::next(ui);
         let tip = Tip::new("Or from", "Draws the mouth from another sound: one that will take the line's place");
-        Combo::from_label("Or from###lips-or-from", tip, "", size::TOOL).bar().off(off).list(ui, || {
+        Combo::from_label("##lips-or-from", tip, "", size::TOOL).bar().off(off).list(ui, || {
             let said = lines::said(app, &s.path);
             let none = said.err();
             if MenuRow::new("lips-from-line", "The new line").does("The newest take a voice said for this sound").icon(Icon::Mic).off(none).show(ui) {

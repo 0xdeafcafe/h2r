@@ -7,6 +7,7 @@
 mod change;
 mod editing;
 mod history;
+mod levels;
 mod ops;
 mod snap;
 

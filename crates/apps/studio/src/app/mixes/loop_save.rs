@@ -415,8 +415,8 @@ impl App {
     pub(super) fn mix_save_loop(&mut self, id: u64, target: &Target, package: Option<&str>) -> Result<Saved, String> {
         let into = target.looping.unwrap_or_default();
         let in_level = self.has_loop(&target.tag);
-        if !in_level && let Some(maps) = self.mix_elsewhere(LSND, &target.tag) {
-            return Err(format!("{} is a looping sound of {maps}: open that level to save over it", target.tag));
+        if !in_level {
+            self.mix_is_new(LSND, &target.tag, "a looping sound")?;
         }
         #[cfg(not(feature = "native"))]
         self.loop_whole(target)?;

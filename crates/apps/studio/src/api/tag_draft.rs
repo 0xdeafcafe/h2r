@@ -39,7 +39,7 @@ const OWNERS: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::TAG_SAVE,
-    "Save one tag's draft as patches of a package (the write target, else scratch), then read the package's build receipt back for the tag's map (the open map, or the map browsed in the Tags tool, whose edits are saved over it the same way and never into its file): `applied` lines are Saved, each `skipped` and `failed` one is named with why and stays in the draft, `needs_export` names what no patch can hold. `reach` files every value for `all` maps or, naming the map, for it alone (new patches take a list of others); without it each goes to the maps its edit was for (tag.level.reach). `clean` only when every change was applied. `change` names the change the Save recorded in the package's journal (change.read reads it), null when it wrote nothing",
+    "Save one tag's draft as patches of a package (the write target, else scratch), then read the package's build receipt back for the tag's map (the open map, or the map browsed in the Tags tool, whose edits are saved over it the same way and never into its file): `applied` lines are Saved, each `skipped` and `failed` one is named with why and stays in the draft, `needs_export` names what no patch can hold. `reach` files every value for `all` maps or, naming the map, for it alone (new patches take a list of others); without it each goes to the maps its edit was for (tag.level.reach). `clean` only when every change was applied. A line's mouth is no field of its tag: one that is changed is named in `skipped`, and doc.save with doc map keeps it. `change` names the change the Save recorded in the package's journal (change.read reads it), null when it wrote nothing",
     r#"{"tag":"string|integer","package?":"string","reach?":"\"all\"|[string]"}"#,
     r#"{"package":"string","reach":"string","applied":"integer","skipped":"[string]","needs_export":"[string]","failed":"[string]","elsewhere":"[string]","clean":"boolean","line":"string","change":"{package,id,name}|null"}"#,
     r#"{"tag":"itmc"}"#,
@@ -170,6 +170,15 @@ fn save(app: &mut App, p: &P) -> Reply {
     // The change the Save recorded in the package's journal, if it wrote.
     let now = crate::app::package_journal::last_change();
     v["change"] = if now != was { json!(now) } else { Value::Null };
+    // A line's mouth is no field of its tag, so it is still to be saved.
+    if app.mouths_unsaved(Some(id)) {
+        let left = "its mouth is changed and not saved: doc.save with doc map keeps it";
+        v["clean"] = json!(false);
+        v["line"] = json!(format!("{}; {left}", r.line()));
+        if let Some(skipped) = v["skipped"].as_array_mut() {
+            skipped.push(json!(left));
+        }
+    }
     Ok(v)
 }
 

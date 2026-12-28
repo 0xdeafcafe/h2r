@@ -383,9 +383,7 @@ impl App {
         &mut self, target: &Target, placing: Placing, waves: &[&[u8]], package: Option<&str>,
     ) -> Result<(String, String), String> {
         let first = *waves.first().ok_or("Choose at least one take")?;
-        if let Some(maps) = self.mix_elsewhere(SND, &target.tag) {
-            return Err(format!("{} is a sound of {maps}: open that level to save over it", target.tag));
-        }
+        self.mix_is_new(SND, &target.tag, "a sound")?;
         let at = target.permutation;
         if target.range != 0 {
             return Err("a new sound has one pitch range: choose the first".into());
@@ -474,15 +472,25 @@ impl App {
             .map(drop).map_err(|why| why.to_string())
     }
 
-    /// The levels of the disc that have a tag of `group` called `path`, when
-    /// the open one does not.
-    pub(super) fn mix_elsewhere(&mut self, group: FourCC, path: &str) -> Option<String> {
+    /// Refuses a `path` that is `what` of another level of the disc, which
+    /// the open one does not have.
+    pub(super) fn mix_is_new(&mut self, group: FourCC, path: &str, what: &str) -> Result<(), String> {
         let key = TagKey::new(group, path);
         let Ok(index) = self.index() else {
-            // Not known yet. The game's own are all in `sound`.
-            return path.to_ascii_lowercase().starts_with("sound\\").then(|| "the game".to_owned());
+            // The game's own are all in `sound`: whether this is one is not
+            // known until the tags have been read.
+            return match path.split_once('\\') {
+                Some((top, rest)) if top.eq_ignore_ascii_case("sound") => Err(format!(
+                    "the game's own sounds are in sound\\, and whether {path} is one is not known until the tags have been read: call it sounds\\{rest}, or save it then"
+                )),
+                _ => Ok(()),
+            };
         };
-        let maps = index.reach(&super::super::graph::Address::tag(&key))?;
-        (!maps.is_empty()).then(|| maps.iter().take(3).cloned().collect::<Vec<_>>().join(", "))
+        let maps = index.reach(&super::super::graph::Address::tag(&key)).unwrap_or_default();
+        if maps.is_empty() {
+            return Ok(());
+        }
+        let maps = maps.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+        Err(format!("{path} is {what} of {maps}: open that level to save over it"))
     }
 }

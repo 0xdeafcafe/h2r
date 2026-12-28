@@ -50,6 +50,12 @@ fn a_fade_over_one_clip_is_its_fade_and_over_two_is_one_line() {
     p.change(&part(track, 600, 1000), Change::FadeOut { shape: Shape::Linear }).unwrap();
     let last = p.tracks[0].clips.last().unwrap();
     assert_eq!((last.fade_out.len, last.volume.is_empty()), (400, true));
+    p.change(&part(track, 0, 600), Change::FadeIn { shape: Shape::Linear }).unwrap();
+    assert_eq!(places(&p), [(0, 1000)], "a fade at an end cuts nothing");
+    assert_eq!(p.tracks[0].clips[0].fade_in.len, 600);
+    // One that would run into the other is on a piece of its own.
+    p.change(&part(track, 0, 700), Change::FadeIn { shape: Shape::Linear }).unwrap();
+    assert_eq!(places(&p), [(0, 700), (700, 1000)]);
 
     let (mut p, track, clip) = one();
     p.split(clip, 500).unwrap();

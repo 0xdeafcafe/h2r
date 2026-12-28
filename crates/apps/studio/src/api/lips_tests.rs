@@ -125,3 +125,22 @@ fn what_is_looked_at_is_set_and_read_back() {
     // The invented sound is no line of anybody's.
     assert_eq!(call(&mut api, &mut app, m::LIPS_LINES, json!({}))["found"], 0);
 }
+
+#[test]
+fn brows_and_blinks_are_keyed_by_a_call() {
+    let t = Temp::new("lips-api-face");
+    let (mut app, mut api) = open(&t);
+    call(&mut api, &mut app, m::TAG_OPEN, json!({"tag": SND, "tab": "wave", "view": "lips"}));
+    call(&mut api, &mut app, m::LIPS_VIEW, json!({"tag": SND}));
+    call(&mut api, &mut app, m::LIPS_DO, json!({"do": "face_key", "track": "brows", "at": 5, "value": 1.0}));
+    call(&mut api, &mut app, m::LIPS_DO, json!({"do": "face_key", "track": "blinks", "at": 9, "value": 1.0}));
+    let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({}));
+    let tick = |v: &Value, track: &str| v["face"][track]["keys"][0]["tick"].clone();
+    assert_eq!((tick(&v, "brows"), tick(&v, "blinks")), (json!(5), json!(9)));
+    assert_eq!(v["face"]["picked"], json!([["blinks", 9]]));
+    // An undone key is not left picked.
+    let doc = app.doc_id(app.front_doc().unwrap());
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": doc}));
+    let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({}));
+    assert_eq!((tick(&v, "blinks"), v["face"]["picked"].clone()), (Value::Null, json!([])));
+}
