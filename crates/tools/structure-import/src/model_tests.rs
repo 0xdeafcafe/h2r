@@ -160,6 +160,32 @@ fn what_is_missing_is_made_and_said() {
 }
 
 #[test]
+fn a_file_with_no_shading_keeps_its_edges_and_is_round_where_it_bends() {
+    // A plain box of eight points, as an .obj has it.
+    let mut text = "o box\n".to_owned();
+    for [x, y, z] in [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0], [0, 0, 1], [2, 0, 1], [2, 1, 1], [0, 1, 1]] {
+        text.push_str(&format!("v {x} {y} {z}\n"));
+    }
+    text.push_str("f 4 3 2 1\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n");
+    let bytes = keep_bytes(text.as_bytes(), "obj", None, &Take { up: Some(Up::Z), ..Take::default() }).unwrap();
+    let box_plan = plan(&read(&bytes).unwrap(), "box", None).unwrap();
+    let part = &box_plan.model.parts[0];
+    assert_eq!((part.vertices.len(), part.faces.len()), (24, 12));
+    for v in &part.vertices {
+        let straight = v.normal.iter().filter(|c| c.abs() > 0.999).count();
+        assert_eq!(straight, 1, "a side is shaded flat: {:?}", v.normal);
+    }
+
+    // Two faces that bend by 20 degrees share the shading along the edge.
+    let (s, c) = 20f32.to_radians().sin_cos();
+    let positions = vec![[0.0, -1.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [c, 0.0, -s]];
+    let triangles = [[0, 1, 2], [0, 3, 1]].map(|vertices| Triangle { vertices, material: None }).to_vec();
+    let bent = Mesh { name: "bent".into(), positions, normals: Vec::new(), uvs: vec![[0.0; 2]; 4], triangles };
+    let bent = plan(&source(scene(vec![bent], Vec::new()), Take::default()), "bent", None).unwrap();
+    assert_eq!(bent.model.parts[0].vertices.len(), 4);
+}
+
+#[test]
 fn objects_past_what_a_model_takes_are_one_part() {
     let all = (0..20).map(|i| block("bolt", [i as f32 * 2.0, 0.0, 0.0], [i as f32 * 2.0 + 1.0, 1.0, 1.0], None)).collect();
     let plan = plan(&source(scene(all, Vec::new()), Take::default()), "it", None).unwrap();

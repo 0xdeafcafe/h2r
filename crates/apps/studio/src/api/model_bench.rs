@@ -107,6 +107,9 @@ fn view(app: &mut App, p: &P) -> Reply {
     if app.front_tag_doc() != Some(tag) {
         app.dispatch(app.brings(tag));
     }
+    if app.front_tag_doc() == Some(tag) {
+        app.show_model_tab(tag);
+    }
     let state = app.model_view.state_for(tag);
     if let Some(bench) = bench {
         state.set_bench(bench);
