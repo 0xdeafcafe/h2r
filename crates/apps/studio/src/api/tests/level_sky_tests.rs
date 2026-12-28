@@ -132,6 +132,24 @@ fn the_time_bar_and_the_sun_handle_change_the_sky_and_the_game_gets_what_it_can(
 }
 
 #[test]
+fn a_sky_of_its_own_says_its_sun_is_under_the_horizon_after_dark() {
+    let t = Temp::new("level-sky-night");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app, &t);
+    for (hour, is_up) in [(13.0, true), (20.0, false)] {
+        call(&mut api, &mut app, m::ENV_SET, json!({"time": hour}));
+        // The sky tag of the map has a sun too, which stays where it is.
+        app.sync_tags();
+        let own = (env::dir_of([40.0, 25.0]), [1.0; 3]);
+        app.pairing.environment.tag_sun = Some(((app.tags.rev(), app.session.world_rev()), Some(own)));
+        let now = timeline::host_clock::Instant::now();
+        let lights = crate::app::sky_pick::lights(&mut app, now).expect("a sun");
+        assert_eq!(lights.sun, app.level_sky().unwrap().day.sun(hour), "at {hour}");
+        assert_eq!(lights.sun[2] > 0.0, is_up, "at {hour}: {lights:?}");
+    }
+}
+
+#[test]
 fn a_file_that_does_not_read_is_said_and_not_written_over() {
     let t = Temp::new("level-sky-bad");
     let mut api = Api::new();

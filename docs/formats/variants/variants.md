@@ -122,7 +122,7 @@ retail editor offers each stock value.
   retail tag). The page ids in the retail tag: `engine - 1` match options
   (rounds, score, time and three more), 9 player options, 11 vehicles, 12
   weapons, `12 + engine` the type's own options, `21 + engine` a summary page
-  that repeats settings from the others, `31 + engine` team options. Page
+  that repeats settings from the others, `31 + engine` team options (31 has some of them for every type, and is left out beside the fuller page). Page
   titles are not in the tag (the UI screens carry them); ours are symbolic.
 - `+0x20`: the built-in names' `unic` reference (datum at `+0x24`).
 - `+0x28`: the built-in variants (docs/formats/variants/community-gametypes.md).
