@@ -72,7 +72,7 @@ impl App {
     }
 
     /// The section that holds the open map's lightmaps: Baked light (`bake`)
-    /// for a custom map, the only kind that is baked here, else how the
+    /// for a level made in ick, the only kind that is baked here, else how the
     /// shipped lightmaps are drawn (`bounce`).
     pub fn lightmaps_section(&self) -> &'static str {
         if self.light_bake_custom_map().is_some() { "bake" } else { "bounce" }

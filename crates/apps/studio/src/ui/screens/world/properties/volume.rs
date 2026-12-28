@@ -127,6 +127,7 @@ impl Volume {
         if self.open[3] {
             let (level, words) = box_check(&v.frame);
             land::say(ui, level, words);
+            reach(cx, index);
         }
     }
 
@@ -377,6 +378,24 @@ fn box_check(frame: &Frame) -> (Level, &'static str) {
     } else {
         (Level::Warning, "The box has no usable shape")
     }
+}
+
+/// Whether a player gets into trigger `index`, as far as it can be known.
+#[cfg(feature = "native")]
+fn reach(cx: &mut Cx<'_, '_>, index: usize) {
+    use crate::app::bot_nav::reach::VolumeReach;
+    let Some(reach) = cx.app.volume_reach(index) else { return };
+    let level = match reach {
+        VolumeReach::Way(_) => Level::Done,
+        VolumeReach::NoWay => Level::Warning,
+        VolumeReach::Reading | VolumeReach::Unknown(_) => Level::Info,
+    };
+    land::say(cx.ui, level, &reach.words());
+}
+
+#[cfg(not(feature = "native"))]
+fn reach(cx: &mut Cx<'_, '_>, _: usize) {
+    land::say(cx.ui, Level::Info, "Can\u{2019}t tell whether a player can reach the trigger: ick in the browser does not read the ways through a level");
 }
 
 /// The box's rows: the new one when a value changed.

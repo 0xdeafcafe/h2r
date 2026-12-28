@@ -117,6 +117,17 @@ impl App {
         package_doc::put_sound(&self.data_root(), target, clip, tag, &bytes).map_err(|e| e.to_string())
     }
 
+    /// The script was written to its file: the paired game takes it when it
+    /// is to, and Game content reads its rows from the files again.
+    pub(super) fn rules_kept(&mut self) {
+        self.game_setup.rows = None;
+        if self.rules.save_sends()
+            && let Err(why) = self.rules.queue_reload()
+        {
+            self.error(format!("Script not reloaded: {why}"));
+        }
+    }
+
     pub(super) fn save_to_target(&mut self, action: Action) {
         if matches!(action, Action::SaveRules) && self.rules_view.enabled {
             if !self.rules_view.request(super::rules_view::RulesViewCommand::Save) {
@@ -133,12 +144,8 @@ impl App {
             Action::SaveHopper => self.save_playlist_item(&target).map_err(|e| e.to_string()),
             Action::SaveRules => {
                 let result = self.save_rules_item(&target).map_err(|e| e.to_string());
-                // Game content reads its rows from the files again.
-                self.game_setup.rows = None;
-                if result.is_ok() && self.rules.save_sends()
-                    && let Err(why) = self.rules.queue_reload()
-                {
-                    self.error(format!("Script not reloaded: {why}"));
+                if result.is_ok() {
+                    self.rules_kept();
                 }
                 result
             }

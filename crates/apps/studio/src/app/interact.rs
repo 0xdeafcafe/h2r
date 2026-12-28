@@ -2130,6 +2130,8 @@ impl App {
                 let rev = self.session.world_rev();
                 let count = self.world.last_piece.as_ref().filter(|old| old.0 == rev).map_or(1, |old| old.2 + 1);
                 self.world.last_piece = Some((rev, asset, count));
+                #[cfg(feature = "native")]
+                self.piece_went_down();
                 self.info(said);
             }
             Err(why) => self.error(why),

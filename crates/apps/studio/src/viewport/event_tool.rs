@@ -4,6 +4,7 @@
 //! ([`EventAction::Here`]).
 use std::collections::BTreeSet;
 
+use dear_imgui_rs::Ui;
 use scenario_edit::gameplay_view::Target;
 use scenario_edit::layers::LayerId;
 use scenario_edit::geometry::Vec3;
@@ -17,6 +18,9 @@ use super::{StageAction, ViewportView, encounters, gameplay, pick_action_at};
 use crate::app::events::EventAction;
 use crate::app::events::make::Put;
 use crate::theme;
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::marks;
+use crate::ui::kit::tokens::{self, size, space};
 
 /// How far a press moves, in points, before it draws.
 const SLOP: f32 = 4.0;
@@ -29,6 +33,9 @@ pub(crate) struct EventInput {
     pub(crate) put: Put,
     /// The trigger volume the picked event happens in.
     pub(crate) area: Option<usize>,
+    /// The level's squads the picked event uses, each with where it stands
+    /// and what is said of it there.
+    pub(crate) squads: Vec<(Vec3, String)>,
     press: Option<Held>,
 }
 
@@ -52,6 +59,38 @@ impl EventInput {
         self.press.is_some()
     }
 
+    /// The name of the event's area and of each squad it uses, where they
+    /// stand. One that would cover another goes above it.
+    pub(super) fn names(&self, ui: &Ui, desk: &Desk<'_>, over: &super::Over<'_>) {
+        if !self.on {
+            return;
+        }
+        let aspect = over.size[0] / over.size[1].max(1.0);
+        let picture = marks::Over::new(over.origin, over.size);
+        let pixel = |p: Vec3| {
+            let uv = over.camera.project(p, aspect)?;
+            uv.iter().all(|c| (0.0..=1.0).contains(c)).then(|| [0, 1].map(|i| over.origin[i] + uv[i] * over.size[i]))
+        };
+        let area = self.area.and_then(|i| {
+            let volumes = desk.session.volumes()?;
+            let corners = volumes.triggers.get(i)?.frame.corners()?;
+            let top = corners.into_iter().max_by(|a, b| a[2].total_cmp(&b[2]))?;
+            Some((Icon::Volume, top, volumes.label(i)))
+        });
+        let squads = self.squads.iter().map(|(at, words)| (Icon::Squad, *at, words.clone()));
+        let cursor = ui.cursor_screen_pos();
+        let mut taken: Vec<[f32; 4]> = Vec::new();
+        for (icon, at, words) in area.into_iter().chain(squads) {
+            let Some([x, y]) = pixel(at) else { continue };
+            let wide = ui.calc_text_size(&words)[0] + icon::VIEW + 3.0 * space::WORD;
+            let left = x - wide * 0.5;
+            let top = clear([left, y - size::TOOL - space::WORD, wide, size::TOOL], &taken, space::ICON);
+            taken.push([left, top, wide, size::TOOL]);
+            picture.chip_of(ui, [left, top], Some(icon), &words, tokens::TEXT);
+        }
+        ui.set_cursor_screen_pos(cursor);
+    }
+
     /// The area being drawn, and the squads a press can pick.
     pub(super) fn world(&self, desk: &Desk<'_>, marks: &mut Marks) {
         if self.on && self.put == Put::Squad {
@@ -66,6 +105,15 @@ impl EventInput {
             marks.wire_box(corners, theme::WARN, MARK_WIDTH);
         }
     }
+}
+
+/// The top of `of` (left, top, width and height) once it is above every one
+/// of `taken` it would cover, `gap` apart.
+fn clear([x, mut y, w, h]: [f32; 4], taken: &[[f32; 4]], gap: f32) -> f32 {
+    while let Some(under) = taken.iter().find(|[a, b, c, d]| x < a + c && *a < x + w && y < b + d && *b < y + h) {
+        y = under[1] - h - gap;
+    }
+    y
 }
 
 impl ViewportView {
@@ -231,6 +279,14 @@ mod tests {
         assert!(frame(&mut app, &mut view, over(far, [0.6, 0.6]), Press { cancel: true, ..Press::default() }));
         assert!(!frame(&mut app, &mut view, over(far, [0.6, 0.6]), up()));
         assert_eq!(count(&app), before + 1);
+    }
+
+    #[test]
+    fn a_name_that_would_cover_another_goes_above_it() {
+        let taken = [[0.0, 100.0, 50.0, 20.0], [0.0, 74.0, 50.0, 20.0]];
+        assert_eq!(clear([200.0, 100.0, 50.0, 20.0], &taken, 6.0), 100.0);
+        assert_eq!(clear([40.0, 110.0, 50.0, 20.0], &taken[..1], 6.0), 74.0);
+        assert_eq!(clear([40.0, 110.0, 50.0, 20.0], &taken, 6.0), 48.0);
     }
 
     #[test]

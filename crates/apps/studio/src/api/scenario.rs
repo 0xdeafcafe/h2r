@@ -434,10 +434,22 @@ pub fn volume(app: &mut App, method: &str, p: &P) -> Reply {
                 None => None,
             };
             let v = &open(app)?.volumes;
-            let rows: Vec<Value> = (0..v.triggers.len())
+            let mut rows: Vec<Value> = (0..v.triggers.len())
                 .filter(|&i| kind.is_none_or(|k| v.kinds(i).contains(&k)))
                 .map(|i| volume_row(v, i))
                 .collect();
+            if p.bool("reach")? {
+                if p.bool("wait")? {
+                    app.want_bot_nav();
+                    app.wait_bot_nav();
+                }
+                for row in &mut rows {
+                    let index = row["index"].as_u64().unwrap_or_default() as usize;
+                    let Some(reach) = app.volume_reach(index) else { continue };
+                    row["reach"] = json!({"answer": reach.id(), "says": reach.words()});
+                }
+            }
+            let v = &open(app)?.volumes;
             Ok(json!({
                 "volumes": rows,
                 "kill_triggers": v.kills.len(),

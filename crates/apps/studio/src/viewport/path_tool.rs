@@ -575,8 +575,13 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
             if hit.hovered || hit.held {
                 touch::line(&paint, label.min, label.max(), WARN);
             }
-            touch::text(ui, &paint, label.min[0] + tokens::space::WORD, label.min[1], LABEL_HEIGHT,
-                label.size[0] - 2.0 * tokens::space::WORD + 1.0, WARN, &label.text);
+            // Its name is grey and its number gold.
+            let (name, number) = label.text.split_once(' ').unwrap_or(("", &label.text));
+            let name = format!("{name} ");
+            let (left, name_w) = (label.min[0] + tokens::space::WORD, ui.calc_text_size(&name)[0]);
+            let room = label.size[0] - 2.0 * tokens::space::WORD + 1.0;
+            touch::text(ui, &paint, left, label.min[1], LABEL_HEIGHT, room, tokens::DIM, &name);
+            touch::text(ui, &paint, left + name_w, label.min[1], LABEL_HEIGHT, room - name_w, WARN, number);
             hit.ring(ui, &paint, false);
             let text_size = ui.calc_text_size(&label.text);
             let text_at = [label.min[0] + tokens::space::WORD, touch::mid(label.min[1], LABEL_HEIGHT, text_size[1])];

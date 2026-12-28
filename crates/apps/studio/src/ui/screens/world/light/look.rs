@@ -188,6 +188,8 @@ impl Looks {
             return;
         }
         if row.cone.is_none() && row.shape.as_deref() == Some("sphere") {
+            let tip = Tip::new("Fades from", "A point light fades all the way from its middle to where it reaches. Only one with a cone keeps a distance of its own");
+            shown(cx.ui, "light-fades-all", tip, "Its middle");
             shown(cx.ui, "light-no-cone", Tip::new("Cone", "A point light shines in all directions"), "No cone");
         }
         let tip = Tip::new("Pattern", "A picture its light shines through, as a window's bars").note(shared(row));

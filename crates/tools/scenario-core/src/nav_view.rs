@@ -23,7 +23,9 @@ use tags::pathfinding::PathfindingData;
 use crate::geometry::{self, Ray, Vec3, add, cross, dot, normalize, scale, sub};
 use crate::layers::LayerId;
 
+mod area;
 mod reach;
+pub use area::{AreaReach, PLAYER_MIDDLE};
 pub use reach::{MAX_FLOOR_POINTS, MIN_STEP, ON_SECTOR, OnSector, inside_xy, pick_spaced};
 
 /// How far above its surface a pathfinding sector is drawn, so it does

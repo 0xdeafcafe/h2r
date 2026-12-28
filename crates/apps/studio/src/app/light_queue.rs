@@ -5,8 +5,8 @@
 //! the rest; a failed map does not stop the queue. The background bake
 //! (`light_bake_auto`) waits while the queue has work.
 //!
-//! The queue takes custom maps only (`light_bake::gate`): the dialog lists
-//! them alone, `All custom maps` is every custom map under the data root, and a
+//! The queue takes levels made in ick only (`light_bake::gate`): the dialog lists
+//! them alone, `All custom` is every level made in ick under the data root, and a
 //! queue naming any other map is refused whole before anything starts.
 //!
 //! ```text
@@ -138,11 +138,11 @@ pub fn item_percent(progress: u8, finished: usize, total: usize) -> u8 {
     ((finished * 100 + usize::from(progress.min(99))) / of).min(99) as u8
 }
 
-/// "12 maps, 31 BSPs, about 3 min".
+/// "12 levels, 31 BSPs, about 3 min".
 pub fn summary(maps: usize, bsps: usize, seconds: f64) -> String {
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let time = duration(seconds);
-    format!("{}, {}, about {time}", plural(maps, "map", "maps"), plural(bsps, "BSP", "BSPs"))
+    format!("{}, {}, about {time}", plural(maps, "level", "levels"), plural(bsps, "BSP", "BSPs"))
 }
 
 fn duration(seconds: f64) -> String {
@@ -416,7 +416,7 @@ impl Default for Dialog {
 
 impl Dialog {
     /// What the dialog asks for: `current` is the open map, `all` the maps
-    /// `All custom maps` takes.
+    /// `All custom` takes.
     pub fn plan(&self, current: Option<&str>, all: &[String]) -> Result<Plan, String> {
         let (maps, bsps) = match self.scope {
             Scope::Current => {
@@ -460,13 +460,13 @@ impl Dialog {
 }
 
 impl App {
-    /// The maps `All custom maps` and `maps: "all"` take: every custom map under
+    /// The maps `All custom` and `maps: "all"` take: every level made in ick under
     /// the data root (`light_bake::gate`).
     pub fn light_queue_all_maps(&self) -> Vec<String> {
         self.light_bake_custom_maps()
     }
 
-    /// The dialog's map list: the custom maps among each game's groups of
+    /// The dialog's map list: the levels made in ick among each game's groups of
     /// maps that open, the way the level picker sections them, `query`
     /// (lower case) narrowing.
     pub fn light_queue_sections(&self, query: &str) -> Vec<Section> {
@@ -528,11 +528,11 @@ impl App {
             .filter(|m| !m.trim().is_empty() && seen.insert(m.to_ascii_lowercase()))
             .collect();
         if plan.maps.is_empty() {
-            return Err("no maps to bake".into());
+            return Err("no levels to bake".into());
         }
         let kept: Vec<String> = plan.maps.iter().filter_map(|m| self.light_bake_verdict(m).err()).collect();
         if let Some(first) = kept.first() {
-            return Err(if kept.len() == 1 { first.clone() } else { format!("{} maps are not custom maps: {first}", kept.len()) });
+            return Err(if kept.len() == 1 { first.clone() } else { format!("{} levels were not made in ick: {first}", kept.len()) });
         }
         self.poll_jobs();
         if self.light_bake.queue.active() {

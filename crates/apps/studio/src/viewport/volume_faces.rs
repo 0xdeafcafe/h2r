@@ -304,6 +304,7 @@ impl ViewportView {
             over.wash(&[[a, b, c], [a, c, d]], tokens::MESH_FACE);
         }
         over.lines(&edges(quad), tokens::LINK, true);
+        over.corners(&projected.into_iter().flatten().collect::<Vec<_>>());
 
         let mut bounds = Vec::new();
         for n in (0..6).filter(|&n| n != face).chain(std::iter::once(face)) {

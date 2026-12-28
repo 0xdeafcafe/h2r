@@ -74,6 +74,12 @@ fn put_down_and_change_a_light() -> Result<()> {
         for (n, id, words, value) in [(0, "##light-strength", "2", 2.), (1, "##light-reach", "6", 6.)] {
             change(&mut w, n, id, words, value);
         }
+        w.step("point-fades", |w| {
+            w.reveal(LIGHT, "###light-fades-all")?;
+            ensure!(w.h.scene.find(&format!("{LIGHT}>##light-fades-press")).is_err(), "a point light has a number the game does not read");
+            w.words(LIGHT, "Its middle");
+            Ok(())
+        });
         let kept = numbers(&w.app)?;
         w.step("copy-and-remove", |w| {
             let had = placed(&w.app);
@@ -91,7 +97,7 @@ fn put_down_and_change_a_light() -> Result<()> {
             ensure!(picked(&w.app)?.aim.is_some_and(|aim| aim[2] < -0.9), "the spot does not shine down");
             clear_pointer(w)
         });
-        // Only a light with a cone has a place it fades from.
+        // Only a light with a cone has a distance it fades from.
         change(&mut w, 2, "##light-fades", "1.5", 1.5);
         let lights = placed(&w.app);
         w.step("save", save_level);

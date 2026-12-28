@@ -30,6 +30,7 @@ use crate::app::CinematicAction;
 use crate::app::cinematics::authored::Pick;
 use crate::app::cinematics::told::Light;
 use crate::theme;
+use crate::ui::kit::drag::{self, Carried};
 
 /// How much of a ghost shows: less than the thing itself does.
 const SHOWN: f32 = 0.82;
@@ -55,6 +56,8 @@ pub(crate) enum Way {
 pub(crate) struct Next {
     pub way: Way,
     pub piece: Option<Arc<Piece>>,
+    /// What it is, to say over the place a press puts it.
+    pub card: Option<Carried>,
 }
 
 /// Where one stands.
@@ -236,8 +239,8 @@ impl Ghosts {
     pub(super) fn world(&self, marks: &mut Marks) {
         let Some(next) = self.landing else { return };
         let to = geometry::add(next.at, geometry::scale(geometry::rotation(next.ypr)[0], FACES));
-        marks.ring(next.at, RING, theme::ACCENT, MARK_WIDTH);
-        marks.line(next.at, to, theme::ACCENT, MARK_WIDTH);
+        marks.ring(next.at, RING, theme::OK, MARK_WIDTH);
+        marks.line(next.at, to, theme::OK, MARK_WIDTH);
     }
 }
 
@@ -264,6 +267,14 @@ impl ViewportView {
         let shown = &mut self.tools.ghost.shown;
         if let Some(id) = Shown::picture(shown, gpu, sorted(&groups), over.camera, pixels(ui, over), None, draw) {
             lay(ui, over, id, SHOWN);
+        }
+        // While it is turned the card would only be in the way.
+        if let (Some(card), Some(to)) = (next.and_then(|next| next.card), self.tools.ghost.landing)
+            && self.turning_piece.is_none()
+            && let Some(uv) = over.camera.project(to.at, over.size[0] / over.size[1].max(1.0))
+        {
+            let at = std::array::from_fn(|i| over.origin[i] + uv[i] * over.size[i]);
+            drag::over(ui, &card, "Place here", at, over.rect());
         }
         actor.is_some()
     }

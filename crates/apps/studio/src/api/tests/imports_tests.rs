@@ -178,7 +178,7 @@ fn lighting_lightmaps_reads_the_disk_and_the_shadings() {
     let mut api = Api::new();
     let r = call(&mut api, &mut app, m::LIGHTING_LIGHTMAPS, json!({"map": "ascension"}));
     assert_eq!((r["custom"].clone(), r["bsps"].clone(), r["bake"].clone()), (json!(false), json!([]), Value::Null));
-    assert!(r["refused"].as_str().unwrap().contains("not a custom map"), "{r}");
+    assert!(r["refused"].as_str().unwrap().contains("not a level made in ick"), "{r}");
     crate::app::light_bake::gate::studio_map(&t.path("data"), "ascension");
     app.package_sets.changed();
     let r = call(&mut api, &mut app, m::LIGHTING_LIGHTMAPS, json!({"map": "ascension"}));

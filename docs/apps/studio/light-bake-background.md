@@ -8,7 +8,7 @@ Part of the Light tool ([light-lens.md](light-lens.md), "Bake").
 
 ## Which maps bake
 
-Studio bakes maps made with File > New scenario. A custom map can carry a
+Studio bakes maps made with File > New scenario. A level made in ick can carry a
 lightmap tag for its chart layout. Halo 1, 2 and 3 maps, and every map built from one
 (a patch, a conversion, a download, a mode of a map), keep the lighting they
 shipped with and are never baked by Studio.
@@ -43,7 +43,7 @@ Studio writes a package):
 | a structure import's bake (`App::bake_imported`: `structure.import`, File > New map from mesh, Replace structure from mesh; [structure-import.md](structure-import.md#lighting)) | no bake; the import stands, lit flat, and answers `bake: {skipped}` with the reason |
 | the `bake-lightmaps` background job (`job.start`) | REFUSED before any job or log; it needs `map` |
 | `lighting.bake {ask}`, `lighting.view {confirm}` | REFUSED; no confirm is armed |
-| Generate lightmaps (`light_queue`) | its list and `All custom maps` hold custom maps only; a queue naming any other map is REFUSED whole |
+| Generate lightmaps (`light_queue`) | its list and `All custom` hold levels made in ick only; a queue naming any other map is REFUSED whole |
 | this page's scheduler (`light_bake_auto_tick`) | nothing scanned, dirty, asked or started; `lighting.bake.status` `phase` `not_custom` with `refused` |
 | the recipe (`App::light_recipe_write`, `lighting.recipe.set`) | REFUSED: it feeds no bake |
 | `lighting.lightmaps` and the Bake section | `custom` false with `refused`; no BSP rows, no Bake; the shading views stay in the World toolbar |

@@ -326,7 +326,7 @@ impl App {
             .ok_or_else(|| format!("unknown job {key}"))?;
         spec.validate(params)?;
         if key == BAKE_LIGHTMAPS {
-            // Only a custom map bakes, whoever starts the job
+            // Only a level made in ick bakes, whoever starts the job
             // (docs/apps/studio/light-bake-background.md, "Which maps bake").
             let map = params["map"].as_str().ok_or("a lightmap bake names its map")?;
             self.light_bake_verdict(map)?;
@@ -522,7 +522,7 @@ mod tests {
         let why = app
             .start_job(BAKE_LIGHTMAPS, &json!({"map": "ascension", "all": "true"}))
             .unwrap_err();
-        assert!(why.contains("ascension is not a custom map"), "{why}");
+        assert!(why.contains("ascension is not a level made in ick"), "{why}");
         assert_eq!(app.jobs.list(), json!([]), "no job, no log");
     }
 

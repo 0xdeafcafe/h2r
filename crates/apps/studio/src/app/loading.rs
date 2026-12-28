@@ -770,6 +770,9 @@ impl App {
         // As a dispatched action leaves them (`App::run`).
         self.packages_changed();
         self.sync_tool_tabs(focus_new);
+        if landed {
+            self.open_saved_events();
+        }
         if let Some(action) = then.filter(|_| landed && self.loads.last_ok()) {
             self.run(action);
         }

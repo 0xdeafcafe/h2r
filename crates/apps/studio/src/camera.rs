@@ -489,6 +489,32 @@ pub fn frame_sphere(cam: &Camera, center: Vec3, radius: f32) -> Camera {
     }
 }
 
+/// [`frame_sphere`] with nothing solid between the eye and the sphere's
+/// middle: from the way `cam` looks, else from the nearest way round that is
+/// clear, else as far back as there is room for. `room` is how far it is from
+/// the middle to the first surface in a direction. A middle that is shut in
+/// all round is framed as if nothing were there.
+pub fn frame_sphere_clear(cam: &Camera, center: Vec3, radius: f32, room: impl Fn(Vec3) -> Option<f32>) -> Camera {
+    const TURN: f32 = std::f32::consts::FRAC_PI_4;
+    /// How far the eye stays from the surface behind it.
+    const OFF: f32 = 0.2;
+    const LEAST: f32 = 0.5;
+    let straight = frame_sphere(cam, center, radius);
+    let mut best = (0.0, straight);
+    for turn in [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0] {
+        let to = Camera { yaw: straight.yaw + turn * TURN, ..straight };
+        let back = scale(to.forward(), -1.0);
+        let free = room(back).map_or(f32::INFINITY, |far| far - OFF);
+        if free >= to.distance {
+            return to;
+        }
+        if free > best.0 {
+            best = (free, Camera { distance: free, ..to });
+        }
+    }
+    if best.0 < LEAST { straight } else { best.1 }
+}
+
 /// A camera over `bounds`, from yaw 45 degrees and 35 degrees down, drawn
 /// back or in until the box's corners reach `fill` (0..1) of the picture's
 /// half-width or half-height at `aspect`, whichever comes first.
@@ -865,6 +891,21 @@ mod tests {
         assert!(mid.yaw.cos() < -0.9, "{}", mid.yaw);
         assert_eq!(blend(&a, &b, 1.0), b);
         assert_eq!(blend(&a, &b, 0.0).target, a.target);
+    }
+
+    #[test]
+    fn a_framed_sphere_is_seen_past_the_wall_behind_the_eye() {
+        let c = cam();
+        let plain = frame_sphere(&c, [0.0; 3], 0.5);
+        assert_eq!(frame_sphere_clear(&c, [0.0; 3], 0.5, |_| None), plain, "open ground");
+        // A wall behind the eye alone: the view comes round it.
+        let behind = scale(plain.forward(), -1.0);
+        let turned = frame_sphere_clear(&c, [0.0; 3], 0.5, |way| (dot(way, behind) > 0.99).then_some(0.6));
+        assert!(turned.yaw != plain.yaw && turned.distance == plain.distance);
+        // A small room: as far back as it goes.
+        let near = frame_sphere_clear(&c, [0.0; 3], 0.5, |_| Some(1.2));
+        assert!((near.distance - 1.0).abs() < 1e-5 && near.yaw == plain.yaw);
+        assert_eq!(frame_sphere_clear(&c, [0.0; 3], 0.5, |_| Some(0.1)), plain, "shut in all round");
     }
 
     #[test]

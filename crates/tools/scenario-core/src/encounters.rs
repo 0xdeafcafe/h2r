@@ -47,6 +47,9 @@ pub mod layout {
     pub const ORDER_SECONDARY: (usize, usize) = (0x5c, 0x8);
 
     pub const SQUAD_GROUP: usize = 0x26;
+    /// How many come out on Normal and on Legendary.
+    pub const SQUAD_NORMAL: usize = 0x2c;
+    pub const SQUAD_LEGENDARY: usize = 0x2e;
     pub const SQUAD_CHARACTER: usize = 0x36;
     pub const SQUAD_ZONE: usize = 0x38;
     pub const SQUAD_WEAPON: usize = 0x3c;
@@ -67,6 +70,29 @@ pub mod layout {
 /// The most elements a block read here may claim: past it the block is
 /// taken as damaged.
 const MAX_ELEMENTS: u32 = 0x8000;
+
+/// A campaign skill, in the game's order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Skill {
+    Easy,
+    #[default]
+    Normal,
+    Heroic,
+    Legendary,
+}
+
+impl Skill {
+    pub const ALL: [Skill; 4] = [Skill::Easy, Skill::Normal, Skill::Heroic, Skill::Legendary];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Skill::Easy => "Easy",
+            Skill::Normal => "Normal",
+            Skill::Heroic => "Heroic",
+            Skill::Legendary => "Legendary",
+        }
+    }
+}
 
 /// One squad: its element and its starting locations.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -226,6 +252,17 @@ impl Squad {
     }
     pub fn order(&self) -> i16 {
         i16_at(&self.raw, layout::SQUAD_ORDER)
+    }
+    /// How many of it come out on `skill`, as `squad_create` (`0x00201520`)
+    /// takes them: Easy and Normal have the one count, Legendary the other,
+    /// and Heroic half of the two together, rounded towards zero.
+    pub fn count(&self, skill: Skill) -> i16 {
+        let [normal, legendary] = [layout::SQUAD_NORMAL, layout::SQUAD_LEGENDARY].map(|at| i16_at(&self.raw, at));
+        match skill {
+            Skill::Easy | Skill::Normal => normal,
+            Skill::Heroic => ((i32::from(normal) + i32::from(legendary)) / 2) as i16,
+            Skill::Legendary => legendary,
+        }
     }
     /// The squad's spawns' centre, if it has any.
     pub fn centre(&self) -> Option<[f32; 3]> {
@@ -1098,4 +1135,22 @@ fn lay_out(
         }
     }
     TreeGrown { root, count: elements.len() as u32, bytes, rebase }
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::*;
+
+    #[test]
+    fn a_squad_has_as_many_as_the_game_takes_at_each_skill() {
+        let mut squad = Squad { raw: vec![0; layout::SQUADS.1], starts: Vec::new() };
+        let mut counts = |normal: i16, legendary: i16| {
+            squad.raw[layout::SQUAD_NORMAL..][..2].copy_from_slice(&normal.to_le_bytes());
+            squad.raw[layout::SQUAD_LEGENDARY..][..2].copy_from_slice(&legendary.to_le_bytes());
+            Skill::ALL.map(|skill| squad.count(skill))
+        };
+        assert_eq!(counts(3, 6), [3, 3, 4, 6]);
+        assert_eq!(counts(2, 2), [2, 2, 2, 2]);
+        assert_eq!(counts(5, 0), [5, 5, 2, 0]);
+    }
 }

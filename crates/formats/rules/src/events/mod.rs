@@ -31,7 +31,7 @@ use crate::ir::Ir;
 use crate::ty::fixed;
 use crate::verify::Report;
 
-pub use read::{Script, read};
+pub use read::{Script, block, read};
 pub use write::{Written, write};
 
 /// The most characters an event's name has.
@@ -67,6 +67,34 @@ impl Event {
     /// An event with no conditions that happens each time at once.
     pub fn new(name: &str, when: Trigger, actions: Vec<Action>) -> Event {
         Event { name: name.into(), when, conditions: Vec::new(), delay: Ticks(0), repeat: Repeat::Always, actions }
+    }
+
+    /// The squads it waits for, asks about or does something with, once
+    /// each, in the order an editor lists them. What it removes may be a
+    /// squad or an object, and is among them.
+    pub fn squads(&self) -> Vec<&str> {
+        let when = match &self.when {
+            Trigger::SquadDown { squad } | Trigger::SquadBelow { squad, .. } => Some(squad.as_str()),
+            _ => None,
+        };
+        let asked = self.conditions.iter().filter_map(|c| match c {
+            Condition::SquadBelow { squad, .. } | Condition::SquadAtLeast { squad, .. } => Some(squad.as_str()),
+            _ => None,
+        });
+        let done = self.actions.iter().flat_map(|a| match a {
+            Action::SpawnSquad { squad, .. } | Action::Order { squad, .. } => vec![squad.as_str()],
+            Action::Remove { what } => vec![what.as_str()],
+            Action::DropShip { squad } => vec![squad.squad.as_str()],
+            Action::Spawn { squads } => squads.iter().map(|p| p.squad.as_str()).collect(),
+            _ => Vec::new(),
+        });
+        let mut out: Vec<&str> = Vec::new();
+        for name in when.into_iter().chain(asked).chain(done) {
+            if !out.iter().any(|had| had.eq_ignore_ascii_case(name)) {
+                out.push(name);
+            }
+        }
+        out
     }
 }
 

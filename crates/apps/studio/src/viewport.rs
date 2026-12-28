@@ -816,6 +816,7 @@ impl ViewportView {
             self.picture_marks.set_extras(extras);
             live.overlay(ui, &drawn_by, rect, by_game);
             level_tools::under(ui, &desk, &over, self.tools.camera.on);
+            self.tools.event.names(ui, &desk, &over);
             used_marks::overlay(ui, &desk, &drawn_by, rect);
             if self.volume_faces {
                 self.picture_marks.draw_geometry(ui, &desk, &drawn_by, rect);

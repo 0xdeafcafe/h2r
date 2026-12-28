@@ -769,7 +769,9 @@ impl App {
             // Game content edits nothing of its own: its rows open their editors.
             Doc::GameContent => false,
             Doc::Forge => self.forge_variants.open.as_ref().is_some_and(|open| open.dirty()),
-            Doc::Map => self.tool_dirty(ToolKind::Scenario) || self.tool_dirty(ToolKind::Textures),
+            // Events changed on the level are the script's, and its Save
+            // writes them.
+            Doc::Map => self.tool_dirty(ToolKind::Scenario) || self.tool_dirty(ToolKind::Textures) || self.events_unsaved(),
             Doc::Hud => self.tool_dirty(ToolKind::Hud) || !self.sandbox_design.unsaved().is_empty(),
             other => self.tool_dirty(other.holder().expect("a tool document")),
         }
