@@ -38,7 +38,9 @@ fn page(test: impl FnOnce(&mut Headless, &mut App)) {
     let mut changed = row("0x02", "farewell", "Bye \u{e100}");
     changed["originals"] = json!({"en": "Goodbye"});
     changed["shared"] = json!([{"tag": "0xe2", "tag_name": "ui\\other"}]);
-    let rows = [row("0x01", "greeting", "Hello"), changed];
+    let mut greeting = row("0x01", "greeting", "Hello");
+    greeting["texts"]["de"] = json!("Hallo");
+    let rows = [greeting, changed];
     lines::GIVEN.set(Some(json!({"strings": rows, "total": 2})));
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     app.open_page("strings").unwrap();
@@ -107,6 +109,82 @@ fn a_search_that_finds_nothing_says_so_and_gives_them_back() {
         assert!(h.scene.find(&row_of("0x01")).is_err() && h.scene.find(&row_of("0x02")).is_err(), "the game's words are not shown");
         press(h, app, &format!("{PAGE}###strings-all"));
         assert!(h.scene.find(&row_of("0x01")).is_ok());
+    });
+}
+
+#[test]
+fn inserting_a_button_uses_the_caret_and_one_undo_step() {
+    page(|h, app| {
+        press(h, app, &row_of("0x01"));
+        press(h, app, &format!("{STRING_PANE}##string-words-0x01"));
+        step(h, app, Step::Key(dear_imgui_rs::Key::Home, 1));
+        step(h, app, Step::Key(dear_imgui_rs::Key::RightArrow, 1));
+        press(h, app, &format!("{STRING_PANE}##string-quick-e102"));
+        assert_eq!(draft(app).as_deref(), Some("H\u{e102}ello"));
+        assert!(h.scene.find(&format!("{STRING_PANE}###string-own")).is_ok());
+        press(h, app, &format!("{STRING_PANE}###string-revert"));
+        assert!(draft(app).is_none());
+        assert!(h.scene.find(&format!("{STRING_PANE}###string-own")).is_err());
+        app.dispatch(Action::Undo);
+        h.frames(app, 3).unwrap();
+        assert_eq!(draft(app).as_deref(), Some("H\u{e102}ello"));
+        assert!(h.scene.find(&format!("{STRING_PANE}###string-own")).is_ok());
+    });
+}
+
+#[test]
+fn changing_language_keeps_the_query_and_each_groups_draft() {
+    page(|h, app| {
+        press(h, app, &format!("{TOOLS}##strings-find"));
+        step(h, app, Step::Type("greet".into()));
+        press(h, app, &row_of("0x01"));
+        press(h, app, &format!("{STRING_PANE}##string-quick-e100"));
+        press(h, app, &format!("{STRING_PANE}###string-lang-de"));
+        assert_eq!(app.menus_string_state()["query"], "greet");
+        assert_eq!(app.menus_string_state()["language"], "de");
+        assert!(h.scene.find(&format!("{STRING_PANE}###string-own")).is_err());
+        assert!(h.scene.find(&row_of("0x02")).is_err());
+        press(h, app, &format!("{STRING_PANE}##string-quick-e101"));
+        let german = Of::now(app, Language::German);
+        let english = Of::now(app, Language::English);
+        assert_eq!(app.string_drafts.listed, Some(german.group()));
+        assert!(matches!(app.save_action(), Ok(Action::SaveStrings)));
+        assert_eq!(app.string_drafts.get(&german.key("0x01")), Some("Hallo\u{e101}"));
+        assert_eq!(app.string_drafts.get(&english.key("0x01")), Some("Hello\u{e100}"));
+        press(h, app, &format!("{STRING_PANE}###string-lang-en"));
+        assert_eq!(app.string_drafts.listed, Some(english.group()));
+        assert!(h.scene.find(&format!("{STRING_PANE}###string-own")).is_ok());
+    });
+}
+
+#[test]
+fn a_weapon_prompt_opens_the_players_hud_and_keeps_the_draft() {
+    page(|h, app| {
+        // Supply real HUD records to the fixture level. Its weapon has
+        // its own reticle, but the biped is the one who sees the prompt.
+        let mut bytes = hud_edit::fixture::build().0;
+        let map = map::Map::from_reader(std::io::Cursor::new(&bytes)).unwrap();
+        let weapon = map.tags().iter().find(|t| t.group.0 == *b"weap").unwrap().location.unwrap();
+        let at = map.file_offset(weapon.address + 0xcc, 4).unwrap() as usize;
+        bytes[at..at + 4].copy_from_slice(&1u32.to_le_bytes());
+        let mut map = map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+        app.tags.load(&mut map).unwrap();
+        app.tags.for_rev = Some(app.session.world_rev());
+        let level = Of::now(app, Language::English).map.unwrap();
+        app.set_loaded_map(&level);
+        press(h, app, &format!("{TOOLS}##strings-find"));
+        step(h, app, Step::Type("greet".into()));
+        press(h, app, &row_of("0x01"));
+        press(h, app, &format!("{STRING_PANE}##string-quick-e102"));
+        press(h, app, &format!("{STRING_PANE}###string-use-0"));
+        let state = app.menus_string_state();
+        assert_eq!(state["uses"][0]["screen"], r"hud:invented\hud\player");
+        assert_eq!(state["uses"][0]["state"], "Pickup prompt");
+        assert_eq!(state["use"], 0);
+        assert_eq!(state["query"], "greet");
+        assert_eq!(draft(app).as_deref(), Some("Hello\u{e102}"));
+        assert!(h.scene.find(&row_of("0x01")).is_ok());
+        assert!(h.scene.find(&format!("{STRING_PANE}###string-own")).is_ok());
     });
 }
 

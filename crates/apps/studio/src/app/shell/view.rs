@@ -23,6 +23,13 @@ use crate::app::{Action, App, ToolKind};
 
 pub use super::page::{Dest, LinkPage, Page};
 
+impl App {
+    pub(crate) fn open_string_labels(&mut self) -> Action {
+        self.map_text.front = true;
+        Action::OpenPage("strings".into())
+    }
+}
+
 /// How many disagreements [`BodyCheck`] keeps.
 const KEPT: usize = 32;
 
@@ -600,6 +607,9 @@ impl App {
     pub fn save_action(&self) -> Result<Action, &'static str> {
         let listed = || self.string_drafts.listed.as_ref().is_some_and(|group| self.string_drafts.count(&group.filter()) > 0);
         match self.front_page() {
+            page if self.of_menus(page) && self.menus.typed.dock_focus => {
+                if listed() { Ok(Action::SaveStrings) } else { Err("No unsaved strings in this language and package") }
+            }
             // A string table's tab lists the same strings.
             Page::Tag | Page::Doc(_) if self.strings_in_front() && listed() => Ok(Action::SaveStrings),
             Page::Link(LinkPage::Strings) if self.string_drafts.is_empty() => Err("Strings has no unsaved edits"),

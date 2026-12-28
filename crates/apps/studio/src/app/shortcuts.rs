@@ -1108,6 +1108,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("L"), X::UiScreens, "Show layers apart"),
     panel(key("B"), X::UiScreens, "Hold to see the picture before edits"),
     panel(key("H"), X::UiScreens, "Take a clean game picture for the HUD or return to the plain background"),
+    panel(key("Tab"), X::UiScreens, "Next piece or field. In Strings choose a language, a use or a button to insert"),
+    panel(shift("F10"), X::UiScreens, "Open the focused row's menu"),
     // The game type script (`ui::screens::game_type`).
     typed(over(panel(cmd("S"), X::Script, "Save the script"))),
     typed(panel(ctrl("Space"), X::Script, "Completions")),

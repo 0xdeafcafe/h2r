@@ -23,7 +23,6 @@ use super::map_pack::Picture;
 use super::pieces::{Fix, Front, Show};
 use super::screen_kit::ui_kit::input::Input;
 use super::shell::{Doc, Page};
-#[cfg(feature = "native")]
 use super::shell::LinkPage;
 use super::ui_screens::browse;
 use super::{Action, App, Pick};
@@ -162,7 +161,7 @@ pub struct Menus {
     /// Going through the menus as a player does.
     pub walk: walk::Walk,
     /// The words typed or saved over those of the tables.
-    pub(super) typed: texts::Kept,
+    pub(crate) typed: texts::Kept,
     /// The small pictures of the HUDs.
     pub huds: huds::Small,
     /// The large picture of the one picked.
@@ -367,7 +366,6 @@ impl App {
     pub fn of_menus(&self, page: Page) -> bool {
         match page {
             Page::Doc(Doc::Ui | Doc::Hud) => true,
-            #[cfg(feature = "native")]
             Page::Link(LinkPage::Strings) => !self.menus_labels(),
             Page::Doc(Doc::Tag(id)) => self.tags.tag(id).is_some_and(|t| matches!(&t.group.0, b"nhdt" | b"wgit")),
             _ => false,
@@ -376,8 +374,8 @@ impl App {
 
     /// The labels of the map are up on the Strings page, and not its words.
     #[cfg(feature = "native")]
-    fn menus_labels(&self) -> bool {
-        self.map_text.front
+    pub(crate) fn menus_labels(&self) -> bool {
+        self.map_text.front || self.map_text.reveal
     }
 
     /// `pages` with one tab for all of the workspace's: that of the one in

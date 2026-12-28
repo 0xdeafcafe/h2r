@@ -21,9 +21,6 @@ mod words;
 
 use super::hud::{self, Hud};
 use super::model;
-#[cfg(not(feature = "native"))]
-use super::glyphs::Icons;
-#[cfg(feature = "native")]
 use super::strings::Strings;
 use super::ui_flow::FlowView;
 #[cfg(feature = "native")]
@@ -32,7 +29,6 @@ use crate::app::menus::kit::{Ask, Tab};
 use crate::app::menus::places::{Place as Met, Row};
 use crate::app::menus::{MenusAction, View, front_for, mode_for};
 use crate::app::pieces::Front;
-#[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
 use crate::app::shell::{Doc, Page};
 use crate::app::ui_screens::edit::ours::{PARTS, SENT, SHARED};
@@ -43,7 +39,6 @@ use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
-#[cfg(feature = "native")]
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
@@ -55,7 +50,6 @@ const STRINGS: &str = "strings";
 const KIT: &str = "kit";
 const MOVING: &str = "timeline";
 /// The panes of the table of every string.
-#[cfg(feature = "native")]
 const STRING: [&str; 2] = ["string", "unsaved"];
 const STRINGS_H: f32 = 220.0;
 const NO_DISC: &str = "The game's own screens are read from its disc";
@@ -91,14 +85,11 @@ pub(super) struct Menus {
     of: Option<Of>,
     /// The table at the foot has every string, not those of the one picked.
     every: bool,
+    /// Only the open Strings pane takes over the preview and status.
+    table_frame: Option<usize>,
     /// Design was up in the last frame.
     designs: bool,
-    #[cfg(feature = "native")]
     strings: Strings,
-    /// The game's button pictures, which the strings' own table has where
-    /// there is one.
-    #[cfg(not(feature = "native"))]
-    icons: Icons,
 }
 
 /// What a screen is called among those of its place.
@@ -180,14 +171,8 @@ fn no_disc(app: &App) -> String {
 }
 
 /// The strings are the page, and not the labels of the map.
-#[cfg(feature = "native")]
 fn strings_page(app: &App, page: Page) -> bool {
-    page == Page::Link(LinkPage::Strings) && !app.map_text.front && !app.map_text.reveal
-}
-
-#[cfg(not(feature = "native"))]
-fn strings_page(_app: &App, _page: Page) -> bool {
-    false
+    page == Page::Link(LinkPage::Strings) && !app.menus_labels()
 }
 
 /// The switch of the three views.
@@ -235,6 +220,7 @@ impl Menus {
         if self.frame.replace(frame) == Some(frame) {
             return;
         }
+        cx.app.menus.typed.dock_focus = false;
         cx.app.menus_follow_words();
         // A state that was set some other way says who it is drawn for.
         let mode = cx.app.hud.state.mode;
@@ -251,6 +237,10 @@ impl Menus {
         if let Some(every) = cx.app.menus.strings.take() {
             self.every = every;
             cx.show_pane(STRINGS);
+            if every {
+                self.table_frame = Some(frame);
+                cx.show_pane(STRING[0]);
+            }
         }
         if let Some(ask) = cx.app.menus.kit.take() {
             self.kit.go(ask.tab, ask.name.as_deref());
@@ -301,33 +291,21 @@ impl Menus {
             return;
         }
         let words = &mut self.words;
-        #[cfg(feature = "native")]
         let icons = self.strings.icons(cx.app);
-        #[cfg(not(feature = "native"))]
-        let icons = {
-            self.icons.sync(cx.app);
-            &self.icons
-        };
         self.hud.pane_with(PROPERTIES, cx, &mut |cx, front, piece| words.draw(cx, icons, front, piece));
     }
 
     /// What the screen that is open can be made of.
     fn kit(&mut self, cx: &mut Cx<'_, '_>) {
         let front = self.front(cx);
-        #[cfg(feature = "native")]
         let icons = self.strings.icons(cx.app);
-        #[cfg(not(feature = "native"))]
-        let icons = {
-            self.icons.sync(cx.app);
-            &self.icons
-        };
         self.kit.draw(cx, icons, front.as_ref());
     }
 
     /// The table at the foot: the strings of the one picked, or every one.
-    #[cfg(feature = "native")]
     fn table(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
+        self.table_frame = Some(ui.frame_count());
         let mut to = None;
         let every = self.every;
         if every {
@@ -345,24 +323,17 @@ impl Menus {
         }
         if let Some(to) = to {
             self.every = to;
+            cx.show_pane(if to { STRING[0] } else { PROPERTIES });
         }
     }
 
-    /// The browser build has no table of every string.
-    #[cfg(not(feature = "native"))]
-    fn table(&mut self, cx: &mut Cx<'_, '_>) {
-        self.of_one(cx);
+    fn shows_table(&self) -> bool {
+        self.every && self.table_frame.is_some_and(|last| self.frame.is_some_and(|now| last + 1 >= now))
     }
 
     fn of_one(&mut self, cx: &mut Cx<'_, '_>) {
         let front = self.front(cx);
-        #[cfg(feature = "native")]
         let icons = self.strings.icons(cx.app);
-        #[cfg(not(feature = "native"))]
-        let icons = {
-            self.icons.sync(cx.app);
-            &self.icons
-        };
         self.words.table(cx, icons, front.as_ref());
     }
 }
@@ -407,6 +378,14 @@ impl Screen for Menus {
         }
         match cx.app.menus_view() {
             View::Flow => self.flow.draw(cx, &mut self.pictures),
+            View::Screens if self.shows_table() && front.is_some() => {
+                if let Some(front) = front.as_ref() {
+                    let corner = ui.cursor_screen_pos();
+                    let space = cx.room;
+                    self.shelf.moment(cx, front);
+                    self.strings.sample(cx, front, corner, space);
+                }
+            }
             View::Screens => self.shelf.draw(cx, &self.rows, &mut self.pictures),
             // What moves is a picture: its pieces are where they are at rest.
             View::Design => match front.filter(|_| cx.app.menus.play.shows) {
@@ -434,8 +413,12 @@ impl Screen for Menus {
             panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(STRINGS_H));
             panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
         }
-        #[cfg(feature = "native")]
-        if self.every && app.menus_view() != View::Flow {
+        if (self.shows_table() || app.menus.strings == Some(true)) && app.menus_view() != View::Flow {
+            for pane in &mut panes {
+                if pane.place == Place::Foot {
+                    *pane = pane.size(380.0);
+                }
+            }
             panes.extend(self.strings.panes(app).into_iter().filter(|pane| STRING.contains(&pane.id)));
         }
         panes
@@ -455,9 +438,7 @@ impl Screen for Menus {
     fn note(&self, app: &App, id: &str) -> Option<String> {
         match id {
             TREE | PROPERTIES | MOVING | KIT => None,
-            #[cfg(feature = "native")]
             STRINGS => Some(app.menus_unsaved_words()).filter(|n| *n > 0).map(|n| n.to_string()),
-            #[cfg(feature = "native")]
             id if STRING.contains(&id) => self.strings.note(app, id),
             id => self.hud.note(app, id),
         }
@@ -486,7 +467,6 @@ impl Screen for Menus {
                 let front = self.front(cx);
                 self.moving.draw(cx, front.as_ref());
             }
-            #[cfg(feature = "native")]
             id if STRING.contains(&id) => self.strings.pane(id, cx),
             id => self.hud.pane(id, cx),
         }
@@ -512,6 +492,9 @@ impl Screen for Menus {
     }
 
     fn status(&self, app: &App) -> Status {
+        if self.shows_table() && app.menus_view() == View::Screens {
+            return self.strings.status(app);
+        }
         let designs = app.menus_view() == View::Design;
         let Status { hint, mut cells } = if designs { self.hud.status(app) } else { Status::default() };
         let changed = app.ui_screens.edit.dirty_screens().len();
@@ -519,7 +502,6 @@ impl Screen for Menus {
             let words = if changed == 1 { "1 file changed".to_owned() } else { format!("{changed} files changed") };
             cells.push(Cell { id: "changed", words, does: "Picks the first one that is not saved", acts: true });
         }
-        #[cfg(feature = "native")]
         if app.menus_unsaved_words() > 0 {
             let words = format!("{} strings not saved", app.menus_unsaved_words());
             cells.push(Cell { id: "words", words, does: "Lists them. Save writes them with the screen that is open", acts: true });
@@ -554,7 +536,7 @@ impl Screen for Menus {
                     cx.actions.push(Action::Menus(MenusAction::View(View::Flow)));
                 }
             }
-            #[cfg(feature = "native")]
+            "unsaved" if self.shows_table() => self.strings.pressed(id, cx),
             "words" => {
                 self.every = true;
                 cx.show_pane(STRINGS);

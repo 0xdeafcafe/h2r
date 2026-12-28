@@ -15,7 +15,20 @@ use super::shell::{Doc, LinkPage, Page};
 use super::string_drafts::{DraftFilter, DraftKey};
 
 impl App {
+    pub(crate) fn open_string_labels(&mut self) -> super::Action {
+        super::Action::StringIds(super::string_ids::Ask::Browse)
+    }
+
+    /// Map labels have no browser document.
+    pub(crate) fn menus_labels(&self) -> bool {
+        false
+    }
+
     pub(crate) fn strings_in_front(&self) -> bool {
+        #[cfg(feature = "web-screens")]
+        if self.of_menus(self.front_page()) && (self.menus.typed.dock_focus || self.menus.words_last) {
+            return true;
+        }
         match self.front_page() {
             Page::Link(LinkPage::Strings) => true,
             Page::Tag | Page::Doc(Doc::Tag(_)) => self.string_table().is_some(),
@@ -39,13 +52,13 @@ impl App {
         (self.level, self.package_sets.rev())
     }
 
-    /// The open map's strings in one language, once their bytes are here.
-    pub(crate) fn strings_list(&self, language: Language) -> Result<Value, String> {
+    /// One read serves the table and the comparison of all nine languages.
+    pub(crate) fn strings_list(&self) -> Result<Value, String> {
         let name = self.loaded_map().ok_or("Open a level first")?;
         let mut rows = self.disc().read(("strings", self.level), || {
             let mut map = self.open_shown_map()?;
             let filter = Filter {
-                language: Some(language),
+                language: None,
                 query: None,
                 limit: usize::MAX,
                 offset: 0,

@@ -618,8 +618,8 @@ team: the colours a team gives it are worked out by its material.
 |---|---|
 | HUDs | Those of the open map and of the packages ick comes with. The other maps' are shown once their map is open, so there is no **Save map as** |
 | New HUD tag | A copy of the HUD that is shown, in a package |
-| Words of the game's | Shown in every language, and not typed: a string is written to a package on the computer |
-| Every string | Not there: the table has the screen picked alone |
+| Words of the game's | Edit the selected text in each language. Saving writes to the browser package |
+| Every string | Search the open level, compare languages and follow uses in the dock |
 | Now, Before | As here. Game and Difference are not there |
 | From the game, Follow, Hold in game, Game backdrop | Require the paired desktop game |
 | Play | With the keys |
@@ -651,6 +651,11 @@ team: the colours a team gives it are worked out by its material.
 | F, 0 | Fits the picture, its own size |
 
 ## Calls
+
+`menus.set` opens **Every string** in Screens with `query` and an optional
+`string` name or ID. `menus.read` returns the current `strings` selection
+and its `uses`. Pass a zero-based `use` to `menus.set` to show that use
+above the table. The search and draft stay with the selection.
 
 | For | Calls |
 |---|---|
