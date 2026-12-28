@@ -7,7 +7,20 @@ probes or throwaways. Write it as an `xtask` subcommand (Rust) when it
 belongs to the project's tooling, a Go program when it stands alone, or
 shell for a few lines of glue. Don't extend an existing `.py` file: port
 it. `scripts/agent-no-python.sh` refuses new `.py` files and
-`python -c` for agents.
+any `python`, `pip` or `uv` command for agents, one-liners included.
+
+## Subagents and searches
+
+- **Start helpers fresh.** In Codex, pass `fork_turns="none"` to
+  `spawn_agent`: leaving it out copies your whole conversation, and the
+  helper resends it with every request. Write a brief that stands alone:
+  the goal, the files, the rules that apply, how to check it and what to
+  report. Use `"all"` only when the job needs the conversation itself.
+- **Search with `rg -n <pattern> <path>` or `git grep -n`.** Recursive
+  `grep` is refused.
+- **More than 15 words to find:** write them to a file, one per line, and
+  run one pass, `rg -n -F -w -f words.txt <path>`. Long `a|b|c` patterns
+  and one search per word are refused.
 
 ## Use the agent API
 
@@ -117,8 +130,8 @@ See [docs/dev/multi-game.md](docs/dev/multi-game.md).
   ([docs/dev/build-speed.md](docs/dev/build-speed.md), "6. Agents and the caches").
 - **Headless host:** `cargo check -p cli --no-default-features --features host`
   covers the Linux host's feature set without a cross build.
-- **Parallel work:** hand the code to several subagents at once, then build
-  and test their branches together in one pass.
+- **Parallel work:** hand separate pieces to several fresh subagents, then
+  build and test their branches together in one pass.
 
 ## Keep the docs current
 
