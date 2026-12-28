@@ -558,6 +558,7 @@ impl Session {
             scenario: doc.scenario.clone(),
             mouths: Vec::new(),
             finish: None,
+            plants: false,
             added: doc.added,
             to,
         })
@@ -591,6 +592,9 @@ impl Session {
             doc.saved_level = SavedLevel::of(&job.scenario);
             doc.saved_step = doc.history.step_serial();
             doc.saved_added = job.added;
+            if job.plants {
+                doc.saved_plants = job.scenario.plants().clone();
+            }
         }
         true
     }

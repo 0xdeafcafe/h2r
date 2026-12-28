@@ -40,6 +40,8 @@ pub struct SaveJob {
     pub(crate) mouths: Vec<RawPatch>,
     /// See [`Self::with_finish`].
     pub(crate) finish: Option<Arc<Finish>>,
+    /// See [`Self::with_plants`].
+    pub(crate) plants: bool,
     /// What a build adds, as it was when the save was asked for
     /// ([`crate::Session::set_added`]).
     pub(crate) added: u64,
@@ -82,6 +84,21 @@ impl SaveJob {
     #[must_use]
     pub fn with_finish(self, finish: Arc<Finish>) -> Self {
         Self { finish: Some(finish), ..self }
+    }
+
+    /// The same save, which writes the plants laid on the level too: its
+    /// [`Self::with_finish`] lays them. A map's writer alone does not, so
+    /// [`Session::landed`] leaves them unsaved without this.
+    ///
+    /// [`Session::landed`]: crate::Session::landed
+    #[must_use]
+    pub fn with_plants(self) -> Self {
+        Self { plants: true, ..self }
+    }
+
+    /// Whether it writes the plants ([`Self::with_plants`]).
+    pub fn has_plants(&self) -> bool {
+        self.plants
     }
 
     /// The map as it was asked to be saved.

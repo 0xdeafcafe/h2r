@@ -9,7 +9,9 @@
 //! ([`App::save_brought`]). A level opened with a package names what the
 //! package takes, so it is placed and seen again
 //! ([`App::expect_package_takes`]). A play copy has the tags built into it
-//! ([`play`]).
+//! ([`play`]). A map that is a file or a map package of its own has no such
+//! list: its save builds them into the map itself, the same way
+//! (`App::with_copies`), and it holds them from then on.
 use std::collections::BTreeMap;
 
 use ::content::package::Maps;
@@ -98,8 +100,8 @@ impl App {
 
     /// Why nothing of another map can be placed on the open level.
     pub fn bring_refusal(&self) -> Option<String> {
-        if !self.kept_in_package() {
-            return Some("another map's things come in through a package, and this map is saved as a file of its own".into());
+        if !self.level_goes_to_package() {
+            return Some("another map's things come in with a save, and what is changed here is saved nowhere".into());
         }
         let why = self.level_file.unread.as_ref()?;
         Some(format!("the level saved in its package did not open ({why}), so what comes in could not be saved with it"))
@@ -107,7 +109,28 @@ impl App {
 
     /// The tag `asset` names, of the open map or one to come.
     pub(crate) fn placing_tag(&self, asset: &str) -> Result<TagId, String> {
-        asset_tag(&self.tags, asset).map(|t| t.id).or_else(|why| self.coming_tag(asset).ok_or(why))
+        asset_tag(&self.tags, asset)
+            .map(|t| t.id)
+            .or_else(|why| self.coming_tag(asset).ok_or_else(|| self.others_unread(asset).unwrap_or(why)))
+    }
+
+    /// Why no other level can be asked for `asset` yet: their tags are not
+    /// read. `None` when they are, and for what no level places.
+    fn others_unread(&self, asset: &str) -> Option<String> {
+        let key = key_of(asset).filter(|k| self.places_group(k.group) && !super::cross_game::is_converted(k))?;
+        let name = leaf(&key.path);
+        let status = self.index_status();
+        match status["state"].as_str()? {
+            "building" => Some(format!(
+                "{name} is not in this level, and the other levels are still being read ({} of {}): try again when they are",
+                status["maps_done"], status["maps_total"]
+            )),
+            "none" => Some(format!(
+                "{name} is not in this level, and the other levels' tags are not on this computer to bring it from"
+            )),
+            "failed" => Some(format!("{name} is not in this level, and the other levels did not read: {}", status["error"].as_str()?)),
+            _ => None,
+        }
     }
 
     /// The tag to come that `asset` names.
@@ -230,7 +253,8 @@ impl App {
         self.brush_commit(&[item], &[point], &[0])?;
         let from = self.place_bring.coming.get(&id).map(|c| format!(" from {}", c.from)).unwrap_or_default();
         let name = asset.rsplit(['\\', '/']).next().unwrap_or(asset);
-        Ok(format!("placed {name}{from}: Save puts it in the level's package"))
+        let home = if self.kept_in_package() { "the level's package" } else { "the map" };
+        Ok(format!("placed {name}{from}: Save puts it in {home}"))
     }
 
     fn expect(&mut self, coming: Coming) -> Result<TagId, String> {
