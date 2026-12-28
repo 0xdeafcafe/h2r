@@ -38,7 +38,9 @@ workspace_library(
     package = "water-shore",
     tree = ":lib-tree",
     version = "0.1.0",
-    deps = [],
+    deps = [
+        "//build/third-party/rust:serde",
+    ],
 )
 
 workspace_test(
@@ -51,5 +53,7 @@ workspace_test(
     package = "water-shore",
     tree = ":test-tree",
     version = "0.1.0",
-    deps = [],
+    deps = [
+        "//build/third-party/rust:serde",
+    ],
 )

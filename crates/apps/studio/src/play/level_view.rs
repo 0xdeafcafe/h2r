@@ -26,6 +26,7 @@ use ::level_view::state::{Pose as SeenFrom, Shared};
 use ::level_view::wire::{
     self, AirParams, Bakes, BodiesParams, DressParams, Eye, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
 };
+use level_packs::water_authored::Doc as WaterDoc;
 use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
 
@@ -158,9 +159,9 @@ struct Wanted {
     /// The air and mist of the level that opened at this `world_rev`; none
     /// for its own.
     air: Option<(u64, Haze)>,
-    /// The styles of the own water of the level that opened at this
-    /// `world_rev`, by the water's ID.
-    water: Option<(u64, BTreeMap<String, String>)>,
+    /// The styles and shores of the own water of the level that opened at this
+    /// `world_rev`, by the water's ID, and nothing else of a document.
+    water: Option<(u64, WaterDoc)>,
     /// The height sheet of the level that opened at this `world_rev`.
     ground: Option<(u64, Laid)>,
     /// The plants laid on the level that opened at this `world_rev`.
@@ -500,10 +501,10 @@ fn lay(calls: &mut impl Calls, control: &Control, on: Option<(u64, u64)>, wanted
         let (veils, mist) = (air.veils.map(Arc::unwrap_or_clone), air.mist.map(Arc::unwrap_or_clone));
         control.note(calls.air(AirParams { serial, air: veils, mist })?);
     }
-    if let Some((world, styles)) = wanted.water.take()
+    if let Some((world, own)) = wanted.water.take()
         && let Some(serial) = of(world)
     {
-        control.note(calls.water(serial, styles)?);
+        control.note(calls.water(serial, own)?);
     }
     Ok(())
 }
@@ -797,8 +798,8 @@ struct Sent {
     look: Option<LevelLook>,
     dress: Worn,
     air: Haze,
-    /// The styles of the level's own water, by its ID.
-    water: BTreeMap<String, String>,
+    /// The styles and shores of the level's own water, by its ID.
+    water: WaterDoc,
     /// It has a height sheet.
     ground: bool,
     plants: plants::Sets,
@@ -1518,7 +1519,7 @@ impl LevelView {
             self.sent.eyes.clear();
             self.turned = None;
             self.sent.air = Haze::default();
-            self.sent.water.clear();
+            self.sent.water = WaterDoc::default();
             self.sent.ground = false;
             self.sent.life = None;
             (self.sent.run, self.sent.run_at) = (None, None);
@@ -1546,8 +1547,8 @@ impl LevelView {
             self.sent.air = inputs.air.clone();
             wanted.air = Some((world, inputs.air));
         }
-        if !app.water.own_styles().eq(&self.sent.water) {
-            self.sent.water = app.water.own_styles().map(|(id, style)| (id.clone(), style.clone())).collect();
+        if !app.water.own_is(&self.sent.water) {
+            self.sent.water = app.water.own_doc();
             wanted.water = Some((world, self.sent.water.clone()));
         }
         wanted.ground = Laid::of(&mut app.terrain, &mut self.sent.ground).map(|laid| (world, laid));

@@ -16,6 +16,8 @@ status = "in progress"
 ground-edit = { path = "../ground-edit" }
 serde.workspace = true
 thiserror.workspace = true
+# How foam and calm water lie along a shore, and where a shore comes from.
+water-shore = { path = "../../formats/water-shore" }
 
 [dev-dependencies]
 serde_json.workspace = true

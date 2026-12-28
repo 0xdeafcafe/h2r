@@ -1,10 +1,12 @@
 //! The waters of `app::water` in the pane: a rectangle `water.add` placed,
-//! and one the level came with, which has a style and nothing else to change.
+//! and one the level came with, which has a style
+//! and a shore to change.
 
 use level_packs::water_authored::{Placed, usual_style};
 
+use super::shore::Edge;
 use super::{look_words, sheet_words, told};
-use crate::app::water::{self as state, BuiltIn, STYLES};
+use crate::app::water::{self as state, BuiltIn, STYLES, placed_key};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, Vector};
@@ -92,7 +94,9 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: &Placed) {
+    /// `edge` is its shore, and `whole` whether a change of that is for all of
+    /// the level's water.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: &Placed, edge: &mut Edge, whole: bool) {
         let ui = cx.ui;
         if self.of.as_ref() != Some(&s.id) {
             *self = Self { of: Some(s.id.clone()), ..Self::default() };
@@ -109,6 +113,7 @@ impl Sheet {
             told(cx.app, done);
         }
         look(cx, &s.look);
+        edge.draw(cx, &placed_key(&s.id), whole);
         form::band(ui, "water-sheet-shape", "Shape", "", &mut self.shape_open);
         if self.shape_open {
             self.shape(cx, s);
@@ -154,8 +159,9 @@ impl Sheet {
     }
 }
 
-/// A water the level came with.
-pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn, name: &str) {
+/// A water the level came with. `edge` and `whole` are as [`Sheet::draw`] has
+/// them.
+pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn, name: &str, edge: &mut Edge, whole: bool) {
     let ui = cx.ui;
     shown(ui, "water-name", Tip::new("Name", "The level’s water"), name);
     cx.app.water.picker = false;
@@ -179,6 +185,7 @@ pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn, name: &str) {
     if open {
         parts::open_tag(cx, &b.look, Some(*b"shad"));
     }
+    edge.draw(cx, &b.id, whole);
     if let Some(loaded) = b.loaded_style.as_deref()
         && style_at(loaded) != style_at(cx.app.water_drawn_as(b))
     {

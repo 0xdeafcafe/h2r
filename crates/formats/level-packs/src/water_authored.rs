@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 
 use content::package::{Kind, MANIFEST_FILE, Manifest, bare_map};
 use serde::{Deserialize, Serialize};
+pub use water_shore::ShoreKind;
 
 use crate::water_pack::{Look, Pack, Surface, Vertex};
 use crate::water_sheets::{MAX_SHEETS, Mirror, Sheet};
@@ -118,20 +119,6 @@ impl Placed {
     }
 }
 
-/// Where a water's shore comes from.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ShoreKind {
-    /// Measured from the ground under it, where it is drawn as Halo 3's. Water
-    /// that came with a painted shore keeps that one.
-    #[default]
-    Measured,
-    /// As the water was made: the painted one, or none.
-    Made,
-    /// No shore at all, even where one was painted.
-    None,
-}
-
 /// How water meets its bank (docs/engine/native-render/water.md, "The shore").
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -160,7 +147,7 @@ impl Shore {
             if v.is_finite() && v >= lo && v <= hi { Ok(()) } else { Err(format!("{what} {v} is not between {lo} and {hi}")) }
         };
         within("foam at edges", self.foam, 0.0, 1.0)?;
-        within("how far foam reaches", self.reach, 0.0, 20.0)?;
+        within("how far foam reaches", self.reach, 0.0, 64.0)?;
         self.clear.map_or(Ok(()), |clear| within("clear to", clear, 0.01, 1_000.0))
     }
 }

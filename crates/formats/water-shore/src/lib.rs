@@ -18,6 +18,40 @@ mod field;
 
 pub use field::{Field, Frame};
 
+use serde::{Deserialize, Serialize};
+
+/// Where a water's shore comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShoreKind {
+    /// Measured from the ground under it, where it is drawn as Halo 3's. Water
+    /// that came with a painted shore keeps that one.
+    #[default]
+    Measured,
+    /// As the water was made: the painted one, or none.
+    Made,
+    /// No shore at all, even where one was painted.
+    None,
+}
+
+impl ShoreKind {
+    pub const ALL: [Self; 3] = [Self::Measured, Self::Made, Self::None];
+
+    /// As Studio says it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Measured => "Measured from the ground",
+            Self::Made => "As made",
+            Self::None => "None",
+        }
+    }
+
+    /// Whether it is the one water has until somebody picks.
+    pub fn is_usual(&self) -> bool {
+        *self == Self::Measured
+    }
+}
+
 pub type Point = [f32; 3];
 pub type Triangle = [Point; 3];
 
