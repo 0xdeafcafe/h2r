@@ -1,6 +1,7 @@
 //! `hs.swap`: a changed level script put into the running level without
 //! loading it (docs/extensions/agent/agent-api-input.md, "`hs.swap`";
-//! docs/formats/hs/script-swap.md).
+//! docs/formats/hs/script-swap.md). `hs.stops` and `hs.step`: script
+//! threads held at a call and stepped ("`hs.stops` and `hs.step`").
 
 use std::collections::BTreeMap;
 
@@ -8,6 +9,103 @@ use serde::{Deserialize, Serialize};
 
 /// The method's name.
 pub const SWAP: &str = "hs.swap";
+
+/// Replaces the set of stops.
+pub const STOPS: &str = "hs.stops";
+/// Lets held threads go.
+pub const STEP: &str = "hs.step";
+
+/// A call to stop on: atom `token` of script `script`'s body, counted as
+/// `hs::Place::token` counts them. The atom is the call's function name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopAt {
+    pub script: String,
+    pub token: u32,
+}
+
+/// `hs.stops`'s params: the whole set, empty for none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopsParams {
+    pub stops: Vec<StopAt>,
+}
+
+/// A stop that is set. `line` is from 1, in the script's text as
+/// decompiled.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StopSet {
+    pub script: String,
+    pub token: u32,
+    pub line: u32,
+}
+
+/// A stop that could not be set, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StopRefused {
+    pub script: String,
+    pub token: u32,
+    pub why: String,
+}
+
+/// `hs.stops`'s result.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StopsResult {
+    pub set: Vec<StopSet>,
+    pub refused: Vec<StopRefused>,
+}
+
+/// How a held thread is let go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepHow {
+    /// Run to the next stop.
+    On,
+    /// Hold at the next call no deeper: the next statement.
+    Over,
+    /// Hold at the very next call.
+    In,
+    /// Hold at the calling frame's next call, after the enclosing call.
+    Out,
+}
+
+/// `hs.step`'s params. No `thread` lets every held thread go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepParams {
+    pub how: StepHow,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<u32>,
+}
+
+/// Where a thread stands: atom `token` (`hs::Place::token`) and `line` of
+/// the body of script `within`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadAt {
+    pub token: u32,
+    pub line: u32,
+    pub within: String,
+}
+
+/// One thread, as `hs.threads` lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadRow {
+    pub slot: u32,
+    pub category: u8,
+    /// The thread's own script, and its kind.
+    pub script: Option<String>,
+    pub kind: Option<String>,
+    pub wake: i32,
+    /// The call it waits in; null when finished, dormant or in none.
+    pub at: Option<ThreadAt>,
+    pub held: bool,
+}
+
+/// `hs.step`'s result: the threads still held.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepResult {
+    pub held: Vec<ThreadRow>,
+}
 
 /// What becomes of a thread that is inside a changed script.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

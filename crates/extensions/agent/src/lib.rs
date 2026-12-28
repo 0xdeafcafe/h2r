@@ -110,6 +110,7 @@ pub mod picture;
 mod server;
 pub mod hs_eval;
 pub mod hs_state;
+mod hs_stops;
 pub mod sim_arms;
 pub mod sim_pools;
 pub mod sim;

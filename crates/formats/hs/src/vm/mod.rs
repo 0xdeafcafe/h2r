@@ -14,6 +14,7 @@
 //! evaluator is an error rather than a call to address 0. The stores and
 //! bounds are [`VmLimits`], sized by the map at load.
 mod convert;
+mod debug;
 mod engine;
 mod eval;
 mod image;
@@ -25,6 +26,7 @@ mod swap;
 mod thread;
 mod value;
 
+pub use debug::{Debugger, Held, Position, Step, Stop};
 pub use convert::{Cast, PureCast, apply as apply_pure_cast, classify, cvttss2si, fistp};
 pub use engine::{
     Binding, Bindings, Engine, EngineCall, EngineError, GuestText, Override, ScenarioGlobals, TextRef, Traced,
@@ -195,6 +197,8 @@ pub struct Vm<'a> {
     /// Parked passes whose guest evaluator re-entered the VM
     /// ([`Vm::set_aside`]), innermost last.
     aside: Vec<suspend::Aside>,
+    /// This VM's own debugger ([`Vm::set_debugger`]).
+    debugger: Option<Debugger>,
 }
 
 impl<'a> Vm<'a> {
@@ -242,6 +246,7 @@ impl<'a> Vm<'a> {
             resume_at: None,
             answer: None,
             aside: Vec::new(),
+            debugger: None,
         }
     }
 
@@ -401,6 +406,10 @@ impl<'a> Vm<'a> {
         self.pending = None;
         self.resume_at = None;
         self.aside.clear();
+        // Another map's calls: its stops and holds say nothing here.
+        if let Some(debugger) = self.debugger() {
+            debugger.clear();
+        }
         let t = self
             .pool
             .allocate(Category::GlobalInit, None, false)
@@ -699,6 +708,7 @@ impl<'a> Vm<'a> {
     /// to a running thread; validation uses it to bound abandoned waits).
     pub fn stop_thread(&mut self, slot: usize) {
         if self.thread(slot).is_some() {
+            self.forget_held(slot);
             self.pool.delete(slot);
         }
     }
@@ -715,6 +725,7 @@ impl<'a> Vm<'a> {
             return Err(VmError::Node("script index out of range".into()));
         }
         if let Some(t) = self.script_thread(script) {
+            self.forget_held(t);
             let th = self.th(t);
             th.frames.truncate(1);
             th.frames[0] = thread::Frame::new(Datum::NULL);
@@ -740,6 +751,7 @@ impl<'a> Vm<'a> {
             .scripts
             .get(usize::from(script))
             .is_some_and(|s| s.kind <= 2);
+        self.forget_held(t);
         if scheduled {
             let th = self.th(t);
             th.frames.truncate(1);
@@ -869,8 +881,14 @@ impl<'a> Vm<'a> {
             if steps > self.limits.step_limit {
                 return Err(VmError::StepLimit);
             }
+            let first = self.th(t).flags & FIRST_ENTRY != 0;
+            // Held: the flag stays, and the next tick finds the call
+            // still unstarted.
+            if first && self.holds(t) {
+                self.th(t).wake = e.game_time().wrapping_add(1);
+                break;
+            }
             let th = self.th(t);
-            let first = th.flags & FIRST_ENTRY != 0;
             th.flags &= !FIRST_ENTRY;
             self.step(e, t, first)?;
             if self.pool.slots.get(t).is_none_or(Option::is_none) {
@@ -1127,7 +1145,10 @@ impl<'a> Vm<'a> {
             return Ok(());
         }
         if sleep_until(self, top)? {
-            self.th(t).frames.pop();
+            // A `sleep_until` the thread is held before has not begun.
+            if !self.is_held(t) {
+                self.th(t).frames.pop();
+            }
         } else if let Some(p) = parent
             && sleep_until(self, p)?
         {
