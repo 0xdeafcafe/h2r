@@ -278,3 +278,18 @@ fn a_test_never_starts_a_real_round() {
     app.training.form = form();
     assert!(app.training_start().unwrap_err().contains("plays no rounds"));
 }
+
+/// Rounds that never end are told by what stopped them, not by a file to read.
+#[test]
+fn rounds_that_failed_say_their_own_reason() {
+    let dir = std::env::temp_dir().join(format!("ick-training-words-{}", std::process::id()));
+    let round = dir.join("results").join("runs").join("lockout-s1");
+    std::fs::create_dir_all(&round).unwrap();
+    assert_eq!(last_words(&dir), None);
+    std::fs::write(dir.join(sim::LOG), "h2 sim: 1 round\nError: no image\n").unwrap();
+    assert_eq!(last_words(&dir).as_deref(), Some("no image"));
+    let log = "h2 sim: on lockout\nError: the bots' nav for lockout: finding the map\n\nCaused by:\n    0: reading\n    1: the disc: is gone\n";
+    std::fs::write(round.join("log.txt"), log).unwrap();
+    assert_eq!(last_words(&dir).as_deref(), Some("the disc: is gone"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
