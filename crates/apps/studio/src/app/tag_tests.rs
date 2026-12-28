@@ -1582,7 +1582,7 @@ fn a_new_entrys_reserved_storage_is_read_back() {
         R.get_or_init(|| {
             let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0xc align 4\n").unwrap();
             let mut defs = tags::defs::Defs::default();
-            defs.parse_into("test", "group weap 0x10\n  0x8 block parts 0xc align 4\n    0x0 u32[2] cache reserved=1\n    0x8 u32 value\n").unwrap();
+            defs.parse_into("test", "group weap 0x10\n  0x0 unknown 0x8\n  0x8 block parts 0xc align 4\n    0x0 u32[2] cache reserved=1\n    0x8 u32 value\n").unwrap();
             Registry::build(&schema, &defs)
         })
     };
