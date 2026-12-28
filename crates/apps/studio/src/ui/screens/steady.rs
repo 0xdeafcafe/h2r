@@ -56,8 +56,16 @@ pub(super) fn hold(h: &mut Headless, app: &mut App, bar: &Sides<'_>) {
                 press(h, app, &format!("{}>###{}", bar.window, bar.switch));
                 press(h, app, &format!("###{}-{side}", bar.switch));
             }
-            let sides = (0..bar.count).map(|n| format!("###{}-{n}", bar.switch));
-            let ids = sides.chain([format!("###{}", bar.switch)]).chain(bar.shared.iter().map(|id| (*id).to_owned()));
+            // The list a narrow bar has in place of its sides has the
+            // switch's own id. Beside the sides that id is only a part of
+            // theirs, and would find the first of them again.
+            let side_id = |n: usize| format!("###{}-{n}", bar.switch);
+            let switch: Vec<String> = if h.scene.find(&format!("{}>{}", bar.window, side_id(0))).is_ok() {
+                (0..bar.count).map(side_id).collect()
+            } else {
+                vec![format!("###{}", bar.switch)]
+            };
+            let ids = switch.into_iter().chain(bar.shared.iter().map(|id| (*id).to_owned()));
             let now: Vec<_> = ids.filter_map(|id| Some((id.clone(), h.scene.find(&format!("{}>{id}", bar.window)).ok()?.0))).collect();
             for id in bar.shared {
                 assert!(now.iter().any(|(n, _)| n == id), "{} side {side} at {window:?}: {id} is gone", bar.window);
@@ -72,7 +80,7 @@ pub(super) fn hold(h: &mut Headless, app: &mut App, bar: &Sides<'_>) {
     }
 }
 
-/// One middle, the two heights of the kit, no control over another, and the
+/// One middle, the heights the kit has on a bar, no control over another, and the
 /// same room at both ends.
 fn even(h: &Headless, bar: &Sides<'_>, parts: &[(String, [f32; 4])]) {
     let mut parts = parts.to_vec();
@@ -82,7 +90,7 @@ fn even(h: &Headless, bar: &Sides<'_>, parts: &[(String, [f32; 4])]) {
     for (id, at) in &parts {
         assert!((middle(*at) - middle(*start)).abs() <= 0.5, "{}: {id} is off the bar's middle", bar.window);
         let tall = at[3] - at[1];
-        assert!([size::field(), size::TOOL].contains(&tall), "{}: {id} is {tall} tall", bar.window);
+        assert!([size::field(), size::PANE_FIELD, size::TOOL].contains(&tall), "{}: {id} is {tall} tall", bar.window);
     }
     for pair in parts.windows(2) {
         assert!(pair[1].1[0] >= pair[0].1[2] - 1.0, "{}: {} lies over {}", bar.window, pair[1].0, pair[0].0);
