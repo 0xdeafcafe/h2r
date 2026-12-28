@@ -400,6 +400,10 @@ mod tests {
         app.paint_hold(Some(false)).unwrap();
         let mut h = Headless::new([1440., 1000.], 1.).unwrap();
         h.frames(&mut app, 4).unwrap();
+        let base = h.scene.find("##paint-layer-0-eye").unwrap().0;
+        let eye = h.scene.find("##paint-layer-1-eye").unwrap().0;
+        assert_eq!(base[0], eye[0]);
+        assert_eq!(base[1] - eye[1], crate::ui::kit::tile::LAYER);
         h.step(&mut app, &Step::Click("##paint-layer-1-eye".into(), Mouse::Left)).unwrap();
         assert!(!app.coat().unwrap().materials[1].shown);
         app.desk_mut().terrain_undo_redo(true);
