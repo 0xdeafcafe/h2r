@@ -516,7 +516,7 @@ fn head(cx: &mut Cx<'_, '_>, ways: Option<&Arc<Ways>>, users: &[User]) {
             let on = players.iter().position(|(p, _)| Some(*p) == player).unwrap_or(names.len());
             bar::word(ui, HELD_BY);
             let tip = Tip::new(HELD_BY, "Who holds it, in your hands and in someone else's: a player, or whoever this level gives it to");
-            let combo = Combo::new("picture-seen-hands", tip, names.get(on).copied().unwrap_or(""), PLAYER_W).bar();
+            let combo = Combo::new("picture-seen-player", tip, names.get(on).copied().unwrap_or(""), PLAYER_W).bar();
             to = combo.choose(ui, &names, on).map(|n| players[n].0);
         }
     });
