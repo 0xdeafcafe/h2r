@@ -14,6 +14,7 @@ use crate::theme;
 use crate::ui::kit::button::{Button, ButtonKind};
 use crate::ui::kit::dialog::{Body, Foot};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::size;
@@ -60,51 +61,33 @@ pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
     let discard_label = discard_words(app.pending(), &list, discard_label);
     let closing_level = matches!(app.pending(), Some(Action::CloseDoc(Doc::Map)));
     let mut pick: Option<RowPick> = None;
-    d.body(|| {
-        let n = list.edits.len();
-        let edits = crate::app::frame::plural(n, "change", "changes");
-        if closing_level {
-            let level = app.doc_title(Doc::Map);
-            d.ask(&format!("{level} has changes that aren’t saved."), "Closing without saving loses the edits listed below.");
-        } else {
-            d.ask(&format!("Save {edits} before {what}?"), "Discard loses the changes listed below.");
-        }
+    d.body(|| layout::column(ui, |column| {
+        column.put(|_| {
+            let edits = crate::app::frame::plural(list.edits.len(), "change", "changes");
+            if closing_level {
+                let level = app.doc_title(Doc::Map);
+                d.ask(&format!("{level} has changes that aren’t saved."), "Closing without saving loses the edits listed below.");
+            } else {
+                d.ask(&format!("Save {edits} before {what}?"), "Discard loses the changes listed below.");
+            }
+        });
         // What this list's saves already wrote: Cancel does not take a written
         // file back, so the list says so.
         for receipt in &list.saved {
-            words::coloured(ui, theme::OK, format!("{} Saved {receipt}", theme::icon::CHECK));
+            column.put(|_| words::coloured(ui, theme::OK, format!("{} Saved {receipt}", theme::icon::CHECK)));
         }
         let notes = list.edits.iter().map(|edit| {
             usize::from(list.failure(edit).is_some()) + usize::from(list.review_failure(edit).is_some())
         }).sum::<usize>();
         let rows = list.edits.len() + notes;
-        d.well("##pending-edits", size::row() * rows as f32, || {
+        column.put(|_| d.well("##pending-edits", size::row() * rows as f32, || {
             for (i, edit) in list.edits.iter().enumerate() {
-                let id = format!("pending-edit-{i}");
-                let label = edit.label(app);
-                let hit = Row::new(&id, &label).list().does("Has options to save or review this change")
-                    .trail_on_hover(Icon::More, "More", "Shows ways to save or review this change").show(ui);
-                let asked = hit.trail || hit.at.asks_menu(ui);
-                if let Some(_menu) = menu::context_at(ui, &id, hit.at.rect(), asked) {
-                    if edit.saves_here() && MenuRow::from_label(&format!("Save###pending-save-{i}"))
-                        .does("Writes this edit to its file in the package").show(ui)
-                    {
-                        pick = Some(RowPick::Save(edit.clone()));
-                    }
-                    let review = edit.saved_by().unwrap_or("Opens this change in its editor");
-                    if MenuRow::from_label(&format!("Review###pending-review-{i}")).does(review).show(ui) {
-                        pick = Some(RowPick::Review(edit.clone()));
-                    }
-                }
-                if let Some(why) = list.failure(edit) {
-                    crate::ui::kit::words::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
-                }
-                if let Some(why) = list.review_failure(edit) {
-                    crate::ui::kit::words::note(ui, &format!("Review could not open it: {why}"), Some(theme::ERROR));
+                if let Some(asked) = edit_row(ui, app, &list, i, edit) {
+                    pick = Some(asked);
                 }
             }
-        });
-    });
+        }));
+    }));
     if let Some(pick) = pick {
         match pick {
             RowPick::Review(edit) => app.review_pending(&edit),
@@ -128,6 +111,33 @@ pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
             Foot::Does => Answer::Save,
         });
     }
+}
+
+fn edit_row(ui: &Ui, app: &App, list: &PendingList, i: usize, edit: &PendingEdit) -> Option<RowPick> {
+    let id = format!("pending-edit-{i}");
+    let label = edit.label(app);
+    let hit = Row::new(&id, &label).list().does("Has options to save or review this change")
+        .trail_on_hover(Icon::More, "More", "Shows ways to save or review this change").show(ui);
+    let asked = hit.trail || hit.at.asks_menu(ui);
+    let mut pick = None;
+    if let Some(_menu) = menu::context_at(ui, &id, hit.at.rect(), asked) {
+        if edit.saves_here() && MenuRow::from_label(&format!("Save###pending-save-{i}"))
+            .does("Writes this edit to its file in the package").show(ui)
+        {
+            pick = Some(RowPick::Save(edit.clone()));
+        }
+        let review = edit.saved_by().unwrap_or("Opens this change in its editor");
+        if MenuRow::from_label(&format!("Review###pending-review-{i}")).does(review).show(ui) {
+            pick = Some(RowPick::Review(edit.clone()));
+        }
+    }
+    if let Some(why) = list.failure(edit) {
+        words::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
+    }
+    if let Some(why) = list.review_failure(edit) {
+        words::note(ui, &format!("Review could not open it: {why}"), Some(theme::ERROR));
+    }
+    pick
 }
 
 /// The list's save: "Save all" over several rows; over one, the discard
