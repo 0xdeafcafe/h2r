@@ -1455,9 +1455,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_OBJECT_LIGHT,
-        "Read or set the light and brightness shared by Studio object previews. A name from lights picks one, null restores the backdrop default: Studio on Grid or Plain and a level spot on Level. Brightness is 25 to 400 percent, with 100 as the default. Both settings are saved. Small pictures use Studio at 100 percent",
-        r#"{"name?":"string (of lights, any case)|null","brightness?":"number (25 to 400 percent)|null (100 percent)"}"#,
-        r#"{"light":"string","brightness":"number (percent)","lights":"[{name, kind: studio|daylight|start|camera|world|saved, page, base, way, bright}]","waiting":"string|null (why the level gives none)"}"#,
+        "Read or set the light and brightness shared by Studio object previews. A name from lights picks one, null restores the backdrop default: Studio on Grid or Plain and a level spot on Level. Brightness defaults to auto, or takes 25 to 400 percent by hand. Both settings are saved. Small pictures use Studio with auto brightness",
+        r#"{"name?":"string (of lights, any case)|null","brightness?":"auto|number (25 to 400 percent)|null (auto)"}"#,
+        r#"{"light":"string","brightness":"auto|number (percent)","brightness_used":"number (percent)|null when unlit","lights":"[{name, kind: studio|daylight|start|camera|world|saved, page, base, way, bright}]","waiting":"string|null (why the level gives none)"}"#,
         r#"{"name":"Studio","brightness":125}"#,
     ),
     def(

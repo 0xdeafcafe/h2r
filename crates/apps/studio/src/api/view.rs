@@ -20,7 +20,7 @@ use super::params::vec3;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::Action;
-use crate::app::object_light::checked_brightness;
+use crate::app::object_light::{Brightness, checked_brightness};
 use crate::app::object_lights::Light as ObjectLight;
 use crate::viewport::StageAction;
 
@@ -702,7 +702,7 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
 
 /// `view.object_light`: the light the pictures of an object are in
 /// (`app::object_lights`) and their brightness. Null restores the backdrop's
-/// default light or 100% brightness.
+/// default light or Auto brightness.
 pub fn object_light(app: &mut App, p: &P) -> Reply {
     let _ = m::VIEW_OBJECT_LIGHT;
     let brightness = preview_brightness(p)?;
@@ -715,16 +715,20 @@ pub fn object_light(app: &mut App, p: &P) -> Reply {
     }
     Ok(json!({
         "light": app.object_light().name,
-        "brightness": app.preview_light.brightness,
+        "brightness": app.preview_light.brightness.json(),
+        "brightness_used": app.lit().then(|| app.preview_light.brightness.resolve(app.preview_auto_brightness)),
         "lights": app.object_light_choices().iter().map(ObjectLight::json).collect::<Vec<_>>(),
         "waiting": app.object_lights_wait(),
     }))
 }
 
-pub(super) fn preview_brightness(p: &P<'_>) -> Result<Option<f32>, agent_proto::RpcError> {
-    p.0.get("brightness").map(|_| {
-        let value = p.opt_f32("brightness")?.unwrap_or(crate::app::object_light::DEFAULT_BRIGHTNESS);
-        checked_brightness(value).map_err(|why| err(code::INVALID_PARAMS, why))
+pub(super) fn preview_brightness(p: &P<'_>) -> Result<Option<Brightness>, agent_proto::RpcError> {
+    p.0.get("brightness").map(|value| {
+        if value.is_null() || value.as_str().is_some_and(|s| s.eq_ignore_ascii_case("auto")) {
+            return Ok(Brightness::Auto);
+        }
+        let value = value.as_f64().ok_or_else(|| err(code::INVALID_PARAMS, "brightness must be auto or a percentage"))?;
+        checked_brightness(value as f32).map(Brightness::Manual).map_err(|why| err(code::INVALID_PARAMS, why))
     }).transpose()
 }
 

@@ -92,6 +92,31 @@ impl Piece {
         reach(self.model.model.vertices.iter().map(|v| v.position))
     }
 
+    /// Colour value of the original base maps, weighted by the world-space
+    /// area of their opaque triangles at rest. The quick preview's texture
+    /// lift and the camera play no part in this measurement.
+    pub fn base_value(&self) -> Option<f32> {
+        let native = &self.model;
+        let model = &native.model;
+        let (mut value, mut area) = (0.0, 0.0);
+        for draw in &model.draws {
+            let Some(&read) = native.base_value.get(&draw.material) else { continue };
+            let first = draw.first_index as usize;
+            let Some(indices) = model.indices.get(first..first + draw.index_count as usize) else { continue };
+            for triangle in indices.as_chunks::<3>().0 {
+                let [Some(a), Some(b), Some(c)] = triangle.map(|index| model.vertices.get(index as usize)) else { continue };
+                use crate::geometry::{cross, dot, sub};
+                let normal = cross(sub(b.position, a.position), sub(c.position, a.position));
+                let twice_area = dot(normal, normal).sqrt();
+                if twice_area.is_finite() {
+                    area += twice_area;
+                    value += twice_area * read;
+                }
+            }
+        }
+        (area > 0.0).then(|| value / area)
+    }
+
     pub fn triangles(&self) -> usize {
         self.model.model.indices.len() / 3
     }
@@ -385,7 +410,7 @@ fn edited_section(original: &Section, edit: &SectionEdit) -> Result<Section, Str
 pub struct Pickable {
     pub mode: TagId,
     geo: RenderModelGeometry,
-    decoded: HashMap<u16, Option<Image>>,
+    decoded: HashMap<u16, Option<(Image, f32)>>,
     /// The sections drawn in place of the map's ([`Self::set_edits`]).
     edited: Vec<(usize, Section)>,
 }
@@ -519,6 +544,19 @@ pub fn picked_model(
         geo.regions[i].permutations[k].lod_sections = lods;
     }
     built
+}
+
+/// Base texels are encoded for display. Give saturated colours some credit
+/// for their strongest channel. An opaque shader can use alpha for gloss.
+fn base_value(image: &Image) -> f32 {
+    let count = (image.rgba.len() / 4).max(1);
+    let stride = (count / 2048).max(1);
+    let (sum, samples) = image.rgba.as_chunks::<4>().0.iter().step_by(stride).fold((0.0, 0), |(sum, n), &[r, g, b, _]| {
+        let peak = f32::from(r.max(g).max(b));
+        let luma = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+        (sum + (0.55 * peak + 0.45 * luma) / 255.0, n + 1)
+    });
+    sum / samples.max(1) as f32
 }
 
 /// The least mean brightness (0..1) a preview's base map is lifted to. The
@@ -812,7 +850,7 @@ fn finish_cached<R: Read + Seek>(
     mode: TagId,
     mut model: Model,
     geo: &RenderModelGeometry,
-    decoded: &mut HashMap<u16, Option<Image>>,
+    decoded: &mut HashMap<u16, Option<(Image, f32)>>,
 ) -> Result<Piece, String> {
     if model.draws.is_empty() && model.transparents.is_empty() {
         return Err(NOTHING_TO_DRAW.into());
@@ -843,6 +881,7 @@ fn finish_cached<R: Read + Seek>(
         model.draws = std::mem::take(&mut model.transparents);
     }
     let mut base = HashMap::new();
+    let mut values = HashMap::new();
     let mut untextured = Vec::new();
     for m in model.materials() {
         let picture = match decoded.get(&m) {
@@ -856,15 +895,24 @@ fn finish_cached<R: Read + Seek>(
                     })?;
                     load::decode_image(map, files, surface.0, surface.1)
                 });
-                let picture = picture.map(lift_dark);
+                let picture = picture.map(|image| {
+                    let value = base_value(&image);
+                    (lift_dark(image), value)
+                });
                 decoded.insert(m, picture.clone());
                 picture
             }
         };
-        let image = picture.unwrap_or_else(|| {
-            untextured.push(m);
-            Image::solid(UNTEXTURED)
-        });
+        let image = match picture {
+            Some((image, value)) => {
+                values.insert(m, value);
+                image
+            }
+            None => {
+                untextured.push(m);
+                Image::solid(UNTEXTURED)
+            }
+        };
         base.insert(m, image);
     }
     Ok(Piece {
@@ -872,6 +920,7 @@ fn finish_cached<R: Read + Seek>(
             object: key,
             model,
             base,
+            base_value: values,
         },
         mode,
         untextured,

@@ -1361,6 +1361,22 @@ impl App {
         let bounds = framing.0;
         let posed_bounds = preview::posed_bounds(&piece, &nodes);
         let carried = self.model_carried(&setup, &piece, &nodes, &framing, &mut notes)?;
+        let visible = if state.shading == Shading::Textured
+            && !state.shape
+            && !state.wrap
+            && !state.bumps
+            && self.shown_tags().tag(piece.mode).is_some_and(|tag| framing::sword_at_rest(&tag.name, &piece))
+        {
+            let mut points = Vec::new();
+            framing::visible_opaque(&piece, &nodes, &mut points);
+            for thing in &carried.things {
+                framing::visible(&thing.piece, &thing.nodes, &mut points);
+            }
+            notes.push(framing::SWORD_BLADE_MISSING.to_owned());
+            std::sync::OnceLock::from(points)
+        } else {
+            Default::default()
+        };
         let source = self.model_view.source.as_ref().expect("read above");
         let markers = source
             .markers
@@ -1375,7 +1391,7 @@ impl App {
             things: carried.things,
             bounds: carried.bounds,
             reach: carried.reach,
-            visible: Default::default(),
+            visible,
             markers,
             entry,
             frame,

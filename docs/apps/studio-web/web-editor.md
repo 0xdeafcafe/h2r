@@ -515,7 +515,7 @@ Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. T
 
 Object previews share **Backdrop**, **Lit from** and **Brightness**.
 Grid and Plain default to Studio. Level defaults to the level's sun and sky.
-The browser remembers all three settings.
+Brightness starts on Auto and the browser remembers the mode.
 [Preview lighting](../studio/level-lights.md#the-light-of-an-objects-picture)
 
 ## One command set
