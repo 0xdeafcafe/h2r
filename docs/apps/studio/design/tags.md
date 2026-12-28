@@ -28,7 +28,7 @@ What each field type edits is in [tag-fields.md](../tag-fields.md).
 | Edits apply to | **Only here**, **Everywhere on this map** or **In every map**, with all that uses the tag ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)) | ⌥⌘E. The closed choice shows the level when it fits, otherwise **This map** |
 | Find a field | Results at the left of the form, including flag names | ⌘F. Up and Down walk them and the form follows |
 | Form, Bytes | The same field in the other view | ⌘⇧B |
-| Vehicle, Biped, Weapon | Its model and how it is put together | These three open on Form |
+| Vehicle, Biped, Weapon | Open its model from the whole-tag menu | These three open on Form. A narrow view switch also lists their editors |
 | Wave, Lips, Music, Lines, Structure | The sound, loop, dialogue or level structure in the same document | The view switch folds to a menu when space runs short |
 | … | Unsaved count, Changes, Running game, Ask Agent and actions for the whole tag | Copy a reference, open in World, import, export or keep a checkpoint |
 

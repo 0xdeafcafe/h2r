@@ -158,6 +158,8 @@ open on Form. Alt-click or Alt+Enter in a tag list always opens Form.
 `tag.view {tab, view}` and `tag.open {tab, view}` use the identifiers in
 `app::frame::tag_tabs`. Form is `data`, Bytes is `bytes`. A sound takes
 `wave` or `lips` and a weapon takes `overview` or `vr_poses` as its view.
+Vehicles, bipeds and weapons keep **Form** and **Bytes** together on the
+bar. The whole-tag menu opens the model and, for weapons, the VR poses.
 Alt+Cmd+1 to 5 follow the same order as the API, with the opening view
 first. `tag.view` reports the unsaved count on `changes` and the game
 and sending marks on `live`.

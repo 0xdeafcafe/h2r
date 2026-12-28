@@ -62,16 +62,24 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
     out
 }
 
+/// Object editors have their own screens. Keep the two views of the
+/// fields together and offer the other screens in the document menu.
+fn object_editor(link: &Link, lens: &str) -> bool {
+    matches!(&link.address, Address::Tag { key, .. } if matches!(&key.group.0, b"vehi" | b"bipd" | b"weap"))
+        && matches!(lens, "model" | "vr")
+}
+
 /// Draw the bar for tag `id` of `link`, at the cursor a tool sits at.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: View, bytes: &mut Bytes) {
     let ui = cx.ui;
     let bar = Area::here(ui, [cx.room[0], size::TOOL])
         .pad(Pad { right: space::icon() + space::icon(), ..Pad::default() });
     let views = views(link);
-    let words: Vec<(&str, &str)> = views.iter().map(|(w, does, _)| (*w, *does)).collect();
+    let narrow = bar.width() < size::RIGHT.1[1];
+    let order: Vec<_> = (0..views.len()).filter(|&n| narrow || !matches!(view, View::Form | View::Bytes) || !object_editor(link, views[n].2)).collect();
+    let words: Vec<_> = order.iter().map(|&n| (views[n].0, views[n].1)).collect();
     let on = views.iter().position(|(.., lens)| *lens == link.lens)
         .or_else(|| views.iter().position(|(.., lens)| *lens == view.id())).unwrap_or(0);
-    let narrow = bar.width() < size::RIGHT.1[1];
     let mut dock = Dock::new(ui, bar);
     dock.gap(space::icon());
     let more = dock.cut(Edge::Right, Len::Is(size::TOOL));
@@ -79,7 +87,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
     let search = (id.is_some() && matches!(view, View::Form | View::Bytes)).then(|| {
         let options = dock.cut(Edge::Right, Len::Is(size::TOOL));
         let width = if narrow { Len::Is(size::VALUE_ROW_INLINE) }
-            else { Len::Part { share: 0.2, least: size::COMBO_MIN, most: size::LIST_SIDE_MIN } };
+            else { Len::Part { share: 0.2, least: size::COMBO_MIN, most: size::FORM_INLINE_MIN + size::STRIP } };
         (dock.cut(Edge::Right, width), options)
     });
     if let Some(id) = id {
@@ -115,7 +123,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
             let tip = Tip::new("Shown as", "The tag's fields by name, or its bytes");
             Combo::new("tag-lens", tip, names[on], area.width()).bar().choose(ui, &names, on)
         } else {
-            tabs::switch(ui, "tag-lens", &words, on)
+            let keys: Vec<_> = order.iter().map(|i| format!("tag-lens-{i}")).collect();
+            let ids: Vec<_> = keys.iter().map(String::as_str).collect();
+            let active = order.iter().position(|&n| n == on).unwrap_or_default();
+            tabs::named(ui, "tag-lens", &ids, &words, active).map(|i| order[i])
         }
     }).flatten();
     if let Some(n) = picked.filter(|n| *n != on) {
@@ -155,6 +166,14 @@ pub(in crate::ui::screens) fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option
 /// The views of the tag, on the page of its kind: that page has no switch
 /// back to the form.
 fn shown_as(ui: &Ui, app: &mut App, link: &Link) {
+    if matches!(super::view_of(app), Some(View::Form | View::Bytes)) {
+        for (n, (words, does, lens)) in views(link).into_iter().enumerate() {
+            if object_editor(link, lens) && MenuRow::from_label(&format!("{words}###tag-lens-{n}")).does(does).show(ui) {
+                super::show(app, lens);
+            }
+        }
+        return;
+    }
     if super::view_of(app).is_some() || matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"sbsp") {
         return;
     }
