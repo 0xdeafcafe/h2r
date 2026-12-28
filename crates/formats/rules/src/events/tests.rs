@@ -1019,3 +1019,17 @@ fn the_block_is_the_events_lines_and_nothing_else() {
     let cut = written.replace("// ---- end of events ----", "");
     assert!(super::block(&cut).is_some_and(|b| b != block));
 }
+
+#[test]
+fn an_event_has_the_squads_it_waits_for_asks_about_and_sends() {
+    let spawn = |squad: &str| Action::SpawnSquad { squad: squad.into(), order: None };
+    let mut event = Event::new("In", Trigger::SquadDown { squad: "elites".into() }, vec![
+        spawn("grunts"),
+        Action::Checkpoint,
+        spawn("Elites"),
+        Action::Order { squad: "jackals".into(), order: "hold".into() },
+    ]);
+    event.conditions = vec![Condition::SquadBelow { squad: "brutes".into(), count: 2 }];
+    assert_eq!(event.squads(), ["elites", "brutes", "grunts", "jackals"]);
+    assert!(Event::new("Quiet", Trigger::RoundStart, vec![message("a")]).squads().is_empty());
+}

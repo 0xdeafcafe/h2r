@@ -86,6 +86,7 @@ script finds it by its name. An object with none is refused.
 | Part | Does |
 |---|---|
 | The four at the left of the bar | what a press on the picture puts in, below |
+| **Skill** | how many of each squad the picture says come out: Easy and Normal the squad's normal count, Legendary its legendary one, Heroic half of the two together, as the game's `squad_create` has them. A try keeps the game's own skill, which a script cannot set |
 | Try this event, Put the script back | [Try](#try) restarts the match with one event or restores the script |
 | Only this BSP | A located trigger puts an event in its BSP. Level-wide events and unresolved triggers stay visible. The status count follows the current BSP |
 | **Happens**, **Does** | the kind. One the level has nothing for is grey and says what is missing |
@@ -134,6 +135,12 @@ shows. What is pressed goes into the event as what the options bar says:
 | A press on nothing | clears the selection. The event stays as it is |
 | ⌘ and a press | adds to the selection, as in every tool |
 | Escape during a drag | nothing is added |
+
+The picked event's area and the level's squads it uses (`Event::squads`:
+what it waits for, asks about, sends, orders or removes) say their names where
+they stand, a squad with its count at **Skill**. A kit squad stands nowhere
+until it is placed, and with **Only this BSP** on a squad elsewhere is left
+out (`EventInput::names`).
 
 With **Door** in the options bar a drag draws nothing. With **Area** a press
 takes the area under the pointer, whatever stands in it.
@@ -184,7 +191,7 @@ of the script.
 | Call | What it does |
 |---|---|
 | `events.list {search?}` | the state, the events as values and in words, the findings, and the names and orders an event can use |
-| `events.select {event, action?}` | picks an event and a thing it does |
+| `events.select {event?, action?, skill?}` | picks an event and a thing it does, or the skill; answers the squads the event uses, counted at it |
 | `events.edit {op, event?, name?, value?, to?}` | `start`, `add`, `set`, `duplicate`, `remove`, `move`: one step |
 | `events.try {event?, back?}` | tries one, or puts the script back. `REFUSED` with no paired game |
 

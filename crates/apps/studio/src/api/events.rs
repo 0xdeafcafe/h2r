@@ -5,6 +5,7 @@
 
 use ::rules::events::{Event, Finding, Part, Resolver};
 use agent_proto::RpcError;
+use scenario_edit::encounters::Skill;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -23,9 +24,9 @@ const LIST: MethodDef = def(
 
 const SELECT: MethodDef = def(
     m::EVENTS_SELECT,
-    "Pick an event, and with action one of the things it does, as a click in the Events pane and in the Event pane do; event null picks none",
-    r#"{"event":"integer|null","action?":"integer|null"}"#,
-    r#"{"event":"integer|null","action":"integer|null"}"#,
+    "Pick an event, and with action one of the things it does, as a click in the Events pane and in the Event pane do; event null picks none, and left out keeps the one picked. skill is the Event tool's Skill: the squads the picked event uses are answered, and named in the picture, with how many come out at it. A try keeps the game's own skill",
+    r#"{"event?":"integer|null","action?":"integer|null","skill?":"easy|normal|heroic|legendary"}"#,
+    r#"{"event":"integer|null","action":"integer|null","skill":"easy|normal|heroic|legendary","squads":"[{index,name,count}]"}"#,
     r#"{"event":0}"#,
 );
 
@@ -135,11 +136,26 @@ fn list(app: &mut App, p: &P) -> Reply {
 
 fn select(app: &mut App, p: &P) -> Reply {
     level(app)?;
-    app.event_apply(EventAction::Select(p.opt_usize("event")?)).map_err(refusal)?;
+    if let Some(name) = p.opt_str("skill")? {
+        let skill = Skill::ALL.into_iter().find(|s| s.name().eq_ignore_ascii_case(name));
+        let skill = skill.ok_or_else(|| err(code::INVALID_PARAMS, format!("skill: no skill {name:?} (easy, normal, heroic, legendary)")))?;
+        app.event_apply(EventAction::Skill(skill)).map_err(refusal)?;
+    }
+    // Null picks none, which is not the same as left out.
+    if p.0.get("event").is_some() {
+        app.event_apply(EventAction::Select(p.opt_usize("event")?)).map_err(refusal)?;
+    }
     if p.has("action") {
         app.event_apply(EventAction::Pick(p.opt_usize("action")?)).map_err(refusal)?;
     }
-    Ok(json!({"event": app.events.selected, "action": app.events.action}))
+    let squads = app.event_squads().into_iter().map(|(index, name, count)| json!({"index": index, "name": name, "count": count}));
+    let squads: Vec<Value> = squads.collect();
+    Ok(json!({
+        "event": app.events.selected,
+        "action": app.events.action,
+        "skill": app.events.skill.name().to_ascii_lowercase(),
+        "squads": squads,
+    }))
 }
 
 fn edit(app: &mut App, p: &P) -> Reply {

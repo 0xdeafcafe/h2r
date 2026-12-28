@@ -12,7 +12,7 @@ use crate::theme::{self, Paint};
 use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
 
-const VIEW: f32 = 16.0;
+pub(crate) const VIEW: f32 = 16.0;
 const SIDES: [f32; 6] = [10.0, 12.0, 14.0, VIEW, 20.0, 24.0];
 const WIDTH: u32 = 1024;
 const GUTTER: u32 = 1;

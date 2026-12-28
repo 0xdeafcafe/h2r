@@ -15,6 +15,7 @@ use ::rules::events::{
 };
 use agent_proto::rules::ReloadMode;
 use scenario_edit::NameKind;
+use scenario_edit::encounters::Skill;
 use scenario_edit::event_names::LevelNames;
 
 use super::encounters::Refusal;
@@ -156,6 +157,8 @@ pub struct EventsTool {
     /// What a press on a thing of the level puts into the event.
     pub put: make::Put,
     pub view: EventsView,
+    /// The skill the squads are counted at.
+    pub skill: Skill,
     pub search: String,
     /// Why the last edit was refused, until one is taken.
     pub refused: Option<String>,
@@ -200,6 +203,8 @@ pub enum EventAction {
     /// `to` is its place once it is moved.
     Move { from: usize, to: usize },
     View(EventsView),
+    /// Count the level's squads as they come out at this skill.
+    Skill(Skill),
     /// Send the game the script with this event alone, which goes a second
     /// into the round.
     Try(usize),
@@ -241,8 +246,8 @@ impl App {
     /// placements changed.
     pub fn events_now(&mut self) -> Arc<EventsNow> {
         if self.events.world != Some(self.session.world_rev()) {
-            let (view, tried) = (self.events.view, self.events.tried.take());
-            self.events = EventsTool { world: Some(self.session.world_rev()), view, tried, ..EventsTool::default() };
+            let (view, skill, tried) = (self.events.view, self.events.skill, self.events.tried.take());
+            self.events = EventsTool { world: Some(self.session.world_rev()), view, skill, tried, ..EventsTool::default() };
         }
         self.sync_tags();
         self.sync_scripts();
@@ -370,6 +375,10 @@ impl App {
                 self.events.put = put;
                 return Ok(self.events.selected);
             }
+            EventAction::Skill(skill) => {
+                self.events.skill = skill;
+                return Ok(self.events.selected);
+            }
             EventAction::Start => return self.events_start(&now).map(|()| None),
             _ => {}
         }
@@ -451,7 +460,7 @@ impl App {
                 self.events.tried = None;
                 Ok(self.events.selected)
             }
-            EventAction::Start | EventAction::EndGesture | EventAction::View(_) | EventAction::Aim(_) => {
+            EventAction::Start | EventAction::EndGesture | EventAction::View(_) | EventAction::Aim(_) | EventAction::Skill(_) => {
                 unreachable!("done above")
             }
         }
@@ -470,6 +479,22 @@ impl App {
         if let Some(from) = starts.nth(i) {
             self.rules.go(from);
         }
+    }
+
+    /// The level's squads the picked event uses, by their place in the
+    /// scenario, with how many of each come out at [`EventsTool::skill`]. The
+    /// Firefight kit's stand nowhere until they are placed, and a name that is
+    /// no squad's is not one.
+    pub fn event_squads(&mut self) -> Vec<(usize, String, i16)> {
+        let now = self.events_now();
+        let Some(event) = self.events.selected.and_then(|i| now.list.events.get(i)) else { return Vec::new() };
+        let Some(state) = self.session.encounters().filter(|s| s.error.is_none()) else { return Vec::new() };
+        let squads = &state.now.squads;
+        let of = event.squads().into_iter().filter_map(|name| {
+            let i = squads.iter().position(|s| s.name().eq_ignore_ascii_case(name))?;
+            Some((i, squads[i].name(), squads[i].count(self.events.skill)))
+        });
+        of.collect()
     }
 
     fn event_here(&mut self) -> Result<Option<usize>, Refusal> {

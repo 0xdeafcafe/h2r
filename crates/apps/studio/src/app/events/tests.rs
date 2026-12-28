@@ -1,9 +1,11 @@
 //! The events of an invented level whose trigger volume is named `yard`.
 use ::rules::events::{Action as Does, Audience, Condition, Door, Event, Placing, Repeat, Ticks, Trigger, Who};
 use agent_proto::rules::{ReloadResult, Reloaded};
+use scenario_edit::encounters::{Target, Val};
 use scenario_edit::{BlockKind, Command, Value, fixture};
 
 use super::*;
+use crate::app::encounters::EncounterAction;
 use crate::app::level_file::tests::{Temp as LevelTemp, said};
 use crate::app::shell_tests::Temp;
 use crate::app::{Action, ToolKind};
@@ -510,9 +512,9 @@ fn starting_a_script_opens_the_one_the_level_has() {
     app.event_apply(EventAction::Start).unwrap();
     add(&mut app, enters("ambush"));
     app.dispatch(Action::Save);
-    // Another script took its place.
-    assert!(app.rules_replace(Replacement::Starter("slayer".into())).unwrap());
-    assert!(matches!(app.events_now().reading, Reading::BuiltIn(_)));
+    // Its tab was closed since.
+    app.rules.opened = false;
+    assert_eq!(app.events_now().reading, Reading::NoScript);
     app.event_apply(EventAction::Start).unwrap();
     assert_eq!(names(&mut app), ["ambush"]);
 }
@@ -539,4 +541,25 @@ fn what_was_typed_beside_the_events_is_not_the_levels_to_save() {
     let text = format!("{}\n// a note\n", app.rules.text);
     app.rules.set_text(text);
     assert!(app.rules.dirty() && !app.events_unsaved());
+}
+
+#[test]
+fn an_event_has_its_squads_counted_at_the_skill() {
+    let t = Temp::new("events-skill");
+    let mut app = started_on(&t, fixture::fixture_with_encounters_at_end());
+    let squad = app.session.encounters().unwrap().now.squads.iter().position(|s| s.name() == "elites").unwrap();
+    let fields = vec![("normal_count".to_owned(), Val::Int(3)), ("legendary_count".to_owned(), Val::Int(6))];
+    app.encounter_apply(EncounterAction::Set { target: Target::Squad(squad), fields }).unwrap();
+    let sends = Event { actions: vec![Does::SpawnSquad { squad: "Elites".into(), order: None }], ..enters("ambush") };
+    add(&mut app, sends);
+    let at = |app: &mut App, skill: Skill| {
+        app.event_apply(EventAction::Skill(skill)).unwrap();
+        app.event_squads()
+    };
+    assert_eq!(at(&mut app, Skill::Normal), [(squad, "elites".to_owned(), 3)]);
+    assert_eq!(at(&mut app, Skill::Heroic), [(squad, "elites".to_owned(), 4)]);
+    assert_eq!(at(&mut app, Skill::Legendary), [(squad, "elites".to_owned(), 6)]);
+    // No event is picked: no squad is named.
+    app.event_apply(EventAction::Select(None)).unwrap();
+    assert!(app.event_squads().is_empty());
 }

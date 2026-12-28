@@ -49,7 +49,9 @@ fn an_event_is_made_read_back_changed_and_undone() {
     assert!(rules.to_string().contains("on enter(yard"), "{rules}");
 
     let v = call(&mut api, &mut app, m::EVENTS_SELECT, json!({"event": 0, "action": 1}));
-    assert_eq!(v, json!({"event": 0, "action": 1}));
+    assert_eq!(v, json!({"event": 0, "action": 1, "skill": "normal", "squads": []}));
+    let v = call(&mut api, &mut app, m::EVENTS_SELECT, json!({"skill": "heroic"}));
+    assert_eq!((&v["event"], &v["skill"]), (&json!(0), &json!("heroic")), "the pick stays");
     let mut later = ambush();
     later["delay"] = json!(300);
     call(&mut api, &mut app, m::EVENTS_EDIT, json!({"op": "set", "event": 0, "value": later}));

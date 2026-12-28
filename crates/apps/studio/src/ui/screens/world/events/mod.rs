@@ -11,6 +11,7 @@ pub(super) mod summary;
 use std::sync::Arc;
 
 use ::rules::events::Action as Does;
+use scenario_edit::encounters::{Skill, Target};
 
 use super::hand::Hand;
 use crate::app::events::make::Put;
@@ -18,7 +19,9 @@ use crate::app::events::{EventAction, EventsNow, EventsView, Reading, words};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
 use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::{bar, feedback};
 use crate::ui::screens::game_type;
 use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
@@ -33,6 +36,9 @@ pub(super) fn follow(cx: &mut Cx<'_, '_>, index: usize, action: Option<usize>) {
     cx.actions.push(Action::Event(EventAction::Select(Some(index))));
     cx.actions.push(Action::Event(EventAction::Pick(action)));
 }
+
+/// The width of the bar's Skill.
+const SKILL: f32 = 88.0;
 
 /// The parts of the options bar: what a press puts in.
 const PUTS: [(Put, &str, Icon, &str, &str); 4] = [
@@ -85,6 +91,14 @@ impl Hand for Events {
             if Tool::new(id, icon, name, does).switch(cx.app.events.put == put).off(off.as_deref()).show(ui) {
                 cx.actions.push(Action::Event(EventAction::Aim(put)));
             }
+        }
+        bar::gap(ui);
+        bar::word(ui, "Skill");
+        let names = Skill::ALL.map(Skill::name);
+        let on = Skill::ALL.iter().position(|s| *s == cx.app.events.skill);
+        let tip = Tip::new("Skill", "Counts the squads in the picture as they come out at this skill. Try this event keeps the game's own");
+        if let Some(n) = Combo::new("event-skill", tip, cx.app.events.skill.name(), SKILL).bar().choose(ui, &names, on.unwrap_or(usize::MAX)) {
+            cx.actions.push(Action::Event(EventAction::Skill(Skill::ALL[n])));
         }
         bar::gap(ui);
         try_tools(cx);
@@ -166,6 +180,13 @@ impl Hand for Events {
         tool.put = cx.app.events.put;
         let event = cx.app.events.selected.and_then(|i| now.list.events.get(i));
         tool.area = event.and_then(|event| scope::area(cx.app, event));
+        let used = cx.app.event_squads();
+        let bsp = cx.app.bsp_now().filter(|_| cx.app.bsp_only());
+        let here = |i: usize| bsp.is_none() || cx.app.encounter_bsp(Target::Squad(i)).is_none_or(|at| Some(at) == bsp);
+        let squads = cx.app.session.encounters().map(|s| &s.now.squads);
+        cx.studio.viewport.tools.event.squads = used.into_iter().filter(|(i, ..)| here(*i))
+            .filter_map(|(i, name, count)| Some((squads?.get(i)?.centre()?, format!("{name} {count}"))))
+            .collect();
     }
 }
 
