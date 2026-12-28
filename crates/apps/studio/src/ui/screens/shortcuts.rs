@@ -31,6 +31,11 @@ pub(super) struct Shortcuts {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Return on Add bot or Remove", "Change seats in the current round"),
+    ("Return on Reload level", "Apply outstanding edits by restarting a supported game"),
+    ("Space on Spartan or Free cam", "Choose whose eyes show the running level"),
+    ("Space on Keep level open", "Keep a ready game loaded after Stop"),
+    ("Return on Sandbox and loadout", "Choose the setup for the next start"),
     ("Arrows on a gold end label", "Trim the start or end of the path"),
     ("Return on a path row", "Pick its recipe and take the Path tool"),
     ("Tab / Shift+Tab", "Volume: next or previous face over the picture"),

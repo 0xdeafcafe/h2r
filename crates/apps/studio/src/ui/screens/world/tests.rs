@@ -54,6 +54,26 @@ fn world_of(size: [f32; 2], name: &str, test: impl FnOnce(&mut Headless, &mut Ap
 }
 
 #[test]
+fn the_game_pane_lasts_one_round_and_changes_eyes_without_changing_the_tool() {
+    use crate::play::{camera::Mode, warm::PlayState};
+    world("world-round-drawer", |h, app| {
+        let tool = app.world_tool();
+        let player = "pane-world-game>###view-play-player";
+        assert!(h.scene.find(player).is_err());
+        app.pairing.play_state = PlayState::Playing;
+        frames(h, app, 5);
+        press(h, app, player);
+        assert_eq!(app.pairing.view.mode(), Mode::Player);
+        press(h, app, "pane-world-game>###view-play-editor");
+        assert_eq!(app.pairing.view.mode(), Mode::Editor);
+        assert_eq!(app.world_tool(), tool);
+        app.pairing.play_state = PlayState::Warm;
+        frames(h, app, 4);
+        assert!(h.scene.find(player).is_err());
+    });
+}
+
+#[test]
 fn a_level_opens_with_its_tools_its_options_and_its_panes() {
     world("world-parts", |h, _app| {
         for part in [

@@ -80,6 +80,17 @@ pub(super) fn pane(ui: &Ui, app: &App) -> ([f32; 2], [u32; 2]) {
     (room, std::array::from_fn(|i| (room[i] * scale[i]).round() as u32))
 }
 
+/// Draw the entire frame for the player's HUD. The editor camera can
+/// fill the pane, including when its frame has a margin for prediction.
+fn picture_layout(room: [f32; 2], frame: [u32; 2], scale: f32, whole: bool) -> ([f32; 2], [f32; 4]) {
+    use crate::play::pane_size;
+    if whole {
+        (pane_size::letterbox(room, frame), pane_size::WHOLE)
+    } else {
+        (room, pane_size::crop(room, frame, scale))
+    }
+}
+
 impl GameViewUi {
     /// Run before drawing, even with World hidden. The renderer keeps a
     /// reference of its own to every registered GPU texture. Dropping only
@@ -125,16 +136,10 @@ impl GameViewUi {
             return;
         }
         let cinema = super::frame::cinematics_in_front(app);
-        let (mut room, mut pane_px) = pane(ui, app);
-        // The original's own picture keeps its size and shape, with bars.
+        let (room, pane_px) = pane(ui, app);
         let screen = app.xbox_picture();
-        if let Some(px) = screen {
-            let whole = room;
-            room = crate::play::pane_size::letterbox(room, px);
-            pane_px = px;
-            let at = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos(std::array::from_fn(|i| at[i] + ((whole[i] - room[i]) * 0.5).floor()));
-        }
+        let pane_px = screen.unwrap_or(pane_px);
+        let whole = screen.is_some() || app.pairing.view.mode() == Mode::Player || app.pairing.input.captured();
         let still = intentionally_still(app, play);
         let Some(picture) = app.pairing.picture.as_mut() else { return };
         picture.show(now);
@@ -161,14 +166,12 @@ impl GameViewUi {
             // picture ends here.
             let drawn_cam = frame.camera;
             let number = frame.number;
-            // The game renders at the pane's pixels and fills the pane;
-            // until a frame of that size arrives the old one fills it
-            // cropped to the pane's shape: square pixels, no bars, never
-            // stretched (`pane_size::cover`).
+            // Ask for the pane's pixels even while fitting an old frame.
+            // The bars change as frames arrive, without feeding back into
+            // the resize request or cutting off the HUD.
             use crate::play::pane_size;
-            let wide = screen.is_none() && app.pairing.view.drawn().is_some() && pane_size::overscan(app);
-            let size = room;
-            let aspect = size[0] / size[1];
+            let wide = !whole && app.pairing.view.drawn().is_some() && pane_size::overscan(app);
+            let aspect = room[0] / room[1];
             let half_y = (app.session.camera().fov_y * 0.5).tan();
             let fit = &mut app.pairing.pane;
             let (wanted, scale) = if wide {
@@ -184,10 +187,20 @@ impl GameViewUi {
                 (pane_px, 1.)
             };
             fit.want(Some(wanted), now);
-            let crop = pane_size::crop(room, [w, h], scale);
+            let (size, crop) = picture_layout(room, [w, h], scale, whole);
             fit.rect = wide.then_some(crop);
             app.frame.world.drawn = Some(pane_size::Drawn::cropped(pane_px, [w, h], crop));
-            let origin = ui.cursor_screen_pos();
+            let at = ui.cursor_screen_pos();
+            let end = [at[0] + room[0], at[1] + room[1]];
+            let origin = if size != room {
+                picture::frame(ui, [at, end], theme::PICTURE_BACKING, None);
+                let origin = std::array::from_fn(|i| at[i] + (room[i] - size[i]) * 0.5);
+                ui.set_cursor_screen_pos(origin);
+                origin
+            } else {
+                at
+            };
+            let aspect = size[0] / size[1];
             // The editor camera moves in Studio at once: until the game's
             // frame of the new pose comes, the newest frame is redrawn as
             // seen from it (`play::predict`).
@@ -228,6 +241,9 @@ impl GameViewUi {
             }
             if !drew {
                 viewport.hide_surface();
+            }
+            if size != room {
+                touch::end_at(ui, [at[0], end[1]]);
             }
         } else {
             viewport.hide_surface();
@@ -279,6 +295,10 @@ impl GameViewUi {
             .as_ref()
             .and_then(|(drawn, now, _, _)| crate::play::predict::warp(drawn, now, w as f32 / h.max(1) as f32, crop));
         draw_picture(ui, texture, origin, size, crop, warp.as_deref());
+        if app.pairing.input.captured() {
+            viewport.hide_surface();
+            return Some(size);
+        }
         let hovered = ui.is_item_hovered();
         let camera = match (&warp, &prediction) {
             (Some(_), Some((_, _, pose, seen))) => picture_camera(*pose, Some(*seen), [w, h], crop),
@@ -675,6 +695,17 @@ fn palette_on_game(app: &App) -> bool {
     app.forge_game() && super::forge_palette::armed(app)
 }
 
+pub(in crate::ui) const CAPTURED_REASON: &str = "The game has the mouse and keys. Press Escape to release them";
+
+/// Choose a Play camera once the game has released the mouse and keys.
+pub(in crate::ui) fn choose_play_camera(app: &mut App, mode: Mode) -> bool {
+    if app.pairing.input.captured() || app.pairing.view.mode() == mode {
+        return false;
+    }
+    app.pairing.view.choose(mode, None);
+    true
+}
+
 /// Whether the picture's tools act: captured play keeps the mouse and
 /// keys, and only a pose Studio sent has a camera to aim them with.
 pub(crate) fn editable(captured: bool, posed: bool) -> bool {
@@ -726,7 +757,11 @@ fn edit(
             return false;
         }
         if hovered {
-            tips::says(ui, "Choose Free cam in the View list over the picture to edit in it");
+            match app.pairing.view.mode() {
+                Mode::Player => tips::says(ui, "Choose Free cam to edit the level"),
+                Mode::Editor => tips::says(ui, "Waiting for Free cam"),
+                Mode::Free => {}
+            }
         }
         return false;
     };
@@ -958,3 +993,24 @@ fn sampled_pointer(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn player_layout_fits_the_whole_hud_in_tall_and_wide_panes() {
+    use crate::play::pane_size::{Drawn, WHOLE};
+
+    let frame = [1280, 720];
+    for (room, expected) in [
+        ([640.0, 800.0], [640.0, 360.0]),
+        ([1200.0, 360.0], [640.0, 360.0]),
+        ([1280.0, 720.0], [1280.0, 720.0]),
+    ] {
+        let (size, uv) = picture_layout(room, frame, 1.0, true);
+        assert_eq!((size, uv), (expected, WHOLE));
+        assert!(Drawn::cropped(room.map(|side| side as u32), frame, uv).fits());
+    }
+    let room = [640.0, 800.0];
+    let (size, uv) = picture_layout(room, frame, 1.0, false);
+    assert_eq!(size, room);
+    assert!(!Drawn::cropped([640, 800], frame, uv).fits());
+}

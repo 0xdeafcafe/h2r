@@ -132,6 +132,8 @@ pub(super) struct World {
     /// The piece carried over the picture last frame: its model stands under
     /// the pointer.
     carried: Option<String>,
+    /// The play session supplies its drawer only during a round.
+    game: Option<fn(&mut Cx<'_, '_>)>,
     properties: Properties,
     go: goto::Go,
     colours: colours::Together,
@@ -156,6 +158,7 @@ impl Default for World {
             beside: Vec::new(),
             framing: None,
             carried: None,
+            game: None,
             properties: Properties::default(),
             go: Default::default(),
             colours: Default::default(),
@@ -170,13 +173,27 @@ impl Default for World {
 /// Why the tools rest while the game has the keyboard and the mouse.
 #[cfg(feature = "native")]
 fn playing(app: &App) -> Option<&'static str> {
-    app.pairing.input.captured().then_some("Release the game's keyboard and mouse first")
+    app.pairing.input.captured().then_some(crate::ui::game_view::CAPTURED_REASON)
 }
 
 /// No game runs beside the browser's.
 #[cfg(not(feature = "native"))]
 fn playing(_app: &App) -> Option<&'static str> {
     None
+}
+
+fn strip_tool(ui: &dear_imgui_rs::Ui, app: &mut App, hand: &dyn Hand, now: WorldTool) -> Option<ToolHit> {
+    let tool = hand.tool();
+    let off = playing(app).map(str::to_owned).or_else(|| app.world_tool_off(tool));
+    let part = Tool::new(tool.id(), hand.icon(), hand.name(), hand.does())
+        .key(Bound::Shell(Command::Take(tool)))
+        .on(tool == now)
+        .off(off.as_deref());
+    let hit = if hand.has_others() { part.more().answer(ui) } else { part.answer(ui) };
+    if hit.is_some() && let Err(why) = app.take_world_tool(tool) {
+        app.info(why);
+    }
+    hit
 }
 
 /// Whether the whole level is open in the Geometry tool.
@@ -330,7 +347,7 @@ impl World {
 
     /// Something of the window is carried over the picture.
     fn landing(&mut self, cx: &mut Cx<'_, '_>, a: [f32; 2], b: [f32; 2]) {
-        if !drag::carrying() {
+        if playing(cx.app).is_some() || !drag::carrying() {
             return;
         }
         if let Some(open) = level_drag::land(cx.ui, a, b) {
@@ -472,6 +489,11 @@ impl Screen for World {
         #[cfg(feature = "native")]
         {
             cx.studio.play.prepare_world(cx.app);
+            let running = view::in_play(cx.app) || cx.app.pairing.play_state == crate::play::warm::PlayState::Playing;
+            if running && self.game.is_none() {
+                self.bring = Some("game");
+            }
+            self.game = running.then_some(crate::ui::play::game_pane);
             self.follow_tab(cx);
         }
         #[cfg(feature = "native")]
@@ -480,7 +502,7 @@ impl Screen for World {
         #[cfg(not(feature = "native"))]
         self.follow_asides(cx);
         // Tab takes the Geometry tool here, and puts it away.
-        if cx.focused && WorldTool::Geometry.key().is_some() {
+        if playing(cx.app).is_none() && cx.focused && WorldTool::Geometry.key().is_some() {
             keys::hold_tab();
         }
         #[cfg(feature = "native")]
@@ -530,6 +552,9 @@ impl Screen for World {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
+        if self.game.is_some() {
+            panes.push(Pane::new("game", "Game", Icon::Play, Place::Right).size(size::RIGHT.0));
+        }
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
         panes.extend(colours::panes(app));
         panes
@@ -547,6 +572,11 @@ impl Screen for World {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             PROPERTIES => self.properties.draw(cx),
+            "game" => {
+                if let Some(draw) = self.game {
+                    draw(cx);
+                }
+            }
             _ if self.asides.draw(id, cx) => {}
             _ if self.colours.draw(id, cx) => {}
             _ => {
@@ -563,7 +593,8 @@ impl Screen for World {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
-        let _rests = crate::ui::kit::touch::disabled::off(ui, playing(cx.app));
+        let rests = playing(cx.app);
+        let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
         #[cfg(feature = "native")]
         let colours = colours::width(ui, cx.app);
         #[cfg(feature = "native")]
@@ -588,7 +619,9 @@ impl Screen for World {
             }
         });
         // The World's keys go on after a press here.
-        interact::viewport(ui);
+        if rests.is_none() {
+            interact::viewport(ui);
+        }
     }
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
@@ -602,19 +635,20 @@ impl Screen for World {
                 bar::strip_gap(ui);
             }
             group = Some(tool.group());
-            let off = rests.map(str::to_owned).or_else(|| cx.app.world_tool_off(tool));
-            let part = Tool::new(tool.id(), hand.icon(), hand.name(), hand.does()).key(Bound::Shell(Command::Take(tool))).on(tool == now).off(off.as_deref());
-            let hit = if hand.has_others() { part.more().answer(ui) } else { part.answer(ui) };
-            if hit.is_some()
-                && let Err(why) = cx.app.take_world_tool(tool)
-            {
-                cx.app.info(why);
-            }
+            let hit = strip_tool(ui, cx.app, hand.as_ref(), now);
             if hand.has_others() {
-                button::fly_out(ui, tool.id(), hit == Some(ToolHit::More), || hand.others(cx));
+                button::fly_out(ui, tool.id(), hit == Some(ToolHit::More), || {
+                    if rests.is_some() {
+                        ui.close_current_popup();
+                    } else {
+                        hand.others(cx);
+                    }
+                });
             }
         }
-        interact::viewport(ui);
+        if rests.is_none() {
+            interact::viewport(ui);
+        }
     }
 
     fn status(&self, app: &App) -> Status {
@@ -769,3 +803,76 @@ impl World {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "native"))]
+#[test]
+fn capture_blocks_the_rail_and_free_camera_until_released() {
+    use std::time::Instant;
+
+    use dear_imgui_rs::Condition;
+    use serde_json::Value;
+
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::play::camera::{Mode, Pose};
+    use crate::play::stage::Link;
+    use crate::play::testing::{Temp, editor};
+    use crate::ui::game_view;
+
+    struct Game;
+    impl Link for Game {
+        fn call(&mut self, method: &str, _: Value) -> Result<Value, String> {
+            assert!(matches!(method, "input.pad" | "render.view"), "{method}");
+            Ok(Value::Null)
+        }
+    }
+
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([400.0, 240.0], 1.0).unwrap();
+    let dir = Temp::new("world-captured-rail");
+    let mut app = editor(&dir);
+    app.take_world_tool(WorldTool::Move).unwrap();
+    let hand = hand::all().into_iter().find(|hand| hand.tool() == WorldTool::Rotate).unwrap();
+    let draw = |h: &mut Headless, app: &mut App| {
+        h.draw(|ui| {
+            ui.window("strip-world")
+                .position([0.0, 0.0], Condition::Always)
+                .size([320.0, 160.0], Condition::Always)
+                .build(|| {
+                    let now = app.world_tool();
+                    strip_tool(ui, app, hand.as_ref(), now);
+                });
+        }).unwrap();
+    };
+    let mut game = Game;
+    let now = Instant::now();
+    assert!(game_view::choose_play_camera(&mut app, Mode::Player));
+    let pair = &mut app.pairing;
+    pair.input.request_capture();
+    pair.input.drive(Some(&mut game), &mut pair.view, now).unwrap();
+    assert!(app.pairing.input.captured());
+    assert!(!game_view::choose_play_camera(&mut app, Mode::Editor));
+    assert_eq!(app.pairing.view.mode(), Mode::Player);
+
+    draw(&mut h, &mut app);
+    let (_, at) = h.scene.find("strip-world>##rotate").unwrap();
+    let click = |h: &mut Headless, app: &mut App| {
+        for down in [false, true, false] {
+            h.mouse(at, down);
+            draw(h, app);
+        }
+    };
+    click(&mut h, &mut app);
+    assert_eq!(app.world_tool(), WorldTool::Move);
+
+    let pair = &mut app.pairing;
+    pair.input.request_release();
+    pair.input.drive(Some(&mut game), &mut pair.view, now).unwrap();
+    assert!(!app.pairing.input.captured());
+    assert!(game_view::choose_play_camera(&mut app, Mode::Editor));
+    assert!(!game_view::editable(false, app.pairing.view.drawn().is_some()));
+    let pose = Pose::of(app.session.camera(), 16.0 / 9.0).unwrap();
+    app.pairing.view.step(&mut game, Some(pose)).unwrap();
+    assert!(game_view::editable(false, app.pairing.view.drawn().is_some()));
+    click(&mut h, &mut app);
+    assert_eq!(app.world_tool(), WorldTool::Rotate);
+}

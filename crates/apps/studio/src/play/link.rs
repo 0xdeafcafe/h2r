@@ -102,6 +102,8 @@ pub enum Purpose {
     Possession(u64),
     /// `bots.add` of a trained clanker (`play::clankers`).
     Seat,
+    /// A live bot roster read or change.
+    Roster(u64),
     /// One call of a tag tried in the game (`play::try_it`).
     Try(u64),
     /// One call of the VR section (`play::vr`): status, poll, enable, disable, pose or capture.

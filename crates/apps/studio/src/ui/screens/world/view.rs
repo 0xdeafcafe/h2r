@@ -13,8 +13,6 @@ use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldViewMenu;
 use crate::camera;
 #[cfg(feature = "native")]
-use crate::play::camera::Mode;
-#[cfg(feature = "native")]
 use crate::play::{Play, engine, presence::CameraMode};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -76,7 +74,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_prev
     use crate::ui::interact;
     use crate::app::shortcuts;
     let io = ui.io();
-    if (io.key_alt() || io.key_shift()) && !interact::text_active(ui)
+    let off = super::playing(cx.app);
+    if off.is_none() && (io.key_alt() || io.key_shift()) && !interact::text_active(ui)
         && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
         && !cx.studio.viewport.modal_active() && !cx.studio.viewport.looking()
         && cx.app.world.view_menu.is_none()
@@ -96,13 +95,18 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_prev
             }
         }
     }
-    let requested = cx.app.world.view_menu.take();
+    let requested = if off.is_none() { cx.app.world.view_menu.take() } else { None };
     let tip = Tip::new("Perspective", "Where the level is seen from, and how the camera moves")
         .key(Bound::Shell(Command::Tool("camera")));
     let perspective = Combo::new("world-view", tip, "Perspective", VIEW_W)
         .bar()
+        .off(off)
         .open(requested == Some(WorldViewMenu::Perspective));
     perspective.list(ui, || {
+        if off.is_some() {
+            ui.close_current_popup();
+            return;
+        }
         view_rows(cx);
         #[cfg(feature = "native")]
         if !separate_preview {
@@ -134,12 +138,19 @@ pub(in crate::ui::screens) fn show(cx: &mut Cx<'_, '_>) {
 
 fn show_control(cx: &mut Cx<'_, '_>, key: Bound, requested: bool) {
     let ui = cx.ui;
+    let off = super::playing(cx.app);
     let tip = Tip::new("Show", "What the picture shows of the level, and what it marks").key(key);
-    let show = Combo::new("world-show", tip, "Show", SHOW_W).bar().open(requested);
-    show.list(ui, || show_rows(cx));
+    let show = Combo::new("world-show", tip, "Show", SHOW_W).bar().off(off).open(requested);
+    show.list(ui, || {
+        if off.is_some() {
+            ui.close_current_popup();
+        } else {
+            show_rows(cx);
+        }
+    });
     // The combo is still the last item when its list is closed. Open it
     // against that item so the drag can continue into the grouped rows.
-    if !ui.is_popup_open("##world-show-list") && layer_actions::placement_drag_over(ui) {
+    if off.is_none() && !ui.is_popup_open("##world-show-list") && layer_actions::placement_drag_over(ui) {
         menu::open_below(ui, "##world-show-list", false);
     }
 }
@@ -202,7 +213,7 @@ fn view_rows(cx: &mut Cx<'_, '_>) {
         }
     }
     #[cfg(feature = "native")]
-    played_rows(cx);
+    follow_rows(cx);
     menu::rule(ui);
     let speed_tip = Tip::new("Flying speed", "How fast the free camera flies, in world units a second");
     menu::sub(ui, "view-speed", speed_tip.name, speed_tip.does, None, || {
@@ -257,40 +268,6 @@ fn view_rows(cx: &mut Cx<'_, '_>) {
 pub(crate) fn in_play(app: &App) -> bool {
     !app.pairing.held
         && app.pairing.link.as_deref().and_then(|l| l.own.as_ref()).is_some_and(|own| own.running)
-}
-
-/// Whose eyes the picture is seen with while the level is played, and who
-/// has the controller over it.
-#[cfg(feature = "native")]
-fn played_rows(cx: &mut Cx<'_, '_>) {
-    let ui = cx.ui;
-    if !in_play(cx.app) {
-        follow_rows(cx);
-        return;
-    }
-    menu::rule(ui);
-    menu::group(ui, "While you play");
-    let now = cx.app.pairing.view.mode();
-    let off = cx.app.pairing.input.captured().then_some("The game has the mouse and the keys: press Escape first");
-    for mode in Mode::PLAY {
-        let does = match mode {
-            Mode::Player => "What the player sees. Click the picture to play",
-            _ => "Flies round the level while the game runs",
-        };
-        if MenuRow::new(&format!("view-play-{}", mode.name()), mode.label()).does(does).radio(mode == now).off(off).show(ui) && mode != now {
-            cx.app.pairing.view.choose(mode, None);
-        }
-    }
-    let Some(game) = crate::pads::shared(cx.app) else { return };
-    menu::rule(ui);
-    for (id, words, does, on) in [
-        ("view-pad-camera", "Controller flies the camera", "Menu or Options on it gives it to the game", !game),
-        ("view-pad-game", "Controller plays the game", "Menu or Options on it takes it back", game),
-    ] {
-        if MenuRow::new(id, words).does(does).radio(on).show(ui) && !on {
-            cx.actions.push(Action::HandOverController);
-        }
-    }
 }
 
 /// A connected game's stream can carry a player or game camera to follow.

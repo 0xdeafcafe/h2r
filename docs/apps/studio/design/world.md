@@ -24,6 +24,10 @@ click does. Everything else stays put. The frame round it is
 
 ## World shortcuts
 
+While playing, the **Game** pane shows who has the keys, the game’s
+answers to edits, bots and what Stop keeps. **Next start** holds the
+launch choices. See [the game view](../game-view.md#bots).
+
 Shift+P takes Place and brings Pieces forward. Option+C opens Perspective
 at the bar, with framing, flying speed, lens and connected camera modes.
 Option+V opens Show. Use a layer's menu to solo it or restore the other
