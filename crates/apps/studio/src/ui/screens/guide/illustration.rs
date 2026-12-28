@@ -6,35 +6,36 @@ use super::first::Pictures;
 use crate::app::guide::{Line, Section, Topic};
 use crate::ui::kit::prose;
 use crate::theme;
+use crate::ui::kit::layout::{self, Area, Column, Dock, Edge, Len, Pad};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, line};
+use crate::ui::kit::touch::line;
 use crate::ui::kit::waveform::Band;
 use crate::ui::screens::home::Pen;
 use crate::ui::shell::Cx;
 
-pub(super) fn topic(cx: &mut Cx<'_, '_>, pen: &mut Pen, topic: &Topic) {
+pub(super) fn topic(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, topic: &Topic) {
     let ui = cx.ui;
     if topic.id == "sound" && cx.app.guide_page() == crate::app::guide::START {
-        pen.put(ui, |w| Band::Preview.show(ui, &SPRING, [w, 150.0]));
+        column.band(size::SCREEN_STRIP[0], |area| Band::Preview.show(ui, &SPRING, area.size()));
     } else if matches!(topic.id, "sound" | "voice") {
         let voice = topic.id == "voice";
-        let height = (pen.w * 0.25).clamp(54.0, 100.0);
-        waves(ui, pen, voice, height);
+        waves(ui, column, voice, size::LEVEL_PICTURE);
     } else if let Some(shown) = Pictures::read(cx.app).of(cx, topic.picture()) {
-        pen.put(ui, |w| prose::plate(ui, Some(shown), crate::ui::guide::icon(topic.page), [w, (w * 0.5).round().min(300.0)]));
+        let height = (column.width() * 0.5).round().min(size::DIALOG_PREVIEW);
+        column.band(height, |area| prose::plate(ui, Some(shown), crate::ui::guide::icon(topic.page), area.size()));
     } else {
         if cx.app.guide_page() == crate::app::guide::START {
-            pen.put(ui, |w| prose::thing(ui, crate::ui::guide::icon(topic.page), topic.name, "", w));
+            column.put(|w| prose::thing(ui, crate::ui::guide::icon(topic.page), topic.name, "", w));
         }
         return;
     }
-    pen.gap(space::WORD);
+    column.space(space::WORD);
 }
 
-fn waves(ui: &dear_imgui_rs::Ui, pen: &mut Pen, voice: bool, height: f32) {
+fn waves(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, voice: bool, height: f32) {
     let (name, peaks) = if voice { ("Attack", &VOICE) } else { ("Spring", &SPRING) };
-    pen.put(ui, |w| prose::thing(ui, super::Icon::Sound, name, "Example", w));
-    pen.put(ui, |w| Band::Preview.show(ui, peaks, [w, height]));
+    column.put(|w| prose::thing(ui, super::Icon::Sound, name, "Example", w));
+    column.band(height, |area| Band::Preview.show(ui, peaks, area.size()));
 }
 
 /// Keep the editor's names with the numbered parts, even after a rewrite
@@ -45,12 +46,13 @@ pub(super) fn parts(cx: &mut Cx<'_, '_>, pen: &mut Pen, section: &Section) -> bo
     }
     let ui = cx.ui;
     let across = prose::names_across(pen.w);
-    let stride = ((pen.w + space::EDGE) / across as f32).floor();
     for (row, group) in section.lines.chunks(across).enumerate() {
+        let cells = pen.put(ui, |width| Area::here(ui, [width, size::ROW]).columns(&vec![Len::REST; across], space::EDGE));
         let mut bottom = pen.y;
-        for (i, line) in group.iter().enumerate() {
+        for (i, (line, cell)) in group.iter().zip(cells).enumerate() {
             if let Line::Named { name, about } = line {
-                let mut column = Pen { x: pen.x + i as f32 * stride, y: pen.y, w: stride - space::EDGE };
+                let [x, y] = cell.corners().0;
+                let mut column = Pen { x, y, w: cell.width() };
                 column.put(ui, |w| prose::step(ui, row * across + i, name, about, w));
                 bottom = bottom.max(column.y);
             }
@@ -119,8 +121,8 @@ const VOICE: [[i16; 2]; 192] = [
 
 /// Where each numbered part sits in the Sound editor. These are labels,
 /// never a second set of controls that appear to play or edit the examples.
-pub(super) fn sound(ui: &dear_imgui_rs::Ui, pen: &mut Pen, section: &Section) -> bool {
-    if pen.w < 640.0 || section.lines.len() != 8 {
+pub(super) fn sound(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, section: &Section) -> bool {
+    if column.width() < size::DIALOG_CREATION || section.lines.len() != 8 {
         return false;
     }
     let names: Vec<_> = section.lines.iter().filter_map(|line| match line {
@@ -130,37 +132,40 @@ pub(super) fn sound(ui: &dear_imgui_rs::Ui, pen: &mut Pen, section: &Section) ->
     if names.len() != 8 || names[0] != "The bar" || names[7] != "Status bar" {
         return false;
     }
-    let label = |pen: &mut Pen, n: usize| {
-        pen.put(ui, |w| prose::step(ui, n, "", &format!("*{}*", names[n]), w));
-        pen.gap(space::WORD);
+    let label = |column: &mut Column<'_>, n: usize| {
+        column.put(|w| prose::step(ui, n, "", &format!("*{}*", names[n]), w));
+        column.space(space::WORD);
     };
-    const SOUND_HEIGHT: f32 = 400.0;
-    let bounds = [[pen.x, pen.y], [pen.x + pen.w, pen.y + SOUND_HEIGHT]];
-    let draw = theme::paint();
-    fill(&draw, bounds[0], bounds[1], t::WINDOW);
-    line(&draw, bounds[0], bounds[1], t::LINE);
-    let inset = pen.inside(space::EDGE);
-    let side = size::LEFT.0;
-    let mut tracks = Pen { y: inset.y + space::EDGE, w: inset.w - side, ..inset };
-    let mut properties = Pen { x: inset.x + tracks.w + space::EDGE, w: side - space::EDGE, ..tracks };
-    let mut change = Pen { x: tracks.x + tracks.w * 0.5, w: tracks.w * 0.5, ..tracks };
-    label(&mut tracks, 0);
-    label(&mut change, 1);
-    tracks.y = tracks.y.max(change.y);
-    label(&mut tracks, 2);
-    waves(ui, &mut tracks, false, 72.0);
-    tracks.gap(space::WORD);
-    label(&mut tracks, 3);
-    waves(ui, &mut tracks, true, 72.0);
-    for n in 4..7 {
-        label(&mut properties, n);
-        if let Line::Named { about, .. } = section.lines[n] {
-            properties.put(ui, |w| prose::say(ui, crate::ui::kit::tokens::LABEL, about, w));
-        }
-        properties.gap(space::EDGE);
-    }
-    let mut foot = Pen { y: bounds[1][1] - size::STATUS - space::WORD, ..inset };
-    label(&mut foot, 7);
-    pen.y = bounds[1][1] + 2.0 * space::EDGE;
+    column.band(size::FORM_W, |diagram| {
+        let (a, b) = diagram.paint(t::WINDOW).corners();
+        line(&theme::paint(), a, b, t::LINE);
+        let mut dock = Dock::new(ui, diagram.pad(Pad::all(space::EDGE)));
+        dock.gap(space::EDGE);
+        let foot = dock.cut(Edge::Bottom, Len::Is(size::STATUS));
+        let side = dock.cut(Edge::Right, Len::Is(size::LEFT.0));
+        dock.fill(|area| {
+            layout::column_wide(ui, area.width(), |tracks| {
+                tracks.put(|width| layout::across(ui, [width, size::PANE_TOOLS], &[Len::REST; 2], space::EDGE, |n, cell| {
+                    layout::column_wide(ui, cell.width(), |part| label(part, n));
+                }));
+                label(tracks, 2);
+                waves(ui, tracks, false, size::VALUE_ROW_NUMBER);
+                tracks.space(space::WORD);
+                label(tracks, 3);
+                waves(ui, tracks, true, size::VALUE_ROW_NUMBER);
+            });
+        });
+        side.draw(ui, |area| layout::column_wide(ui, area.width(), |properties| {
+            for n in 4..7 {
+                label(properties, n);
+                if let Line::Named { about, .. } = section.lines[n] {
+                    properties.put(|w| prose::say(ui, t::LABEL, about, w));
+                }
+                properties.space(space::EDGE);
+            }
+        }));
+        foot.draw(ui, |area| prose::step(ui, 7, "", &format!("*{}*", names[7]), area.width()));
+    });
+    column.space(space::EDGE);
     true
 }
