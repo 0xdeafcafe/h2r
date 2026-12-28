@@ -145,6 +145,9 @@ impl VehicleState {
 /// roles marked **S** are read from use, not from a name.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BipedState {
+    /// The posture requested at the previous animation update (0x41c55).
+    /// A blocked head can force it even after the player releases crouch.
+    pub next_crouch: bool,
     /// `+0x424`: bit 0 airborne (the jump `0x4b170` sets it and refuses
     /// while it is set), bit 1 a second state `0x4c980` counts (**S**).
     pub flags: u32,
@@ -306,6 +309,7 @@ impl Default for BipedState {
     /// A biped on no surface, no flags set.
     fn default() -> Self {
         BipedState {
+            next_crouch: false,
             flags: 0,
             turn_mode: 0,
             ground: u32::MAX,
@@ -404,6 +408,7 @@ impl H1Object {
             }
             Body::Biped(b) => {
                 w.u8(1);
+                w.u8(u8::from(b.next_crouch));
                 w.u32(b.flags);
                 w.u8(b.turn_mode);
                 w.u32(b.ground);
@@ -482,6 +487,11 @@ impl H1Object {
                 })
             }
             1 => Body::Biped(BipedState {
+                next_crouch: match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(RestoreError::Corrupt { kind: crate::store::KIND, what: "invalid biped posture" }),
+                },
                 flags: r.u32()?,
                 turn_mode: r.u8()?,
                 ground: r.u32()?,

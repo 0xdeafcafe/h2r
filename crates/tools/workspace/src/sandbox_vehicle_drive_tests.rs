@@ -921,5 +921,95 @@ fn the_physics_a_taken_vehicle_is_offered_are_its_roles_then_its_types() {
     assert!(offered("ghost").unwrap_err().to_string().contains("no vehicle of its type"));
 }
 
+/// Check the declared inventory, not just the units a particular level
+/// spawns. Read the actual import on each run. Include alternate tags and
+/// campaign player shapes that are not multiplayer roles.
+#[test]
+#[ignore = "requires H2_DATA with all three games imported"]
+fn every_shipped_unit_has_halo1_movement_after_a_rules_override() {
+    use crate::sandbox::{checkout_dirs, read_dirs, resolve_in};
+    use h1_sim::drive_facets::{Halo1Drive, Halo1Maker};
+    use sim_objects::movement::{route, Data, Kind, MovementModel::Halo1, Route};
+    use tags::repo::TagRepo;
+
+    crate::register_games();
+    let data = std::env::var_os("H2_DATA").expect("set H2_DATA to the imported disc store's parent");
+    let store = content::store::tags_root(std::path::Path::new(&data));
+    let recipes = read_dirs(&checkout_dirs(&std::env::current_dir().unwrap()).unwrap()).unwrap();
+    let resolved = resolve_in(recipes.clone(), &store).unwrap();
+    let mut steps = sim_objects::steps::MovementSteps::default();
+    h1_sim::seam::register_in(&mut steps);
+    let mut failures = Vec::new();
+    let mut keys = BTreeSet::new();
+    for game in ["halo1", "halo2", "halo3"] {
+        let recipe = recipes.iter().find(|r| r.id == game).unwrap();
+        for (row, key) in recipe.named() {
+            if key.group == FourCC(*b"vehi") || (row.starts_with("player.") && key.group == FourCC(*b"bipd")) {
+                keys.insert(key);
+            }
+        }
+        for subject in crate::facets::subjects(recipe, true) {
+            if subject.kind == "vehicle" { keys.insert(subject.object); }
+        }
+    }
+    let repo = TagRepo::open(&store).unwrap();
+    for key in repo.scan().unwrap() {
+        let name = key.path.to_ascii_lowercase();
+        if key.group == FourCC(*b"vehi") || (key.group == FourCC(*b"bipd")
+            && ["masterchief", "arbiter", "elite", "brute"].iter().any(|word| name.contains(word))) {
+            keys.insert(key);
+        }
+    }
+    for (game, stem) in [("halo1", "halo1/bloodgulch"), ("halo2", "coagulation"), ("halo3", "halo3/guardian")] {
+        let level = crate::level_sandbox::level_ref(&store, stem).unwrap();
+        let drives = Drives { readers: vec![&Halo1Drive], makers: vec![&Halo1Maker] };
+        let mut source = SandboxSource::new_with_drives(TagRepo::open(&store).unwrap(), resolved.clone(),
+            game, level.scenario, level.globals, drives).unwrap();
+        for key in &keys {
+            let mut check = || -> Result<String, String> {
+                let tag = source.read(key).map_err(|e| e.to_string())?.ok_or("missing from import")?;
+                let format = tag.tree().ok_or("unresolved alias")?.format;
+                let biped = key.group == FourCC(*b"bipd");
+                if !biped {
+                    let rec = decode(def_of(key.group).unwrap(), &tag).map_err(|e| e.to_string())?;
+                    if matches!(rec.at("vehicle_type"), Some(Val::Enum(6) | Val::Int(6))) {
+                        return Ok("turret (no drive)".into());
+                    }
+                }
+                if !Halo1Maker.ready(&tag, &mut |k| source.read(k))? {
+                    return Err("missing or unusable movement record".into());
+                }
+                let (_, record) = Halo1Maker.binding(&tag).ok_or("no marker")?;
+                let record = source.read(&record).map_err(|e| e.to_string())?.ok_or("missing record")?;
+                let mut host = routing::Host::new(&tag, &record);
+                let (kind, data) = if biped {
+                    let claim = steps.claim(Halo1, Kind::Biped, format);
+                    let globals = h1_sim::lookup::player_record(&host, routing::UNIT);
+                    (Kind::Biped, Data { claim, globals, native: false })
+                } else {
+                    for scripted in [false, true] {
+                        if steps.vehicle_model(Halo1, scripted, format, true) != Halo1 {
+                            return Err(format!("wrong driver under halo1 (scripted={scripted})"));
+                        }
+                    }
+                    let (driver, data) = steps.vehicle_claim(Halo1, routing::UNIT, &mut host);
+                    if driver != Halo1 { return Err(format!("claimed by {driver}")); }
+                    (Kind::Vehicle, data)
+                };
+                if route(Halo1, kind, data) != Route::Registered(Halo1) {
+                    return Err("would fall back".into());
+                }
+                Ok(source.drive_outcome(key).unwrap_or_else(|| format!("{kind:?} movement record")))
+            };
+            match check() {
+                Ok(driver) => eprintln!("{game} -> halo1  {key}  {driver}"),
+                Err(why) => failures.push(format!("{game} -> halo1  {key}  {why}")),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+#[path = "sandbox_drive_route.rs"]
+mod routing;
 #[path = "sandbox_compiled_drive_tests.rs"]
 mod compiled;

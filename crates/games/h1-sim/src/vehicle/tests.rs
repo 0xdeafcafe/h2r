@@ -605,3 +605,11 @@ fn a_wheeled_vehicle_under_throttle_drives_forward() {
     let t = state(&o).travel[0];
     assert!((0.0..1.0).contains(&t), "within the circumference: {t}");
 }
+
+#[test]
+fn a_stationary_graph_without_speed_limits_gets_a_finite_engine_weight() {
+    let v = Vehicle { maximum_forward_speed: 0.0, maximum_reverse_speed: 0.0, ..words(Type::Turret) };
+    let event = pose(&VehicleState::at_rest(0), &v, &bare(), None, (&upright(0.0), 0.0, 0.0));
+    let StepEvent::Pose { engine, .. } = event else { panic!("missing pose") };
+    assert_eq!(engine, 0.0);
+}

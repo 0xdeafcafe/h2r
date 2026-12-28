@@ -72,6 +72,8 @@ mod rider;
 mod seat_modes;
 mod templates;
 mod vehicle_drive;
+mod package_movement;
+pub(crate) use package_movement::{finish_units, unbound_units};
 mod weapon_modes;
 pub use dual_wield::{DualBiped, DualModes, DualWield, Retargeted};
 pub use prompt_text::PromptGap;
@@ -2848,6 +2850,7 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         let mut result = self.read_unstyled(key)?;
         if let Some(tag) = result.as_mut() {
             self.design.apply(tag).map_err(|why| self.fail(key, why))?;
+            self.prepare_movement(tag)?;
         }
         Ok(result)
     }

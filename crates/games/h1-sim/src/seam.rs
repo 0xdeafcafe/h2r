@@ -341,6 +341,14 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
     if answer == Some(Step::Ran) {
         // The game's local random moved on for every biped.
         store.seed = frame.local_seed;
+        store.landing.remove(&object);
+        for action in &live.actions {
+            match action {
+                crate::host::Action::FallingDamage(scale) => { store.landing.insert(object, *scale); }
+                crate::host::Action::TerminalDamage => { store.landing.insert(object, -1.0); }
+                _ => {}
+            }
+        }
     }
     match (lent, answer) {
         (false, _) | (true, None) => return Err(NO_STRUCTURE),
@@ -387,7 +395,9 @@ pub fn tick(
         let gap = h1o.pose.as_ref().map(|p| reconcile::gap(p, head, phys));
         let did = reconcile::reconcile(&mut h1o.pose, &mut h1o.flags, head, phys);
         reconcile::note(h1o.handle, did, gap);
-    } else if h1o.pose.is_none() {
+    } else {
+        // The parent places the object every tick. A cached world pose
+        // belongs to the old attachment, including on the release tick.
         h1o.pose = Some(reconcile::pose_of(head, phys));
     }
     // Halo 2's hover (`vehicle_hover`, the end of a
@@ -455,10 +465,14 @@ pub fn publish(h1o: &H1Object, read: &Read) {
 /// The agent API's reading of a Halo 1 object (`h1`): its vehicle state.
 fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, steps::Field)>> {
     use steps::Field::{Float, Int};
-    let o = store.downcast_ref::<H1Store>()?.get(handle)?;
+    let store = store.downcast_ref::<H1Store>()?;
+    let o = store.get(handle)?;
     let mut fields = vec![("entry", Int(i64::from(o.entry))), ("flags", Int(i64::from(o.flags)))];
     if let Body::Vehicle(v) = &o.body {
         let n = reconcile::noted(handle).unwrap_or_default();
+        let names = ["suspension_0", "suspension_1", "suspension_2", "suspension_3",
+            "suspension_4", "suspension_5", "suspension_6", "suspension_7"];
+        fields.extend(names.into_iter().zip(v.suspension).map(|(name, byte)| (name, Int(i64::from(byte)))));
         fields.extend([
             ("speed", Float(f64::from(v.speed))),
             ("slide", Float(f64::from(v.slide))),
@@ -500,6 +514,10 @@ fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, s
                 ("pose_up_z", Float(f64::from(p.up[2]))),
             ]);
         }
+    }
+    if let Body::Biped(b) = &o.body {
+        fields.push(("landing_damage", Float(f64::from(store.landing.get(&handle).copied().unwrap_or_default()))));
+        fields.push(("biped_flags", Int(i64::from(b.flags))));
     }
     Some(fields)
 }

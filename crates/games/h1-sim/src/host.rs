@@ -13,7 +13,7 @@
 //! | aim (`+0x1ec`) | the unit's aim, which Halo 2's unit update (`c60c0`) turns toward the desired aim as Halo 1's does |
 //! | control flags | bit 0 the crouch request, bit 1 the jump request, bit 5 the actor's precise facing, bit 7 the melee press on the tick Halo 2's melee action begins |
 //! | animation turn (`+0x253`) | the moving turn for a grounded actor with a precise facing request, otherwise idle |
-//! | animation state (`+0x257`) | [`base_state`] of the combat stance with the crouch request: 3 crouching, else 2 standing |
+//! | animation state (`+0x257`) | [`base_state`] of the combat stance with the previous animation request: 3 crouching, else 2 standing |
 //! | crouch, stun | as they are |
 //! | player, its speed | 0 for a player's biped, -1 for none; the player's speed factor |
 //! | root motion | the playing animation's root motion (forward, left, up a frame), no yaw |
@@ -111,10 +111,9 @@ pub fn frame(m: &Motion) -> Frame {
         throttle: m.throttle,
         aim: m.aim,
         control_flags,
-        // Halo 1 sets the state at the end of the tick (`0x41c55`) for the
-        // next tick's step to read; the host's crouch request is this
-        // tick's, so the state follows it a tick sooner.
-        animation_state: base_state(COMBAT, m.crouch_held, -1, false, false) as u8,
+        // The first step starts standing. Subsequent steps take the state
+        // left by 0x41c55, independently of this tick's control flags.
+        animation_state: base_state(COMBAT, false, -1, false, false) as u8,
         // A stationary turn requests a clip whose yaw the host does not supply.
         // For explicit body turns use the moving turn mode (4..=7) so 0x48638
         // turns by the biped's authored speed even at zero throttle.
@@ -239,7 +238,8 @@ impl Stages for Live {
     fn after(&mut self, _: &mut Biped, _: &Definition, _: &mut Requests) -> Result<(), &'static str> {
         Ok(())
     }
-    fn animation(&mut self, _: &mut Biped, _: &Requests) -> Result<bool, &'static str> {
+    fn animation(&mut self, b: &mut Biped, requests: &Requests) -> Result<bool, &'static str> {
+        b.state.next_crouch = requests[1] != 0;
         // `0x41d54`: only the leap's state `0x27` launches, and no live
         // biped leaps (the AI is Halo 2's).
         Ok(false)
@@ -331,9 +331,9 @@ pub fn step_object(
     stages: &mut dyn Stages,
     world: &mut dyn World,
 ) -> Step {
-    if !matches!(object.body, Body::Biped(_)) {
+    let Body::Biped(state) = &object.body else {
         return Step::Unported(biped::NO_FRAME);
-    }
+    };
     let globals = match globals(read, difficulty) {
         Some(g) => g,
         None if frame.player != u32::MAX => return Step::Unported(NO_PLAYER_INFORMATION),
@@ -342,6 +342,7 @@ pub fn step_object(
     let Some(tag) = biped::drive::Tag::of(read) else {
         return Step::Unported(biped::drive::NO_TAG);
     };
+    frame.animation_state = base_state(COMBAT, state.next_crouch, -1, false, false) as u8;
     let mut walk = biped::Walk { tag, globals, handle: object.handle, host: stages };
     biped::step(object, read, frame, &globals, &mut walk, world)
 }
@@ -454,6 +455,7 @@ mod tests {
         let mut live = Live::default();
         let mut walk = biped::Walk { tag, globals, handle: 7, host: &mut live };
         let mut b = Biped { frame: frame(m), state: *state };
+        b.frame.animation_state = base_state(COMBAT, state.next_crouch, -1, false, false) as u8;
         state.kept.load(&mut b.frame);
         biped::update(&mut b, &def, &globals, &mut walk, world).expect("the step runs");
         b.state.kept = crate::state::Kept::keep(&b.frame);
@@ -602,9 +604,26 @@ mod tests {
     }
 
     #[test]
-    fn the_crouch_request_is_halo_1s_crouch_state() {
+    fn the_animation_request_sets_next_ticks_crouch_even_when_forced_by_a_ceiling() {
+        let mut m = Motion { crouch_held: true, ..player() };
+        let mut s = BipedState::default();
+        let mut world = crate::world::Plane::ground(0.0);
+        tick(&mut m, &mut s, &mut world);
+        assert!(s.next_crouch);
+        assert_eq!(m.crouch, 0.0);
+        m.crouch_held = false;
+        tick(&mut m, &mut s, &mut world);
+        assert!(m.crouch > 0.0);
+        assert!(!s.next_crouch);
+        let mut b = Biped { frame: frame(&m), state: s };
+        Live::default().animation(&mut b, &[0, 1]).unwrap();
+        assert!(b.state.next_crouch);
+    }
+
+    #[test]
+    fn the_crouch_request_is_distinct_from_the_animation_state() {
         assert_eq!(frame(&Motion::default()).animation_state, 2, "standing");
-        assert_eq!(frame(&Motion { crouch_held: true, ..Motion::default() }).animation_state, 3, "crouching");
+        assert_eq!(frame(&Motion { crouch_held: true, ..Motion::default() }).control_flags, control::CROUCH);
         // `0x41bb5`: each control state, then the overrides in their order.
         let states: Vec<i8> = (0..8).map(|c| base_state(c, false, -1, false, false)).collect();
         assert_eq!(states, [0, 1, 1, 2, 2, 4, 5, -1]);

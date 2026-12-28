@@ -6109,6 +6109,7 @@ version = "0.1.0"
 dependencies = [
  "h1-map",
  "map",
+ "serde_json",
  "xiso",
 ]
 
@@ -6255,6 +6256,7 @@ dependencies = [
  "guest-layout",
  "h1-contract",
  "h1-game",
+ "h1-sim",
  "h1-tags",
  "hooks",
  "hs",
@@ -6282,6 +6284,7 @@ dependencies = [
  "lift",
  "lifted",
  "map",
+ "serde_json",
  "sim-collision",
  "sim-core",
  "sim-havok",
@@ -16883,6 +16886,9 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "shader-edit",
+ "sim-objects",
+ "sim-tags",
+ "sim-world",
  "sky-edit",
  "sky-light",
  "skybox",

@@ -2,8 +2,28 @@
 
 pub struct Halo1;
 
+/// The movement store lives in the simulation's save. This observer
+/// carries no state of its own.
+struct MovementLifetime;
+
+impl hooks::Feature for MovementLifetime {
+    fn manifest(&self) -> hooks::Manifest {
+        hooks::Manifest::new("h1-movement-lifetime", "Release deleted Halo 1 units")
+            .doc("docs/games/h1/physics.md")
+    }
+
+    fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.frame().on_tick("Release deleted Halo 1 units", |_| h1_sim::store::retire_deleted());
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        Ok(())
+    }
+}
+
 impl game_core::GameFeatures for Halo1 {
     fn before_layout(&self, features: &mut hooks::Registry) -> anyhow::Result<()> {
+        features
+            .add(&MovementLifetime)
+            .map_err(|e| anyhow::anyhow!("Halo 1 movement lifetime: {e}"))?;
         // The co-op roster seam: every seat the cyborg, in its own colour.
         crate::h1_coop_roster::register();
         features

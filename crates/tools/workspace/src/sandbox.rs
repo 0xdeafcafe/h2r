@@ -1196,6 +1196,8 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
     // Full presets take precedence when two definitions own the same key.
     for (n, s) in out.sandboxes.iter().chain(&out.parts).enumerate() {
         for (name, row) in &s.roles {
+            // A tuning source supplies a drive, never an object swap.
+            if name.starts_with("tuning.") { continue; }
             if let Row::Tag(p) = row {
                 for k in std::iter::once(&p.key).chain(&p.also) {
                     out.items.entry(k.clone()).or_insert((n, name.clone()));

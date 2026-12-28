@@ -37,14 +37,31 @@ object creation each biped and vehicle looks for that model's data:
 
 | Model | Data an object needs | Has it | Lacks it |
 |---|---|---|---|
-| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` (a vehicle's native or made by the level build, whatever its format) | the Halo 1 vehicle or biped step | a biped follows the actor rule below; a vehicle: a named gap (`movement::Gaps`), then Halo 2's update |
+| `halo1` | an `h1mv` entry named by `vehi` or `bipd`, including the shared player record | the Halo 1 vehicle or biped step | a missing required record is a build fault. The host dispatch gap is described below |
 | `halo2` | a vehicle: a Halo 2 drive; a biped: none | a vehicle: Halo 2's step, its update (`sim_objects::vehicle::Halo2Step`, run in place); a biped: Halo 2's update (`sim_objects::biped`); a converted Halo 1 vehicle runs the Halo 1 step (below) | a vehicle: a named gap, then Halo 2's update |
 | `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's step (its update) with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)); a converted Halo 1 vehicle runs the Halo 1 step (below) | a biped as `halo1`; a vehicle: Halo 3's step moves bipeds only, so Halo 2's step drives it, as under `halo2` |
 
-The dispatch (`sim_objects::movement::route`) has no game arm. A model
-with no step registered, or a bipeds-only game's vehicle with no Halo 2
-step registered to drive it, is a named gap, then Halo 2's update; the
-composition root (`boot`) registers Halo 2's step beside the others.
+With the Halo 1 import present the build prepares records on every
+reachable level unit, including campaign, multiplayer and Studio units.
+This happens before the game type can override movement. The build has
+the tag graph, marker transforms and donor store available. The runtime
+only needs a datum lookup. Rebuild cached levels to use these bindings.
+
+| Body under `halo1` | Record | Host requirement |
+|---|---|---|
+| Converted biped | Its own `h1mv` | The format claim selects the step |
+| Foreign player including Chief, Arbiter, Elite and Brute | The Halo 1 campaign or multiplayer cyborg entry shared by the definition | Feed `lookup::player_record` into `movement::Data::globals` for players. The host match table reader alone only finds Halo 3 tables |
+| Driven vehicle, including scripted placement | Its own or the build's `h1mv` | Give the selected model priority over native and scripted selection, also in the contact filter |
+| Turret | No drive | Keep its ordinary update |
+
+The host integration is open. Without the required-record dispatch,
+foreign players can report a gap and native or scripted vehicles can
+select their source game. The required path must stop on an unreadable
+record or refused step. Seat attachment and the dead body's ragdoll
+still own placement. Discard the walking state on attachment and death
+so ejection and respawn take the new velocity and pose. The port carries
+the previous crouch request, including blocked headroom, in the save.
+No separate ladder control is established by these checks.
 
 A vehicle's game is `MovementSteps::vehicle_model`'s. A sole registered
 step that pins its format's vehicles (`MovementStep::pins_vehicles`)
@@ -606,7 +623,7 @@ world gravity; the biped's probe and carry (`biped/post/probe.rs`,
 
 | Concern | Design |
 |---|---|
-| State | `H1Store`, a `Store` of `sim-world` (`h1_sim::store::KIND`), registered with `sim_objects::steps::register_store` so the world saves it through a `SharedStore`: per object handle, the flag word (`+0x04`), the Halo 1 pose, the vehicle words (`+0x424..+0x454`: flags, rest timer, the air and ground ticks, flip kind and ticks, speed, slide, turn, the wheels' travel and the two treads', the hover or lift word `+0x444`, the flight word `+0x448`, the suspension bytes `+0x44c`), the thrusters' generator seed, per mass point contact and spin state, the queued force and torque, the biped's airborne and landing state and its kept words (`state::Kept`), and the game's local random seed (`crates/games/h1-sim/src/state.rs`, `store.rs`; section version 8) |
+| State | `H1Store`, a `Store` of `sim-world` (`h1_sim::store::KIND`), registered with `sim_objects::steps::register_store` so the world saves it through a `SharedStore`: per object handle, the flag word (`+0x04`), the Halo 1 pose, the vehicle words (`+0x424..+0x454`: flags, rest timer, the air and ground ticks, flip kind and ticks, speed, slide, turn, the wheels' travel and the two treads', the hover or lift word `+0x444`, the flight word `+0x448`, the suspension bytes `+0x44c`), the thrusters' generator seed, per mass point contact and spin state, the queued force and torque, the biped's airborne and landing state and its kept words (`state::Kept`), and the game's local random seed (`crates/games/h1-sim/src/state.rs`, `store.rs`; section version 9, including the previous crouch request) |
 | `World::save` | one section, fixed little-endian layout, versioned; `restore_into` installs it; a save without it starts Halo 1 objects at rest |
 | `sim_hash` | covers the section, so a film or a lockstep trace catches a divergence |
 | Determinism | values stored as f32; between a load and a store the executable's x87 chain runs at 53 bits, in the executable's order, through `sim-core`'s `det::guest87` (`crates/engine/sim-core/src/det/guest87.rs`) or f64 locals that mirror the register stack; no `mul_add`; square root and trigonometry through `sim-core`'s tables |
@@ -677,7 +694,11 @@ Four levels run entry routines on the interpreter: mass point kernels, the physi
 
 ## Parity cases
 
-Each case is an oracle test on the analytic world and, where a level exists, an `h2 parity` check on a converted level through the agent API ([parity.md](../h1-runtime/parity.md)). Reference numbers come from the oracle run on the owner's disc, never from this page. The twelve cases (top speed, acceleration and braking, turning circle, hover height, slope, water, flip and land, flight, jump arc, walk and crouch, thrown, riding) and what each measures: [reference](notes/2026-12-05-h1-physics-reference.md#parity-cases).
+The [movement curves](../h1-runtime/parity.md#movement-curves) use local
+disc data and a running level prepared by the runner. The analytic world
+contains one plane at a time. Contacts with other moving objects, water,
+thrown players and riding need separate checks. The original measurements
+are listed in the [reference](notes/2026-12-05-h1-physics-reference.md#parity-cases).
 
 ## What is deleted
 
@@ -707,13 +728,15 @@ points are read from `h1mv` (`h1_sim::drive_facets::vehicle_points`),
 which stays as converted. That body is complete, so at play Halo 2's
 update drives the vehicle ("Which objects").
 
-Under a sandbox whose gameplay is Halo 1's, the level build makes an
-`h1mv` record for a Halo 2 or Halo 3 vehicle of every type but the turret
-(the same claim) and the plane: Halo 1's sandbox names no donor of type 3
-(`donors.vehicle.type3: none`), so a plane, the Hornet among them, keeps its own record
-and Halo 2's update, a named gap (`vehicle_drive::NO_TYPE_DONOR`); a boat has no Halo 1
-donor and is a build error naming `donors.vehicle.type2` (the other half of
-`vehicle.drive`): its own friction and anti-gravity points, placed at their markers, become
+The level build makes an `h1mv` record for each foreign vehicle with a
+drive whenever Halo 1 is available. The Pelican supplies plane control
+(`0x38ac0`). Its positive radius selects single-body integration and
+its forces and torques need no powered wheel points. If that donor is
+absent the Banshee supplies flying control. Type 2 has a dispatch to
+`0x38e90`, but no disc boat supplies tuning. The Ghost supplies hover
+control (`0x37ff0`) for surface travel. A chassis without usable points
+shares a complete donor record and the build records that choice.
+For a fitted chassis the friction and anti-gravity points at their markers become
 the `phys` mass points (one with the powered bit rides a powered mass
 point, an anti-gravity one an antigravity powered point; a flier with
 no contact points, Halo 2's Banshee, takes the donor's mass points laid out about its physics bodies' middle as they lie about the donor's centre of mass, since one lifting point per body is a ball it tips over on with no driver's power); a made vehicle's antigravity powered points' strengths are scaled by the donor's lifting points over its own, since Halo 1 lifts every point by the whole mass, and with every point lifting its centre of mass sits across the ground at the lifting points' middle weighed by strength, so it hovers level (`entry::balance_lift`) with its physics model's mass, and the role donor's record (Halo
@@ -828,7 +851,7 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 | 15 | Biped fall, thrown, riding, ground fit | `0x4b580`, seat branch (`Stages::seated`), `0x4a9f0`, `0x48e10`, `0x4b000`, `0x4b3a0`, `0x4b410` (`Stages::after`), the host's unit words (`Frame`) and animation answer (`Stages::animation`), Havok character contact intake; a biped in each seat of a wheeled vehicle through a turn | 14 | built: `after.rs` (the after stages), `seated.rs` (the seat branch), `land.rs` (`0x47520`, `0x4b330`, `0x4b720`, `0x4b820`), the host intake (`host.rs`, `seam.rs`: `Frame`, `Live`, the requests, the kept words), the grenade release (`grenade.rs`, `0x40320`, through `sim_grenade::release`); unit cases in `src/biped/after/tests.rs`, `src/biped/land.rs`, `src/grenade/tests.rs`, `src/tests.rs`, oracle cases `tests/h1_oracle_after.rs`, `tests/h1_oracle_grenade.rs`, not yet run on the disc; the seat-through-a-turn check is a live one |
 | 16 | Converter switch and gravity | `rebuild.rs`, `convert.rs`, `arsenal.rs`, `h1-sim/src/gravity.rs`; headless boot of a converted level with each vehicle type logs no fault | 8, 14 | built: `sim_objects::gravity` and `h1_sim::gravity`, no drive in the converted `vehi`, a unit the step cannot run fails (`Converter::unit`); the headless boot has not run |
 | 17 | Animation outputs | suspension, wheel spin, function values, aim; `model.render` of a wheeled vehicle at rest and compressed | 9 to 12, 15 | built for vehicles: the tail `h1_sim::vehicle::tail` (`0x37330`, `0x369f0`, `0x37520`, `0x35630`, `0x36870`), the thrusters `h1_sim::vehicle::thrusters` (`0x36d20`, `0xb5350`, `0xb8840`), the export `h1_sim::vehicle::export` (`0x35a70`), the plane's thrusters `0x37080`, the pose words `h1_sim::vehicle::pose` (`0x36500`) as `StepEvent::Pose` with the converter's divisors (`rebuild::VEHI_POSE_WORDS`), the outputs table `h1_sim::outputs`; unit cases in `src/vehicle/{tail,export,thrusters}/tests.rs` and `pose_words_follow_halo_1s_vehicle_pose`, level 3 cases `h1_oracle_vehicle_tail_*` in `tests/h1_oracle_vehicle_tail.rs`, not yet run on the disc; the biped's aim is the unit's (`Motion::aim`, Halo 2's unit update over the step's facing; `host::tests::the_frame_takes_the_units_aim_not_the_desired_one`); open: the `model.render` check |
-| 18 | Parity checks | the "Parity cases" rows as `h2 parity` checks (`crates/apps/cmd-dev/src/parity/`, `crates/games/h1-objects/src/parity.rs`, `scripts/h1-parity.sh`) | 16 | open |
+| 18 | Parity checks | [Capture, oracle replay and curve comparison](../h1-runtime/parity.md#movement-curves) | 16 | tooling, live comparisons open |
 | 19 | Deletions and docs | everything in "What is deleted"; `git grep -n 'DRIVE_COUNTERPARTS\|GRAVITY_RATIO' -- crates` empty | 16, 18 | built with slice 16 |
 
 ## What's left
@@ -850,13 +873,13 @@ Blood Gulch play test, where every biped ran the Halo 2 update.
 | The suspension writes at most 8 bytes (`+0x44c..+0x454`); Halo 1 bounds its index by nothing and a graph with more entries writes past them | open | `crates/games/h1-sim/src/vehicle/tail.rs` |
 | `Control::ai` (no fixed gun pitch on the staged fighter) is set from Halo 2's unit actor (`UnitPart::ACTOR`); that Halo 2 fills it for an AI-driven vehicle as Halo 1's `+0x1a4` is **S** | unverified | `crates/engine/sim-objects/src/vehicle.rs` |
 | Oracle level 3 for the flying types run on the disc: `cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_vehicle_flying)'` | open | slice 12 |
-| The driver's and gunner's power (`+0x2e8`, `+0x2ec`: the wake, the floor and ceiling's scale and the thrusters' scale) have no Halo 2 unit word; the seam passes 1 | open | `h1_sim::seam::tick` |
+| Driver and gunner power come from `vehicle::seat_power` and occupancy. The oracle curve assumes a settled driver at full power or an empty flipped vehicle | live check open | `h1_sim::seam::tick` |
 | The pose's suspension bytes drop the entries the converter drops by animation and mass point; one whose animation index passes the graph's count is dropped by the converter but kept by the step, which cannot see the count (**S**: no disc graph has one) | unverified | `h1_sim::vehicle::pose` |
 | The throttle weight reversing and the velocity weight are Halo 2's, not Halo 1's ("Outputs to animation and effects"); no disc graph names either slot | open: by design | `h1_sim::vehicle::pose` |
 | Oracle level 3 for the tail and the slice 17 `model.render` of a wheeled vehicle at rest and compressed | open | slice 17 |
-| `H1Store` drops no object: a deleted vehicle's state stays until the world resets (object deletion has no native seam to call `H1Store::remove` from) | open | `crates/games/h1-sim/src/store.rs` |
+| `MovementLifetime` drains `ObjectDeleted` at tick end by full handle. `H1Store::remove` clears motion, landing, exports and reconcile notes. Killing a unit alone leaves its body alive | runtime check open | `h1-runtime/src/h1_registration.rs`, `h1-sim/src/store.rs` |
 | Halo 1 gravity on a Havok body (a dropped weapon, a crate) and in the biped's probe and carry | open | "Gravity", `crates/engine/sim-objects/src/gravity.rs` |
-| Slice 18 | open | "Slices" |
+| Slice 18 | live curves, independent landing reference and renderer check open | "Parity cases" |
 | `0x81b90` skips the sweep and places the object at its moved pose when the byte `0x2e360c` is set; the byte is in the image's zeroed data and no instruction names it but the read at `0x81d19` (a debug global, **S**), so the port has no such branch | unverified | `crates/games/h1-sim/src/physics/integrate.rs` |
 | The object flag bits `0x81b90` writes (`+0x04` bits 1 to 5: ground, water twice, submerged, rest) are returned as `Motion::flags` and kept in `H1Object::flags`; the vehicle step reads the rest bit (`0x39a49`, `0x3997d`); `0x84c00`'s rest test of another vehicle is Havok's, and the names are **S** | open: names | `crates/games/h1-sim/src/physics/integrate.rs` |
 | `0x171f10` takes the feature radius and height as its own arguments 4 and 5; `World::gather` has one radius (the ground probe passes the point's radius for both) | open | `crates/games/h1-sim/src/world.rs`, slice 7 (`0x846e0`, `0x172940`) |

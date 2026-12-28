@@ -167,6 +167,7 @@ pub(super) struct Plans {
     /// Vehicles the fill leaves as they are, and why ([`TURRET`],
     /// [`NO_OWN_DRIVE`], [`NO_TYPE_DONOR`]): a claim, never a quiet skip.
     pub settled: HashMap<TagKey, &'static str>,
+    pub overrides: HashMap<TagKey, String>,
 }
 
 /// A turret (type 6) has no drive: Halo 1's turret runs no type control
@@ -328,7 +329,7 @@ impl<S: TagSource> SandboxSource<S> {
             let donor = plan.step.donor.as_ref().map(ToString::to_string).unwrap_or_default();
             return Some(format!("{how} from {donor}"));
         }
-        self.drives.settled.get(vehicle).map(|why| (*why).to_owned())
+        self.drives.overrides.get(vehicle).cloned().or_else(|| self.drives.settled.get(vehicle).map(|why| (*why).to_owned()))
     }
 
     pub(super) fn plan_drives(&mut self) -> Result<()> {
@@ -367,6 +368,11 @@ impl<S: TagSource> SandboxSource<S> {
                     self.drives.settled.insert(tag.key.clone(), TURRET);
                     continue;
                 }
+                // A model prepared on every read sees the final edited tag,
+                // including objects without a sandbox role.
+                if maker.prepare_for_override() {
+                    continue;
+                }
                 // The donor first: a type no sandbox has a donor for (a boat)
                 // fails naming its row before its points are read.
                 let Some(step) = self.drive_donor(step, kind)? else {
@@ -384,6 +390,110 @@ impl<S: TagSource> SandboxSource<S> {
                     ),
                 ));
             }
+        }
+        Ok(())
+    }
+
+    /// Finish the unit after every other writer. Only reachable units
+    /// enter the level. This also covers a scripted placement outside the
+    /// role list and a Studio definition with no role at all.
+    pub(super) fn prepare_movement(&mut self, unit: &mut LooseTag) -> Result<()> {
+        let player = unit.key.group == FourCC(*b"bipd");
+        if (!player && unit.key.group != FourCC(*b"vehi")) || unit.tree().is_none() {
+            return Ok(());
+        }
+        for maker in self.drive_set.makers.clone() {
+            if !maker.prepare_for_override() { continue; }
+            let Some(source) = self.resolved.sources().find(|s| s.movement.word() == maker.model()) else {
+                // A store without this game's import cannot offer its sandbox.
+                continue;
+            };
+            let axis = source.id.clone();
+            let campaign = self.resolved.uses_row(source, "player.campaign");
+            let players = if campaign {
+                [source.player_campaign.clone(), source.player_multiplayer.clone()]
+            } else {
+                [source.player_multiplayer.clone(), source.player_campaign.clone()]
+            };
+            let ready = maker.ready(unit, &mut |k| self.inner.read(k))
+                .map_err(|why| self.fail(&unit.key, why))?;
+            if ready { continue; }
+            if player {
+                let mut found = false;
+                for key in players {
+                    let Some(donor) = self.inner.read(&key)? else { continue };
+                    if !maker.ready(&donor, &mut |k| self.inner.read(k)).map_err(|why| self.fail(&key, why))? {
+                        continue;
+                    }
+                    maker.share(unit, &donor, &mut |k| self.inner.read(k)).map_err(|why| self.fail(&unit.key, why))?;
+                    found = true;
+                    break;
+                }
+                if !found {
+                    return Err(self.fail(&unit.key, format!("{axis}: no player movement record in the import")));
+                }
+                continue;
+            }
+            let rec = self.rec_of(unit)?;
+            let kind = vehicle_kind(&rec).ok_or_else(|| self.fail(&unit.key, "unknown vehicle_type"))?;
+            if kind == DriveKind::Turret {
+                self.drives.settled.insert(unit.key.clone(), TURRET);
+                continue;
+            }
+            let role = self.resolved.role_of(&unit.key).map(|r| r.role).unwrap_or_default().to_owned();
+            let source = self.resolved.provider(&axis).expect("native provider");
+            let same_role = match source.role_row(&role) {
+                Some(Row::Tag(p)) if p.key != unit.key => Some(p.key.clone()),
+                _ => None,
+            };
+            let row = |k: DriveKind| source.donors.get(&format!("vehicle.type{}", k.word()))
+                .and_then(|role| source.role_row(role))
+                .and_then(|r| if let Row::Tag(p) = r { Some(p.key.clone()) } else { None });
+            let tuning = maker.tuning(kind);
+            let choices = [(same_role, tuning, None), (row(kind), tuning, Some(kind))]
+                .into_iter().chain(maker.alternative(kind).map(|k| (row(k), k, Some(k))))
+                .collect::<Vec<_>>();
+            let mut selected = None;
+            for (key, expected, by_type) in choices {
+                let Some(key) = key else { continue };
+                if key != unit.key && self.donor_kind(&key, &axis)? == Some(expected) {
+                    selected = Some((key, expected, by_type));
+                    break;
+                }
+            }
+            let (key, used, by_type) = selected.ok_or_else(|| self.fail(&unit.key,
+                format!("{FACET}: {axis} needs donors.vehicle.type{} with a usable drive", kind.word())))?;
+            let donor = self.inner.read(&key)?.ok_or_else(|| self.fail(&unit.key, format!("missing {key}")))?;
+            if used != kind {
+                logging::log_once!(warn, target: "vehicle", "{}: {axis} uses {key} ({used:?}) for {kind:?}", unit.key);
+            }
+            let how = match self.ground_points(unit, &rec, kind) {
+                Ok(own) => {
+                    let made = maker.make(unit, &own, &donor, &mut |k| self.inner.read(k))
+                        .map_err(|why| self.fail(&unit.key, why))?;
+                    for tag in made {
+                        if self.drives.made.get(&tag.key).is_some_and(|other| other != &tag) {
+                            return Err(self.fail(&unit.key, format!("{} names two movement records", tag.key)));
+                        }
+                        self.drives.made.insert(tag.key.clone(), tag);
+                    }
+                    "made"
+                }
+                Err(why) => {
+                    // A scripted prop can have neither contact points nor
+                    // a physics model. Keep the entire tuned chassis.
+                    logging::log_once!(warn, target: "vehicle", "{why}. Using the complete drive of {key}");
+                    maker.share(unit, &donor, &mut |k| self.inner.read(k)).map_err(|why| self.fail(&unit.key, why))?;
+                    "shared"
+                }
+            };
+            let via = by_type.map(|k| format!(" via donors.vehicle.type{}", k.word())).unwrap_or_default();
+            self.drives.overrides.insert(unit.key.clone(), format!("{how} from {key}{via}"));
+            self.applied.fills.push(Step {
+                facet: FACET.into(), object: unit.key.clone(), role, axis: "gameplay".into(),
+                sandbox: axis, rung: if by_type.is_some() { Rung::Donor } else { Rung::Role },
+                donor: Some(key), home: maker.model().into(),
+            });
         }
         Ok(())
     }

@@ -224,6 +224,7 @@ fn a_biped(handle: u32) -> H1Object {
         flags: 0,
         pose: None,
         body: Body::Biped(BipedState {
+            next_crouch: true,
             flags: 3,
             turn_mode: 1,
             ground: 0x0007_0001,
@@ -731,4 +732,46 @@ fn halo2_hover_is_the_plane_hold() {
     let free = sim_objects::steps::Control::default();
     crate::seam::tick(&mut o, &read, &head, &free, &[], &[], &mut Plane::ground(0.0));
     assert!(!held(&o));
+}
+
+#[test]
+fn deletion_forgets_only_the_salted_object_including_its_exports() {
+    let old = 0xff01_0234;
+    let new = 0xff02_0234;
+    let mut store = H1Store::new();
+    for h in [old, new] {
+        store.put(a_vehicle(h));
+        crate::outputs::publish(h, crate::outputs::Outputs::default());
+        crate::reconcile::note_throttle(h, [1.0, 0.0]);
+    }
+    store.remove(old);
+    assert_eq!(store.get(old), None);
+    assert_eq!(crate::outputs::read(old), None);
+    assert_eq!(crate::reconcile::noted(old), None);
+    assert_eq!(store.get(new), Some(&a_vehicle(new)));
+    assert!(crate::outputs::read(new).is_some());
+    assert!(crate::reconcile::noted(new).is_some());
+    store.remove(new);
+}
+
+#[test]
+fn only_a_salted_player_record_routes_foreign_players_to_the_match_step() {
+    use sim_objects::movement::{route, Data, Kind, MovementModel::Halo1, Route};
+    use sim_tags::formats::TagFormat;
+    let mut steps = sim_objects::steps::MovementSteps::default();
+    crate::seam::register_in(&mut steps);
+    let mut tags = tags();
+    assert!(!crate::lookup::player_record(&tags, BIPD));
+    let mut e = biped_entry();
+    e.player.resize(h1_contract::physics::player::FULL, 0);
+    tags.entry(0x7000_001a, 0x70_0000, &e);
+    tags.tag(MADE, *b"bipd", 0x60_0000, definition(Some(0x7000_001a)));
+    assert!(!crate::lookup::player_record(&tags, MADE ^ 0x10000));
+    for format in [TagFormat::Halo2, TagFormat::Halo3] {
+        let claim = steps.claim(Halo1, Kind::Biped, format);
+        for (id, want) in [(MADE, Route::Registered(Halo1)), (BIPD, Route::Gap(Halo1))] {
+            let data = Data { claim, globals: crate::lookup::player_record(&tags, id), native: false };
+            assert_eq!(route(Halo1, Kind::Biped, data), want, "{format:?}");
+        }
+    }
 }

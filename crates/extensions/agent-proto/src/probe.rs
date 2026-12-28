@@ -51,6 +51,9 @@ pub struct Weapon {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Move {
+    /// Optionally follow this salted vehicle handle, even while unoccupied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicle: Option<String>,
     /// The player's index; the player needs a local controller and a
     /// biped.
     pub player: u32,

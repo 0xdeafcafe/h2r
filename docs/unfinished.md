@@ -83,7 +83,7 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [Halo 1 campaign](games/h1/campaign/campaign.md) | all ten levels convert | behaviour checks past a30 ([parity](games/h1-runtime/parity.md)) | L | game |
-| [Halo 1 physics](games/h1/physics.md) | slices 1 to 17 and 19 | slice 17's render check, slice 18, gravity on Havok bodies, dropping a deleted object's state (`H1Store::remove` has no caller) | M | game |
+| [Halo 1 physics](games/h1/physics.md) | vehicle and player record preparation, deletion, curve tools | host dispatch and Havok gravity integration, slice 17 render, slice 18 live comparisons | L | game |
 | [Halo 1 sounds](games/h1/assets/global-sounds.md) | water, grenades, falling, announcer, alarms | flashlight, melee material and co-op teleport sounds | M | owner |
 | [Halo 1 shaders](engine/native-render/h1-shaders.md) | the base, layouts and `spla`; the other groups convert to Halo 2 shaders | the other groups drawn natively | L | game |
 | [Halo 1 live reflections](engine/native-render/h1-live-reflections.md) | slices 1 to 4 | first person, the world and glass, the Halo 1 family, mirrors, budgets (slices 5 to 10) | L | game |

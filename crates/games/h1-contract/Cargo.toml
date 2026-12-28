@@ -12,6 +12,7 @@ doc = ["games/h1/campaign/text.md", "games/h1-runtime/script-builtins.md", "dev/
 [dependencies]
 # `FourCC` for the HUD text tag's group.
 map.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 # The disc test reads every shader tag of the Halo 1 disc and of Custom

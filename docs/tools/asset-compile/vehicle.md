@@ -45,12 +45,11 @@ that every written axle marker puts its tyre within 2 cm of the plane.
 | Lift positions and radii | Anti-gravity rows and render markers |
 | Mass and rigid bodies | New physics model |
 
-The Halo 1 maker consumes these fields through the sandbox's
-`vehicle.drive` facet. A sandbox drive subject comes from a `vehicle.*`
-role's main, precision or `also` entry. The level's bring patch adds the
-vehicle after the sandbox source runs, so a new package vehicle needs a
-registration path that supplies its tag and a drive subject before the
-maker runs. The sandbox also needs a Halo 1 drive donor of its type.
+The Halo 1 maker reads the compiled chassis from the settled bring
+patch (`workspace::onto::build_sandbox_items`). A matching vehicle role
+can supply tuning. Without a role the vehicle's type chooses the
+`donors.vehicle.type<N>` row and the outcome names it. The final image
+contains the movement entry and its link on the vehicle.
 
 ## Rules and limits
 

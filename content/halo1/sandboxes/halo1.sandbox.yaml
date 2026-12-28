@@ -43,17 +43,13 @@ donors:
   unit: player.multiplayer
   # A Halo 2 or Halo 3 vehicle with no counterpart of its type here (its
   # role empty, its alias of another type) takes the Halo 1 tuning of the
-  # row for its type word (0 tread, 1 wheeled, 4 hover, 5 flying) for its `h1mv` record.
-  # A type with no row (2, a boat: no sandbox has a multiplayer one) is a build error
-  # naming the vehicle and the row (`vehicle.drive`, docs/dev/cross-game-data.md).
+  # row for its type word. No boat ships, so its tuning comes from the Ghost.
   vehicle.type0: vehicle.scorpion
   vehicle.type1: vehicle.warthog
+  vehicle.type2: vehicle.ghost
+  vehicle.type3: tuning.pelican
   vehicle.type4: vehicle.ghost
   vehicle.type5: vehicle.banshee
-  # 3, a plane (Halo 3's Hornet, a vtol): Halo 1's only plane is the Pelican
-  # dropship, no multiplayer vehicle to tune a flown one from. A plane keeps its own update,
-  # a named gap (`NO_TYPE_DONOR`).
-  vehicle.type3: none
 # Halo 1's globals as the import stores them: water sounds, grenade rows,
 # the multiplayer announcer and falling damage
 # (docs/games/h1/assets/global-sounds.md).
@@ -78,6 +74,8 @@ roles:
   equipment.double.speed:    { group: eqip, path: 'halo1\powerups\double speed' }
   equipment.vision:          { group: eqip, path: 'halo1\powerups\full-spectrum vision' }
   equipment.ammo.smg:        { group: eqip, path: 'halo1\powerups\assault rifle ammo\assault rifle ammo' }
+  # Drive donor only. Scripted dropships keep their own placements.
+  tuning.pelican:          { group: vehi, path: 'halo1\vehicles\pelican\pelican' }
   vehicle.warthog:         { group: vehi, path: 'halo1\vehicles\warthog\warthog' }
   vehicle.warthog.rocket:  { group: vehi, path: 'halo1\vehicles\rwarthog\rwarthog' }
   vehicle.ghost:           { group: vehi, path: 'halo1\vehicles\ghost\ghost', also: ['halo1\vehicles\ghost\ghost_mp'] }

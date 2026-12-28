@@ -130,6 +130,35 @@ pub trait DriveReader: Send + Sync {
 pub trait DriveMaker: Send + Sync {
     /// The movement model word it makes records for (`halo1`).
     fn model(&self) -> &'static str;
+    /// Also prepare this model for a rules override, on every reachable
+    /// unit. Models which use only the selected sandbox need no extra data.
+    fn prepare_for_override(&self) -> bool { false }
+
+    /// The donor type for a vehicle with no shipped counterpart.
+    fn tuning(&self, kind: DriveKind) -> DriveKind { kind }
+
+    /// Secondary tuning if the primary donor was not imported.
+    fn alternative(&self, _kind: DriveKind) -> Option<DriveKind> { None }
+
+    /// Whether this definition already names a usable movement record.
+    fn ready(&self, _unit: &LooseTag, _read: &mut ReadTag<'_>) -> std::result::Result<bool, String> {
+        Ok(false)
+    }
+
+    /// A mark in an already assembled root. A built root can still have
+    /// its datum in a fixup, so inspect the mark independently of the ID.
+    fn marked(&self, _root: &[u8]) -> bool { false }
+
+    /// The two-word link (mark offset and target tag) a package build
+    /// installs in an already compiled unit, preserving its other fixups.
+    fn binding(&self, _unit: &LooseTag) -> Option<(u32, TagKey)> { None }
+
+    /// Share a donor's complete movement record when the object has no
+    /// points to refit, or the match needs a player record on another body.
+    fn share(&self, _unit: &mut LooseTag, _donor: &LooseTag, _read: &mut ReadTag<'_>) -> std::result::Result<(), String> {
+        Err("the movement maker cannot share a record".into())
+    }
+
     /// The record for `vehicle` (whose own ground points and mass are
     /// `own`), its tuning from `donor`, a vehicle of the model: the tags
     /// to add to the build. It marks `vehicle` as naming them.
