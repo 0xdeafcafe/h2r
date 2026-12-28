@@ -15,7 +15,7 @@ use crate::app::pools::{self, Way};
 use crate::app::shortcuts::Command;
 use crate::app::water::{Reload, STYLES};
 use crate::app::world_tool::WorldTool;
-use crate::app::{App, tag_api};
+use crate::app::{Action, App, tag_api};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
@@ -278,10 +278,7 @@ impl Water {
         if let Some(why) = cx.app.water_off() {
             let act = ("Save the level", "Names the level to keep its water", Bound::Shell(Command::Save));
             if feedback::empty_keyed(ui, "water-off", Icon::Water, "Water needs a saved level", &why, Some(act), cx.room) {
-                match cx.app.save_action() {
-                    Ok(action) => cx.actions.push(action),
-                    Err(why) => cx.app.error(why),
-                }
+                cx.actions.push(Action::Save);
             }
             return;
         }
