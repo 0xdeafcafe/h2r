@@ -56,7 +56,10 @@ impl Shelf {
         let mut layout = Dock::new(ui, Area::here(ui, cx.room));
         let bar = layout.cut(Edge::Top, Len::Is(size::PANE_TOOLS));
         let destination = self.destination.as_ref();
-        let open = Button::new(OPEN_PACKAGE, "Open package", "Shows the destination package")
+        let does = destination.map_or_else(|| "Shows the destination package".to_owned(), |to| {
+            format!("Shows the destination package, {}", to.name)
+        });
+        let open = Button::new(OPEN_PACKAGE, "Open package", &does)
             .icon(Icon::Package)
             .key(Bound::Focused("Return"))
             .off(destination.is_none().then_some("Choose an existing destination package first"));

@@ -22,12 +22,11 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo, Number, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Column, Pad, Stick};
+use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::words;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::{Cx, Status};
@@ -288,28 +287,43 @@ impl References {
             column.put(|width| words::paragraph(ui, &label, t::LABEL, width));
             return;
         }
-        let shown = words::fit_middle(ui, &label, (column.width() - size::TOOL - 2.0 * space::edge()).max(1.0));
-        let button = Button::new("maker-picture-scope", &shown, &label).tone(Tone::Ghost).icon(Icon::Down);
-        column.put(|_| {
-            if button.show(ui) {
+        column.put(|width| {
+            let caption = layout::solve(&[Len::REST, Len::Is(size::TOOL)], width, 2.0 * space::edge())[0].1;
+            let shown = words::fit_middle(ui, &label, caption.max(1.0));
+            let button = Button::new("maker-picture-scope", &shown, &label).tone(Tone::Ghost).icon(Icon::Down);
+            if button.width(button.natural(ui).min(width)).show(ui) {
+                self.find_part.clear();
                 menu::open_below(ui, "maker-parts", false);
             }
+            self.parts_menu(ui, app, new, parts, part);
         });
+        if self.destination && new {
+            column.put(|_| destination(ui, app, report.as_ref().is_ok_and(|r| r["map_available"] == true)));
+            if let Some(d) = app.maker.ui.picture.as_mut().filter(|d| d.target.is_none())
+                && let Ok(v) = report && !self.running()
+            {
+                column.put(|_| dimensions_row(ui, d, v));
+            }
+        }
+    }
+
+    fn parts_menu(&mut self, ui: &Ui, app: &mut App, new: bool, parts: usize, part: Option<usize>) {
         if let Some(_popup) = menu::popup(ui, "maker-parts") {
             if new && MenuRow::new("maker-picture-destination", "Name and destination").does("Choose where Keep puts this picture").mark(self.destination).show(ui) {
                 self.destination = !self.destination;
             }
             let mut select = None;
             if parts > 0 || part.is_some() {
+                let width = size::LEVEL_CARD;
                 if MenuRow::new("maker-picture-all", "Whole picture").radio(part.is_none()).does("Clear the part outline").show(ui) {
                     select = Some(None);
                 }
                 if parts > 12 {
-                    field::search(ui, "maker-part-search", Tip::new("Find a part", "Search by number"), "Find a part", &mut self.find_part, size::LEVEL_CARD);
+                    field::search(ui, "maker-part-search", Tip::new("Find a part", "Search by number"), "Find a part", &mut self.find_part, width);
                 }
                 let list = (0..parts).filter(|n| (n + 1).to_string().contains(&self.find_part)).collect::<Vec<_>>();
                 let height = (list.len().clamp(1, 12) as f32) * size::dialog_row();
-                scroll(ui, "##maker-parts-list", [size::LEVEL_CARD, height], || {
+                Area::here(ui, [width, height]).scroll(ui, "##maker-parts-list", |column| column.put(|_| {
                     for i in ListClipper::new(list.len()).begin(ui).iter() {
                         let n = list[i];
                         if MenuRow::new(&format!("maker-picture-part-{n}"), &format!("Part {}", n + 1))
@@ -318,19 +332,11 @@ impl References {
                             select = Some(Some(n));
                         }
                     }
-                });
+                }));
             }
             if let Some(n) = select {
                 self.part(app, n);
                 ui.close_current_popup();
-            }
-        }
-        if self.destination && new {
-            column.put(|_| destination(ui, app, report.as_ref().is_ok_and(|r| r["map_available"] == true)));
-            if let Some(d) = app.maker.ui.picture.as_mut().filter(|d| d.target.is_none())
-                && let Ok(v) = report && !self.running()
-            {
-                column.put(|_| dimensions_row(ui, d, v));
             }
         }
     }

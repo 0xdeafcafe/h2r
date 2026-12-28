@@ -26,6 +26,7 @@ use dear_imgui_rs::{FocusedFlags, Key, Ui};
 #[cfg(feature = "native")]
 pub(in crate::ui) use self::files::poll;
 pub(in crate::ui::screens) use self::pick::New;
+pub(super) use self::pick::conflict_controls;
 pub(in crate::ui) use self::pick::replace_dialog;
 pub(in crate::ui) use self::text::text_alone;
 
@@ -37,8 +38,9 @@ use crate::app::{Action, App, Doc};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, menu, tabs};
 use crate::ui::screens::world::mode::Setup;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
@@ -150,25 +152,31 @@ impl GameType {
         }
         self.keys(cx);
         self.own_keys(ui, cx.app);
-        let bands = pick::conflict_band(cx) + pick::rename_band(cx);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        if cx.app.rules.conflict.is_some() {
+            dock.top(size::PANE_TOOLS, |area| pick::conflict_band(cx, area));
+        }
+        if cx.app.rules.renaming.is_some() {
+            dock.top(size::PANE_TOOLS, |area| pick::rename_band(cx, area));
+        }
         let fix = self.scenarios.picked.as_deref().and_then(|name| cx.app.rules.score_fix(name));
-        let bands = bands + if fix.is_some() { crate::ui::kit::tokens::size::PANE_TOOLS } else { 0.0 };
         let apply = fix.is_some() && ui.io().key_alt() && !ui.io().key_ctrl() && !ui.io().key_super()
             && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) && ui.is_key_pressed_with_repeat(Key::Enter, false);
         if apply {
             if let Some(fix) = &fix { Self::mend(cx, fix); }
             return;
         }
-        if text::text(ui, cx.app, &fonts, (cx.room[1] - bands).max(1.0), &mut self.outline) == Some(LensAction::Check) {
+        let repair = fix.as_ref().map(|_| dock.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS)));
+        if dock.fill(|area| text::text(ui, cx.app, &fonts, area.height(), &mut self.outline)).flatten() == Some(LensAction::Check) {
             cx.show_pane("check");
         }
-        if let Some(fix) = fix {
+        if let Some((fix, repair)) = fix.zip(repair) {
             let note = format!("Line {} · Player {} scored {}, expected {}", fix.line, fix.player, fix.got, fix.expected);
             let edit = format!("{} → {}", fix.before, fix.after);
             let mut use_it = false;
             let apply = Button::new("score-use-option", "Use option", "Checks the replacement, changes the award and runs the scenario again")
                 .tone(Tone::Primary).key(Bound::Panel("Use the option and rerun the scenario"));
-            bar::pane_bar(ui, "score-miss", cx.room[0], apply.natural(ui), |end, _| match end {
+            repair.draw(ui, |area| bar::pane_bar(ui, "score-miss", area.width(), apply.natural(ui), |end, _| match end {
                 bar::End::Left => {
                     if Button::new("score-call", &note, "Go to the score call which caused the miss").icon(Icon::Error).tone(Tone::Ghost).show(ui) {
                         cx.app.rules.jump(fix.byte);
@@ -177,7 +185,7 @@ impl GameType {
                     bar::word(ui, &edit);
                 }
                 bar::End::Right => use_it = bar::centred(ui, size::button(), || apply.show(ui)),
-            });
+            }));
             if use_it { Self::mend(cx, &fix); }
         }
     }
@@ -292,7 +300,7 @@ impl Screen for GameType {
             Pane::new("options", "Options", Icon::Settings, Place::Right),
             Pane::new("check", "Check", Icon::Done, Place::Right),
             Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
-            Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot),
+            Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(size::LEVEL_CARD),
             Pane::new("game", "In the game", Icon::Console, Place::Foot),
         ]
     }
@@ -322,15 +330,13 @@ impl Screen for GameType {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "presets" {
-            let room = cx.room;
-            let [x, y] = cx.ui.cursor_screen_pos();
-            let split = (room[1] * 0.53).floor();
-            cx.room[1] = split;
-            self.presets.list(cx);
-            cx.ui.set_cursor_screen_pos([x, y + split]);
-            cx.room[1] = room[1] - split;
-            self.levels.draw(cx);
-            cx.room = room;
+            let ui = cx.ui;
+            let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+            let presets = dock.gap(size::PANE_GAP).cut(Edge::Top, Len::Part {
+                share: 0.6, least: 0.0, most: size::FORM_W - size::PANE_TITLE,
+            });
+            presets.draw(ui, |area| self.presets.list(cx, area));
+            dock.fill(|area| self.levels.draw(cx, area));
             return;
         }
         if id == "options" && lens(cx.app) == Lens::Presets {
@@ -360,7 +366,13 @@ impl Screen for GameType {
         let script = scripting(cx.app);
         let run = Button::new("rules-scenarios", "Run scenarios", "Simulates each scenario and checks the result")
             .icon(Icon::Play).key(Bound::Panel("Run the script's scenarios"));
-        let run_w = if script { run.natural(ui) } else { 0.0 };
+        let built = cx.app.rules.analysis.check.as_ref().map(|report| report.ok);
+        let build = match built {
+            Some(true) => Button::new("rules-build-state", "Builds", "Show the script's build report").icon(Icon::Done),
+            Some(false) => Button::new("rules-build-state", "Does not build", "Show what stops the script from building").icon(Icon::Error),
+            None => Button::new("rules-build-state", "Check", "Check the script and show its build report").icon(Icon::Done),
+        }.tone(Tone::Ghost);
+        let run_w = if script { run.natural(ui) + build.natural(ui) + 2.0 * space::WORD } else { 0.0 };
         bar::tools(ui, "rules-more", cx.room[0], run_w, |end, _| match end {
             bar::End::Left => {
                 let at = VIEWS.iter().position(|l| *l == on).unwrap_or(0);
@@ -372,21 +384,30 @@ impl Screen for GameType {
                     self.verbs(cx);
                 } else if on == Lens::Presets {
                     bar::gap(ui);
-                    self.presets.tools(cx);
+                    self.arena.flags(ui);
                     if !placement {
-                        bar::gap(ui);
+                        bar::next(ui);
                         let off = cx.app.match_forge_off();
                         let forge = Button::new("match-forge", "Edit in Forge…", "Edit the open level's spawns and objectives").off(off);
                         if bar::centred(ui, size::button(), || forge.show(ui)) {
                             map::open_forge(cx);
                         }
                     }
+                    bar::gap(ui);
+                    self.arena.views(ui);
+                    bar::gap(ui);
+                    self.presets.tools(cx);
                 } else if on == Lens::MapSetup {
                     bar::next(ui);
                     map::tools(cx);
                 }
             }
             bar::End::Right if script => {
+                if bar::centred(ui, size::button(), || build.show(ui)) {
+                    cx.app.rules.refresh();
+                    cx.show_pane("check");
+                }
+                bar::gap(ui);
                 let off = cx.app.rules.cases_listed().is_empty().then_some("Keep a match in Scenarios first");
                 if bar::centred(ui, size::button(), || run.off(off).show(ui)) {
                     scenarios::run(cx.app, &mut self.scenarios, None);

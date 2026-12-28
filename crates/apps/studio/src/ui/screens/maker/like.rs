@@ -8,14 +8,14 @@ use std::sync::Arc;
 
 use map::FourCC;
 
-use super::{AGAIN_KEY, GO_KEY, KEEP_KEY, OPEN_KEY, keep, open};
+use super::{AGAIN_KEY, GO_KEY, OPEN_KEY, keep, open};
 use crate::app::map_pack::Picture;
 use crate::app::new_asset::{Made, keep_words};
 use crate::app::{App, picture_files, tag_api};
 use crate::asset_maker::LikeSet;
 use crate::imagegen::{GenError, Job};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, TagField, TagHit, TextField};
 use crate::ui::kit::form::Property;
@@ -394,16 +394,9 @@ impl Like {
         {
             keep::words(cx, Level::Info, &format!("Keep adds {} and {}", to.tag, to.file));
         }
-        layout::column(ui, |column| {
-            column.inset(Pad::sides(space::edge(), space::icon()), |inset| {
-                inset.put(|_| {
-                    let button = Button::new("maker-keep", "Keep it", "Puts the one that is picked in the package, as a tag of its own");
-                    if button.tone(Tone::Primary).key(Bound::Panel(KEEP_KEY)).off(off.as_deref()).show(ui) {
-                        self.keep(cx.app);
-                    }
-                });
-            });
-        });
+        if keep::button(ui, "Puts the one that is picked in the package, as a tag of its own", off.as_deref()) {
+            self.keep(cx.app);
+        }
     }
 }
 

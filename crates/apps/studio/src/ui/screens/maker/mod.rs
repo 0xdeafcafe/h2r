@@ -294,17 +294,17 @@ impl Screen for Maker {
             }
             column.put(|width| {
                 let room = [width, ui.content_region_avail()[1].min(cx.room[1]).max(1.0)];
+                let whole = std::mem::replace(&mut cx.room, room);
                 match cx.app.maker.ui.route {
                     Route::File => {
-                        let whole = std::mem::replace(&mut cx.room, room);
                         self.import.draw(cx);
-                        cx.room = whole;
                     }
                     Route::Other => self.routes.choices(cx),
                     Route::References => self.references.draw(cx, room),
                     Route::Like => self.like.draw(cx, room),
                     Route::Code => self.code.draw(cx, room),
                 }
+                cx.room = whole;
             });
         });
     }
@@ -379,16 +379,16 @@ impl Screen for Maker {
             Route::Code => Way::Code,
             Route::Other => return,
         };
+        let toolbar = Area::here(ui, cx.room).pad(Pad::sides(space::icon(), 0.0));
         if cx.app.maker.ui.route == Route::File {
             let width = cx.room[0];
             let zoom = super::picture::import::ZOOM_WIDTH;
-            let inside = Area::here(ui, [width, size::TOOL]).pad(Pad::sides(space::icon(), 0.0));
-            let segments = inside.columns(&[Len::REST, Len::Is(zoom)], space::word());
+            let segments = toolbar.columns(&[Len::REST, Len::Is(zoom)], space::word());
             let show_zoom = cx.app.new_asset.staged.is_some() && segments[0].width() >= size::COMBO_MIN;
             let mut picked = None;
-            bar::ends(ui, width, if show_zoom { zoom } else { 0.0 }, |end| match end {
+            bar::tools(ui, "maker-file-tools", width, if show_zoom { zoom } else { 0.0 }, |end, _| match end {
                 bar::End::Left => {
-                    let room = if show_zoom { segments[0].width() } else { inside.width() };
+                    let room = if show_zoom { segments[0].width() } else { toolbar.width() };
                     picked = start_choice(ui, selected, room.max(1.0));
                 }
                 bar::End::Right if show_zoom => self.import.tools(cx),
@@ -403,8 +403,7 @@ impl Screen for Maker {
             // The preview mode belongs to the picture. Keep the other ways to
             // start within reach without a second row of competing tabs.
             let width = cx.room[0];
-            let inside = Area::here(ui, [width, size::TOOL]).pad(Pad::sides(space::icon(), 0.0));
-            let menu = size::FORM_LABEL_W.min(inside.width().max(1.0));
+            let menu = size::FORM_LABEL_W.min(toolbar.width().max(1.0));
             let mut picked = None;
             bar::tools(ui, "maker-preview-tools", width, menu, |end, _| match end {
                 bar::End::Left => self.references.tools(cx),

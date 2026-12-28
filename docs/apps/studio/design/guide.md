@@ -38,14 +38,17 @@ no word is cut.
 **On this page** shares the right dock with **What it opens**. Pick a heading
 to scroll to it, or a topic to reveal its card and show what a try opens.
 The Sound and Voice previews show the waveforms of two example clips from
-the project. A level picture comes from the disc where one is available.
+the project. The right pane lists the Practice package alongside what the
+exercise opens on the computer. A level picture comes from the disc where
+one is available.
 
 ## A page
 
 The document bar follows the same history as Back and Forward. It shows
 the path to this page. **Copy page** (C) puts its text on the clipboard,
 including the generated list on **Every key**. **Fit page** (F) hides and
-restores the Guide panes. Numbered parts of the Sound editor correspond
+restores the Guide panes. The Sound article centres on a picture of the
+editor with its two example waveforms. Its numbered parts correspond
 to the descriptions in **What is where**. The shortcuts under each article
 and on **Every key** come from the current shortcut table. The guide also
 lists the keys used by controls that already have focus.

@@ -8,7 +8,7 @@ mod things;
 use std::sync::Arc;
 
 use dear_imgui_rs::{TextureId, Ui};
-use ground_edit::{By, Look, Paint as Coat, Rule, When};
+use ground_edit::{By, Look, Op, Paint as Coat, Repaint, Rule, When};
 
 use super::hand::Hand;
 use super::land::{self, Draft};
@@ -23,10 +23,10 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, Shown};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::layout::{self, Len};
+use crate::ui::kit::tile::Layer;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, form};
 use crate::ui::shell::{Cx, Pane, Place, Status};
 
@@ -37,6 +37,7 @@ const PICTURES: &str = "paint:";
 pub(super) struct Paint {
     /// Layers, the picked layer, its automatic rules and the plant brush.
     open: [bool; 4],
+    show_strength: bool,
     rule: Draft<Option<Rule>>,
     materials: Materials,
     plants: Option<fn(&mut Paint)>,
@@ -51,6 +52,7 @@ impl Default for Paint {
     fn default() -> Self {
         Self {
             open: [true; 4],
+            show_strength: false,
             rule: Draft::default(),
             materials: Materials::default(),
             plants: None,
@@ -164,15 +166,13 @@ fn span(ui: &Ui, id: &str, tip: Tip<'_>, start: [f32; 2], ends: Option<[f32; 2]>
     let was = value.iter().any(Option::is_some).then_some("any");
     let mut changed = false;
     let put_back = land::property(ui, id, tip, was, |w| {
-        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
-            let half = ((w - space::icon()) * 0.5).floor();
-            for (n, side) in ["from", "to"].into_iter().enumerate() {
-                let tip = Tip::new(if n == 0 { "From" } else { "To" }, tip.does);
-                changed |= row.item(half, |ui| land::maybe(ui, &format!("{id}-{side}"), tip, half, "Any", start[n], &mut value[n], |field| match ends {
-                    Some(ends) => field.ends(ends).step(0.2, 0).unit(unit),
-                    None => field.step(0.05, 1).unit(unit),
-                }));
-            }
+        layout::across(ui, [w, size::field()], &[Len::REST; 2], space::icon(), |n, cell| {
+            let side = ["from", "to"][n];
+            let tip = Tip::new(if n == 0 { "From" } else { "To" }, tip.does);
+            changed |= land::maybe(ui, &format!("{id}-{side}"), tip, cell.width(), "Any", start[n], &mut value[n], |field| match ends {
+                Some(ends) => field.ends(ends).step(0.2, 0).unit(unit),
+                None => field.step(0.05, 1).unit(unit),
+            });
         });
     });
     if put_back {
@@ -182,7 +182,7 @@ fn span(ui: &Ui, id: &str, tip: Tip<'_>, start: [f32; 2], ends: Option<[f32; 2]>
 }
 
 /// The rule of the picked layer. Whether it changed.
-fn own(ui: &Ui, rule: &mut Option<Rule>) -> bool {
+fn own(ui: &Ui, rule: &mut Option<Rule>, show_strength: bool) -> bool {
     let mut changed = false;
     let parts = [
         (By::Slope, "Slope", "How steep the ground is where the layer lies", [0.0, 22.0], Some([0.0, 90.0]), "\u{b0}", 4.0, [0.0, 45.0]),
@@ -219,6 +219,9 @@ fn own(ui: &Ui, rule: &mut Option<Rule>) -> bool {
     if land::number(ui, "paint-ragged", Tip::new("Broken up", "How uneven its edges are"), 0.0, &mut ragged, |n| n.ends([0.0, 100.0]).step(0.5, 0).unit("%")) {
         have.ragged = ragged / 100.0;
         changed = true;
+    }
+    if !show_strength {
+        return changed;
     }
     let mut strength = have.strength * 100.0;
     if land::number(ui, "paint-strength", Tip::new("Covers", "How much of what is under it shows no more"), 100.0, &mut strength, |n| n.ends([0.0, 100.0]).step(0.5, 0).unit("%")) {
@@ -271,23 +274,31 @@ impl Paint {
                 let picture = texture(cx, &material.name, picture);
                 let share = layer_share(&shares, at);
                 let detail = format!("{note}. {}", material.name);
-                let width = ui.content_region_avail()[0];
-                let (eye, pick) = bar::action_group_spaced(ui, 0.0, |row| {
-                    let side = size::row();
-                    let eye = row.item(side, |ui| {
-                        let action = if material.shown { "Hide layer" } else { "Show layer" };
-                        Tool::new(&format!("paint-layer-{at}-eye"), Icon::Show, action, "Keeps its strokes and automatic rules")
-                            .side(side).switch(material.shown).off((at == 0).then_some("The base layer fills all unpainted ground")).show(ui)
-                    });
-                    let room = (width - side).max(1.0);
-                    let pick = row.item(room, |ui| Row::new(&format!("paint-layer-{at}"), &name)
-                        .icon(Icon::Material).thumbnail(picture).list().selected(at == picked, cx.focused)
-                        .dim(!material.shown).of(&note).note(&share).does(&detail).show_width(ui, room).clicked);
-                    (eye, pick)
-                });
-                if eye {
+                let hint = if at == 0 { "The base layer fills all unpainted ground" } else { "Keeps its strokes and automatic rules" };
+                let hit = Layer {
+                    id: &format!("paint-layer-{at}"),
+                    tip: Tip::new(&name, &detail).note(hint),
+                    note: &note,
+                    share: &share,
+                    picture,
+                    icon: Icon::Material,
+                    selected: at == picked,
+                    focused: cx.focused,
+                    shown: (at > 0).then_some(material.shown),
+                }.show(ui);
+                if hit.eye && material.shown && ui.io().key_alt() {
+                    // The eye's Option action is one edit. The base still fills gaps.
+                    let mut paint = coat.clone();
+                    for (n, layer) in paint.materials.iter_mut().enumerate().skip(1) {
+                        layer.shown = n == at;
+                    }
+                    if paint != coat {
+                        let op = Op::Paint(Repaint { paint, swap: Vec::new() });
+                        asked = asked.and(cx.app.desk_mut().terrain_do("Hide other layers", vec![op]));
+                    }
+                } else if hit.eye {
                     asked = asked.and(cx.app.coat_show(at, !material.shown));
-                } else if pick {
+                } else if hit.clicked {
                     cx.app.terrain.layer = at;
                     self.rule = Draft::default();
                 }
@@ -323,10 +334,18 @@ impl Paint {
             });
         }
         if picked > 0 {
-            form::band(ui, "paint-own", "Lies on its own", "", &mut self.open[2]);
+            let mut more_pressed = false;
+            form::band_with(ui, "paint-own", "Lies on its own", "", &mut self.open[2], size::TOOL, || {
+                let more = Tool::new("paint-more-rules", Icon::More, "More rules", "Shows how much the rule covers when it has a limit");
+                more_pressed = more.switch(self.show_strength).show(ui);
+            });
+            if more_pressed {
+                self.show_strength = !self.open[2] || !self.show_strength;
+                self.open[2] = true;
+            }
             if self.open[2] {
                 let now = rule_of(&coat, picked).cloned();
-                if let Some(rule) = self.rule.show(ui, &now, |rule| own(ui, rule)) {
+                if let Some(rule) = self.rule.show(ui, &now, |rule| own(ui, rule, self.show_strength)) {
                     asked = asked.and(cx.app.coat_rule(picked, rule));
                 }
             }
@@ -483,7 +502,7 @@ impl Hand for Paint {
                 cx.studio.map_list.forget(cx.gpu, PICTURES);
             }
         }
-        scroll(ui, "##paint-pane", room, || {
+        land::inspector(ui, "##paint-pane", room, || {
             if !cx.app.paints_things() {
                 return self.layers(cx);
             }

@@ -20,16 +20,13 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid};
+use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::{bar, form};
 use crate::ui::shell::Cx;
 use crate::viewport::scatter::{MAX_JITTER, Yaw};
 
 /// The things listed until the rest are asked for.
 const FEW: usize = 60;
-/// Tiles beside each other in the pane, and the room between them.
-const ACROSS: usize = 3;
-const GAP: f32 = space::ICON;
 /// The least and most a height limit is, in world units.
 const DEEP: f32 = 4_096.0;
 
@@ -195,22 +192,22 @@ impl Things {
                 (self.palette, self.all) = (n.checked_sub(1), false);
             }
         });
-        let at = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * size::TOOL - space::ICON;
-        field::search(ui, "paint-find", Tip::new("Find a thing", "By its name, what it is made of, or its tag"), "Find a thing", &mut self.find, w);
-        for (n, (id, icon, name, does)) in [
+        let views = [
             ("paint-tiles", Icon::Tiles, "Pictures", "Shows each thing by its picture"),
             ("paint-list", Icon::List, "List", "Shows the things by name, one under another"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            ui.set_cursor_screen_pos([at[0] + w + space::ICON + n as f32 * size::TOOL, mid(at[1], size::SEARCH, size::TOOL)]);
-            if Tool::new(id, icon, name, does).switch(self.words == (n == 1)).show(ui) {
-                self.words = n == 1;
+        ];
+        let cells = [Len::REST, Len::Is(size::TOOL), Len::Is(size::TOOL)];
+        layout::across(ui, [ui.content_region_avail()[0], size::SEARCH], &cells, space::ICON, |n, slot| {
+            if n == 0 {
+                let tip = Tip::new("Find a thing", "By its name, what it is made of, or its tag");
+                field::search(ui, "paint-find", tip, "Find a thing", &mut self.find, slot.width());
+            } else {
+                let (id, icon, name, does) = views[n - 1];
+                if Tool::new(id, icon, name, does).switch(self.words == (n == 2)).show(ui) {
+                    self.words = n == 2;
+                }
             }
-        }
-        end_at(ui, [at[0], at[1] + size::SEARCH + space::ICON]);
+        });
         self.list(cx.app);
         let Some((_, things)) = &self.listed else { return None };
         if things.is_empty() {
@@ -219,29 +216,31 @@ impl Things {
         let full = format!("The brush lays up to {THINGS} things at once");
         let shown = if self.all { things.len() } else { things.len().min(FEW) };
         let mut asked = None;
-        let [x, y] = ui.cursor_screen_pos();
-        let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        let w = ((room - (ACROSS - 1) as f32 * GAP) / ACROSS as f32).floor().max(2.0 * size::ROW);
-        for (n, thing) in things[..shown].iter().enumerate() {
+        let mut pick = |thing: &Thing, tile: Option<layout::Area>| {
             let on = picked.contains(&thing.id);
             let off = thing.off.or((picked.len() >= THINGS && !on).then_some(full.as_str()));
-            let clicked = if self.words {
-                let icon = if on { Icon::Done } else { thing.icon };
-                Row::new(&thing.id, &thing.name).icon(icon).note(&thing.from).list().selected(on, cx.focused).does(&thing.does).off(off).show(ui).clicked
-            } else {
-                ui.set_cursor_screen_pos([x + space::EDGE + (n % ACROSS) as f32 * (w + GAP), y + GAP + (n / ACROSS) as f32 * (SMALL[1] + GAP)]);
+            let clicked = if let Some(tile) = tile {
                 // Only what is on screen is drawn off the disc.
-                let picture = if ui.is_rect_visible([w, SMALL[1]]) { cx.app.object_picture(&thing.id) } else { None };
+                let picture = if ui.is_rect_visible(tile.size()) { cx.app.object_picture(&thing.id) } else { None };
                 let picture = texture(cx, &thing.id, picture);
                 let tip = Tip::new(&thing.name, &thing.does);
-                Card { id: &thing.id, tip, note: &thing.from, picture, icon: thing.icon, selected: on, off }.small(ui, w, "").clicked
+                Card { id: &thing.id, tip, note: &thing.from, picture, icon: thing.icon, selected: on, off }.small(ui, tile.width(), "").clicked
+            } else {
+                let icon = if on { Icon::Done } else { thing.icon };
+                Row::new(&thing.id, &thing.name).icon(icon).note(&thing.from).list().selected(on, cx.focused).does(&thing.does).off(off).show(ui).clicked
             };
             if clicked && off.is_none() {
                 asked = Some((thing.id.clone(), !on));
             }
-        }
-        if !self.words && shown > 0 {
-            end_at(ui, [x, y + 2.0 * GAP + shown.div_ceil(ACROSS) as f32 * (SMALL[1] + GAP)]);
+        };
+        if self.words {
+            for thing in &things[..shown] {
+                pick(thing, None);
+            }
+        } else {
+            layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
+                body.put(|width| layout::tiles(ui, width, SMALL, space::ICON, shown, |n, tile| pick(&things[n], Some(tile))));
+            }));
         }
         if shown < things.len() {
             let words = format!("Show all {}", things.len());
@@ -318,7 +317,7 @@ fn rocks(ui: &Ui, app: &mut App) {
     };
     land::say(ui, Level::Info, &words);
     land::action_row(ui, |room, row| {
-        let half = ((room - space::word()) * 0.5).floor();
+        let half = land::half(room);
         let build = Button::new("paint-rocks-build", "Build them in", "Saves the level, builds the rocks into its ground and opens it again as you see it");
         if row.show(build.width(half).beside_field())
             && let Err(why) = app.rocks_build()

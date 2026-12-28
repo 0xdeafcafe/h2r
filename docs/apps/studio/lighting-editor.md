@@ -24,9 +24,9 @@ and the status bar says how many places that is.
  |        ' - ~ - '     the picked      |  |   Fades from  Cone  Pattern  |
  |                      one's reach     |  | v When it shines             |
  |                                      |  | v Bloom and flare            |
- | stair_lamp | Reaches 6.0 units       |  | v Baked light                |
+ | stair_lamp | Reaches 6.0 units       |  | v Baked light            ... |
  +--------------------------------------+  | > Used by           6 places |
-  stair_lamp is used in 6 places. ...      | > More light settings        |
+  stair_lamp is used in 6 places. ...      |                              |
                                            +------------------------------+
 ```
 
@@ -39,7 +39,7 @@ and the status bar says how many places that is.
 | Flicker | whether the tag animates its brightness or colour. **Make it steady** clears both |
 | Used by | the placements of the same tag. A press picks one, a double click goes to it |
 | Baked light | The current BSP and its structure face count, outstanding work, **Bake this area** for that BSP and **Bake the level** for all of them. A custom level has quality, preview and recipe under **Bake settings** ([light-lens.md](light-lens.md#bake)) |
-| More light settings | Browse lights, mute a light, change renderer settings or **Bake several levels** even if this level cannot be baked |
+| More light settings (… on Baked light) | Browse lights, mute a light, change renderer settings or **Bake several levels** even if this level cannot be baked |
 | How baked light is drawn, Other renderer settings | the renderer's own numbers ([light-lens.md](light-lens.md#dials)) |
 | Compare two looks | Retail, Evolve or a kept look, one after the other; `\` goes to the other ([light-lens.md](light-lens.md#ab)) |
 | The light of a room | [cluster light](cluster-light.md) |

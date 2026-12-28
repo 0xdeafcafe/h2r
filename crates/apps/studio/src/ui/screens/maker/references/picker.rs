@@ -17,13 +17,12 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Stick};
+use crate::ui::kit::layout::{self, Area, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::kit::tile::{self, Small, Tile};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::words;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
@@ -320,7 +319,8 @@ impl Library {
                 self.chosen = None;
                 return None;
             }
-            scroll(ui, "##maker-pick-images", [w, ((*images).min(12) as f32) * size::dialog_row()], || {
+            let height = (*images).min(12) as f32 * size::dialog_row();
+            Area::here(ui, [w, height]).scroll(ui, "##maker-pick-images", |column| column.put(|_| {
                 for i in ListClipper::new(*images).begin(ui).iter() {
                     let words = format!("Image {i}");
                     if MenuRow::new(&format!("maker-pick-image-{i}"), &words)
@@ -331,7 +331,7 @@ impl Library {
                         result = Some(Target::Bitmap { bitmap: bitmap.clone(), image: i, package: None });
                     }
                 }
-            });
+            }));
             return result;
         }
         let files_off = host_shell::can(host_shell::Offer::Dialogs).err()
@@ -386,27 +386,29 @@ impl Library {
         }
         let found = &self.found;
         let mut hit = None;
-        scroll(ui, "##maker-pick-pictures", [w, (found.len().clamp(1, 12) as f32) * size::dialog_row()], || {
+        let height = found.len().clamp(1, 12) as f32 * size::dialog_row();
+        Area::here(ui, [w, height]).scroll(ui, "##maker-pick-pictures", |column| column.put(|w| {
             if changed {
                 ui.set_scroll_y(0.0);
             }
             if found.is_empty() {
                 menu::group(ui, "No pictures match");
             }
+            let caption = layout::solve(&[Len::REST, Len::Is(size::DIALOG_BUTTON[0])], w, 0.0)[0].1;
             for row in ListClipper::new(found.len()).begin(ui).iter() {
                 let i = found[row];
                 let (bitmap, package) = &self.pictures[i];
                 let info = format!("{} · {bitmap}", package.as_deref().unwrap_or("Map picture"));
                 // Keep the popup open until we know if the atlas needs
                 // another choice. Read its image count only on a pick.
-                let label = words::fit(ui, leaf(bitmap), w - 80.0);
+                let label = words::fit(ui, leaf(bitmap), caption);
                 if MenuRow::new(&format!("maker-pick-bitmap-{i}"), &label)
                     .icon(Icon::Picture).does(&info).check(false).show(ui)
                 {
                     hit = Some((bitmap.clone(), package.clone()));
                 }
             }
-        });
+        }));
         let (bitmap, package) = hit?;
         if package.is_none() && let Ok(count) = app.make_bitmap_images(&bitmap) && count > 1 {
             self.chosen = Some((bitmap, count));

@@ -7,9 +7,14 @@ use scenario_edit::{BlockKind, Session};
 
 use crate::app::game_setup::MatchView;
 use crate::ui::kit::arena::{self, Frame, Pin};
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::layout::Area;
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -20,6 +25,7 @@ pub(super) struct Arena {
     whole: Camera,
     camera: Camera,
     selected: Option<usize>,
+    hide_flags: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -99,6 +105,28 @@ fn overview(session: &Session, points: &[Objective], aspect: f32) -> Camera {
 }
 
 impl Arena {
+    pub(super) fn flags(&mut self, ui: &dear_imgui_rs::Ui) {
+        let flags = Tool::new("match-flags", Icon::Flag, "Flags", "Show the game type's objectives on the match picture");
+        if flags.switch(!self.hide_flags).show(ui) {
+            self.hide_flags = !self.hide_flags;
+        }
+    }
+
+    pub(super) fn views(&mut self, ui: &dear_imgui_rs::Ui) {
+        let has_base = |team| self.points.iter().any(|point| point.kind == 0 && point.team == Some(team));
+        let both = self.key.as_ref().is_some_and(|(_, _, game, _)| *game == Some(Type::Ctf)) && has_base(0) && has_base(1);
+        let overview = if both { "Both bases" } else { "Overview" };
+        let views: Vec<_> = std::iter::once(overview).chain(self.points.iter().map(|p| p.name.as_str())).collect();
+        let on = self.selected.map_or(0, |n| n + 1);
+        let words = views.get(on).copied().unwrap_or(overview);
+        let tip = Tip::new("View", "Frame the whole match or a single objective");
+        bar::word(ui, "View");
+        let combo = Combo::new("match-view", tip, words, size::COMBO_MIN).off(self.points.is_empty().then_some("The level has no objective to frame here"));
+        if let Some(n) = bar::centred(ui, size::field(), || combo.choose(ui, &views, on)) {
+            self.frame(n.checked_sub(1).map_or(Frame::All, Frame::One));
+        }
+    }
+
     fn frame(&mut self, action: Frame) {
         match action {
             Frame::All => {
@@ -122,10 +150,9 @@ impl Arena {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, height: f32, hour: Option<i32>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area, hour: Option<i32>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let room = [cx.room[0].max(1.0), height.max(1.0)];
+        let room = area.size();
         let Some(map) = cx.app.session.map_name().map(str::to_owned) else {
             self.view.close(cx.gpu);
             self.key = None;
@@ -135,7 +162,6 @@ impl Arena {
                 ("Choose a test level", "Pick a multiplayer level to see the match here")
             };
             feedback::empty(ui, "match-no-level", Icon::Level, title, hint, None, room);
-            end_at(ui, [x, y + height]);
             return;
         };
         let name = cx.app.name_of_map(&map);
@@ -161,11 +187,10 @@ impl Arena {
                 arena::photograph(ui, room, (tex, [pic.width, pic.height]), &format!("{name} · {note}"));
             } else {
                 feedback::empty(ui, "match-no-picture", Icon::Level, &name, missing.unwrap_or("No picture is available for this level"), None, room);
-                end_at(ui, [x, y + height]);
             }
             return;
         };
-        let pins: Vec<_> = self.points.iter().enumerate().filter_map(|(index, point)| {
+        let pins: Vec<_> = self.points.iter().enumerate().filter(|_| !self.hide_flags).filter_map(|(index, point)| {
             let at = self.camera.project(point.at, aspect)?;
             Some(Pin { index, at, name: &point.name, team: point.team, selected: self.selected == Some(index) })
         }).collect();

@@ -23,6 +23,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::flat::{self, Flat, Hit, Part, Tone};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens as t;
@@ -301,9 +302,9 @@ impl Canvas {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, area: Area) {
         let ui = cx.ui;
-        let corner = ui.cursor_screen_pos();
+        let (corner, _) = area.corners();
         self.backdrop_note = None;
         // One part of a menu's 3D scene a frame, so the window keeps moving.
         self.waits = f.front.is_menu() && cx.app.menu_scene_step() != Step::Done;
