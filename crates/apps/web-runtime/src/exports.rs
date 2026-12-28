@@ -183,11 +183,15 @@ pub extern "C" fn h2rt_data_open() -> u32 {
     0
 }
 
-/// Write the data root's changes to the kept files. Returns 0 with the
-/// console line in the result buffer, or 1 with the named error.
+/// Write the data root's changes to the kept files, if there are any: the
+/// page hides, and its steps stop. Returns 0, with the console line in the
+/// result buffer when it wrote, or 1 with the named error.
 #[cfg(feature = "halo1")]
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_data_sync() -> u32 {
+    if !crate::data_root::changed() {
+        return 0;
+    }
     match crate::data_root::sync() {
         Ok(Some(s)) => {
             let line = crate::data_root::describe_synced(&s);
@@ -510,6 +514,13 @@ pub extern "C" fn h2rt_step() -> u32 {
     };
     if !report.outcome.runnable() {
         log(&format!("h2rt: {:?}: {}", report.outcome, report.detail));
+    }
+    // What the game wrote under the data root is there at the next visit.
+    #[cfg(feature = "halo1")]
+    if report.outcome.runnable() {
+        crate::data_root::settle();
+    } else if let Err(why) = crate::data_root::sync() {
+        log(&why);
     }
     SAVES.with(|s| s.set(saves.as_ref().map_or(0, |b| b.len() as u32)));
     let mut out = saves.unwrap_or_default();

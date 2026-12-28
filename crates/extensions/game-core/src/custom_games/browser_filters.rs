@@ -8,7 +8,6 @@
 pub mod guest;
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -62,7 +61,7 @@ pub fn install(
     let Some(hle) = hle.filter(|h| h.config().enabled && h.config().server_url.is_some()) else {
         return Ok(());
     };
-    // A host with no data root (the browser) keeps the filters for the run
+    // A host with no data root (a game ick plays) keeps the filters for the run
     // only: no file to read or write.
     let path = (!data_root.as_os_str().is_empty()).then(|| data_root.join(FILE));
     let filters = match &path {
@@ -85,7 +84,7 @@ pub fn install(
 }
 
 fn load(path: &Path) -> anyhow::Result<BrowserFilters> {
-    let input = match fs::read_to_string(path) {
+    let input = match hostfs::read_to_string(path) {
         Ok(input) => input,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(BrowserFilters::default());
@@ -100,11 +99,11 @@ fn load(path: &Path) -> anyhow::Result<BrowserFilters> {
 fn save(path: &Path, filters: &BrowserFilters) -> anyhow::Result<()> {
     let contents = toml::to_string_pretty(filters)?;
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        hostfs::create_dir_all(parent)?;
     }
     let temp = path.with_extension(format!("{}.tmp", timeline::process_id()));
-    fs::write(&temp, contents)?;
-    fs::rename(&temp, path)?;
+    hostfs::write(&temp, contents)?;
+    hostfs::rename(&temp, path)?;
     Ok(())
 }
 

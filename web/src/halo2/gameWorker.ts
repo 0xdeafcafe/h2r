@@ -49,6 +49,8 @@ interface Runtime {
   h2rt_halo1_import?(): number;
   /** The kept data root's two files are open (./dataRoot.ts): install the file system over them; the line for the visitor is in the result buffer. */
   h2rt_data_open?(): number;
+  /** Writes what the game changed in it; after a step it is written by itself once a second old. Nonzero with the reason in the result buffer. */
+  h2rt_data_sync?(): number;
   h2rt_init(
     disc: number,
     version: number,
@@ -821,7 +823,10 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
   if (q.op === "visible") {
     clock.visible(q.visible);
     // The page hid: what waits is written now, before the tab can go.
-    if (!q.visible) void kept?.flush();
+    if (!q.visible) {
+      void kept?.flush();
+      if (rt?.h2rt_data_sync?.()) log(decoder.decode(result(rt)));
+    }
     return;
   }
   if (q.op === "agent") {

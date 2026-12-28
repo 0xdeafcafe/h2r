@@ -8,8 +8,141 @@
 //!
 //! What lands in it is what the imports write under `/data`: Halo 2's shared
 //! tags and the Halo 1 store ([`crate::halo2_tags`], [`crate::halo1`]).
+//!
+//! The game writes there too: game types from Live, the browser's filters,
+//! campaign progress. The index has to be written after each, or the next
+//! visit does not see it, so every change is counted (`counted`) and the
+//! index is written once they stop (`settle`).
 
 use hostfs::{Opened, Synced};
+
+/// How long the data root is left alone after a change before its index is
+/// written: a save is several.
+#[cfg(any(test, all(target_arch = "wasm32", target_os = "unknown")))]
+const QUIET_MS: f64 = 1000.0;
+
+/// When the index is due.
+#[cfg(any(test, all(target_arch = "wasm32", target_os = "unknown")))]
+#[derive(Default)]
+struct Settle {
+    /// The changes counted at the last look, and when that count was new.
+    seen: u64,
+    since: f64,
+    /// The changes the index has.
+    written: u64,
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", target_os = "unknown")))]
+impl Settle {
+    fn due(&mut self, changes: u64, now_ms: f64) -> bool {
+        if changes != self.seen {
+            self.seen = changes;
+            self.since = now_ms;
+        }
+        self.seen != self.written && now_ms - self.since >= QUIET_MS
+    }
+}
+
+/// A file system whose changes are counted: a file opened to write and its
+/// last handle gone, a folder made, a name moved or removed.
+#[cfg(any(test, all(target_arch = "wasm32", target_os = "unknown")))]
+mod counted {
+    use hostfs::{FileOps, Fs, OpenFlags, Stat};
+    use std::io;
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[derive(Clone, Default)]
+    pub struct Changes(Arc<AtomicU64>);
+
+    impl Changes {
+        pub fn count(&self) -> u64 {
+            self.0.load(Ordering::Relaxed)
+        }
+        fn add(&self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub struct Counted {
+        pub fs: Arc<dyn Fs>,
+        pub changes: Changes,
+    }
+
+    impl Counted {
+        fn changed<T>(&self, done: io::Result<T>) -> io::Result<T> {
+            if done.is_ok() {
+                self.changes.add();
+            }
+            done
+        }
+    }
+
+    impl Fs for Counted {
+        fn open(&self, path: &Path, flags: OpenFlags) -> io::Result<Box<dyn FileOps>> {
+            let file = self.fs.open(path, flags)?;
+            if !(flags.write || flags.append) {
+                return Ok(file);
+            }
+            Ok(Box::new(Written { file, _end: End(self.changes.clone()) }))
+        }
+        fn stat(&self, path: &Path) -> io::Result<Stat> {
+            self.fs.stat(path)
+        }
+        fn list(&self, path: &Path) -> io::Result<Vec<(String, Stat)>> {
+            self.fs.list(path)
+        }
+        fn create_dir(&self, path: &Path) -> io::Result<()> {
+            self.changed(self.fs.create_dir(path))
+        }
+        fn remove_file(&self, path: &Path) -> io::Result<()> {
+            self.changed(self.fs.remove_file(path))
+        }
+        fn remove_dir(&self, path: &Path) -> io::Result<()> {
+            self.changed(self.fs.remove_dir(path))
+        }
+        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            self.changed(self.fs.rename(from, to))
+        }
+    }
+
+    /// A handle that may write. The pack has the file once its last handle is
+    /// gone, so the change counts then: fields go in order, `_end` last.
+    struct Written {
+        file: Box<dyn FileOps>,
+        _end: End,
+    }
+
+    struct End(Changes);
+
+    impl Drop for End {
+        fn drop(&mut self) {
+            self.0.add();
+        }
+    }
+
+    impl FileOps for Written {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.file.read(buf)
+        }
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.file.write(buf)
+        }
+        fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
+            self.file.seek(pos)
+        }
+        fn len(&self) -> io::Result<u64> {
+            self.file.len()
+        }
+        fn set_len(&mut self, len: u64) -> io::Result<()> {
+            self.file.set_len(len)
+        }
+        fn duplicate(&self) -> io::Result<Box<dyn FileOps>> {
+            Ok(Box::new(Written { file: self.file.duplicate()?, _end: End(self._end.0.clone()) }))
+        }
+    }
+}
 
 /// What a visit found in the kept data root, for the visitor.
 pub fn describe_opened(o: &Opened) -> String {
@@ -36,6 +169,7 @@ pub fn describe_synced(s: &Synced) -> String {
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod page {
+    use super::counted::{Changes, Counted};
     use super::*;
     use crate::host;
     use hostfs::{Backing, PackFs};
@@ -112,30 +246,56 @@ mod page {
         }
     }
 
+    struct Kept {
+        pack: Arc<PackFs>,
+        changes: Changes,
+        settle: Settle,
+    }
+
     thread_local! {
-        static KEPT: std::cell::RefCell<Option<Arc<PackFs>>> = const { std::cell::RefCell::new(None) };
+        static KEPT: std::cell::RefCell<Option<Kept>> = const { std::cell::RefCell::new(None) };
     }
 
     /// Install the kept data root as `hostfs`'s file system and say what it held.
     pub fn open() -> Opened {
         let (fs, opened) = PackFs::open(Arc::new(PageBacking));
-        let fs = Arc::new(fs);
-        KEPT.with(|k| *k.borrow_mut() = Some(Arc::clone(&fs)));
-        hostfs::install(fs);
+        let pack = Arc::new(fs);
+        let changes = Changes::default();
+        let fs: Arc<dyn hostfs::Fs> = Arc::<PackFs>::clone(&pack);
+        hostfs::install(Arc::new(Counted { fs, changes: changes.clone() }));
+        KEPT.with(|k| *k.borrow_mut() = Some(Kept { pack, changes, settle: Settle::default() }));
         opened
     }
 
     /// Write the data root's changes: its files, then its index.
     pub fn sync() -> Result<Option<Synced>, String> {
-        KEPT.with(|k| match k.borrow().as_ref() {
-            None => Ok(None),
-            Some(fs) => fs.sync().map(Some).map_err(|e| format!("Data kept in this browser: not written: {e}")),
+        KEPT.with(|k| {
+            let mut k = k.borrow_mut();
+            let Some(k) = k.as_mut() else { return Ok(None) };
+            // One that fails is tried again after the next change, not at every step.
+            k.settle.written = k.changes.count();
+            k.pack.sync().map(Some).map_err(|e| format!("Data kept in this browser: not written: {e}"))
         })
+    }
+
+    /// Whether something was written that the index has not.
+    pub fn changed() -> bool {
+        KEPT.with(|k| k.borrow().as_ref().is_some_and(|k| k.changes.count() != k.settle.written))
+    }
+
+    /// Between steps: writes the index once what the game wrote is a second old.
+    pub fn settle() {
+        // SAFETY: no pointers.
+        let now = unsafe { host::now_ms() };
+        let due = KEPT.with(|k| k.borrow_mut().as_mut().is_some_and(|k| k.settle.due(k.changes.count(), now)));
+        if due && let Err(why) = sync() {
+            host::log_line(&why);
+        }
     }
 }
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-pub use page::{open, sync};
+pub use page::{changed, open, settle, sync};
 
 /// A host build keeps nothing: its data root is the machine's own files.
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
@@ -154,6 +314,40 @@ mod tests {
         assert_eq!(r, "Data kept in this browser: 12 files, 5 MB (1 MB of the file is unused)");
         let d = describe_opened(&Opened::Damaged("the index's checksum does not match".into()));
         assert!(d.contains("could not be read") && d.contains("starting again"), "{d}");
+    }
+
+    #[test]
+    fn a_save_is_counted_when_its_file_is_closed() {
+        let changes = counted::Changes::default();
+        let fs = counted::Counted { fs: std::sync::Arc::new(hostfs::MemFs::new()), changes: changes.clone() };
+        hostfs::scoped(std::sync::Arc::new(fs), || {
+            use hostfs::portable as fs;
+            use std::io::Write;
+            fs::create_dir_all("/data").unwrap();
+            let made = changes.count();
+            let mut file = fs::File::create("/data/a").unwrap();
+            file.write_all(b"x").unwrap();
+            assert_eq!(changes.count(), made, "still open");
+            drop(file);
+            assert_eq!(changes.count(), made + 1);
+            assert_eq!(fs::read("/data/a").unwrap(), b"x");
+            assert_eq!(changes.count(), made + 1, "a read changes nothing");
+            fs::rename("/data/a", "/data/b").unwrap();
+            fs::remove_file("/data/b").unwrap();
+            assert_eq!(changes.count(), made + 3);
+        });
+    }
+
+    #[test]
+    fn the_index_is_due_a_second_after_the_last_change() {
+        let mut s = Settle::default();
+        assert!(!s.due(0, 5000.0), "nothing changed");
+        assert!(!s.due(1, 6000.0));
+        assert!(!s.due(2, 6900.0), "still changing");
+        assert!(!s.due(2, 7800.0));
+        assert!(s.due(2, 7900.0));
+        s.written = 2;
+        assert!(!s.due(2, 9999.0), "it is written");
     }
 
     #[test]
