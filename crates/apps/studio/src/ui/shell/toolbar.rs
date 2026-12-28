@@ -269,7 +269,7 @@ impl Studio {
         };
         let does = "The vehicles and characters near you, to drive one or be one. Escape gives it back";
         let off = possession::off(app);
-        menu::sub_with_icon(ui, "bar-possess", &words, does, off.as_deref(), Some(if seated { Icon::Vehicle } else { Icon::Players }), || {
+        menu::sub_with_icon(ui, "bar-possess", &words, does, off.as_deref(), Some(if seated { Icon::Vehicle } else { Icon::Hand }), || {
             if ui.is_window_appearing() && !app.pairing.possession.busy() {
                 crate::ui::play::possession::send(app, Op::Refresh);
             }

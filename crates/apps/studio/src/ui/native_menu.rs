@@ -72,13 +72,13 @@ pub(super) enum PlayOption {
 }
 
 impl PlayOption {
-    fn words(self) -> (&'static str, &'static str, Icon) {
+    fn words(self) -> (&'static str, &'static str, Option<Icon>) {
         match self {
-            Self::Superbounce => ("walk-superbounce", "Play from here with Superbounce", Icon::Camera),
-            Self::Simulate => ("simulate", "Simulate", Icon::Play),
-            Self::Launch => ("launch", "Launch a round", Icon::Play),
-            Self::Forge => ("launch-forge", "Launch in Forge", Icon::Rules),
-            Self::WithoutPackage => ("without-package", "Without the package", Icon::Package),
+            Self::Superbounce => ("walk-superbounce", "Play from here with Superbounce", None),
+            Self::Simulate => ("simulate", "Simulate", Some(Icon::Play)),
+            Self::Launch => ("launch", "Launch a round", Some(Icon::Flag)),
+            Self::Forge => ("launch-forge", "Launch in Forge", Some(Icon::Rules)),
+            Self::WithoutPackage => ("without-package", "Without the package", Some(Icon::Package)),
         }
     }
 
@@ -96,6 +96,11 @@ impl PlayOption {
             }
         }.to_owned()
     }
+}
+
+/// What stands over [`play_options`] on the Play arrow.
+fn play_first() -> Vec<Row> {
+    ["play-from-here", "play-setup"].map(|id| item(Entry::Def(catalogue::get(id)))).into()
 }
 
 fn play_options() -> Vec<Row> {
@@ -350,16 +355,17 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
 
 /// Dynamic rows have no catalogue definition.
 fn entry_icon(entry: Entry) -> Option<Icon> {
-    Some(match entry {
-        Entry::Def(d) => return picture(d.id),
-        Entry::RulesFind => Icon::Search,
-        Entry::RulesSelectAll => Icon::Marquee,
-        Entry::Pane { .. } => Icon::Split,
+    match entry {
+        Entry::Def(d) => picture(d.id),
+        Entry::RulesSelectAll => Some(Icon::Marquee),
+        // The command pane has the glass, and one pane is like another.
+        Entry::RulesFind | Entry::Pane { .. } => None,
         Entry::Play(option) => option.words().2,
-    })
+    }
 }
 
-/// Pictures for group rows in the window's menus.
+/// Pictures for group rows in the window's menus. A gear is Settings and
+/// nothing else, and a group no icon says plainly has none.
 fn group_icon(title: &str) -> Option<Icon> {
     Some(match title {
         "New" => Icon::New,
@@ -369,14 +375,13 @@ fn group_icon(title: &str) -> Option<Icon> {
         "Snapping" => Icon::Snap,
         "Layout" => Icon::Split,
         "Materials" => Icon::Material,
-        "Theme" | "Switches" | "Write rules" => Icon::Settings,
-        "Play options" => Icon::Play,
+        "Theme" => Icon::Colour,
+        "Play options" => Icon::List,
         "Control" => Icon::Controller,
         "Live editing" => Icon::Paint,
         "Running game" => Icon::Level,
         "Game types" => Icon::Rules,
-        "Start the game" => Icon::Play,
-        "Inspect" => Icon::Profile,
+        "Inspect" => Icon::Search,
         _ => return None,
     })
 }
@@ -783,6 +788,16 @@ impl Studio {
             self.install_native_menu(app);
             appkit::set_rules_focus(rules_front && app.rules_view.focus_owner == "editor");
         }
+        // Under an open menu or list the system's bar is not in use, and every
+        // command's state is a good part of a frame: it follows at the pace of
+        // an idle window, so the menu follows the pointer. A pick from the
+        // system's bar asks again whether its command is on.
+        let (now, tick) = (ui.time(), crate::perf::TICK.as_secs_f64());
+        let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+        if popup && (0.0..tick).contains(&(now - self.native_synced)) {
+            return;
+        }
+        self.native_synced = now;
         let states: Vec<State> = (0..self.native_entries.len())
             .map(|i| {
                 let entry = self.native_entries[i];
@@ -829,8 +844,7 @@ impl Studio {
     }
 
     pub(super) fn play_rows(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let first = ["play-from-here", "play-setup"].map(|id| item(Entry::Def(catalogue::get(id))));
-        self.draw_rows(ui, app, &first, actions);
+        self.draw_rows(ui, app, &play_first(), actions);
         self.draw_rows(ui, app, &play_options(), actions);
     }
 
@@ -1033,12 +1047,49 @@ mod tests {
     #[test]
     fn submenu_rows_and_commands_use_the_kit_icons() {
         for &(_, title) in SUBMENUS {
-            assert!(group_icon(title).is_some(), "{title}");
+            let bare = matches!(title, "Switches" | "Write rules" | "Start the game");
+            assert_eq!(group_icon(title).is_none(), bare, "{title}");
         }
-        assert_eq!(group_icon("Play options"), Some(Icon::Play));
         for d in catalogue::CATALOGUE {
             assert_eq!(picture(d.id), d.icon, "{}", d.id);
         }
+    }
+
+    /// In one menu an icon stands for one thing: no two rows that are up
+    /// together share one, and only Settings has the gear.
+    #[test]
+    fn no_menu_shows_one_icon_twice() {
+        fn walk(name: &str, rows: &[Row], also: &[Icon], out: &mut Vec<String>) {
+            let mut seen: Vec<(Icon, String)> = also.iter().map(|icon| (*icon, "a row of its own".to_owned())).collect();
+            for row in rows {
+                let (icon, words) = match row {
+                    Row::Separator => continue,
+                    Row::Submenu(title, rows) => {
+                        walk(&format!("{name} > {title}"), rows, &[], out);
+                        (group_icon(title), (*title).to_owned())
+                    }
+                    Row::Item(item) => (entry_icon(item.entry), item.title.clone()),
+                };
+                let Some(icon) = icon else { continue };
+                if let Some((_, other)) = seen.iter().find(|(shown, _)| *shown == icon) {
+                    out.push(format!("{name}: {words} has the icon of {other}"));
+                }
+                if icon == Icon::Settings && !matches!(words.as_str(), "Settings" | "Codex") {
+                    out.push(format!("{name}: {words} has the gear of Settings"));
+                }
+                seen.push((icon, words));
+            }
+        }
+        let mut twice = Vec::new();
+        for menu in Place::ALL {
+            // Play on and Bots are drawn by the toolbar (`play_on_row`, `bots_row`).
+            let also: &[Icon] = if menu == Place::Game { &[Icon::Device, Icon::Bot] } else { &[] };
+            walk(menu.title(), &rows(menu), also, &mut twice);
+        }
+        let mut play = play_first();
+        play.extend(play_options());
+        walk("Play", &play, &[Icon::Device, Icon::Hand, Icon::Vehicle, Icon::Refresh, Icon::Split], &mut twice);
+        assert!(twice.is_empty(), "{twice:#?}");
     }
 
     #[test]

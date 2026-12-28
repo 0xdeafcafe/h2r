@@ -11,7 +11,7 @@ use crate::theme::rgb;
 
 pub(crate) use crate::theme::{
     ACCENT, ACCENT_BRIGHT as LINK, CANVAS as DOCUMENT, CARD_HEAD as BAND, CHROME as WINDOW, CONTROL_BORDER as FIELD_LINE,
-    CONTROL_BORDER_RAISED as BUTTON_LINE, DIM, DISABLED, ERROR, INFO, INPUT as FIELD, OK, PANE, POPUP, POPUP_HOVER, PRIMARY_HOVER as ACCENT_HOVER,
+    CONTROL_BORDER_RAISED as BUTTON_LINE, DIM, DISABLED, ERROR, INFO, INPUT as FIELD, MENU_HOVER, OK, PANE, POPUP, POPUP_HOVER, PRIMARY_HOVER as ACCENT_HOVER,
     PRIMARY_PRESS as ACCENT_PRESS, RAISED as BUTTON, RAISED_HOVER as BUTTON_HOVER, RAISED_PRESS as BUTTON_PRESS, RULE as LINE, SELECT as SELECTED,
     SELECT_INK as ON_SELECTED, SELECT_NOTE as ON_SELECTED_NOTE, TEXT, WARN, WELL, WELL_HOVER as FIELD_HOVER,
 };
@@ -666,7 +666,12 @@ pub(crate) mod size {
     pub(crate) const TITLE: f32 = 28.0;
     pub(crate) const TOOLBAR: f32 = 28.0;
     pub(crate) const MENU_BAR: f32 = 24.0;
-    pub(crate) const MENU_ROW: f32 = 24.0;
+    /// A row of a menu, a submenu and a right-click menu.
+    pub(crate) const MENU_ROW: f32 = 28.0;
+    /// A row of a drop-down's list.
+    pub(crate) const PICK_ROW: f32 = 26.0;
+    /// A line of links or switches that is no menu: a page's own column.
+    pub(crate) const LINK_ROW: f32 = 24.0;
     /// The strip of tools beside the picture.
     pub(crate) const STRIP: f32 = 32.0;
     pub(crate) const STATUS: f32 = 24.0;

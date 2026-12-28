@@ -202,6 +202,8 @@ pub struct Studio {
     native_entries: Vec<native_menu::Entry>,
     /// The system menu's picks for the frame under way.
     native_picks: Vec<native_menu::Pick>,
+    /// When the system's menu bar last heard every command's state.
+    native_synced: f64,
     fonts: Fonts,
     pub viewport: ViewportView,
     /// The pointer is over the World's picture, whether or not there is one
@@ -408,6 +410,7 @@ impl Studio {
             native_menu: false,
             native_entries: Vec::new(),
             native_picks: Vec::new(),
+            native_synced: f64::NEG_INFINITY,
             fonts,
             viewport: ViewportView::new(),
             over_level: false,
@@ -755,11 +758,9 @@ impl Studio {
         crate::ui::kit::popup_anchor::paint_edges();
         // The text field being typed in keeps one steady outline.
         crate::ui::kit::focus::active_field_ring();
-        // A popup or tooltip that opened fades in; then, while any
-        // transition is still under way, the next frame is drawn at full
-        // rate, and a settled window idles (docs/apps/studio/design-standards.md,
-        // "Motion").
-        crate::ui::kit::popup_anchor::fade();
+        // While any transition is under way the next frame is drawn at
+        // full rate, and a settled window idles
+        // (docs/apps/studio/design-interaction.md, "Motion").
         if theme::motion::settle(ui) {
             crate::perf::keep_drawing("motion");
         }

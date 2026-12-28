@@ -88,6 +88,7 @@ pub(crate) const TOKENS: &[Token] = &[
     colour!(theme.CONTROL_BORDER_HOVER),
     colour!(theme.RAISED_HOVER),
     colour!(theme.POPUP_HOVER),
+    colour!(theme.MENU_HOVER),
     colour!(theme.ACCENT),
     colour!(theme.ACCENT_BRIGHT),
     colour!(theme.PRIMARY_HOVER),

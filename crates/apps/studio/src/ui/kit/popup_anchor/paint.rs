@@ -1,10 +1,11 @@
-//! Popup and tooltip edges, shadows and the opening fade.
+//! Popup and tooltip edges and shadows. Neither fades in: both are there whole
+//! in the frame they are first shown in.
 
 use std::cell::Cell;
 
 use dear_imgui_rs::sys;
 
-use crate::theme::{self, ACCENT, ANIM_POPUP, Paint, RULE, TOOLTIP_SWAP, black};
+use crate::theme::{self, ACCENT, Paint, RULE, black};
 
 thread_local! {
     /// The window whose edge is in the accent this frame (0: none).
@@ -96,65 +97,3 @@ fn popup_shadow(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2], opacity: f32) {
     }
 }
 
-thread_local! {
-    /// The ImGui time a tooltip was last on screen ([`fade`]).
-    static TIP_SHOWN: Cell<Option<f64>> = const { Cell::new(None) };
-}
-
-/// Fade every popup and tooltip in as it opens: its vertices' alpha from 0
-/// to 1 over [`ANIM_POPUP`], without moving the hit targets. Keyed by the window's id, from
-/// its first shown frame (an auto-sized popup's hidden measuring frame is
-/// not drawn, so the fade starts where it lands). A tooltip within
-/// [`TOOLTIP_SWAP`] of the last shows at once. Called after
-/// [`paint_edges`], so the edge fades with its surface.
-pub(crate) fn fade() {
-    let floating = sys::ImGuiWindowFlags_Tooltip | sys::ImGuiWindowFlags_Popup;
-    // SAFETY: reads the UI thread's context after every window of the
-    // frame has ended, and rewrites the alpha of vertices already in those windows' draw lists, before the frame is
-    // rendered; nothing is added or removed.
-    unsafe {
-        let ctx = sys::igGetCurrentContext();
-        if ctx.is_null() {
-            return;
-        }
-        let now = (*ctx).Time;
-        let recent = TIP_SHOWN
-            .with(Cell::get)
-            .is_some_and(|at| now - at < TOOLTIP_SWAP);
-        let list = &(*ctx).Windows;
-        let mut tip_up = false;
-        for i in 0..list.Size.max(0) as usize {
-            let w = *list.Data.add(i);
-            if w.is_null() || !(*w).Active || (*w).Hidden || (*w).DrawList.is_null() {
-                continue;
-            }
-            let flags = (*w).Flags;
-            let child = flags & sys::ImGuiWindowFlags_ChildWindow != 0
-                && flags & sys::ImGuiWindowFlags_ChildMenu == 0;
-            if flags & floating == 0 || child {
-                continue;
-            }
-            let tooltip = flags & sys::ImGuiWindowFlags_Tooltip != 0;
-            tip_up |= tooltip;
-            let rise = if tooltip && recent && (*w).Appearing {
-                0.0
-            } else {
-                ANIM_POPUP
-            };
-            let t = theme::motion::fade_ui_current((*w).ID, rise);
-            if t >= 1.0 {
-                continue;
-            }
-            let dl = (*w).DrawList;
-            let vtx = &mut (*dl).VtxBuffer;
-            for k in 0..vtx.Size.max(0) as usize {
-                let v = &mut *vtx.Data.add(k);
-                let a = ((v.col >> 24) as f32 * t).round() as u32;
-                v.col = (v.col & 0x00FF_FFFF) | (a.min(255) << 24);
-            }
-        }
-        if tip_up {
-            TIP_SHOWN.with(|c| c.set(Some(now)));
-        }
-    }
-}

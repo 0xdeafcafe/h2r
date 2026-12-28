@@ -34,7 +34,7 @@ pub(super) fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
         return t::SELECTED;
     }
     let [rest, hover, pressed] = row_colours(selected, focused);
-    on.ease(rest, hover, pressed)
+    on.at_once(rest, hover, pressed)
 }
 
 pub(super) fn row_colours(selected: bool, focused: bool) -> [[f32; 4]; 3] {
@@ -382,7 +382,7 @@ impl<'a> Row<'a> {
         }
         let trail = self.trail.is_some() && grid.end > grid.action;
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
-        let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note);
+        let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note).row();
         let tip = if self.enlarge { tip.picture(self.picture) } else { tip };
         let ink = ui.style_color(StyleColor::Text);
         let natural = selection.is_some() && width == 0.0;
@@ -427,7 +427,7 @@ impl<'a> Row<'a> {
                 _ => [theme::FLAT_BUTTON; 2],
             };
             let colours = if lit || self.selected { [theme::ink(row_fill(&face, self.selected, self.focused)); 2] } else {
-                rest.map(|ink| face.ease(theme::ink(ink), theme::ink(t::TREE_HOVER), theme::ink(t::SELECTED)))
+                rest.map(|ink| face.at_once(theme::ink(ink), theme::ink(t::TREE_HOVER), theme::ink(t::SELECTED)))
             };
             dl.add_rect_down(a, b, colours[0], colours[1]);
         } else if !disabled {
@@ -551,7 +551,7 @@ impl<'a> Row<'a> {
             if let Some((icon, name, does)) = self.trail.filter(|_| trail) {
                 let trail = grid.end - grid.action;
                 ui.same_line_with_spacing(0.0, 0.0);
-                let side = row_target(ui, &format!("##{}-trail", self.id), trail, height, &Tip::new(name, does), disabled);
+                let side = row_target(ui, &format!("##{}-trail", self.id), trail, height, &Tip::new(name, does).row(), disabled);
                 if side.held {
                     fill(&dl, side.min, side.max, t::SELECTED);
                 }
@@ -568,7 +568,7 @@ impl<'a> Row<'a> {
             if self.link_handle && gutter > 0.0 && !disabled {
                 let slot = super::layout::Area::new([x + w - gutter, y], [gutter, height]);
                 slot.overlay(ui, |area| {
-                    let tip = Tip::new("Link", "Drag this dot onto another row to link them");
+                    let tip = Tip::new("Link", "Drag this dot onto another row to link them").row();
                     let dot = row_target(ui, &format!("##{}-link", self.id), area.width(), height, &tip, false);
                     dot.ring(ui, &dl, lit);
                     hit.link = Some(dot);
@@ -1156,7 +1156,7 @@ impl TableRow {
         };
         super::audit::row(ui, id, grid, y, height);
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
-        let on = row_target(ui, &label(tip.name, id), w, height, &tip.key(Bound::Focused("Return")), disabled);
+        let on = row_target(ui, &label(tip.name, id), w, height, &tip.key(Bound::Focused("Return")).row(), disabled);
         super::focus::row(ui);
         let dl = theme::paint();
         let lit = !disabled && row_lit(&on, selected, focused);
@@ -1210,7 +1210,7 @@ impl ChoiceRow<'_> {
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
-            let hit = row_touch(ui, &label(words, id), b - a, &Tip::new(words, "").key(Bound::Focused("Return")), disabled);
+            let hit = row_touch(ui, &label(words, id), b - a, &Tip::new(words, "").key(Bound::Focused("Return")).row(), disabled);
             crate::ui::interact::copy_row(ui, self.cells);
             hit
         };

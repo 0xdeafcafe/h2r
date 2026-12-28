@@ -1,8 +1,9 @@
 //! A control that is off says why (docs/apps/studio/design-standards.md,
 //! "Control states"): the pointer over Forge and Lightmaps in the Level
-//! menu with no scenario open, and over the World toolbar's
-//! Delete with nothing selected, shows the reason as a tooltip while the
-//! control stays greyed. One PNG each in `<temp>/studio-frame-shots/`.
+//! menu with no level open says the reason in the status bar, with no
+//! tooltip over the rows, and over the World toolbar's Drop with nothing
+//! selected it shows the reason as a tooltip. The control stays greyed. One
+//! PNG each in `<temp>/studio-frame-shots/`.
 use super::*;
 use super::frame_shots::out_dir;
 use crate::app::{Action, App};
@@ -25,14 +26,16 @@ fn an_off_menu_row_and_tool_show_why_on_hover() {
     app.set_data_root(t.0.join("data"));
     h.frames(&mut app, 3).unwrap();
 
-    // Level > Forge and Lightmaps need a scenario: one menu, each hovered.
+    // Level > Forge and Lightmaps need a level: one menu, each hovered.
     h.step(&mut app, &Step::Click("##menu-row>###menus-head-3".into(), Button::Left)).unwrap();
     for (id, name) in [("forge", "off-level-forge"), ("lightmaps", "off-level-lightmaps")] {
         let why = crate::app::commands::catalogue::off(&app, crate::app::commands::catalogue::find(id).unwrap());
         assert_eq!(why.as_deref(), Some("Open a level first"), "{id}");
+        crate::ui::kit::tips::row_taken();
         h.step(&mut app, &Step::Hover(format!("###menu-{id}"))).unwrap();
-        h.screenshot(&mut app, 4, &dir.join(format!("{name}.png"))).unwrap();
-        assert!(tooltips(&h) > 0, "{name}: the off row shows no tooltip");
+        h.screenshot(&mut app, 40, &dir.join(format!("{name}.png"))).unwrap();
+        assert_eq!(tooltips(&h), 0, "{name}: a tooltip is up over the menu");
+        assert_eq!(crate::ui::kit::tips::row_taken(), "Open a level first", "{name}: what the status bar has");
     }
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
 

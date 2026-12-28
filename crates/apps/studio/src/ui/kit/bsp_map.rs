@@ -150,7 +150,7 @@ impl Picker<'_> {
         }
         let reveal = if opening { self.current } else { choice.hover.filter(|i| Some(*i) != self.previous) };
         let mut list = Dock::new(ui, panes[1]);
-        list.top(t::size::MENU_ROW + menu::RULE_HEIGHT, |header| {
+        list.top(t::size::LINK_ROW + menu::RULE_HEIGHT, |header| {
             still(ui, "##bsp-switch", header.size(), || {
                 choice.toggle = rows::follow(ui, self.follow, cursor == Some(0)) || (enter && cursor == Some(0));
                 menu::rule(ui);

@@ -51,7 +51,8 @@ window's.
 | Rebuild | Builds the engine crates that changed, then carries on in the same place | Rebuild all | `game.rebuild` |
 | Saves to | Packages, last used first, and **New package** | | `package.target` |
 
-A part that can't run is grey and its tooltip says why: "Open a level first".
+A part that can't run is grey and says why, a button in its tooltip and a menu
+row in the status bar: "Open a level first".
 
 ## Document tabs
 

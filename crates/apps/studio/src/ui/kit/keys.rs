@@ -45,6 +45,8 @@ struct Keys {
     #[cfg(test)]
     drawn: Vec<String>,
     typed: (String, f64),
+    /// The frame the last letter was pressed in.
+    typed_in: usize,
     /// Tab was a form's last frame ([`hold_tab`]).
     tab_held: bool,
     /// Tab, and the arrows, were an open window's own last frame ([`own`]).
@@ -386,18 +388,25 @@ fn bare_letter(ui: &Ui) -> Option<char> {
 /// Which of `names` the letters typed so far go to, from `on`: for a list
 /// that has the keyboard.
 pub(crate) fn jump<'a>(ui: &Ui, names: impl Iterator<Item = &'a str>, on: Option<usize>) -> Option<usize> {
+    found(&typing(ui)?, names, on)
+}
+
+/// The letters typed so far, in the frame one of them is pressed.
+pub(super) fn typing(ui: &Ui) -> Option<String> {
     let c = letter(ui)?;
-    let now = ui.time();
-    let typed = KEYS.with(|k| {
-        let mut k = k.borrow_mut();
-        if now - k.typed.1 > TYPING {
-            k.typed.0.clear();
+    let (now, frame) = (ui.time(), ui.frame_count());
+    Some(KEYS.with(|k| {
+        let k = &mut *k.borrow_mut();
+        // Each row of a list asks in the same frame.
+        if k.typed_in != frame {
+            if now - k.typed.1 > TYPING {
+                k.typed.0.clear();
+            }
+            k.typed.0.push(c);
+            (k.typed.1, k.typed_in) = (now, frame);
         }
-        k.typed.0.push(c);
-        k.typed.1 = now;
         k.typed.0.clone()
-    });
-    found(&typed, names, on)
+    }))
 }
 
 /// The first name that begins with `typed`, looking on from `on`: one

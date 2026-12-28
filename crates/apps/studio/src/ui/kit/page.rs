@@ -1081,6 +1081,35 @@ fn found() -> Vec<Found> {
     ]
 }
 
+/// A menu and a drop-down with its list open, as `theme` has them.
+fn menu_and_list(ui: &Ui, theme: theme::Theme) {
+    let _theme = theme::photograph(theme);
+    let _still = passed_by(ui);
+    let name = theme.key();
+    let row = |pose, row: MenuRow<'_>| {
+        let _pose = crate::ui::kit::touch::pose(Some(pose));
+        row.show(ui);
+    };
+    menu::popup_face(ui, || {
+        row(Pose::Rest, MenuRow::new(&format!("{name}-undo"), "Undo").icon(Icon::Undo).key(Bound::Own("Cmd+Z")));
+        row(Pose::Hovered, MenuRow::new(&format!("{name}-copy"), "Copy").icon(Icon::Copy).key(Bound::Own("Cmd+C")));
+        row(Pose::Rest, MenuRow::new(&format!("{name}-paste"), "Paste").icon(Icon::Paste).off(Some("Nothing is copied")));
+        menu::rule(ui);
+        row(Pose::Rest, MenuRow::new(&format!("{name}-more"), "Add").more());
+    });
+    ui.dummy([1.0, space::edge()]);
+    {
+        let _pose = crate::ui::kit::touch::pose(Some(Pose::Rest));
+        Combo::new(&format!("{name}-game"), Tip::new("Game type", "Chooses what is played"), "Oddball", 152.0).choose(ui, &["Oddball"], 0);
+    }
+    menu::list_face(ui, || {
+        for (at, words) in ["Slayer", "Oddball", "Territories"].into_iter().enumerate() {
+            let pose = if at == 2 { Pose::Hovered } else { Pose::Rest };
+            row(pose, MenuRow::new(&format!("{name}-{at}"), words).radio(at == 1));
+        }
+    });
+}
+
 fn floats(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
     heading(ui, "Menu");
@@ -1098,6 +1127,14 @@ fn floats(ui: &Ui) {
     ui.dummy([1.0, space::edge()]);
     bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0, false);
     ui.dummy([1.0, space::edge()]);
+    let [left, top] = ui.cursor_screen_pos();
+    let mut below = top;
+    for (n, theme) in [theme::Theme::Dark, theme::Theme::Light].into_iter().enumerate() {
+        ui.set_cursor_screen_pos([left + n as f32 * 160.0, top]);
+        ui.group(|| menu_and_list(ui, theme));
+        below = below.max(ui.item_rect_max()[1]);
+    }
+    ui.set_cursor_screen_pos([left, below + space::edge()]);
     {
         let _still = passed_by(ui);
         menu::popup_face(ui, || {

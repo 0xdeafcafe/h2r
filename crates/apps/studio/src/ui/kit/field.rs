@@ -16,7 +16,7 @@ use super::icon::{self, Icon};
 use super::menu::{self, MenuRow};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, cut_to, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
+use super::touch::{Touch, cut_to, end_at, fill, finish, label, left_out, line, mid, over, text, touch};
 use crate::{theme::{self, Paint}, ui::kit::touch::Pose};
 
 /// How a value stands against what the game shipped.
@@ -332,10 +332,14 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<cr
 
 /// A list longer than this has a search at its top.
 const LONG: usize = 12;
+/// What a long list shows of itself before it scrolls.
+const SHOWN: usize = 16;
 
 thread_local! {
     /// What is typed in the open list's search.
     static TYPED: Cell<Option<String>> = const { Cell::new(None) };
+    /// The row of the open list the arrows are on.
+    static CURSOR: Cell<usize> = const { Cell::new(0) };
 }
 
 impl<'a> Combo<'a> {
@@ -405,7 +409,7 @@ impl<'a> Combo<'a> {
         let default_label = label(self.shown, self.id);
         // A value too long for it is all in its tip.
         let lead = VALUE_PAD + if self.icon.is_some() { size::ICON + space::icon() } else { 0.0 };
-        let room = self.width - lead - VALUE_PAD - TRAIL_ICON - space::icon();
+        let room = self.width - lead - h - space::icon();
         let fits = crate::ui::kit::words::fit(ui, self.shown, room.max(0.0));
         let mut note = String::new();
         let tip = if fits == self.shown { self.tip } else { self.tip.telling(self.shown, &mut note) };
@@ -431,9 +435,10 @@ impl<'a> Combo<'a> {
             icon::draw_at(ui, icon, [x, mid(on.min[1], h, size::ICON)], size::ICON, alpha);
             x += size::ICON + space::icon();
         }
-        let arrow = on.max[0] - VALUE_PAD - TRAIL_ICON;
+        // The arrow has a square of its own at the right.
+        let square = on.max[0] - h;
         let ink = if well.disabled { t::DISABLED } else { self.ink };
-        let mut right = arrow - space::icon();
+        let mut right = square - space::icon();
         if !fact.is_empty() {
             let width = ui.calc_text_size(fact)[0];
             if x + ui.calc_text_size(self.shown)[0] + space::edge() + width <= right {
@@ -442,8 +447,11 @@ impl<'a> Combo<'a> {
             }
         }
         text(ui, &dl, x, on.min[1], h, right - x, ink, self.shown);
-        if arrow >= on.min[0] {
-            icon::draw_at(ui, Icon::Down, [arrow, mid(on.min[1], h, TRAIL_ICON)], TRAIL_ICON, alpha);
+        if self.width >= h {
+            if self.width > 2.0 * h && (!self.cell || on.hovered || open) {
+                fill(&dl, [square, on.min[1] + BORDER], [square + BORDER, on.max[1] - BORDER], t::LINE);
+            }
+            icon::draw_at(ui, Icon::Down, [mid(square, h + BORDER, TRAIL_ICON), mid(on.min[1], h, TRAIL_ICON)], TRAIL_ICON, alpha);
         }
         if self.cell {
             on.ring(ui, &dl, false);
@@ -467,7 +475,7 @@ impl<'a> Combo<'a> {
         if self.open {
             super::keys::take();
         }
-        if let Some(_list) = self.begin_list_at(ui, at) {
+        if let Some(_list) = self.begin_list_at(ui, at, false) {
             rows();
         }
     }
@@ -486,23 +494,26 @@ impl<'a> Combo<'a> {
             super::audit::record_shown(super::audit::Kind::Menu, self.label.unwrap_or(&default_label),
                 &format!("{} {}", self.shown, super::audit::CHEVRON));
         }
-        self.begin_list_at(ui, at)
+        self.begin_list_at(ui, at, audit_menu)
     }
 
-    fn begin_list_at<'ui>(&self, ui: &'ui Ui, at: Touch) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
+    fn begin_list_at<'ui>(&self, ui: &'ui Ui, at: Touch, audit_menu: bool) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
         let list = format!("##{}-list", self.id);
         let asked = at.pressed || self.open || (at.clicked && at.focused) || at.key(ui, Key::DownArrow);
         if self.off.is_none() && asked && !ui.is_popup_open(&list) {
             menu::open_below(ui, &list, at.pressed);
         }
+        if !audit_menu {
+            menu::is_list(ui, &list);
+        }
         menu::popup(ui, &list)
     }
 
-    /// Pick one of `options`. The list opens with the choice in effect
-    /// under the pointer, a press dragged into it picks where it is let
-    /// go, the arrows step the choice, and letters jump to a name. A long
-    /// list opens under the field with a search. `on` past the end is no
-    /// choice in effect.
+    /// Pick one of `options`. The list opens under the field, at least as
+    /// wide, with the choice in effect marked and in sight. A press dragged
+    /// into it picks where it is let go, the arrows step the choice, and
+    /// letters jump to a name, with the list open too. A long list has a
+    /// search. `on` past the end is no choice in effect.
     pub(crate) fn choose(&self, ui: &Ui, options: &[&str], on: usize) -> Option<usize> {
         self.choose_impl(ui, options, on, None::<fn(f32)>)
     }
@@ -518,7 +529,6 @@ impl<'a> Combo<'a> {
 
     fn choose_at(&self, ui: &Ui, at: Touch, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
         let list = format!("##{}-list", self.id);
-        let field = crate::ui::kit::popup_anchor::Rect { min: at.min, max: at.max };
         let long = options.len() > LONG;
         if self.off.is_none() && (at.pressed || self.open || (at.clicked && at.focused)) {
             if self.open && !at.pressed {
@@ -535,18 +545,14 @@ impl<'a> Combo<'a> {
         if at.focused && crate::ui::kit::touch::posed().is_none() && !ui.is_popup_open(&list) {
             picked = picked.or_else(|| super::keys::jump(ui, options.iter().copied(), Some(on)));
         }
+        menu::is_list(ui, &list);
         if long {
             return self.found(ui, &list, options, on, footer).or(picked).filter(|_| self.off.is_none());
         }
-        let popup = if footer.is_some() {
-            if ui.is_popup_open(&list) {
-                crate::ui::kit::popup_anchor::next_popup_size([self.width.max(180.0), 0.0], ui.io().display_size());
-            }
-            menu::popup(ui, &list)
-        } else {
-            menu::popup_over(ui, &list, field, on, options.len())
-        };
-        if let Some(_list) = popup {
+        if footer.is_some() && ui.is_popup_open(&list) {
+            crate::ui::kit::popup_anchor::next_popup_size([self.width.max(180.0), 0.0], ui.io().display_size());
+        }
+        if let Some(_list) = menu::popup(ui, &list) {
             for (n, words) in options.iter().enumerate() {
                 if MenuRow::new(&format!("{}-{n}", self.id), words).radio(n == on).show(ui) {
                     picked = Some(n);
@@ -559,15 +565,18 @@ impl<'a> Combo<'a> {
         picked.filter(|_| self.off.is_none())
     }
 
-    /// The open list of many choices, those with the words typed. Return
-    /// picks the first.
+    /// The open list of many choices, those with the words typed. The arrows
+    /// go through them while the words are typed, and Return picks the one
+    /// they are on.
     fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
-        let w = self.width.max(200.0);
+        // From border to border, as wide as the field at least.
+        let w = self.width.max(200.0) - 2.0 * BORDER;
         if !ui.is_popup_open(list) {
             super::popup_anchor::forget(ui, list);
             return None;
         }
         let mut typed = TYPED.take().unwrap_or_default();
+        let before = typed.clone();
         let tip = Tip::new("Find a choice", "Shows only the choices with these words");
         let _list = search_popup(ui, list, self.id, tip, &mut typed, w)?;
         let opening = ui.is_window_appearing();
@@ -575,18 +584,34 @@ impl<'a> Combo<'a> {
             && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
         let hits: Vec<usize> =
             (0..options.len()).filter(|n| typed.trim().is_empty() || super::find::fits(options[*n], typed.trim()).is_some()).collect();
+        super::keys::own(false, true);
+        let mut at_hit = if opening {
+            hits.iter().position(|n| *n == on).unwrap_or(0)
+        } else if typed != before {
+            0
+        } else {
+            CURSOR.get().min(hits.len().saturating_sub(1))
+        };
+        let step = if opening || hits.is_empty() { None } else { crate::ui::interact::result_step(ui, Some(at_hit), hits.len(), SHOWN) };
+        at_hit = step.unwrap_or(at_hit);
+        CURSOR.set(at_hit);
         let mut picked = None;
-        let h = hits.len().clamp(1, 16) as f32 * size::dialog_row();
-        scroll(ui, &format!("##{}-found", self.id), [w, h], || {
+        let h = hits.len().clamp(1, SHOWN) as f32 * size::PICK_ROW;
+        menu::scroll_rows(ui, &format!("##{}-found", self.id), [w, h], footer.is_none(), || {
             if hits.is_empty() {
                 note(ui, "None by that name");
             }
+            // The pointer moves the lit row too, so one row is lit.
+            let steered = ui.is_window_hovered() && ui.io().mouse_delta() != [0.0; 2];
             for (at, n) in hits.iter().enumerate() {
-                let row = MenuRow::new(&format!("{}-{n}", self.id), options[*n]).radio(*n == on).show(ui);
-                if opening && *n == on {
+                let row = MenuRow::new(&format!("{}-{n}", self.id), options[*n]).radio(*n == on).pointed(at == at_hit && !steered).show(ui);
+                if steered && ui.is_item_hovered() {
+                    CURSOR.set(at);
+                }
+                if (opening && *n == on) || (step.is_some() && at == at_hit) {
                     ui.set_scroll_here_y(0.5);
                 }
-                if row || (enter && at == 0 && !typed.trim().is_empty()) {
+                if row || (enter && at == at_hit) {
                     picked = Some(*n);
                 }
             }
