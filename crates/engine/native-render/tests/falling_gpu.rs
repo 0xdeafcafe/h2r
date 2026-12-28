@@ -32,6 +32,12 @@ fn camera() -> RenderCamera {
 
 /// The picture of `level` over an even wall `distance` off, as red bytes.
 fn drawn(ctx: &gfx::GfxContext, level: &Level, distance: f32, wall: f64) -> Vec<u8> {
+    let light = Light { to_light: [0.0, 0.0, 1.0], light: [1.0; 3], sky: [1.0; 3], ground: [0.5; 3], ..Light::default() };
+    drawn_in(ctx, level, distance, wall, &light)
+}
+
+/// The same under any light.
+fn drawn_in(ctx: &gfx::GfxContext, level: &Level, distance: f32, wall: f64, light: &Light) -> Vec<u8> {
     let size = wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 };
     let texture = |format, usage| {
         ctx.device.create_texture(&wgpu::TextureDescriptor {
@@ -81,8 +87,7 @@ fn drawn(ctx: &gfx::GfxContext, level: &Level, distance: f32, wall: f64) -> Vec<
         here: true,
         seconds: 0.0,
     };
-    let light = Light { to_light: [0.0, 0.0, 1.0], light: [1.0; 3], sky: [1.0; 3], ground: [0.5; 3] };
-    Falling::new(&ctx.device, &ctx.queue).apply(&mut uploads, &view, level, &light);
+    Falling::new(&ctx.device, &ctx.queue).apply(&mut uploads, &view, level, light);
     let row = (W * 4).div_ceil(256) * 256;
     let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -134,6 +139,24 @@ fn each_kind_is_seen_in_the_open_and_none_under_a_roof_or_behind_a_wall() {
         assert_eq!(marked(&drawn(&ctx, &under, 60.0, 0.0), 0), 0, "{weather:?} under a roof");
         assert_eq!(marked(&drawn(&ctx, &open, 0.15, 0.0), 0), 0, "{weather:?} behind a wall at the eye");
     }
+}
+
+/// Snow at noon before the sky of the level's own, 0.72 of a screen's white just
+/// over the horizon: no flake is a dark spot on it, as each was by the exposure
+/// alone.
+#[test]
+fn snow_is_not_dark_on_a_noon_sky_of_the_levels_own() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let [_, snow, _] = kinds();
+    let level = Level::new(snow, None, []).at(3.0);
+    let noon = Light { to_light: [-0.512, 0.259, 0.819], light: [0.988; 3], sky: [0.154; 3], ground: [0.173; 3], ..Light::default() };
+    let darkest = |day: f32| *drawn_in(&ctx, &level, 60.0, 183.0 / 255.0, &Light { day, ..noon }).iter().min().unwrap();
+    let (is, was) = (darkest(1.0), darkest(0.0));
+    assert!(is > 165, "{is} on 183");
+    assert!(was < 140, "{was} on 183");
 }
 
 #[test]

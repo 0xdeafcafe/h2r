@@ -1,8 +1,8 @@
 // Mist (docs/engine/native-render/post/mist.md): a level's height fog and
 // its placed and painted mists (`content::fog_doc::FogVolume`) as one
 // volume in front of the camera. Appended to `clouds_noise.wgsl`, the sun's
-// shadow chunk (`xps_sun`, `xps_sun_map`, `xps_sun_cmp`) and the clouds'
-// shadow (`clouds_over.wgsl`).
+// shadow chunk (`xps_sun`, `xps_sun_map`, `xps_sun_cmp`), the clouds' shadow
+// (`clouds_over.wgsl`) and the curve of what is in the air (`air_shown.wgsl`).
 //
 //   cs_shade    a cell's share of the sun: the cascades and what the clouds
 //               let through, jittered along the ray and blended with last
@@ -28,9 +28,6 @@ const MIST_KEPT: f32 = 0.9;
 // The mist's scattering of a lamp's light, nearly even. The sun's is each
 // mist's own (`Mist.more.x`).
 const MIST_LAMP: f32 = 0.2;
-// The clouds' exposure (`EXPOSURE` in `clouds.wgsl`), so far mist, haze and
-// cloud store one light alike.
-const MIST_EXPOSURE: f32 = 0.9;
 const MIST_PI: f32 = 3.14159265;
 // A mist's colour is how it looks in its level's light, dark under a moon. Its
 // droplets are not dark: a lamp in it shows as in a mist this bright, with as
@@ -76,6 +73,7 @@ struct MistParams {
     light: vec4f,   // its light, linear; how many mists
     sky: vec4f,     // the sky's mean light from above; how many lamps
     ground: vec4f,  // the light from below; 1 when the sun has cascades
+    flash: vec4f,   // a strike's light from all round, linear; how much `air_by_day` takes of the rest
     prev: mat4x4f,  // last frame's world-to-clip
     shade: vec4f,   // the clouds' shadow (`clouds_over.wgsl`)
     shade_way: vec4f,
@@ -286,6 +284,8 @@ fn cs_light(@builtin(global_invocation_id) id: vec3u) {
         shafted += sunward * m.colour.w;
         even += sunward * (1.0 - m.colour.w);
     }
+    // What a unit takes with none kept out: over 0 where it takes any.
+    let whole = takes;
     takes *= kept;
     if takes <= 0.0 {
         textureStore(into, id, vec4f(0.0));
@@ -299,7 +299,12 @@ fn cs_light(@builtin(global_invocation_id) id: vec3u) {
         lamps += lamp_light(mp.lamps[i], w, dir, takes);
     }
     lamps = lamps_held(lamps);
-    let light = kept * (gives + back * around + lamplit * lamps + mp.light.rgb * (shafted * share + even));
+    // `air_by_day` is of mist one cannot see through.
+    var day = back * around + mp.light.rgb * (shafted * share + even);
+    if mp.flash.w > 0.0 {
+        day = whole * air_by_day(day / whole, mp.flash.w);
+    }
+    let light = kept * (gives + day + back * mp.flash.rgb + lamplit * lamps);
     textureStore(into, id, vec4f(light, takes));
 }
 
@@ -350,9 +355,9 @@ fn fs_mist(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     if cover <= 1e-4 {
         return vec4f(0.0, 0.0, 0.0, 1.0);
     }
-    // The mist's own light through the clouds' exposure, then over the
-    // scene by its cover: both are display values, as the game's fog is.
-    let shown = 1.0 - exp(-MIST_EXPOSURE * got.rgb / max(1.0 - got.a, 1e-4));
+    // The mist's own light through the air's curve, then over the scene by its
+    // cover: both are display values, as the game's fog is.
+    let shown = air_shown(got.rgb / max(1.0 - got.a, 1e-4));
     // Up to a display step of noise either way, two throws to a channel: a
     // wide, faint glow shows no bands or rings.
     let at = vec2u(pos.xy);

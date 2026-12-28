@@ -1,6 +1,7 @@
 // What falls through a level's air (docs/engine/native-render/post/weather.md):
 // rain, snow and ash, and its lightning. Appended to `clouds_noise.wgsl` for
-// its hash. All of it is one pass over the scene's colour, in this order.
+// its hash and `air_shown.wgsl` for its curve. All of it is one pass over the
+// scene's colour, in this order.
 //
 //   fs_flash    a strike on what one sees of the level: times what is there.
 //   fs_glow     and in the sky about it: added.
@@ -14,9 +15,8 @@
 // writes depth, so each shader tests against the scene's itself.
 
 const LAMPS: u32 = 8u;
-// The mist's cells and the clouds' exposure (`mist.wgsl`).
+// The mist's cells (`mist.wgsl`).
 const MIST_CURVE: f32 = 4.5;
-const EXPOSURE: f32 = 0.9;
 const PI: f32 = 3.14159265;
 
 const RAIN: u32 = 0u;
@@ -56,7 +56,7 @@ struct Params {
     ray_y: vec4f,   // its change per ndc y; how wide a texel is a unit off
     rect: vec4f,    // the view in scene texels: x, y, width, height
     right: vec4f,   // the camera's right; seconds
-    up: vec4f,      // its up; unused
+    up: vec4f,      // its up; how much `air_by_day` takes of the light
     sun: vec4f,     // towards the sun or moon; the stored depth that is sky
     light: vec4f,   // its light, linear; how many lamps
     sky: vec4f,     // the sky's light from above
@@ -138,12 +138,12 @@ fn through(depth: f32, uv: vec2f) -> f32 {
     return left * (1.0 - fp.haze.z * clamp((depth - fp.haze.x) / over, 0.0, 1.0));
 }
 
-// The light on something small in the air that is seen along `dir`: the sky's
-// and the ground's halves, the sun's, most of it on through towards the eye,
-// and a strike's.
+// The light of the day on something small in the air that is seen along `dir`:
+// the sky's and the ground's halves, and the sun's, most of it on through
+// towards the eye.
 fn air_light(dir: vec3f) -> vec3f {
     let towards = pow(max(dot(dir, fp.sun.xyz), 0.0), 8.0);
-    return 0.5 * (fp.sky.rgb + fp.ground.rgb) + fp.light.rgb * (0.3 + 1.5 * towards) + fp.flash.rgb;
+    return 0.5 * (fp.sky.rgb + fp.ground.rgb) + fp.light.rgb * (0.3 + 1.5 * towards);
 }
 
 fn lamp_light(w: vec3f) -> vec3f {
@@ -164,9 +164,10 @@ fn fades(x: f32, gone: f32, whole: f32) -> f32 {
     return t * t * (3.0 - 2.0 * t);
 }
 
-// Light as the scene's display values have it, as the clouds and the mist do.
-fn shown(light: vec3f) -> vec3f {
-    return 1.0 - exp(-EXPOSURE * light);
+// What a thing that gives back `colour` shows, a display value: `day` is the
+// light of `air_light`, `other` the lamps' and a strike's.
+fn shown(colour: vec3f, day: vec3f, other: vec3f) -> vec3f {
+    return air_shown(air_by_day(colour * day, fp.up.w) + colour * other);
 }
 
 // ------------------------------------------------------------ drops and flakes
@@ -247,13 +248,12 @@ fn vs_thing(@builtin(vertex_index) v: u32, @builtin(instance_index) number: u32)
     }
 
     let uv = vec2f(0.5 + 0.5 * seen.x / depth, 0.5 - 0.5 * seen.y / depth);
-    let light = colour.rgb * (air_light(normalize(to)) + lamp_light(w));
     var hides = alpha * colour.w;
-    var given = shown(light) * hides;
+    var given = shown(colour.rgb, air_light(normalize(to)), lamp_light(w) + fp.flash.rgb) * hides;
     if unit(hash_u32(h3 ^ 0x2545f491u)) < fp.kinds[which].cell.w {
         // An ember gives its own light and hides little.
         let flicker = 0.65 + 0.35 * sin(seconds * (7.0 + 6.0 * some) + 5.0 * turn);
-        given = shown(3.0 * flicker * fp.tint.rgb) * alpha;
+        given = air_shown(3.0 * flicker * fp.tint.rgb) * alpha;
         hides = 0.2 * alpha;
     }
     let left = through(depth, clamp(uv, vec2f(0.0), vec2f(1.0)));
@@ -366,7 +366,7 @@ fn fs_sheets(@builtin(position) pos: vec4f) -> @location(0) vec4f {
                 // Those too small to tell apart are a thin veil.
                 let veil = 0.03 * kind.cell.z;
                 let hides = share * min(kind.colour.w * drops + veil, 1.0);
-                sum += (1.0 - sum.a) * vec4f(shown(kind.colour.rgb * light) * hides, hides);
+                sum += (1.0 - sum.a) * vec4f(shown(kind.colour.rgb, light, fp.flash.rgb) * hides, hides);
             }
         }
     }

@@ -1,7 +1,7 @@
 # Weather: rain, snow, ash and lightning in the air
 
 Status: Partial. The frame graph draws it from a sky document or a level's own weather tag. It has not been looked at in a game, and its cost has not been measured.
-Code: `crates/engine/native-render/src/falling.rs` (`Level`, `Weather`, `Falling::apply`), `falling/roofs.rs` (`Roofs`), `falling.wgsl`, `lightning.rs` (`Storm`, `Strike`), `frame_graph.rs` (`Walk::falling`); `crates/extensions/level-air/src/lib.rs` (`LevelAir`, `of_tag`); `crates/extensions/game-render/src/level_air.rs`; `crates/extensions/game-core/src/sound_feed/weather.rs`.
+Code: `crates/engine/native-render/src/falling.rs` (`Level`, `Weather`, `Falling::apply`), `falling/roofs.rs` (`Roofs`), `falling.wgsl`, `air_shown.wgsl`, `lightning.rs` (`Storm`, `Strike`), `frame_graph.rs` (`Walk::falling`); `crates/extensions/level-air/src/lib.rs` (`LevelAir`, `of_tag`); `crates/extensions/game-render/src/level_air.rs`; `crates/extensions/game-core/src/sound_feed/weather.rs`.
 Switch: `graphics.soften_flashes`; `pass.weather` leaves it out, with the original's sheets.
 
 Under Evolve what falls is drawn as things in the air round the eye, lit by all
@@ -26,6 +26,35 @@ this stands in, the sheets are left out (`falling::stands_in`).
 | Its light | the sun or moon, the sky and the ground's light as the mist has them (`Light::noted`), the eight lamps that matter most at the eye, the game's own among them, and lightning |
 | Hidden by | the scene's depth, softly near a surface; the mist gathered in front of it; the document's fog |
 | Place in the frame | after the mist, in one pass, `Weather composite`, for each game view |
+
+## How bright it is
+
+What falls and the mist are stored by one curve, `1 - e^(-0.9x)`
+(`air_shown.wgsl`, `air_shown`). A sky of the level's own, and the ground under
+it, are drawn by a gamma of 2.2, which shows the same light far brighter.
+
+```text
+ sun, sky and ground light on the thing ─► air_by_day ─┐
+ lamps, lightning, a mist's own glow ──────────────────┴─► air_shown ─► the scene
+```
+
+| Light | How it is shown |
+|---|---|
+| By day under a sky of the level's own | as that sky shows it: `x^(1/2.2)` to 0.8 of white, then bending so that it never quite reaches white (`air_as_sky`) |
+| At night under one | by the exposure alone. Mists made for a night have the brightness they were made with |
+| Between the two | by how bright the light from above is: none of it at a luma of 0.03, all of it from 0.1 (`own_light::by_day`). A rainy noon has 0.18 and a sun on the horizon 0.1 |
+| The hour's light, on any other level | by the exposure alone |
+| Lamps, lightning, embers, a mist's glow | by the exposure alone, on every level |
+
+| At 13:00 | Snow, of 255 | Rain | Mist, the sun behind the eye | The sky over the horizon |
+|---|---|---|---|---|
+| Clear | 175, 186, 209 | 154, 167, 191 | 116, 131, 151 | 183, 200, 217 |
+| Rain clouds | 93, 95, 98 | 82, 85, 89 | 60, 65, 70 | 122, 127, 133 |
+
+These are worked out from the sky's light, and are of a thing that hides all
+behind it. Under a deck of cloud a flake is darker than the sky, since half of
+the light about it is the ground's. The clouds do the same with the sky's light
+on them (`clouds::light::seen_as_sky`). `air_shown/tests.rs` holds the numbers.
 
 ## Budget
 
