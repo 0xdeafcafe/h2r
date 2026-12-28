@@ -31,6 +31,10 @@ use crate::{
 
 pub(super) const METHOD: &str = "tour.stand_in";
 pub(crate) use game::{advance_drive, selected_object};
+
+pub(crate) fn playing_roster() -> Option<crate::play::roster::Roster> {
+    (CAPTURE.get().game == Game::Playing).then(game::roster)
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use jobs::history_pictures;
 

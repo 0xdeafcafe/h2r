@@ -23,6 +23,10 @@ const REFRESH: &str = "play-roster-refresh";
 const REMOVE: &str = "Ask the host to remove this bot. Only bots added to the running game can be removed.";
 
 pub(super) fn show(ui: &Ui, play: &mut Play) {
+    if let Some(roster) = crate::api::tour_state::playing_roster() {
+        controls(ui, &roster, None, |_| Some("The round is a stand-in"));
+        return;
+    }
     let action = controls(ui, &play.roster, play.roster_read_off(), |action| {
         play.roster_off(action)
     });

@@ -18,6 +18,28 @@ const DRIVE_START: u64 = TICK - (DRIVE_SPEED.len() as u64 - 1) * TICKS_PER_SECON
 const SELECTED: &str = "vehicle.8";
 const PLAYER_NAMES: [&str; 5] = ["Spartan (stand-in)", "Rook", "Kite", "Anvil", "Flint"];
 
+pub(super) fn roster() -> crate::play::roster::Roster {
+    use crate::play::roster::{Bot, Roster};
+    let mut roster = Roster::default();
+    roster.bots = Some(PLAYER_NAMES.iter().skip(1).enumerate().map(|(i, name)| Bot {
+        handle: i as u32 + 1,
+        name: (*name).into(),
+        skill: "Normal".into(),
+        player: Some(format!("player.{}", i + 1)),
+    }).collect());
+    roster
+}
+
+#[cfg(test)]
+#[test]
+fn the_playing_roster_matches_the_sampled_players() {
+    let roster = roster();
+    let bots = roster.bots.as_deref().unwrap();
+    let players = sample(None, true, None).players;
+    assert_eq!(bots.iter().map(|bot| bot.name.as_str()).collect::<Vec<_>>(),
+        players.iter().skip(1).map(|p| p.name.as_str()).collect::<Vec<_>>());
+}
+
 pub(super) fn sample(
     placement: Option<live_mirror::Sample>,
     playing: bool,
