@@ -30,6 +30,7 @@ const PICTURE: [(&str, &str); 2] = [
 
 fn switch(cx: &mut Cx<'_, '_>, mode: Mode, game: usize) {
     if let Err(why) = open(cx.app, mode, game, None) {
+        cx.app.error(format!("Could not open {} HUD: {why}", NAMES[game]));
         cx.app.sandbox_design.failure = Some(why);
     }
 }

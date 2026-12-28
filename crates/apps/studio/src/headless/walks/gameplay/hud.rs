@@ -39,11 +39,14 @@ pub(super) fn tag_view(root: &Path) -> Result<()> {
 fn open(w: &mut Walk<'_>, game: usize) -> Result<()> {
     w.gameplay_command("HUD")?;
     w.click(&format!("###hud-source-{game}"))?;
+    let desk = &w.app.sandbox_design;
     ensure!(
-        w.app.sandbox_design.game == game && w.app.sandbox_design.sessions[game].is_some(),
-        "Could not open {} HUD: {:?}",
+        desk.game == game && desk.sessions[game].is_some(),
+        "Could not open {} HUD: {}",
         GAMES[game],
-        w.app.status()
+        desk.failure
+            .as_deref()
+            .unwrap_or("the requested design session did not open")
     );
     w.gameplay_rect(CANVAS)?;
     Ok(())

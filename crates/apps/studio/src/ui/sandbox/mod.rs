@@ -50,7 +50,7 @@ pub(crate) struct Desk {
     art: art::Art,
     say: tags::say::Say,
     return_to: Option<Doc>,
-    failure: Option<String>,
+    pub(crate) failure: Option<String>,
     free_drag: bool,
     before: bool,
 }
