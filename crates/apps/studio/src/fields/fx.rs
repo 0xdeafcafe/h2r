@@ -28,9 +28,6 @@ use crate::viewport::Gpu;
 
 mod hover;
 
-/// A thumbnail's side, in points.
-const THUMB: f32 = 40.0;
-
 /// What a read is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Key {
@@ -277,37 +274,6 @@ pub(super) fn colour_row(
             actions.push(Action::Tag(TagAction::Seal));
         }
     });
-}
-
-/// A screen rectangle: origin and size.
-#[derive(Clone, Copy)]
-pub(super) struct Canvas {
-    pub origin: [f32; 2],
-    pub size: [f32; 2],
-}
-
-impl Canvas {
-    /// A well as wide as the pane and `height` high, taking its place.
-    pub(super) fn take(ui: &Ui, id: &str, height: f32, does: &str) -> (Canvas, bool, bool) {
-        let width = ui.content_region_avail()[0].max(120.0);
-        let origin = ui.cursor_screen_pos();
-        let hit = crate::ui::kit::touch::touch(ui, id, [width, height], &crate::ui::kit::tips::Tip::new("Preview", does));
-        let hovered = hit.hovered;
-        let active = ui.is_item_active();
-        let c = Canvas {
-            origin,
-            size: [width, height],
-        };
-        crate::ui::kit::card::picture::frame(ui, [origin, c.corner()], theme::WELL, None);
-        (c, hovered, active)
-    }
-    pub(super) fn corner(self) -> [f32; 2] {
-        [self.origin[0] + self.size[0], self.origin[1] + self.size[1]]
-    }
-    /// A point of the `[0, 1]` square to the screen.
-    pub(super) fn at(self, p: [f32; 2]) -> [f32; 2] {
-        [self.origin[0] + p[0] * self.size[0], self.origin[1] + p[1] * self.size[1]]
-    }
 }
 
 /// The picture's size in pixels for a canvas of `points`: twice the
