@@ -13,18 +13,17 @@ use super::entries::plays;
 use crate::ui::kit::{card::picture, row::Row};
 use super::{Writing, edit, own, pick};
 use crate::app::{Action, PlaylistEdit, playlist_variants};
-use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo, Number, TextField, area};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::parts::{opens, words_in};
+use crate::ui::screens::parts::{button, opens, words_in};
 use crate::ui::shell::Cx;
 
 /// A list of the pane its key asked to open.
@@ -34,9 +33,7 @@ pub(super) enum Ask {
     Game,
 }
 
-/// The room of "15/15" after a field.
-const BYTES_W: f32 = 56.0;
-const DESCRIPTION_ROWS: f32 = 4.0;
+const DESCRIPTION_ROWS: usize = 4;
 
 pub(super) struct About {
     pub(super) ask: Option<Ask>,
@@ -62,15 +59,6 @@ fn property<'a>(id: &'a str, tip: Tip<'a>) -> Property<'a> {
     Property { id, tip, fixed: true, ..Property::default() }
 }
 
-/// A button on a line of its own.
-fn button(ui: &Ui, button: Button<'_>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let hit = button.show(ui);
-    end_at(ui, [x, y + space::ICON + size::BUTTON + space::WORD]);
-    hit
-}
-
 /// A whole number between `ends`: the new one.
 fn count(ui: &Ui, id: &str, tip: Tip<'_>, now: u32, ends: [u32; 2]) -> Option<u32> {
     let mut value = now as f32;
@@ -91,12 +79,18 @@ impl About {
     /// `on` is the row of the entry picked on the page.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, on: Option<usize>, writing: &mut Writing) {
         let ui = cx.ui;
-        scroll(ui, "##playlist-about", cx.room, || {
+        Area::here(ui, cx.room).scroll(ui, "##playlist-about", |_| {
             if model::is_unused(h) {
                 self.title = None;
                 return words_in(ui, "There is no playlist here yet. Pick what to make of it on the page.");
             }
             if let Some(n) = on {
+                let record = &h.records[n];
+                if let Some((id, pic)) = own::picture(cx.app, record.id)
+                    && let Some(texture) = cx.studio.map_list.picture(cx.gpu, &id, &pic)
+                {
+                    picture::in_well(ui, size::SCREEN_STRIP[0], [pic.width as f32, pic.height as f32], texture);
+                }
                 self.entry(cx, h, n, &h.records[n]);
             }
             self.words(cx, h, writing);
@@ -119,12 +113,6 @@ impl About {
         }
         let playlist = h.index;
         let level = level_name(r.id);
-        if let Some((id, pic)) = own::picture(cx.app, r.id)
-            && let Some(texture) = cx.studio.map_list.picture(cx.gpu, &id, &pic)
-        {
-            let height = (ui.content_region_avail()[0] * 0.48).min(144.0);
-            picture::in_well(ui, height, [pic.width as f32, pic.height as f32], texture);
-        }
         let tip = Tip::new("Level", "What it is played on");
         let mut to = None;
         property("playlist-level", tip).show(ui, |w, _| {
@@ -160,11 +148,11 @@ impl About {
         let forged: Vec<MapVariantChoice> = cx.app.hoppers.map_variants().iter().filter(|v| v.is_of(r.id)).cloned().collect();
         let shown = match r.map_variant {
             Some(_) => playlist_variants::label(&forged, r.map_variant),
-            None => "As it is on the disc".to_owned(),
+            None => "As on disc".to_owned(),
         };
         let none = format!("There is no Forge map of {level} here");
         let off = (forged.is_empty() && r.map_variant.is_none()).then_some(none.as_str());
-        let mut options = vec!["As it is on the disc"];
+        let mut options = vec!["As on disc"];
         options.extend(forged.iter().map(|v| v.name.as_str()));
         let on = match r.map_variant {
             None => 0,
@@ -186,7 +174,7 @@ impl About {
         let Some(all) = cx.app.hoppers.hoppers() else { return };
         let matches: Vec<_> = all.iter().filter(|p| p.index != h.index && !p.clear && !model::is_unused(p))
             .flat_map(|p| p.records.iter().filter(|r| r.id == record.id).map(move |r| (p, r))).collect();
-        if matches.is_empty() || !opens(cx.ui, "playlist-other", "Also on this level", &matches.len().to_string(), &mut self.related) {
+        if matches.is_empty() || !opens(cx.ui, "playlist-other", "Other entries on this level", &matches.len().to_string(), &mut self.related) {
             return;
         }
         for (p, r) in matches {
@@ -213,12 +201,22 @@ impl About {
         let mut draft = existing.unwrap_or_else(|| Draft::new(of, &h.title).unfocused());
         let title = |text| PlaylistEdit::Title { playlist: h.index, text };
         property("playlist-title", tip).show(ui, |w, label| {
-            let field = TextField::new("playlist-title", tip, "Team Slayer", (w - BYTES_W).max(60.0));
-            let answer = draft.show_checked(ui, field, |name| title(name.to_owned()).text_refusal().map_or(Ok(()), Err));
-            let f2 = rename::focused(ui) || rename::requested(ui, label);
-            let active = ui.is_item_active();
-            bar::next(ui);
-            field::note(ui, &format!("{}/{MAX_TITLE}", draft.text().len()));
+            let count_width = ui.calc_text_size(format!("{MAX_TITLE}/{MAX_TITLE}"))[0].ceil();
+            let show_count = w >= size::VALUE_ROW_INLINE + count_width + space::FIELD;
+            let number = if show_count { count_width } else { 0.0 };
+            let mut answer = None;
+            let mut active = false;
+            let mut f2 = false;
+            layout::across(ui, [w, size::field()], &[Len::REST, Len::Is(number)], space::FIELD, |n, cell| {
+                if n == 0 {
+                    let field = TextField::new("playlist-title", tip, "Team Slayer", cell.width());
+                    answer = draft.show_checked(ui, field, |name| title(name.to_owned()).text_refusal().map_or(Ok(()), Err));
+                    f2 = rename::focused(ui) || rename::requested(ui, label);
+                    active = ui.is_item_active();
+                } else {
+                    field::note(ui, &format!("{}/{MAX_TITLE}", draft.text().len()));
+                }
+            });
             match answer {
                 Some(Some(name)) => edit(cx, title(name)),
                 Some(None) => {}
@@ -244,7 +242,7 @@ impl About {
         let mut words = h.description.clone();
         let mut changed = false;
         property("playlist-description", tip).show(ui, |w, _| {
-            changed = area(ui, "playlist-description", tip, &mut words, [w, DESCRIPTION_ROWS * size::ROW]);
+            changed = area(ui, "playlist-description", tip, &mut words, [w, DESCRIPTION_ROWS as f32 * size::ROW]);
             field::note(ui, &format!("{}/{MAX_DESCRIPTION}", words.len()));
         });
         let cut = Button::new("playlist-description-cut", "Shorten it", "Cuts the description to what the file has room for");
@@ -302,9 +300,9 @@ impl About {
             Players::Teams { teams, fewest, most } => {
                 let sides = count(ui, "playlist-teams", Tip::new("Teams", "How many teams a match has"), teams, [2, MOST / least]);
                 let room = [least, MOST / teams.max(1)];
-                let tip = Tip::new("Fewest", "How few in a team a match starts with");
+                let tip = Tip::new("Fewest per team", "How few in a team a match starts with");
                 let low = count(ui, "playlist-fewest", tip, fewest, room);
-                let tip = Tip::new("Most", "How many a team holds. A match holds 16 players");
+                let tip = Tip::new("Most per team", "How many a team holds. A match holds 16 players");
                 let high = count(ui, "playlist-most", tip, most, room);
                 match (sides, low, high) {
                     (Some(teams), ..) => {
@@ -332,7 +330,7 @@ impl About {
     /// The playlists Halo 2 had over the years, to fill this one from.
     fn old(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper) {
         let ui = cx.ui;
-        if !opens(ui, "playlist-old", "Fill it from an old playlist", "", &mut self.old) {
+        if !opens(ui, "playlist-old", "Use an old playlist", "", &mut self.old) {
             return;
         }
         if let Some(why) = cx.app.hoppers.catalog_note() {
@@ -386,11 +384,15 @@ impl About {
         }
         words_in(ui, own::GAMES);
         let notes = cx.app.hoppers.variant_choices().map(|c| c.notes.clone()).unwrap_or_default();
-        for why in &notes {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            feedback::explain(ui, Level::Warning, why, ui.content_region_avail()[0] - space::EDGE);
-            end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
+        if !notes.is_empty() {
+            layout::column(ui, |column| {
+                column.inset(Pad::sides(space::EDGE, 0.0), |column| {
+                    column.gap(space::ICON);
+                    for why in &notes {
+                        column.put(|width| feedback::explain(ui, Level::Warning, why, width));
+                    }
+                });
+            });
         }
         let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
         let load = Button::new("playlist-load", "Add one from a file\u{2026}", "Reads a .h2variant, to pick it for a map");

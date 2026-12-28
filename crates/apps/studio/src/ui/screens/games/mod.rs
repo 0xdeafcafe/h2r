@@ -41,11 +41,11 @@ const LOG: &str = "log";
 const FILES: &str = "files";
 const DETAILS: &str = "details";
 const LEFT_OUT: &str = "left-out";
-/// Two rows of cards, under their tools.
-const LEVELS_H: f32 = size::PANE_TITLE + size::PANE_TOOLS + crate::ui::kit::things::Grid::two_rows() + size::FOOT_TAB;
+/// The levels shelf in the desktop drawing.
+const LEVELS_H: f32 = crate::ui::kit::things::Grid::two_rows();
 /// Under this wide the window has no room for a column at the right: what
 /// is there stands under the list, beside its levels.
-const NARROW: f32 = 900.0;
+const NARROW: f32 = size::LEFT.0 + size::RIGHT.0 + size::EMPTY_WIDTH;
 const TAKE_OFF: &str = "Remove from list###games-take-off-ask";
 const START: &str = "Start a level###games-start-ask";
 const DELETE: &str = "Delete converted levels###games-delete-ask";
@@ -191,7 +191,6 @@ pub(in crate::ui) struct Games {
     /// The arrows go through its levels, not through the list.
     in_levels: bool,
     /// When the list has no room for Size, Details carries it.
-    size_in_list: bool,
     /// Bring the one picked into the list's sight.
     go: bool,
     levels: levels::Levels,
@@ -750,8 +749,16 @@ impl Screen for Games {
         let levels: usize = self.rows.iter().filter(there).map(|r| r.levels.len()).sum();
         let needs = self.rows.iter().filter(|r| r.needs()).count();
         let mut cells = Vec::new();
+        if let Some((name, share)) = self.rows.iter().find_map(|r| match r.state {
+            State::Converting(share) => Some((&r.name, share)),
+            _ => None,
+        }) {
+            let words = share.map_or_else(|| format!("Converting {name}"), |n| format!("Converting {name}, {n}%"));
+            cells.push(Cell { id: "converting", words, does: "The game being converted", acts: false });
+        }
         if needs > 0 {
-            cells.push(Cell { id: "needs", words: "Next issue".into(), does: "Goes to the next game that needs attention", acts: true });
+            let words = if needs == 1 { "1 needs you".to_owned() } else { format!("{needs} need you") };
+            cells.push(Cell { id: "needs", words, does: "Goes to the next game that needs attention", acts: true });
         }
         if games > 0 {
             let words = format!("{}, {}", plural(games, "game", "games"), plural(levels, "level", "levels"));

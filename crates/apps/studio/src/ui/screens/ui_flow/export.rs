@@ -10,7 +10,7 @@ use crate::ui::kit::graph::{End, dot_at, rect};
 use crate::ui::kit::tokens as t;
 
 /// Round the whole.
-const EDGE: f32 = 32.0;
+const EDGE: f32 = t::size::STRIP;
 
 fn hex(c: [f32; 4]) -> String {
     let [r, g, b, _] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);

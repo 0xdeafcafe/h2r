@@ -6,8 +6,8 @@ use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::game_content::{Origin, Row as Item, RowAction};
 use crate::app::patch_store::package_label;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -34,7 +34,7 @@ impl List {
         let origin = cx.app.game_setup.content_origin;
         let on = cx.app.game_setup.content_selected.clone();
         let mut picked = false;
-        scroll(ui, "##content-types", cx.room, || {
+        Area::here(ui, cx.room).scroll(ui, "##content-types", |column| column.put(|_| {
             let all = Row::new("content-all", "All").tree(0, None).icon(Icon::Script).selected(origin.is_none() && on.is_none(), cx.focused);
             if all.note(&rows.len().to_string()).does("Shows every game type").show(ui).clicked {
                 cx.app.game_setup.content_selected = None;
@@ -77,7 +77,7 @@ impl List {
                     }
                 }
             }
-        });
+        }));
         picked
     }
 }

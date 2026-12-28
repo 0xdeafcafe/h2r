@@ -31,7 +31,8 @@ A game type is one `.rules` file. It opens here from **Game > Game types**, from
 a package and from **Open**. **Match** and **Script** share the open file and Save. The API and saved
 workspaces call them `presets` and `rules`. Match puts the preset list and
 test levels on the left, the picked preset's options on the right, and
-the level and starting light between them. **Map setup** keeps the level's
+the level and starting light between them. **Flags** toggles the match
+markers. **View** frames the level or an objective. **Map setup** keeps the level's
 own settings separate ([game-setup.md](../game-setup.md#game-type-page)).
 
 ## The bar

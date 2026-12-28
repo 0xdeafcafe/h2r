@@ -319,9 +319,9 @@ Undo and Redo take the changes of all three in the order they were made
 | In the pane | Has |
 |---|---|
 | The picked water | Its name, height and what the ground beneath it allows |
-| **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. **More looks** has the rest |
+| **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. Use **More looks** on the heading for the rest |
 | **Moves**, **Under the water** | Flow, whether things float, how far one sees under water and whether it drowns |
-| **More water settings** | Shape, position, wave and foam details. **Keep as new** makes a look for this water alone. **As it was** restores a preset |
+| **More water settings** on Look | Shape, position, wave and foam details. **Keep as new** makes a look for this water alone. **As it was** restores a preset |
 | **Shape** | Size, position and turn for a rectangle placed with [`water.add`](water.md) |
 
 Pick existing water under **Water** in **Level**. **All low ground** is
@@ -344,12 +344,12 @@ the top:
 
 | Band | Has |
 |---|---|
-| **Sky** | Three preset pictures and **More skies**. A press applies a whole sky |
+| **Sky** | Three preset pictures and **More skies** on the heading. A press applies a whole sky |
 | **Day** | Drag the sun to set the hour. The curve shows the keyed hours. Set the clock, the sun's strength and colour, and how long a running day takes |
 | **Clouds** | The picked cloud layer or the first one. A level with its own cloud tag has **More cloud settings** for pictures and presets |
 | **Fog** | Visibility and **Open the Fog tool** for the [full editor](design/fog.md) |
 | **Night**, **Lightning and weather** | The night light and the sky's weather |
-| **More sky settings** | Skybox, day keyframes, hour presets, [ready-made looks](design/skybox.md#ready-made-looks), sun path, backdrop, [layers](design/skybox.md#the-list), wind, light, air and exposure |
+| **More sky settings** on Sky | Skybox, day keyframes, hour presets, [ready-made looks](design/skybox.md#ready-made-looks), sun path, backdrop, [layers](design/skybox.md#the-list), wind, light, air and exposure |
 
 Under the bands, while the day or the light of the level is not saved, **Save** and
 **Put back**, and **As the game has it** while anything is changed.

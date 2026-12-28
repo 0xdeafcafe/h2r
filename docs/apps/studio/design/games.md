@@ -9,7 +9,7 @@ Switch: none.
 and every address and call that asks for `imports`.
 
 ```text
- [Add a game...] [Look in a folder...]  [All|Issues 1|Ready]            [search]
+ [Add a game…] [Look in a folder…]  [All|Need you 1|Ready]            [search]
 +------------------------------------------------------------------+  +-----------+
 |      Game            Levels in it          State      Size       |  | Details   |
 | Halo 2   opens as it is, straight from the disc                  |  |  banner   |
@@ -94,7 +94,7 @@ multiplayer is listed as the others are.
 |---|---|---|
 | **Add a game...** | Picks a disc image or a map file. A map file adds the folder it is in | A drop anywhere on the page does the same |
 | **Look in a folder...** | Picks a folder, and lists every game in it | |
-| **All, Issues, Ready** | Which games are listed | |
+| **All, Need you, Ready** | Which games are listed | |
 | A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, convert it again, its log, show it in Finder, take it off |
 | The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
 | A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, start a level from it, convert it by itself, what was left out, leave it out, delete it |
@@ -262,7 +262,7 @@ pane to the front at the level.
 
 A Custom Edition level keeps its pictures and sounds in `bitmaps.map` and
 `sounds.map` beside it. One whose conversion found neither there nor in
-another folder of the list has **Copy it in...** in its banner, which picks a
+another folder of the list has **Find bitmaps.map…** or **Find missing files…** in its banner, which picks a
 folder, or a disc as the computer shows it.
 
 | Step | |

@@ -8,21 +8,19 @@ use ::workspace::GameSet;
 
 use self::pictures::{Destination, PackagePicture};
 use crate::app::Action;
-use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::{bar, focus, touch, words};
 use crate::ui::kit::button::Button;
-use crate::ui::kit::card::{Card, PICTURE_ROW};
+use crate::ui::kit::card::picture::preview as draw_preview;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::across;
-use crate::ui::kit::words;
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
-/// Leave room for the package bar, picture cards and the horizontal scroll bar.
-pub(super) const HEIGHT: f32 = size::PANE_TITLE + size::FOOT_TAB + size::PANE_TOOLS + PICTURE_ROW + size::ICON;
-const CARD_W: f32 = size::LEFT.0;
+/// Pictures and the package action share a single strip.
+pub(super) const HEIGHT: f32 = size::FORM_INLINE_MIN;
 const TEXTURES: &str = "maker-shelf/";
 const OPEN_PACKAGE: &str = "maker-shelf-package";
 
@@ -46,21 +44,20 @@ impl Shelf {
         }
 
         let ui = cx.ui;
-        let width = cx.room[0].min(ui.content_region_avail()[0]).max(1.0);
         let destination = self.destination.as_ref();
-        let open = Button::new(OPEN_PACKAGE, "Open package", "Shows the destination package")
+        let does = destination.map_or_else(|| "Shows the destination package".to_owned(), |to| {
+            format!("Shows the destination package, {}", to.name)
+        });
+        let open = Button::new(OPEN_PACKAGE, "Open package", &does)
             .icon(Icon::Package)
             .key(Bound::Focused("Return"))
             .off(destination.is_none().then_some("Choose an existing destination package first"));
-        let button_w = open.natural(ui);
-        let name_w = (width - button_w - 3.0 * space::EDGE).max(0.0);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room).pad(Pad::all(space::EDGE)));
         let mut open_package = false;
-        bar::pane_tools(ui, width, button_w, |end| match end {
-            End::Left => {
-                let name = destination.map_or("Destination", |to| to.name.as_str());
-                bar::word(ui, &words::fit(ui, name, name_w));
-            }
-            End::Right => open_package = open.show(ui),
+        dock.gap(space::EDGE).right(Len::Is(open.natural(ui)), |right| {
+            right.stick(Stick::Centre, [right.width(), size::button()]).draw(ui, |slot| {
+                open_package = open.width(slot.width()).show(ui);
+            });
         });
         if open_package {
             cx.actions.push(Action::OpenAsset {
@@ -69,33 +66,35 @@ impl Shelf {
             });
             return;
         }
-        let Some(destination) = destination else {
-            words::readout(ui, "No destination package yet", None);
-            return;
-        };
-        let Some(pictures) = &destination.pictures else {
-            words::readout(ui, "Could not read the package's pictures", None);
-            return;
-        };
-        if pictures.is_empty() {
-            words::readout(ui, "Keep a picture to see it here.", None);
-            return;
-        }
-
-        let child = format!("##maker-shelf-{}", self.package);
-        let height = ui.content_region_avail()[1].min(cx.room[1]).max(1.0);
         let mut asked = None;
-        across(ui, &child, [width, height], || {
-            for (at, picture) in pictures.iter().enumerate() {
-                if at > 0 {
-                    bar::next(ui);
-                }
-                if let Some(action) = picture_card(cx, picture) {
-                    asked = Some((at, action));
-                }
+        dock.fill(|strip| {
+            let Some(destination) = destination else {
+                return words::readout(ui, "No destination package yet", None);
+            };
+            let Some(pictures) = &destination.pictures else {
+                return words::readout(ui, "Could not read the package's pictures", None);
+            };
+            if pictures.is_empty() {
+                return words::readout(ui, "Keep a picture to see it here.", None);
             }
+            let child = format!("##maker-shelf-{}", self.package);
+            touch::across(ui, &child, strip.size(), || {
+                let height = size::VALUE_ROW_NUMBER.min(ui.content_region_avail()[1]).max(1.0);
+                for (at, picture) in pictures.iter().enumerate() {
+                    if at > 0 {
+                        bar::next(ui);
+                    }
+                    let card = Area::here(ui, [size::LEFT.0, height]);
+                    if let Some(action) = picture_card(cx, picture, card) {
+                        asked = Some((at, action));
+                    }
+                }
+            });
         });
-        if let Some((at, action)) = asked {
+        if let Some((at, action)) = asked
+            && let Some(destination) = destination
+            && let Some(pictures) = &destination.pictures
+        {
             let picture = &pictures[at];
             let (done, why) = match action {
                 Ask::Open => (
@@ -120,12 +119,10 @@ enum Ask {
     Blank,
 }
 
-fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
+fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture, card: Area) -> Option<Ask> {
     let ui = cx.ui;
-    let min = ui.cursor_screen_pos();
-    let max = [min[0] + CARD_W, min[1] + PICTURE_ROW];
     let id = format!("maker-shelf-picture-{}", picture.index);
-    let visible = ui.is_rect_visible_ex(min, max);
+    let visible = ui.is_rect_visible(card.size());
     if visible {
         picture.read_preview();
     }
@@ -136,25 +133,35 @@ fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
     let note = preview.map_or_else(|| "Picture unavailable".to_owned(), |preview| {
         let [w, h] = preview.size;
         format!(
-            "{} · {} × {}",
+            "{} · {} by {}",
             picture.kind().label,
             words::thousands(w as usize),
             words::thousands(h as usize),
         )
     });
     let off = picture.preview_failed().then_some("The package's picture file could not be read");
-    let card = Card {
-        id: &id,
-        tip: Tip::new(leaf(&picture.tag), "Opens the package picture. Its menu can start a blank picture")
-            .note(&picture.tag)
-            .picture(texture),
-        note: &note,
-        picture: texture,
-        icon: Icon::Picture,
-        selected: false,
-        off,
-    };
-    let hit = card.row(ui, CARD_W);
+    let tip = Tip::new(leaf(&picture.tag), "Opens the package picture. Its menu can start a blank picture")
+        .note(&picture.tag)
+        .picture(texture)
+        .key(Bound::Focused("Return"));
+    let disabled = touch::disabled::off(ui, off);
+    let hit = touch::touch(ui, &touch::label(tip.name, &id), card.size(), &tip);
+    focus::row(ui);
+    if visible {
+        let dl = crate::theme::paint();
+        card.paint(hit.ease(t::PANE, t::FIELD_HOVER, t::BUTTON_PRESS));
+        let parts = card.columns(&[Len::Is(card.height()), Len::REST], space::WORD);
+        let (a, b) = parts[0].corners();
+        draw_preview(ui, &dl, a, b, texture.map(|id| (id, [1, 1])), Icon::Picture);
+        let caption = parts[1].stick(Stick::Left, [parts[1].width(), 2.0 * size::ROW]);
+        let lines = caption.rows(&[Len::REST; 2], 0.0);
+        for (line, (words, ink)) in lines.iter().zip([(tip.name, t::TEXT), (note.as_str(), t::DIM)]) {
+            let ([x, y], _) = line.corners();
+            touch::text(ui, &dl, x, y, line.height(), line.width(), ink, words);
+        }
+        hit.ring(ui, &dl, false);
+    }
+    drop(disabled);
     if let Some(_menu) = menu::context(ui, &id, &hit) {
         if MenuRow::new("maker-shelf-open", "Open")
             .icon(Icon::Open)

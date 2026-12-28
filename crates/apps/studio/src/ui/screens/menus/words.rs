@@ -20,10 +20,11 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
 use crate::ui::kit::row::{self, Column, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, still, text};
+use crate::ui::kit::touch::text;
 use crate::ui::screens::glyphs::{self, Icons};
 use crate::ui::screens::parts::{fact, opens, words_in};
 use crate::ui::shell::Cx;
@@ -151,10 +152,13 @@ impl Words {
             self.typed.remove(&(n as u8));
         }
         if now.chars().any(glyph_set::is_icon) {
-            let [x, y] = ui.cursor_screen_pos();
-            let room = ui.content_region_avail()[0];
-            line(cx, icons, [x + space::EDGE, y], room - 2.0 * space::EDGE, t::LABEL, &now);
-            end_at(ui, [x, y + size::ROW]);
+            layout::column(ui, |column| {
+                column.band(size::row(), |row| {
+                    let text = row.pad(Pad::sides(space::EDGE, 0.0));
+                    let (at, _) = text.corners();
+                    line(cx, icons, at, text.width(), t::LABEL, &now);
+                });
+            });
         }
         if let Some(coverage) = cx.app.ui_screens.coverage(language).filter(|c| shows && c.no_font()) {
             let words = format!("The disc has {} texts in {name} and no font that draws them", coverage.texts);
@@ -199,17 +203,22 @@ impl Words {
                 texts.reverse();
             }
         }
-        let name_w = (room[0] * 0.28).clamp(120.0, 320.0).floor();
-        let column = |title, width| Column { title, width, right: false };
-        let columns = [column("String ID", name_w), column(language_name(language), 0.0), column("Piece", 120.0)];
-        let mut sort = None;
-        still(ui, "##menus-texts-head", [room[0], size::BAND], || sort = row::table_head(ui, "menus-texts-by", &columns, self.sorted));
-        if let Some(by) = sort {
+        let mut table = Dock::new(ui, Area::here(ui, room));
+        let widths = layout::solve(&[Len::Part { share: 0.28, least: size::FORM_INLINE_MIN, most: size::RIGHT.0 }, Len::REST, Len::Is(size::FORM_INLINE_MIN)], room[0], 0.0);
+        let column = |n: usize, title| Column { title, width: widths[n].1, right: false };
+        let columns = [column(0, "String ID"), column(1, language_name(language)), column(2, "Piece")];
+        if let Some(by) = table.top(size::BAND, |head| {
+            let mut sort = None;
+            crate::ui::kit::touch::still(ui, "##menus-texts-head", head.size(), || {
+                sort = row::table_head(ui, "menus-texts-by", &columns, self.sorted);
+            });
+            sort
+        }).flatten() {
             row::sort_by(&mut self.sorted, by);
         }
         let picked = cx.app.piece_picked(front);
         let focused = cx.focused;
-        scroll(ui, "##menus-texts", [room[0], (room[1] - size::BAND).max(size::ROW)], || {
+        table.rest().scroll(ui, "##menus-texts", |column| column.put(|_| {
             for of in &texts {
                 let id = format!("menus-text-{}", of.piece);
                 let selected = picked.as_deref() == Some(of.piece.as_str());
@@ -229,9 +238,7 @@ impl Words {
                 });
                 let [x, y, w] = at;
                 let ink = if changed && row_ink == t::TEXT { t::GOLD } else { row_ink };
-                let after = ui.cursor_screen_pos();
                 line(cx, icons, [x, y], w, ink, words.lines().next().unwrap_or_default());
-                ui.set_cursor_screen_pos(after);
                 if hit.clicked {
                     cx.actions.push(Action::Menus(MenusAction::PickPiece(front.clone(), of.piece.clone())));
                 }
@@ -239,7 +246,7 @@ impl Words {
                     cx.actions.push(Action::Menus(MenusAction::Design(front.clone())));
                 }
             }
-        });
+        }));
     }
 }
 

@@ -1,7 +1,7 @@
 //! Level > Lightmaps. The page observes the app's queue, which also runs
 //! with the page closed. See docs/apps/studio/light-lens.md.
 use super::{Studio, kit};
-use kit::{bar, button::{Button, Tone}, field::Combo, form::dialog_row, icon::Icon, menu::MenuRow, row::Row, tokens::{size, space}, touch, words};
+use kit::{bar, button::{Button, Tone}, field::Combo, form::{self, Property}, pane, tabs, icon::Icon, menu::MenuRow, row::Row, tokens::{size, space}, touch, words};
 use crate::app::shell::{Dest, LinkPage};
 use crate::viewport::Gpu;
 use dear_imgui_rs::Key;
@@ -14,9 +14,9 @@ use dear_imgui_rs::Ui;
 use crate::app::App;
 use crate::app::light_queue::{Dialog, ItemState, Scope, Section};
 use crate::theme;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick, solve};
 use crate::ui::kit::selection::{self, Drag, Follow};
 use crate::ui::kit::tips;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 
 pub(super) type MapSweep = Option<Drag<BTreeSet<String>>>;
 
@@ -43,6 +43,7 @@ pub(super) struct View {
     has_camera: bool,
     light: bool,
     hide_quality: bool,
+    hide_queue: bool,
     hide_levels: bool,
     hide_rooms: bool,
     inspect: Option<String>,
@@ -114,43 +115,43 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
     let map = view.inspect.as_deref().or(active).or(current.as_deref()).unwrap_or_default().to_owned();
     let here = current.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(&map)) && app.session.is_open();
     let job = app.light_bake.run_for(&map).map(|r| r.job);
-    let page = LinkPage::GenerateLightmaps;
-    let glyph = theme::type_glyph::address(&page.address());
-    kit::page_head(ui, glyph, page.title(), "The queue keeps baking when this page closes", 0.0).end();
-    let room = Area::here(ui, ui.content_region_avail());
-    let mut dock = Dock::new(ui, room);
-    let stacked = room.width() < size::EMPTY_WIDTH + size::RIGHT.0 + size::PANE_GAP;
-    let (picture, settings, splitter) = if stacked {
-        let picture = dock.cut(Edge::Top, Len::Part { share: 0.44, least: 0.0, most: f32::INFINITY });
-        (picture, dock.rest(), None)
+    let area = Area::here(ui, ui.content_region_avail());
+    let mut dock = Dock::new(ui, area);
+    let inspector = if area.width() < size::EMPTY_WIDTH + size::RIGHT.0 + size::PANE_GAP {
+        dock.cut(Edge::Bottom, Len::Part { share: 0.56, least: size::PANE_TITLE, most: area.height() })
     } else {
-        let limit = Len::Part { share: 0.52, least: size::EMPTY_WIDTH, most: size::RIGHT.1[1] };
-        let ends = [size::RIGHT.0, solve(&[limit], room.width(), 0.0)[0].1];
-        let normal = Len::Part { share: 0.275, least: ends[0], most: ends[1] };
-        let usual = solve(&[normal], room.width(), 0.0)[0].1;
-        let side = if view.width == 0.0 { usual } else { view.width }.clamp(ends[0], ends[1]);
-        let settings = dock.cut(Edge::Right, Len::Is(side));
-        let divider = dock.cut(Edge::Right, Len::Is(size::PANE_GAP));
-        (dock.rest(), settings, Some((divider, side, usual, ends)))
-    };
-    picture.draw(ui, |area| {
-        touch::still(ui, "##bake-scene", area.size(), || {
-            scene(ui, app, studio, gpu, &mut view, &map, here, job);
-        });
-    });
-    if let Some((divider, side, usual, ends)) = splitter {
-        divider.draw(ui, |area| {
+        let ends = [size::RIGHT.0, (area.width() * 0.52).clamp(size::EMPTY_WIDTH, size::RIGHT.1[1])];
+        // The drawing gives the inspector five eighteenths of the page.
+        let usual = (area.width() * 5.0 / 18.0).round().clamp(ends[0], ends[1]);
+        let side = if view.width == 0.0 { usual } else { view.width.clamp(ends[0], ends[1]) };
+        let right = dock.cut(Edge::Right, Len::Is(side));
+        dock.right(Len::Is(size::PANE_GAP), |rail| {
+            let splitter = pane::Splitter { id: "lq-divider", upright: true, length: rail.height(), after: true, usual: &[usual], ends };
             let mut next = side;
-            kit::pane::Splitter { id: "lq-divider", upright: true, length: area.height(), after: true, usual: &[usual], ends }
-                .show(ui, &mut next);
-            if next != side { view.width = if next == usual { 0.0 } else { next }; }
+            if splitter.show(ui, &mut next) {
+                view.width = if next == usual { 0.0 } else { next };
+            }
         });
-    }
-    settings.scroll(ui, "##bake-settings", |column| {
-        column.put(|_| kit::form::framed(ui, "bake-settings", || {
-            bake_settings(ui, app, studio, gpu, &mut view, &map, here);
-        }));
-    });
+        right
+    };
+    dock.fill(|stage| touch::still(ui, "##bake-scene", stage.size(), || {
+        scene(ui, app, studio, gpu, &mut view, &map, here, job);
+    }));
+    inspector.draw(ui, |right| touch::still(ui, "##lq-inspector", right.size(), || {
+        let pane = Area::here(ui, ui.content_region_avail());
+        let mut dock = Dock::new(ui, pane);
+        pane::ground(ui, pane.size(), false);
+        dock.top(size::PANE_TITLE, |title| {
+            pane::Title {
+                id: "lq-title", words: "Bake lightmaps", focused: ui.is_window_focused(),
+                pin: pane::Pin::None, menu: false, closes: false, moves: false, fills: false,
+                key: tips::Bound::None,
+            }.show(ui, title.width());
+        });
+        dock.rest().scroll(ui, "##bake-settings", |column| {
+            column.put(|_| settings(ui, app, studio, gpu, &mut view, &map, here));
+        });
+    }));
     if ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input()
         && !ui.is_popup_open_with_flags("",dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
         view.sweep = None;
@@ -160,19 +161,20 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
     studio.light_view = view;
 }
 
-fn bake_settings(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View, map: &str, here: bool) {
+fn settings(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View, map: &str, here: bool) {
     if ui.is_window_appearing() {
         app.light_bake.dialog.note = None;
     }
     if !app.light_bake.queue.items.is_empty() && !app.light_bake.dialog.setup {
-        queue_view(ui, app, studio, gpu, view, map);
-    } else if form(ui, app, view) {
+        queue_view(ui,app,studio,gpu,view,map);
+    } else if setup(ui, app, view) {
         app.close_tool_page(LinkPage::GenerateLightmaps);
     }
     if here && !view.rooms.is_empty() {
         let n = view.rooms.len().to_string();
         let mut open = !view.hide_rooms;
-        kit::form::section(ui,"lq-rooms","Rooms",&n,&mut open,|| {
+        form::band(ui, "lq-rooms", "Rooms", &n, &mut open);
+        if open {
             touch::tight(ui, || {
                 for (i,r) in view.rooms.iter().enumerate() {
                     let note = r.sheet.map_or_else(|| "No sheet".into(), |p| format!("Sheet {}",p+1));
@@ -182,59 +184,81 @@ fn bake_settings(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
                     if hit.opened { frame(app,studio,r.target); }
                 }
             });
-        });
+        }
         view.hide_rooms = !open;
     }
 }
 
-/// Keep each option's explanation available even when the box is narrow.
-fn choice(ui: &Ui, label: &str, id: &str, labels: &[&str], help: &[&str], selected: usize) -> usize {
+/// Keep the same choice ids in the compact menu and in the segmented row.
+fn options(ui: &Ui, label: &str, id: &str, labels: &[&str], help: &[&str], selected: usize, width: f32) -> usize {
+    let choices: Vec<_> = labels.iter().copied().zip(help.iter().copied()).collect();
+    if tabs::switch_width(ui, &choices) <= width {
+        let ids = [id, &format!("{id}-1"), &format!("{id}-2")];
+        return tabs::named(ui, id, &ids, &choices, selected).unwrap_or(selected);
+    }
     let mut at = selected;
-    dialog_row(ui, label, |width| {
-        let tip = tips::Tip::new(label, help[selected]);
-        Combo::new(id, tip, labels[selected], width).list(ui, || {
-            for (i, &name) in labels.iter().enumerate() {
-                let item = format!("{name}###{id}-{i}");
-                if MenuRow::from_label(&item).does(help[i]).radio(i == selected).show(ui) {
-                    at = i;
-                }
+    let tip = tips::Tip::new(label, help[selected]);
+    Combo::new(id, tip, labels[selected], width).list(ui, || {
+        for (i, &name) in labels.iter().enumerate() {
+            if MenuRow::new(&format!("{id}-{i}"), name).does(help[i]).radio(i == selected).show(ui) {
+                at = i;
             }
-        });
+        }
     });
     at
 }
 
+fn property(ui: &Ui, id: &str, label: &str, help: &str, draw: impl FnOnce(f32)) {
+    Property { id, tip: tips::Tip::new(label, help), fixed: true, ..Default::default() }
+        .show(ui, |width, _| draw(width));
+}
+
+fn inset(ui: &Ui, draw: impl FnOnce(f32)) {
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| body.put(draw)));
+}
+
+fn quality(ui: &Ui, view: &mut View, name: &str, tier: &mut usize, memory: &mut usize, skip: &mut bool) {
+    let mut open = !view.hide_quality;
+    let note = if open { name } else { TIER_LABELS[*tier] };
+    form::band(ui, "lq-quality", "Quality", note, &mut open);
+    view.hide_quality = !open;
+    if !open { return; }
+    inset(ui, |width| {
+        *tier = options(ui, "Quality", "lq-tier", &TIER_LABELS, &TIER_DOES, *tier, width);
+    });
+    property(ui, "lq-memory", "Memory", MEMORY_DOES[*memory], |width| {
+        *memory = options(ui, "Memory", "lq-memory", &MEMORY_LABELS, &MEMORY_DOES, *memory, width);
+    });
+    let help = "Keep areas already baked at this quality or higher";
+    property(ui, "lq-skip", "", help, |_| {
+        let tip = tips::Tip::new("Skip levels already up to date", help);
+        kit::button::check(ui, "lq-skip", &tip, skip, false, None);
+    });
+}
+
 /// The setup form; whether it was closed.
-fn form(ui: &Ui, app: &mut App, view: &mut View) -> bool {
-    let sweep = &mut view.sweep;
+fn setup(ui: &Ui, app: &mut App, view: &mut View) -> bool {
     app.light_queue_count_current();
     let current = app.light_bake_map(None);
     let query = app.light_bake.dialog.query.trim().to_lowercase();
     let queued = app.light_bake.queue.active() || app.light_bake_running();
     let custom = app.light_bake_custom_map().is_some();
-    let current_label = current.as_deref().map(|map| format!("Current · {}", app.name_of_map(map)));
+    let name = current.as_deref().map(|map| app.name_of_map(map)).unwrap_or_default();
     let d = &mut app.light_bake.dialog;
-    let mut quality = !view.hide_quality;
-    let note = if quality { "" } else { TIER_LABELS[d.tier] };
-    kit::form::section(ui, "lq-quality", "Quality", note, &mut quality, || {
-        d.tier = choice(ui, "Detail", "lq-tier", &TIER_LABELS, &TIER_DOES, d.tier);
-        d.memory = choice(ui, "Memory", "lq-memory", &MEMORY_LABELS, &MEMORY_DOES, d.memory);
-        dialog_row(ui, "", |_| {
-            let tip = tips::Tip::new("Skip up-to-date levels", "Keep areas already baked at this quality or higher");
-            kit::button::check(ui, "lq-skip", &tip, &mut d.skip_up_to_date, false, None);
-        });
-    });
-    view.hide_quality = !quality;
+    quality(ui, view, &name, &mut d.tier, &mut d.memory, &mut d.skip_up_to_date);
+    let sweep = &mut view.sweep;
 
     let mut levels = !view.hide_levels;
     let note = if levels { "" } else { SCOPE_LABELS[d.scope as usize] };
     let mut no_levels = false;
-    kit::form::section(ui, "lq-levels", "Levels", note, &mut levels, || {
-        let mut scopes = SCOPE_LABELS;
-        if let Some(name) = current_label.as_deref() { scopes[0] = name; }
+    form::band(ui, "lq-levels", "Levels", note, &mut levels);
+    if levels {
         let help = ["Bake the open level", "Bake the levels you pick below", "Bake every custom level"];
-        let d = &mut app.light_bake.dialog;
-        let scope = [Scope::Current, Scope::Maps, Scope::All][choice(ui, "Include", "lq-scope", &scopes, &help, d.scope as usize)];
+        let mut scope = d.scope;
+        inset(ui, |width| {
+            let at = options(ui, "Include", "lq-scope", &SCOPE_LABELS, &help, d.scope as usize, width);
+            scope = [Scope::Current, Scope::Maps, Scope::All][at];
+        });
         if d.scope != scope {
             d.scope = scope;
             d.note = None;
@@ -251,7 +275,7 @@ fn form(ui: &Ui, app: &mut App, view: &mut View) -> bool {
             }
             _ => {}
         }
-    });
+    }
     view.hide_levels = !levels;
     let scope = app.light_bake.dialog.scope;
     if !levels || scope != Scope::Maps {
@@ -277,7 +301,7 @@ fn form(ui: &Ui, app: &mut App, view: &mut View) -> bool {
         words::note(ui, &d.summary_of(p), None);
     }
     let has_queue = !app.light_bake.queue.items.is_empty();
-    let (generate, cancel) = bar::action_group_spaced(ui, space::icon(), |row| {
+    let (generate, cancel) = bar::action_group(ui, |row| {
         let generate = row.show(Button::new("lq-generate", "Generate", "Adds these levels to the queue and starts baking")
             .tone(Tone::Primary).off(off));
         let cancel = row.show(Button::new("lq-cancel", "Cancel", "Closes without baking anything").tone(Tone::Ghost));
@@ -304,9 +328,11 @@ fn form(ui: &Ui, app: &mut App, view: &mut View) -> bool {
 /// The current level may be baked a single area at a time.
 fn current_map(ui: &Ui, d: &mut Dialog, count: Option<usize>) {
     let help = ["Bakes every part of the level", "Bakes the part whose number you give"];
-    d.all_bsps = choice(ui, "Bake", "lq-bsps", &BSP_LABELS, &help, usize::from(!d.all_bsps)) == 0;
+    property(ui, "lq-bsps", "Bake", "Choose which areas to bake", |width| {
+        d.all_bsps = options(ui, "Bake", "lq-bsps", &BSP_LABELS, &help, usize::from(!d.all_bsps), width) == 0;
+    });
     if !d.all_bsps {
-        dialog_row(ui, "Area", |width| {
+        property(ui, "lq-bsp", "Area", "The area number in the room list", |width| {
             let tip = tips::Tip::new("Area", "The first number in the room list, starting at 1");
             let mut area = d.bsp.saturating_add(1);
             kit::field::input_i32(ui, "###lq-bsp", tip, &mut area, width);
@@ -332,7 +358,7 @@ fn lightmap_area_numbers_follow_the_room_list() {
 /// groups them, each group with a select all.
 fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep) {
     let count = format!("{} selected", d.picked.len());
-    dialog_row(ui, &count, |width| {
+    property(ui, "lq-search", &count, "Search the custom levels", |width| {
         kit::field::Search::new("lq-search", "Find a level", width).show(ui, &mut d.query, &mut false);
     });
     if sections.is_empty() {
@@ -346,8 +372,7 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep)
     let rows: usize = sections.iter().map(|s| s.maps.len() + 1).sum();
     let width = ui.content_region_avail()[0];
     crate::ui::kit::pane::window::bounded(ui, "##lq-maps", width, row, rows, 12, || {
-        let width = ui.content_region_avail()[0];
-        let origin = Area::here(ui, [width, row]).corners().0;
+        let (origin, _) = Area::here(ui, ui.content_region_avail()).corners();
         let view = selection::window(ui);
         let drag = sweep.take().map(|mut drag| {
             let state = drag.follow(ui);
@@ -443,27 +468,56 @@ fn frame(app: &mut App, studio: &Studio, target: Target) {
 fn queue_view(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View, map: &str) {
     let q = &app.light_bake.queue;
     let active = q.active();
-    let remaining = if active { format!("    About {:.0} s left", q.estimate_seconds().ceil()) } else { String::new() };
-    for (field, label, value, labels) in [
-        ("lq-running-tier", "Quality", &q.tier, TIER_LABELS),
-        ("lq-running-memory", "Memory", &q.memory, MEMORY_LABELS),
-    ] {
-        let shown = labels.into_iter().find(|&s| s.eq_ignore_ascii_case(value)).unwrap_or(value.as_str());
-        dialog_row(ui, label, |width| {
-            let tip = tips::Tip::new(label, "The setting used for this queue");
-            kit::field::Shown::new(field, tip, shown, width).show(ui);
+    let mut quality = !view.hide_quality;
+    let name = app.name_of_map(map);
+    form::band(ui, "lq-quality", "Quality", &name, &mut quality);
+    view.hide_quality = !quality;
+    if quality {
+        for (field, label, value, labels) in [
+            ("lq-running-tier", "Detail", &q.tier, TIER_LABELS),
+            ("lq-running-memory", "Memory", &q.memory, MEMORY_LABELS),
+        ] {
+            let shown = labels.into_iter().find(|&s| s.eq_ignore_ascii_case(value)).unwrap_or(value.as_str());
+            let help = "The setting used for this queue";
+            property(ui, field, label, help, |width| {
+                kit::field::Shown::new(field, tips::Tip::new(label, help), shown, width).show(ui);
+            });
+        }
+        let mut skip = q.skip_up_to_date;
+        let help = "The setting used for this queue";
+        property(ui, "lq-running-skip", "", help, |_| {
+            let tip = tips::Tip::new("Skip levels already up to date", help);
+            kit::button::check(ui, "lq-running-skip", &tip, &mut skip, false, Some(help));
         });
     }
     let count = crate::app::frame::plural(q.items.len(), "level", "levels");
-    words::body(ui,format!("Queue · {count}    {}%{remaining}", q.percent()));
+    let mut open = !view.hide_queue;
+    form::band(ui, "lq-queue-band", "Queue", &count, &mut open);
+    view.hide_queue = !open;
+    if !open { return; }
+    let seconds = q.estimate_seconds();
+    let remaining = if !active {
+        "Queue ended".to_owned()
+    } else if seconds >= 90.0 {
+        format!("About {:.0} min left", (seconds / 60.0).ceil())
+    } else {
+        format!("About {seconds:.0} s left")
+    };
+    let percent = format!("{}%", q.percent());
+    inset(ui, |width| {
+        bar::ends(ui, width, ui.calc_text_size(&percent)[0], |end| match end {
+            bar::End::Left => words::body(ui, &remaining),
+            bar::End::Right => words::body(ui, &percent),
+        });
+    });
     kit::feedback::progress(ui,ui.content_region_avail()[0],Some(f32::from(q.percent())/100.0));
     let width = ui.content_region_avail()[0];
-    kit::pane::window::bounded(ui,"##lq-queue",width,size::row(),q.items.len(),10,|| {
+    kit::pane::window::bounded(ui,"##lq-queue",width,kit::tile::LAYER,q.items.len(),6,|| {
         touch::tight(ui,|| {
             for (i,item) in q.items.iter().enumerate() {
                 let (icon,note) = match &item.state {
                     ItemState::Queued => (Icon::Clock,"Waiting".into()),
-                    ItemState::Running => (Icon::Play,format!("{}%", item.percent)),
+                    ItemState::Running => (Icon::Light,format!("Baking · {}%", item.percent)),
                     ItemState::Done => (Icon::Done,format!("Baked in {:.1} s",item.seconds)),
                     ItemState::Kept => (Icon::Done,"Up to date".into()),
                     ItemState::Failed(_) => (Icon::Error,"Failed".into()),
@@ -473,16 +527,23 @@ fn queue_view(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, vi
                 let name = app.name_of_map(&item.map);
                 let picture = app.package_picture(&item.map)
                     .and_then(|p| studio.map_list.picture(gpu, &format!("lq-level-{i}"), p));
-                let hit = Row::new(&format!("lq-view-{i}"),&name).list().icon(icon).picture(picture).note(&note)
-                    .selected(item.map == map,true).does(tip).show(ui);
-                if hit.clicked || hit.opened { view.inspect = Some(item.map.clone()); }
+                let detail = match item.bsps {
+                    crate::app::light_bake::Bsps::One(n) => format!("Area {}", usize::from(n) + 1),
+                    crate::app::light_bake::Bsps::All => "All areas".to_owned(),
+                };
+                let hit = kit::tile::Layer {
+                    id: &format!("lq-view-{i}"), tip: tips::Tip::new(&name, tip),
+                    note: &detail, share: &note, picture, icon, selected: item.map == map,
+                    focused: ui.is_window_focused(), shown: None,
+                }.show(ui);
+                if hit.clicked { view.inspect = Some(item.map.clone()); }
             }
         });
     });
     let mut stop = false;
     let mut again = false;
     let mut output = None;
-    bar::action_group_spaced(ui, space::icon(), |row| {
+    bar::action_group(ui, |row| {
         let job = q.items.iter().find(|i| i.map == map).and_then(|i| i.job);
         if row.show(Button::new("lq-output", "Show in Output", "Opens the selected bake's steps and log")
             .tone(Tone::Link).off(job.is_none().then_some("This level has no job yet"))) { output = job; }
@@ -549,46 +610,69 @@ fn light(studio: &mut Studio, app: &mut App, gpu: &mut Gpu<'_>, map: &str,
 #[allow(clippy::too_many_arguments)]
 fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View,
     map: &str, here: bool, job: Option<u64>) {
-    scene_tools(ui, app, studio, view, here);
-    let room = Area::here(ui, ui.content_region_avail());
-    let mut dock = Dock::new(ui, room);
-    let foot = dock.cut(Edge::Bottom, Len::Is(size::BAND));
-    dock.fill(|area| scene_picture(ui, app, studio, gpu, view, map, here, job, area));
-    foot.draw(ui, |_| scene_caption(ui, app, view, map, here, job));
+    let mut dock = Dock::new(ui, Area::here(ui, ui.content_region_avail()));
+    dock.top(size::PANE_TOOLS, |bar| scene_tools(ui, app, studio, view, map, here, bar.width()));
+    dock.fill(|stage| scene_picture(ui, app, studio, gpu, view, map, here, job, stage));
 }
 
-fn scene_tools(ui: &Ui, app: &mut App, studio: &mut Studio, view: &mut View, here: bool) {
+fn scene_tools(ui: &Ui, app: &mut App, studio: &mut Studio, view: &mut View, map: &str, here: bool, width: f32) {
     let selected = view.rooms.iter().find(|r| here && Some(r.target) == view.selected);
     let game = here && matches!(app.game_at(),crate::app::world::GameAt::Here);
-    bar::action_group_spaced(ui, space::icon(), |row| {
+    let show_names = !view.light && here && view.has_camera;
+    let names = if show_names { ui.calc_text_size("Room names")[0] + size::CHECK + space::tab() } else { 0.0 };
+    bar::pane_bar(ui, "lq-tools", width, names, |end, room| {
+        if matches!(end, bar::End::Right) {
+            if show_names {
+                let tip = tips::Tip::new("Room names", "Label the rooms in the level view");
+                let mut names = !view.hide_names;
+                kit::button::check(ui, "lq-names", &tip, &mut names, false, None);
+                view.hide_names = !names;
+            }
+            return;
+        }
+        if !map.is_empty() {
+            let name = app.name_of_map(map);
+            let tip = tips::Tip::new("Level", "Inspect a level in the queue");
+            Combo::new("lq-map", tip, &name, size::LIST_SIDE_MIN.min(room)).icon(Icon::Level).bar().list(ui, || {
+                for (i, item) in app.light_bake.queue.items.iter().enumerate() {
+                    let name = app.name_of_map(&item.map);
+                    if MenuRow::new(&format!("lq-map-{i}"), &name).radio(item.map == map).does("Shows this level").show(ui) {
+                        view.inspect = Some(item.map.clone());
+                    }
+                }
+                if let Some(current) = app.light_bake_map(None)
+                    && !app.light_bake.queue.items.iter().any(|i| i.map == current)
+                    && MenuRow::new("lq-map-open", &app.name_of_map(&current)).radio(current == map).does("Shows the open level").show(ui)
+                {
+                    view.inspect = Some(current);
+                }
+            });
+            bar::gap(ui);
+        }
         let choices = [("Rooms","Shows the level and the rooms it contains"),("Light only","Shows the latest ambient sheet for the area")];
-        if let Some(i) = row.item(kit::tabs::switch_width(ui,&choices),|ui|
-            kit::tabs::segmented_tips(ui,&choices.map(|p|p.0),&choices.map(|p|p.1),"lq-mode",usize::from(view.light))) {
+        if let Some(i) = tabs::segmented_tips(ui, &choices.map(|p| p.0), &choices.map(|p| p.1), "lq-mode", usize::from(view.light)) {
             view.light = i == 1;
         }
-        if row.show(Button::new("lq-game","In game","Inspects the open level in the game")
-            .off((!game).then_some("Connect the game to this level first"))) {
+        bar::next(ui);
+        if Button::new("lq-game", "In game", "Inspects the open level in the game")
+            .off((!game).then_some("Connect the game to this level first")).show(ui) {
             if let Some(r) = selected { frame(app,studio,r.target); }
             if let Err(why) = app.go(Dest::Level) { app.error(why); } else { studio.play.focus_level_game(app); }
         }
         if !view.light && here {
-            if row.show(Button::new("lq-frame","Frame room","Centres the selected room in the view")
-                .off(selected.is_none().then_some("Pick a room first"))) && let Some(r) = selected { frame(app,studio,r.target); }
-            if view.has_camera {
-                let tip = tips::Tip::new("Room names", "Label the rooms in the level view");
-                let mut names = !view.hide_names;
-                let width = ui.calc_text_size(tip.name)[0] + size::CHECK + space::tab();
-                row.item(width, |ui| kit::button::check(ui, "lq-names", &tip, &mut names, false, None));
-                view.hide_names = !names;
-            }
+            bar::next(ui);
+            if kit::button::Tool::new("#lq-frame", Icon::Fit, "Frame room", "Centres the selected room in the view")
+                .off(selected.is_none().then_some("Pick a room first")).show(ui)
+                && let Some(r) = selected { frame(app,studio,r.target); }
         }
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View,
-    map: &str, here: bool, job: Option<u64>, picture_area: Area) {
+    map: &str, here: bool, job: Option<u64>, frame_area: Area) {
+    let size = frame_area.size();
     let area = view.rooms.iter().find(|r| here && Some(r.target) == view.selected).map(|r| r.area);
-    let size = picture_area.size();
     let picture = if view.light {
         light(studio,app,gpu,map,job,area).map(|p| (p,None))
     } else { level(ui,studio,app,gpu,map,here,size) };
@@ -604,7 +688,7 @@ fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
         id:"lq-scene", icon:Icon::Light, picture:picture.map(|p| p.0.0),
         tip:tips::Tip::new("Lightmaps",help), words:if picture.is_some() { "" } else { empty }, busy:false,
     };
-    let ([x, y], _) = picture_area.corners();
+    let ([x, y], _) = frame_area.corners();
     let hit = if let Some(((_,dims),camera)) = picture {
         if camera.is_none() && !view.light {
             let (from, to) = kit::card::cover_uv(dims, size, [0.5; 2]);
@@ -612,14 +696,14 @@ fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
         } else if camera.is_none() {
             let scale = (size[0]/dims[0].max(1) as f32).min(size[1]/dims[1].max(1) as f32);
             let draw = dims.map(|d| (scale*d as f32).max(1.0));
-            let fitted = picture_area.stick(Stick::Centre, draw);
-            let Some(hit) = fitted.draw(ui, |area| stage.show(ui, area.size())) else { return };
-            hit
+            frame_area.stick(Stick::Centre, draw).draw(ui, |sheet| stage.show(ui, sheet.size())).unwrap_or_default()
         } else {
             let [l,t,r,b] = crate::play::pane_size::crop(size,dims,1.0);
             stage.show_part(ui,size,&[],[[l,t],[r,b]])
         }
     } else { stage.show(ui,size) };
+    let mut finished = 0;
+    let mut pending = 0;
     if here && !view.light {
         if hit.touch.key(ui,Key::RightArrow) || hit.touch.key(ui,Key::DownArrow) { view.step(1); }
         if hit.touch.key(ui,Key::LeftArrow) || hit.touch.key(ui,Key::UpArrow) { view.step(-1); }
@@ -647,6 +731,8 @@ fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
                         crate::app::light_bake::Bsps::One(n) => n == r.area,
                         crate::app::light_bake::Bsps::All => true,
                     });
+                if r.sheet.is_some() && done { finished += 1; }
+                if waiting { pending += 1; }
                 if !picked && view.hide_names && !waiting && !done { continue; }
                 let Some(g) = geoms.iter().find(|g| g.target == r.target) else { continue };
                 let at = |s: [f32;2]| [x+s[0]*size[0],y+s[1]*size[1]];
@@ -671,19 +757,28 @@ fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
         if MenuRow::new("light-output","Show in Output").does("Opens this bake's steps")
             .off(job.is_none().then_some("This level has no bake in Output")).show(ui) { app.light_bake.show_log = job; }
     }
-}
-
-fn scene_caption(ui: &Ui, app: &App, view: &View, map: &str, here: bool, job: Option<u64>) {
     let level = app.name_of_map(map);
     let room = view.rooms.iter().find(|r| here && Some(r.target) == view.selected);
     let name = room.map_or_else(|| level.clone(), |r| format!("{level}  ·  {}", r.name));
     let last = job.and_then(|id| app.jobs.bake_pages(id).next_back());
-    if let Some(p) = last {
-        words::body(ui,format!("{name}    Area {}    {} of {} sheets at {}",usize::from(p.area)+1,p.done,p.total,p.tier));
+    let facts = if let Some(p) = last {
+        format!("Area {}    {} of {} sheets at {}", usize::from(p.area)+1, p.done, p.total, p.tier)
     } else if here && !view.has_camera && !view.light {
-        words::muted(ui,format!("{name}  ·  Level preview. Choose a room from the list."));
-    } else if here { words::muted(ui,name); }
-    else if !map.is_empty() { words::muted(ui,format!("Open {level} to select rooms")); }
+        "Level preview. Choose a room from the list.".to_owned()
+    } else if !here { format!("Open {level} to select rooms") } else { String::new() };
+    if !map.is_empty() {
+        let inner = frame_area.pad(Pad::all(space::edge()));
+        let chip = [inner.width(), size::CHIP];
+        let show = |place, name: &str, facts: &str| {
+            let area = inner.stick(place, chip);
+            let ([left, _], [_, foot]) = area.corners();
+            bar::facts(ui, [left, foot], area.width(), name, facts);
+        };
+        if finished + pending > 0 && inner.height() >= 2.0 * size::CHIP {
+            show(Stick::TopLeft, &format!("{finished} baked"), &format!("{pending} waiting"));
+        }
+        show(Stick::BottomLeft, &name, &facts);
+    }
 }
 
 /// Nearby rooms can project to the same point. Reserve the picked name
@@ -720,17 +815,16 @@ fn lightmap_settings_share_one_grid_in_both_themes() {
             let mut app = App::new();
             app.open_tool_page(LinkPage::GenerateLightmaps);
             for _ in 0..4 { h.frame(&mut app, 1.0/60.0).unwrap(); }
+            let bounds = |id: &str| h.scene.find(id).unwrap().0;
+            let memory = bounds("###lq-memory");
+            let skip = bounds("###lq-skip");
+            assert_eq!(memory[0], skip[0], "Memory and Skip share the inspector column");
             for id in ["###lq-tier", "###lq-memory", "###lq-scope"] {
-                let bounds = h.scene.find(id).unwrap().0;
-                assert_eq!(bounds[3] - bounds[1], kit::tokens::size::dialog_control(), "{id}");
+                let bounds = bounds(id);
+                assert_eq!(bounds[3] - bounds[1], size::TOOL, "{id}");
             }
-            let audit = kit::audit::forms();
-            audit.assert_aligned();
-            let fields: Vec<_> = audit.rows.iter().filter(|r| r.0.contains("bake-settings") && !r.1.is_empty()).collect();
-            assert_eq!(fields.iter().take(3).map(|r| r.1.as_str()).collect::<Vec<_>>(), ["Detail", "Memory", "Include"]);
-            for (_, label, _, edges, actual) in fields {
-                assert!((actual[1] - edges[1]).abs() <= 1.0, "{label}: {actual:?} vs {edges:?}");
-            }
+            assert!(bounds("###lq-tier-2")[0] > bounds("###lq-tier")[0]);
+            assert!(bounds("###lq-scope-2")[0] > bounds("###lq-scope")[0]);
             assert!(app.light_bake.dialog.note.is_none());
             let found: Vec<_> = layout_check::check(&h.scene.items, &h.scene.windows, size).into_iter()
                 .chain(layout_check::check_items(&h.scene.items, &h.scene.windows))

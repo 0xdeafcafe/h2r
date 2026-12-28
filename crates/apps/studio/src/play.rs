@@ -737,7 +737,8 @@ impl Play {
 
     /// Every panel in a frame reads the same issues and navigation targets.
     pub(crate) fn displayed_link(&self, app: &App) -> std::sync::Arc<LinkView> {
-        app.pairing.link.clone().unwrap_or_else(|| self.link_view(app).into())
+        let shown = app.pairing.link.clone().unwrap_or_else(|| self.link_view(app).into());
+        crate::api::tour_state::displayed_link(app, shown)
     }
 
     /// The game this editor started, and whether the link is on it.

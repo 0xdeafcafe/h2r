@@ -13,7 +13,7 @@ use crate::app::menus::texts::{language_name, say_name};
 use crate::app::menus::{MenusAction, OWN, Size};
 use crate::app::pieces::Front;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
@@ -56,17 +56,19 @@ fn icon_of(icon: Icon, wrong: bool) -> Icon {
 
 /// Draws it over the document and answers how tall it is. `front` is what is
 /// drawn.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
     let (ui, room) = (cx.ui, cx.room);
-    let top = ui.cursor_screen_pos()[1];
-    let play = cx.app.menus.walk.on || front.is_some_and(Front::is_menu);
-    let right = size::TOOL * if play { 3.0 } else { 2.0 };
+    let playing = cx.app.menus.walk.on;
+    let play = (playing || front.is_some_and(Front::is_menu)).then(|| super::walk::button(front, playing));
+    let right = play.map_or(0.0, |button| button.natural(ui) + bar::GAP) + 2.0 * size::TOOL + bar::NEXT;
     bar::pane_bar(ui, "menus-preview", room[0], right, |end, available| match end {
         bar::End::Left => settings(cx, front, available),
         bar::End::Right => {
-            if play {
-                super::walk::button(cx, front);
-                bar::next(ui);
+            if let Some(play) = play {
+                if bar::centred(ui, size::field(), || play.show(ui)) {
+                    cx.actions.push(Action::Menus(MenusAction::Play(!playing)));
+                }
+                bar::gap(ui);
             }
             let safe = cx.app.menus.safe;
             let does = "Marks how much of a menu every television shows, and where a HUD is held";
@@ -81,8 +83,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
             }
         }
     });
-    missing(cx, front);
-    ui.cursor_screen_pos()[1] - top
 }
 
 /// Each control lives either on the bar or in the settings popup. Keep both
@@ -111,11 +111,11 @@ impl Field {
 
     fn width(self, ui: &Ui) -> f32 {
         match self {
-            Self::Size => 144.0,
-            Self::Width => 76.0,
-            Self::Players => 104.0,
+            Self::Size => size::SCREEN_THUMB[1],
+            Self::Width => size::VALUE_ROW_NUMBER,
+            Self::Players => size::LABEL_W,
             Self::Position => tabs::switch_width(ui, &POSITIONS),
-            Self::Language => 120.0,
+            Self::Language => size::FORM_INLINE_MIN,
             Self::Words => tabs::switch_width(ui, &WORDS),
         }
     }
@@ -294,25 +294,24 @@ fn words(cx: &mut Cx<'_, '_>, width: f32) {
 
 /// Says so where the disc has words in the language, and nothing to draw them
 /// with, or where a screen has one language.
-fn missing(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
-    let Some(language) = cx.app.menus.said().language() else { return };
+pub(super) fn missing(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> Option<(Level, String)> {
+    let language = cx.app.menus.said().language()?;
     if matches!(front, Some(Front::Ours(_) | Front::Package(_))) {
-        if language != Language::English {
+        return (language != Language::English).then(|| {
             let words = format!("The words of ick's own screens are English alone. {} shows on the game's", language_name(language));
-            feedback::message(cx.ui, Level::Info, &words, cx.room[0]);
-        }
-        return;
+            (Level::Info, words)
+        });
     }
-    let Some(coverage) = cx.app.ui_screens.coverage(language) else { return };
+    let coverage = cx.app.ui_screens.coverage(language)?;
     let name = language_name(language);
     let words = if coverage.no_font() {
         format!("The disc has {} texts in {name} and no font that draws them. Letters it lacks are boxes", coverage.texts)
     } else if coverage.texts == 0 && language != Language::English {
         format!("The disc has no words in {name}. Texts are left as they are in English")
     } else {
-        return;
+        return None;
     };
-    feedback::message(cx.ui, Level::Warning, &words, cx.room[0]);
+    Some((Level::Warning, words))
 }
 
 /// The keys of the bar, for the document and the panes about what is in it.

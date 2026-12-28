@@ -8,7 +8,7 @@ use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::prose::{self, MakeCard, MakeHit, StepCard};
 use crate::ui::kit::start;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{self as t, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::shell::Cx;
 
 const NOTE: &str = "Read tells you how. Try it opens the real editor on something you can't break.";
@@ -23,13 +23,12 @@ impl Guide {
         let made: Vec<_> = TOPICS.iter().map(|topic| pictures.of(cx, topic.picture())).collect();
         let (mut to, mut hit) = (None, None);
         Area::here(ui, cx.room).scroll(ui, &format!("##guide-{START}"), |column| {
-            let top = || Area::here(ui, [0.0; 2]).corners().0[1];
-            let start = top();
-            let far = match done.iter().filter(|d| **d).count() {
-                4 => "All four are done".to_owned(),
-                n => format!("{n} of 4 done"),
-            };
-            column.put(|w| start::section_note(ui, "First steps", &far, w));
+            let far = format!("{} of {} done", done.iter().filter(|d| **d).count(), done.len());
+            let start = column.put(|width| {
+                let top = Area::here(ui, [width, size::PANE_TOOLS]).corners().0[1];
+                start::section_note(ui, "First steps", &far, width);
+                top
+            });
             let ids = ["guide-step-disc", "guide-step-level", "guide-step-change", "guide-step-play"];
             let cards: Vec<StepCard<'_>> = firsts
                 .iter()
@@ -39,16 +38,16 @@ impl Guide {
                 .collect();
             to = column.put(|w| prose::step_cards(ui, &cards, &done, w));
 
-            let make = top();
             let title = "What do you want to make?";
-            let note_width = start::title_width(ui, title) + ui.calc_text_size(NOTE)[0] + 3.0 * space::LEVEL_CARD_INSET;
-            if note_width <= column.width() {
-                column.put(|w| start::section_note(ui, title, NOTE, w));
-            } else {
-                column.put(|w| start::section_note(ui, title, "", w));
-                column.space(space::WORD);
-                column.inset(Pad::sides(space::LEVEL_CARD_INSET, 0.0), |under| {
-                    under.put(|width| crate::ui::kit::words::paragraph(ui, NOTE, t::DIM, width));
+            let fits = start::title_width(ui, title) + ui.calc_text_size(NOTE)[0] + 3.0 * start::INSET <= column.width();
+            let make = column.put(|width| {
+                let top = Area::here(ui, [width, size::PANE_TOOLS]).corners().0[1];
+                start::section_note(ui, title, if fits { NOTE } else { "" }, width);
+                top
+            });
+            if !fits {
+                column.inset(Pad::sides(start::INSET, space::WORD), |under| {
+                    under.put(|width| prose::say(ui, t::DIM, NOTE, width));
                 });
             }
             self.across = prose::makes_across(column.width());
@@ -68,15 +67,18 @@ impl Guide {
                     off: offs[n].as_deref(),
                 })
                 .collect();
-            let grid = top();
-            hit = column.put(|w| prose::make_cards(ui, &cards, w));
+            let grid = column.put(|width| {
+                let top = Area::here(ui, [width, size::ROW]).corners().0[1];
+                hit = prose::make_cards(ui, &cards, width);
+                top
+            });
             if let Some(target) = self.jump.take() {
                 let top = match target {
                     0 => start,
                     1 => make,
                     n => {
                         let rows = TOPICS.len().div_ceil(self.across);
-                        grid + (top() - grid) * ((n - 2) / self.across) as f32 / rows as f32
+                        grid + (ui.item_rect_max()[1] - grid) * ((n - 2) / self.across) as f32 / rows as f32
                     }
                 };
                 ui.set_scroll_y(top - start);

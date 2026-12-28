@@ -9,103 +9,95 @@ use crate::app::shortcuts::{self, Context};
 use crate::ui::guide::{icon, show};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick, column};
+use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick, column};
 use crate::ui::kit::prose;
-use crate::ui::kit::row::Table;
-use crate::ui::kit::start::Link;
+use crate::ui::kit::start::{INSET, Link};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::words::{self, Words};
+use crate::ui::kit::row::Table;
+use crate::ui::kit::words::{Words, push_title_at};
 use crate::ui::shell::Cx;
 
-const PAGE_WIDTH: f32 = size::DIALOG_WIDTH + size::DIALOG_WIDTH;
-const PAGE_INSET: f32 = space::LEVEL_CARD_INSET + space::EDGE;
-const SECTION_GAP: f32 = PAGE_INSET;
+/// Round a page, and between its parts.
+const APART: f32 = INSET + space::EDGE;
+
+/// What was pressed on a page.
+enum Hit {
+    Try(&'static Topic),
+    Go(&'static str),
+}
 
 impl Guide {
     pub(super) fn read(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        let fonts = cx.studio.fonts();
         let id = self.page;
+        let sound = id == "sound";
         let topic = topic_on(id);
         let off = topic.and_then(|topic| cx.app.try_off(topic));
         let lead = guide::topic_of(id)
             .map(|t| t.lead)
             .or(guide::read(id).map(|t| t.lead))
             .unwrap_or("Every key, and where it works. A place's keys work while it has the keyboard.");
-        let mut try_it = false;
-        let mut next = None;
-        let room = Area::here(ui, cx.room).pad(Pad::sides(PAGE_INSET, 0.0));
-        let article = room.stick(Stick::Top, [PAGE_WIDTH, room.height()]);
-        article.scroll(ui, &format!("##guide-{id}"), |body| {
-            body.inset(Pad::sides(0.0, PAGE_INSET), |body| {
-                let does = topic.map(tries);
-                let action = does.as_deref().map(|does| {
-                    Button::new("guide-try", "Try it", does).key(Bound::Own("Enter")).tone(Tone::Primary).off(off.as_deref())
+        let mut hit = None;
+        let all = Area::here(ui, cx.room).pad(Pad::sides(space::EDGE, 0.0));
+        let width = if sound { size::DIALOG_WIDE } else { 2.0 * size::RIGHT.1[1] };
+        all.stick(Stick::Top, [width, all.height()]).scroll(ui, &format!("##guide-{id}"), |column| {
+            column.inset(Pad::sides(0.0, APART), |article| {
+                let does = topic.map(tries).unwrap_or_default();
+                let try_it = topic.map(|topic| {
+                    let button = Button::new("guide-try", "Try it", &does).key(Bound::Own("Enter")).tone(Tone::Primary).off(off.as_deref()).wide(ui);
+                    (topic, button)
                 });
-                try_it = head(cx, body, guide::title(id), lead, action);
-                if let Some(topic) = topic && id != "sound" {
-                    super::illustration::topic(cx, body, topic);
+                let try_width = try_it.map_or(0.0, |(_, button)| button.natural(ui));
+                let cells = [Len::REST, Len::Is(try_width)];
+                let lengths = &cells[..if try_it.is_some() { 2 } else { 1 }];
+                article.put(|width| {
+                    layout::across(ui, [width, size::TITLE], lengths, space::EDGE, |cell, area| {
+                        if let Some((topic, button)) = try_it.filter(|_| cell == 1) {
+                            area.stick(Stick::Right, [try_width, size::dialog_button_height()]).draw(ui, |area| {
+                                if button.width(area.width()).show(ui) {
+                                    hit = Some(Hit::Try(topic));
+                                }
+                            });
+                        } else {
+                            let title = crate::ui::kit::words::fit(ui, guide::title(id), area.width());
+                            if sound {
+                                let _title = push_title_at(ui, size::PANE_TITLE);
+                                crate::ui::kit::words::body(ui, title);
+                            } else {
+                                Words::Title.show(ui, &fonts, &title);
+                            }
+                        }
+                    });
+                });
+                article.space(space::ICON);
+                article.put(|w| prose::say(ui, t::LABEL, lead, w));
+                article.space(space::WORD);
+                if let Some(topic) = topic && !sound {
+                    super::illustration::topic(cx, article, topic);
                 }
-                next = match (guide::topic_of(id), guide::read(id)) {
-                    (Some(topic), _) => made(ui, body, topic),
-                    (_, Some(text)) => told(cx, body, text),
-                    _ => {
-                        every_key(ui, body);
-                        None
-                    }
+                let next = match (guide::topic_of(id), guide::read(id)) {
+                    (Some(topic), _) => made(ui, article, topic),
+                    (_, Some(text)) => told(cx, article, text),
+                    _ => { every_key(ui, article); None },
                 };
+                hit = next.map(Hit::Go).or(hit.take());
             });
         });
-        if let Some(page) = next {
-            show(cx.app, page);
-        } else if try_it && let Some(topic) = topic {
-            attempt(cx, topic);
+        match hit {
+            Some(Hit::Try(topic)) => attempt(cx, topic),
+            Some(Hit::Go(page)) => show(cx.app, page),
+            None => {}
         }
     }
-}
-
-fn head(cx: &Cx<'_, '_>, body: &mut Column<'_>, title: &str, lead: &str, action: Option<Button<'_>>) -> bool {
-    let ui = cx.ui;
-    let fonts = cx.studio.fonts();
-    let draw_title = |width| {
-        let title = {
-            let _font = ui.push_font(fonts.title);
-            words::fit(ui, title, width)
-        };
-        Words::Title.show(ui, &fonts, &title);
-    };
-    let mut pressed = false;
-    let action = action.map(|button| button.wide(ui));
-    let beside = action.filter(|button| button.natural(ui) + PAGE_INSET + size::LABEL_W <= body.width());
-    let mut lead_inset = Pad::default();
-    if let Some(button) = beside {
-        let width = button.natural(ui);
-        lead_inset.right = width + PAGE_INSET;
-        body.band(size::TITLE.max(size::dialog_button_height()), |area| {
-            let mut dock = Dock::new(ui, area);
-            dock.gap(PAGE_INSET);
-            let button_area = dock.cut(Edge::Right, Len::Is(width));
-            dock.fill(|area| draw_title(area.width()));
-            button_area.draw(ui, |_| pressed = button.show(ui));
-        });
-    } else {
-        body.put(draw_title);
-    }
-    body.space(space::WORD);
-    body.inset(lead_inset, |body| body.put(|w| prose::say(ui, t::LABEL, lead, w)));
-    if let Some(button) = action && beside.is_none() {
-        body.space(space::WORD);
-        pressed = crate::ui::screens::parts::buttons(ui, body, &[button]).is_some();
-    }
-    body.space(space::WORD);
-    pressed
 }
 
 /// The plain table keeps each column at its natural height.
 fn two_columns<R>(ui: &Ui, body: &mut Column<'_>, id: &str, left: impl FnOnce(&mut Column<'_>), right: impl FnOnce(&mut Column<'_>) -> R) -> Option<R> {
     if body.width() >= size::DIALOG_CREATION {
         return body.put(|width| {
-            let _padding = ui.push_style_var(StyleVar::CellPadding([size::DIALOG_INSET, 0.0]));
+            let _padding = ui.push_style_var(StyleVar::CellPadding([INSET, 0.0]));
             let table = Table::plain(ui, id, 2, [width, 0.0])?;
             table.column("Left", Some(TableColumnWidth::Stretch(1.0)));
             table.column("Right", Some(TableColumnWidth::Stretch(1.0)));
@@ -138,25 +130,25 @@ fn read_next(ui: &Ui, body: &mut Column<'_>, pages: &[(&'static str, &'static st
 
 /// A page of something to make: what is done, and what opens.
 fn made(ui: &Ui, body: &mut Column<'_>, topic: &'static Topic) -> Option<&'static str> {
-    body.space(SECTION_GAP);
+    body.space(APART);
     two_columns(ui, body, "##guide-make-columns", |left| {
         left.put(|w| prose::head(ui, "What you will do", w));
         left.gap(space::WORD);
         for (n, said) in topic.steps.iter().enumerate() {
             left.put(|w| prose::step(ui, n, "", said, w));
         }
-        left.space(SECTION_GAP);
+        left.space(APART);
     }, |right| {
         right.put(|w| prose::head(ui, "It opens", w));
         for o in topic.opens {
             right.put(|w| prose::thing(ui, icon(o.like), o.name, o.note, w));
         }
         if !topic.needs.is_empty() {
-            right.space(SECTION_GAP);
+            right.space(APART);
             right.put(|w| prose::head(ui, "Needs", w));
             right.put(|w| prose::thing(ui, Icon::Info, topic.needs, "", w));
         }
-        right.space(SECTION_GAP);
+        right.space(APART);
         read_next(ui, right, &[(topic.editor, "every part of the editor it is made in"), ("packages", "where it is kept, and sharing it")])
     }).flatten()
 }
@@ -187,7 +179,7 @@ fn key_table(ui: &Ui, body: &mut Column<'_>, title: &str, rows: &Keys) {
     body.put(|w| prose::head(ui, title, w));
     let rows: Vec<(Vec<String>, &str)> = rows.iter().map(|(keys, does)| (keys.clone(), does.as_str())).collect();
     body.put(|w| prose::keys(ui, &rows, w));
-    body.space(SECTION_GAP);
+    body.space(APART);
 }
 
 /// A page with a text of its own: what is where across it, then what is
@@ -196,7 +188,7 @@ fn told(cx: &Cx<'_, '_>, body: &mut Column<'_>, text: &'static Text) -> Option<&
     let ui = cx.ui;
     let opens = text.opens.join(", ");
     body.put(|w| prose::say(ui, t::DIM, &format!("Opens from {opens}"), w));
-    body.space(SECTION_GAP);
+    body.space(APART);
     let named = |s: &&Section| s.title == "What is where";
     for section in text.sections.iter().filter(named) {
         if cx.app.guide_page() != "sound" || !super::illustration::sound(ui, body, section) {
@@ -205,13 +197,13 @@ fn told(cx: &Cx<'_, '_>, body: &mut Column<'_>, text: &'static Text) -> Option<&
         if !super::illustration::parts(ui, body, section) {
             section_lines(ui, body, section);
         }
-        body.space(SECTION_GAP);
+        body.space(APART);
     }
     two_columns(ui, body, "##guide-article-columns", |left| {
         for section in text.sections.iter().filter(|s| !named(s)) {
             left.put(|w| prose::head(ui, section.title, w));
             section_lines(ui, left, section);
-            left.space(SECTION_GAP);
+            left.space(APART);
         }
     }, |right| {
         let current = places();
@@ -268,7 +260,7 @@ fn section_lines(ui: &Ui, body: &mut Column<'_>, section: &'static Section) {
 
 /// Every key, a table for each place.
 fn every_key(ui: &Ui, body: &mut Column<'_>) {
-    body.space(SECTION_GAP);
+    body.space(APART);
     let places = places();
     if body.width() < size::DIALOG_CREATION {
         for (place, rows) in &places {

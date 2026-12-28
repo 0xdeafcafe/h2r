@@ -65,7 +65,13 @@ pub(super) struct CallError {
 }
 
 impl Studio {
-    pub fn start(options: &Options, out: &Path, worker: usize, theme: &str) -> Result<Self> {
+    pub fn start(
+        options: &Options,
+        out: &Path,
+        worker: usize,
+        theme: &str,
+        no_disc: bool,
+    ) -> Result<Self> {
         let temp = super::outside_git(&std::env::temp_dir())?;
         let scratch = tempfile::Builder::new().prefix("st").tempdir_in(temp)?;
         let data = scratch.path().join("d");
@@ -118,6 +124,9 @@ impl Studio {
         studio
             .ready()
             .with_context(|| format!("Studio worker {worker} (see {})", log_path.display()))?;
+        if no_disc {
+            return Ok(studio);
+        }
 
         let disc = options
             .disc
@@ -214,4 +223,110 @@ fn read_text(file: &mut File) -> std::io::Result<String> {
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlacementRecipe {
+    name: String,
+    fallback: String,
+    blocks: Vec<String>,
+    near: [f64; 3],
+    #[serde(default)]
+    focus: bool,
+}
+
+/// Resolve the drawing's placement against the open disc level. The
+/// fallback still has to identify the same object kind in that level.
+pub(super) fn select_placement(studio: &Studio, params: Value) -> Result<()> {
+    let recipe: PlacementRecipe = serde_json::from_value(params)?;
+    let call = |method, params| {
+        studio
+            .call(method, params)
+            .map_err(|error| anyhow::anyhow!("{method}: {}", error.message))
+    };
+    let mut best = None;
+    for block in &recipe.blocks {
+        let reply = call("scenario.list", json!({"block": block}))?;
+        let entries = reply
+            .as_array()
+            .context("scenario.list did not return placements")?;
+        for entry in entries {
+            let Some(index) = entry["index"].as_u64() else {
+                continue;
+            };
+            let label = entry["label"].as_str().unwrap_or_default();
+            if let Some(rank) = placement_rank(&recipe, label, &entry["position"]) {
+                let score = (rank.0, rank.1);
+                if best.as_ref().is_none_or(|(current, _, _)| score < *current) {
+                    best = Some((score, block, index));
+                }
+            }
+        }
+        // A named placement or a verified match in the preferred block
+        // is the same kind of inspector. Only use the other blocks if absent.
+        if best.is_some() {
+            break;
+        }
+    }
+    let (_, block, index) = best.with_context(|| {
+        format!(
+            "the open level has no placement named {:?} or matching {:?}",
+            recipe.name, recipe.fallback
+        )
+    })?;
+    call(
+        "scenario.select",
+        json!({"block": block, "index": index, "focus": recipe.focus}),
+    )?;
+    Ok(())
+}
+
+fn placement_rank(recipe: &PlacementRecipe, label: &str, position: &Value) -> Option<(u8, f64)> {
+    let name = label
+        .split_once(": ")
+        .map_or(label, |(_, name)| name)
+        .trim();
+    let rank = if name.eq_ignore_ascii_case(&recipe.name) {
+        0
+    } else {
+        let fallback = recipe.fallback.to_ascii_lowercase();
+        let lower = name.to_ascii_lowercase();
+        if fallback.is_empty()
+            || !lower
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|part| part == fallback)
+        {
+            return None;
+        }
+        1
+    };
+    let distance =
+        serde_json::from_value::<[f64; 3]>(position.clone()).map_or(f64::INFINITY, |p| {
+            p.into_iter()
+                .zip(recipe.near)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum()
+        });
+    Some((rank, distance))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn studio_match_placement_prefers_the_named_object_then_nearest_verified_kind() {
+        let recipe = PlacementRecipe {
+            name: "blue_base_warthog".into(),
+            fallback: "warthog".into(),
+            blocks: vec!["netgame_equipment".into()],
+            near: [4.0, 0.0, 0.0],
+            focus: true,
+        };
+        let rank = |name, x| placement_rank(&recipe, name, &json!([x, 0, 0]));
+        assert!(rank("2: blue_base_warthog", 100) < rank("0: warthog", 4));
+        assert!(rank("0: warthog", 4) < rank("1: blue_warthog", 12));
+        assert!(rank("3: battle_rifle", 4).is_none());
+    }
 }

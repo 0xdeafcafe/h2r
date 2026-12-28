@@ -9,25 +9,24 @@ use crate::app::frame::plural;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::Command;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::{Button, Tone, open_web};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad};
 use crate::ui::kit::start::{self, INSET};
 use crate::ui::kit::things::{self, Columns, Dot, Thing};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::layout::{Area, Column, Pad};
-use crate::ui::kit::words;
 use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
 use crate::web::start::Ask;
 
 /// Where ick for the computer is, and how it is built.
-const GET: &str = "github.com/0xdeafcafe/h2r";
+const GET: &str = "https://github.com/0xdeafcafe/h2r";
 const DISC: (&str, &str) = ("Open a disc\u{2026}", "Picks a disc image of Halo 2: an .iso or .xiso");
 const FOLDER: (&str, &str) = ("Open a folder\u{2026}", "Picks a folder with the game's maps in it");
 
 const STAYS: [&str; 2] =
-    ["It is read where it is, a few kilobytes at a time. Nothing is uploaded.", "The browser asks again for the disc each time you come back. What you made stays."];
+    ["It is read where it is, a few kilobytes at a time. Nothing is uploaded.", "The browser asks again for the disc each time you come back. Your packages stay."];
 
 /// What is done here, and what only ick for the computer does.
 const HERE: [(bool, &str); 4] =
@@ -54,7 +53,7 @@ impl Games {
             dot: Dot::Good,
             state: &holds,
             size: "",
-            act: None,
+            act: Some(("Open", "Go to the levels of this disc")),
             off: None,
         });
         let other = Thing {
@@ -66,17 +65,22 @@ impl Games {
             dot: Dot::Waits,
             state: "Needs ick on your computer to convert it",
             size: "",
-            act: None,
+            act: Some(("Get ick", "Opens ick and its build instructions")),
             off: None,
         };
         let rows: Vec<Thing<'_>> = disc.into_iter().chain([other]).collect();
         let columns = Columns::of(ui, &rows, column.width());
         if rows.len() == 2 {
             column.put(|w| things::group(ui, "Halo 2", "Opens as it is, straight from the disc", w));
-            column.put(|w| rows[0].show(ui, &columns, w, false, false));
+            let hit = column.put(|w| rows[0].show(ui, &columns, w, false, false));
+            if hit.act || hit.on.return_pressed(ui) {
+                ui.set_scroll_here_y(0.0);
+            }
         }
         column.put(|w| things::group(ui, "Halo and Halo 3", "", w));
-        column.put(|w| rows[rows.len() - 1].show(ui, &columns, w, false, false));
+        if column.put(|w| rows[rows.len() - 1].show(ui, &columns, w, false, false)).act {
+            open_web(ui, GET);
+        }
     }
 }
 
@@ -98,16 +102,15 @@ impl Screen for Games {
                 self.list(cx, column);
                 self.maps.draw(ui, cx.app, column, focused);
             } else {
-                let height = size::DIALOG_PREVIEW * 0.75;
-                column.put(|w| feedback::empty(ui, "games-none", Icon::Disc, "No disc is open",
-                    "Choose Open a disc or Open a folder above, or drop it here.", None, [w, height]));
+                column.band(size::SCREEN_STRIP[1], |area| feedback::empty(ui, "games-none", Icon::Disc, "No disc is open",
+                    "Choose Open a disc or Open a folder above, or drop it here.", None, area.size()));
                 self.list(cx, column);
             }
         });
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("here", "In the browser", Icon::Info, Place::Right).size(size::RIGHT.0)]
+        vec![Pane::new("here", "In the browser", Icon::Info, Place::Right)]
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
@@ -116,24 +119,30 @@ impl Screen for Games {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        Area::here(ui, cx.room).scroll(ui, "##games-here", |column| {
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        let foot = dock.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS));
+        dock.rest().scroll(ui, "##games-here", |column| {
             column.put(|w| start::section_note(ui, "Your disc stays here", "", w));
-            column.inset(Pad::sides(INSET, space::EDGE), |inner| {
-                inner.gap(space::WORD);
-                for body in STAYS {
-                    inner.put(|w| words::paragraph(ui, body, t::TEXT, w));
+            column.inset(Pad::sides(INSET, space::EDGE), |message| {
+                message.gap(space::WORD);
+                for words in STAYS {
+                    message.put(|width| crate::ui::kit::words::paragraph(ui, words, t::TEXT, width));
                 }
             });
             column.put(|w| start::section_note(ui, "Here and in the app", "", w));
-            column.inset(Pad { top: space::ICON, ..Pad::all(INSET) }, |inner| {
+            column.inset(Pad::sides(INSET, space::ICON), |facts| {
                 for (here, words) in HERE {
-                    let words = if here { words.to_owned() } else { format!("{words}: in ick for the computer") };
-                    inner.put(|w| start::fact(ui, if here { Icon::Done } else { Icon::Remove }, &words, w));
+                    facts.put(|w| start::fact(ui, if here { Icon::Done } else { Icon::Remove }, words, w));
                 }
-                inner.space(space::WORD);
-                inner.put(|w| words::paragraph(ui, &format!("ick for the computer, and how to build it, is at {GET}."), t::DIM, w));
             });
         });
+        foot.draw(ui, |area| bar::pane_tools(ui, area.width(), 0.0, |end| {
+            if end == bar::End::Left && bar::centred(ui, size::BUTTON, || {
+                Button::new("games-get-app", "Get ick for this computer", "Opens ick and its build instructions").show(ui)
+            }) {
+                open_web(ui, GET);
+            }
+        }));
     }
 
     fn bars(&self, _app: &App) -> Bars {

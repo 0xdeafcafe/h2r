@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use dear_imgui_rs::Ui;
 use map::FourCC;
 
 use super::{AGAIN_KEY, GO_KEY, KEEP_KEY, OPEN_KEY, keep, open};
@@ -21,10 +22,11 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, TagField, TagHit, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::words;
 use crate::ui::screens::parts::{leaf, open_tag};
 use crate::ui::screens::pick::Pick;
 use crate::ui::screens::picture::sign_in;
@@ -32,9 +34,6 @@ use crate::ui::shell::Cx;
 
 const KEY: &str = "maker-like";
 const BITM: FourCC = FourCC(*b"bitm");
-/// How wide the four are together at most, and one of them at least.
-const WIDE: f32 = 640.0;
-const LEAST: f32 = 96.0;
 const NO_LEVEL: &str = "Open a level first, to pick one of its pictures";
 
 /// The picture of the game's that others are made like, by its name and
@@ -207,38 +206,65 @@ impl Like {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
         self.compare(cx.app);
         let ui = cx.ui;
+        let area = Area::here(ui, room).paint(theme::VIEWPORT_BG);
         let Some(of) = cx.app.make_like_of() else {
-            let open = cx.app.session.is_open();
-            let hint = if open { "Its size, colours and strokes are measured and put in words. The picture itself is never sent" } else { NO_LEVEL };
-            let act = open.then_some(("Pick a picture", "Lists the pictures of this level"));
-            if feedback::empty(ui, "maker-like-none", Icon::Picture, "Pick a picture of the game's, for others in its style", hint, act, room) {
-                self.pick.open(ui, "maker-like-here");
-            }
-            self.picking(cx, "maker-like-here");
+            area.draw(ui, |area| self.empty(cx, area));
             return;
         };
-        scroll(ui, "##maker-like", room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            let w = (room[0] - 4.0 * space::EDGE).clamp(LEAST, WIDE);
-            let left = x + ((room[0] - w) * 0.5).max(0.0).floor();
-            ui.set_cursor_screen_pos([left, y + 2.0 * space::EDGE]);
-            if cx.app.imagegen.source_name() == "codex"
-                && let Some(why) = sign_in(cx, left, w)
-            {
-                cx.app.maker.ui.said = Some(Err(why));
-            }
-            self.four(cx, left, w, room[1], &of);
+        area.draw(ui, |area| {
+            area.stick(Stick::Top, [size::DIALOG_CREATION, area.height()])
+                .scroll(ui, "##maker-like", |column| {
+                    column.inset(Pad::all(space::edge()), |column| {
+                        if cx.app.imagegen.source_name() == "codex" {
+                            column.put(|width| {
+                                let area = Area::here(ui, [width, size::button()]);
+                                if let Some(why) = sign_in(cx, area.corners().0[0], area.width()) {
+                                    cx.app.maker.ui.said = Some(Err(why));
+                                }
+                            });
+                        }
+                        column.put(|width| self.four(cx, width, &of));
+                    });
+                });
         });
     }
 
-    /// The game's own, then the three, two by two.
-    fn four(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32, tall: f32, of: &Of) {
+    fn empty(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
-        let top = ui.cursor_screen_pos()[1];
-        let under = size::ROW + size::BUTTON + 2.0 * space::ICON;
-        let side = (tall * 0.5 - under).min((w - space::WORD) * 0.5).max(LEAST).floor();
-        let at = |n: usize| [left + (n % 2) as f32 * (side + space::WORD), top + (n / 2) as f32 * (side + under)];
+        let open = cx.app.session.is_open();
+        let hint = if open { "Its size, colours and strokes are measured and put in words. The picture itself is never sent" } else { NO_LEVEL };
+        let act = open.then_some(("Pick a picture", "Lists the pictures of this level"));
+        if feedback::empty(ui, "maker-like-none", Icon::Picture, "Pick a picture of the game's, for others in its style", hint, act, area.size()) {
+            self.pick.open(ui, "maker-like-here");
+        }
+        self.picking(cx, "maker-like-here");
+    }
 
+    /// The game's own, then the three. They stack when two no longer fit.
+    fn four(&mut self, cx: &mut Cx<'_, '_>, width: f32, of: &Of) {
+        let ui = cx.ui;
+        let gap = space::edge();
+        let pair = Area::here(ui, [width, size::DIALOG_CAP]);
+        let cells = pair.columns(&[Len::REST; 2], gap);
+        let least = cells[0].width().min(cells[1].width()).max(size::SCREEN_THUMB[0]);
+        let side = width.min(least).min(pair.height());
+        let tall = side + size::row() + size::button() + 2.0 * space::icon();
+        let jobs = set(cx.app).map(|s| s.jobs.clone());
+
+        layout::tiles(ui, width, [least, tall], gap, 1 + jobs.as_ref().map_or(3, Vec::len), |n, tile| {
+            tile.stick(Stick::Top, [side, tile.height()]).draw(ui, |tile| {
+                if n == 0 {
+                    self.original(cx, tile, of);
+                } else {
+                    let job = jobs.as_ref().and_then(|jobs| jobs.get(n - 1)).copied();
+                    self.one(cx, tile, n - 1, job);
+                }
+            });
+        });
+    }
+
+    fn original(&mut self, cx: &mut Cx<'_, '_>, tile: Area, of: &Of) {
+        let ui = cx.ui;
         if self.own.as_ref().is_none_or(|(o, _)| o != of) {
             let tag = tag_api::find_tag(cx.app.shown_tags(), &format!("{BITM}:{}", of.0));
             let own = tag.and_then(|tag| cx.app.bitmap_picture(tag, of.1).ok());
@@ -246,26 +272,22 @@ impl Like {
         }
         let own = self.own.as_ref().and_then(|(_, p)| p.clone());
         let picture = own.as_ref().and_then(|p| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}-own"), p));
-        ui.set_cursor_screen_pos(at(0));
         let tip = Tip::new(leaf(&of.0), "The game's own. Press it to pick another").note(&of.0);
         let small = Small { id: "maker-own", tip, picture, size: own.as_ref().map_or([1, 1], |p| [p.width, p.height]), on: false };
-        if small.show(ui, side).clicked {
-            self.pick.open(ui, "maker-like-there");
-        }
-        self.picking(cx, "maker-like-there");
-        caption(cx, at(0), side, "The game's own");
-
-        let jobs = set(cx.app).map(|s| (s.id, s.jobs.clone()));
-        for n in 0..jobs.as_ref().map_or(3, |(_, jobs)| jobs.len()) {
-            let job = jobs.as_ref().and_then(|(_, jobs)| jobs.get(n)).copied();
-            self.one(cx, n, job, at(n + 1), side);
-        }
-        let rows = (jobs.map_or(3, |(_, jobs)| jobs.len()) + 1).div_ceil(2);
-        end_at(ui, [left, top + rows as f32 * (side + under)]);
+        layout::column_wide(ui, tile.width(), |column| {
+            column.gap(space::icon());
+            column.band(tile.width(), |picture| {
+                if small.show_in(ui, picture.size()).clicked {
+                    self.pick.open(ui, "maker-like-there");
+                }
+                self.picking(cx, "maker-like-there");
+            });
+            caption(ui, column, "The game's own");
+        });
     }
 
     /// One of the three, and under it how far it is or what went wrong.
-    fn one(&mut self, cx: &mut Cx<'_, '_>, n: usize, id: Option<u64>, at: [f32; 2], side: f32) {
+    fn one(&mut self, cx: &mut Cx<'_, '_>, tile: Area, n: usize, id: Option<u64>) {
         let ui = cx.ui;
         let job = id.and_then(|id| cx.app.imagegen.job(id));
         if let (Some(id), Some(made)) = (id, job.and_then(|j| j.outcome())) {
@@ -292,37 +314,38 @@ impl Like {
             _ => "Not made yet: Make three asks for it",
         };
         let name = format!("Picture {}", n + 1);
-        ui.set_cursor_screen_pos(at);
-        let small = Small { id: &format!("maker-one-{n}"), tip: Tip::new(&name, does), picture, size: made.map_or([1, 1], |p| [p.width, p.height]), on: made.is_some() && self.on == n };
-        if small.show(ui, side).clicked && made.is_some() {
-            self.on = n;
-        }
-        let y = at[1] + side + space::ICON;
-        let button = |words: &str, does: &str| {
-            let id = format!("maker-one-{n}-act");
-            let button = Button::new(&id, words, does);
-            ui.set_cursor_screen_pos([at[0] + side - button.natural(ui), y + size::ROW]);
-            button.show(ui)
-        };
-        if running {
-            caption(cx, at, side, &format!("{name}, {secs} s"));
-            if button("Stop", "Leaves this one unmade")
-                && let Some(id) = id
-            {
-                cx.app.imagegen.stop(id);
+        let available = made.is_some();
+        let small = Small { id: &format!("maker-one-{n}"), tip: Tip::new(&name, does), picture, size: made.map_or([1, 1], |p| [p.width, p.height]), on: available && self.on == n };
+        let act = format!("maker-one-{n}-act");
+        layout::column_wide(ui, tile.width(), |column| {
+            column.gap(space::icon());
+            column.band(tile.width(), |picture| {
+                if small.show_in(ui, picture.size()).clicked && available {
+                    self.on = n;
+                }
+            });
+            if running {
+                caption(ui, column, &format!("{name}, {secs} s"));
+                let button = Button::new(&act, "Stop", "Leaves this one unmade");
+                if tile_action(ui, column, button)
+                    && let Some(id) = id
+                {
+                    cx.app.imagegen.stop(id);
+                }
+            } else if let Some(why) = &why {
+                column.band(size::row(), |area| {
+                    feedback::message(ui, if stopped { Level::Info } else { Level::Error }, why, area.width());
+                });
+                let button = Button::new(&act, "Try again", "Asks for this one once more");
+                if known && tile_action(ui, column, button)
+                    && let Some(id) = id
+                {
+                    self.again(cx.app, n, id);
+                }
+            } else {
+                caption(ui, column, &name);
             }
-        } else if let Some(why) = &why {
-            ui.set_cursor_screen_pos([at[0], y]);
-            feedback::message(ui, if stopped { Level::Info } else { Level::Error }, why, side);
-            if known
-                && button("Try again", "Asks for this one once more")
-                && let Some(id) = id
-            {
-                self.again(cx.app, n, id);
-            }
-        } else {
-            caption(cx, at, side, &name);
-        }
+        });
     }
 
     /// Asks for one of the three once more. They are compared again when it
@@ -385,10 +408,7 @@ impl Like {
         {
             keep::words(cx, Level::Info, &format!("Keep adds {} and {}", to.tag, to.file));
         }
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        let button = Button::new("maker-keep", "Keep it", "Puts the one that is picked in the package, as a tag of its own");
-        if button.tone(Tone::Primary).key(Bound::Panel(KEEP_KEY)).off(off.as_deref()).show(ui) {
+        if keep_button(ui, "Puts the one that is picked in the package, as a tag of its own", off.as_deref()) {
             self.keep(cx.app);
         }
     }
@@ -403,6 +423,27 @@ fn be_like(app: &mut App, path: &str) {
 }
 
 /// Words under one of the four.
-fn caption(cx: &Cx<'_, '_>, at: [f32; 2], side: f32, words: &str) {
-    text(cx.ui, &theme::paint(), at[0], at[1] + side + space::ICON, size::ROW, side, t::DIM, words);
+fn caption(ui: &Ui, column: &mut Column<'_>, caption: &str) {
+    column.band(size::row(), |row| {
+        let words = words::fit(ui, caption, row.width());
+        row.stick(Stick::Left, [row.width(), ui.text_line_height()]).draw(ui, |_| words::muted(ui, words));
+    });
+}
+
+fn tile_action(ui: &Ui, column: &mut Column<'_>, button: Button<'_>) -> bool {
+    column.band(size::button(), |row| {
+        row.stick(Stick::Right, [button.natural(ui), size::button()])
+            .draw(ui, |area| button.width(area.width()).show(ui))
+            .unwrap_or(false)
+    }).unwrap_or(false)
+}
+
+pub(super) fn keep_button(ui: &Ui, does: &str, off: Option<&str>) -> bool {
+    let button = Button::new("maker-keep", "Keep it", does)
+        .icon(Icon::Save).tone(Tone::Primary).big().key(Bound::Panel(KEEP_KEY)).off(off);
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::edge(), space::GROUP), |column| {
+            column.put(|width| button.width(button.natural(ui).min(width)).show(ui))
+        })
+    })
 }

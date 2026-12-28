@@ -80,15 +80,16 @@ change membership. Search matches words across names, effects and missions.
 Filter by membership or multiplayer eligibility. **Show all skulls** clears
 both the search and the filter when nothing matches.
 
-Search the saved rows at the left. Each shows its members in miniature.
-**Duplicate set** (Cmd+D) makes a named copy with the same dials in the
+Search the saved rows at the left. Each shows its member count and
+miniatures of members with artwork.
+**Duplicate set…** (Cmd+D) makes a named copy with the same dials in the
 current edit target. Save, Discard or Cancel resolves a changed set first.
 Undo restores the original file until the copy is saved.
 
-**Properties** has the set (its name and where it saves) and the skull
+**Properties** has the set (its name, difficulty and where it saves) and the skull
 picked: its box, what it does, its tier, whether a multiplayer game may
 name it (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it.
-A matching mission in the disc catalogue opens from its picture. The
+A matching mission in the disc catalogue opens from its picture or name. The
 difficulty and tier come from `content::skull_about::ABOUT`.
 **Also in this set** opens another member without changing the set.
 Our skulls have the effect's dials too, each a number that is dragged or
@@ -176,14 +177,16 @@ the missions, the level states, Add mission and the mission inspector.
 switches between **Objects** and **Game types**. The catalogue has no Save
 or dirty mark. Without an open level it starts on Game types.
 
-**Objects** groups the displayed map's tags by kind. Search matches names,
-kinds and tag paths. Choose a picture row to turn the model, change its
-lighting, try a look or preview damage. Return opens its tag. **Edit model**
-opens the referenced model where available. These previews leave the tag alone.
+**Content** groups the displayed map's object tags by kind. Search matches
+names, kinds and tag paths. The **Objects** shelf offers a picture grid and
+a compact list, sorted by kind or name. Choose an object to turn its model,
+change its lighting, try a look or preview damage. Return opens its tag.
+**Edit model…** opens the referenced model where available.
 
 **Placements** lists positions in the open scenario, including collection
-spawn points where a particular object is one possible outcome. Pick one to
-see its coordinates, facing and camera view. Return or **Show in level**
+spawn points where a particular object is one possible outcome. Step through
+them beside the picture to see each one's coordinates, facing and camera view.
+Return or **Show in level**
 frames the actual scenario row. A separate map browsed in Tags has no
 open scenario. Its objects show no placements from the other map.
 See `app/game_setup/objects.rs` and `game_content.list` with `objects` true.

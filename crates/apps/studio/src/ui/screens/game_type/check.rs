@@ -10,8 +10,8 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Pad};
+use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
 use ::rules::workbench::{CapLine, CheckReport, LabelLine};
 
@@ -58,8 +58,6 @@ fn how_many(l: &LabelLine) -> String {
 
 /// A bar of `used` out of `limit`, with its words over it.
 fn meter(ui: &Ui, words: &str, used: u64, limit: u64, unit: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
     let part = if limit == 0 { 0.0 } else { used as f32 / limit as f32 };
     let level = if used > limit {
         Level::Error
@@ -68,12 +66,12 @@ fn meter(ui: &Ui, words: &str, used: u64, limit: u64, unit: &str) {
     } else {
         Level::Done
     };
-    ui.set_cursor_screen_pos([x + space::EDGE, y]);
-    feedback::message(ui, level, &format!("{words}: {used} of {limit} {unit}"), w);
-    ui.set_cursor_screen_pos([x + space::EDGE, y + size::ROW]);
-    feedback::progress(ui, w, Some(part.clamp(0.0, 1.0)));
-    let foot = ui.item_rect_max()[1];
-    end_at(ui, [x, foot + space::WORD]);
+    layout::column(ui, |col| {
+        col.inset(Pad { bottom: space::WORD, ..Pad::sides(space::EDGE, 0.0) }, |col| {
+            col.put(|w| feedback::message(ui, level, &format!("{words}: {used} of {limit} {unit}"), w));
+            col.put(|w| feedback::progress(ui, w, Some(part.clamp(0.0, 1.0))));
+        });
+    });
 }
 
 fn head(ui: &Ui, analysis: &Analysis) {
@@ -193,7 +191,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     let ui = cx.ui;
     let r = &mut cx.app.rules;
     let mut go = None;
-    scroll(ui, "##rules-check", cx.room, || {
+    Area::here(ui, cx.room).scroll(ui, "##rules-check", |col| col.put(|_| {
         head(ui, &r.analysis);
         let Some(check) = &r.analysis.check else { return };
         let Some(rep) = &check.report else {
@@ -202,14 +200,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
         let section = script_section(check).unwrap_or_default();
         report(ui, side, rep, &section.settings, &section.quick, &mut go);
         if let Some(hash) = &check.hash {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
-            if Button::new("rules-copy-hash", "Copy its SHA-256", "Copies the name a host knows this build of the script by").icon(Icon::Copy).show(ui) {
+            let copy = Button::new("rules-copy-hash", "Copy its SHA-256", "Copies the name a host knows this build of the script by").icon(Icon::Copy);
+            let pressed = layout::column(ui, |col| {
+                col.inset(Pad::sides(space::EDGE, space::WORD), |col| col.put(|w| copy.width(copy.natural(ui).min(w)).show(ui)))
+            });
+            if pressed {
                 interact::set_system_text(ui, hash);
             }
-            end_at(ui, [x, y + 2.0 * space::WORD + size::BUTTON]);
         }
-    });
+    }));
     let Some(event) = go else { return };
     if let Some(at) = r.analysis.outline.iter().find(|s| is_handler(&s.name, &s.detail, &event)).map(|s| s.at) {
         r.jump(at);
