@@ -550,10 +550,13 @@ impl App {
     }
 
     /// Plan from map: the layout recipe over the open map as edited.
+    /// On a level Siege is not for, such as a mission, that is the reason a
+    /// refusal gives, not the flag stands the level lacks.
     pub fn siege_plan(&mut self, recipe: &forge_doc::siege_layout::Recipe) -> Result<(), String> {
+        let blocked = self.map_mode_blocker();
         let scenario = self.session.scenario().ok_or("no map is open")?;
         let map = map_of(scenario)?;
-        let plan = forge_doc::siege_layout::plan(&map, recipe)?;
+        let plan = forge_doc::siege_layout::plan(&map, recipe).map_err(|why| blocked.map_or(why, str::to_owned))?;
         self.siege_tool().apply(SiegeEdit::Layout(Box::new(Layout::of_plan(&plan))))
     }
 

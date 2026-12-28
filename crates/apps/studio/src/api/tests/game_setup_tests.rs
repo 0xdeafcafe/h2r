@@ -338,6 +338,23 @@ fn siege_plans_edits_the_timeline_and_saves_a_variant() {
     assert!(!doc.ops.is_empty());
 }
 
+/// A mission has no two flag stands to plan between; what the plan is refused
+/// for is the level itself, with where to open one that will do.
+#[test]
+fn siege_on_a_mission_says_it_is_one() {
+    let t = Temp::new("siege-mission");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let mut bytes = fixture::fixture_at_end();
+    bytes[0x140..0x144].copy_from_slice(&0u32.to_le_bytes());
+    open_map(&mut api, &mut app, &t, "mission.map", bytes);
+    let status = call(&mut api, &mut app, m::SIEGE_STATUS, json!({}));
+    let why = status["blocked"].as_str().unwrap();
+    assert!(why.contains("campaign mission"), "{why}");
+    let refused = api.call(&mut app, m::SIEGE_PLAN, json!({})).unwrap_err();
+    assert_eq!((refused.code, refused.message.as_str()), (code::REFUSED, why));
+}
+
 /// Slayer's built-in script with the preset "Pro" added, open on the
 /// Presets lens: what the `game_type.preset.*` examples act on.
 pub(super) fn slayer_with_pro(app: &mut App) {
