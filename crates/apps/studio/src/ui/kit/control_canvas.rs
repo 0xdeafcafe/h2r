@@ -133,13 +133,17 @@ pub(crate) fn row(
     }
     let left = x + inset + size::ICON + inset;
     let right = x + w - inset;
-    let note_w = ui.calc_text_size(note)[0].min(w * 0.4).min((right - left - inset).max(0.0));
-    let name_right = if note_w > 0.0 { right - note_w - inset } else { right };
+    let note_room = (w * 0.4).min((right - left - inset).max(0.0));
+    let shown = super::words::fit(ui, note, note_room);
+    let note_w = ui.calc_text_size(&shown)[0];
+    let has_note = note_w > 0.0 && note_w <= note_room;
+    let name_right = if has_note { right - note_w - inset } else { right };
     let lit = picked || on.held;
     let ink = if lit { t::ON_SELECTED } else { t::TEXT };
     text(ui, &dl, left, y, h, name_right - left, ink, name);
-    if note_w > 0.0 {
-        text(ui, &dl, right - note_w, y, h, note_w, if lit { ink } else { t::DIM }, note);
+    if has_note {
+        let ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
+        text(ui, &dl, right - note_w, y, h, note_w, ink, &shown);
     }
     on.ring(ui, &dl, lit);
     let asked = on.asks_menu(ui);
