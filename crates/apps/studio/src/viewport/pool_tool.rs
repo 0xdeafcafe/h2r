@@ -78,6 +78,23 @@ fn stem(shape: &Shape) -> Option<Vec3> {
     shape.z().map(|z| [x, y, z])
 }
 
+fn wheel_target(pools: &dyn Pools) -> Option<(&Body, f32)> {
+    let body = pools.picked()?;
+    Some((body, body.shape.z()?))
+}
+
+/// The water tool has first use of Shift + wheel over the picture.
+pub(super) fn takes_wheel(ui: &Ui, stage: &mut dyn Stage) -> bool {
+    let io = ui.io();
+    let desk = stage.desk();
+    if !desk.water.on || !io.key_shift() || io.mouse_wheel() == 0.0 {
+        return false;
+    }
+    desk.water.drag.is_some() || desk.water.pools.drag.is_some()
+        || super::water_tool::wheel_target(&desk).is_some()
+        || stage.pools().is_some_and(|pools| wheel_target(pools).is_some())
+}
+
 /// The corners each side goes between.
 fn sides(count: usize, closed: bool) -> impl Iterator<Item = (usize, usize)> {
     let all = if closed { count } else { count.saturating_sub(1) };
@@ -137,10 +154,10 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
     if ui.io().key_shift()
         && wheel != 0.0
         && let Some(pools) = stage.pools()
-        && let Some(body) = pools.picked().cloned()
-        && let Some(z) = body.shape.z()
+        && let Some((body, z)) = wheel_target(pools)
     {
         let shape = pools::at_height(&body.shape, z + wheel.signum() * NOTCH);
+        let body = body.clone();
         pools.put(Body { shape, ..body });
         return true;
     }

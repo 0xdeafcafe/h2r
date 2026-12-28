@@ -1088,10 +1088,11 @@ impl ViewportView {
         let mode = stage.live().map_or_else(Default::default, |live| live.camera_mode());
         let pad = self.pad(ui, stage, at, mode);
         self.piloted = pad.moves();
+        let water_wheel = at.hovered && !at.using_gizmo && pool_tool::takes_wheel(ui, stage);
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
-            wheel: if (at.hovered || self.flying) && !self.tools.ate_wheel() {
+            wheel: if (at.hovered || self.flying) && !self.tools.ate_wheel() && !water_wheel {
                 io.mouse_wheel()
             } else {
                 0.0

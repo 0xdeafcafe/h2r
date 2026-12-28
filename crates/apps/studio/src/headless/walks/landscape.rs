@@ -384,6 +384,7 @@ fn lay_and_raise_a_water_plane() -> Result<()> {
         let drawn = pool(&w.app)?.clone();
         w.step("raise-with-shift-wheel", |w| {
             aim_ground(w, BRUSH)?;
+            let eye = w.app.session.camera().eye();
             w.h.hold(Key::ModShift, true);
             let raised = w.input(Step::Wheel(1.));
             w.h.hold(Key::ModShift, false);
@@ -391,7 +392,9 @@ fn lay_and_raise_a_water_plane() -> Result<()> {
             let a = drawn.shape.z().context("sheet has no height")?;
             let b = pool(&w.app)?.shape.z().context("sheet has no height")?;
             ensure!(b > a, "Shift and the wheel did not raise the sheet");
-            clear_pointer(w)
+            clear_pointer(w)?;
+            ensure!(w.app.session.camera().eye() == eye, "raising the sheet moved the camera");
+            Ok(())
         });
         let raised = pool(&w.app)?.clone();
         w.step("sheet-picture", |w| w.compare(&before, w.view()?, patch(w, BRUSH, 8., 2.)?, true));
