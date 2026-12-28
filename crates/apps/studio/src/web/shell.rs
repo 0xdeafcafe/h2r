@@ -227,6 +227,9 @@ pub enum Incoming {
     Others(others::Told),
     /// A file of the tools' own that the page kept from the last visit.
     Kept { path: String, bytes: Vec<u8> },
+    /// A file the page's games have too, a Forge map or a prefab, as another
+    /// wrote it; no bytes when it is gone.
+    ForgeFile { path: String, bytes: Option<Vec<u8>> },
     /// The host has checked for a disc it can reopen.
     StartupFinished,
     /// A map or its scenario could not be read.
@@ -686,6 +689,12 @@ impl WebStudio {
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
                 Ok(()) => self.editor.files_came_back(),
                 Err(why) => self.say(Tone::Bad, format!("{path} did not come back from the last visit: {why}")),
+            },
+            Incoming::ForgeFile { path, bytes } => match self.kept.take(&self.files, &path, bytes.as_deref()) {
+                Ok(true) => self.editor.forge_file_came(&path),
+                // Changed here in the meantime, and on its way to the host.
+                Ok(false) => {}
+                Err(why) => self.say(Tone::Bad, format!("{path} was not taken from the game's Forge: {why}")),
             },
             Incoming::StartupFinished => {
                 self.restart.host_ready = true;

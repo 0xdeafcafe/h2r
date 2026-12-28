@@ -25,7 +25,7 @@ export interface RangeAsk {
 export interface PlayAsk {
   setup: PlaySetup;
   changed: boolean;
-  /** A Forge variant of the level, as its file holds it: it plays in place of the level. */
+  /** A Forge variant of the level, as its file holds it: the game's Forge opens it (`setup.forge`), or it plays in place of the level. */
   variant?: string;
   size: [number, number];
   /** The grid room is played in place of the level, for this tag to be tried in. */
@@ -104,6 +104,8 @@ export type HostEvent =
   | { kind: "discStorage"; data: string }
   | { kind: "discNote"; text: string }
   | { kind: "kept"; path: string; bytes: Uint8Array }
+  /** A Forge map or a prefab as a game or another tab saved it, or with no bytes when it is gone (./forgeFiles.ts). */
+  | { kind: "forgeFile"; path: string; bytes?: Uint8Array }
   | { kind: "startupFinished" }
   | { kind: "openFailed"; why: string }
   | { kind: "failed"; why: string };

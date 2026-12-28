@@ -1,7 +1,7 @@
 use super::*;
 
 fn level() -> Level {
-    Level { stem: "lockout".into(), mission: false }
+    Level { stem: "lockout".into(), mission: false, forge: false }
 }
 
 fn place() -> Place {
@@ -48,9 +48,24 @@ fn a_round_names_its_type_and_a_mission_none() {
     game.play(level(), place(), 0.0);
     let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
     assert_eq!((start.setup(), start.size), (json!({"stem": "lockout", "variant": "king"}), [800, 600]));
-    game.play(Level { stem: "03a_oldmombasa".into(), mission: true }, place(), 0.0);
+    game.play(Level { stem: "03a_oldmombasa".into(), mission: true, forge: false }, place(), 0.0);
     let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
     assert_eq!(start.setup(), json!({"stem": "03a_oldmombasa"}));
+}
+
+#[test]
+fn a_forge_map_opens_in_the_games_forge_or_plays_a_round() {
+    let forge = || Level { forge: true, ..level() };
+    let mut game = Game { way: Way::Walk, ..Game::default() };
+    game.play(forge(), place(), 0.0);
+    let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
+    assert!(start.in_forge());
+    assert_eq!(start.setup(), json!({"stem": "lockout", "forge": true}));
+    game.way = Way::Round;
+    game.play(forge(), place(), 0.0);
+    let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
+    assert_eq!(start.setup(), json!({"stem": "lockout", "variant": "slayer"}), "a round is no Forge");
+    assert_eq!((Way::Walk.forge_words(), Way::Round.forge_words()), ("Play in Forge", "Play a round"));
 }
 
 #[test]
@@ -228,7 +243,7 @@ fn a_level_that_runs_by_itself_does_not_end() {
     game.play(level(), place(), 0.0);
     let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
     assert_eq!(start.setup(), json!({"stem": "lockout", "variant": "slayer", "timeLimit": 0, "score": 0}));
-    game.play(Level { stem: "03a_oldmombasa".into(), mission: true }, place(), 0.0);
+    game.play(Level { stem: "03a_oldmombasa".into(), mission: true, forge: false }, place(), 0.0);
     let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
     assert_eq!(start.setup(), json!({"stem": "03a_oldmombasa"}), "a mission has no score to win");
 }

@@ -155,20 +155,20 @@ pub unsafe extern "C" fn h2w_structure_export(files_ptr: *const u8, files_len: u
     }))
 }
 
-/// Builds the Forge variant at `variant_ptr` (what its file holds) into the
-/// first of `files`, which has the shared caches too, as
+/// Builds the Forge variant at `variant_ptr` (what its file holds) for a round
+/// of the game type `type` ([`forge_variant::build`]) into the first of `files`, which has the shared caches too, as
 /// [`h2w_structure_export`] takes them. The whole map is the binary result.
 ///
 /// # Safety
 /// Each pointer and length is from `h2w_alloc`, or the length is 0.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn h2w_variant_build(files_ptr: *const u8, files_len: u32, variant_ptr: *const u8, variant_len: u32) -> u32 {
+pub unsafe extern "C" fn h2w_variant_build(files_ptr: *const u8, files_len: u32, variant_ptr: *const u8, variant_len: u32, type_ptr: *const u8, type_len: u32) -> u32 {
     // SAFETY: the caller's contract.
-    let (files, variant) = unsafe { (path_arg(files_ptr, files_len), path_arg(variant_ptr, variant_len)) };
+    let (files, variant, game_type) = unsafe { (path_arg(files_ptr, files_len), path_arg(variant_ptr, variant_len), path_arg(type_ptr, type_len)) };
     let _ = super::registry();
     answer(over(&files, || {
         let all: Vec<LevelFile> = serde_json::from_str(&files).map_err(|why| why.to_string())?;
-        let built = forge_variant::build(&variant, |map| {
+        let built = forge_variant::build(&variant, &game_type, |map| {
             let name = format!("{map}.map");
             all.iter().find(|f| f.name.eq_ignore_ascii_case(&name)).map(|f| scenario_edit::MapSource::file(Path::new(MAPS).join(&f.name)))
         })?;

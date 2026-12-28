@@ -30,6 +30,8 @@ export interface PlaySetup {
   hold?: boolean;
   /** The level starts in Forge: with the kit when it is the disc's own, and as it is when the page hands it over. */
   forge?: boolean;
+  /** The map variant Forge opens with, what its file holds. It goes to the runtime by itself (`h2rt_forge_open`), not in the options. */
+  forgeMap?: string;
 }
 
 /** What the lobby's keys are drawn from: the runtime has no randomness of its own. */

@@ -119,6 +119,8 @@ export type GameReply =
   | { kind: "canvas"; drawing: boolean; text: string }
   /** Something the visitor should read that is not a failure: a disc added that did not convert, and why (the Halo 1 import, `h2rt_halo1_import`). */
   | { kind: "notice"; text: string }
+  /** A map or a prefab saved in Forge is in this browser's own file (forgeKeep.ts). */
+  | { kind: "forge-kept" }
   /** The first step that presented: the game has a picture. Runnable steps post nothing else. */
   | { kind: "picture-ready"; step: number }
   | { kind: "end"; code: number; report: string }

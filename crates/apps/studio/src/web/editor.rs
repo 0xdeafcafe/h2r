@@ -541,6 +541,11 @@ impl Editor {
         self.app.forge_off()
     }
 
+    /// The game or another tab saved a Forge map or a prefab, or took it away.
+    pub fn forge_file_came(&mut self, path: &str) {
+        self.app.forge_file_came(path);
+    }
+
     /// Turn Forge mode on for the open level, or off. The variant stays open.
     pub fn switch_forge(&mut self) {
         let turn = if self.app.forge_mode_on() { Action::LeaveForge } else { Action::OpenForge };

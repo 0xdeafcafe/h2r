@@ -904,6 +904,19 @@ impl Open {
         }
     }
 
+    /// What the game's Forge saved of this variant, as one step of the Undo.
+    /// It is unsaved here while a package is what holds the variant.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn take(&mut self, doc: ForgeDoc) {
+        if self.origin == Origin::Store {
+            self.saved = doc.clone();
+        }
+        self.undo.push(std::mem::replace(&mut self.doc, doc));
+        self.redo.clear();
+        self.selected = None;
+        self.selection.clear();
+    }
+
     /// Unsaved: a field edit since the last save, or a store's variant no
     /// package holds yet.
     pub fn dirty(&self) -> bool {
@@ -1045,6 +1058,9 @@ pub struct ForgeVariants {
     pub picker: bool,
     /// The own game's Forge session as its last `forge.things` answered.
     pub live: LiveThings,
+    /// What the games in the page have of the variant.
+    #[cfg(not(feature = "native"))]
+    pub(super) page: super::forge_page::WithGames,
 }
 
 /// What the own game in Forge last said of its things.
@@ -1102,8 +1118,13 @@ impl App {
             words.iter().all(|w| hay.contains(w.as_str()))
         };
         let mut rows = Vec::new();
+        // The page puts what it saves with the game's maps too: one row does.
+        #[cfg(not(feature = "native"))]
+        let mut twice = std::collections::BTreeSet::new();
         for p in packaged(&set) {
             let map = &p.doc.base.map;
+            #[cfg(not(feature = "native"))]
+            twice.extend(p.doc.id().ok().map(|id| id.to_string()));
             if !keep(format!("{} {map} {} {} forge variant", p.doc.title, p.file, p.package)) {
                 continue;
             }
@@ -1125,6 +1146,10 @@ impl App {
             }));
         }
         for s in stored(&data)? {
+            #[cfg(not(feature = "native"))]
+            if twice.contains(&s.id.to_string()) {
+                continue;
+            }
             if !keep(format!("{} {} {} forge variant", s.name, s.map, s.file)) {
                 continue;
             }
@@ -1275,12 +1300,18 @@ impl App {
         let id = super::package_set::item_at_path(&super::package_set::read_set(&data), ItemKind::MapVariant, &path)
             .ok_or_else(|| Refusal::Failed(format!("{} was written and is no item of {target}", path.display())))?;
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+        #[cfg(not(feature = "native"))]
+        let was = self.forge_variants.open.as_ref().map(|open| open.saved.clone());
         if let Some(open) = self.forge_variants.open.as_mut() {
             if let Some(stem) = stem {
                 open.file = stem;
             }
             open.origin = Origin::Item { id, path: Some(path.clone()) };
             open.saved = open.doc.clone();
+        }
+        #[cfg(not(feature = "native"))]
+        if let Some(was) = was {
+            self.forge_to_the_games(&was);
         }
         Ok(path)
     }

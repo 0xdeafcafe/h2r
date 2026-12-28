@@ -524,9 +524,13 @@ Opening others over changes that are not saved is refused once, and done when it
 |---|---|
 | Which levels | those of the disc. A variant names its map by the SHA-256 of the map's file, which the page reads whole once (`forge_sum_first`), and a map made here is in no file of the disc |
 | The palette | what the open level has in the groups Forge places, the markers, the block-out pieces and the prefabs. Another level's things are in that level's file |
+| The game's own maps | the Forge maps and prefabs saved in this browser's games are at the same paths under `/data` as on the desktop, so **Open** lists the maps and the palette has the prefabs. One file holds them for both (`web/src/halo2/studio/forgeFiles.ts`, [web-forge.md](../web-runtime/web-forge.md#kept-between-visits)). What a game or another tab saves comes in at once, or when the page is looked at again |
+| **Save** | writes the package's item and puts the map with the game's own, where the lobby lists it (`App::forge_to_the_games`). A map of that name which the game saved and ick never had stays, and ick says so |
 | Open and export | a variant of a package opens from the package's items. **Export** downloads the `.h2mapvariant` file |
-| Playing it | Play builds the variant into the disc's level in a worker (`h2w_variant_build`, `forge_build`) and starts it as Slayer. Edits of the level itself are not in it |
-| The game's own Forge tools | off, with the reason: they work over the desktop's link to a game |
+| **Play in Forge** | starts the game's own Forge on the disc's level with the variant as it is here, saved or not ([web-play.md](web-play.md#a-forge-map)). What is saved there under its name comes back as one step of Undo, unless it was changed here since (`App::forge_file_came`) |
+| **Play a round** | builds the variant into the disc's level in a worker, for the game type that is picked (`h2w_variant_build`, `forge_build`) |
+| Edits of the level itself | are in neither: a variant is of the level as the disc has it |
+| The monitor's tools in ick | off, with the reason: they work over the desktop's link to a game |
 
 ## Live
 
@@ -613,6 +617,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction. File names in both directions use `/`, including the leading `/data/`.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
+- Forge maps and prefabs are in the file the games of this browser use, and not in "h2studio" ([A Forge map](#a-forge-map)).
 - The disc and its maps are not kept. What is made of them, the [buildings](#buildings), the [ready-made structures](../studio/structure-pack.md#in-the-browser) the [lists of tags](#every-maps-tags-at-once), [what every map can place](#what-every-map-has) and [the game's pictures](#the-games-pictures), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.

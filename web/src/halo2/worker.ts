@@ -31,7 +31,7 @@ interface Exports {
   // Studio's disc reader (docs/apps/studio-web/web-editor.md, "How files get in").
   h2w_doc_open(handle: number, ptr: number, len: number): number;
   h2w_structure_export?(ptr: number, len: number, fromDisc: number): number;
-  h2w_variant_build?(filesPtr: number, filesLen: number, variantPtr: number, variantLen: number): number;
+  h2w_variant_build?(filesPtr: number, filesLen: number, variantPtr: number, variantLen: number, typePtr: number, typeLen: number): number;
   h2w_scenario_open(ptr: number, len: number): number;
   h2w_files_read(ptr: number, len: number): number;
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
@@ -289,7 +289,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         const build = m.h2w_variant_build;
         if (!build) throw new Error(OLD_MODULE);
         const enc = new TextEncoder();
-        const info = callWith(m, ([fp, fl, vp, vl]) => build(fp!, fl!, vp!, vl!), enc.encode(JSON.stringify(q.files)), enc.encode(q.variant)) as Omit<VariantBuilt, "blob">;
+        const info = callWith(m, ([fp, fl, vp, vl, tp, tl]) => build(fp!, fl!, vp!, vl!, tp!, tl!), enc.encode(JSON.stringify(q.files)), enc.encode(q.variant), enc.encode(q.gameType)) as Omit<VariantBuilt, "blob">;
         const blob = new Blob([takeSaved(m)], { type: "application/octet-stream" });
         reply({ ok: { ...info, blob } satisfies VariantBuilt });
         break;

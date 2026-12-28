@@ -20,11 +20,13 @@ import { pick } from "../files";
 import { droppedFiles, gameFolder, hasFolderPaths, cannotPlayFolder, missingFromFolder, type GameFolder } from "../gameFolder";
 import { discImage } from "../liftedRun";
 import type { MapReport } from "../report";
+import { opfsStore } from "../liftCache";
 import { SideWorker } from "../side";
 import { buildings, stopCut } from "./buildings";
 import { endFilm, filmFile, filmFrame, startFilm, stopFilm } from "./filmVideo";
 import type { FilmAsk } from "./filmCodec";
 import { cameras, keepVideo, startBody, stopBody, tookBody, type BodyAsk, type BodyHeard } from "./bodyCamera";
+import { ForgeFilesOf, sharedName } from "./forgeFiles";
 import { keep, kept as keptFiles } from "./kept";
 import { live, onSignIn, pageEnv, SIGN_IN, type LiveAsk } from "./liveDesk";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package, type Named } from "./madeMaps";
@@ -311,9 +313,32 @@ async function startPlay({ setup, changed, variant, size, range }: PlayAsk, patc
   const bytes = patches.slice().buffer;
   const whole = async () => variant === undefined
     ? (await ask<DocSaved>({ op: "doc.save", ...at, patches: bytes })).blob
-    : (await ask<VariantBuilt>({ op: "variant.build", files: levelFiles(maps, map).map(({ name, map }) => ({ name, ...bareOf(disc, map) })), variant })).blob;
+    : (await ask<VariantBuilt>({ op: "variant.build", files: levelFiles(maps, map).map(({ name, map }) => ({ name, ...bareOf(disc, map) })), variant, gameType: setup.variant ?? "" })).blob;
+  // Forge opens a map on the disc's own level, which it adds its kit to: a
+  // built one would be a level of its own, and what is saved on it no map of the disc's.
+  if (setup.forge) return play.start(image, { ...setup, forgeMap: variant }, null, size);
   const room = range && (async () => tryRange(range, fileName(map.path).toLowerCase(), own ? await whole() : null, everyMap(disc)));
   await play.start(image, setup, room ?? (own ? whole : null), size);
+}
+
+/** The Forge maps and prefabs, which the games of this browser have too. */
+const forgeFiles = new ForgeFilesOf(opfsStore, (path, text) => push({ kind: "forgeFile", path, ...(text === null ? {} : { bytes: new TextEncoder().encode(text) }) }));
+
+let forgeWhy = "";
+
+/** Takes what a game or another tab saved. Why it cannot is said once: this is asked at every look at the page. */
+function lookAtForge() {
+  forgeFiles.look().then(() => { forgeWhy = ""; }, (e: unknown) => {
+    const why = (e as Error | null)?.message ?? String(e);
+    if (why !== forgeWhy) fail(e);
+    forgeWhy = why;
+  });
+}
+
+/** Keeps a file Studio wrote, or drops it (null), where what it is goes. */
+function keepFile(path: string, bytes: Uint8Array | null): Promise<void> {
+  const shared = sharedName(path);
+  return shared ? forgeFiles.keep(shared, bytes && new TextDecoder().decode(bytes)) : keep(path, bytes);
 }
 
 async function save(name: string, patches: Uint8Array) {
@@ -892,10 +917,10 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       }
       break;
     case "keep":
-      await keep(text, bytes ?? new Uint8Array());
+      await keepFile(text, bytes ?? new Uint8Array());
       break;
     case "drop":
-      await keep(text, null);
+      await keepFile(text, null);
       break;
     case "save":
       await save(text, bytes ?? new Uint8Array());
@@ -983,7 +1008,9 @@ export interface StudioHost {
 
 /** Install the host for Studio, before its module starts. */
 export function install(canvas: HTMLElement) {
-  play = new StudioPlay(push, canvas);
+  play = new StudioPlay(push, canvas, lookAtForge);
+  // The game's own page may have saved one in another tab.
+  window.addEventListener("focus", lookAtForge);
   const host: StudioHost = {
     take() {
       const out = queue;
@@ -1026,6 +1053,7 @@ async function restoreStudio(turn: number) {
   } catch {
     // Use the IndexedDB checkpoint when the tab has no session storage.
   }
+  await forgeFiles.look().catch(fail);
   for (const file of files) {
     if (file.path !== SESSION_FILE) push({ kind: "kept", ...file });
   }

@@ -357,6 +357,8 @@ impl Editor {
         Some("Open the level first")
     }
 
+    pub fn forge_file_came(&mut self, _path: &str) {}
+
     pub fn switch_forge(&mut self) {}
 
     pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}

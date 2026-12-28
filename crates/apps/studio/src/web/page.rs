@@ -386,6 +386,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
         },
         "discStorage" => Incoming::DiscStorage(serde_json::from_str(&string(e, "data")).ok()?),
         "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
+        "forgeFile" => Incoming::ForgeFile { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok().map(|bytes| bytes.to_vec()) },
         "playReady" => Incoming::Game(GameSays::Ready { state: string(e, "state"), words: string(e, "words"), share: share(e) }),
         "playStep" => Incoming::Game(GameSays::Step { words: string(e, "words"), share: share(e) }),
         "playNote" => Incoming::Game(GameSays::Note(string(e, "text"))),
