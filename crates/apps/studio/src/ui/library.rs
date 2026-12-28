@@ -24,27 +24,25 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui};
 use serde_json::{Value, json};
 
-mod things;
+mod objects;
 mod words;
 pub(crate) use words::{group_code, grouped};
 pub(super) use words::{editor_lens, open_editor, open_fields};
 
 #[cfg(feature = "native")]
-use super::kit::button::{self, Button, Tone, Tool, ToolHit};
+use super::kit::button::{self, Tool, ToolHit};
 use super::kit::icon::Icon;
 use super::kit::menu::{self, MenuRow};
 use super::kit::row::{self, Row};
 use super::kit::tips::Tip;
 use super::kit::tokens::size;
 #[cfg(feature = "native")]
-use super::kit::tokens::{self as t, space};
+use super::kit::tokens::space;
 use super::kit::drag::{self, Cargo, Carried};
 use super::kit::touch::{Touch, scroll};
 #[cfg(not(feature = "native"))]
 use super::kit::feedback::{self, Level};
 use super::kit::keys;
-#[cfg(feature = "native")]
-use super::kit::words::paragraph;
 use super::kit::{bar, field};
 use super::tag_explorer;
 use super::tag_tree::{self, Node, Tag, Tree};
@@ -56,6 +54,8 @@ use crate::app::graph::Address;
 use crate::app::kinds;
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::map_list::MapListUi;
+use crate::viewport::Gpu;
 
 #[cfg(feature = "native")]
 pub(super) mod converted;
@@ -90,7 +90,7 @@ struct PackageMarks {
 
 enum View {
     Reading,
-    Things(things::Outline),
+    Objects(objects::Outline),
     /// The tree, and while words filter it in folder order, how many tags
     /// they were matched against: it holds the matches only.
     Tree(Tree, Option<usize>),
@@ -106,6 +106,12 @@ pub struct LibraryUi {
     #[cfg(feature = "native")]
     converted: converted::Results,
     text: String,
+    /// The two views keep independent searches. Tags also keeps the class
+    /// and origin filters while the user is looking at Objects.
+    other_text: String,
+    objects_active: bool,
+    other_filters: (usize, usize, Vec<String>),
+    cutout_rev: Option<u64>,
     ty: usize,
     origin: usize,
     /// The query the tree was read for, and the answer.
@@ -129,7 +135,7 @@ pub struct LibraryUi {
     /// The folders that are open, by path, and while words filter the
     /// tree in folder order, the ones shut.
     folds: tag_tree::Folds,
-    thing_cursor: Option<usize>,
+    object_cursor: Option<usize>,
     selected: Option<String>,
     /// The tag under the keyboard in the last draw of the Tags list.
     copy_from: Option<String>,
@@ -153,6 +159,22 @@ pub struct LibraryUi {
 }
 
 impl LibraryUi {
+    pub(super) fn choose_objects(&mut self, app: &mut App, objects: bool) {
+        app.frame.tags_home.objects = objects;
+        if self.objects_active == objects {
+            return;
+        }
+        self.objects_active = objects;
+        std::mem::swap(&mut self.text, &mut self.other_text);
+        std::mem::swap(&mut self.ty, &mut self.other_filters.0);
+        std::mem::swap(&mut self.origin, &mut self.other_filters.1);
+        std::mem::swap(&mut app.frame.tags_home.maps, &mut self.other_filters.2);
+        if objects && !matches!(app.library_scope(), LibraryScope::Everything | LibraryScope::Scenario) {
+            app.set_library_scope(LibraryScope::Scenario);
+        }
+        self.reveal.clone_from(&self.selected);
+    }
+
     pub(super) fn copy_tag(&self) -> Option<Action> {
         copy_path(self.copy_from.as_deref()?)
     }
@@ -164,11 +186,11 @@ impl LibraryUi {
     /// The addresses of the tags last read.
     pub fn shown(&self) -> Vec<String> {
         #[cfg(feature = "native")]
-        if converted::game(&self.text).is_some() {
+        if !self.objects_active && converted::game(&self.text).is_some() {
             return self.converted.shown();
         }
         match &self.read {
-            Some((_, Ok(View::Things(outline)))) => outline.addresses(),
+            Some((_, Ok(View::Objects(outline)))) => outline.addresses(),
             Some((_, Ok(View::Tree(tree, _)))) => tree.addresses(),
             Some((_, Ok(View::Search { tags, .. }))) => tags.iter().map(|t| t.address.clone()).collect(),
             _ => Vec::new(),
@@ -179,7 +201,7 @@ impl LibraryUi {
     /// filters applied): `(name, group, address)`.
     pub fn tags_under(&self, path: &str) -> Vec<(String, String, String)> {
         match &self.read {
-            Some((_, Ok(View::Things(outline)))) => outline.under(path),
+            Some((_, Ok(View::Objects(outline)))) => outline.under(path),
             Some((_, Ok(View::Tree(tree, _)))) => {
                 tree.under(path).into_iter().map(|(n, g, a)| (n.to_owned(), g.to_owned(), a.to_owned())).collect()
             }
@@ -286,8 +308,8 @@ impl LibraryUi {
     fn told(&self, home: &TagsHome) -> Option<String> {
         let (_, Ok(view)) = self.read.as_ref()? else { return None };
         let count = match view {
-            View::Things(o) if o.shown < o.total => format!("{} of {}", grouped(o.shown), grouped(o.total)),
-            View::Things(o) if self.ty > 0 || self.origin > 0 || !home.maps.is_empty() => format!("{} tags", grouped(o.shown)),
+            View::Objects(o) if o.shown < o.total => format!("{} of {}", grouped(o.shown), grouped(o.total)),
+            View::Objects(o) if self.ty > 0 || self.origin > 0 || !home.maps.is_empty() => format!("{} tags", grouped(o.shown)),
             View::Search { tags, total } if tags.len() < *total => format!("{} of {}", grouped(tags.len()), grouped(*total)),
             View::Tree(tree, Some(of)) => format!("{} of {}", grouped(tree.total), grouped(*of)),
             View::Tree(tree, None) if self.ty > 0 || self.origin > 0 || !home.maps.is_empty() => format!("{} tags", grouped(tree.total)),
@@ -306,16 +328,17 @@ impl LibraryUi {
         let by_maps = !home.maps.is_empty() || !tk.maps.is_empty();
         let mut query = self.query(home);
         query["scope"] = json!(scope.id());
-        let book = if home.by_thing {
-            match things::prepare(app, scope) {
+        let book = if home.objects {
+            match objects::prepare(app, scope) {
                 Ok(Some(book)) => {
-                    query["things"] = json!(app.things.generation);
+                    query["object_generation"] = json!(app.objects.generation);
+                    query["recent"] = json!(home.recent_objects);
                     query["world"] = json!(self.level_rev);
                     Some(book)
                 }
                 Ok(None) => {
                     crate::perf::keep_drawing("tag references");
-                    if !matches!(&self.read, Some((old, Ok(View::Things(_))))
+                    if !matches!(&self.read, Some((old, Ok(View::Objects(_))))
                         if old["scope"] == query["scope"] && old["world"] == json!(self.level_rev)) {
                         self.read = Some((Value::Null, Ok(View::Reading)));
                     }
@@ -351,12 +374,13 @@ impl LibraryUi {
         if self.read.as_ref().is_some_and(|(q, r)| *q == query && r.is_ok()) {
             return;
         }
-        if let Some((old, Ok(View::Things(_)))) = &self.read
-            && home.by_thing && old["things"] != query["things"] && self.reveal.is_none() && tk.text.is_empty()
+        if let Some((old, Ok(View::Objects(_)))) = &self.read
+            && home.objects && self.reveal.is_none() && tk.text.is_empty()
+            && (old["object_generation"] != query["object_generation"] || old["recent"] != query["recent"] || old["scope"] != query["scope"])
         {
             self.reveal.clone_from(&self.selected);
         }
-        self.thing_cursor = None;
+        self.object_cursor = None;
         let tag_type = query["type"].as_str();
         match scope {
             LibraryScope::Changed => own = Some(self.changed.clone()),
@@ -367,7 +391,7 @@ impl LibraryUi {
             }
             #[cfg(feature = "native")]
             LibraryScope::Everything if book.is_some() => {
-                own = app.index_now().map(|ix| ix.thing_keys(query["origin"].as_str()).map(|key| Tag {
+                own = app.index_now().map(|ix| ix.object_keys(query["origin"].as_str()).map(|key| Tag {
                     address: Address::tag(key).to_string(),
                     group: kinds::normalise_group(&tags::defs::fourcc_text(key.group)),
                     path: key.path.clone(),
@@ -403,7 +427,7 @@ impl LibraryUi {
             let tags: Vec<Tag> = tags.into_iter().filter(kept).collect();
             let total = tags.len();
             if let Some(book) = book {
-                return View::Things(things::Outline::build(&book, tags, &tk.text, &self.level_tags));
+                return View::Objects(objects::Outline::build(&book, tags, &tk.text, &self.level_tags, &home.recent_objects));
             }
             match query["text"].as_str() {
                 // As a tree the words keep the matches in folder order.
@@ -442,6 +466,9 @@ impl LibraryUi {
 
     /// Whether the folder at `path` is open as the tree draws it.
     pub fn is_open(&self, path: &str) -> bool {
+        if let Some((_, Ok(View::Objects(out)))) = &self.read && let Some(open) = out.filtered(path) {
+            return open;
+        }
         self.folds.is_open(path)
     }
 
@@ -462,7 +489,7 @@ impl LibraryUi {
             q["shared"] = json!(home.shared);
         }
         q["by_type"] = json!(home.by_type);
-        q["by_thing"] = json!(home.by_thing);
+        q["objects"] = json!(home.objects);
         q["search_tree"] = json!(home.search_tree);
         if self.ty > 0 {
             q["type"] = json!(TYPES[self.ty].0);
@@ -712,15 +739,27 @@ fn copy_path(address: &str) -> Option<Action> {
 }
 
 /// The Library pane's tools, search and tag list.
-pub(in crate::ui) fn pane(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>) {
+pub(in crate::ui) fn pane(
+    ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>, pictures: &mut MapListUi,
+) {
     st.read_marks(app, ui.is_mouse_down(MouseButton::Left));
+    let objects = app.frame.tags_home.objects;
+    st.choose_objects(app, objects);
     let focus = std::mem::take(&mut app.frame.library.focus);
-    #[cfg(feature = "native")]
-    tools(ui, app, st, focus, actions);
-    #[cfg(not(feature = "native"))]
-    things::browser_tools(ui, app, st, focus);
+    if objects {
+        let tip = Tip::new("Search objects", "Find an object or a part. Clearing the search restores the branches you opened.");
+        crate::ui::kit::touch::tight(ui, || {
+            if focus { ui.set_keyboard_focus_here(); }
+            field::search(ui, "library-text-here", tip, "Search the Library", &mut st.text, ui.content_region_avail()[0]);
+        });
+    } else {
+        #[cfg(feature = "native")]
+        tools(ui, app, st, focus, actions);
+        #[cfg(not(feature = "native"))]
+        objects::browser_tools(ui, app, st, focus);
+    }
     let scope = app.library_scope();
-    list(ui, app, st, scope, actions);
+    list(ui, app, st, scope, actions, gpu, pictures);
 }
 
 /// The search, then New and the choice of what the list shows beside it.
@@ -782,7 +821,7 @@ fn new_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
 /// The tags of `scope` that fit the search. A click shows one, a double
 /// click or Return keeps its tab.
-fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions: &mut Vec<Action>) {
+fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     st.follow(app);
     if scope == LibraryScope::Scenario {
         st.follow_placed(app);
@@ -791,11 +830,9 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
         st.show_all(app);
     }
     #[cfg(feature = "native")]
-    if let Some(game) = converted::game(&st.text) {
+    if !st.objects_active && let Some(game) = converted::game(&st.text) {
         st.read = None;
-        crate::ui::kit::pane::window::inset(ui, "##tag-converted", [0.0, tag_explorer::list_height(ui)], || {
-            st.converted.draw(ui, app, &st.text, game);
-        });
+        st.converted.draw(ui, app, &st.text, game);
         return;
     }
     #[cfg(feature = "native")]
@@ -812,7 +849,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
     let home = app.frame.tags_home.clone();
     // Words list the ranked matches flat; as a tree (In folders) they
     // filter the tree in folder order.
-    st.folds.set_filter(if home.by_thing || home.by_type || !home.search_tree { "" } else { tk.text.as_str() });
+    st.folds.set_filter(if !home.objects && !home.by_type && home.search_tree { &tk.text } else { "" });
     st.answer(app, &home, &tk, scope, index.as_deref());
 
     if let Some(told) = st.told(&home) && tag_explorer::narrowed(ui, &told) {
@@ -833,8 +870,8 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
             #[cfg(not(feature = "native"))]
             return feedback::explain(ui, Level::Warning, &why, ui.content_region_avail()[0]);
         }
-        Some((_, Ok(View::Reading))) => return things::reading(ui),
-        Some((_, Ok(View::Things(_)))) => things::draw(ui, app, st, height),
+        Some((_, Ok(View::Reading))) => return objects::reading(ui),
+        Some((_, Ok(View::Objects(_)))) => objects::draw(ui, app, st, height, gpu, pictures),
         Some((_, Ok(View::Search { .. }))) => results(ui, app, st, height),
         Some((_, Ok(View::Tree(..)))) => tree(ui, app, st, &home, height),
     };
@@ -850,6 +887,9 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
     }
     let keep = opened.is_some();
     if let Some(address) = opened.or(asked.picked) {
+        if keep && let Some((_, Ok(View::Objects(out)))) = &st.read && out.is_object(&address) {
+            app.frame.tags_home.remember_object(&address);
+        }
         // The page has one map's tags: another's are a level away.
         #[cfg(not(feature = "native"))]
         if scope == LibraryScope::Everything && !st.level_tags.contains_key(&address) {
@@ -880,8 +920,8 @@ fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
             ("library-as-list", "As a list", "The matches, the best first", false),
             ("library-as-tree", "In folders", "The matches in the folders they are in", true),
         ] {
-            if MenuRow::new(id, words).does(does).radio(!home.by_thing && tree == on).off((changed && on).then_some("The changed tags are a list")).show(ui) {
-                home.by_thing = false;
+            if MenuRow::new(id, words).does(does).radio(!home.objects && tree == on).off((changed && on).then_some("The changed tags are a list")).show(ui) {
+                home.objects = false;
                 (home.search_tree, home.by_type) = (on, false);
             }
         }
@@ -890,15 +930,11 @@ fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
             ("library-by-path", "By folder", "The tags in the folders of their paths", false),
             ("library-by-type", "By class", "The tags under their classes", true),
         ] {
-            if MenuRow::new(id, words).does(does).radio(!home.by_thing && home.by_type == on).show(ui) {
-                home.by_thing = false;
+            if MenuRow::new(id, words).does(does).radio(!home.objects && home.by_type == on).show(ui) {
+                home.objects = false;
                 home.by_type = on;
             }
         }
-    }
-    if MenuRow::new("library-by-thing", "By thing").does("Groups the parts of each weapon, vehicle and more").radio(home.by_thing).show(ui) {
-        (home.by_thing, home.by_type) = (true, false);
-        st.reveal = st.selected.clone();
     }
     menu::rule(ui);
     menu::group(ui, "Classes");
@@ -937,7 +973,7 @@ fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
         home.by_type = false;
         home.maps.clear();
         (st.ty, st.origin) = (0, 0);
-        let scope = if home.by_thing && st.level_tags.contains_key(&address.to_string()) && app.frame.library.scope != LibraryScope::Everything {
+        let scope = if home.objects && st.level_tags.contains_key(&address.to_string()) && app.frame.library.scope != LibraryScope::Everything {
             LibraryScope::Scenario
         } else { LibraryScope::Everything };
         app.set_library_scope(scope);
@@ -945,7 +981,7 @@ fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
     if MenuRow::new("library-refresh", "Read the tags again").does("For tags changed outside the app").icon(Icon::Refresh).show(ui) {
         st.read = None;
         st.level_rev = None;
-        app.things = Default::default();
+        app.objects = Default::default();
         #[cfg(feature = "native")]
         { st.package_marks = None; }
     }
@@ -1002,27 +1038,12 @@ fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
     if super::frame::bench_is_empty(app) && !app.home_front() && state.list_quiet() {
         return;
     }
-    let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-    let mut pressed = None;
-    ui.group(|| {
-        paragraph(ui, &state.title(), t::TEXT, width);
-        paragraph(ui, &state.hint(false), t::DIM, width);
-        for (k, (label, act)) in state.actions().into_iter().enumerate() {
-            let (text, id) = label.split_once("###").unwrap_or((label.as_str(), "tags-empty"));
-            let does = match act {
-                EmptyAction::SetUpLibrary => "Reads the game's tags into the library",
-                EmptyAction::BrowseLevel => "Lists the open level's tags",
-            };
-            // The first is the primary action; the rest are links.
-            let tone = if k == 0 { Tone::Primary } else { Tone::Link };
-            if Button::new(id, text, does).tone(tone).show(ui) {
-                pressed = Some(act);
-            }
-        }
-    });
-    match pressed {
+    let options = state.actions();
+    let labels: Vec<_> = options.iter().map(|(label, _)| label.as_str()).collect();
+    let pressed = super::kit::feedback::empty_state_actions(
+        ui, "", &state.title(), &state.hint(false), &labels, Some(ui.content_region_avail()[1]),
+    );
+    match pressed.map(|i| options[i].1) {
         Some(EmptyAction::SetUpLibrary) => {
             app.frame.library.asked = false;
             app.frame.home_extract = true;
@@ -1444,7 +1465,7 @@ mod tests {
         let folders: Vec<&str> = rows.iter().filter_map(|r| r.path.split('\\').next()).collect();
         assert_eq!(folders, ["Biped  bipd", "Biped  bipd", "Biped  bipd"]);
         // A group with no word shows its lower-case code alone.
-        let unknown = by_type(&[tag("ZZ  ", "thing")]);
+        let unknown = by_type(&[tag("ZZ  ", "object")]);
         assert_eq!(unknown[0].path.split('\\').next(), Some("zz"));
     }
 
@@ -1517,6 +1538,9 @@ mod tests {
 #[serde(default)]
 pub(super) struct Restart {
     text: String,
+    other_text: String,
+    objects_active: bool,
+    other_filters: (usize, usize, Vec<String>),
     class: String,
     origin: String,
     level_words: String,
@@ -1530,6 +1554,9 @@ impl LibraryUi {
     pub(super) fn restart(&self) -> Restart {
         Restart {
             text: self.text.clone(),
+            other_text: self.other_text.clone(),
+            objects_active: self.objects_active,
+            other_filters: self.other_filters.clone(),
             class: TYPES[self.ty].0.to_owned(),
             origin: ORIGINS[self.origin].0.to_owned(),
             level_words: self.level_words.clone(),
@@ -1542,6 +1569,11 @@ impl LibraryUi {
 
     pub(super) fn restore_restart(&mut self, record: Restart, _app: &App) {
         self.text = record.text;
+        self.other_text = record.other_text;
+        self.objects_active = record.objects_active;
+        self.other_filters = record.other_filters;
+        if self.other_filters.0 >= TYPES.len() { self.other_filters.0 = 0; }
+        if self.other_filters.1 >= ORIGINS.len() { self.other_filters.1 = 0; }
         self.ty = TYPES.iter().position(|(id, _)| *id == record.class).unwrap_or_default();
         self.origin = ORIGINS.iter().position(|(id, _)| *id == record.origin).unwrap_or_default();
         self.level_words = record.level_words;

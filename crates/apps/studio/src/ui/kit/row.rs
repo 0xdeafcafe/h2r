@@ -103,6 +103,7 @@ pub(crate) struct Row<'a> {
     words: &'a str,
     icon: Option<Icon>,
     picture: Option<TextureId>,
+    cutout: Option<(TextureId, [f32; 2])>,
     tick: Option<bool>,
     swatch: Option<[f32; 4]>,
     of: &'a str,
@@ -141,6 +142,13 @@ impl<'a> Row<'a> {
     /// A small picture of it in the place of its icon, when there is one.
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
         self.picture = picture;
+        self
+    }
+
+    /// An object silhouette occupies one row square, without a frame or
+    /// backing. Its kind's icon takes the same place until it is ready.
+    pub(crate) fn cutout(mut self, picture: Option<(TextureId, [f32; 2])>) -> Self {
+        self.cutout = picture;
         self
     }
 
@@ -330,7 +338,11 @@ impl<'a> Row<'a> {
             line(&dl, a, b, t::LINE);
             at += SWATCH_W + icon_gap;
         }
-        if let Some(picture) = self.picture {
+        if let Some((picture, pixels)) = self.cutout {
+            super::card::picture::fitted(ui, picture, pixels, [[at, y], [height; 2]], f32::INFINITY,
+                theme::ink([1.0, 1.0, 1.0, icon_alpha]));
+            at += height + icon_gap;
+        } else if let Some(picture) = self.picture {
             let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };
             let a = [at, mid(y, height, PICTURE[1])];
             let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
