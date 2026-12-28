@@ -1,6 +1,7 @@
 //! Open from the browser's disc, remembered source or package store.
 use dear_imgui_rs::Ui;
 use super::kit::{self, dialog::{Dialog,PreviewPane}, field::Combo, icon::Icon, menu::MenuRow, row::Row, tips::Tip, tokens::{size, space}, words};
+use super::kit::layout::{Len, across};
 use crate::app::{Action,App};
 use crate::web::start::Ask;
 
@@ -16,7 +17,6 @@ enum Pick { Asset(String), File(Ask) }
 
 impl Open {
     pub(super) fn draw(&mut self, ui:&Ui, app:&mut App, actions:&mut Vec<Action>) {
-        let kinds = ["Levels","Tags","Packages","Recent"];
         let mut asked = None;
         Dialog::new("Open###studio-open").preview().show(ui,&mut self.open, |d| {
             let mut rows = Vec::new();
@@ -24,21 +24,7 @@ impl Open {
             let mut preview = false;
             d.body(|| {
                 if d.search("here-search","Find a level, tag or package",&mut self.query) { d.select(0); }
-                let width = d.width();
-                let x = ui.cursor_screen_pos()[0];
-                if let Some(i) = kit::tabs::choice(ui,"Show",&kinds,&["Levels on the disc","Tags in the level","Local packages","Remembered source"],"open-kinds",self.kind,width) {
-                    self.kind = i;
-                    d.select(0);
-                }
-                let browse = size::LEVEL_CARD.min(width);
-                kit::bar::same_line_with_room(ui, browse + space::edge());
-                ui.set_cursor_screen_pos([x + width - browse, ui.cursor_screen_pos()[1]]);
-                let tip = Tip::new("Browse", "Chooses a source on this device");
-                Combo::new("open-browse",tip,"Browse",browse).icon(Icon::Disc).list(ui, || {
-                    for (id,label,ask) in [("disc","Disc image",Ask::Disc),("folder","Folder",Ask::Folder),("maps","Map files",Ask::Files),("package","Package",Ask::Package)] {
-                        if MenuRow::new(id,label).does("Browses files on this device").show(ui) { asked = Some(ask); }
-                    }
-                });
+                if open_tools(ui, d.width(), &mut self.kind, &mut asked) { d.select(0); }
                 let query = self.query.to_lowercase();
                 match self.kind {
                     0 => if let Some(disc) = &app.start.disc {
@@ -104,4 +90,43 @@ impl Open {
         });
         if let Some(ask) = asked { app.start.ask(ask); }
     }
+}
+
+fn open_tools(ui: &Ui, width: f32, kind: &mut usize, asked: &mut Option<Ask>) -> bool {
+    let kinds = ["Levels", "Tags", "Packages", "Recent"];
+    let tips = ["Levels on the disc", "Tags in the level", "Local packages", "Remembered source"];
+    let browse = Len::Part { share: 0.5, least: 0.0, most: size::LEVEL_CARD };
+    let mut changed = false;
+    kit::layout::column_wide(ui, width, |column| {
+        column.put(|width| {
+            across(ui, [width, size::TOOL], &[Len::REST, browse], space::edge(), |n, cell| {
+                if n == 0 {
+                    if let Some(i) = kit::tabs::choice(ui, "Show", &kinds, &tips, "open-kinds", *kind, cell.width()) {
+                        *kind = i;
+                        changed = true;
+                    }
+                } else {
+                    browse_sources(ui, cell.width(), asked);
+                }
+            });
+        });
+        column.space(space::edge());
+    });
+    changed
+}
+
+fn browse_sources(ui: &Ui, width: f32, asked: &mut Option<Ask>) {
+    let tip = Tip::new("Browse", "Chooses a source on this device");
+    Combo::new("open-browse", tip, "Browse", width).icon(Icon::Disc).list(ui, || {
+        for (id, label, ask) in [
+            ("disc", "Disc image", Ask::Disc),
+            ("folder", "Folder", Ask::Folder),
+            ("maps", "Map files", Ask::Files),
+            ("package", "Package", Ask::Package),
+        ] {
+            if MenuRow::new(id, label).does("Browses files on this device").show(ui) {
+                *asked = Some(ask);
+            }
+        }
+    });
 }
