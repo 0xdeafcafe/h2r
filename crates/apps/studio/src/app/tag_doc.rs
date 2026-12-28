@@ -2993,6 +2993,12 @@ impl TagDoc {
         self.loaded.as_ref().map_or(&[], |l| &l.new_strings)
     }
 
+    /// The same, with the index of the first: what a map that is read with
+    /// the edits laid over it needs ([`map::Map::add_strings`]).
+    pub(crate) fn strings_from(&self) -> (usize, Vec<String>) {
+        self.loaded.as_ref().map_or_else(Default::default, |l| (l.strings.len(), l.new_strings.clone()))
+    }
+
     /// The map's strings and those added that match `query`, best first,
     /// at most `limit` ([`strings::find`]): what a string ID box suggests
     /// and `tag.choices` lists. Empty with no map open.

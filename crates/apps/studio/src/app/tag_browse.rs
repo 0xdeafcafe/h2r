@@ -119,6 +119,9 @@ enum At {
 pub(crate) struct ShownMap {
     at: At,
     patches: Vec<(u32, Vec<u8>)>,
+    /// The names the edits added, and the index of the first
+    /// ([`TagDoc::strings_from`]).
+    strings: (usize, Vec<String>),
     /// The models brought in, built into it.
     models: Option<Arc<BroughtMap>>,
     /// The unsaved shapes, written into it.
@@ -130,7 +133,7 @@ pub(crate) struct ShownMap {
 impl ShownMap {
     /// The map of `source`, as it is there.
     pub(crate) fn of(source: scenario_edit::MapSource) -> Self {
-        Self { at: At::Open(source), patches: Vec::new(), models: None, shapes: None, painting: Painting::default() }
+        Self { at: At::Open(source), patches: Vec::new(), strings: Default::default(), models: None, shapes: None, painting: Painting::default() }
     }
 
     /// The same with what is painted on its pictures, and with the pictures
@@ -152,19 +155,25 @@ impl ShownMap {
 
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
+        let (first, names) = self.strings.clone();
         let ((r, region, name), files) = self.reader()?;
-        Ok((open_reader(r, region, &name)?, files))
+        let mut map = open_reader(r, region, &name)?;
+        map.add_strings(first, &names);
+        Ok((map, files))
     }
 
     /// The same, for the game's own loader.
     pub(crate) fn open_native(self) -> Result<(NativeMap, assets::ResourceFiles), String> {
+        let (first, names) = self.strings.clone();
         let ((r, region, name), files) = self.reader()?;
         let r: Box<dyn MapReader> = Box::new(r);
         let map = match region {
             None => Map::from_reader(r),
             Some((base, len)) => Map::from_region(r, base, len),
         };
-        Ok((map.map_err(|e| format!("{name}: {e}"))?, files))
+        let mut map = map.map_err(|e| format!("{name}: {e}"))?;
+        map.add_strings(first, &names);
+        Ok((map, files))
     }
 
     fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
@@ -492,7 +501,10 @@ impl App {
     /// file until the save appends it). The Shader tab's read and preview
     /// read through it (docs/apps/studio/rich-editors.md, "Shaders").
     pub fn open_shown_map_edited(&self) -> Result<AnyMap, String> {
-        open_edited(|| self.drawn_reader(), self.shown_tags().patches())
+        let mut map = open_edited(|| self.drawn_reader(), self.shown_tags().patches())?;
+        let (first, names) = self.shown_tags().strings_from();
+        map.add_strings(first, &names);
+        Ok(map)
     }
 
     /// [`Self::shown_reader`] with the models brought in built into the map
@@ -516,7 +528,7 @@ impl App {
     /// laid over it as [`Self::open_shown_map_edited`] has them.
     pub(crate) fn shown_map(&self) -> Result<ShownMap, String> {
         let doc = self.shown_tags();
-        Ok(ShownMap { patches: doc.patches(), models: doc.brought().cloned(), ..self.shown_disc_map()? })
+        Ok(ShownMap { patches: doc.patches(), strings: doc.strings_from(), models: doc.brought().cloned(), ..self.shown_disc_map()? })
     }
 
     /// The shown map for a worker to read directly from the source.
@@ -525,7 +537,7 @@ impl App {
         let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
         let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
         let at = At::File { path, region, files: source_raw_files(src, &b.map) };
-        Ok(ShownMap { at, patches: Vec::new(), models: None, shapes: None, painting: Painting::default() })
+        Ok(ShownMap { at, patches: Vec::new(), strings: Default::default(), models: None, shapes: None, painting: Painting::default() })
     }
 
     /// The map of the open level for a worker, as it is on the disc.

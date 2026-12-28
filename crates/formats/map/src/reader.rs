@@ -297,6 +297,16 @@ impl<R: Read + Seek> Map<R> {
     pub fn strings(&self) -> &[Option<String>] {
         &self.strings
     }
+    /// Names an edit gave the map that are not in its file yet, from string
+    /// index `first`. A name the file has at its place stays.
+    pub fn add_strings(&mut self, first: usize, names: &[String]) {
+        if self.strings.len() < first + names.len() && !names.is_empty() {
+            self.strings.resize(first + names.len(), None);
+        }
+        for (place, name) in self.strings.iter_mut().skip(first).zip(names) {
+            place.get_or_insert_with(|| name.clone());
+        }
+    }
     /// Translate index-header/group/tag-table addresses (primary magic).
     pub fn index_space(&self) -> AddressSpace {
         self.index_space
