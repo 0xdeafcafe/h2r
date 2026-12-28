@@ -45,9 +45,9 @@ use super::map_pack::Picture;
 pub(super) use files::is_made;
 pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
 pub use editing::Editing;
-pub use game::KindDefaults;
+pub use game::{KindDefaults, TakeMeasure};
 pub use rich::CompareSide;
-pub use look::{Lines, Look};
+pub use look::{Lines, Look, PlaySpeed, SoundPage};
 pub use looping::{Round, rounds};
 use looping::{Around, PARTS};
 #[cfg(not(feature = "native"))]

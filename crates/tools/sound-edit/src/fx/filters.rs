@@ -41,6 +41,16 @@ impl Biquad {
         z[1] = flush(self.b[2] * x - self.a[1] * y);
         y
     }
+
+    fn response_db(&self, hz: f64, rate: u32) -> f64 {
+        let w = TAU * hz / f64::from(rate);
+        let (s1, c1) = w.sin_cos();
+        let (s2, c2) = (2.0 * w).sin_cos();
+        let power = |[b0, b1, b2]: [f64; 3]| {
+            (b0 + b1 * c1 + b2 * c2).powi(2) + (b1 * s1 + b2 * s2).powi(2)
+        };
+        10.0 * (power(self.b) / power([1.0, self.a[0], self.a[1]])).max(1.0e-24).log10()
+    }
 }
 
 /// A dying filter stops, rather than running on tiny numbers.
@@ -121,6 +131,15 @@ fn band(band: &Band, rate: u32) -> Biquad {
     }
 }
 
+/// The transfer function of the same bands the live mixer applies.
+pub fn eq_response_db(bands: &[Band], rate: u32, frequencies_hz: &[f64]) -> Vec<f64> {
+    let sections = Biquads::eq(bands, rate);
+    frequencies_hz
+        .iter()
+        .map(|&hz| sections.0.iter().map(|section| section.response_db(hz, rate)).sum())
+        .collect()
+}
+
 impl Processor for Biquads {
     fn process(&mut self, buf: &mut [f32]) {
         for frame in buf.as_chunks_mut::<2>().0 {
@@ -132,5 +151,19 @@ impl Processor for Biquads {
                     .fold(x, |x, section| section.tick(side, x)) as f32;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_response_uses_the_bell_gain_at_its_centre() {
+        let band = Band { shape: BandShape::Peak, hz: 1000.0, gain_db: -9.0, q: 1.0 };
+        let [near_dc, centre, above]: [f64; 3] = eq_response_db(&[band], 48_000, &[20.0, 1000.0, 16_000.0]).try_into().unwrap();
+        assert!(near_dc.abs() < 0.1);
+        assert!((centre + 9.0).abs() < 1.0e-8);
+        assert!(above.abs() < 0.1);
     }
 }

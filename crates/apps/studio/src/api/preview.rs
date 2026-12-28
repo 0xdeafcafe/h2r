@@ -227,6 +227,10 @@ impl Preview {
         }?;
         app.preview.focus_game = true;
         app.preview.last_job = result["id"].as_u64();
+        app.preview.sound_job = match doc {
+            crate::app::shell::Doc::Sound(id) => Some((id, app.session.world_rev())),
+            _ => None,
+        };
         app.preview.report = app.preview.last_job.map(|_| result.clone());
         app.info(format!("Preview in game: {}", app.doc_title(doc)));
         Ok(result)

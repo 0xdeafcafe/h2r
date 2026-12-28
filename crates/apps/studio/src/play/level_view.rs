@@ -1496,7 +1496,7 @@ impl App {
     /// A headless client may read the finished pictures between shell
     /// frames. The view and the API drain the same worker's replies.
     pub(crate) fn refresh_bsp_pictures(&mut self) {
-        if self.scenario_bsps().len() < 2 {
+        if self.scenario_bsps().is_empty() || (self.scenario_bsps().len() == 1 && self.bsp_atlas().is_none()) {
             self.bsp_cache = Default::default();
             return;
         }

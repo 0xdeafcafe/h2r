@@ -27,12 +27,54 @@ impl Lines {
     }
 }
 
+/// The sound's authoring page. Visiting Record does not arm a microphone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundPage {
+    #[default]
+    Edit,
+    Record,
+    Game,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaySpeed {
+    Half,
+    ThreeQuarters,
+    #[default]
+    Normal,
+    OneAndAHalf,
+    Double,
+}
+
+impl PlaySpeed {
+    pub const ALL: [Self; 5] = [Self::Half, Self::ThreeQuarters, Self::Normal, Self::OneAndAHalf, Self::Double];
+
+    pub const fn factor(self) -> f64 {
+        match self {
+            Self::Half => 0.5,
+            Self::ThreeQuarters => 0.75,
+            Self::Normal => 1.0,
+            Self::OneAndAHalf => 1.5,
+            Self::Double => 2.0,
+        }
+    }
+}
+
 /// How a sound is looked at.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Look {
+    pub page: SoundPage,
+    pub pencil: bool,
+    pub free: bool,
+    pub speed: PlaySpeed,
+    /// A percentage requested by the API, applied on the next Edit frame.
+    pub zoom_request: Option<f32>,
     pub lines: Lines,
     /// The tracks that show a spectrogram.
     pub spectrograms: BTreeSet<u64>,
+    /// Tracks that show the waveform above their spectrogram.
+    pub spectrogram_with_wave: BTreeSet<u64>,
     /// How frequencies are spread up one.
     pub scale: Scale,
 }

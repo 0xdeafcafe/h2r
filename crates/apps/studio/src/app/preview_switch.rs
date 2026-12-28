@@ -49,6 +49,8 @@ pub struct PreviewSwitch {
     pub ask: Option<Doc>,
     /// The id of the last job a click started.
     pub last_job: Option<u64>,
+    /// The editor document and level when a sound preview was requested.
+    pub(crate) sound_job: Option<(u64, u64)>,
     pub report: Option<Value>,
     pub focus_game: bool,
 }

@@ -5,6 +5,7 @@ pub use automation::EffectPoint;
 mod denoise;
 mod dynamics;
 mod filters;
+pub use filters::eq_response_db;
 mod long;
 mod rich;
 mod sample_edit;

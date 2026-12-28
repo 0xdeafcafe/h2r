@@ -512,6 +512,8 @@ impl Game {
             let answer = self.call(method, params.clone())?;
             self.out.insert("applied".into(), answer);
         }
+        let instance = self.out.get("applied").and_then(|answer| hex_of(&answer["instance"]));
+        let mut take = None;
         let mut meter = Meter::default();
         let end = Instant::now() + Duration::from_secs_f64(seconds);
         let mut first = true;
@@ -522,12 +524,18 @@ impl Game {
             let voices = client
                 .call(agent_proto::method::AUDIO_VOICES, Value::Null)
                 .map_err(|e| format!("audio.voices: {e}"))?;
+            if take.is_none() && let Some(instance) = &instance {
+                take = observed_take(&voices, instance);
+            }
             meter.add(&voices);
             std::thread::sleep(every.saturating_sub(started.elapsed()));
         }
         self.note(format!("audio.voices x{}", meter.samples));
         let loops = self.read(agent_proto::method::AUDIO_LOOPS, Value::Null);
         let mut audio = meter.report(seconds);
+        if let Some((range, permutation)) = take {
+            audio["take"] = json!({"range": range, "permutation": permutation});
+        }
         audio["loops"] = loops
             .as_ref()
             .and_then(|l| l["loops"].as_array())
@@ -699,6 +707,20 @@ impl Game {
         self.read(agent_proto::host_shot::method::SHOT, params)
             .map(|r| ("host.screenshot", r))
     }
+}
+
+/// Match the instance returned by audio.play to the selected take in the
+/// feeder, even if its clip is still being decoded.
+fn observed_take(sample: &Value, instance: &str) -> Option<(u64, u64)> {
+    let pending = sample["pending_sounds"].as_array().into_iter().flatten();
+    let voices = sample["voices"].as_array().into_iter().flatten();
+    pending.chain(voices.flat_map(|voice| voice["sounds"].as_array().into_iter().flatten()))
+        .find_map(|sound| {
+            if hex_of(&sound["handle"]).as_deref() != Some(instance) {
+                return None;
+            }
+            Some((sound["range"].as_u64()?, sound["permutation"].as_u64()?))
+        })
 }
 
 /// A tag datum as 8 lower-case hex digits (`0xE1230045`, `e1230045`, or a

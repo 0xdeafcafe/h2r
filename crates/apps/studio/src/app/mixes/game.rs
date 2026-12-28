@@ -1,14 +1,50 @@
 //! Settings read from the level's sound headers and playback rows. No samples
 //! are loaded to pick a reference format.
-use map::FourCC;
+use map::{FourCC, TagId};
 use serde::Serialize;
 use sound_edit::{GameFormat, SoundKind, Target};
+use sound_edit::mix::Mixer;
 use tags::repo::TagKey;
 use tags::sound::{Compression, Encoding, SoundHeader};
 
-use super::super::App;
+use super::super::{Action, App};
 use super::edit::Edit;
 use super::play::{CLASS_FAR, CLASS_NEAR, class_reach};
+
+/// One take's waveform and integrated loudness read from the editor mixer.
+pub struct TakeMeasure {
+    mixer: Mixer,
+    meter: audio::meter::Meter,
+    from: u64,
+    to: u64,
+    peaks: Vec<[i16; 2]>,
+}
+
+impl TakeMeasure {
+    /// A bounded amount of mixing and metering each frame. The take's full
+    /// duration is measured, independently of the size of the waveform.
+    pub fn step(&mut self) -> Option<(Vec<[i16; 2]>, audio::meter::Levels)> {
+        let at = self.mixer.position();
+        let frames = (self.to - at).min(4096) as usize;
+        if frames > 0 {
+            let mut block = [0.0; 8192];
+            let out = &mut block[..2 * frames];
+            self.mixer.render(out);
+            self.meter.add_f32(out);
+            let span = self.to - self.from;
+            let width = self.peaks.len() as u128;
+            for (i, frame) in out.as_chunks::<2>().0.iter().enumerate() {
+                let column = ((u128::from(at - self.from) + i as u128) * width / u128::from(span)) as usize;
+                let peak = &mut self.peaks[column];
+                for sample in frame {
+                    let pcm = (*sample * 32768.0).clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
+                    *peak = [peak[0].min(pcm), peak[1].max(pcm)];
+                }
+            }
+        }
+        (self.mixer.position() == self.to).then(|| (std::mem::take(&mut self.peaks), self.meter.levels()))
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct KindDefaults {
@@ -55,6 +91,114 @@ fn reach(
 }
 
 impl App {
+    /// Whether a level plan can still receive its rendered picture.
+    #[cfg(feature = "native")]
+    pub fn mix_game_map_pending(&self) -> bool {
+        self.areas.rendered.pictures.error().is_none()
+    }
+
+    #[cfg(not(feature = "native"))]
+    pub fn mix_game_map_pending(&self) -> bool {
+        false
+    }
+
+    /// Full mixed duration, with effect tails, when all tracks are ready.
+    pub fn mix_game_mix_end(&self, id: u64) -> Option<u64> {
+        let mix = self.mixes.get(id).ok()?;
+        let mixer = mix.mixer()?;
+        (!mixer.catching_up()).then(|| mixer.frames())
+    }
+
+    /// Start measuring a stretch of the edited mix without moving playback.
+    pub fn mix_game_measure_take(&self, id: u64, from: u64, to: u64, columns: usize) -> Option<TakeMeasure> {
+        let mix = self.mixes.get(id).ok()?;
+        let mut mixer = mix.mixer()?.clone();
+        if mixer.catching_up() || from >= to || to > mixer.frames() {
+            return None;
+        }
+        mixer.seek(from).ok()?;
+        let meter = audio::meter::Meter::new(2, mix.rate());
+        Some(TakeMeasure { mixer, meter, from, to, peaks: vec![[0, 0]; columns.max(1)] })
+    }
+
+    /// Concurrency and take history come from the sound class of a level.
+    pub fn mix_game_class_limits(&self, class: u8) -> Option<(i16, bool)> {
+        let doc = self.shown_tags();
+        let tag = doc.tags().iter().find(|t| t.group == FourCC(*b"sncl"))?.id;
+        let field = |name| {
+            let path = format!("sound_classes[{class}].{name}");
+            let at = super::super::tag_api::addr(doc, tag, &path).ok()?;
+            doc.read(tag, at.at, at.len)?.try_into().ok()
+        };
+        let max = i16::from_le_bytes(field("maximum_sounds_per_tag")?);
+        let flags = u16::from_le_bytes(field("flags")?);
+        Some((max, flags & (1 << 5) == 0))
+    }
+
+    /// The device transitions whose stored tag references name this sound.
+    pub fn mix_game_device_events(&self, device: TagId, sound: TagId) -> Vec<&'static str> {
+        let doc = self.shown_tags();
+        let Some(tag) = doc.tag(device).filter(|tag| matches!(&tag.group.0, b"mach" | b"ctrl")) else { return Vec::new() };
+        let reads = |offset| {
+            doc.read(device, tag.address + offset + 4, 4)
+                .and_then(|bytes| bytes.try_into().ok())
+                .map(u32::from_le_bytes) == Some(sound.0)
+        };
+        [
+            (0xdc, "It starts to open"),
+            (0xe4, "It starts to close"),
+            (0xec, "It has opened"),
+            (0xf4, "It has closed"),
+            (0xfc, "It loses power"),
+            (0x104, "It gets power"),
+            (0x110, "Its delay ends"),
+        ].into_iter().filter_map(|(offset, name)| reads(offset).then_some(name)).collect()
+    }
+
+    /// The last completed paired-game preview sample for this sound.
+    #[cfg(feature = "native")]
+    pub fn mix_game_observed_take(&self, id: u64) -> Option<(u64, usize, usize)> {
+        if self.preview.sound_job != Some((id, self.session.world_rev())) {
+            return None;
+        }
+        let plan = self.game_preview(crate::app::shell::Doc::Sound(id)).ok()?;
+        let report = self.preview.report.as_ref()?;
+        if report["state"] != "done" || report["what"] != plan.what
+            || report["target"].as_str() != plan.target.as_deref()
+        {
+            return None;
+        }
+        let take = &report["audio"]["take"];
+        Some((report["id"].as_u64()?, take["range"].as_u64()? as usize, take["permutation"].as_u64()? as usize))
+    }
+
+    #[cfg(not(feature = "native"))]
+    pub fn mix_game_observed_take(&self, _id: u64) -> Option<(u64, usize, usize)> {
+        None
+    }
+
+    /// The open disc's levels, in their picker order. The browser has one
+    /// open level and its source picker manages changing it.
+    #[cfg(feature = "native")]
+    pub fn mix_game_levels(&self) -> Vec<String> {
+        self.maps().to_vec()
+    }
+
+    #[cfg(not(feature = "native"))]
+    pub fn mix_game_levels(&self) -> Vec<String> {
+        self.loaded_map().into_iter().map(str::to_owned).collect()
+    }
+
+    #[cfg(feature = "native")]
+    pub fn mix_game_level_action(&self, name: &str) -> Option<Action> {
+        self.maps().iter().any(|map| map == name).then(|| Action::SelectMap(name.to_owned()))
+    }
+
+    #[cfg(not(feature = "native"))]
+    pub fn mix_game_level_action(&self, _name: &str) -> Option<Action> {
+        None
+    }
+
     /// Finds a sound in the open level of this kind. An explicit reference
     /// must be one of the kind's classes. Otherwise prefer a writable format,
     /// then the first class listed for the kind and the first path by name.
@@ -109,6 +253,7 @@ impl App {
         let mix = self.mixes.get(id)?;
         let mut target = mix.project().target.clone().unwrap_or_else(|| Target::new(&mix.new_path()));
         target.kind = Some(defaults.kind);
+        target.kind_reference = Some(defaults.reference.clone());
         target.class = Some(defaults.class.clone());
         // Equal distances in a class are meaningful, but are left to the
         // class flags rather than written as a custom attenuation ramp.
@@ -119,6 +264,18 @@ impl App {
             "Studio cannot write {} {}. Choose an Xbox ADPCM format or another reference sound",
             defaults.encoding, defaults.compression
         ))?);
+        self.mix_edit(id, Edit::Target(Some(target)), None).map(drop)
+    }
+
+    /// Declare a sound kind without copying any reference playback values.
+    pub fn mix_declare_kind(&mut self, id: u64, kind: Option<SoundKind>) -> Result<(), String> {
+        let mix = self.mixes.get(id)?;
+        let mut target = mix.project().target.clone().unwrap_or_else(|| Target::new(&mix.new_path()));
+        target.kind = kind;
+        target.kind_reference = None;
+        if let Some(kind) = kind {
+            target.class = kind.classes().first().map(|name| (*name).to_owned());
+        }
         self.mix_edit(id, Edit::Target(Some(target)), None).map(drop)
     }
 

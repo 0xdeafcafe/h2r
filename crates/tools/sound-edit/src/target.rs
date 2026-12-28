@@ -40,6 +40,9 @@ pub struct Target {
     /// The kind that supplied the starting values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<SoundKind>,
+    /// The reference sound on the disc from which the kind was filled in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind_reference: Option<String>,
     /// The rate and channel layout the package should write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<GameFormat>,
