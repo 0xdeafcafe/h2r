@@ -22,7 +22,7 @@ impl Provider for PlayCheckApi {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
             def(START, "Start a headless play check of installed Halo 1, Halo 2 and Halo 3 levels. The state method gives each verdict as it arrives.",
-                r#"{"game?":"halo1|halo2|halo3","level?":"string","only?":"opens|faults|spawns|walk|vehicles|weapons|grenades|devices|powerups|matches|campaign|performance","physics?":"halo1|halo2|halo3","out?":"directory","image?":"directory with the prebuilt game"}"#,
+                r#"{"game?":"halo1|halo2|halo3","level?":"string","levels?":["qualified level"],"only?":"opens|faults|spawns|walk|vehicles|weapons|grenades|devices|powerups|matches|campaign|performance","physics?":"halo1|halo2|halo3","out?":"directory","image?":"directory with the prebuilt game"}"#,
                 STATE_RESULT, r#"{"game":"halo1","level":"bloodgulch","only":"vehicles"}"#),
             def(STATE, "Read the current run, or include one level's latest saved result by naming its game and level.",
                 r#"{"game?":"halo1|halo2|halo3","level?":"string"}"#,
@@ -62,9 +62,19 @@ fn start(app: &mut App, p: &P<'_>) -> Reply {
     if let Some(only) = only && Group::parse(only).is_none() {
         return Err(err(code::INVALID_PARAMS, format!("No check group is named {only}.")));
     }
+    let levels = match p.0.get("levels") {
+        None => Vec::new(),
+        Some(value) => serde_json::from_value::<Vec<String>>(value.clone())
+            .map_err(|_| err(code::INVALID_PARAMS, "levels must be a list of qualified level names"))?,
+    };
+    let level = p.opt_str("level")?.map(str::to_owned);
+    if level.is_some() && !levels.is_empty() {
+        return Err(err(code::INVALID_PARAMS, "Give either level or levels."));
+    }
     let spec = Spec {
         game: source.map(|game| game.name().to_owned()),
-        level: p.opt_str("level")?.map(str::to_owned),
+        level,
+        levels,
         only: only.map(str::to_owned),
         physics: p.opt_str("physics")?.map(game).transpose()?.map(|game| game.name().to_owned()),
         out: p.opt_str("out")?.map(PathBuf::from),

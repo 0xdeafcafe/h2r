@@ -27,7 +27,7 @@ static HELP: Help = Help {
     commands: &[],
     options: &[
         ("--game <GAME>", "check only Halo 1, Halo 2 or Halo 3"),
-        ("--level <NAME>", "a level stem or qualified name"),
+        ("--level <NAME>", "a level stem or qualified name, repeat to select several"),
         (
             "--only <CHECK>",
             "opens, faults, spawns, walk, vehicles, weapons, grenades, devices, powerups, matches, campaign or performance",
@@ -61,14 +61,14 @@ struct Config {
     image: PathBuf,
     out: PathBuf,
     game: Option<Game>,
-    level: Option<String>,
+    levels: Vec<String>,
     only: Option<Group>,
     physics: Option<Game>,
 }
 
 fn options(args: Vec<String>) -> Result<Config> {
     let (mut disc, mut data, mut image, mut out) = (None, None, None, None);
-    let (mut game, mut level, mut only, mut physics) = (None, None, None, None);
+    let (mut game, mut levels, mut only, mut physics) = (None, Vec::new(), None, None);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut next = || {
@@ -81,7 +81,7 @@ fn options(args: Vec<String>) -> Result<Config> {
             "--image" => image = Some(PathBuf::from(next()?)),
             "--out" => out = Some(PathBuf::from(next()?)),
             "--game" => game = Some(game_arg(&next()?)?),
-            "--level" => level = Some(next()?),
+            "--level" => levels.push(next()?),
             "--physics" => physics = Some(game_arg(&next()?)?),
             "--only" => {
                 let name = next()?;
@@ -106,7 +106,7 @@ fn options(args: Vec<String>) -> Result<Config> {
         image,
         out,
         game,
-        level,
+        levels,
         only,
         physics,
     })
@@ -254,14 +254,20 @@ fn levels(cfg: &Config) -> Result<Vec<Level>> {
             kind: kind(entry.kind),
         });
     }
-    if let Some(name) = &cfg.level {
-        let name = name.trim().trim_end_matches(".map");
-        levels.retain(|level| {
+    if !cfg.levels.is_empty() {
+        let matches = |level: &Level, name: &str| {
+            let name = name.trim().trim_end_matches(".map");
             level.name.eq_ignore_ascii_case(name)
                 || level.load_name.eq_ignore_ascii_case(name)
                 || (level.game != Game::Halo2
                     && format!("{}_{}", level.game.name(), level.name).eq_ignore_ascii_case(name))
-        });
+        };
+        for name in &cfg.levels {
+            if !levels.iter().any(|level| matches(level, name)) {
+                bail!("no installed level matches {name:?}");
+            }
+        }
+        levels.retain(|level| cfg.levels.iter().any(|name| matches(level, name)));
     }
     levels.sort_by(|a, b| a.game.cmp(&b.game).then_with(|| a.name.cmp(&b.name)));
     if levels.is_empty() {

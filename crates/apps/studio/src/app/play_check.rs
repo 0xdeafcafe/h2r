@@ -22,6 +22,7 @@ const READ_EVERY: Duration = Duration::from_millis(250);
 pub(crate) struct Spec {
     pub game: Option<String>,
     pub level: Option<String>,
+    pub levels: Vec<String>,
     pub only: Option<String>,
     pub physics: Option<String>,
     pub out: Option<PathBuf>,
@@ -261,6 +262,9 @@ impl App {
         }
         if let Some(image) = spec.image {
             command.arg("--image").arg(image);
+        }
+        for level in spec.levels {
+            command.arg("--level").arg(level);
         }
         let child = command.spawn().map_err(|why| format!("Could not start the play check. {why}."))?;
         self.play_check.runner = Some(Runner { child, stopping: false, new_report: false });
