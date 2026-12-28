@@ -260,6 +260,7 @@ fn the_held_launcher_is_matched_with_the_one_in_the_hands() -> Result<()> {
         app.wrap_two(&target).ok_or_else(|| anyhow!("the launcher has one model"))?
     };
     assert!(two.hands && two.same, "both wear one picture");
+    assert!(two.faces.map_err(why)? > 0, "the held model has faces");
 
     let fits = app.pack_widths(tag, &laid).map_err(why)?;
     note(&format!("the launcher's grip in the hands, to be packed: {fits:?}"));

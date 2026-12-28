@@ -134,7 +134,7 @@ fn match_other(app: &mut App, p: &P) -> Reply {
 fn two(app: &mut App, tag: map::TagId) -> Value {
     let Ok(target) = app.model_setup(tag).map(|s| s.target) else { return Value::Null };
     let (Some(two), Some(other)) = (app.wrap_two(&target), target.other) else { return Value::Null };
-    json!({ "shows": if two.hands { "hands" } else { "held" }, "other": tag_ref(app.shown_tags(), other), "same_picture": two.same, "match_off": two.off })
+    json!({ "shows": if two.hands { "hands" } else { "held" }, "other": tag_ref(app.shown_tags(), other), "same_picture": two.same, "other_faces": two.faces.as_ref().ok(), "faces_off": two.faces.as_ref().err(), "match_off": two.off })
 }
 
 fn set(app: &mut App, p: &P) -> Reply {
