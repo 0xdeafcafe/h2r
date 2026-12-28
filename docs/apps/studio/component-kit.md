@@ -254,7 +254,7 @@ bar can open the same rows from its **Preview settings** button.
 | `.fm.ed` `.fm.gd` | Change bar | 2 wide at −5, top and bottom 2, info or gold | 2 in the label lead, 2 clear above and below, info or gold | `form.rs:55` |
 | `.lv` `.lv.a1` `.lv.a2` `.lv.a3` `.lv.a4` | Nesting | 4 outer margin, 3 rail and 5 inset. 3f7fb5, 5c9a50, b98a3a, 8a6fc0 | 8 per level, rail 3, four colours. Inner rail differs from its parent | `form.rs:307`, `tokens.rs:45` |
 | `.crumb` | Navigation | Gap 2, words padded 4 | Clickable words with 12 separator space. Middle folds into a 32 menu at narrow widths | `form.rs:453`, `form.rs:508` |
-| `.list` | Nested list | 2b2b2f, 1 field line | 1 frame, 5 × 12 grip, 20 number column, 28 footer | `list.rs:275`, `list.rs:493` |
+| `.list` | Nested list | 2b2b2f, 1 field line | 1 frame, 20 pt rows in the picker or side, 5 × 12 grip | `list.rs`, `list/title.rs` |
 | `.rw` `.rw .ar` `.rw .n` | Row | 20, 4 gap, 16 arrow, right inset 8, note dim and flush right | Full width, 16 indent, arrow in 20, 8 right, trailing action gets its own target | `row.rs:208` |
 | `.rw.h` `.rw.i` `.rw.o` `.rw.x` | States | 2f2f33 hover, idle 3f3f46, selected 2a76c9, white and e6f1fd, off text with 45% art | Same, press uses selected ink. Disabled rows suppress hover and focus. Read-only data can remain selectable | `row.rs:13`, `row.rs:46` |
 | `.rw.hd` `.hdr` | Small heading | 20 dim, 8 sides. Window and 1 line for hd | Group label 20, x + 8. Sortable column headings use the taller table head | `row.rs:322` |
@@ -987,25 +987,40 @@ Preview, Model, the clip and the rig, Effect, Material, Picture and Lips.
 
 ### Lists of entries
 
-A tag block shows its entries as a list, then the picked entry's fields.
+A tag block has one title bar and the fields of one entry in the same
+box (`ui/kit/list/title.rs`, `fields/block_bar.rs`). The name folds the
+box. **Add** and **More** stay on the right. **More**, a right click on
+the bar and a row's context menu offer the list and entry commands.
 
-- The bar has add, insert, copy, paste, duplicate and delete. They work on
-  every picked row, on one entry or many, and between tags of one kind.
-- A row shows the entry's number, its name and the two facts that tell it
-  from its neighbours.
-- In `ui/kit/list.rs`, Shift extends the pick through matching entries.
-  Command or Ctrl toggles one entry. Select All takes the matches. A
-  right click inside the pick keeps it and makes that row current. A
-  right click elsewhere picks the row first. Paste goes after the
-  current entry. Reordering needs the full, unfiltered order.
-- **Go to #** uses the number on the row. An invalid number stays in the
-  box and a notice gives the range.
-- The first few entries show, six at most. A longer list ends in **Show all 23**, a
-  search and a box that jumps to a number. Shown in full it scrolls in its own
-  frame, twenty rows high, with only the rows in sight drawn. Its height drags
-  and is remembered for that list.
-- Moving or deleting an entry other fields point at by number changes those
-  numbers with it, in the same undo step, and says how many.
+| Entries and space | Where to pick |
+|---|---|
+| None | The title says **None** and has **Add**. No body |
+| One | The number and name are plain text |
+| 2–40, at least 720 pt wide, outside other entries | A 226 pt side beside the fields. Drag its edge to resize it for this list. It stays in view, scrolling after 12 rows |
+| Longer, narrower or inside an entry | The title holds a searchable drop-down, previous and next arrows and the position. The fact gives way first, then the position, then the name shortens with its full text on hover |
+
+Resizing keeps the pick. An edit that crosses 40 keeps the layout until
+the next opening. On the side, a wheel gesture stays with the list. A new
+gesture at the end can scroll the page.
+
+- Up and Down change entries, Tab goes to the first field. Type on the
+  side to jump by name. Enter or Alt+Down opens the drop-down.
+- The drop-down uses the kit combo's search (`ui/kit/field.rs`). It opens
+  at the current entry, at least 440 pt wide where space allows, with up
+  to 14 rows. Only visible rows need names. Searching reads more entries
+  each frame and shows the matches so far, with their count. A plain
+  number puts that entry first. Arrows, Page Up, Page Down, Home and End
+  move the highlight. Enter picks, Escape leaves the fields alone.
+- Both places use the rows in `ui/kit/list.rs`. Each shows the index,
+  name and one fact. Click to pick and close. Shift extends a range
+  through matches and Command or Ctrl toggles an entry, keeping the
+  picker open. The title says how many are picked.
+- Drag a grip in the unfiltered order to reorder the selection, or drop
+  on a compatible list's title to copy. Moving or deleting entries
+  updates index fields in the same undo step. Sorting the table leaves
+  the stored order alone.
+- The HUD's Pieces pane uses `BlockList::show_rows` with its own tools
+  and scrolling list.
 
 ### String IDs
 

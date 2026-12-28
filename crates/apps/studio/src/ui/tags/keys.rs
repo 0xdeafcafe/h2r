@@ -63,10 +63,15 @@ pub const TAG_PAGE: &[Key] = &[
     k("remove", "Delete the element", "\u{232b}"),
     k("move_up", "Move the element up", "\u{2325}\u{2191}"),
     k("list_open", "Open the list of entries", "⌥↓"),
-    k("move_down", "Move the picked entries down", "⇧⌥↓"),
-    k("list_table", "Show or hide the entry table", "⇧⌥T"),
-    k("list_sort", "Sort the table by name", "⇧⌥S"),
-    k("list_clear", "Delete all entries", "⇧⌥Delete"),
+    k("move_down", "Move the picked entries down", "⌥⇧↓"),
+    k("list_table", "Show or hide the entry table", "⌥⇧T"),
+    k("list_sort", "Sort the table by name", "⌥⇧S"),
+    k("list_copy", "Copy every entry", "⌥⇧C"),
+    k("list_paste", "Paste at the end", "⌥⇧V"),
+    k("list_over", "Paste over the current entry", "⌥⇧P"),
+    k("list_alone", "Open the entry alone", "⌥⇧O"),
+    k("list_bytes", "Show the entry in Bytes", "⌥⇧B"),
+    k("list_clear", "Delete all entries", "⌥⇧Delete"),
     k("play", "Toggle switch or play sound", "Space"),
 ];
 
@@ -167,7 +172,8 @@ mod tests {
         }
         for id in ["up", "down", "left", "right", "edit", "play", "next", "previous", "escape", "menu",
             "revert", "revert_disc", "section_up", "section_down", "jump", "scope", "find_next", "find_previous",
-            "add", "remove", "duplicate", "move_up", "move_down", "help"] {
+            "add", "remove", "duplicate", "move_up", "move_down", "list_open", "list_clear", "list_sort", "list_table",
+            "list_copy", "list_paste", "list_over", "list_alone", "list_bytes", "help"] {
             let page = TAG_PAGE.iter().find(|k| k.id == id).unwrap();
             assert!(data.iter().any(|r| glyphs(&r.chord) == page.keys), "{id}");
         }

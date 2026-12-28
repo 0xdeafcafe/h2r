@@ -254,35 +254,27 @@ header opens the element's bytes there with the selected field lit.
 
 ## Lists (blocks)
 
-A list is one bordered block (`fields/block_bar.rs` over the kit's
-`BlockList`): a header with its tools, a row for each entry, and under the
-rows the fields of the entry shown, one level further in. The path
-keeps the block and the open entry in sight as the fields scroll.
+The [kit list](component-kit.md#lists-of-entries) shows one entry's
+fields in the same box as its title (`fields/block_bar.rs`).
 
 ```text
- v Seats  23         [+] [insert] [duplicate] [delete] [copy] [paste]
-   0  warthog_d      driver     vehicle_drive
-   1  warthog_p      passenger  vehicle_ride       <- the entry shown
-   2  warthog_g      gunner     turret_g
-   ...
-   Show all 23       Find [      ]
- ┃ 1  warthog_p
- ┃   Label           [ warthog_p             ]
+ v Seats [1  warthog_p    Passenger v]  <  2 of 8  >     [+] […]
+ ┃ Label           [ warthog_p             ]
 ```
 
 | Part | Does |
 |---|---|
-| Header | A press folds the list. The count stands beside the name, with what it was (`4, was 3`) when it changed. Each tool says why it is off |
-| Rows | The index, the title and the first two facts that tell the entries apart. The first six show until **Show all**; typing a number goes to that entry |
-| Picking | A press shows an entry, Shift picks a run, ⌘ or Ctrl adds one. The tools act on what is picked |
-| Dragging | Moves the picked entries, with a line where they will land; ⌥ copies them. The keys do the same ([Keys](tag-editing.md#keys)) |
-| Header menu | **Paste at the end**, **Copy all**, **Delete all**, **Show as a table**, **Open alone**, **Show in Bytes** |
-| Entry menu | Cut, copy, paste, **Paste over**, insert, duplicate, delete, move, and **Compare with** on another entry than the one shown |
+| Title | Click the name to fold. **Add** appends an entry. Hover for the count and what changed |
+| Side | A list of 2–40 entries outside other entries has a resizable side when the box is at least 720 pt wide. Scroll past 12 rows or type to jump by name |
+| Drop-down | In other boxes, pick by number, name or fact. Enter picks the highlighted row, Escape closes. A single entry has plain text |
+| Picking | Shift picks a range, Command or Ctrl toggles one. The menu and keys act on the pick |
+| Dragging | Drag a grip to move the pick, hold Option to copy or drop on a compatible list's title. See [Keys](tag-editing.md#keys) |
+| **More** or right click on the bar or row | Insert, duplicate, cut, copy, paste, delete, move, **Copy all**, **Paste at the end**, **Paste over**, **Delete all**, **Show as a table**, **Sort by name**, **Open alone**, **Show in Bytes** and **Compare with** |
 
-An empty list is its header alone, still taking **Add** and paste.
+An empty list shows **None** and **Add**. Its title also takes paste.
 
 Element titles use the definition's `title=`, then a fixed text field,
-a string ID, a referenced tag's leaf name or the index. Equal titles
+a string ID, a referenced tag's leaf name or the index. In the table, equal titles
 gain the first differing field when one exists.
 
 **Show as a table** replaces the compact list for this block
@@ -290,8 +282,7 @@ gain the first differing field when one exists.
 index, title and cells, with `=0.65` for a value. Jump by index, sort
 without changing the real indices and choose fields in **Columns**.
 Drag a grip to reorder, drag a number beside its unit to edit it and
-hover a reference for its picture. The block keeps its tools and the
-heading of the selected entry above its fields.
+hover a reference for its picture. The list title stays above the table and the selected entry's fields.
 
 A list opens as its kind was last left until the tab chooses a fold state
 (`Settings::open_lists`, by group and path without indices, such as

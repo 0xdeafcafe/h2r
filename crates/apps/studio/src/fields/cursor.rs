@@ -28,6 +28,7 @@ pub(super) enum Place {
 const ROW_KEYS: &[&str] = &[
     "up", "down", "left", "right", "next", "previous", "section_up", "section_down", "escape", "edit",
     "menu", "play", "flags_return", "flags_escape", "revert", "revert_disc", "add", "remove", "duplicate", "move_up", "move_down",
+    "list_tab", "list_open", "list_table", "list_sort", "list_clear", "list_copy", "list_paste", "list_over", "list_alone", "list_bytes",
 ];
 
 #[derive(Clone, Default, Debug)]

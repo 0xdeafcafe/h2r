@@ -676,43 +676,48 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
         ui.same_line_with_spacing(0.0, 4.0);
         Number::new("turn-high", tip, each).unit("\u{b0} a second").ends([0.0, 360.0]).step(1.0, 0).show(ui, &mut 140.0);
     });
-    let [seats_open, seat_open, sounds_open, ..] = folds else { return };
+    let [seats_open, _, sounds_open, ..] = folds else { return };
     let on = s.seats.on;
     let mut picked = std::mem::take(&mut s.seats);
     let seats = |n: usize| Entry { name: SEATS[n].0.into(), facts: SEATS[n].1.into() };
-    let list = BlockList { paste_off: Some("Nothing is copied"), ..BlockList::new("kit-seats", "Seats", SEATS.len(), &seats) };
+    let off = Some("The example has a fixed set of entries");
+    let list = BlockList { off, ..BlockList::new("kit-seats", "Seats", SEATS.len(), &seats) };
     list.show(ui, &mut picked, seats_open, || {
-        let name = SEATS.get(on).map_or("Seat", |s| s.0);
-        form::section(ui, "kit-seat", name, "", seat_open, || {
-            let tip = Tip::new("Camera", "Where the camera looks from");
-            let camera = Vector { id: "seat-camera", tip, width: 0.0, speed: 0.01, decimals: 2, unit: "", steers: true, change: Change::None, off: None };
-            Property { id: "camera", tip, note: "x, y, z", value: "0.0, -1.8, 0.9", ..Property::default() }.form(ui, |w, name| {
-                let camera = Vector { width: w, ..camera };
-                camera.show(ui, &mut s.vector);
-                camera.drag_all(ui, name, &mut s.vector);
-            });
-            let tip = Tip::new("Entry marker", "Where on the model a player gets in");
-            let mut hit = None;
-            Property { id: "marker", tip, value: "driver", ..Property::default() }.form(ui, |w, _| {
-                let field = StringField { id: "marker", tip, value: &s.string, used: Some(41), stamp: 0, width: w, change: Change::None, off: None };
-                hit = field.show(ui, &mut s.typing, strings);
-            });
-            if let Some(StringHit::Set(new) | StringHit::New(new)) = hit {
-                s.string = new;
-            }
+        let tip = Tip::new("Label", "The name of this seat");
+        let name = SEATS[on].0;
+        Property { id: "label", tip, value: name, ..Property::default() }.form(ui, |_, _| field::note(ui, name));
+        let tip = Tip::new("Camera", "Where the camera looks from");
+        let camera = Vector { id: "seat-camera", tip, width: 0.0, speed: 0.01, decimals: 2, unit: "", steers: true, change: Change::None, off: None };
+        Property { id: "camera", tip, note: "x, y, z", value: "0.0, -1.8, 0.9", ..Property::default() }.form(ui, |w, name| {
+            let camera = Vector { width: w, ..camera };
+            camera.show(ui, &mut s.vector);
+            camera.drag_all(ui, name, &mut s.vector);
         });
+        let tip = Tip::new("Entry marker", "Where on the model a player gets in");
+        let mut hit = None;
+        Property { id: "marker", tip, value: "driver", ..Property::default() }.form(ui, |w, _| {
+            let field = StringField { id: "marker", tip, value: &s.string, used: Some(41), stamp: 0, width: w, change: Change::None, off: None };
+            hit = field.show(ui, &mut s.typing, strings);
+        });
+        if let Some(StringHit::Set(new) | StringHit::New(new)) = hit {
+            s.string = new;
+        }
     });
     s.seats = picked;
     let sounds = |n: usize| Entry {
         name: format!("{}_{n}", ["engine_idle", "engine_low", "engine_high", "tyre_dirt", "tyre_grass", "horn"][n % 6]),
         facts: ["Looping", "Once"][usize::from(n % 6 == 5)].into(),
     };
-    let list = BlockList::new("kit-sounds", "Sounds", 128, &sounds);
-    list.show(ui, &mut s.sounds, sounds_open, || ());
+    let list = BlockList { off, ..BlockList::new("kit-sounds", "Sounds", 5000, &sounds) };
+    let sound = sounds(s.sounds.on);
+    list.show(ui, &mut s.sounds, sounds_open, || {
+        let tip = Tip::new("Name", "The sound that plays");
+        Property { id: "sound-name", tip, value: &sound.name, ..Property::default() }.form(ui, |_, _| field::note(ui, &sound.name));
+    });
 }
 
-/// A seat, and the two facts that tell it from its neighbours.
-const SEATS: [(&str, &str); 3] = [("warthog_d", "Driver, left door"), ("warthog_g", "Gunner, back"), ("warthog_p", "Passenger, right door")];
+/// A seat and the role of its occupant.
+const SEATS: [(&str, &str); 3] = [("warthog_d", "Driver"), ("warthog_g", "Gunner"), ("warthog_p", "Passenger")];
 
 fn inspector(ui: &Ui, s: &mut Sample) {
     form::band(ui, "kit-transform", "Transform", "", &mut s.folds[5]);

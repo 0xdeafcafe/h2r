@@ -797,6 +797,11 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift_alt("Down"), X::TagData, "Move the picked entries down"),
     panel(shift_alt("T"), X::TagData, "Show or hide the entry table"),
     panel(shift_alt("S"), X::TagData, "Sort the table by name"),
+    panel(shift_alt("C"), X::TagData, "Copy every entry"),
+    panel(shift_alt("V"), X::TagData, "Paste at the end"),
+    panel(shift_alt("P"), X::TagData, "Paste over the current entry"),
+    panel(shift_alt("O"), X::TagData, "Open the entry alone"),
+    panel(shift_alt("B"), X::TagData, "Show the entry in Bytes"),
     panel(shift_alt("Delete"), X::TagData, "Delete all entries"),
     panel(shift("/"), X::TagData, "Every key"),
     // The Browser.

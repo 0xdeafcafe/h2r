@@ -288,7 +288,13 @@ number of the row, then the next row.
 | ⌘J | Filter sections, lists and fields in **Jump to** | |
 | ⌘F, ⌘G, ⇧⌘G | Find a field, next hit, previous hit | |
 | +, ⌫, ⌘D | Add, delete or duplicate on a list or element. On a reference ⌫ clears it | |
-| ⌥↑, ⌥↓ | Move the element up or down | |
+| ↑, ↓, Tab on a list | Show the previous or next entry, or edit the first field | Type a name to jump on the side |
+| Enter, ⌥↓ on a list | Open the picker | Move with arrows, Page Up, Page Down, Home or End. Enter picks and Esc cancels |
+| Insert, ⇧Insert | Insert below or above | |
+| ⌥↑, ⌥⇧↓ | Move picked entries up or down | |
+| ⌥⇧C, ⌥⇧V, ⌥⇧P | Copy all, paste at the end, paste over | |
+| ⌥⇧T, ⌥⇧S | Toggle the table or sort it by name | |
+| ⌥⇧O, ⌥⇧B, ⌥⇧Delete | Open alone, show in Bytes or delete all | |
 | ? | Open the page of every key | Type a question mark in text |
 
 Use Ctrl for ⌘ and Alt for ⌥ outside macOS. Buttons and
@@ -309,9 +315,9 @@ This rule covers every studio panel, not only the Tags tool (**Design**):
 3. **Filters and commands sit at the top.** A filter covers every list
    under it. The buttons that act on a list come before it. At most two
    fixed rows of them may stay pinned above the body.
-4. **A list with its own scroll has a height from its rows.** Only a
-   dialog or a popup has one: `min(rows, cap)` rows, the cap clamped to
-   the viewport.
+4. **A list with its own scroll has a height from its rows.** A dialog,
+   popup or side list shows up to its cap, limited by the viewport.
+   The side of a tag list shows at most 12 rows.
 
 `theme::panel_body`, `theme::bounded_list`, the tag page's panes (`theme::placed_pane`) and `theme::scroll_region` (a canvas, column or rail of its own) are the only callers
 of `child_window` in `ui/`. A panel whose whole content is one surface

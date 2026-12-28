@@ -2326,8 +2326,8 @@ mod tests {
         assert_eq!(speed["effect"]["id"], "not_known");
     }
 
-    /// A list opens on its entries, a row each, with the fields of the one
-    /// shown under them. Open alone from its menu shows that entry under
+    /// A list opens on the fields of one entry.
+    /// Open alone from its menu shows that entry under
     /// breadcrumbs, a crumb returns to the root, and Back restores the
     /// entry. Skipped without a wgpu adapter.
     #[test]
@@ -2357,28 +2357,34 @@ mod tests {
         assert_eq!(crate::app::tag_structure::list(&app.tags, tag_tests::weap_id(), "parts").unwrap().count, 2);
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")));
         h.step(&mut app, &click(&format!("Parts{}", part("")))).unwrap();
-        // A row for each entry under the header, whose tools stay on it.
         let find = |id: &str| h.scene.items.iter().find(|i| i.label.ends_with(id)).unwrap_or_else(|| panic!("{id}")).rect;
-        let (head, add, delete) = (find(&part("")), find(&tool(0)), find(&tool(6)));
-        let (first, second) = (find(&part("-0")), find(&part("-1")));
-        assert!(add[0] >= head[2] - 0.5 && add[1] >= head[1] && delete[3] <= head[3] + 0.5, "{head:?} {add:?} {delete:?}");
-        assert!(first[1] >= head[3] - 0.5 && second[1] >= first[3] - 0.5, "{head:?} {first:?} {second:?}");
+        let (head, add, more) = (find(&part("")), find(&tool(0)), find(&format!("##{list}-more")));
+        assert!(add[0] >= head[2] - 0.5 && add[1] >= head[1] && more[3] <= head[3] + 0.5, "{head:?} {add:?} {more:?}");
+        let rows = |h: &mut Headless, app: &mut App| {
+            if h.scene.find(&part("-0")).is_err() {
+                h.step(app, &click(&part("-pick"))).unwrap();
+                h.frames(app, 2).unwrap();
+            }
+        };
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
 
         // A press on a row shows its entry instead.
+        rows(&mut h, &mut app);
         h.step(&mut app, &click(&part("-1"))).unwrap();
         h.frames(&mut app, 2).unwrap();
         let open = drawn(&h);
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one entry shown");
+        rows(&mut h, &mut app);
         h.step(&mut app, &Step::Click(part("-0"), Button::Right)).unwrap();
         for row in ["###menu-entry-over", "###menu-entry-compare", "###menu-entry-cut", "###menu-Insert above"] {
             assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "{row} in the entry's menu");
         }
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        rows(&mut h, &mut app);
         h.step(&mut app, &click(&part("-1"))).unwrap();
-        h.step(&mut app, &Step::Click(part(""), Button::Right)).unwrap();
+        h.step(&mut app, &Step::Click(format!("Parts{}", part("")), Button::Right)).unwrap();
         for row in ["###menu-list-bytes", "###menu-list-copy", "###menu-list-paste", "###menu-list-table"] {
             assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "{row} in the list's menu");
         }
@@ -2445,6 +2451,43 @@ mod tests {
         assert_eq!(app.tag_fields.form.table(tag, "parts").compare, Some(1));
     }
 
+    #[test]
+    fn shift_picking_and_deleting_two_entries_is_one_undo() {
+        use crate::app::{tag_structure, tag_tests};
+        use crate::script::{Button, Step};
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = tags_headless() else { return };
+        let dir = crate::app::shell_tests::Temp::new("pick-delete");
+        let (mut app, ..) = tag_tests::app(&dir.0);
+        h.frames(&mut app, 4).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
+        h.frames(&mut app, 2).unwrap();
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        let id = format!("list-{:x}-{:x}", tag_tests::weap_id().0, tag_tests::WEAP + 8);
+        let row = format!("###{id}-1");
+        h.step(&mut app, &click("Parts###list-")).unwrap();
+        let popup = h.scene.find(&row).is_err();
+        if popup {
+            h.step(&mut app, &click(&format!("###{id}-pick"))).unwrap();
+            h.frames(&mut app, 2).unwrap();
+        }
+        h.hold(Key::ModShift, true);
+        h.step(&mut app, &click(&row)).unwrap();
+        h.hold(Key::ModShift, false);
+        h.frames(&mut app, 2).unwrap();
+        h.scene.find(&row).unwrap();
+        h.scene.find("2 picked###entry-").unwrap();
+        if popup {
+            h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        }
+        h.step(&mut app, &click(&format!("##{id}-more"))).unwrap();
+        h.step(&mut app, &click("###menu-Delete")).unwrap();
+        let count = |app: &App| tag_structure::list(&app.tags, tag_tests::weap_id(), "parts").unwrap().count;
+        assert_eq!(count(&app), 0);
+        app.dispatch(Action::Undo);
+        assert_eq!(count(&app), 2);
+    }
+
     /// The list's menu and tools: copy all, take an entry away, delete all,
     /// and paste the copies back into the empty list, each one undo step.
     #[test]
@@ -2469,7 +2512,8 @@ mod tests {
         };
         let original = values(&app);
         assert!(original.is_array(), "{original:?}");
-        h.step(&mut app, &click(&format!("list-{:x}-{:x}-tool-6", tag_tests::weap_id().0, tag_tests::WEAP + 8))).unwrap();
+        h.step(&mut app, &click(&format!("list-{:x}-{:x}-more", tag_tests::weap_id().0, tag_tests::WEAP + 8))).unwrap();
+        h.step(&mut app, &click("###menu-Delete")).unwrap();
         assert_eq!(values(&app).as_array().unwrap().len(), 1);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();
