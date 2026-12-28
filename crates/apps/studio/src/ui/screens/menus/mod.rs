@@ -8,6 +8,7 @@
 //! a pane beside the list ([`kit`]). The strings are the table at the foot ([`words`], and [`super::strings`] for every one there is).
 
 mod about;
+pub(in crate::ui::screens) use about::state_labels;
 pub(in crate::ui::screens) mod kit;
 pub(in crate::ui::screens) mod pictures;
 mod hud_parts;

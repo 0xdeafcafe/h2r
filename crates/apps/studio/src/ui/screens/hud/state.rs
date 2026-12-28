@@ -10,7 +10,6 @@ use hud_edit::{Hud, HudState};
 use serde_json::{Value as Json, json};
 
 use super::Facts;
-use super::picture::states;
 use super::values::{conditions, read_name};
 use crate::app::pieces::Front;
 use crate::app::screen_kit::ui_kit::input::Input;
@@ -41,6 +40,7 @@ const GRENADES: [(&str, &str); 2] = [("Frag", "Frag grenades are in the hand"), 
 
 #[derive(Default)]
 pub(super) struct State {
+    labels: Option<(u64, Vec<String>)>,
     /// The shield and the health go with the player's.
     follows: bool,
     /// The state the game's HUD is held at.
@@ -172,7 +172,7 @@ impl State {
             match &f.front {
                 Front::Hud(_) => self.hud(cx),
                 Front::Package(name) => super::package::state(cx, name),
-                _ => menu(cx),
+                _ => menu(cx, &mut self.labels),
             }
         }));
     }
@@ -325,26 +325,33 @@ fn beside(cx: &mut Cx<'_, '_>) {
 
 /// The states of a screen of ours and the pad that goes through them, or
 /// the samples of one of the game's menus.
-fn menu(cx: &mut Cx<'_, '_>) {
+fn menu(cx: &mut Cx<'_, '_>, labels: &mut Option<(u64, Vec<String>)>) {
     let ui = cx.ui;
-    let (on, all) = states(cx.app);
-    let ours = matches!(cx.app.ui_screens.pick, Some(Pick::Native { .. }));
-    let mut names: Vec<&str> = all.iter().map(String::as_str).collect();
-    if !ours {
-        names.insert(0, "As the disc has it");
-    }
-    let at = on.as_ref().and_then(|on| names.iter().position(|n| n == on)).unwrap_or(0);
+    let screens = &mut cx.app.ui_screens;
+    let (all, at) = screens.states();
+    let ours = matches!(screens.pick, Some(Pick::Native { .. }));
+    let rev = screens.shot().map(|shot| shot.rev);
+    let shown = if let Some(Pick::Native { screen, .. }) = &screens.pick && let Some(rev) = rev {
+        if labels.as_ref().is_none_or(|(was, _)| *was != rev) {
+            *labels = Some((rev, super::super::menus::state_labels(screens, screen, &all)));
+        }
+        labels.as_ref().map(|(_, words)| words)
+    } else {
+        None
+    };
+    let names: Vec<_> = all.iter().enumerate().map(|(i, name)| {
+        shown.and_then(|words| words.get(i)).or(name.as_ref()).map_or("As the disc has it", String::as_str)
+    }).collect();
     let tip = if ours { Tip::new("State", "What the screen shows: which row is lit, what is open") } else { Tip::new("Sample", "What its lists are filled with") };
     let none = (names.len() < 2).then_some("It has no other");
     let mut to = None;
     Property { id: "state-of", tip, fixed: true, off: none, ..Property::default() }.show(ui, |w, _| {
         to = Combo::new("state-of", tip, names.get(at).copied().unwrap_or("None"), w).off(none).choose(ui, &names, at);
     });
-    let picked = to.and_then(|n| Some((n, *names.get(n)?)));
-    if let Some((n, name)) = picked {
-        let pick = match cx.app.ui_screens.pick.clone() {
-            Some(Pick::Native { screen, .. }) => Pick::Native { screen, state: name.to_owned() },
-            Some(Pick::Retail { tag, .. }) => Pick::Retail { tag, sample: (n > 0).then(|| name.to_owned()) },
+    if let Some(name) = to.and_then(|n| all.get(n)) {
+        let pick = match screens.pick.clone() {
+            Some(Pick::Native { screen, .. }) => Pick::Native { screen, state: name.clone().unwrap_or_default() },
+            Some(Pick::Retail { tag, .. }) => Pick::Retail { tag, sample: name.clone() },
             None => return,
         };
         cx.actions.push(Action::UiPick(pick));
