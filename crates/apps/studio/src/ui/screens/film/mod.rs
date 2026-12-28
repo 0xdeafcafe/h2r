@@ -232,18 +232,26 @@ impl ShortFilm {
         self.pictures.begin(cx.ui, cx.app, cx.gpu);
         self.shared.hold.settle(cx.ui);
         self.shared.comes(cx.app);
-        self.level_comes(cx.app);
+        self.level_comes(cx);
         if cx.app.film.desk.is_none() {
             self.shared.mode = Mode::Move;
         }
     }
 
     /// The level that was picked is read: the film stands in it.
-    fn level_comes(&mut self, app: &mut App) {
+    fn level_comes(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(level) = self.shared.level.clone() else { return };
         crate::perf::keep_drawing("a film's level");
-        let Some(backdrop) = self.pictures.opening(&level) else { return };
+        let Some(found) = self.pictures.opening(cx.gpu, cx.app, &level) else { return };
         self.shared.level = None;
+        let app = &mut *cx.app;
+        let backdrop = match found {
+            Ok(backdrop) => backdrop,
+            Err(why) => {
+                app.film.said = Some(Err(why));
+                return;
+            }
+        };
         if app.film.desk.is_some() {
             edit(app, &Edit::Backdrop { backdrop }, None);
         } else {

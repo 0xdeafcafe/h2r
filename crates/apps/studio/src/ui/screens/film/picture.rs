@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use dear_imgui_rs::Ui;
@@ -22,6 +23,8 @@ use crate::viewport::Gpu;
 const KEPT: usize = 900;
 /// Small pictures drawn in one frame, so a page of them does not hold it up.
 const AT_ONCE: usize = 1;
+/// The longest a level is waited for.
+const READS: Duration = Duration::from_secs(120);
 
 struct Slot {
     id: ExternalTextureId,
@@ -43,6 +46,8 @@ pub(super) struct Pictures {
     kept: Option<Bodies>,
     frame: usize,
     small: usize,
+    /// The level that is read for where a stage stands in it.
+    opening: Option<(String, Receiver<Result<([f32; 3], f32), String>>)>,
     /// Why there are no pictures at all.
     pub why: Option<String>,
     /// What the picture in front waits for, and what it does not have.
@@ -165,12 +170,37 @@ impl Pictures {
         shown
     }
 
-    /// Where a stage stands in `level`, once the level is read. None until
-    /// then.
-    pub(super) fn opening(&mut self, level: &str) -> Option<Backdrop> {
-        let (at, facing) = self.view.as_mut()?.opening_place(level, Duration::ZERO).ok()?;
-        let place = Place { position: at.map(f64::from), facing: f64::from(facing).to_radians() };
-        Some(Backdrop::Level { level: level.to_owned(), place })
+    /// Where a stage stands in `level`, or why it cannot. None while the
+    /// level is read, on a thread of its own: the picture in front may be of
+    /// another one.
+    pub(super) fn opening(&mut self, gpu: &Gpu<'_>, app: &App, level: &str) -> Option<Result<Backdrop, String>> {
+        if self.opening.as_ref().is_none_or(|(of, _)| of != level) {
+            let (Some(ctx), discs) = (gpu.ctx.cloned(), app.film_discs()) else { return Some(Err("There is no graphics device to draw it with".to_owned())) };
+            let discs = match discs {
+                Ok(discs) => discs,
+                Err(why) => return Some(Err(why)),
+            };
+            let (send, got) = std::sync::mpsc::channel();
+            let name = level.to_owned();
+            let started = std::thread::Builder::new().name("film-level".into()).spawn(move || {
+                let _gone = send.send(FilmView::new(ctx, discs).opening_place(&name, READS));
+            });
+            if let Err(why) = started {
+                return Some(Err(format!("{level} could not be read: {why}")));
+            }
+            self.opening = Some((level.to_owned(), got));
+        }
+        let (_, got) = self.opening.as_ref()?;
+        let found = match got.try_recv() {
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Err(format!("{level} stopped being read")),
+            Ok(found) => found,
+        };
+        self.opening = None;
+        Some(found.map(|(at, facing)| {
+            let place = Place { position: at.map(f64::from), facing: f64::from(facing).to_radians() };
+            Backdrop::Level { level: level.to_owned(), place }
+        }))
     }
 }
 
