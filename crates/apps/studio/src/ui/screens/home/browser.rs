@@ -10,7 +10,6 @@ use crate::app::App;
 use crate::app::guide::START;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::Command;
-use crate::theme;
 use crate::ui::guide;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::icon::Icon;
@@ -18,7 +17,7 @@ use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::start::{self, INSET, Link, STEP_WORDS, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, scroll};
+use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{feedback, field, find};
 use crate::ui::shell::{Cx, Screen, Status, level_drag};
 use crate::web::shell::DiscMap;
@@ -84,20 +83,9 @@ impl Screen for Home {
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
-        let (middle, right) = parts::columns(w);
+        let ([x, y], [middle, h], right) = parts::frame(ui, cx.room);
         let beside = right > 0.0;
-        {
-            let dl = theme::paint();
-            fill(&dl, [x, y], [x + LEFT - 1.0, y + h], t::PANE);
-            fill(&dl, [x + LEFT - 1.0, y], [x + LEFT, y + h], t::LINE);
-            if beside {
-                fill(&dl, [x + w - right, y], [x + w, y + h], t::PANE);
-                fill(&dl, [x + w - right, y], [x + w - right + 1.0, y + h], t::LINE);
-            }
-        }
-        scroll(ui, "##home-ways", [LEFT - 1.0, h], || ways(ui, cx.app));
+        scroll(ui, "##home-ways", [LEFT - parts::BORDER, h], || ways(ui, cx.app));
         ui.set_cursor_screen_pos([x + LEFT, y]);
         let focused = cx.focused;
         scroll(ui, "##home-page", [middle, h], || {
@@ -107,7 +95,7 @@ impl Screen for Home {
             choose_disc(ui, cx.app, &mut pen, &mut self.change_place);
             disc_storage(ui, cx.app, &mut pen, &mut self.change_place);
             if cx.app.start.disc.is_some() {
-                let recent = current_level(cx, &mut pen);
+                current_level(cx, &mut pen);
                 let open = Button::new("home-steps-open", "Open", "Opens Getting started");
                 let browse = Button::new("home-browse-levels", "Browse levels", "Goes to the levels on this disc").tone(Tone::Link);
                 let open = open.tone(Tone::Link);
@@ -123,7 +111,7 @@ impl Screen for Home {
                 if guide {
                     guide::show(cx.app, START);
                 }
-                show_topics(cx, &mut pen, !recent);
+                show_topics(cx, &mut pen);
                 self.made.draw(ui, cx.app, &mut pen, focused);
                 if browse {
                     ui.set_scroll_from_pos_y(pen.y - ui.window_pos()[1], 0.0);
@@ -139,8 +127,8 @@ impl Screen for Home {
             end_at(ui, [left, pen.y]);
         });
         if beside {
-            ui.set_cursor_screen_pos([x + w - right + 1.0, y]);
-            scroll(ui, "##home-side", [right - 1.0, h], || {
+            ui.set_cursor_screen_pos([x + LEFT + middle + parts::BORDER, y]);
+            scroll(ui, "##home-side", [right - parts::BORDER, h], || {
                 let mut pen = Pen::here(ui);
                 let left = pen.x;
                 parts::good_to_know(ui, &mut pen, &FACTS);
@@ -359,12 +347,12 @@ fn first(ui: &Ui, cx: &mut Cx<'_, '_>, pen: &mut Pen) {
         pen.put(ui, |w| start::step(ui, n, Stage::Later, name, about, w));
     }
     pen.put(ui, |w| start::section_note(ui, "What can be made", "", w));
-    show_topics(cx, pen, false);
+    show_topics(cx, pen);
 }
 
-fn show_topics(cx: &mut Cx<'_, '_>, pen: &mut Pen, large: bool) {
+fn show_topics(cx: &mut Cx<'_, '_>, pen: &mut Pen) {
     let ui = cx.ui;
-    if let Some(topic) = parts::topics(ui, pen, large, |level| level_picture(cx, level)) {
+    if let Some(topic) = parts::topics(ui, pen, |level| level_picture(cx, level)) {
         guide::show_topic(cx.app, topic);
     }
 }
@@ -376,31 +364,25 @@ fn level_picture(cx: &mut Cx<'_, '_>, level: &str) -> Option<crate::ui::kit::car
 }
 
 /// The browser can return to the level it has open.
-fn current_level(cx: &mut Cx<'_, '_>, pen: &mut Pen) -> bool {
-    let Some(map) = cx.app.loaded_map().map(str::to_owned) else { return false };
+fn current_level(cx: &mut Cx<'_, '_>, pen: &mut Pen) {
+    let Some(map) = cx.app.loaded_map().map(str::to_owned) else { return };
     let ui = cx.ui;
     let title = cx.app.name_of_map(&map);
-    let photo = level_picture(cx, &map);
-    let open = Button::new("home-resume-level", "Carry on", "Returns to the open level");
-    let carry = pen.put(ui, |w| start::section_link(ui, "Where you were", &open, w));
-    let row = start::Was {
+    let picture = level_picture(cx, &map);
+    let open = Button::new("home-resume-level", "Carry on", "Returns to the open level").tone(Tone::Primary);
+    pen.put(ui, |w| start::section_note(ui, "Where you were", "", w));
+    let shot = crate::ui::kit::card::Shot {
         id: "home-current-level",
-        tip: Tip::new(&title, "Returns to the open level").key(Bound::Focused("Return")).picture(photo.map(|p| p.0)),
-        picture: photo,
-        icon: Icon::Level,
-        kind: "Level",
-        unsaved: false,
-        said: "",
-        package: "",
-        when: "Open now",
-        selected: false,
-        focused: cx.focused,
+        tip: Tip::new(&title, "Returns to the open level").key(Bound::Focused("Return")),
+        picture, icon: Icon::Level, note: "", off: None,
     };
-    let on = pen.put(ui, |w| row.show(ui, w));
+    let (on, mut words) = parts::lead(ui, pen, &shot, &title, "Open now, as you left it.");
+    words.y = (words.y + space::WORD).max(on.max[1] - size::BUTTON);
+    let carry = words.put(ui, |_| open.show(ui));
+    parts::finish_lead(ui, pen, words.y);
     if (carry || on.clicked || on.key(ui, Key::Enter)) && let Err(why) = cx.app.open_page("world") {
         cx.app.error(why);
     }
-    true
 }
 
 impl Maps {
