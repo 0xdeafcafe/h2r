@@ -654,16 +654,21 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         press(h, app, "pane-world-fog>###fog-start-marsh");
         assert_eq!(app.level_air().whose, Whose::Document);
         let mist = app.level_mist().cloned().expect("a preset has both");
-        for part in ["##fog-curve", "##fog-colours", "###fog-sight", "###fog-near-full", "###fog-height", "###fog-deep", "###fog-lift"] {
+        for part in ["##fog-curve", "##fog-colours", "###fog-near-full", "###fog-height", "###fog-deep", "##fog-ground-options"] {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
+        press(h, app, "pane-world-fog>##fog-air-options");
+        assert!(h.scene.find("###fog-sight").is_ok());
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 3);
         assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "Retail draws none");
         app.dispatch(Action::Undo);
         frames(h, app, 2);
         assert_eq!((app.level_air(), app.level_mist()), (came, None), "one press is one step");
         press(h, app, "pane-world-fog>###fog-lay");
         assert!(app.level_mist().is_some_and(|m| *m != mist));
-        press(h, app, "pane-world-fog>###fog-lift");
+        press(h, app, "pane-world-fog>##fog-ground-options");
+        press(h, app, "###fog-lift");
         assert!(app.level_mist().is_none());
     });
 }
@@ -708,7 +713,7 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
         let shape = content::fog_doc::Shape::Rectangle { at: [0.0; 2], size: [4.0; 2], turn: 0.0 };
         app.mist_new(shape, 0.0).unwrap();
         frames(h, app, 3);
-        for part in ["###fog-place-mist-1", "###fog-floor", "###fog-ceiling", "###fog-place-sight", "###fog-edge", "###fog-glow", "###fog-remove"] {
+        for part in ["###fog-place-mist-1", "###fog-floor", "###fog-ceiling", "###fog-place-sight", "###fog-edge", "###fog-glow", "##fog-place-options"] {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
         assert!(h.scene.find("pane-world-fog>###fog-height").is_err(), "the level's mist has its own numbers");
@@ -719,10 +724,11 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
         press(h, app, "pane-world-fog-day>##day-key");
         assert!(app.placed_mist().unwrap().amount.is_keyed(), "all of the picked row has a key");
         app.dispatch(Action::Undo);
-        // The row of the colour's day goes with its keys, and Remove moves up.
+        // The row of the colour's day goes with its keys.
         frames(h, app, 2);
         assert!(!app.placed_mist().unwrap().colour.is_keyed(), "one press is one step");
-        press(h, app, "pane-world-fog>###fog-remove");
+        press(h, app, "pane-world-fog>##fog-place-options");
+        press(h, app, "###fog-remove");
         assert!(app.placed_mists().is_empty());
         app.dispatch(Action::Undo);
         assert_eq!(app.placed_mists().len(), 1);
