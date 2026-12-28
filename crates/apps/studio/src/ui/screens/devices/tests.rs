@@ -151,7 +151,7 @@ fn the_running_game_has_transport_above_the_log_and_contents_alongside() {
 fn details_replaces_the_picture_without_stopping_or_restarting_the_game() {
     let board = || Board { live: vec![stand_in::live("tv", stand_in::LIVE)], ..stand_in::board() };
     state("live-details", board, |h, app, asked| {
-        h.step(app, &click("###device-open-details")).unwrap();
+        h.step(app, &Step::Key(Key::D, 1)).unwrap();
         h.frames(app, 3).unwrap();
         assert!(app.devices.board.live("tv").is_some());
         assert!(has(h, "device-team") && has(h, "##device-log-find"));

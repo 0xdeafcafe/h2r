@@ -37,7 +37,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::Pick;
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll, text};
 use crate::ui::kit::words::paragraph;
@@ -364,8 +364,9 @@ impl Screen for Devices {
         }
     }
 
-    fn bars(&self, _app: &App) -> Bars {
-        Bars { tools: true, strip: false }
+    fn bars(&self, app: &App) -> Bars {
+        let readings = !self.adding && app.devices.shown().is_some_and(|d| self.has_readings(app, d));
+        Bars { tools: readings || app.device_build.busy() || app.devices.board.looks, strip: false }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
@@ -376,17 +377,6 @@ impl Screen for Devices {
             if let Some(view) = crate::ui::kit::tabs::switch(ui, "device-view", &switch, usize::from(self.performance(cx.app, &device))) {
                 self.change_view(cx, &device, view == 1);
             }
-            bar::gap(ui);
-        }
-        let does = "Shows how a phone, an Apple TV, a Quest or an Xbox is set up, step by step";
-        if Tool::new("device-add", Icon::Add, "Add a device", does).key(Bound::Own("A")).on(self.adding).show(ui) {
-            self.adding = !self.adding;
-        }
-        bar::next(ui);
-        let off = if cx.app.devices.has_machine() { cx.app.devices.board.looks.then_some("It is looking") } else { Some("ick can't reach devices here") };
-        let does = "Looks for your devices on the cables and the network";
-        if Tool::new("device-refresh", Icon::Refresh, "Look again", does).key(Bound::Own("R")).off(off).show(ui) {
-            self.look(cx.app);
         }
         if cx.app.device_build.busy() {
             bar::gap(ui);

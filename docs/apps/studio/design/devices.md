@@ -7,9 +7,9 @@ Tests: `ui::screens::devices`, `app::device_hub`, `api::tests::devices_tests`, `
 
 | Devices | Game | What is on it |
 |---|---|---|
-| Name, model and connection | Transport, current game and live picture | Play latest, Details and free space |
+| Name and status, model on hover | Transport, current game and live picture | Play latest and free space |
 | Other computers | Frame times and memory | Maps, packages and saves |
-| Connection | Game log and Command | Crashes |
+| Connection and Details | Game log and Command | Crashes |
 
 When the game stops the document shows the device, Play and the stages of
 the last command. Details opens in that space too. The game log has its own

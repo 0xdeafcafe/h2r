@@ -83,9 +83,6 @@ impl Devices {
         if self.watching(cx.app, &device) {
             end_at(cx.ui, [cx.ui.cursor_screen_pos()[0], cx.ui.cursor_screen_pos()[1] + space::EDGE]);
             self.play_button(cx, &device, cx.ui.content_region_avail()[0]);
-            if Button::new("device-open-details", "Details", "Shows what goes on this device and how to sign it").key(Bound::Own("D")).show(cx.ui) {
-                self.details.toggle();
-            }
         }
         self.on_it(cx, &device);
     }

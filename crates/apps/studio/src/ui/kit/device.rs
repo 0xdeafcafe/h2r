@@ -8,14 +8,14 @@
 //! A part that draws one asks for it, and [`upload`] puts it on the GPU for
 //! the next frame. The browser build carries none.
 
-#[cfg(feature = "native")]
 use std::cell::RefCell;
+use std::collections::HashMap;
 #[cfg(feature = "native")]
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 #[cfg(feature = "native")]
 use std::sync::Arc;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{TextureId, Ui};
 
 #[cfg(feature = "native")]
 use super::card::Shown;
@@ -45,20 +45,25 @@ pub(crate) struct DeviceRow<'a> {
     pub id: &'a str,
     pub tip: Tip<'a>,
     pub picture: Option<Model<'a>>,
-    pub model: &'a str,
     pub status: &'a str,
     pub selected: bool,
     pub away: bool,
     pub progress: Option<f32>,
 }
 
+thread_local! {
+    // Tooltip textures are populated only by the desktop upload, for that frame.
+    static PREVIEWS: RefCell<HashMap<String, TextureId>> = RefCell::default();
+}
+
 impl DeviceRow<'_> {
     pub(crate) fn show(&self, ui: &Ui, fonts: &Fonts, focused: bool) -> Touch {
-        const SIDE: f32 = 52.0;
+        const SIDE: f32 = 18.0;
         let w = ui.content_region_avail()[0].max(1.0);
-        let line_h = ui.text_line_height().max(16.0);
-        let h = (3.0 * line_h).max(SIDE) + 12.0;
+        let h = size::row().clamp(20.0, 22.0);
+        let preview = self.picture.and_then(|m| PREVIEWS.with_borrow(|pictures| pictures.get(m.code).copied()));
         let tip = if self.tip.key == Bound::None { self.tip.key(Bound::Focused("Return")) } else { self.tip };
+        let tip = tip.picture(preview);
         let on = tight(ui, || touch(ui, &label(tip.name, self.id), [w, h], &tip));
         super::focus::row(ui);
         let dl = theme::paint();
@@ -72,8 +77,8 @@ impl DeviceRow<'_> {
             model.plate(ui, fonts, at, [SIDE; 2], if self.away { 0.55 } else { 1.0 });
         } else {
             let [x, y] = at;
-            line(&dl, [x + 5.0, y + 10.0], [x + 47.0, y + 39.0], muted);
-            fill(&dl, [x, y + 40.0], [x + SIDE, y + 42.0], muted);
+            line(&dl, [x + 2.0, y + 3.0], [x + SIDE - 2.0, y + 13.0], muted);
+            fill(&dl, [x, y + 14.0], [x + SIDE, y + 15.0], muted);
         }
         let x = at[0] + SIDE + gap;
         let mut room = (on.max[0] - x - gap).max(0.0);
@@ -84,15 +89,12 @@ impl DeviceRow<'_> {
                 room -= width + gap;
             }
         }
-        let y = mid(on.min[1], h, line_h * 3.0);
-        {
-            let _weight = super::words::push_medium(ui);
-            text(ui, &dl, x, y, line_h, room, ink, tip.name);
-        }
-        text(ui, &dl, x, y + line_h, line_h, room, muted, self.model);
-        text(ui, &dl, x, y + 2.0 * line_h, line_h, room, muted, self.status);
+        let status_w = ui.calc_text_size(self.status)[0].ceil().min(room * 0.44);
+        let name_w = if status_w > 0.0 { room - status_w - gap } else { room };
+        text(ui, &dl, x, on.min[1], h, name_w, ink, tip.name);
+        text(ui, &dl, x + room - status_w, on.min[1], h, status_w, muted, self.status);
         if let Some(done) = self.progress {
-            let top = [on.min[0], on.max[1] - feedback::PROGRESS_HEIGHT];
+            let top = [on.min[0], on.max[1] - feedback::PROGRESS_HEIGHT.min(2.0)];
             let end = [top[0] + w * done.clamp(0.0, 1.0), on.max[1]];
             fill(&dl, top, end, if lit { ink } else { t::ACCENT });
         }
@@ -151,7 +153,7 @@ type Faces = [Arc<Picture>; SIDES.len()];
 #[cfg(feature = "native")]
 thread_local! {
     /// What was read this run, by its code; nothing for a model without one.
-    static READ: RefCell<HashMap<String, Option<Faces>>> = RefCell::default();
+    static READ: RefCell<HashMap<String, Option<(Faces, Arc<Picture>)>>> = RefCell::default();
     static WANTED: RefCell<HashSet<String>> = RefCell::default();
     static SHOWN: RefCell<HashMap<String, [Shown; SIDES.len()]>> = RefCell::default();
 }
@@ -232,11 +234,29 @@ fn faces(mut whole: image::RgbaImage) -> Option<Faces> {
 /// and of no other.
 #[cfg(feature = "native")]
 pub(crate) fn upload(gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut crate::ui::map_list::MapListUi) {
+    // The tooltip kit draws its thumbnail at 104 by 66 points. Pad the
+    // image once in memory so that a portrait phone keeps its proportions.
+    fn with_preview(faces: Faces) -> (Faces, Arc<Picture>) {
+        const W: u32 = 208;
+        const H: u32 = 132;
+        let source = &faces[SIDES.len() - 1];
+        let fit = (W as f32 / source.width as f32).min(H as f32 / source.height as f32);
+        let [w, h] = [source.width, source.height].map(|n| ((n as f32 * fit).round() as u32).max(1));
+        let whole = image::RgbaImage::from_raw(source.width, source.height, source.rgba.clone()).expect("a decoded RGBA face");
+        let small = image::imageops::resize(&whole, w, h, image::imageops::FilterType::Triangle);
+        let mut frame = image::RgbaImage::new(W, H);
+        image::imageops::replace(&mut frame, &small, i64::from((W - w) / 2), i64::from((H - h) / 2));
+        (faces, Arc::new(Picture { width: W, height: H, rgba: frame.into_raw() }))
+    }
+    PREVIEWS.with_borrow_mut(|pictures| pictures.clear());
     let mut codes = WANTED.take();
     codes.extend(SHOWN.take().into_keys());
     READ.with_borrow_mut(|known| {
         for code in codes {
-            let Some(faces) = known.entry(code.clone()).or_insert_with(|| read(&code)) else { continue };
+            let Some((faces, preview)) = known.entry(code.clone()).or_insert_with(|| read(&code).map(with_preview)) else { continue };
+            if let Some(id) = pictures.picture(gpu, &format!("kit:device:preview:{code}"), preview) {
+                PREVIEWS.with_borrow_mut(|pictures| pictures.insert(code.clone(), id));
+            }
             let mut on = [None; SIDES.len()];
             for (n, face) in faces.iter().enumerate() {
                 on[n] = pictures.picture(gpu, &format!("kit:device:{n}:{code}"), face).map(|id| (id, [face.width, face.height]));

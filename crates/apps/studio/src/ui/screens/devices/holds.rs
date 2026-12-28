@@ -14,13 +14,12 @@ use crate::ui::kit::button::{Button, Tool, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::{self, Row};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::start;
 use crate::ui::kit::things::Banner;
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, text};
-use crate::ui::kit::words;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -324,22 +323,16 @@ impl Devices {
             let when = item.at.map(|at| format!(", from {}", told::ago(at))).unwrap_or_default();
             let does = format!("{stands}{when}. Drag a box to tick items. Right-click or press Shift F10 for actions");
             let bytes = told::size(item.bytes);
-            let row = Row::new(&id, &item.name).list().tick(on).icon(icon(sort)).note(&bytes).does(&does);
+            let note = match item.beside {
+                _ if item.moves => "Moving…".to_owned(),
+                Beside::Same => bytes,
+                Beside::Behind => format!("Older · {bytes}"),
+                Beside::Ahead => format!("Newer · {bytes}"),
+                Beside::There => format!("Only there · {bytes}"),
+                Beside::Here => format!("Not sent · {bytes}"),
+            };
             let off = item.off.as_deref().or(item.moves.then_some("It is on its way"));
-            let [x, y] = ui.cursor_screen_pos();
-            let width = ui.content_region_avail()[0];
-            let caption = item.moves || item.beside != Beside::Same;
-            let extra = if caption { words::caption_line(ui) + space::icon() } else { 0.0 };
-            if on && off.is_none() {
-                fill(&crate::theme::paint(), [x, y], [x + width, y + size::row() + extra], t::SELECTED_CARD);
-            }
-            let hit = row.off(off).show(ui);
-            if caption {
-                let _caption = words::push_caption(ui);
-                let indent = row::row_inset() + size::CHECK + size::ICON + 2.0 * space::icon();
-                text(ui, &crate::theme::paint(), x + indent, hit.at.max[1], extra, (width - indent).max(0.0), t::GOLD, stands);
-                end_at(ui, [x, hit.at.max[1] + extra]);
-            }
+            let hit = Row::new(&id, &item.name).list().tick(on).selected(on, false).icon(icon(sort)).note(&note).does(&does).off(off).show(ui);
             if off.is_none()
                 && let Some((rect, found)) = marked.as_mut()
                 && selection::overlaps(*rect, [hit.at.min, [hit.at.max[0], ui.cursor_screen_pos()[1]]])
@@ -385,6 +378,8 @@ mod tests {
     fn the_row_menu_sends_only_eligible_ticks_and_clears_the_counts() {
         state("contents-menu", stand_in::board, |h, app, asked| {
             for id in ["m1", "m2", "m3"] {
+                let ([_, top, _, bottom], _) = h.scene.find(&format!("###device-item-{id}")).unwrap();
+                assert!((20.0..=22.0).contains(&(bottom - top)));
                 h.step(app, &Step::Click(format!("###device-item-{id}"), Mouse::Left)).unwrap();
             }
             assert!(h.scene.find("Send 2###device-send").is_ok());
