@@ -427,6 +427,11 @@ pub(crate) mod size {
     pub(crate) const MENU_VIEWS: f32 = 132.0;
     pub(crate) const MENU_ICON_TRIAL: [f32; 2] = [68.0, 56.0];
     pub(crate) const MENU_DESTINATION: f32 = 256.0;
+    pub(crate) const ART_ROW: f32 = 48.0;
+    pub(crate) const ART_PREVIEW: f32 = 36.0;
+    pub(crate) const ART_SOURCE: f32 = 40.0;
+    pub(crate) const MENU_CHECKS: f32 = 120.0;
+    pub(crate) const HUD_PLACEMENT: f32 = 164.0;
     pub(crate) const MENU_STATE: f32 = 232.0;
     pub(crate) const HUD_STATE: f32 = 364.0;
     pub(crate) const VIEWS_PANE: f32 = 196.0;
