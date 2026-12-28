@@ -272,6 +272,7 @@ pub(crate) mod script_live;
 #[path = "browser/script_sample.rs"]
 pub(crate) mod script_sample;
 pub mod scripts;
+pub(crate) mod script_map_names;
 pub mod shader;
 pub mod shader_edit;
 pub(crate) mod shader_users;

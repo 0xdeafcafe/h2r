@@ -1,0 +1,459 @@
+//! A level rename and its script edits share the placement's undo step.
+
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+
+use hs::Scenario;
+use scenario_edit::{
+    NameKind,
+    encounters::{Target, Val},
+};
+use serde::Serialize;
+
+use crate::app::{
+    Action, App,
+    encounters::EncounterAction,
+    rules_edit::{Edit, apply_text_edits},
+    scripts::nav::Key,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct References {
+    pub compiled: usize,
+    pub drafts: usize,
+    pub game_type: usize,
+}
+
+impl References {
+    pub(crate) fn total(self) -> usize {
+        self.compiled + self.drafts + self.game_type
+    }
+}
+
+struct Buffer {
+    before: String,
+    after: Edit,
+}
+
+impl Buffer {
+    fn expected(&self, undo: bool) -> &str {
+        if undo { &self.after.text } else { &self.before }
+    }
+
+    fn result(&self, undo: bool) -> &str {
+        self.expected(!undo)
+    }
+}
+
+struct GameType {
+    path: Option<PathBuf>,
+    title: String,
+    buffer: Buffer,
+}
+
+struct Draft {
+    key: Key,
+    base: String,
+    renamed_base: Option<String>,
+    buffer: Buffer,
+}
+
+#[derive(Default)]
+struct Step {
+    tables: Option<(Scenario, Scenario)>,
+    game_type: Option<GameType>,
+    drafts: Vec<Draft>,
+    references: References,
+}
+
+#[derive(Default)]
+pub(crate) struct History {
+    world: u64,
+    steps: BTreeMap<u64, Arc<Step>>,
+}
+
+impl App {
+    /// Count the typed references that will change with this level name.
+    pub(crate) fn preview_script_rename(
+        &mut self,
+        kind: NameKind,
+        index: usize,
+        name: &str,
+    ) -> Result<References, String> {
+        self.sync_scripts();
+        self.plan_script_rename(kind, index, name, false)
+            .map(|step| step.references)
+    }
+
+    /// Apply the level edit and the chosen script edits together. A refusal
+    /// leaves the level and its history as they were.
+    pub(crate) fn rename_with_scripts(
+        &mut self,
+        kind: NameKind,
+        index: usize,
+        name: &str,
+    ) -> Result<References, String> {
+        self.sync_scripts();
+        let mut step = self.plan_script_rename(kind, index, name, true)?;
+        let checked = step
+            .tables
+            .as_ref()
+            .map(|(_, after)| self.scripts_loaded()?.rebuilt(after.clone()))
+            .transpose()?;
+        let before = self.session.step_serial();
+        let tried = self
+            .session
+            .try_out()
+            .ok_or("Open a level to rename a thing in it")?;
+        let placement = match kind {
+            NameKind::Volume => self
+                .perform(
+                    Action::NameVolume {
+                        index,
+                        name: Some(name.to_owned()),
+                    },
+                    false,
+                )
+                .map(drop)
+                .map_err(|why| why.to_string()),
+            NameKind::Squad => self
+                .encounter_apply(EncounterAction::Set {
+                    target: Target::Squad(index),
+                    fields: vec![("name".into(), Val::Text(name.to_owned()))],
+                })
+                .map(drop)
+                .map_err(|why| why.message().to_owned()),
+            _ => Err(
+                "Only squads and trigger volumes can take their script references with them".into(),
+            ),
+        };
+        let applied = placement.and_then(|()| {
+            let Some(serial) = self
+                .session
+                .step_serial()
+                .filter(|serial| Some(*serial) != before)
+            else {
+                return Ok(None);
+            };
+            if let Some(after) = checked {
+                self.level_rename_tables(after)?;
+                if let Some(doc) = &mut self.scripts.edit {
+                    doc.clear_redo();
+                }
+                if let (Some((_, expected)), Ok(loaded)) = (&mut step.tables, self.scripts_loaded())
+                {
+                    *expected = loaded.tables.clone();
+                }
+            }
+            Ok(Some(serial))
+        });
+        let serial = match applied {
+            Ok(Some(serial)) => serial,
+            outcome => {
+                self.session
+                    .take_back(tried)
+                    .map_err(|why| why.to_string())?;
+                return outcome.map(|_| References::default());
+            }
+        };
+        let references = step.references;
+        if references.total() > 0 {
+            self.apply_rename_buffers(&step, false);
+            let world = self.session.world_rev();
+            let active: std::collections::BTreeSet<_> = self
+                .session
+                .steps(true, 0)
+                .map(|(serial, _)| serial)
+                .collect();
+            let history = &mut self.scripts.level_names.renames;
+            if history.world != world {
+                history.steps.clear();
+                history.world = world;
+            }
+            history.steps.retain(|older, _| active.contains(older));
+            history.steps.insert(serial, Arc::new(step));
+        }
+        Ok(references)
+    }
+
+    fn plan_script_rename(
+        &self,
+        kind: NameKind,
+        index: usize,
+        new: &str,
+        build_tables: bool,
+    ) -> Result<Step, String> {
+        let level = self
+            .session
+            .scenario()
+            .ok_or("Open a level to rename a thing in it")?;
+        let loaded = self.scripts_loaded()?;
+        let squad = kind == NameKind::Squad;
+        let (old, ty) =
+            match kind {
+                NameKind::Squad => (
+                    Some(
+                        level
+                            .encounters()
+                            .now
+                            .squad(index)
+                            .map_err(|why| why.to_string())?
+                            .name(),
+                    ),
+                    "ai",
+                ),
+                NameKind::Volume => (
+                    level
+                        .volumes
+                        .triggers
+                        .get(index)
+                        .ok_or("No such trigger volume")?
+                        .name
+                        .clone(),
+                    "trigger_volume",
+                ),
+                _ => return Err(
+                    "Only squads and trigger volumes can take their script references with them"
+                        .into(),
+                ),
+            };
+        let Some(old) = old.filter(|old| !old.is_empty() && old != new) else {
+            return Ok(Step::default());
+        };
+        let mut step = Step::default();
+        let mut spellings = BTreeMap::new();
+        for token in loaded.entries.iter().flat_map(|entry| &entry.source.tokens) {
+            let Some((found, at, bits, _, spelling)) = loaded.name_literal(token.datum) else {
+                continue;
+            };
+            if (found, at) != (kind, index) {
+                continue;
+            }
+            let spelling = if squad && bits >> 30 == 3 {
+                let (_, start) = spelling
+                    .split_once('/')
+                    .ok_or("A compiled squad start has no qualified name")?;
+                format!("{new}/{start}")
+            } else {
+                new.to_owned()
+            };
+            if loaded.tables.word_of(token.datum).ok().flatten() != Some(spelling.as_str()) {
+                spellings.insert(token.datum, spelling);
+            }
+        }
+        step.references.compiled = spellings.len();
+        if build_tables && !spellings.is_empty() {
+            let after = loaded
+                .tables
+                .with_symbol_spellings(&spellings)
+                .map_err(|why| why.to_string())?;
+            step.tables = Some((loaded.tables.clone(), after));
+        }
+
+        let drafts = self.scripts.drafts.borrow();
+        let mut ctx = None;
+        for (key, draft) in drafts.iter().filter(|(key, _)| key.map == loaded.map) {
+            let ctx = ctx.get_or_insert_with(|| crate::app::external::context(loaded, Some(level)));
+            let edits = hs::ide::rename_level_name(&draft.text, ctx, ty, &old, new);
+            if edits.is_empty() {
+                continue;
+            }
+            let bytes: Vec<_> = edits
+                .into_iter()
+                .map(|edit| rules::ide::TextEdit {
+                    range: rules::ide::Range {
+                        start: rules::ide::Position {
+                            line: edit.range.start.line,
+                            character: edit.range.start.character,
+                        },
+                        end: rules::ide::Position {
+                            line: edit.range.end.line,
+                            character: edit.range.end.character,
+                        },
+                    },
+                    new_text: edit.new_text,
+                })
+                .collect();
+            step.references.drafts += bytes.len();
+            step.drafts.push(Draft {
+                key: key.clone(),
+                base: draft.base.clone(),
+                renamed_base: None,
+                buffer: Buffer {
+                    before: draft.text.clone(),
+                    after: apply_text_edits(&draft.text, draft.caret.at, &bytes),
+                },
+            });
+        }
+        if self.rules.opened {
+            let edits = if squad {
+                rules::ide::rename_level_squad(&self.rules.text, &old, new)
+            } else {
+                rules::ide::rename_level_label(
+                    &self.rules.text,
+                    &old,
+                    new,
+                    rules::labels::Class::Volume,
+                )
+            };
+            step.references.game_type = edits.len();
+            if !edits.is_empty() {
+                step.game_type = Some(GameType {
+                    path: self.rules.path.clone(),
+                    title: self.rules.title.clone(),
+                    buffer: Buffer {
+                        before: self.rules.text.clone(),
+                        after: apply_text_edits(&self.rules.text, self.rules.cursor, &edits),
+                    },
+                });
+            }
+        }
+
+        if let Some((_, after)) = &step.tables {
+            let made = loaded.rebuilt(after.clone())?;
+            for draft in &mut step.drafts {
+                let entry = |l: &crate::app::scripts::Loaded| {
+                    l.entries
+                        .iter()
+                        .position(|entry| Key::of(&l.map, entry) == draft.key)
+                };
+                if let (Some(before), Some(after)) = (entry(loaded), entry(&made))
+                    && loaded.entries[before].source.source == draft.base
+                {
+                    draft.renamed_base = Some(made.entries[after].source.source.clone());
+                }
+            }
+        }
+        Ok(step)
+    }
+
+    fn apply_rename_buffers(&mut self, step: &Step, undo: bool) {
+        let mut drafts = self.scripts.drafts.borrow_mut();
+        for change in &step.drafts {
+            if let Some(draft) = drafts.get_mut(&change.key) {
+                if let Some(base) = &change.renamed_base {
+                    draft.base = if undo {
+                        change.base.clone()
+                    } else {
+                        base.clone()
+                    };
+                }
+                let text = change.buffer.result(undo);
+                let mut cursor = if undo {
+                    draft.caret.at.min(text.len())
+                } else {
+                    change.buffer.after.cursor
+                };
+                while !text.is_char_boundary(cursor) {
+                    cursor -= 1;
+                }
+                draft.apply(Edit::to(text.to_owned(), cursor));
+            }
+        }
+        drop(drafts);
+        if let Some(change) = &step.game_type {
+            self.rules.set_text(change.buffer.result(undo).to_owned());
+        }
+    }
+
+    /// At the placement step, move its companion edits too. A changed
+    /// script is refused before a placement or any other script is moved.
+    pub(in crate::app) fn step_script_rename(
+        &mut self,
+        serial: u64,
+        undo: bool,
+    ) -> Option<Result<(), String>> {
+        let history = &self.scripts.level_names.renames;
+        if history.world != self.session.world_rev() {
+            return None;
+        }
+        let step = Arc::clone(history.steps.get(&serial)?);
+        Some(self.take_script_rename(&step, undo))
+    }
+
+    /// Once the script history reaches a combined rename, World steps
+    /// the change as a whole.
+    pub(in crate::app) fn level_rename_holds_script_undo(&self) -> bool {
+        let history = &self.scripts.level_names.renames;
+        if history.world != self.session.world_rev() {
+            return false;
+        }
+        let Ok(current) = self.scripts_loaded() else {
+            return false;
+        };
+        self.session
+            .steps(true, 0)
+            .filter_map(|(serial, _)| history.steps.get(&serial))
+            .find_map(|step| step.tables.as_ref())
+            .is_some_and(|(_, after)| same_tables(&current.tables, after))
+    }
+
+    fn take_script_rename(&mut self, step: &Step, undo: bool) -> Result<(), String> {
+        if let Some(change) = &step.game_type
+            && (self.rules.path != change.path
+                || self.rules.title != change.title
+                || self.rules.text != change.buffer.expected(undo))
+        {
+            return Err("The game type script changed after the rename. Restore its text before stepping the rename".into());
+        }
+        for change in &step.drafts {
+            if self
+                .scripts
+                .drafts
+                .borrow()
+                .get(&change.key)
+                .is_some_and(|draft| draft.text != change.buffer.expected(undo))
+            {
+                return Err(format!(
+                    "The draft for {} changed after the rename. Restore its text before stepping the rename",
+                    change.key.name
+                ));
+            }
+        }
+        let tables = if let Some((before, after)) = &step.tables {
+            let loaded = self.scripts_loaded()?;
+            let (expected, target) = if undo {
+                (after, before)
+            } else {
+                (before, after)
+            };
+            if !same_tables(&loaded.tables, expected) {
+                return Err("The level's compiled scripts changed after the rename. Restore the scripts before stepping the rename".into());
+            }
+            Some(loaded.rebuilt(target.clone())?)
+        } else {
+            None
+        };
+        let moved = if undo {
+            self.session.undo()
+        } else {
+            self.session.redo()
+        };
+        if !moved {
+            return Err(self.session.status().to_owned());
+        }
+        if let Some(tables) = tables
+            && let Err(why) = self.level_rename_tables(tables)
+        {
+            let reversed = if undo {
+                self.session.redo()
+            } else {
+                self.session.undo()
+            };
+            return Err(if reversed {
+                why
+            } else {
+                format!("{why}. {}", self.session.status())
+            });
+        }
+        self.apply_rename_buffers(step, undo);
+        Ok(())
+    }
+}
+
+fn same_tables(a: &Scenario, b: &Scenario) -> bool {
+    a.nodes() == b.nodes()
+        && a.strings() == b.strings()
+        && a.scripts() == b.scripts()
+        && a.globals() == b.globals()
+        && a.references() == b.references()
+}

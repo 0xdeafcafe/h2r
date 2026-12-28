@@ -105,7 +105,7 @@ impl App {
         if let Some(map) = external::written_of(text).filter(|map| *map != l.map) {
             return Err(format!("it holds the scripts of {map}, and {} is open", l.map));
         }
-        let context = external::context(l, self.session.scenario());
+        let context = self.script_context(l);
         let changes = external::changes(l, text, &context);
         let source = external::edits(text, &context, &changes);
         if source.is_empty() {

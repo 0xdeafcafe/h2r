@@ -28,7 +28,7 @@ pub(in crate::ui) fn text_alone(ui: &Ui, app: &mut App, fonts: &Fonts, height: f
 /// The text, `height` tall. **Run in game** on the header reloads it; the
 /// check asked for there is the caller's to show.
 pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32, outline: &mut Outline, score: Option<&ScoreFix>) -> Option<LensAction> {
-    sync_tags(app);
+    app.sync_rules_names();
     let mut said = (Vec::new(), None);
     crate::ui::kit::pane::window::code(ui, "##rules-body", height, || {
         if let Some(view) = outline.project(&app.rules) {
@@ -39,6 +39,11 @@ pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32, outline: 
     });
     for note in said.0 {
         app.info(note);
+    }
+    if let Some(target) = app.rules.name_jump.take()
+        && let Err(why) = app.open_script_target(target)
+    {
+        app.info(why);
     }
     if said.1 == Some(LensAction::Run) {
         super::game::reload(app);
@@ -115,49 +120,6 @@ fn folded(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, view: Projection, changed
         hover(ui, r, fonts, at);
     }
 }
-
-/// The tag paths a string completes with: the open map's weapons, objects,
-/// sounds and music with the stock list, else the stock list alone. Rebuilt when
-/// the map's tag list changes.
-fn sync_tags(app: &mut App) {
-    let entries = if app.session.is_open() { app.tags.tags() } else { &[] };
-    let key = entries.len() as u64 ^ entries.first().map_or(0, |e| e.name.len() as u64) << 32;
-    if app.rules.tags.as_ref().is_some_and(|(k, _)| *k == key) {
-        return;
-    }
-    let mut catalog = ::rules::ide::TagCatalog::stock();
-    for e in entries {
-        let group = tags::defs::fourcc_text(e.group);
-        let path = e.name.replace('\\', "/");
-        match group.as_str() {
-            "weap" => catalog.weapons.push(path.clone()),
-            "snd!" => {
-                catalog.sounds.push(path);
-                continue;
-            }
-            "lsnd" => {
-                catalog.music.push(path);
-                continue;
-            }
-            _ => {}
-        }
-        if OBJECT_GROUPS.contains(&group.as_str()) {
-            catalog.objects.push((path, group));
-        }
-    }
-    catalog.weapons.sort();
-    catalog.weapons.dedup();
-    catalog.objects.sort();
-    catalog.objects.dedup_by(|a, b| a.0 == b.0);
-    catalog.sounds.sort();
-    catalog.sounds.dedup();
-    catalog.music.sort();
-    catalog.music.dedup();
-    app.rules.tags = Some((key, std::sync::Arc::new(catalog)));
-}
-
-/// The tag groups of object definitions a `tag` place takes.
-const OBJECT_GROUPS: &[&str] = &["weap", "vehi", "eqip", "scen", "bloc", "mach", "ctrl", "bipd", "crea", "proj", "ssce", "garb"];
 
 /// The text widget, what is drawn under it, its shortcuts, its hover and
 /// the list at the caret. Returns notes for the status line (no quick
@@ -368,7 +330,7 @@ fn menu(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, at: [f32; 2], follow: bool)
     let Some(m) = &r.menu else {
         return;
     };
-    let rows: Vec<(&str, &str)> = m.choices.iter().map(|c| (c.label.as_str(), c.detail.as_str())).collect();
+    let rows: Vec<_> = m.choices.iter().map(|c| (c.label.as_str(), c.detail.as_str(), c.map_name.as_ref())).collect();
     let title = match m.kind {
         MenuKind::Completions => None,
         MenuKind::Fixes => Some("Quick fixes"),

@@ -447,7 +447,8 @@ pub(crate) fn caret_point(ui: &Ui, text: &str, cursor: usize, origin: [f32; 2], 
 }
 
 /// The list at the caret: a window of its own that never takes the
-/// keyboard from the text, kept in front. `rows` are labels and details,
+/// keyboard from the text, kept in front. `rows` carry labels, details and
+/// the definition metadata for a level name.
 /// `doc` the selected row's markdown. Returns the row clicked.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn caret_menu(
@@ -456,7 +457,7 @@ pub(crate) fn caret_menu(
     id: &str,
     at: [f32; 2],
     title: Option<&str>,
-    rows: &[(&str, &str)],
+    rows: &[(&str, &str, Option<&script_names::Name>)],
     selected: usize,
     follow: bool,
     doc: &str,
@@ -465,7 +466,10 @@ pub(crate) fn caret_menu(
     let gap = ui.calc_text_size("MM")[0];
     let width = rows
         .iter()
-        .map(|(label, detail)| ui.calc_text_size(label)[0] + gap + ui.calc_text_size(detail)[0])
+        .map(|(label, detail, name)| {
+            let icon = if name.is_some() { t::size::ICON + space::ICON } else { 0.0 };
+            ui.calc_text_size(label)[0] + gap + ui.calc_text_size(detail)[0] + icon
+        })
         .fold(ui.calc_text_size("Nothing to complete")[0], f32::max)
         .min(ui.calc_text_size("M")[0] * 60.0)
         + gap;
@@ -487,20 +491,16 @@ pub(crate) fn caret_menu(
                 ui.text_disabled(title);
             }
             crate::ui::kit::pane::window::bounded(ui, &format!("{id}-rows"), width, row, rows.len(), MENU_ROWS, || {
-                for (i, (label, detail)) in rows.iter().enumerate() {
-                    if ui
-                        .selectable_config(format!("{label}##choice{i}"))
-                        .selected(i == selected)
-                        .build()
-                    {
+                for (i, (label, detail, name)) in rows.iter().enumerate() {
+                    let id = format!("choice{i}");
+                    let entry = super::row::Row::new(&id, label)
+                        .note(detail).selected(i == selected, true).pitch(row);
+                    let entry = if let Some(name) = name { entry.icon(script_name_icon(name)) } else { entry };
+                    if entry.show(ui).clicked {
                         chosen = Some(i);
                     }
                     if follow && i == selected {
                         ui.set_scroll_here_y(0.5);
-                    }
-                    if !detail.is_empty() {
-                        ui.same_line();
-                        ui.text_disabled(detail);
                     }
                 }
             });
@@ -510,6 +510,29 @@ pub(crate) fn caret_menu(
             }
         });
     chosen
+}
+
+fn script_name_icon(name: &script_names::Name) -> Icon {
+    if let Some(script_names::Target::Tag { class, .. }) = &name.target
+        && let Some(group) = tags::defs::parse_fourcc(class)
+    {
+        return crate::ui::tags::class::icon(group);
+    }
+    match name.kind.as_str() {
+        "squad" | "squad_group" | "starting_location" | "ai_order" | "ai_line" => Icon::Encounter,
+        "trigger_volume" | "zone" | "area" => Icon::Volume,
+        "flag" | "cutscene_flag" | "objective" | "goal" => Icon::Flag,
+        "cutscene_camera_point" => Icon::Camera,
+        "cutscene_recording" | "animation" => Icon::Film,
+        "vehicle" => Icon::Vehicle,
+        "weapon" => Icon::Weapon,
+        "object" => Icon::Crate,
+        "scenery" => Icon::Scenery,
+        "string ID" | "text key" | "cutscene_title" | "hud_message" => Icon::Text,
+        "script" => Icon::Script,
+        "point" | "point_set" => Icon::Path,
+        _ => Icon::Label,
+    }
 }
 
 /// The width a popup's text wraps at: [`POPUP_COLUMNS`] characters of

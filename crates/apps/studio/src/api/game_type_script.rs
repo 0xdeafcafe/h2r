@@ -75,8 +75,8 @@ const METHODS: &[MethodDef] = &[
     def(
         m::RULES_AT,
         "What the language says of a place in the open script (line and col from 1, as problems give them): the hover's text, the call's signature, completions, where the name is declared, its uses, and the quick fixes there",
-        r#"{"line":"integer","col":"integer"}"#,
-        r#"{"hover":"string (markdown)|null","signature":"string|null","completions":"[{label,detail}]","declared":"{line,col}|null","uses":"integer","fixes":"[string]"}"#,
+        r#"{"line":"integer","col":"integer","jump?":"boolean"}"#,
+        r#"{"hover":"string (markdown)|null","signature":"string|null","completions":"[{label,detail,map_name}]","declared":"{line,col}|null","map_name":"object|null","uses":"integer","fixes":"[string]"}"#,
         r#"{"line":4,"col":8}"#,
     ),
     def(
@@ -103,6 +103,23 @@ impl Provider for GameTypeScript {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         if !METHODS.iter().any(|d| d.name == method) {
             return None;
+        }
+        if matches!(method, m::RULES_AT | m::RULES_FIX) {
+            app.sync_rules_names();
+        }
+        if method == m::RULES_AT {
+            let p = P(params);
+            return Some((|| {
+                let byte = place(&app.rules, &p)?;
+                let answer = at(&app.rules, byte);
+                if p.opt_bool("jump")?.unwrap_or(false) {
+                    app.rules.go_to_definition(byte).map_err(refused)?;
+                    if let Some(target) = app.rules.name_jump.take() {
+                        app.open_script_target(target).map_err(refused)?;
+                    }
+                }
+                Ok(answer)
+            })());
         }
         Some(call(&mut app.rules, method, &P(params)))
     }
@@ -191,7 +208,7 @@ fn at(r: &RulesEditor, byte: usize) -> Value {
         .completions_of(byte)
         .into_iter()
         .take(COMPLETIONS)
-        .map(|c| json!({ "label": c.label, "detail": c.detail }))
+        .map(|c| json!({ "label": c.label, "detail": c.detail, "map_name": c.map_name }))
         .collect();
     let declared = rules_edit::definition_at(&r.text, byte).map(|at| {
         let p = rules_edit::position_at(&r.text, at);
@@ -202,6 +219,7 @@ fn at(r: &RulesEditor, byte: usize) -> Value {
         "signature": r.signature_at(byte),
         "completions": completions,
         "declared": declared,
+        "map_name": r.level_name_at(byte),
         "uses": rules_edit::occurrences(&r.text, byte).len(),
         "fixes": r.fixes_at(byte).into_iter().map(|f| f.title).collect::<Vec<_>>(),
     })

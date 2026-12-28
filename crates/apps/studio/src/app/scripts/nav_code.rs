@@ -52,6 +52,7 @@ pub struct Analysis {
 pub struct Choice {
     pub label: String,
     pub detail: String,
+    pub map_name: Option<script_names::Name>,
     /// Markdown.
     pub doc: String,
     pub edit: Edit,
@@ -155,7 +156,19 @@ impl Language {
         }
         for (kind, names) in &self.context.names {
             for n in names {
-                push(n, kind.clone(), n.clone());
+                if self.context.name_index.as_ref().is_none_or(|index| !index.has_kind(ide::name_key(kind))) {
+                    push(n, kind.clone(), n.clone());
+                }
+            }
+        }
+        if let Some(index) = &self.context.name_index {
+            let mut seen = std::collections::BTreeSet::new();
+            for (kind, _) in index.groups().filter(|(kind, _)| !kind.starts_with("rules:")) {
+                for row in index.search(kind, &want, &[], INSERTS) {
+                    if seen.insert((&row.name, &row.kind)) {
+                        push(&row.name, row.detail.clone(), ide::spell_name(&row.name).into_owned());
+                    }
+                }
             }
         }
         out.sort_by_key(|i| !i.label.to_lowercase().starts_with(&want));
@@ -236,13 +249,41 @@ impl Source<'_> {
         ide::complete(&self.whole(), self.position(cursor), &self.language.context)
             .into_iter()
             .map(|c| {
-                let text = format!("{}{}{}", &self.text[..from], c.label, &self.text[cursor..]);
+                let (from, to, put) = c.text_edit.as_ref()
+                    .and_then(|edit| Some((self.byte(edit.range.start)?, self.byte(edit.range.end)?, edit.new_text.as_str())))
+                    .unwrap_or((from, cursor, &c.label));
+                let text = format!("{}{}{}", &self.text[..from], put, &self.text[to..]);
                 Choice {
-                    edit: Edit::to(text, from + c.label.len()),
+                    edit: Edit::to(text, from + put.len()),
                     detail: c.detail.unwrap_or_default(),
+                    map_name: c.map_name,
                     doc: c.documentation.map(|d| d.value).unwrap_or_default(),
                     label: c.label,
                 }
+            })
+            .collect()
+    }
+
+    pub fn level_name_at(&self, byte: usize) -> Option<script_names::Name> {
+        ide::map_name_at(&self.whole(), self.position(byte), &self.language.context)
+    }
+
+    pub fn fixes(&self, cursor: usize) -> Vec<Choice> {
+        let position = self.position(cursor);
+        ide::actions(&self.whole(), ide::Range { start: position, end: position }, &self.language.context)
+            .into_iter()
+            .filter_map(|action| {
+                let edit = action.edits.first()?;
+                let start = self.byte(edit.range.start)?;
+                let end = self.byte(edit.range.end)?;
+                let text = format!("{}{}{}", &self.text[..start], edit.new_text, &self.text[end..]);
+                Some(Choice {
+                    label: action.title,
+                    detail: String::new(),
+                    map_name: None,
+                    doc: action.diagnostic.message,
+                    edit: Edit::to(text, start + edit.new_text.len()),
+                })
             })
             .collect()
     }

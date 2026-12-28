@@ -559,6 +559,27 @@ impl App {
         limits
     }
 
+    /// Labels of the variant currently shown on the open level.
+    pub(super) fn script_forge_labels(&self) -> Vec<forge_doc::ActiveLabel> {
+        let Some(open) = self.forge_variants.open.as_ref().filter(|_| self.forge_mode.on) else {
+            return Vec::new();
+        };
+        let mut counts = self.forge_limits().base_counts;
+        // A preview's current placement counts include its adds and deletes.
+        // Recover the base counts from the original indices it still tracks.
+        for (block, slots) in &self.forge_mode.slots {
+            let original = slots.iter().chain(self.forge_mode.gone.iter().map(|(who, _)| who))
+                .filter_map(|who| match *who {
+                    Endpoint::Base { block: kind, index, .. } if kind == *block => Some(index + 1),
+                    _ => None,
+                })
+                .max()
+                .unwrap_or(0);
+            counts.insert(*block, original);
+        }
+        open.doc.labels(&counts).map(|labels| labels.active).unwrap_or_default()
+    }
+
     /// What is left to add to each block the engine limits, over the open
     /// variant: `forge::budget_of`, the function the game's session refuses
     /// by. The object pool is the running game's, so only the blocks'

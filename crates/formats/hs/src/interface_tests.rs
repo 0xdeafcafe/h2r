@@ -189,3 +189,20 @@ fn a_subtitle_goes_in_beside_the_call_that_plays_the_line() {
     let atom = crate::Datum((u32::from(nodes[slot].salt()) << 16) | slot as u32);
     assert!(after.with_subtitle(&[atom], "0370", 1.0).is_err());
 }
+
+#[test]
+fn respelling_a_level_symbol_keeps_its_value_and_other_users_of_the_token() {
+    let mut t = Tables::new();
+    let zone = t.literal(crate::type_names::TRIGGER_VOLUME, "hall", 4);
+    let text = t.literal(crate::type_names::STRING_ID, "hall", 0x0400_0007);
+    let on = t.scenario();
+
+    let edits = std::collections::BTreeMap::from([(zone, "upper_hall".to_owned())]);
+    let after = on.with_symbol_spellings(&edits).unwrap();
+    assert_eq!(after.word_of(zone).unwrap(), Some("upper_hall"));
+    assert_eq!(after.node(zone).unwrap().data(), 4);
+    assert_eq!(after.word_of(text).unwrap(), Some("hall"));
+    assert_eq!(after.node(text).unwrap(), on.node(text).unwrap());
+    assert_eq!(on.word_of(zone).unwrap(), Some("hall"));
+    after.verify_written().unwrap();
+}

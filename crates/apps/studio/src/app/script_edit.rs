@@ -67,6 +67,10 @@ impl Doc {
         (self.undo.len(), self.redo.len())
     }
 
+    pub(super) fn clear_redo(&mut self) {
+        self.redo.clear();
+    }
+
     /// The stamp of the compile Undo would take back (`redo`: Redo would
     /// put again). A compile keeps its stamp as it moves between the
     /// stacks, so an editor that compiled can tell whether the step on top
@@ -179,7 +183,7 @@ impl Loaded {
         }).collect()
     }
 
-    fn name_literal(&self, datum: hs::Datum) -> Option<(NameKind, usize, u32, &str, &str)> {
+    pub(super) fn name_literal(&self, datum: hs::Datum) -> Option<(NameKind, usize, u32, &str, &str)> {
         let Expression::Atom { source_type, literal: Literal::Symbol { bits, spelling, .. }, .. } =
             self.tables.expression(datum).ok()? else { return None };
         if bits == u32::MAX {
@@ -352,6 +356,8 @@ impl super::App {
         apply: bool,
     ) -> Result<Report, Refusal> {
         self.sync_scripts();
+        self.sync_tags();
+        let names = (!self.level_goes_to_package()).then(|| self.level_name_index());
         let (compiled, writes, next, said) = {
             let l = self.scripts_loaded().map_err(Refusal::Refused)?;
             let doc = self
@@ -361,11 +367,15 @@ impl super::App {
                 .ok_or_else(|| Refusal::refused("open a scenario to compile into it"))?;
             let level = self.session.scenario();
             let resolve = |_: u16, ty: &str, token: &[u8]| {
-                level?.script_value(ty, std::str::from_utf8(token).ok()?)
+                let name = std::str::from_utf8(token).ok()?;
+                names.as_ref().and_then(|names| hs::ide::literal_value(names, ty, name))
+                    .or_else(|| level?.script_value(ty, name))
             };
+            let tag_group = |id| self.tags.tag(id).map(|tag| tag.group);
             let options = Options {
                 naming: Some(&l.naming),
                 resolve: Some(&resolve),
+                tag_group: names.as_ref().map(|_| &tag_group as &dyn Fn(map::TagId) -> Option<map::FourCC>),
                 ..Options::default()
             };
             let compiled =
@@ -432,6 +442,9 @@ impl super::App {
     /// thing the level has lost since.
     pub fn script_step(&mut self, redo: bool) -> Result<bool, Refusal> {
         self.sync_scripts();
+        if !redo && self.level_rename_holds_script_undo() {
+            return Err(Refusal::refused("Undo the level rename from World to take back its script edits too"));
+        }
         let doc = self
             .scripts
             .edit
@@ -491,6 +504,31 @@ impl super::App {
         self.scripts_compiled();
         self.scripts_said(said);
         Ok(true)
+    }
+
+    /// Install the script half of a level rename. The placement history
+    /// owns this change and its undo. It must also round-trip through the
+    /// package compiler when the level belongs to a package.
+    pub(super) fn level_rename_tables(&mut self, next: Loaded) -> Result<(), String> {
+        let doc = self.scripts.edit.as_ref().ok_or("The level's script tables are not open")?;
+        let (next, said) = self.scripts_as_saved(&doc.source, next);
+        if let Some(Err(why)) = &said {
+            return Err(format!("The package cannot keep the renamed script references ({why})"));
+        }
+        let writes = table_writes::writes(&doc.header, doc.base, &doc.source, &next.tables)
+            .map_err(|why| why.to_string())?;
+        let copies = grown(&writes);
+        self.session.set_script_changes(writes.patches, copies).map_err(|why| why.to_string())?;
+        self.scripts.state = Some(Ok(next));
+        self.scripts.compiles += 1;
+        self.scripts_hold_names();
+        self.scripts_said(said);
+        #[cfg(feature = "native")]
+        if let Some(wc) = &mut self.scripts.external {
+            wc.for_rev = None;
+        }
+        self.scripts_compiled();
+        Ok(())
     }
 
     /// What else is read of the tables is read again.

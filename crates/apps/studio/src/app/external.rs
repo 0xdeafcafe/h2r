@@ -112,7 +112,7 @@ impl super::App {
         let root = self.data_root();
         let for_rev = self.scripts.for_rev;
         let l = self.scripts_loaded()?;
-        let ctx = context(l, self.session.scenario());
+        let ctx = self.script_context(l);
         let fresh = working_text(l);
         let path = working_path(&root, &l.map);
         let dir = path.parent().expect("a folder").to_path_buf();
@@ -259,9 +259,12 @@ impl super::App {
         }
         let l = self.scripts_loaded().expect("checked above");
         let mut changed = false;
-        if self.scripts.for_rev != wc.for_rev {
+        let names = self.level_name_index();
+        if self.scripts.for_rev != wc.for_rev
+            || wc.context.name_index.as_ref().is_none_or(|old| !old.same_snapshot(&names))
+        {
             wc.for_rev = self.scripts.for_rev;
-            wc.context = context(l, self.session.scenario());
+            wc.context = self.script_context(l);
             let dir = wc.path.parent().map(Path::to_path_buf).unwrap_or_default();
             let mut notes = Vec::new();
             if let Err(e) = write(&dir.join(ide::CONTEXT_FILE), &wc.context.to_json()) {

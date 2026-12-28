@@ -13,7 +13,7 @@ use super::{
 use crate::caps;
 use crate::ir::{LabelKind, MAX_TEXT_BYTES};
 use crate::labels::{self, Class};
-use crate::lang::ast::{ExprKind, Item};
+use crate::lang::ast::ExprKind;
 use crate::lang::lex::{self, Tok};
 use crate::lang::parse::KEYWORDS;
 use crate::lang::types::{Handle, Type};

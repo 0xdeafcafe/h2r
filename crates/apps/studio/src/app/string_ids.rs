@@ -354,6 +354,8 @@ pub struct Field {
 pub enum Ask {
     /// Show a name and what uses it, to pick one for the field.
     Show { name: String, field: Field },
+    /// Show a name and its uses from a script reference.
+    Inspect(String),
     /// **Rename it everywhere**.
     Rename(String),
     /// Browse and make names without a destination field.

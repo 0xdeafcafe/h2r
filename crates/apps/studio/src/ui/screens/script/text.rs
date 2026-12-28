@@ -9,7 +9,7 @@ use super::{Wrong, found};
 use crate::app::scripts::nav::code::{self, Analysis, Language};
 use crate::app::scripts::nav::{self, Draft, Goes, Key as DraftKey};
 use crate::app::scripts::{Entry, Loaded, Target};
-use crate::app::{App, external, rules_edit};
+use crate::app::{App, rules_edit};
 use crate::theme::{self, Fonts};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::code::{
@@ -31,7 +31,7 @@ const INSERT_ROWS: usize = 16;
 #[derive(Default)]
 pub(super) struct Code {
     /// The map, compiles, undo steps and scenario revision `language` is of.
-    stamp: (String, u64, (usize, usize), u64),
+    stamp: (String, u64, (usize, usize), u64, u64, u64, u64),
     language: Option<Language>,
     /// The definition, the other definitions' headers, the text and its
     /// colours and problems.
@@ -43,10 +43,10 @@ impl Code {
     /// reads as; worked out again only when one of them changed.
     fn read(&mut self, app: &App, l: &Loaded, key: &DraftKey, text: &str) -> (&Language, &str, &Analysis) {
         let depth = app.scripts.edit.as_ref().map_or((0, 0), |d| d.depth());
-        let stamp = (l.map.clone(), app.scripts.compiles, depth, app.session.world_rev());
+        let stamp = (l.map.clone(), app.scripts.compiles, depth, app.session.world_rev(), app.session.placement_rev(), app.session.art_rev(), app.tags.rev());
         if self.stamp != stamp || self.language.is_none() {
             self.stamp = stamp;
-            self.language = Some(Language::new(external::context(l, app.session.scenario())));
+            self.language = Some(Language::new(app.script_context(l)));
             self.read = None;
         }
         let language = self.language.as_ref().expect("built above");
@@ -85,6 +85,7 @@ pub(super) struct Said {
     pub check: bool,
     /// The name clicked with Cmd held.
     pub goes: Option<Goes>,
+    pub target: Option<script_names::Target>,
     /// What is wrong with it as it is now.
     pub wrong: Vec<Wrong>,
 }
@@ -156,6 +157,12 @@ impl Text {
                 let (language, ahead, _) = self.code.read(app, l, key, &d.text);
                 language.source(ahead, &d.text).open(d.caret.at, true)
             };
+        }
+        if was_typing && cmd && ui.is_key_pressed(Key::Period) {
+            swallow = Some('.');
+            let (language, ahead, _) = self.code.read(app, l, key, &d.text);
+            let choices = language.source(ahead, &d.text).fixes(d.caret.at);
+            d.caret.menu = (!choices.is_empty()).then_some(code::Menu { choices, selected: 0, manual: true });
         }
         if was_typing && let Some(menu) = &mut d.caret.menu {
             for (key, by) in [(Key::UpArrow, -1), (Key::DownArrow, 1)] {
@@ -234,25 +241,35 @@ impl Text {
         let at = caret_point(ui, &d.text, d.caret.at, origin, lh);
         let over = (hovered && !ui.is_mouse_down(MouseButton::Left)).then(|| byte_under(ui, &d.text, origin, lh, ui.io().mouse_pos()));
         let mut goes = None;
+        let mut target = None;
         if hovered && cmd {
-            let to = nav::goes(l, e, &d.text, byte_under(ui, &d.text, origin, lh, ui.io().mouse_pos()));
-            if to.is_some() {
+            let byte = byte_under(ui, &d.text, origin, lh, ui.io().mouse_pos());
+            let named = source.level_name_at(byte).and_then(|name| name.target);
+            let to = named.is_none().then(|| nav::goes(l, e, &d.text, byte)).flatten();
+            if to.is_some() || named.is_some() {
                 ui.set_mouse_cursor(Some(MouseCursor::Hand));
             }
-            goes = to.filter(|_| ui.is_mouse_clicked(MouseButton::Left));
+            if ui.is_mouse_clicked(MouseButton::Left) {
+                (goes, target) = (to, named);
+            }
+        }
+        if was_typing && ui.is_key_pressed(Key::F12) {
+            target = source.level_name_at(d.caret.at).and_then(|name| name.target);
+            goes = target.is_none().then(|| nav::goes(l, e, &d.text, d.caret.at)).flatten();
         }
         drop(code_font);
 
         let mut chosen = None;
         if let Some(menu) = &d.caret.menu {
-            let rows: Vec<(&str, &str)> = menu.choices.iter().map(|c| (c.label.as_str(), c.detail.as_str())).collect();
+            let rows: Vec<_> = menu.choices.iter().map(|c| (c.label.as_str(), c.detail.as_str(), c.map_name.as_ref())).collect();
             let doc = menu.choices.get(menu.selected).map_or("", |c| c.doc.as_str());
             let follow = hold.is_some() || !menu_was_open;
             chosen = caret_menu(ui, fonts, "##script-menu", at, None, &rows, menu.selected, follow, doc).and_then(|i| menu.choices.get(i)).map(|c| c.edit.clone());
         } else if let Some(byte) = over {
             let blocks = source.hover(byte).map(|h| rules_edit::hover_blocks(&h)).unwrap_or_default();
             let says: Vec<&Wrong> = wrong.iter().filter(|w| (w.from..=w.to).contains(&byte)).collect();
-            let link = nav::goes(l, e, &d.text, byte).and_then(|to| describe(app, l, e, to).ok());
+            let link = source.level_name_at(byte).and_then(|name| name.target).map(|_| "opens the level definition".to_owned())
+                .or_else(|| nav::goes(l, e, &d.text, byte).and_then(|to| describe(app, l, e, to).ok()));
             if !says.is_empty() || !blocks.is_empty() || link.is_some() {
                 ui.tooltip(|| {
                     let width = popup_width(ui);
@@ -270,7 +287,7 @@ impl Text {
         if let Some(edit) = chosen {
             d.apply(edit);
         }
-        Said { check, goes, wrong }
+        Said { check, goes, target, wrong }
     }
 
     /// The list of what can go in at the cursor, under the button just
