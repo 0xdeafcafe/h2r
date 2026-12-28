@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ::workspace::journal::{self, Note, Row};
 use ::workspace::{Loaded, PACKAGES_DIR};
@@ -15,6 +16,7 @@ use content::package::{
 use hostfs::{self as fs, PathExt};
 use serde_json::{Value, json};
 
+use super::kept;
 use crate::app::{package_journal, patch_store};
 
 /// Why a call is refused.
@@ -48,15 +50,11 @@ pub(super) fn root(data: &Path) -> PathBuf {
 /// `<data>/packages/`, with the folder of a local one.
 pub(super) struct Known {
     pub(super) data: PathBuf,
-    all: Vec<(Loaded, Option<PathBuf>)>,
+    all: Vec<(Arc<Loaded>, Option<PathBuf>)>,
 }
 
 pub(super) fn known(data: &Path) -> Known {
-    #[cfg(feature = "native")]
-    let mut all: Vec<(Loaded, Option<PathBuf>)> = boot::packages::baked().0.into_iter().map(|l| (l, None)).collect();
-    // The page has no built-in packages: those are the game's.
-    #[cfg(not(feature = "native"))]
-    let mut all: Vec<(Loaded, Option<PathBuf>)> = Vec::new();
+    let mut all: Vec<(Arc<Loaded>, Option<PathBuf>)> = kept::baked().iter().map(|l| (Arc::clone(l), None)).collect();
     let mut dirs: Vec<PathBuf> = fs::read_dir(root(data))
         .into_iter()
         .flatten()
@@ -66,7 +64,7 @@ pub(super) fn known(data: &Path) -> Known {
         .collect();
     dirs.sort();
     for dir in dirs {
-        if let Ok(l) = Loaded::from_dir(&dir)
+        if let Ok(l) = kept::folder(&dir)
             && !all
                 .iter()
                 .any(|(b, _)| b.package.name() == l.package.name())
@@ -85,13 +83,13 @@ impl Known {
         self.all.iter().map(|(l, _)| l.package.clone()).collect()
     }
 
-    pub(super) fn get(&self, id: &str) -> Option<&(Loaded, Option<PathBuf>)> {
-        self.all.iter().find(|(l, _)| l.package.name() == id)
+    pub(super) fn get(&self, id: &str) -> Option<(&Loaded, &Option<PathBuf>)> {
+        self.all.iter().find(|(l, _)| l.package.name() == id).map(|(l, dir)| (&**l, dir))
     }
 
     /// The package, or why it is not here (a folder that does not read says
     /// what is wrong with it).
-    pub(super) fn need(&self, id: &str) -> Res<&(Loaded, Option<PathBuf>)> {
+    pub(super) fn need(&self, id: &str) -> Res<(&Loaded, &Option<PathBuf>)> {
         if let Some(found) = self.get(id) {
             return Ok(found);
         }

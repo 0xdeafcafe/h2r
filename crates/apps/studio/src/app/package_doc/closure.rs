@@ -40,7 +40,7 @@ pub(super) fn closure(data: &Path, k: &Known, id: &str) -> Res<Vec<(Loaded, Opti
         .loaded
         .iter()
         .filter(|p| want.contains(p.name()))
-        .filter_map(|p| k.get(p.name()).cloned())
+        .filter_map(|p| k.get(p.name()).map(|(l, dir)| (l.clone(), dir.clone())))
         .collect())
 }
 

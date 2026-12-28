@@ -158,7 +158,8 @@ pub struct DiscView {
 pub struct DiscKey {
     root: PathBuf,
     package: String,
-    rev: u64,
+    /// The packages it was read from (`App::packages_written`).
+    written: u64,
     index: Option<usize>,
     /// The open map, which stands in for the tree while it is not read.
     map: Option<String>,
@@ -332,7 +333,7 @@ impl App {
         DiscKey {
             root: self.data_root(),
             package: pkg.to_owned(),
-            rev: self.package_sets.rev(),
+            written: self.packages_written(),
             index: self.index_now().map(|i| std::sync::Arc::as_ptr(&i) as usize),
             map: self.loaded_map().map(str::to_owned),
         }

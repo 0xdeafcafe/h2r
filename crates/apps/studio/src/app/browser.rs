@@ -160,6 +160,7 @@ pub mod lipsync;
 pub mod lipsync_face;
 pub mod log;
 mod kept_geometry;
+pub(crate) mod kept_read;
 pub mod level_file;
 mod level_patches;
 mod save_to_package;
@@ -195,6 +196,7 @@ pub mod package_doc {
     mod closure;
     mod document;
     mod files;
+    mod kept;
     mod load_set;
     mod manifest;
     mod map_patch;
@@ -203,11 +205,11 @@ pub mod package_doc {
     mod read;
     mod sources;
     pub(super) use closure::build_folders;
-    pub(crate) use document::Document;
+    pub(crate) use document::{Document, PaneRead};
     pub(super) use sources::{document_place, item_tag, put_after_sounds, put_document, put_sound};
     pub(super) use files::{Moved, add_items, keep_item, move_files, relock, sound_sources, tag_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
-    pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
+    pub use load_set::{TARGET_FILE, edit_target, enable, order, target, target_id};
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};
     pub use map_patch::{kept_map_patches, put_map_patch};
@@ -215,6 +217,7 @@ pub mod package_doc {
     pub use patches_file::{put_patches, read_patches};
     pub(super) use read::edits_of;
     pub use read::{check, check_with, list, read, read_with};
+    pub(in crate::app) use read::{problems, read_unchecked};
 }
 pub(crate) mod object_clock;
 pub(crate) mod object_light;

@@ -4,18 +4,22 @@
 //! each file's bytes, so a frame that read it (the document chip, the
 //! document's asset) spent milliseconds on disk.
 //!
-//! The cached set is read again when:
-//! - Studio itself may have written: every action ([`App::dispatch`]) and
-//!   agent calls other than read-only queries and command lookup call
-//!   [`App::packages_changed`];
-//! - the data root changes;
-//! - something outside Studio writes under `<data>/packages` (a job, the
-//!   `h2` CLI, an editor): a background thread stamps the folder's file
-//!   names, sizes and times every [`STAMP_EVERY`] and a new stamp drops
-//!   the cache.
+//! The cached set is another one only when a file under `<data>/packages`
+//! is another than it was, by the folder's stamp (names, sizes and times,
+//! `watch::stamp`), or the data root changes. A click that writes nothing
+//! keeps the set, and with it everything that is made from it
+//! ([`App::packages_written`]).
+//! - Studio wrote ([`App::packages_changed`]), or may have (an agent's
+//!   call): the next [`Cache::get`] looks at the stamp, and reads there and
+//!   then if it is another, so what follows a write sees it.
+//! - An action ran in the window ([`App::packages_acted`]), or something
+//!   outside Studio wrote (a job, the `h2` CLI, an editor): the background
+//!   thread, which looks every [`STAMP_EVERY`] and at once after an action,
+//!   reads the set and hands it over. The window reads nothing.
 //!
 //! In the browser nothing outside the page writes its files, so there is no
-//! thread: the page says when they changed (`web::shell`).
+//! thread: the page says when they changed (`web::shell`), and each time the
+//! set is read.
 //!
 //! Code that writes and then reads the set in one call keeps [`read_set`],
 //! which always reads.
@@ -51,8 +55,13 @@ mod watch;
 
 struct Entry {
     root: PathBuf,
-    rev: u64,
+    /// The folder as it was when the set was read.
+    #[cfg(feature = "native")]
     stamp: u64,
+    /// When that was, in the count of the window's looks and the thread's: a
+    /// set the thread read before a write is not taken after it.
+    #[cfg(feature = "native")]
+    turn: u64,
     set: Arc<GameSet>,
 }
 
@@ -61,44 +70,96 @@ struct Entry {
 pub struct Cache {
     entry: RefCell<Option<Entry>>,
     rev: Cell<u64>,
+    /// How many sets were given.
+    written: Cell<u64>,
+    /// Studio wrote, or may have: the next [`Self::get`] looks for itself.
+    doubt: Cell<bool>,
     #[cfg(feature = "native")]
     watch: RefCell<Option<Watch>>,
-    /// Sets read from disk (tests).
+    /// Sets the asking thread read from disk (tests).
     pub(crate) reads: Cell<u64>,
 }
 
 impl Cache {
-    /// The set under `root`, read when anything it depends on changed.
-    pub fn get(&self, root: &Path, read: impl FnOnce(&Path) -> GameSet) -> Arc<GameSet> {
-        #[cfg(not(feature = "native"))]
-        let stamp = 0;
-        #[cfg(feature = "native")]
-        let stamp = {
-            let mut watch = self.watch.borrow_mut();
-            if watch.as_ref().is_none_or(|w| w.root() != root) {
-                *watch = Some(Watch::start(root));
-            }
-            watch.as_ref().map_or(0, |w| w.now())
-        };
-        let rev = self.rev.get();
+    /// The set under `root`, read when a file it is made from is another.
+    #[cfg(feature = "native")]
+    pub fn get(&self, root: &Path, read: fn(&Path) -> GameSet) -> Arc<GameSet> {
+        let mut watch = self.watch.borrow_mut();
+        if watch.as_ref().is_none_or(|w| w.root() != root) {
+            *watch = Some(Watch::start(root, read));
+        }
+        let watch = watch.as_ref().expect("it was just started");
         let mut entry = self.entry.borrow_mut();
+        let doubt = self.doubt.replace(false);
+        if let Some(e) = entry.as_mut().filter(|e| e.root.as_path() == root) {
+            if !doubt {
+                if let Some(new) = watch.newer(e.turn) {
+                    e.turn = new.turn;
+                    if new.stamp != e.stamp {
+                        (e.stamp, e.set) = (new.stamp, new.set);
+                        self.moved();
+                    }
+                }
+                return Arc::clone(&e.set);
+            }
+            let (turn, stamp) = watch.look();
+            e.turn = turn;
+            if stamp == e.stamp {
+                return Arc::clone(&e.set);
+            }
+        }
+        let _t = crate::perf::span("io.package_set");
+        // The stamp before the set: a write in between is seen next time.
+        let (turn, stamp) = watch.look();
+        let set = Arc::new(read(root));
+        self.reads.set(self.reads.get() + 1);
+        *entry = Some(Entry { root: root.to_path_buf(), stamp, turn, set: Arc::clone(&set) });
+        self.moved();
+        set
+    }
+
+    /// The set under `root`, read when the page said its files changed.
+    #[cfg(not(feature = "native"))]
+    pub fn get(&self, root: &Path, read: fn(&Path) -> GameSet) -> Arc<GameSet> {
+        let mut entry = self.entry.borrow_mut();
+        let doubt = self.doubt.replace(false);
         if let Some(e) = entry.as_ref()
             && e.root.as_path() == root
-            && e.rev == rev
-            && e.stamp == stamp
+            && !doubt
         {
             return Arc::clone(&e.set);
         }
         let _t = crate::perf::span("io.package_set");
         let set = Arc::new(read(root));
         self.reads.set(self.reads.get() + 1);
-        *entry = Some(Entry { root: root.to_path_buf(), rev, stamp, set: Arc::clone(&set) });
+        *entry = Some(Entry { root: root.to_path_buf(), set: Arc::clone(&set) });
+        self.moved();
         set
     }
 
-    /// Studio may have written a package: the next [`Self::get`] reads.
-    pub fn changed(&self) {
+    /// Another set is given from here on.
+    fn moved(&self) {
+        self.written.set(self.written.get().wrapping_add(1));
         self.rev.set(self.rev.get().wrapping_add(1));
+    }
+
+    /// Studio wrote a package, or may have: the next [`Self::get`] looks.
+    pub fn changed(&self) {
+        self.doubt.set(true);
+        self.rev.set(self.rev.get().wrapping_add(1));
+    }
+
+    /// An action of the window ran: the thread looks at once, and the window
+    /// goes on with the set it has.
+    #[cfg(feature = "native")]
+    fn acted(&self) {
+        match self.watch.borrow().as_ref() {
+            Some(watch) => {
+                watch.nudge();
+                self.rev.set(self.rev.get().wrapping_add(1));
+            }
+            None => self.changed(),
+        }
     }
 
     /// A window has a watcher for actual writes. The general cache's
@@ -106,10 +167,12 @@ impl Cache {
     /// when a socket has no watcher.
     #[cfg(feature = "native")]
     pub(super) fn command_revision(&self) -> (bool, u64) {
-        self.watch.borrow().as_ref().map_or((false, self.rev()), |watch| (true, watch.now()))
+        self.watch.borrow().as_ref().map_or((false, self.rev()), |_| (true, self.written.get()))
     }
 
-    /// Bumped by every [`Self::changed`].
+    /// Bumped by every [`Self::changed`], every action and every new set: for
+    /// what is made from more than the packages. What is made from the
+    /// packages alone goes by [`App::packages_written`].
     pub fn rev(&self) -> u64 {
         self.rev.get()
     }
@@ -123,101 +186,32 @@ impl App {
         self.package_sets.get(&self.data_root(), read_set)
     }
 
-    /// Studio may have written under the data root: the cached package
-    /// set is read again.
+    /// How many sets [`Self::package_set`] has given: another number is
+    /// another set. It stands still while nothing is written.
+    pub fn packages_written(&self) -> u64 {
+        self.package_set();
+        self.package_sets.written.get()
+    }
+
+    /// Studio wrote under the data root, or may have: the cached package
+    /// set is read again if a file of it is another.
     pub fn packages_changed(&self) {
         self.package_sets.changed();
-        self.forget_edit_target();
+    }
+
+    /// An action ran. Any of them may write a package, and nearly none does:
+    /// where reads go to workers the package thread looks, elsewhere the next
+    /// read of the set.
+    #[cfg(feature = "native")]
+    pub(super) fn packages_acted(&self) {
+        if self.aside() {
+            self.package_sets.acted();
+        } else {
+            self.packages_changed();
+        }
     }
 }
 
 #[cfg(all(test, feature = "native"))]
-mod tests {
-    use ::workspace::{CACHE_DIR, PACKAGES_DIR};
-
-    use super::*;
-
-    fn temp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("studio-set-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(PACKAGES_DIR).join("pogo")).unwrap();
-        std::fs::write(dir.join(PACKAGES_DIR).join("pogo").join("package.toml"), "a").unwrap();
-        dir
-    }
-
-    fn empty(_: &Path) -> GameSet {
-        GameSet::default()
-    }
-
-    #[test]
-    fn the_set_is_read_once_until_studio_or_the_root_changes() {
-        let a = temp("rev-a");
-        let b = temp("rev-b");
-        let cache = Cache::default();
-        let first = cache.get(&a, empty);
-        let again = cache.get(&a, empty);
-        assert!(Arc::ptr_eq(&first, &again));
-        assert_eq!(cache.reads.get(), 1);
-        // Studio wrote (an action or an agent call): read again.
-        cache.changed();
-        let after = cache.get(&a, empty);
-        assert!(!Arc::ptr_eq(&first, &after));
-        assert_eq!(cache.reads.get(), 2);
-        // Another data root.
-        cache.get(&b, empty);
-        assert_eq!(cache.reads.get(), 3);
-        cache.get(&b, empty);
-        assert_eq!(cache.reads.get(), 3);
-        let _ = std::fs::remove_dir_all(a);
-        let _ = std::fs::remove_dir_all(b);
-    }
-
-    #[test]
-    fn a_write_outside_studio_changes_the_stamp_but_the_maps_cache_does_not() {
-        let root = temp("stamp");
-        let before = stamp(&root);
-        assert_eq!(stamp(&root), before);
-        // A built map under the cache folder is not a package change.
-        std::fs::create_dir_all(root.join(PACKAGES_DIR).join(CACHE_DIR)).unwrap();
-        std::fs::write(root.join(PACKAGES_DIR).join(CACHE_DIR).join("x.map"), "map").unwrap();
-        assert_eq!(stamp(&root), before);
-        // A new file in a package is.
-        std::fs::write(root.join(PACKAGES_DIR).join("pogo").join("item.yaml"), "b").unwrap();
-        let added = stamp(&root);
-        assert_ne!(added, before);
-        // So is a longer file.
-        std::fs::write(root.join(PACKAGES_DIR).join("pogo").join("item.yaml"), "bigger").unwrap();
-        assert_ne!(stamp(&root), added);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn a_new_stamp_drops_the_cached_set() {
-        let root = temp("watch");
-        let cache = Cache::default();
-        cache.get(&root, empty);
-        let command = cache.command_revision();
-        cache.changed();
-        assert_eq!(cache.command_revision(), command, "navigation does not rebuild the command index");
-        // As the background thread does after an outside write.
-        cache.watch.borrow().as_ref().unwrap().outside_write();
-        assert_ne!(cache.command_revision(), command);
-        cache.get(&root, empty);
-        assert_eq!(cache.reads.get(), 2);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn package_set_follows_actions() {
-        let root = temp("app");
-        let mut app = App::new();
-        app.set_data_root(root.clone());
-        let first = app.package_set();
-        assert!(Arc::ptr_eq(&first, &app.package_set()));
-        let rev = app.package_sets.rev();
-        app.dispatch(crate::app::Action::Undo);
-        assert_ne!(app.package_sets.rev(), rev);
-        assert!(!Arc::ptr_eq(&first, &app.package_set()));
-        let _ = std::fs::remove_dir_all(root);
-    }
-}
+#[path = "package_set/tests.rs"]
+mod tests;

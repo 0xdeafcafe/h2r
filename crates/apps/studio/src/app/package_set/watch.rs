@@ -1,12 +1,14 @@
-//! The thread that sees a write under `<data>/packages` from outside
-//! Studio: a job, the `h2` CLI, an editor.
+//! The thread that sees a write under `<data>/packages` that the window did
+//! not say it made: a job's, the `h2` CLI's, an editor's, an action's. It
+//! reads the new set too, so the window only takes it.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 
-use ::workspace::{CACHE_DIR, PACKAGES_DIR};
+use ::workspace::{CACHE_DIR, GameSet, PACKAGES_DIR};
 
 use super::STAMP_EVERY;
 
@@ -42,47 +44,82 @@ pub fn stamp(data_root: &Path) -> u64 {
     h.finish()
 }
 
-/// The background stamp of one data root.
+/// A set the thread read.
+#[derive(Clone)]
+pub(super) struct Read {
+    pub(super) turn: u64,
+    pub(super) stamp: u64,
+    pub(super) set: Arc<GameSet>,
+}
+
+/// What the window and the thread share.
+#[derive(Default)]
+struct Shared {
+    /// Looks at the folder so far, the window's and the thread's.
+    turns: AtomicU64,
+    read: Mutex<Option<Read>>,
+}
+
+impl Shared {
+    fn look(&self, root: &Path) -> (u64, u64) {
+        // The count first: a look that began before a write orders before the
+        // one after it.
+        let turn = self.turns.fetch_add(1, Ordering::Relaxed) + 1;
+        (turn, stamp(root))
+    }
+}
+
+/// The background look at one data root.
 pub(super) struct Watch {
     root: PathBuf,
-    stamp: Arc<AtomicU64>,
-    stop: Arc<AtomicBool>,
+    shared: Arc<Shared>,
+    /// Asks for a look now. The thread ends when this is dropped.
+    now: mpsc::Sender<()>,
 }
 
 impl Watch {
-    pub(super) fn start(root: &Path) -> Self {
-        let stamp = Arc::new(AtomicU64::new(self::stamp(root)));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (s, st, r) = (Arc::clone(&stamp), Arc::clone(&stop), root.to_path_buf());
-        let _ = std::thread::Builder::new()
-            .name("studio-package-stamp".into())
-            .spawn(move || {
-                while !st.load(Ordering::Relaxed) {
-                    std::thread::sleep(STAMP_EVERY);
-                    s.store(self::stamp(&r), Ordering::Relaxed);
+    pub(super) fn start(root: &Path, read: fn(&Path) -> GameSet) -> Self {
+        let shared = Arc::new(Shared::default());
+        let (now, asked) = mpsc::channel();
+        let (s, r) = (Arc::clone(&shared), root.to_path_buf());
+        let _ = std::thread::Builder::new().name("studio-package-stamp".into()).spawn(move || {
+            let mut last = None;
+            loop {
+                match asked.recv_timeout(STAMP_EVERY) {
+                    // Several actions ask for one look.
+                    Ok(()) => while asked.try_recv().is_ok() {},
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
                 }
-            });
-        Self { root: root.to_path_buf(), stamp, stop }
+                let (turn, stamp) = s.look(&r);
+                if last.replace(stamp) == Some(stamp) {
+                    continue;
+                }
+                let set = Arc::new(read(&r));
+                *s.read.lock().unwrap_or_else(|e| e.into_inner()) = Some(Read { turn, stamp, set });
+                // The window takes it on its next turn.
+                crate::app::new_map::wake();
+            }
+        });
+        Self { root: root.to_path_buf(), shared, now }
     }
 
     pub(super) fn root(&self) -> &Path {
         &self.root
     }
 
-    /// The stamp the thread took last.
-    pub(super) fn now(&self) -> u64 {
-        self.stamp.load(Ordering::Relaxed)
+    /// The folder's stamp now, and the look's place among the others.
+    pub(super) fn look(&self) -> (u64, u64) {
+        self.shared.look(&self.root)
     }
 
-    /// As the thread finds a write from outside.
-    #[cfg(test)]
-    pub(super) fn outside_write(&self) {
-        self.stamp.fetch_add(1, Ordering::Relaxed);
+    /// The set the thread read last, when it looked after `turn`.
+    pub(super) fn newer(&self, turn: u64) -> Option<Read> {
+        self.shared.read.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|r| r.turn > turn).cloned()
     }
-}
 
-impl Drop for Watch {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+    /// Has the thread look now.
+    pub(super) fn nudge(&self) {
+        let _ = self.now.send(());
     }
 }

@@ -33,6 +33,16 @@ use crate::App;
 mod unsorted;
 pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
 
+/// What the Patches rows are made from (`App::patch_view_of`): the packages
+/// (`App::packages_written`), the Index, and the open map, which stands in
+/// for the tree while it is not read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RowsOf {
+    written: u64,
+    index: Option<usize>,
+    map: Option<String>,
+}
+
 /// What the app keeps of the patch layer.
 #[derive(Default)]
 pub struct PatchState {
@@ -44,8 +54,13 @@ pub struct PatchState {
     /// of a frame (each map's tag list, for every map).
     #[cfg(feature = "native")]
     world: Option<(PathBuf, Arc<super::graph::Index>, Arc<super::cross_game::Converted>, Arc<World>)>,
-    /// The Patches window's rows, read again when a package was written.
-    rows: Option<(u64, PatchView)>,
+    /// The Patches window's rows, read again when a package was written or
+    /// what they are resolved over is another.
+    rows: Option<(RowsOf, PatchView)>,
+    /// The levels that are forks, each with its base, by the packages they
+    /// were listed in: listing them reads every package.
+    #[cfg(feature = "native")]
+    forks: Option<((u64, PathBuf), BTreeMap<String, String>)>,
     /// How many patches the window showed last: the panel is empty at none.
     pub shown: usize,
     /// Patches `(package, id)` whose change the running game does not have
@@ -57,9 +72,6 @@ pub struct PatchState {
     pub bring: Option<bring::BringOpen>,
     /// An archive read and waiting for **Import** (`app::package_stack`).
     pub import: Option<super::package_stack::ImportOpen>,
-    /// The write target's name as the bar draws it, read again when a
-    /// package was written (`App::write_target_name`).
-    target_name: std::cell::RefCell<Option<(u64, String)>>,
     /// The local packages' counts, per package set (`App::package_summaries`).
     pub(super) summaries: super::changes::Summaries,
     /// The package one **Save to ▸** writes to, while it saves
@@ -196,6 +208,25 @@ impl App {
         self.map_classes().ok()?.get(map).copied()
     }
 
+    /// The onto projects (map forks) by name, each with its base. Listing
+    /// them reads every package, so it is done once per package set.
+    #[cfg(feature = "native")]
+    fn level_forks(&mut self) -> BTreeMap<String, String> {
+        let of = (self.packages_written(), self.tags_root());
+        if let Some((seen, forks)) = &self.patch_state.forks
+            && *seen == of
+        {
+            return forks.clone();
+        }
+        let forks: BTreeMap<String, String> = ::workspace::project::list(&self.project_roots())
+            .into_iter()
+            .filter(|p| p.mode == Some(::workspace::Mode::Onto))
+            .filter_map(|p| p.name.zip(p.base))
+            .collect();
+        self.patch_state.forks = Some((of, forks.clone()));
+        forks
+    }
+
     /// The tree as a world; `None` when there is no Index (no tree, or it
     /// is not built).
     #[cfg(feature = "native")]
@@ -208,12 +239,7 @@ impl App {
         let converted = self.converted_tags();
         // The onto projects (map forks) by name, each with its base: a
         // new fork makes a new world.
-        let forks: std::collections::BTreeMap<String, String> =
-            ::workspace::project::list(&self.project_roots())
-                .into_iter()
-                .filter(|p| p.mode == Some(::workspace::Mode::Onto))
-                .filter_map(|p| p.name.zip(p.base))
-                .collect();
+        let forks = self.level_forks();
         if let Some((r, made_from, conv, world)) = &self.patch_state.world
             && *r == root
             && Arc::ptr_eq(made_from, &ix)
@@ -372,19 +398,9 @@ impl App {
         Ok(pkg)
     }
 
-    /// [`Self::patch_package`] for the bar's every frame: read again only
-    /// when a package or the target was written.
+    /// [`Self::patch_package`] for the bar's every frame.
     pub fn write_target_name(&self) -> String {
-        let rev = self.package_sets.rev();
-        let mut slot = self.patch_state.target_name.borrow_mut();
-        if let Some((r, n)) = slot.as_ref()
-            && *r == rev
-        {
-            return n.clone();
-        }
-        let name = self.patch_package(None);
-        *slot = Some((rev, name.clone()));
-        name
+        self.patch_package(None)
     }
 
     /// The patches of package `pkg`.
@@ -644,9 +660,13 @@ impl App {
     /// when a package was written since or another package is asked for.
     pub fn patch_view_of(&mut self, pkg: &str) -> PatchView {
         let pkg = pkg.to_owned();
-        let rev = self.package_sets.rev();
+        let of = RowsOf {
+            written: self.packages_written(),
+            index: self.index_now().map(|i| Arc::as_ptr(&i) as usize),
+            map: self.loaded_map().map(str::to_owned),
+        };
         if let Some((r, v)) = &self.patch_state.rows
-            && *r == rev
+            && *r == of
             && v.package == pkg
         {
             return v.clone();
@@ -688,7 +708,7 @@ impl App {
         if pkg == self.patch_package(None) {
             self.patch_state.shown = view.rows.len();
         }
-        self.patch_state.rows = Some((rev, view.clone()));
+        self.patch_state.rows = Some((of, view.clone()));
         view
     }
 

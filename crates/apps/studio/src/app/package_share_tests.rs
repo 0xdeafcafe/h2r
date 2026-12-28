@@ -380,7 +380,7 @@ fn only_the_newer_words_and_picture_go_to_live() {
 #[test]
 fn the_page_compares_the_words_once_they_are_read() {
     fn looked(app: &mut App) -> Option<OnLive> {
-        let c = app.share_shown("mine");
+        let c = app.share_shown("mine").unwrap();
         app.live_account.look_at_packages(c.live_id());
         for _ in 0..5000 {
             app.live_account.poll();

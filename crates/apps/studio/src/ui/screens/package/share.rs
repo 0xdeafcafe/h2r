@@ -31,7 +31,7 @@ pub(super) fn take_listing_focus(app: &App) -> bool {
     LISTING_FOCUS.with_borrow_mut(|id| id.take().as_deref().is_some_and(|id| app.package_document.id() == Some(id)))
 }
 
-pub(super) fn shown(app: &mut App, id: &str, _last: Option<Check>) -> Check {
+pub(super) fn shown(app: &mut App, id: &str, _last: Option<Check>) -> Option<Check> {
     app.share_shown(id)
 }
 

@@ -52,6 +52,9 @@ use browser::{send, share};
 
 const EXPORT: &str = "##package-export-list";
 const MORE: &str = "##package-more-list";
+/// Said where what is found of a package is not in yet.
+const WAITS: &str = "Checking the package\u{2026}";
+
 /// How many of its problems the page lists.
 const PROBLEMS: usize = 6;
 /// Why the browser has no folder of it to give.
@@ -236,6 +239,7 @@ impl Screen for Package {
         crate::ui::interact::panel(cx.ui, crate::ui::interact::Panel::Page);
         let ui = cx.ui;
         cx.app.package_document.cover_target = None;
+        cx.app.package_checked();
         let Some(read) = read(cx.app) else {
             self.check = None;
             feedback::empty(ui, "package-closed", Icon::Package, "No package is open", "Home and the Library have every package you have", None, cx.room);
@@ -251,7 +255,7 @@ impl Screen for Package {
         }
         self.keys(cx, &read);
         let last = self.check.take();
-        self.check = (read["editable"] == true).then(|| share::shown(cx.app, id, last));
+        self.check = (read["editable"] == true).then(|| share::shown(cx.app, id, last)).flatten();
         self.cards.pictures.turn(cx, id);
         let mut room = cx.room;
         if read["editable"] == true {
@@ -340,13 +344,17 @@ impl Screen for Package {
             #[cfg(feature = "native")]
             "ai-notes" => self.notes.draw(cx, read["id"].as_str().unwrap_or_default()),
             "share-items" => {
-                if let Some(check) = &self.check {
-                    self.cards.sharing(cx, &read, check);
+                match &self.check {
+                    Some(check) => self.cards.sharing(cx, &read, check),
+                    None if read["editable"] == true => feedback::quiet(cx.ui, WAITS, cx.room),
+                    None => {}
                 }
             }
             "sharing" => {
-                if let Some(check) = &self.check {
-                    share::draw(cx, check, &mut self.sharing_shut);
+                match &self.check {
+                    Some(check) => share::draw(cx, check, &mut self.sharing_shut),
+                    None if read["editable"] == true => feedback::quiet(cx.ui, WAITS, cx.room),
+                    None => {}
                 }
             }
             _ => {}
@@ -394,6 +402,9 @@ impl Screen for Package {
         // What the last thing done here did, or why it was refused.
         let refused = app.package_document.result.as_ref().and_then(|(_, r)| r.as_ref().err());
         let mut hint = refused.or(app.package_document.receipt.as_ref()).cloned();
+        if read["checking"] == true {
+            hint = hint.or_else(|| Some(WAITS.to_owned()));
+        }
         if read["editable"] == true {
             let changes = self.changes.status(app);
             cells.splice(0..0, changes.cells);

@@ -3,13 +3,12 @@
 //! document in front.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
-use ::workspace::GameSet;
 use serde_json::Value;
 
 use super::items::{changed, grouped, levels, name, open};
 use super::kinds::is;
+use crate::app::package_doc::PaneRead;
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App};
 use crate::ui::kit::bar;
@@ -23,30 +22,14 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 
-/// The package as it was read: from which set, and which one it is.
-struct Kept {
-    set: Arc<GameSet>,
-    id: String,
-    read: Option<Value>,
-}
-
 #[derive(Default)]
 pub(in crate::ui::screens) struct Beside {
-    kept: Option<Kept>,
+    kept: PaneRead,
     find: String,
     shut: BTreeSet<&'static str>,
 }
 
 impl Beside {
-    /// The package `id`, read again when any package was written.
-    fn read(&mut self, app: &App, id: &str) -> Option<Value> {
-        let set = app.package_set();
-        if self.kept.as_ref().is_none_or(|k| k.id != id || !Arc::ptr_eq(&k.set, &set)) {
-            self.kept = Some(Kept { set, id: id.to_owned(), read: app.package_as_read(id) });
-        }
-        self.kept.as_ref()?.read.clone()
-    }
-
     fn tree(&mut self, cx: &mut Cx<'_, '_>, package: &str, read: &Value) {
         let ui = cx.ui;
         let items = read["items"].as_array().map_or(&[][..], Vec::as_slice);
@@ -115,7 +98,10 @@ impl SharedPane for Beside {
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let working = cx.app.working_summary();
-        let read = self.read(cx.app, &working.id);
+        // Read again on a thread when any package was written.
+        let read = cx.app.package_beside(&mut self.kept, &working.id);
+        let waits = read.is_none();
+        let read = read.flatten();
         let empty = read.as_ref().is_none_or(|r| r["items"].as_array().is_none_or(Vec::is_empty));
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         pane.top(size::PANE_TOOLS, |area| {
@@ -123,7 +109,7 @@ impl SharedPane for Beside {
                 if end == bar::End::Right {
                     return;
                 }
-                let none = read.is_none().then_some("Nothing is saved in it yet");
+                let none = if waits { Some("It is being read") } else { read.is_none().then_some("Nothing is saved in it yet") };
                 if Tool::new("package-beside-page", Icon::Open, "Open its page", "What it changes, before and after, its words and the ways it goes to others").off(none).show(ui) {
                     open_page(cx, &working.id);
                 }
@@ -139,6 +125,7 @@ impl SharedPane for Beside {
         });
         pane.fill(|area| match read.filter(|_| !empty) {
             Some(read) => crate::ui::kit::row::Rows::default().rooted().scroll(ui, "##package-beside-rows", area.size(), || self.tree(cx, &working.name, &read)),
+            None if waits => feedback::quiet(ui, &format!("Reading {}\u{2026}", working.name), area.size()),
             None => {
                 let words = format!("Nothing is in {} yet", working.name);
                 feedback::empty(ui, "package-beside-nothing", Icon::Package, &words, "What you save goes in it", None, area.size());

@@ -58,6 +58,7 @@ pub mod window_capture;
 mod favourites;
 pub(crate) mod kept;
 mod kept_geometry;
+pub(crate) mod kept_read;
 mod save_to_package;
 pub(crate) mod building;
 pub(crate) mod palettes;
@@ -2373,9 +2374,9 @@ impl App {
         let Some(action) = self.forge_mode_gate(action) else {
             return;
         };
-        // Any action may write a package: the cached set is read again
-        // (`app::package_set`).
-        self.packages_changed();
+        // Any action may write a package, and what one shows may have been
+        // written elsewhere (`app::package_set`).
+        self.packages_acted();
         let docked = matches!(action, Action::InLevelPanel(_));
         // An action that needs the level it opens runs again once that
         // level lands, when it loads in the background ([`loading`]).
@@ -2394,7 +2395,7 @@ impl App {
         if let Some(again) = again {
             self.loads.then_after(started, again);
         }
-        self.packages_changed();
+        self.packages_acted();
         self.sync_tool_tabs(!docked);
         // A level that opened at once has landed: with its events.
         if self.loads.generation() != started && !self.loads.busy() {
