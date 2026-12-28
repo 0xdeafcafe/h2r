@@ -245,7 +245,7 @@ enter a signed distance and press **Move face**. Positive goes outwards.
 **Keep opposite** holds the far side still. Untick it to grow or shrink
 both sides equally. Each length stops at 0.01 units. **Isolate** hides other
 trigger outlines, and goes on with the first pick. The picked box is gold
-with its name over it, and its picked side is blue. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
+with a square on each corner and its name over it, and its picked side is blue. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
 picks the far face. Sides 0 to 5 are near, far, right, left, bottom and top.
 
 The picture gives the box dimensions and the first linked event, with a

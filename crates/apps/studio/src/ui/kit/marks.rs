@@ -38,6 +38,8 @@ const HANDLE: f32 = 5.0;
 const HANDLE_HIT: f32 = 10.0;
 /// A square that sizes, to each side, and a dash.
 const SQUARE: f32 = 3.5;
+/// Half a side of the mark on a box's corner, which is not pulled.
+const CORNER: f32 = 2.5;
 const DASH: f32 = 5.0;
 /// How far a kept part's corner runs along its two edges.
 const CORNER: f32 = 16.0;
@@ -174,6 +176,17 @@ impl Over {
         let r = if hot { SQUARE + 1.0 } else { SQUARE };
         fill(&dl, [x - r, y - r], [x + r, y + r], if hot { t::STAGE_LINK } else { t::MARK });
         dl.add_rect([x - r, y - r], [x + r, y + r], theme::ink(t::MARK_EDGE)).build();
+    }
+
+    /// The corners of a box that is picked.
+    pub(crate) fn corners(&self, at: &[[f32; 2]]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for at in at {
+            let [x, y] = self.at(*at);
+            fill(&dl, [x - CORNER, y - CORNER], [x + CORNER, y + CORNER], t::GOLD);
+            dl.add_rect([x - CORNER, y - CORNER], [x + CORNER, y + CORNER], theme::ink(t::MARK_EDGE)).build();
+        }
     }
 
     pub(crate) fn bones(&self, bones: &[([f32; 2], [f32; 2])], joints: &[[f32; 2]]) {
