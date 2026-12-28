@@ -86,8 +86,8 @@ fn tracks(laid: &Laid) -> Vec<Track<'_>> {
     for (n, r) in laid.rows.iter().enumerate() {
         let colour = match r.lane {
             Lane::Game => ink::PICTURE,
-            Lane::Renderer => ink::THING,
-            Lane::Gpu => ink::PARTICLE,
+            Lane::Renderer => ink::SOUND,
+            Lane::Gpu => t::OK,
         };
         let clips = r.bars.iter().map(|b| {
             id += 1;
@@ -97,7 +97,7 @@ fn tracks(laid: &Laid) -> Vec<Track<'_>> {
                 to: ((b.from + b.ms) / 1000.0) as f32,
                 name: &b.name,
                 does: &b.does,
-                colour: if b.waits { ink::TITLE } else { colour },
+                colour: if b.waits { ink::LIGHT } else { colour },
                 ..Clip::default()
             }
         });
@@ -158,7 +158,19 @@ impl Frames {
         let [x, y] = ui.cursor_screen_pos();
         let told = cx.app.profiler.told();
         self.make(cx.app, &told);
-        words_row(ui, &facts(&told), t::TEXT, w);
+        let summary = facts(&told);
+        let labels = [("Game", t::LINK), ("Over the line", t::GOLD), ("Hitch", t::ERROR)];
+        let mut right = x + w - space::EDGE;
+        let widths = labels.map(|(label, _)| ui.calc_text_size(label)[0].ceil());
+        let key = widths.iter().sum::<f32>() + labels.len() as f32 * space::EDGE;
+        if w >= ui.calc_text_size(&summary)[0] + key + 2.0 * space::EDGE {
+            for ((label, colour), width) in labels.into_iter().zip(widths).rev() {
+                right -= width;
+                touch::text(ui, &crate::theme::paint(), right, y, size::BAND, width, colour, label);
+                right -= space::EDGE;
+            }
+        }
+        words_row(ui, &summary, t::TEXT, w);
         self.strips(cx, &told, w, h);
         let laid = self.picked.as_ref().and_then(|p| p.laid.as_ref()).is_some();
         if laid {
@@ -221,7 +233,7 @@ impl Frames {
             bars: &strip.frames,
             rules: &rules,
             top: told.top as f32,
-            colour: ink::PICTURE,
+            colour: t::LINK,
             picks: true,
         };
         let hit = chart.show(ui, [w - 2.0 * space::EDGE, strip_h], cx.app.profiler.picked);
@@ -249,7 +261,7 @@ impl Frames {
             bars: &strip.gpu,
             rules: &rules[..1],
             top: (told.top as f32).min(told.gpu.map_or(f32::MAX, |s| (s.max * 1.2) as f32)).max(1.0),
-            colour: ink::PARTICLE,
+            colour: t::OK,
             picks: false,
         };
         chart.show(ui, [w - 2.0 * space::EDGE, gpu_h], None);
