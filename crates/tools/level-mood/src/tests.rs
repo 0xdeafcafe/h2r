@@ -91,11 +91,11 @@ fn one_mood_after_another_is_the_second_alone() {
 #[test]
 fn a_mood_mixed_with_itself_is_that_mood() {
     let before = disc();
-    let same = first(&before, &Ask { mix: Some((Mood::Dust, 0.4)), ..full(Mood::Dust) });
+    let same = first(&before, &Ask { mix: Some((Mood::Dust.into(), 0.4)), ..full(Mood::Dust) });
     let alone = first(&before, &full(Mood::Dust));
     assert_eq!(same.sky.sun, alone.sky.sun);
     assert_eq!(same.sky.fog, alone.sky.fog);
-    let other = first(&before, &Ask { mix: Some((Mood::BigStorm, 0.4)), ..full(Mood::GoldenHour) });
+    let other = first(&before, &Ask { mix: Some((Mood::BigStorm.into(), 0.4)), ..full(Mood::GoldenHour) });
     let rain = sky_edit::day::at(&other.sky.weather.rain.amount, 12.0);
     assert!(rain > 0.1, "some of the storm's rain is in it: {rain}");
     assert_eq!(other.sky.weather.sound, None, "and the sound is the larger share's");
@@ -331,4 +331,50 @@ fn players_stand_out_in_every_mood() {
             assert!(apart > 0.07, "{}: {player:?} on {ground:?} is {apart} apart", mood.name());
         }
     }
+}
+
+/// What two numbers differ by, over how big they are.
+fn apart(a: f32, b: f32) -> f32 {
+    (a - b).abs() / a.abs().max(b.abs()).max(1.0)
+}
+
+#[test]
+fn a_look_that_is_kept_gives_another_level_the_same_one() {
+    let hour = |sky: &Sky| sky.day.hour(0.0);
+    let at = |n: &sky_edit::Number, sky: &Sky| sky_edit::day::at(n, hour(sky));
+    let things: [(&str, &dyn Fn(&Sky) -> f32); 8] = [
+        ("sun", &|sky| at(&sky.sun.strength, sky)),
+        ("wind", &|sky| at(&sky.wind.speed, sky)),
+        ("rain", &|sky| at(&sky.weather.rain.amount, sky)),
+        ("fog", &|sky| at(&sky.fog[0].thickest, sky)),
+        ("moon", &|sky| at(&sky.light.moon, sky)),
+        ("hour", &hour),
+        ("overhead", &|sky| luma(sky.at(hour(sky), 0.0, None).unwrap().light().above)),
+        ("horizon", &|sky| luma(sky.at(hour(sky), 0.0, None).unwrap().light().horizon)),
+    ];
+    let before = level(Sky::default());
+    for mood in Mood::ALL {
+        let is = first(&before, &full(mood));
+        let own = Own::of("my-1".into(), "Mine".into(), &is);
+        let again = first(&before, &Ask::of(own));
+        for (what, of) in things {
+            let (was, now) = (of(&is.sky), of(&again.sky));
+            assert!(apart(was, now) < 0.05, "{}: its {what} was {was} and is {now}", mood.name());
+        }
+        assert_eq!((again.wash, again.picture), (is.wash, is.picture), "{}", mood.name());
+        assert_eq!(again.sky.weather.sound, is.sky.weather.sound);
+    }
+}
+
+#[test]
+fn a_mood_of_ones_own_is_known_by_what_it_is_made_of() {
+    let is = first(&level(Sky::default()), &full(Mood::Dust));
+    let own = Own::of("my-1".into(), "Mine".into(), &is);
+    let named = Which::from(Own { name: "Red dawn".into(), ..own.clone() });
+    assert!(named.is(&own.clone().into()), "another name is the same mood");
+    let other = first(&level(Sky::default()), &full(Mood::Winter));
+    let other = Own::of("my-1".into(), "Mine".into(), &other);
+    assert!(!named.is(&other.into()), "two people's first moods are not one");
+    assert_eq!(Ask::of(named).water(), None, "a level with no water of its own says nothing of water");
+    assert_eq!((Ask::of(Mood::Dust).strong, Ask::of(own).strong), (USUAL, 1.0));
 }

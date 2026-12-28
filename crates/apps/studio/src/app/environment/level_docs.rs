@@ -752,6 +752,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     let pieces = app.pairing.environment.own.sky.doc.as_ref().is_some_and(|s| s.pieces().next().is_some());
     let skies = if pieces { app.skies() } else { None };
     app.sky_waits_tick();
+    app.mood_give_tick();
     let tags = content::store::tags_root(&app.data_root());
     let looks = level_look::follow(app, seen, skies.clone());
     let own = &app.pairing.environment.own;

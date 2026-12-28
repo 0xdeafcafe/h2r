@@ -2,7 +2,7 @@
 //! for the whole look of the open level, by the functions the Mood tab calls
 //! (`app::mood`).
 
-use level_mood::{Ask, Mood, Row, USUAL_SHARE};
+use level_mood::{Ask, Mood, Row, USUAL_SHARE, Which};
 use serde_json::{Value, json};
 use sky_light::grade::Grade;
 use studio_proto::{code, method as m};
@@ -12,13 +12,47 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::mood::{Done, PICK_FIRST};
 
-const STATE_RESULT: &str = r#"{"map":"string","mood":"string|null","name":"string|null","strong":"number|null","mix":"{mood,share}|null","rows":"[{row,label,says,locked,changed,off,xbox}]","locked":"[string]","wash":"{tint,temperature,brightness}","contrast":"number","colour":"number","off":"string|null","notes":"[string]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","mood":"string|null","name":"string|null","strong":"number|null","mix":"{mood,share}|null","waits":"string|null (the mood the level opened next gets)","rows":"[{row,label,says,locked,changed,off,xbox}]","locked":"[string]","wash":"{tint,temperature,brightness}","contrast":"number","colour":"number","off":"string|null","notes":"[string]"}"#;
 
 const LIST: MethodDef = def(
     m::LEVEL_MOOD_LIST,
-    "The moods a level can be given, in the order of their cards: each with the name the other calls take, what it is called and what it looks like",
+    "The moods a level can be given, in the order of their cards: each with the name the other calls take, what it is called and what it looks like. Those a person kept (level_mood.keep) are in `own`, and the other calls take them too",
     "{}",
-    r#"{"moods":"[{mood,name,about}]","rows":"[{row,label,xbox}]"}"#,
+    LIST_RESULT,
+    "{}",
+);
+
+const LIST_RESULT: &str = r#"{"moods":"[{mood,name,about}]","own":"[{mood,name}]","rows":"[{row,label,xbox}]"}"#;
+
+const KEEP: MethodDef = def(
+    m::LEVEL_MOOD_KEEP,
+    "Keep how the open level looks as a mood of the person's own, beside the twelve on every level. `name` is what its card is called, \"My mood\" and a number with none given. It is kept in Studio's data folder and the level is not changed. Of water it has the look most of the level's own water has, and it leaves water alone when the level has none of its own. INVALID_PARAMS for a name that is taken",
+    r#"{"name?":"string"}"#,
+    r#"{"mood":"string","name":"string"}"#,
+    r#"{"name":"Red dawn"}"#,
+);
+
+const RENAME: MethodDef = def(
+    m::LEVEL_MOOD_RENAME,
+    "Call a mood the person kept by another name, on every level. `mood` is its name in level_mood.list. INVALID_PARAMS for one of the twelve, one there is not, or a name that is taken",
+    r#"{"mood":"string","name":"string"}"#,
+    LIST_RESULT,
+    r#"{"mood":"my-1","name":"Red dawn"}"#,
+);
+
+const REMOVE: MethodDef = def(
+    m::LEVEL_MOOD_REMOVE,
+    "Take a mood the person kept off the cards, for good: Undo does not bring it back. A level that has it keeps it. INVALID_PARAMS for one of the twelve or one there is not",
+    r#"{"mood":"string"}"#,
+    LIST_RESULT,
+    r#"{"mood":"my-1"}"#,
+);
+
+const GIVE: MethodDef = def(
+    m::LEVEL_MOOD_GIVE,
+    "Have the open level's mood wait for the level that is opened next (doc.open), which gets it as strong and with the same mix, as one step of its Undo. With `give` false it waits no more. `waits` of level_mood.state is the mood that does. REFUSED on a level with no mood",
+    r#"{"give?":"boolean (true)"}"#,
+    STATE_RESULT,
     "{}",
 );
 
@@ -58,17 +92,22 @@ pub struct LevelMoodApi;
 
 impl Provider for LevelMoodApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, STATE, SET, WORDS, ADJUST]
+        vec![LIST, STATE, SET, WORDS, ADJUST, KEEP, RENAME, REMOVE, GIVE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         let run: fn(&mut App, &P) -> Reply = match method {
-            m::LEVEL_MOOD_LIST => return Some(Ok(list())),
+            // These need no level.
+            m::LEVEL_MOOD_LIST => return Some(Ok(list(app))),
+            m::LEVEL_MOOD_RENAME => return Some(rename(app, &p)),
+            m::LEVEL_MOOD_REMOVE => return Some(remove(app, &p)),
             m::LEVEL_MOOD_STATE => |app, _| Ok(state(app, Vec::new())),
             m::LEVEL_MOOD_SET => set,
             m::LEVEL_MOOD_WORDS => words,
             m::LEVEL_MOOD_ADJUST => adjust,
+            m::LEVEL_MOOD_KEEP => keep,
+            m::LEVEL_MOOD_GIVE => give,
             _ => return None,
         };
         Some(level(app).and_then(|()| run(app, &p)))
@@ -92,11 +131,52 @@ fn xbox(row: Row) -> &'static str {
     }
 }
 
-fn list() -> Value {
+fn list(app: &App) -> Value {
     json!({
+        "own": app.moods_own().iter().map(|own| json!({"mood": own.key, "name": own.name})).collect::<Vec<_>>(),
         "moods": Mood::ALL.map(|mood| json!({"mood": mood.key(), "name": mood.name(), "about": mood.about()})),
         "rows": Row::ALL.map(|row| json!({"row": row.key(), "label": row.label(), "xbox": xbox(row)})),
     })
+}
+
+fn keep(app: &mut App, p: &P) -> Reply {
+    let name = p.opt_str("name")?;
+    if let Some(why) = app.mood_off() {
+        return Err(refused(why));
+    }
+    let own = app.mood_keep_own(name).map_err(invalid)?;
+    Ok(json!({"mood": own.key, "name": own.name}))
+}
+
+/// The key of the mood of the person's own that `mood` names.
+fn own(app: &App, p: &P) -> Result<String, agent_proto::RpcError> {
+    let name = p.str("mood")?;
+    match app.mood_called(name) {
+        Some(Which::Own(own)) => Ok(own.key),
+        Some(Which::Of(_)) => Err(invalid(format!("mood {name:?} is one of the twelve, which stay as they are"))),
+        None => Err(invalid(format!("mood {name:?}: no such mood (level_mood.list has them)"))),
+    }
+}
+
+fn rename(app: &mut App, p: &P) -> Reply {
+    let key = own(app, p)?;
+    app.mood_rename(&key, p.str("name")?).map_err(invalid)?;
+    Ok(list(app))
+}
+
+fn remove(app: &mut App, p: &P) -> Reply {
+    let key = own(app, p)?;
+    app.mood_remove(&key).map_err(refused)?;
+    Ok(list(app))
+}
+
+fn give(app: &mut App, p: &P) -> Reply {
+    if p.has("give") && !p.bool("give")? {
+        app.mood_give_not();
+    } else {
+        app.mood_give().map_err(refused)?;
+    }
+    Ok(state(app, Vec::new()))
 }
 
 fn state(app: &mut App, notes: Vec<String>) -> Value {
@@ -112,10 +192,11 @@ fn state(app: &mut App, notes: Vec<String>) -> Value {
     let (wash, grade) = (app.mood_wash_now(), app.pairing.environment.draft.grade);
     json!({
         "map": crate::app::light_sets::map_of(app),
-        "mood": ask.map(|ask| ask.mood.key()),
+        "mood": ask.as_ref().map(|ask| ask.mood.key()),
+        "waits": app.mood_giving(),
         "name": app.mood_said(),
-        "strong": ask.map(|ask| ask.strong),
-        "mix": ask.and_then(|ask| ask.mix).map(|(mood, share)| json!({"mood": mood.key(), "share": share})),
+        "strong": ask.as_ref().map(|ask| ask.strong),
+        "mix": ask.as_ref().and_then(|ask| ask.mix.as_ref()).map(|(mood, share)| json!({"mood": mood.key(), "share": share})),
         "rows": rows,
         "locked": app.mood_locked().iter().map(|row| row.key()).collect::<Vec<_>>(),
         "wash": {"tint": wash.tint, "temperature": wash.warmth, "brightness": wash.bright},
@@ -132,8 +213,12 @@ fn did(app: &mut App, done: Result<Done, String>) -> Reply {
     Ok(state(app, done.notes))
 }
 
-fn mood(name: &str) -> Result<Mood, agent_proto::RpcError> {
-    Mood::named(name).ok_or_else(|| invalid(format!("mood {name:?}: one of {}", Mood::ALL.map(Mood::key).join(", "))))
+fn mood(app: &App, name: &str) -> Result<Which, agent_proto::RpcError> {
+    let known = || {
+        let own = app.moods_own().iter().map(|own| own.key.as_str());
+        Mood::ALL.into_iter().map(Mood::key).chain(own).collect::<Vec<_>>().join(", ")
+    };
+    app.mood_called(name).ok_or_else(|| invalid(format!("mood {name:?}: one of {}", known())))
 }
 
 /// A number of `p` that is in its range.
@@ -159,9 +244,10 @@ fn set(app: &mut App, p: &P) -> Reply {
     };
     let strong = within(p, "strong", [0.01, 1.0])?;
     let share = within(p, "share", [0.0, 1.0])?;
-    let picked = p.opt_str("mood")?.map(mood).transpose()?;
-    let other = p.opt_str("mix")?.map(mood).transpose()?;
-    let named = |key: &str| p.get(key).is_some();
+    let picked = p.opt_str("mood")?.map(|name| mood(app, name)).transpose()?;
+    let other = p.opt_str("mix")?.map(|name| mood(app, name)).transpose()?;
+    // Null names something too: none.
+    let named = |key: &str| p.0.get(key).is_some();
     let off = named("mood") && picked.is_none();
     let is = app.mood_now();
     if off && (strong.is_some() || other.is_some() || share.is_some()) {
@@ -190,7 +276,7 @@ fn set(app: &mut App, p: &P) -> Reply {
         return did(app, done);
     }
     let start = picked.map(Ask::of).or(is).ok_or_else(|| refused(PICK_FIRST.into()))?;
-    let had = start.mix.filter(|_| !(named("mix") && other.is_none()));
+    let had = start.mix.clone().filter(|_| !(named("mix") && other.is_none()));
     let mix = match (other, had) {
         (Some(other), had) => Some((other, share.or(had.map(|(_, had)| had)).unwrap_or(USUAL_SHARE))),
         (None, Some((had, was))) => Some((had, share.unwrap_or(was))),
@@ -204,7 +290,7 @@ fn set(app: &mut App, p: &P) -> Reply {
 fn words(app: &mut App, p: &P) -> Reply {
     let words = p.opt_str("words")?.filter(|words| !words.trim().is_empty()).ok_or_else(|| invalid("words: what the level is to look like"))?;
     let said = level_mood::read(words);
-    if said.is_empty() {
+    if said.is_empty() && app.mood_called(words).is_none() {
         return Err(invalid(said.problem().unwrap_or_else(|| "words: say a mood, an hour or a water".into())));
     }
     let done = app.mood_words(words);

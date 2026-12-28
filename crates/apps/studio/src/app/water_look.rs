@@ -127,7 +127,7 @@ impl App {
         let look = self.level_water().map_or_else(|| Look::preset(name), |waters| waters.look(name))?;
         let picked = level_docs::mood(self).and_then(|held| held.water.wears.iter().find(|wear| wear.look == name));
         let by_mood = self.mood_waters().filter(|_| picked.is_none() && self.water_goes_with_mood());
-        let mood = by_mood.and_then(|_| self.mood_now()).map(|ask| ask.mood.name().to_owned());
+        let mood = by_mood.and_then(|_| self.mood_now()).map(|ask| self.mood_name(&ask.mood).to_owned());
         let wear = picked.cloned().unwrap_or_else(|| Wear::whole(name));
         let left = by_mood.map_or_else(|| wear.made(), |waters| waters.look(name));
         let changed = left.as_ref().map(|left| dress::changed(left, &look)).unwrap_or_default();

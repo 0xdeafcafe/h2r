@@ -1,7 +1,7 @@
 # Moods
 
 Status: Built. Not seen in a window or in the game.
-Code: `crates/tools/level-mood/src/` (`Mood`, `Row`, `change`, `read`, `card`), `crates/tools/level-mood/src/kinds.rs` (the numbers), `crates/tools/sky-edit/src/wash.rs` (`Wash`), `crates/platform/sky-light/src/grade.rs` (`Grade`); in Studio `crates/apps/studio/src/app/mood.rs` (`mood_set`, `mood_show`, `mood_words`), `crates/apps/studio/src/ui/screens/world/sky/mood.rs` (the tab), `crates/apps/studio/src/api/level_mood.rs` (`level_mood.*`).
+Code: `crates/tools/level-mood/src/` (`Mood`, `Row`, `change`, `read`, `card`), `crates/tools/level-mood/src/kinds.rs` (the numbers), `crates/tools/sky-edit/src/wash.rs` (`Wash`), `crates/platform/sky-light/src/grade.rs` (`Grade`); in Studio `crates/apps/studio/src/app/mood.rs` (`mood_set`, `mood_show`, `mood_words`), `crates/apps/studio/src/app/mood/own.rs` (a person's own), `crates/apps/studio/src/ui/screens/world/sky/mood.rs` (the tab), `crates/apps/studio/src/api/level_mood.rs` (`level_mood.*`).
 Tests: `crates/tools/level-mood/src/tests.rs`, `crates/apps/studio/src/app/mood_tests.rs`, `crates/apps/studio/src/api/tests/level_mood_tests.rs`, `a_mood_card_sets_the_whole_look_in_one_step_and_the_level_names_it`.
 Switch: none.
 
@@ -64,6 +64,31 @@ Another mood starts again from the level as it was before the first one, so
 moods do not pile up. **Take the mood off** goes back there and keeps what was
 changed by hand.
 
+## Your own
+
+**Keep as my mood** at the foot of the tab keeps how the level looks as a mood
+beside the twelve, on every level: its light, sky, clouds, fog, weather, wind,
+sound and picture, what was changed by hand among them. The level stays as it
+is.
+
+| | |
+|---|---|
+| Read off the level | the numbers a mood is made of (`Own::of` in `own.rs`), at the hour the level has. The pieces of its sky, its lights and its ground stay with the level |
+| Water | the look most of the level's own water has. A level with none keeps a mood that leaves water as it is |
+| Given | all of it, not 85%: it is how a level looked. It is mixed, locked and made weaker like the twelve |
+| Kept in | `studio/my-moods.json` in Studio's data folder (`app/mood/own.rs`), in the browser in the page's own files. It is no part of a level or a package |
+| **My moods** | a row for each: its name to type over, and a way to take it away. Undo does not bring one back |
+
+A level keeps all of the mood it was given, so it opens the same for a person
+who never kept that one, and after it is taken off the cards.
+
+**Give it to…** has the level's mood wait and goes to the list of levels. The
+level that is opened next gets it, as strong and with the same mix, as one step
+of that level's Undo. What was changed by hand does not go with it: keep the
+look as a mood of your own first. The tab says what waits, and the button takes
+it back until then. A level that cannot take a mood says why, and the mood
+waits no more.
+
 ## Kept with the level
 
 `sources/<map>/mood.json`, beside the level's `sky.json`, is written as the
@@ -95,6 +120,8 @@ level's list says which mood it has.
 | **Mix in another** | a second mood and how much of it |
 | **What Golden hour set** | a row for each thing, with a lock and an arrow back |
 | **Original Xbox** | what goes across the same, another way or not at all |
+| **My moods** | [your own](#your-own), to name and to take away. There once one is kept |
+| **Keep as my mood**, **Give it to…** | [the same](#your-own). They stay in sight at the foot |
 
 A row that does nothing here is off and says why. Under Retail lighting there
 are no clouds, fog or weather of ours and no grade, so those rows are off.
@@ -117,6 +144,9 @@ picture has no Glamour pass, so both are seen in the game only.
 | `level_mood.set` | gives one, changes how strong it is or the mix, locks rows, or takes it off with `mood: null` |
 | `level_mood.words` | the same by words |
 | `level_mood.adjust` | the tint, temperature, brightness, contrast and colour by hand |
+| `level_mood.keep` | keeps how the level looks as a mood of the person's own |
+| `level_mood.rename`, `level_mood.remove` | names one of those, or takes it away. They need no level |
+| `level_mood.give` | has the level's mood wait for the level that `doc.open` opens next |
 
 ## Where the numbers come from
 

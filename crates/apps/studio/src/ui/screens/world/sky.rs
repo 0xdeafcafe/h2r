@@ -55,7 +55,8 @@ use crate::ui::kit::day::DayLine;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Len, Pad, column};
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick, column};
+use crate::ui::kit::picks;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -124,6 +125,7 @@ enum Part {
     Mix,
     MoodSet,
     Xbox,
+    MyMoods,
     /// The renderer's own, over any sky.
     Air,
     Night,
@@ -149,7 +151,7 @@ impl Part {
     /// The tab the band is on.
     fn tab(self) -> SkyTab {
         match self {
-            Part::Mix | Part::MoodSet | Part::Xbox => SkyTab::Mood,
+            Part::Mix | Part::MoodSet | Part::Xbox | Part::MyMoods => SkyTab::Mood,
             Part::Day | Part::Weather => SkyTab::Weather,
             Part::Clouds => SkyTab::Clouds,
             Part::Fog | Part::Wind | Part::Air | Part::Eye => SkyTab::Air,
@@ -194,7 +196,7 @@ pub(in crate::ui::screens) struct Sky {
 impl Default for Sky {
     fn default() -> Self {
         let mut open = [true; PARTS];
-        for part in [Part::Looks, Part::Mix, Part::Xbox, Part::Light, Part::Bodies, Part::World, Part::Air, Part::Night, Part::Eye] {
+        for part in [Part::Looks, Part::Mix, Part::Xbox, Part::MyMoods, Part::Light, Part::Bodies, Part::World, Part::Air, Part::Night, Part::Eye] {
             open[part as usize] = false;
         }
         Self {
@@ -1098,7 +1100,14 @@ impl Hand for Sky {
             return;
         }
         let (ui, room) = (cx.ui, cx.room);
-        land::inspector(ui, "##sky-pane", room, || self.draw(cx));
+        if cx.app.sky_list.tab != SkyTab::Mood || !cx.app.session.is_open() {
+            land::inspector(ui, "##sky-pane", room, || self.draw(cx));
+            return;
+        }
+        let tall = picks::foot_height();
+        let foot = Area::here(ui, room).stick(Stick::Bottom, [room[0], tall]);
+        land::inspector(ui, "##sky-pane", [room[0], room[1] - tall], || self.draw(cx));
+        self.mood_foot(cx, foot);
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {

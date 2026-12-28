@@ -1195,6 +1195,10 @@ pub mod method {
     pub const LEVEL_MOOD_SET: &str = "level_mood.set";
     pub const LEVEL_MOOD_WORDS: &str = "level_mood.words";
     pub const LEVEL_MOOD_ADJUST: &str = "level_mood.adjust";
+    pub const LEVEL_MOOD_KEEP: &str = "level_mood.keep";
+    pub const LEVEL_MOOD_RENAME: &str = "level_mood.rename";
+    pub const LEVEL_MOOD_REMOVE: &str = "level_mood.remove";
+    pub const LEVEL_MOOD_GIVE: &str = "level_mood.give";
     // Its pieces, and the game's own skies (api/skybox.rs;
     // docs/apps/studio/design/skybox.md).
     pub const SKYBOX_LIBRARY: &str = "skybox.library";

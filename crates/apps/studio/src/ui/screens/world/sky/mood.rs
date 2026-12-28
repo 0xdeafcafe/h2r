@@ -2,7 +2,7 @@
 //! whole look of the level, how strong it is, a second one mixed in, and a row
 //! for each thing it set.
 
-use level_mood::{Ask, Mood, Row, USUAL, USUAL_SHARE, Xbox};
+use level_mood::{Ask, Mood, Own, Row, USUAL, USUAL_SHARE, Which, Xbox};
 use sky_light::grade;
 
 use super::{Part, Sky};
@@ -14,11 +14,12 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::picks::{self, RowDid, Words};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
 use crate::ui::screens::world::properties::shown;
-use crate::ui::screens::world::{land, swatch};
+use crate::ui::screens::world::{land, mode, swatch};
 use crate::ui::shell::Cx;
 
 /// A card's picture, at twice its size.
@@ -32,11 +33,14 @@ pub(super) struct Desk {
     /// A number of it is being dragged.
     dragged: bool,
     cards: swatch::Made<()>,
+    /// The mood of one's own that is being named, by its key, and what is
+    /// typed.
+    naming: Option<(String, String)>,
 }
 
 impl Default for Desk {
     fn default() -> Self {
-        Self { words: String::new(), notes: Vec::new(), dragged: false, cards: swatch::Made::new("sky-mood-") }
+        Self { words: String::new(), notes: Vec::new(), dragged: false, cards: swatch::Made::new("sky-mood-"), naming: None }
     }
 }
 
@@ -102,13 +106,78 @@ impl Sky {
         self.mood_words(cx, off);
         self.moods(cx, off);
         let now = cx.app.mood_now();
-        self.how_strong(cx, off, now);
+        self.how_strong(cx, off, now.as_ref());
         for note in &self.mood.notes {
             land::say(cx.ui, Level::Info, note);
         }
-        self.mixed(cx, off, now);
-        self.what_the_mood_set(cx, now);
+        if let Some(name) = cx.app.mood_giving() {
+            land::say(cx.ui, Level::Info, &format!("{name} waits for the level you open next"));
+        }
+        self.mixed(cx, off, now.as_ref());
+        self.what_the_mood_set(cx, now.as_ref());
         self.on_xbox(cx);
+        self.my_moods(cx);
+    }
+
+    /// The foot of the tab, which stays in sight.
+    pub(super) fn mood_foot(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
+        let off = cx.app.mood_off();
+        let keep = Button::new("sky-mood-keep", "Keep as my mood", "Keeps how this level looks beside the twelve, for every level. The level stays as it is").off(off.as_deref());
+        let gives = cx.app.mood_giving().is_some();
+        let give = if gives {
+            Button::new("sky-mood-give", "Don't give it", "No level gets the mood that waits")
+        } else {
+            let none = cx.app.mood_now().is_none().then_some(PICK_FIRST);
+            Button::new("sky-mood-give", "Give it to\u{2026}", "Pick a level: it opens with this mood, as strong as here. One Undo there takes it back").off(none)
+        };
+        match picks::foot(cx.ui, area, [keep, give]) {
+            Some(0) => {
+                let done = cx.app.mood_keep_own(None).map(|own| {
+                    self.want = Some(Part::MyMoods);
+                    self.mood.notes = vec![format!("{} is kept, beside the twelve. Name it under My moods", own.name)];
+                });
+                self.told(done);
+            }
+            Some(_) if gives => cx.app.mood_give_not(),
+            Some(_) => {
+                let done = cx.app.mood_give();
+                if done.is_ok() {
+                    mode::to_levels(cx);
+                }
+                self.told(done);
+            }
+            None => {}
+        }
+    }
+
+    /// The person's own moods, to name and to take away.
+    fn my_moods(&mut self, cx: &mut Cx<'_, '_>) {
+        let own: Vec<[String; 2]> = cx.app.moods_own().iter().map(|own| [own.key.clone(), own.name.clone()]).collect();
+        if own.is_empty() || !self.band(cx.ui, Part::MyMoods, "sky-mood-mine", "My moods", &own.len().to_string()) {
+            return;
+        }
+        let tip = Tip::new("Name", "What its card is called, on every level");
+        for [key, name] in own {
+            let typed = self.mood.naming.as_ref().filter(|(of, _)| *of == key).map(|(_, typed)| typed.clone());
+            let mut typed = typed.unwrap_or_else(|| name.clone());
+            let id = format!("sky-mood-name-{key}");
+            let did = picks::name_row(cx.ui, &id, tip, "Takes it off the cards. A level that has it keeps it", &mut typed);
+            if did.gone {
+                self.mood.naming = None;
+                let done = cx.app.mood_remove(&key);
+                self.told(done);
+                continue;
+            }
+            if did.typed {
+                self.mood.naming = Some((key.clone(), typed.clone()));
+            }
+            let Some(keep) = did.done else { continue };
+            self.mood.naming = None;
+            if keep && typed.trim() != name {
+                let done = cx.app.mood_rename(&key, &typed);
+                self.told(done);
+            }
+        }
     }
 
     fn mood_words(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>) {
@@ -130,11 +199,12 @@ impl Sky {
     /// The cards. The one under the pointer is in the level's picture until it
     /// leaves; a press gives it to the level.
     fn moods(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>) {
-        let on = cx.app.mood_now().map(|ask| ask.mood);
+        let now = cx.app.mood_now();
+        let all = all(cx.app.moods_own());
         // Each has a valley looked at under it: one a frame.
         let mut drawn = false;
         let mut pictures = Vec::new();
-        for mood in Mood::ALL {
+        for mood in &all {
             let made = self.mood.cards.has(mood.key(), &());
             pictures.push(if made || !drawn { self.mood.cards.show(cx, mood.key(), &(), |()| picture(mood)) } else { None });
             drawn |= !made;
@@ -142,17 +212,24 @@ impl Sky {
         if drawn {
             crate::perf::keep_drawing("pictures of the moods");
         }
-        let ids = Mood::ALL.map(|mood| format!("sky-mood-{}", mood.key()));
-        let cards: Vec<Card<'_>> = Mood::ALL
-            .into_iter()
+        let ids: Vec<String> = all.iter().map(|mood| format!("sky-mood-{}", mood.key())).collect();
+        let shares: Vec<String> = all
+            .iter()
+            .map(|mood| match now.as_ref().and_then(|ask| ask.mix.as_ref()) {
+                Some((other, share)) if other.is(mood) => format!("{:.0}%", share * 100.0),
+                _ => String::new(),
+            })
+            .collect();
+        let cards: Vec<Card<'_>> = all
+            .iter()
             .enumerate()
             .map(|(n, mood)| Card {
                 id: &ids[n],
-                tip: Tip::new(mood.name(), mood.about()).note("The level's picture has it while you point at it. A press gives it to the level, and one Undo takes all of it back"),
-                note: "",
+                tip: Tip::new(mood.name(), about_mood(mood)).note("The level's picture has it while you point at it. A press gives it to the level, and one Undo takes all of it back"),
+                note: &shares[n],
                 picture: pictures[n],
                 icon: Icon::Sky,
-                selected: on == Some(mood),
+                selected: now.as_ref().is_some_and(|ask| ask.mood.is(mood)),
                 off,
             })
             .collect();
@@ -161,17 +238,17 @@ impl Sky {
             return;
         }
         if let Some(n) = over {
-            cx.app.mood_show(Mood::ALL[n]);
+            cx.app.mood_show(&all[n]);
         }
         if let Some(n) = pressed {
-            let strong = cx.app.mood_now().map_or(USUAL, |ask| ask.strong);
-            let done = cx.app.mood_set(Ask { strong, ..Ask::of(Mood::ALL[n]) });
+            let ask = cx.app.mood_ask(all[n].clone());
+            let done = cx.app.mood_set(ask);
             let done = self.mood.did(done);
             self.told(done);
         }
     }
 
-    fn how_strong(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>, now: Option<Ask>) {
+    fn how_strong(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>, now: Option<&Ask>) {
         let ui = cx.ui;
         let off = off.or(now.is_none().then_some(PICK_FIRST));
         let mut strong = (now.map_or(USUAL, |ask| ask.strong) * 100.0).round();
@@ -188,23 +265,27 @@ impl Sky {
         }
     }
 
-    fn mixed(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>, now: Option<Ask>) {
+    fn mixed(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>, now: Option<&Ask>) {
         let ui = cx.ui;
-        let mix = now.and_then(|ask| ask.mix);
-        let note = mix.map_or_else(String::new, |(mood, share)| format!("{:.0}% {}", share * 100.0, mood.name()));
+        let mix = now.and_then(|ask| ask.mix.clone());
+        let note = mix.as_ref().map_or_else(String::new, |(mood, share)| format!("{:.0}% {}", share * 100.0, cx.app.mood_name(mood)));
         if !self.band(ui, Part::Mix, "sky-mood-mix", "Mix in another", &note) {
             return;
         }
         let off = off.or(now.is_none().then_some(PICK_FIRST));
+        let all = all(cx.app.moods_own());
         let mut names = vec!["None"];
-        names.extend(Mood::ALL.map(Mood::name));
-        let on = mix.and_then(|(mood, _)| Mood::ALL.iter().position(|m| *m == mood)).map_or(0, |n| n + 1);
+        names.extend(all.iter().map(Which::name));
+        let on = mix.as_ref().and_then(|(mood, _)| all.iter().position(|m| m.is(mood))).map_or(0, |n| n + 1);
+        // One that was taken off the cards is still in the level.
+        let shown = mix.as_ref().map_or("None", |(mood, _)| mood.name());
+        let shown = if on > 0 { names[on] } else { shown };
         let tip = Tip::new("Mood", "A second mood, blended into the one that is picked");
         let mut picked = None;
-        land::property(ui, "sky-mood-other", tip, None, |w| picked = Combo::new("sky-mood-other", tip, names[on], w).off(off).choose(ui, &names, on));
-        if let Some(n) = picked.filter(|n| *n != on) {
-            let share = mix.map_or(USUAL_SHARE, |(_, share)| share);
-            let other = n.checked_sub(1).map(|n| (Mood::ALL[n], share));
+        land::property(ui, "sky-mood-other", tip, None, |w| picked = Combo::new("sky-mood-other", tip, shown, w).off(off).choose(ui, &names, on));
+        if let Some(n) = picked.filter(|n| *n != on || (on == 0 && mix.is_some())) {
+            let share = mix.as_ref().map_or(USUAL_SHARE, |(_, share)| *share);
+            let other = n.checked_sub(1).map(|n| (all[n].clone(), share));
             let done = cx.app.mood_mix(other, true);
             let done = self.mood.did(done);
             self.told(done);
@@ -226,10 +307,15 @@ impl Sky {
     }
 
     /// Everything the mood set. Each can be locked, and the mood's own put back.
-    fn what_the_mood_set(&mut self, cx: &mut Cx<'_, '_>, now: Option<Ask>) {
+    fn what_the_mood_set(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Ask>) {
         let ui = cx.ui;
-        let title = now.map_or_else(|| "What it sets".to_owned(), |ask| format!("What {} set", ask.mood.name()));
-        let note = if now.is_some() { Row::ALL.len().to_string() } else { String::new() };
+        let title = now.map_or_else(|| "What it sets".to_owned(), |ask| format!("What {} set", cx.app.mood_name(&ask.mood)));
+        let rows = cx.app.mood_rows();
+        let note = match rows.iter().filter(|row| row.changed).count() {
+            _ if now.is_none() => String::new(),
+            0 => Row::ALL.len().to_string(),
+            n => format!("{}, {n} changed", Row::ALL.len()),
+        };
         if !self.band(ui, Part::MoodSet, "sky-mood-set-rows", &title, &note) {
             return;
         }
@@ -237,7 +323,7 @@ impl Sky {
             land::say(ui, Level::Info, "Pick a mood above, and everything it sets is here for you to change");
             return;
         }
-        for row in cx.app.mood_rows() {
+        for row in rows {
             let did = self.mood_row(cx, &row);
             if did.lock {
                 let done = cx.app.mood_lock(row.row, !row.locked);
@@ -324,10 +410,22 @@ impl Sky {
     }
 }
 
+/// The twelve, and those of one's own after them.
+fn all(own: &[Own]) -> Vec<Which> {
+    Mood::ALL.into_iter().map(Which::Of).chain(own.iter().cloned().map(Which::from)).collect()
+}
+
+fn about_mood(mood: &Which) -> &'static str {
+    match mood {
+        Which::Of(mood) => mood.about(),
+        Which::Own(_) => "One you kept, as the level it is from looked",
+    }
+}
+
 /// The mood over a small valley, lit by its own sun and sky.
-fn picture(mood: Mood) -> Picture {
+fn picture(mood: &Which) -> Picture {
     let [width, height] = PICTURE;
     let (w, h) = (width as usize, height as usize);
-    let rgba = level_mood::card(mood, w, h).unwrap_or_else(|_| vec![0; w * h * 4]);
+    let rgba = level_mood::card(mood.clone(), w, h).unwrap_or_else(|_| vec![0; w * h * 4]);
     Picture { width, height, rgba }
 }

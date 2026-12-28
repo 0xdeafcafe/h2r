@@ -452,7 +452,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
         // A mood to change by hand (api/tests/level_mood_tests.rs).
-        m::LEVEL_MOOD_ADJUST => c(m::LEVEL_MOOD_SET, json!({"mood": "moody"})),
+        m::LEVEL_MOOD_ADJUST | m::LEVEL_MOOD_GIVE => c(m::LEVEL_MOOD_SET, json!({"mood": "moody"})),
+        // One of the person's own.
+        m::LEVEL_MOOD_RENAME | m::LEVEL_MOOD_REMOVE => c(m::LEVEL_MOOD_KEEP, json!({})),
         // A mist to put in order.
         m::FOG_ORDER => {
             fog_tests::setup(app);

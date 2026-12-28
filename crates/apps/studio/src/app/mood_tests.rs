@@ -1,3 +1,4 @@
+use level_mood::Mood;
 use scenario_edit::fixture;
 use sky_edit::{Backdrop, Cut, Fog, Kind, Layer, Piece, Sky};
 use timeline::host_clock::Instant;
@@ -14,7 +15,7 @@ fn open(name: &str) -> (Temp, App) {
 }
 
 /// A level whose own sky is a dome and cliffs, as the disc has them.
-fn with_a_sky(name: &str) -> (Temp, App) {
+pub(super) fn with_a_sky(name: &str) -> (Temp, App) {
     let (t, mut app) = open(name);
     let piece = |id: &str| Layer::new(id, Kind::Piece(Piece::new(Cut::Own { mesh: id.into() }, [90.0, 0.0, 4.0])));
     let sky = Sky {
@@ -76,8 +77,8 @@ fn by_hand(app: &mut App) -> Vec<Row> {
 #[test]
 fn a_level_that_is_saved_and_opened_again_has_its_mood() {
     let (t, mut app) = with_a_sky("mood-again");
-    let ask = Ask { mix: Some((Mood::Dust, 0.25)), strong: 0.6, ..Ask::of(Mood::BigStorm) };
-    app.mood_set_but(ask, vec![Row::Wind, Row::Sound]).unwrap();
+    let ask = Ask { mix: Some((Mood::Dust.into(), 0.25)), strong: 0.6, ..Ask::of(Mood::BigStorm) };
+    app.mood_set_but(ask.clone(), vec![Row::Wind, Row::Sound]).unwrap();
     let hand = |app: &mut App| app.level_sky_edit(&sky_edit::Op::Number { name: "sun.strength".into(), value: 0.9.into() }).unwrap();
     hand(&mut app);
     assert_eq!(by_hand(&mut app), [Row::Sun]);
@@ -135,7 +136,7 @@ fn a_lock_is_a_step_of_undo() {
 fn a_mood_that_is_pointed_at_is_in_the_picture_alone() {
     let (_t, mut app) = with_a_sky("mood-show");
     let was = app.level_sky().cloned();
-    app.mood_show(Mood::MoonlitNight);
+    app.mood_show(&Mood::MoonlitNight.into());
     assert!(app.sky_asked().expect("it is in the picture").layer("cliffs").is_some());
     assert_eq!(app.level_sky().cloned(), was);
 }

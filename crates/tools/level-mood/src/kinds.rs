@@ -7,12 +7,15 @@
 //! one colour at the horizon to another overhead, and the fog has the sky's,
 //! each way its own.
 
+use serde::{Deserialize, Serialize};
+
 use crate::Mood;
 
 pub(crate) type Rgb = [f32; 3];
 
 /// One mood as numbers, which two of them can be blended by.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Kind {
     /// The hour a level has whose sun goes by no path.
     pub hour: f32,
@@ -62,7 +65,7 @@ pub(crate) struct Kind {
     pub colour: f32,
 }
 
-const NO_MOON: Rgb = [0.66, 0.8, 1.0];
+pub(crate) const NO_MOON: Rgb = [0.66, 0.8, 1.0];
 
 const BRIGHT_DAY: Kind = Kind {
     hour: 13.0,

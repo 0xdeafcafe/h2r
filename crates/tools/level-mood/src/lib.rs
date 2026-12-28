@@ -2,7 +2,8 @@
 //! level. A [`Mood`] is light, sky, fog, weather, wind, water and how the
 //! picture is drawn. [`change`] gives a [`Level`] so much of one, from how the
 //! level was before any; what was locked stays. [`changed`] names what was
-//! changed by hand since, and [`read`] takes plain words.
+//! changed by hand since, and [`read`] takes plain words. A look a level has
+//! can be kept as a mood of a person's own ([`Own`]).
 //!
 //! The level's own sky is kept: its pieces are tinted and lost in the haze a
 //! little, and none is taken away.
@@ -11,11 +12,13 @@
 
 mod change;
 mod kinds;
+mod own;
 mod picture;
 mod tide;
 mod words;
 
 pub use change::{Change, change, changed};
+pub use own::{Own, Which};
 pub use picture::{card, graded};
 pub use tide::watered;
 pub use words::{Said, read};
@@ -267,27 +270,29 @@ pub struct Level {
 }
 
 /// Which mood, how strong, and the share of a second one in it.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ask {
-    pub mood: Mood,
+    pub mood: Which,
     /// 0 is the level as it was, 1 all of the mood.
     pub strong: f32,
-    pub mix: Option<(Mood, f32)>,
+    pub mix: Option<(Which, f32)>,
 }
 
 impl Ask {
-    pub fn of(mood: Mood) -> Ask {
-        Ask { mood, strong: USUAL, mix: None }
+    pub fn of(mood: impl Into<Which>) -> Ask {
+        let mood = mood.into();
+        Ask { strong: mood.usual(), mood, mix: None }
     }
 
-    /// The look its water has, by its name.
-    pub fn water(&self) -> &'static str {
-        kinds::water(self.lead())
+    /// The look its water has, by its name. None of a mood that leaves water
+    /// as it is.
+    pub fn water(&self) -> Option<&str> {
+        self.lead().water_name()
     }
 
     /// The mood that has the larger share: what cannot be blended is its own.
-    pub(crate) fn lead(&self) -> Mood {
-        self.mix.filter(|(_, share)| *share > 0.5).map_or(self.mood, |(other, _)| other)
+    pub(crate) fn lead(&self) -> &Which {
+        self.mix.as_ref().filter(|(_, share)| *share > 0.5).map_or(&self.mood, |(other, _)| other)
     }
 }
 

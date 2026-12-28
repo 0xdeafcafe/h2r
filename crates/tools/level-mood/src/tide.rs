@@ -2,7 +2,7 @@
 
 use water_edit::{Look, Waters};
 
-use crate::{Ask, Mood, kinds};
+use crate::{Ask, Mood};
 
 /// The looks `waters` has water of, by name.
 fn used(waters: &Waters) -> Vec<&str> {
@@ -47,11 +47,13 @@ fn put(waters: &mut Waters, look: Look) {
 /// to the look `name`. Each keeps its own name, so no water has to be given
 /// another.
 pub(crate) fn under(waters: &Waters, ask: &Ask, name: Option<&str>) -> Waters {
-    let of = |mood: Mood| Look::preset(kinds::water(mood));
-    let to = match (name, ask.mix) {
+    let to = match (name, &ask.mix) {
         (Some(name), _) => Look::preset(name),
-        (None, None) => of(ask.mood),
-        (None, Some((other, share))) => of(ask.mood).zip(of(other)).map(|(a, b)| a.towards(&b, share)),
+        (None, None) => ask.mood.water(),
+        (None, Some((other, share))) => match (ask.mood.water(), other.water()) {
+            (Some(one), Some(two)) => Some(one.towards(&two, *share)),
+            _ => ask.lead().water(),
+        },
     };
     let Some(to) = to else { return waters.clone() };
     let mut next = waters.clone();

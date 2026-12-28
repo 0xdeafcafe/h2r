@@ -8,7 +8,7 @@ use sky_edit::{
 };
 use water_edit::Waters;
 
-use crate::kinds::{self, Kind, Rgb, mix, mixed};
+use crate::kinds::{Kind, Rgb, mix, mixed};
 use crate::{Ask, Level, Picture, Row, tide};
 
 /// What an ask comes to.
@@ -154,8 +154,9 @@ fn made(before: &Level, ask: &Ask) -> Level {
     if t == 0.0 {
         return before.clone();
     }
-    let blend = ask.mix.map(|(other, share)| kinds::kind(ask.mood).with(kinds::kind(other), share.clamp(0.0, 1.0)));
-    let kind = blend.unwrap_or(*kinds::kind(ask.mood));
+    let kind = ask.mood.kind();
+    let blend = ask.mix.as_ref().map(|(other, share)| kind.with(other.kind(), share.clamp(0.0, 1.0)));
+    let kind = blend.unwrap_or(*kind);
     let (was, pic) = (&before.wash, &before.picture);
     Level {
         sky: To { was: &before.sky, hour: before.sky.day.hour(0.0), kind: &kind, t }.sky(ask),
@@ -223,7 +224,7 @@ impl To<'_> {
         weather.ash.amount = self.number(&had.ash.amount, kind.ash);
         weather.lightning.often = self.number(&had.lightning.often, kind.lightning);
         if self.most() {
-            weather.sound = kinds::sound(ask.lead()).map(str::to_owned);
+            weather.sound = ask.lead().sound().map(str::to_owned);
         }
         sky.wind.speed = self.number(&was.wind.speed, kind.wind);
         sky.wind.gusts = self.number(&was.wind.gusts, kind.gusts);
@@ -400,7 +401,7 @@ impl To<'_> {
 }
 
 /// The fog of the air: the first that is all round.
-fn lead_fog(sky: &Sky) -> Option<String> {
+pub(crate) fn lead_fog(sky: &Sky) -> Option<String> {
     let all_round = |fog: &&Fog| !fog.hidden && matches!(fog.area, sky_edit::Area::Everywhere);
     sky.fog.iter().find(all_round).map(|fog| fog.id.clone())
 }
@@ -410,7 +411,7 @@ fn angles([x, y, z]: [f32; 3]) -> [f32; 2] {
     [y.atan2(x).to_degrees(), z.clamp(-1.0, 1.0).asin().to_degrees()]
 }
 
-fn up_at(day: &Day, hour: f32) -> f32 {
+pub(crate) fn up_at(day: &Day, hour: f32) -> f32 {
     angles(day.sun(hour))[1]
 }
 

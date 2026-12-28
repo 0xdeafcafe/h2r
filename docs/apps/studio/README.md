@@ -232,6 +232,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Pick a sky | Every sky of the game and your own, by its picture | Sky > the sky's picture |  | Yes | Yes | `sky.list`, `level_sky.start`, `env.sky` |
 | Pick a mood | One pick for the whole look: light, clouds, fog, weather, water and sound. The level keeps its own sky | Sky > Mood |  | Yes | Yes | `level_mood.set`, `level_mood.state` |
 | Mood in words | Type moody at dusk with a rough sea, and the level has it | Sky > Mood |  | Yes | Yes | `level_mood.words` |
+| Your own moods | Keeps how a level looks as a mood for every level, or gives its mood to the level you open next | Sky > Mood |  | Yes | Yes | `level_mood.keep`, `level_mood.rename`, `level_mood.remove`, `level_mood.give` |
 | Pick the weather | Rain, storm, snow, ash, haze and clear days, by their pictures | Sky > Weather |  | Yes | Yes | `level_sky.weather` |
 | Weather in words | Type a stormy evening, and the level has it | Sky > Weather |  | Yes | Yes | `level_sky.weather` |
 | Hold a part still | Keeps the wind or the clouds as they are when another weather is picked | Sky > Weather |  | Yes | Yes | `level_sky.weather` |

@@ -53,7 +53,7 @@ const LOOK: MethodDef = def(
     "Say how water of the level's own looks, as the Water pane does. `id` is a body, or water-level for all low ground; without one it is the water that is made next. `look` is a name of level_water.state's looks, and with `all` true every water of the level's own gets it; `strong` is how much of it there is, 0 plain and still to 1; `mix` is a second look with `share` of it, null for none. They are one step of Undo together (level_sky.undo takes it back), and what is in `locked` or was changed by hand stays. Instead of them `words` asks for it plainly: \"rough and dark\". `locked` names the parts a look leaves alone, and `with_mood` says whether the water goes with the level's mood (level_mood.set): each is a step of its own. With nothing but `id` nothing changes. Water the level came with has no look here. INVALID_PARAMS for a look or a part there is not, REFUSED for a look a mood gave or one drawn with a material",
     r#"{"id?":"string","look?":"string","all?":"boolean","strong?":"number","mix?":"string|null","share?":"number","words?":"string","locked?":"[colour|clear|waves|wave-length|wave-speed|ripples|foam-edges|foam-crests|shine]","with_mood?":"boolean"}"#,
     r#"{"id":"string|null","look":"object","strong":"number","mix":"{look,share}|null","mood":"string|null (the mood that gave it)","changed":"[string]","locked":"[string]","with_mood":"boolean","off":"string|null","notes":"[string]"}"#,
-    r#"{"look":"sea","words":""}"#,
+    r#"{"look":"sea"}"#,
 );
 
 pub struct LevelWaterApi;

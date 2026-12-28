@@ -292,6 +292,7 @@ features = [
   { name = "Pick a sky", is = "Every sky of the game and your own, by its picture", at = "Sky > the sky's picture", browser = "yes", api = "sky.list, level_sky.start, env.sky" },
   { name = "Pick a mood", is = "One pick for the whole look: light, clouds, fog, weather, water and sound. The level keeps its own sky", at = "Sky > Mood", browser = "yes", api = "level_mood.set, level_mood.state" },
   { name = "Mood in words", is = "Type moody at dusk with a rough sea, and the level has it", at = "Sky > Mood", browser = "yes", api = "level_mood.words" },
+  { name = "Your own moods", is = "Keeps how a level looks as a mood for every level, or gives its mood to the level you open next", at = "Sky > Mood", browser = "yes", api = "level_mood.keep, level_mood.rename, level_mood.remove, level_mood.give" },
   { name = "Pick the weather", is = "Rain, storm, snow, ash, haze and clear days, by their pictures", at = "Sky > Weather", browser = "yes", api = "level_sky.weather" },
   { name = "Weather in words", is = "Type a stormy evening, and the level has it", at = "Sky > Weather", browser = "yes", api = "level_sky.weather" },
   { name = "Hold a part still", is = "Keeps the wind or the clouds as they are when another weather is picked", at = "Sky > Weather", browser = "yes", api = "level_sky.weather" },

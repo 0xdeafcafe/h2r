@@ -1736,6 +1736,27 @@ fn a_mood_card_sets_the_whole_look_in_one_step_and_the_level_names_it() {
 }
 
 #[test]
+fn a_mood_is_kept_as_ones_own_named_and_given_away() {
+    world_of([1440.0, 2800.0], "world-mood-own", |h, app| {
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-mood-golden-hour");
+        press(h, app, "pane-world-sky>###sky-mood-keep");
+        frames(h, app, 2);
+        assert_eq!(app.moods_own()[0].name, "My mood");
+        for part in ["###sky-mood-my-1", "###sky-mood-name-my-1"] {
+            assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-world-sky>###sky-mood-my-1");
+        assert_eq!(app.mood_said().as_deref(), Some("My mood"));
+        press(h, app, "pane-world-sky>##sky-mood-name-my-1-gone");
+        assert!(app.moods_own().is_empty());
+        assert_eq!(app.mood_said().as_deref(), Some("My mood"), "the level keeps it");
+        press(h, app, "pane-world-sky>###sky-mood-give");
+        assert_eq!(app.mood_giving(), Some("My mood"));
+    });
+}
+
+#[test]
 fn a_weather_card_sets_all_of_the_sky_in_one_step_and_a_locked_row_stays() {
     world_of([1440.0, 2800.0], "world-weather", |h, app| {
         press(h, app, "strip-world>##sky");
