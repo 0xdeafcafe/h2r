@@ -33,7 +33,9 @@ other target. **Code**
 | Cache (`host_dirs::cache`) | `~/Library/Caches/h2recomp` | `%LOCALAPPDATA%\h2recomp\cache` | `$XDG_CACHE_HOME/h2recomp`, else `~/.cache/h2recomp` |
 | Config (`host_dirs::config`) | `~/Library/Application Support/h2recomp` | `%LOCALAPPDATA%\h2recomp` | `$XDG_CONFIG_HOME/h2recomp`, else `~/.config/h2recomp` |
 
-A variable that is unset, empty or a relative path counts as unset. With
+An absolute `H2_CACHE_ROOT` or `H2_CONFIG_ROOT` replaces its directory
+independently of the host convention. A variable that is unset, empty
+or a relative path counts as unset. With
 no `HOME` (or `LOCALAPPDATA` on Windows) a directory does not resolve;
 Windows never falls back to `HOME`. Each convention is tested on every
 host (`host_dirs` tests, `every_directory_under_every_convention`).
@@ -65,7 +67,7 @@ A UWP host has none of these: it passes its package's LocalFolder to
 The game, Studio and the lab host keep what they leave in these
 directories to a bound (`host_dirs::tidy`,
 `crates/formats/host-dirs/src/tidy.rs`). `h2` (every command but `agent`
-and `complete`) and `h2studio` call `tidy::run_due` at start; the lab host
+and `complete`) and ordinary Studio sessions call `tidy::run_due` at start; the lab host
 calls it before each job, with its `--data` root. It sweeps on a
 background thread, at most every six hours (the stamp `.tidy-stamp` in the
 cache dir), and skips anything it cannot remove. **Code**
@@ -84,7 +86,7 @@ cache dir), and skips anything it cannot remove. **Code**
 | `cache/` | an older layout's caches: everything but what a current writer names goes at once. `forge-looks.json` stays, of `forge-looks-<key>.json` and `forge-blockout/` the newest file, and `forge-play/` copies not written for 14 days go |
 | `logs/` | 14 days old |
 | `*.tmp` outside `tags/` | 1 day old |
-| The temporary folder: `h2studio-play-<pid>`, `h2studio-level-<pid>-*` (`tidy::studio_temp`) | when Studio `<pid>` is gone, at the start of every Studio, not every six hours |
+| The temporary folder: `h2studio-play-<pid>`, `h2studio-level-<pid>-*` (`tidy::studio_temp`) | at the start of each ordinary Studio when Studio `<pid>` is gone |
 
 Saves, settings, screenshots, named films and the asset store's tags are
 never swept. Each rule has a test (`host_dirs` tests, `tidy::tests`,

@@ -44,7 +44,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "generate-lightmaps", label: "Generate lightmaps", about: "The Generate lightmaps page: bake maps one after another and follow the queue", window: false },
     DialogInfo { id: "scenarios", label: "Open", about: "Open levels, tags, packages and recent levels", window: false },
     DialogInfo { id: "open-package", label: "Open package", about: "Open with Packages selected", window: false },
-    DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
+    DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: false },
 ];
 
 /// What the dialogs hold that the app owns, and the requests between the
@@ -55,6 +55,8 @@ pub struct Dialogs {
     pub command_query: Option<String>,
     pub open_path: Option<std::path::PathBuf>,
     pub open_query: Option<String>,
+    /// The Open picker's requested tab, consumed on its next frame.
+    pub(crate) open_tab: Option<usize>,
     /// A draft for the Game prompt. Never submitted by a panel request.
     pub game_query: Option<String>,
     pub new_map: Option<NewMapForm>,
@@ -195,14 +197,11 @@ impl App {
                 return Err(DialogError::Refused("Open a map first".into()));
             }
             ("scenarios" | "open-package", true) => {
-                let query = if fields.is_null() { "" } else {
-                    fields.get("query").and_then(Value::as_str)
-                        .filter(|s| !s.contains('\0') && fields.as_object().is_some_and(|o| o.len() == 1))
-                        .ok_or_else(|| DialogError::Invalid("Open takes a text query".into()))?
-                };
+                let (query, tab) = open_fields(info.id, fields)?;
                 let other = if info.id == "scenarios" { "open-package" } else { "scenarios" };
                 self.dialogs.queue(other, false);
                 self.dialogs.open_query = Some(query.to_owned());
+                self.dialogs.open_tab = tab;
                 self.dialogs.queue(info.id,true);
             }
             ("command-bar", _) => {
@@ -266,6 +265,35 @@ impl App {
         }
         Ok(info.id)
     }
+}
+
+fn open_fields<'a>(id: &str, fields: &'a Value) -> Result<(&'a str, Option<usize>), DialogError> {
+    let mut query = "";
+    let mut tab = None;
+    if fields.is_null() {
+        return Ok((query, tab));
+    }
+    let invalid = || DialogError::Invalid(if id == "open-package" {
+        "Open package takes a text query".into()
+    } else {
+        "Open takes a text query and tab levels, tags, recent or browse".into()
+    });
+    for (key, value) in fields.as_object().ok_or_else(invalid)? {
+        match (key.as_str(), value.as_str()) {
+            ("query", Some(text)) if !text.contains('\0') => query = text,
+            ("tab", Some(name)) if id == "scenarios" => {
+                tab = Some(match name {
+                    "levels" => 0,
+                    "tags" => 1,
+                    "recent" => 3,
+                    "browse" => 4,
+                    _ => return Err(invalid()),
+                });
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    Ok((query, tab))
 }
 
 /// The tool page dialog `id` opens, if it is a tool's.
@@ -337,8 +365,11 @@ mod tests {
     #[test]
     fn open_can_be_queued_for_a_capture_without_a_window() {
         let mut app = App::new();
-        app.dialog_set("scenarios", true, &json!({"query":"yard"}), false).ok().unwrap();
+        app.dialog_set("scenarios", true, &json!({"query":"yard","tab":"tags"}), false).ok().unwrap();
         assert_eq!(app.dialogs.open_query.as_deref(), Some("yard"));
+        assert_eq!(app.dialogs.open_tab, Some(1));
+        assert!(matches!(app.dialog_set("scenarios", true, &json!({"tab":"none"}), false), Err(DialogError::Invalid(_))));
+        assert_eq!(app.dialogs.open_tab, Some(1));
         assert!(!app.dialog_open("open-package"));
         assert!(app.dialog_open("scenarios"));
         assert_eq!(app.dialogs.take_want("scenarios"), Some(true));

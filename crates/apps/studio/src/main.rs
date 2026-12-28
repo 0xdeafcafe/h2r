@@ -47,6 +47,7 @@ const USAGE: &str = "usage: h2studio call <call> [args] | h2studio mcp [--help] 
 --serve: the agent API with no window (docs/apps/studio/agent-api/agent-api.md); the window listens too, \
 on --socket, else $H2_STUDIO, else the cache directory's studio.sock (--no-listen: not at all). \
 `h2studio call` (or `h2 studio`) is the client. --with-stdin: --serve ends when its stdin does. \
+--isolated: serve with private data, config, cache, game discovery and socket. \
 h2studio mcp gives an AI Studio's tools (docs/apps/studio/agent-api/studio-tools.md).
 --do steps (separated by ;): hover|click|rclick|dclick|move <target>, down, up, \
 type <text>, key <name>[*n], wait <frames>, sleep <ms>, wheel <dy>. A target: x,y | win:<name> | \
@@ -100,6 +101,8 @@ struct Args {
     callouts: Vec<(String, String)>,
     /// The agent API with no window.
     serve: bool,
+    /// A private serve session for tools that open their own copy of Studio.
+    isolated: bool,
     /// `--serve` ends when its stdin does.
     with_stdin: bool,
     /// Where the agent API listens.
@@ -151,6 +154,7 @@ fn args() -> Result<Args> {
         crop_height: None,
         callouts: Vec::new(),
         serve: false,
+        isolated: false,
         with_stdin: false,
         socket: None,
         no_listen: false,
@@ -244,6 +248,7 @@ fn args() -> Result<Args> {
                 a.callouts.push((target.to_owned(), badge.to_owned()));
             }
             "--serve" => a.serve = true,
+            "--isolated" => a.isolated = true,
             "--with-stdin" => a.with_stdin = true,
             "--socket" => a.socket = Some(value()?.into()),
             "--no-listen" => a.no_listen = true,
@@ -267,6 +272,17 @@ fn args() -> Result<Args> {
                 a.open = Some(path);
             }
             _ => bail!("unknown argument {flag}\n{USAGE}"),
+        }
+    }
+    if a.isolated {
+        let private = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
+        if !a.serve || a.screenshot.is_some() || !a.socket.as_ref().is_some_and(|p| p.is_absolute()) {
+            bail!("--isolated requires --serve and an absolute --socket");
+        }
+        if private("H2_DATA").as_ref() != a.data.as_ref() || a.data.is_none()
+            || private("H2_CACHE_ROOT").is_none() || private("H2_CONFIG_ROOT").is_none()
+        {
+            bail!("--isolated needs absolute H2_DATA, H2_CACHE_ROOT and H2_CONFIG_ROOT, with --data equal to H2_DATA");
         }
     }
     Ok(a)
@@ -378,9 +394,6 @@ fn run() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some(studio::assistant::serve::VERB) {
         return studio::assistant::serve::run(std::env::args().skip(2).collect());
     }
-    // Expired captures, old bakes and dead sockets, in the background at
-    // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
-    host_dirs::tidy::run_due(&[]);
     // The tag definitions, before anything reads one.
     boot::install_tag_definitions();
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).
@@ -404,6 +417,16 @@ fn run() -> Result<()> {
         return studio::tasks::command(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let args = args()?;
+    if args.isolated {
+        studio::play::pair::isolate_discovery();
+    } else {
+        // Expired captures, old bakes and dead sockets, in the background
+        // at most every six hours (docs/runtime/vfs/storage.md, "Tidying").
+        host_dirs::tidy::run_due(&[]);
+        let _ = std::thread::Builder::new()
+            .name("tidy-temp".into())
+            .spawn(|| host_dirs::tidy::studio_temp(&std::env::temp_dir()));
+    }
     let window_session = !args.serve && args.screenshot.is_none();
     if window_session && studio::update::run_from_build_copy()? {
         return Ok(());
@@ -412,11 +435,7 @@ fn run() -> Result<()> {
     if args.serve && args.with_stdin {
         studio::stop::with_stdin();
     }
-    // The maps a killed Studio played from, each time: one is a few hundred
-    // megabytes. This one's go when `main` is left, after its game.
-    let _ = std::thread::Builder::new()
-        .name("tidy-temp".into())
-        .spawn(|| host_dirs::tidy::studio_temp(&std::env::temp_dir()));
+    // This Studio's temporary play copies go after its game.
     let _scratch = studio::play::launch::ScratchGuard;
     let data = args
         .data
@@ -424,6 +443,9 @@ fn run() -> Result<()> {
         .unwrap_or_else(content::store::default_data_root);
     mem_watch::start(&data, option_env!("H2_BUILD_SHA"));
     let mut app = App::new();
+    if args.isolated {
+        app.live_account = studio::app::live_account::LiveAccount::isolated();
+    }
     // Edits are lines in the edit target (docs/apps/studio/studio-redesign.md).
     app.edits_to_target();
     if let Some(d) = &args.data {
@@ -443,6 +465,10 @@ fn run() -> Result<()> {
         app.pairing.set_game_start(start);
     }
     app.pairing.game_warms = studio::play::pair::game_warms_from_ini(&ini);
+    if args.isolated {
+        app.pairing.set_game_start(studio::play::pair::GameStart::Never);
+        app.pairing.game_warms = false;
+    }
     app.pairing.trial_options = studio::play::try_it::TryOptions::from_ini(&ini);
     app.frame.read_ini(&ini);
     app.model_view.backdrop = studio::app::pose_background::Backdrop::from_ini(&ini);
@@ -684,7 +710,9 @@ fn run() -> Result<()> {
     app.start_workspace();
     // The person's devices are reached from here on, and not by a render or
     // a check that ends above.
-    studio::app::device_machine::begin(&mut app);
+    if !args.isolated {
+        studio::app::device_machine::begin(&mut app);
+    }
     if args.serve {
         return serve(app, &socket);
     }

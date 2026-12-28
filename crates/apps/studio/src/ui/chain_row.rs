@@ -48,7 +48,7 @@ impl LevelPicker {
 pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) {
     let levels = app.dialogs.take_want("scenarios");
     let packages = app.dialogs.take_want("open-package");
-    if levels == Some(true) { state.ask(0); }
+    if levels == Some(true) { state.ask(app.dialogs.open_tab.take().unwrap_or(0)); }
     if packages == Some(true) { state.ask(2); }
     let ask = state.request.take();
     if let Some(page) = ask {

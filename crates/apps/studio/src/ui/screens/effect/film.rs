@@ -243,7 +243,7 @@ impl Film {
                 (self.time, self.playing) = (length, false);
             }
         }
-        crate::perf::keep_drawing("effect plays");
+        crate::perf::keep_animating("effect plays");
     }
 
     /// The object it is fired from, once it is read.

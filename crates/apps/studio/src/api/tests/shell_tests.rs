@@ -622,8 +622,8 @@ fn shell_dialogs_open_and_close_each_dialog() {
     windowed.window = true;
     assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "open-package"}))["open"], true);
     assert!(!app.dialog_open("scenarios"));
-    // About needs the native window.
-    assert_eq!(api.call(&mut app, m::SHELL_DIALOG, json!({"id": "about"})).unwrap_err().code, code::REFUSED);
+    // Both the window and shell.capture draw the About dialog.
+    assert_eq!(call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "about"}))["open"], true);
     assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "about"}))["open"], true);
     assert!(app.dialog_open("about"));
     // An unknown id names the dialogs.
@@ -1150,6 +1150,78 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     }
     let unknown = api.call(&mut app, m::SHELL_OPEN, json!({"page": "engine"})).unwrap_err();
     assert_eq!(unknown.code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn studio_tour_covers_the_page_and_dialog_registries() {
+    use crate::app::dialogs::DIALOGS;
+    use crate::app::game_setup::game_content::Origin;
+    use crate::app::guide::{self, Shelf};
+    use crate::app::shell::{LEVEL_PAGES, LinkPage, SHELL_PAGE_KEYS, TOOL_DOCS};
+    use std::collections::BTreeSet;
+
+    let steps: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../../tools/xtask/src/studio-tour.json"
+    ))
+    .unwrap();
+    let has_call = |step: &Value, method: &str, field: &str, expected: &str| {
+        step["calls"].as_array().unwrap().iter().any(|call| {
+            call[0] == method && call[1][field] == expected
+        })
+    };
+    let opens_page = |page: &str| {
+        steps.iter().any(|step| step["page"] == page && has_call(step, m::SHELL_OPEN, "page", page))
+    };
+    let mut missing = BTreeSet::new();
+    for key in LinkPage::ALL.into_iter().map(LinkPage::key)
+        .chain(TOOL_DOCS.into_iter().filter_map(Doc::tool_id))
+        .chain(SHELL_PAGE_KEYS.iter().copied())
+        .chain(LEVEL_PAGES.iter().map(|(key, _)| *key))
+    {
+        if !opens_page(key) {
+            missing.insert(format!("page {key}"));
+        }
+    }
+    for (key, _) in LEVEL_PAGES {
+        let page = format!("{key}:$level");
+        if !opens_page(&page) {
+            missing.insert(format!("page {page}"));
+        }
+    }
+    for origin in Origin::ALL {
+        let page = format!("game-content:{}", origin.word());
+        if !opens_page(&page) {
+            missing.insert(format!("page {page}"));
+        }
+    }
+    let mut app = App::new();
+    let mut api = Api::new();
+    for page in [Shelf::Alone].into_iter().chain(Shelf::FOLDERS).flat_map(guide::pages) {
+        let key = format!("guide:{page}");
+        let reply = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": key}));
+        assert_eq!(reply["page"], "guide", "{key} must open in the Guide page");
+        if !opens_page(&key) {
+            missing.insert(format!("page {key}"));
+        }
+    }
+    for dialog in DIALOGS {
+        if !steps.iter().any(|step| {
+            step["dialog"] == dialog.id && has_call(step, m::SHELL_DIALOG, "id", dialog.id)
+        }) {
+            missing.insert(format!("dialog {}", dialog.id));
+        }
+    }
+    for tool in crate::ui::world_tools() {
+        if !steps.iter().any(|step| has_call(step, m::WORLD_TOOL, "tool", tool.id())) {
+            missing.insert(format!("World tool {}", tool.id()));
+        }
+    }
+    for menu in crate::ui::native_menu::menu_titles() {
+        if !steps.iter().any(|step| step["capture"]["menu"] == menu.as_str()) {
+            missing.insert(format!("menu {menu}"));
+        }
+    }
+    assert!(missing.is_empty(), "add tour steps for {missing:?}");
 }
 
 /// `shell.command` is the bar's Enter (docs/apps/studio/assistant.md,

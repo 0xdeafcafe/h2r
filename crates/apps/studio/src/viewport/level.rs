@@ -595,7 +595,7 @@ impl LevelView {
             crate::perf::keep_drawing("level");
         }
         if inputs.air.moves() {
-            crate::perf::keep_drawing("mist that drifts");
+            crate::perf::keep_animating("mist that drifts");
         }
         self.drawn = Some(Drawn {
             stages: hosted.report.stages,

@@ -345,3 +345,15 @@ fn live_playlists_are_published_by_what_was_seen() {
     call(&mut api, &mut app, m::PLAYLIST_LIVE_RESTORE, json!({}));
     assert_eq!(*fake.playlists.lock().unwrap(), before);
 }
+
+#[test]
+fn studio_tour_can_preview_local_playlists_without_a_live_account() {
+    let t = Temp::new("studio-tour-playlists");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.live_account = crate::app::live_account::LiveAccount::isolated();
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": "default"}));
+    assert!(app.hoppers.is_open());
+    assert_eq!(call(&mut api, &mut app, m::LIVE_STATUS, json!({}))["signed_in"], false);
+    assert_not_admin(api.call(&mut app, m::PLAYLIST_LIVE_OPEN, json!({})), m::PLAYLIST_LIVE_OPEN);
+}

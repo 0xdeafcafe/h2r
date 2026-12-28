@@ -50,6 +50,8 @@ mod view;
 pub use page::{CloseBatch, Doc, told_apart};
 pub use tool_pages::TOOL_PAGES;
 pub use view::{Body, Dest, LinkPage, Mismatch, Page, item_key, level_page};
+#[cfg(test)]
+pub(crate) use view::{LEVEL_PAGES, SHELL_PAGE_KEYS};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
 /// (writes of the tag's bytes), and the editor of the tag's kind whose

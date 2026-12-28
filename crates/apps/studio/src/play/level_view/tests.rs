@@ -192,6 +192,14 @@ fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
     assert!(!view.settled_frame(world, 2), "the last draw has not arrived");
     view.said.status.present = 2;
     assert!(view.settled_frame(world, 2));
+    assert!(view.ready_for_capture(world));
+    view.expect_capture_draw();
+    assert!(!view.ready_for_capture(world), "a new camera or look needs a new frame");
+    publish(3);
+    assert_eq!(step(&mut view), Some(3));
+    view.said.status.settled = true;
+    view.said.status.present = 3;
+    assert!(view.ready_for_capture(world));
     view.said.opened = Some((world, Ok(Opens { first: 1, last: 2 })));
     view.said.status.serial = 2;
     assert!(view.shows(world), "the earlier copy can stay visible");

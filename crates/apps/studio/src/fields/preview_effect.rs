@@ -275,7 +275,7 @@ impl EffectUi {
         if auto_play && let Some(plan) = plan && plan.length > 0.0 {
             self.time =
                 Some((plan.time + ui.io().delta_time().clamp(0.0, 0.05)).rem_euclid(plan.length));
-            crate::perf::keep_drawing("tag effect preview");
+            crate::perf::keep_animating("tag effect preview");
         }
         if pending {
             crate::perf::keep_drawing("tag effect read");

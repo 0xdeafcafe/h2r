@@ -402,7 +402,7 @@ impl Preview {
         let seen = self.drawn.as_ref().and_then(|look| bounds.map(|b| (look.camera, b)));
         self.look(ui, &hit, room, seen);
         if self.playing {
-            crate::perf::keep_drawing("material plays");
+            crate::perf::keep_animating("material plays");
         }
     }
 
@@ -434,7 +434,7 @@ impl Preview {
         let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: &words, busy }.show(ui, room);
         self.look(ui, &hit, room, disc.camera);
         if swing.is_some() && cx.app.object_clock.runs() {
-            crate::perf::keep_drawing("material plays");
+            crate::perf::keep_animating("material plays");
         }
     }
 
