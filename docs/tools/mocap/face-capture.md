@@ -15,7 +15,9 @@ device permissions.
 
 The Mac worker uses Vision revision 3 with the 76-point constellation,
 plus a rectangle request for roll, yaw and pitch. Landmarks include each
-pupil. Coordinates use an upright image with its origin at the top left.
+pupil.
+
+Coordinates use an upright image with its origin at the top left.
 Each point has picture and face-box coordinates. Each landmark group has
 a visibility estimate and the raw Vision placement estimates when available.
 
