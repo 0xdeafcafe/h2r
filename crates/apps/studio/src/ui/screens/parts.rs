@@ -264,3 +264,17 @@ pub(super) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
         body();
     });
 }
+
+/// Wide actions shared by Games, Getting started and the browser disc picker.
+pub(super) fn buttons(ui: &Ui, column: &mut crate::ui::kit::layout::Column<'_>, all: &[Button<'_>]) -> Option<usize> {
+    let sizes: Vec<_> = all.iter().map(|b| [b.wide(ui).natural(ui), size::dialog_button_height()]).collect();
+    let mut hit = None;
+    column.put(|width| {
+        crate::ui::kit::layout::flow(ui, width, [space::WORD; 2], &sizes, |n, cell| {
+            if all[n].wide(ui).width(cell.width()).show(ui) {
+                hit = Some(n);
+            }
+        });
+    });
+    hit
+}
