@@ -19430,6 +19430,7 @@ cargo.rust_library(
         "alloc",
         "bitflags",
         "objc2",
+        "objc2-core-audio-types",
         "objc2-core-video",
         "std",
     ],
@@ -19437,6 +19438,7 @@ cargo.rust_library(
     deps = [
         ":bitflags-2",
         ":objc2-0.6",
+        ":objc2-core-audio-types-0.3",
         ":objc2-core-foundation-0.3",
         ":objc2-core-video-0.3",
     ],
@@ -19520,6 +19522,7 @@ cargo.rust_library(
         "CVBuffer",
         "CVImageBuffer",
         "CVPixelBuffer",
+        "CVPixelBufferPool",
         "CVReturn",
         "alloc",
         "bitflags",
