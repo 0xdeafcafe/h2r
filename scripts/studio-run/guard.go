@@ -11,9 +11,10 @@ var startsGame = map[string]bool{
 }
 
 // Calls that ask a model on somebody's account, or send something away.
+// plan.generate is none of them: it works the plan out here.
 var goesOut = map[string]bool{
 	"assistant.send": true, "ai.ask": true, "ai.generate": true, "image.generate": true, "concept.generate": true,
-	"plan.generate": true, "look.generate": true, "make.picture.start": true, "make.code.ask": true, "hud.design.picture": true,
+	"look.generate": true, "make.picture.start": true, "make.code.ask": true, "hud.design.picture": true,
 	"director.start": true, "codex.sign_in": true, "codex.sign_out": true, "live.sign_in": true, "live.sign_out": true,
 	"package.share": true, "map.share": true, "tag.own.share": true, "forge.upload": true, "playlist.live.publish": true,
 	"device.play": true, "device.files": true, "device.link": true, "device.signing": true,

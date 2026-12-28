@@ -351,7 +351,8 @@ diff with the map), `playlists`, `ui`, `hud` (the HUD tool's
 map: its widget edits, with their own undo stack and save), `scripts`
 (the Scripts tool's view of the open map: read only, never dirty, and
 `doc.save` and `doc.save_as` refuse it; its undo stack is the compiles,
-as `script.undo`'s). Without one, a `doc.*` call means the tool shown.
+as `script.undo`'s). Without one, a `doc.*` call means the tool shown, and `doc.save` the
+document in front, as Save in the window does.
 `doc.list` says, for each, whether it is open, its name, dirty, and
 whether it can undo and redo. An open tag tab (below) is a document too:
 its id is a `doc`, and `doc.list` lists it after the tools' documents.
@@ -502,6 +503,7 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 | Call | Writes |
 |---|---|
 | `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}`. A playlist whose file has map variants beside it for another version of the file is `REFUSED` with `data: {why: "map_variants_mismatch", path}`, by `doc.save_as` too, until the call has `replace_map_variants: true` |
+| `doc.save {}` with an asset, a material, a voice or another document in front that is no tool's | that document, as Save in the window does; returns `{saved: true, doc}`. `REFUSED` when it has nothing to save. `{doc: "map"}` still saves the level |
 | `doc.save` on a base map | the tag edits are already lines in the edit target (`app::edit_target`), the level geometry goes in as its map patch, the placements as the level document ([level-document.md](../../../tools/scenario-edit/level-document.md)) and the plants and the flocks as theirs ([plants-document.md](../../../tools/scenario-edit/plants-document.md), [creatures-document.md](../../../tools/scenario-edit/creatures-document.md)); returns `{saved: true, edit_target}`. Edits a package cannot hold (encounters, areas and the rest of `App::edits_beyond_lines`) are refused by name and the map stays unsaved: `doc.save_as` writes the whole map (`App::save_to_edit_target`) |
 | `doc.save` on another map | the target `App::save_target` chooses: the open package, the file the last `doc.save_as` wrote, or the edit target. **Export map for this game...** writes a copy and leaves it |
 

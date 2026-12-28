@@ -484,8 +484,8 @@ impl Bench {
         }
     }
 
-    /// Put a take on the list and in front.
-    pub(crate) fn add(&mut self, take: Take, pictures: Vec<Arc<[u8]>>) -> u32 {
+    /// Put a take on the list and in front. [`App::mocap_take_in`] keeps it.
+    fn add(&mut self, take: Take, pictures: Vec<Arc<[u8]>>) -> u32 {
         let id = self.next;
         self.next += 1;
         self.taken.push(Taken { id, take: Arc::new(take), pictures: pictures.into() });
@@ -930,12 +930,10 @@ impl App {
             frames: frames.into_iter().map(|s| Frame { time: s.frame.time - first, ..s.frame }).collect(),
             shape: bench.picture.as_ref().map(|(_, p)| [p.width, p.height]).filter(|[w, h]| w * h > 0),
         };
-        let id = bench.add(take, pictures.unwrap_or_default());
         if video {
             bench.close();
         }
-        self.mocap_keep()?;
-        self.mocap_keep_take(id)?;
+        let id = self.mocap_take_in(take, pictures.unwrap_or_default())?;
         let ended = match why {
             Ended::Stopped => "",
             Ended::WalkedOut => ": you walked out of view",
@@ -945,6 +943,15 @@ impl App {
             Ended::Source => ": the camera stopped",
         };
         Ok(format!("Take {id} is kept{ended}"))
+    }
+
+    /// Put a take on the list and in front, and keep it.
+    pub(crate) fn mocap_take_in(&mut self, take: Take, pictures: Vec<Arc<[u8]>>) -> Result<u32, String> {
+        let id = self.mocap.add(take, pictures);
+        // Its file is there before the list that names it.
+        self.mocap_keep_take(id)?;
+        self.mocap_keep()?;
+        Ok(id)
     }
 
     /// Change what is cleaned of the take in front, as one step called

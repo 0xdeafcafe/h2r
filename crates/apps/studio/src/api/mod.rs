@@ -979,9 +979,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_SAVE,
-        "Save a variant, rules script or playlist as an item of the edit target (with none, Unsorted (`scratch`)). Save a map to its destination or record its edits in the edit target as patches",
-        r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)","replace_map_variants?":"boolean (playlists: save over map variants beside the file that are for another version of it)"}"#,
-        r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
+        "Save a variant, rules script or playlist as an item of the edit target (with none, Unsorted (`scratch`)). Save a map to its destination or record its edits in the edit target as patches. An asset, a material, a voice or another document in front is saved as Save in the window does, and `doc` answers which",
+        r#"{"doc?":"map|variant|rules|playlists (default: the document in front)","replace_map_variants?":"boolean (playlists: save over map variants beside the file that are for another version of it)"}"#,
+        r#"{"saved":"boolean","doc?":"string","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
@@ -1728,11 +1728,17 @@ impl MethodTable {
     }
 }
 
+/// The most time one turn of the serve loop is for what plays: a call that
+/// takes long skips nothing.
+const LONGEST_TURN: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// The API's state over an [`App`]: its providers and a GPU for renders.
 pub struct Api {
     commands: command::CommandBar,
     /// Fixture provider registration is the marker for a private serve process.
     tour_pose: Option<std::rc::Rc<std::cell::Cell<tour_state::Pose>>>,
+    /// When the serve loop last ran what pages do between frames.
+    worked: Option<std::time::Instant>,
     /// Answer ahead of the built-in methods (the seams' lanes).
     providers: Vec<Box<dyn Provider>>,
     /// Only the providers installed by `new` have fixed definitions.
@@ -1788,6 +1794,7 @@ impl Api {
         let mut api = Api {
             commands: Default::default(),
             tour_pose: None,
+            worked: None,
             providers: Vec::new(),
             builtin_count: 0,
             gpu: None,
@@ -2200,6 +2207,7 @@ impl Api {
     /// One turn of `h2studio --serve`: waits up to `wait` for a request,
     /// answers every one queued, then runs the game link as the window does
     /// between frames, so `game.*` and `mirror.*` work with no window.
+    /// A short film and a video that is read for motion capture go on too.
     /// False once the socket's queue has closed.
     pub fn serve_once(
         &mut self,
@@ -2233,9 +2241,20 @@ impl Api {
         app.poll_game_says();
         app.poll_jobs();
         app.training_tick();
+        let now = std::time::Instant::now();
+        let since = self.worked.replace(now).map_or(std::time::Duration::ZERO, |was| now - was);
+        app.pages_tick(since.min(LONGEST_TURN).as_secs_f32(), None);
         // Outside editors' saves, as the window polls them each frame.
         app.poll_external(std::time::Instant::now());
         true
+    }
+
+    /// The device the video of the open film is drawn with where there is no
+    /// window: the one captures are drawn with.
+    fn film_device(&mut self, app: &App) -> Option<&gfx::GfxContext> {
+        app.film.desk.as_ref()?;
+        let gpu = self.gpu.get_or_insert_with(|| view::Gpu::new().map_err(|e| format!("{e:#}")));
+        gpu.as_ref().ok().map(|gpu| &gpu.ctx)
     }
 
     /// Lends the serve loop's game link to the calls of one turn
@@ -2345,6 +2364,10 @@ impl Api {
     /// answered here: it is parked, so the window stays live
     /// ([`Self::settle_waits`]).
     fn take(&mut self, app: &mut App, inc: server::Incoming) {
+        // The serve loop has no window to lend a film its device.
+        if self.lent.is_some() && app.film.gpu.is_none() {
+            app.film.gpu = self.film_device(app).cloned();
+        }
         app.reads.socket = true;
         self.take_one(app, inc);
         app.reads.socket = false;

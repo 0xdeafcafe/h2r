@@ -75,7 +75,7 @@ pub(super) fn open(app: &mut App, params: &Value) -> Reply {
         app.mocap_act(&Act::Open { name: None }).map_err(refused)?;
     }
     let take = Take { format: TAKE_FORMAT, name: "Take 1".to_owned(), source: Source::File("invented".to_owned()), height: 1.8, frames: (0..FRAMES).map(frame).collect(), shape: None };
-    let id = app.mocap.add(take, Vec::new());
+    let id = app.mocap_take_in(take, Vec::new()).map_err(refused)?;
     app.mocap.head = 1.9;
     app.mocap_act(&Act::Step { step }).map_err(refused)?;
     Ok(json!({"take": id, "frames": FRAMES}))
@@ -84,6 +84,7 @@ pub(super) fn open(app: &mut App, params: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::shell_tests::Temp;
 
     #[test]
     fn the_figure_is_whole_and_in_the_picture() {
@@ -92,5 +93,18 @@ mod tests {
             assert!(frame.flat.iter().flatten().all(|v| (0.0..=1.0).contains(v)), "frame {n}");
         }
         assert!(Joint::ALL.iter().all(|j| STANDS[*j as usize].0 == *j), "in the order of the joints");
+    }
+
+    #[test]
+    fn the_take_is_there_when_its_recording_is_opened_again() {
+        let temp = Temp::new("tour-mocap");
+        let mut app = crate::app::shell_tests::app(&temp.0);
+        app.set_data_root(temp.0.join("data"));
+        open(&mut app, &json!({})).unwrap();
+        let name = app.mocap.name.clone();
+        let mut again = crate::app::shell_tests::app(&temp.0);
+        again.set_data_root(temp.0.join("data"));
+        again.mocap_act(&Act::Open { name: Some(name) }).unwrap();
+        assert_eq!(again.mocap.taken().map(|t| t.take.frames.len()), Some(FRAMES));
     }
 }

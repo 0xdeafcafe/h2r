@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::super::{Api, Reply, err, scope};
-use crate::app::{App, SaveTarget, package_journal};
+use crate::app::{App, Doc, SaveTarget, package_journal};
 
 /// Why a call is the owner's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,9 +163,13 @@ pub(crate) fn owners(app: &App, method: &str, params: &Value) -> Option<(Why, St
     if let Some(key) = OVER.into_iter().find(|key| on(key)) {
         return Some((Why::SavingOver, format!("save it in Studio and answer yes there; or call this without {key}, under another name")));
     }
-    let map = !matches!(params["doc"].as_str(), Some("rules" | "variant" | "playlists"));
+    // A screen, a HUD and a tag can go into the level.
+    let map = || match params["doc"].as_str() {
+        None => super::super::docs::front_save(app).is_none_or(|(doc, _)| matches!(doc, Doc::Ui | Doc::Hud | Doc::Tag(_))),
+        Some(doc) => !matches!(doc, "rules" | "variant" | "playlists"),
+    };
     if method == m::DOC_SAVE
-        && map
+        && map()
         && let SaveTarget::File(path) = app.save_target()
         && path.exists()
     {

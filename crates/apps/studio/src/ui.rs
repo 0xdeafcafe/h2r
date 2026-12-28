@@ -761,14 +761,11 @@ impl Studio {
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
         screens::maker::tick(app);
-        app.mocap_tick(ui.io().delta_time());
+        app.pages_tick(ui.io().delta_time(), gpu.ctx);
         // "Try it in the game" starts the level as F5 does.
         if app.mocap_plays_level() {
             self.play.play_shortcut(app);
         }
-        app.faces_tick(ui.io().delta_time());
-        #[cfg(feature = "native")]
-        screens::film::tick(ui, app, gpu);
         self.modals(ui, app, &mut actions, gpu);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
