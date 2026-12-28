@@ -282,10 +282,15 @@ impl ConsoleUi {
                         // A running one's step and share are its task's.
                         let task = tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64());
                         let step = task.map_or("", |t| &t.step);
-                        let failed = job["reason"].as_str();
+                        let failed = job["reason"].as_str().filter(|_| state == "failed");
                         let map = job["id"].as_u64().and_then(|id| app.light_bake.run(id)).map(|r| app.name_of_map(&r.ask.map));
-                        let subtitle = failed.map(|_| "Could not finish").or(map.as_deref()).unwrap_or(step);
-                        let subtitle = crate::ui::kit::lines::short_paths(subtitle);
+                        let subtitle = if state == "failed" {
+                            failed.unwrap_or("Could not finish")
+                        } else {
+                            map.as_deref().unwrap_or(step)
+                        };
+                        let subtitle = crate::plain::shown(subtitle);
+                        let subtitle = crate::ui::kit::lines::short_paths(&subtitle);
                         let amount = task.map(|t| t.amount.text()).filter(|s| !s.is_empty());
                         let end = amount.unwrap_or_else(|| {
                             if state == "success" && let (Some(start), Some(end)) = (job["started_at"].as_u64(), job["ended_at"].as_u64()) {
