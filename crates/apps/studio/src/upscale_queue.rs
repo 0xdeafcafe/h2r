@@ -23,6 +23,16 @@ pub(crate) struct Summary {
     pub refused: u64,
 }
 
+impl Summary {
+    /// How long a build under way still takes, in words.
+    pub fn left_words(&self) -> Option<String> {
+        Some(match self.left?.div_ceil(60) {
+            0 | 1 => "Less than a minute left".to_owned(),
+            minutes => format!("About {minutes} min left"),
+        })
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Item {
     pub map: String,

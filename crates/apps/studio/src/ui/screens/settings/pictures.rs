@@ -213,10 +213,7 @@ impl Sample {
         });
         let rest = [
             (job.total > 0).then(|| format!("Allow {} on disk", controls::amount(job.bytes))),
-            job.left.map(|left| match left.div_ceil(60) {
-                0 | 1 => "Less than a minute left".to_owned(),
-                minutes => format!("About {minutes} min left"),
-            }),
+            job.left_words(),
         ].map(Option::unwrap_or_default);
         let queue = Button::new("settings-show-queue", "Show queue", "Opens the queue in Upscale")
             .off(target.is_none().then_some("Open a level with a picture to show its queue"));
