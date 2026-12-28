@@ -26,10 +26,13 @@ impl LevelPicture {
                 continue;
             }
             prepare(group);
+            let unseen = self.unseen;
             let picture = if pass == 0 {
                 &mut *self
             } else {
-                self.other[pass - 1].get_or_insert_with(Default::default).as_mut()
+                let other = self.other[pass - 1].get_or_insert_with(Default::default).as_mut();
+                other.unseen = unseen;
+                other
             };
             *frame = Some(picture.draw_subset(ctx, level.clone(), look, size, group));
             pass += 1;
