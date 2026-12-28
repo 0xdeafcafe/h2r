@@ -117,6 +117,10 @@ always gets the game from its start: its recipe takes only the whole app.
 
 ## From anywhere
 
+Game > **Play on** in the window's menu bar has the same list as the box
+below. With nothing linked it has this computer, **Join a running game** and
+**Link a device**, which opens this page. The macOS menu bar has no Play on.
+
 The box beside [Play](../frame.md#the-play-button) in the toolbar has where
 Play goes: this computer, then each device with how it stands. Playing on a
 device from the page picks it there too. Opening the box looks for devices
