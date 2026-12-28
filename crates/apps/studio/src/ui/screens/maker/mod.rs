@@ -251,7 +251,7 @@ impl Screen for Maker {
 
     fn panes(&self, app: &App) -> Vec<Pane> {
         if with_references(app) {
-            return vec![Pane::new(ABOUT, "Picture AI", Icon::Picture, Place::Right).size(320.0)];
+            return vec![Pane::new(ABOUT, "Picture AI", Icon::Picture, Place::Right).size(size::RIGHT.0 + 2.0 * space::EDGE)];
         }
         let mut panes = vec![Pane::new(KINDS, "Make", Icon::List, Place::Left).size(size::LEFT.0 + size::TOOL)];
         if app.maker.ui.route != Route::Other {
@@ -334,13 +334,29 @@ impl Screen for Maker {
             }
             return;
         }
+        if with_references(cx.app) {
+            // The preview mode belongs to the picture. Keep the other ways to
+            // start within reach without a second row of competing tabs.
+            let width = cx.room[0];
+            let menu = size::FORM_LABEL_W.min((width - 2.0 * space::icon()).max(1.0));
+            let mut picked = None;
+            bar::tools(ui, "maker-preview-tools", width, menu, |end, _| match end {
+                bar::End::Left => self.references.tools(cx),
+                bar::End::Right => {
+                    picked = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, menu);
+                }
+            });
+            if let Some(n) = picked {
+                self.start(cx.app, n);
+            }
+            return;
+        }
         let width = (cx.room[0] - size::LEFT.0).max(size::COMBO_MIN);
         if let Some(n) = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, width) {
             self.start(cx.app, n);
         }
         bar::gap(ui);
         match cx.app.maker.ui.route {
-            Route::References => self.references.tools(cx),
             Route::Like => self.like.tools(cx),
             Route::Code => code::tools(cx),
             _ => {}

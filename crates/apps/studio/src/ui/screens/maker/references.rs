@@ -216,12 +216,15 @@ impl References {
     }
 
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        let model = self.has_model(cx.app);
+        if !self.has_model(cx.app) {
+            return;
+        }
         let Some(d) = &mut cx.app.maker.ui.picture else { return };
-        let options = ["On the model", "Flat picture"];
-        let tips = ["Turn the model or pick the part to change", "Inspect the picture at its own size"];
-        let off = (!model).then_some("Choose a picture used by a model in this level");
-        if let Some(n) = tabs::segmented_all(cx.ui, &options, &tips, &[off, None], "maker-view-mode", usize::from(d.flat || !model)) {
+        let modes = [
+            ("On the model", "Turn the model or pick the part to change"),
+            ("Flat picture", "Inspect the picture at its own size"),
+        ];
+        if let Some(n) = tabs::switch(cx.ui, "maker-view-mode", &modes, usize::from(d.flat)) {
             d.flat = n == 1;
         }
     }
@@ -231,13 +234,13 @@ impl References {
         self.collect(cx.app);
         scroll(ui, "##picture-request", cx.room, || {
             let [x, y] = ui.cursor_screen_pos();
-            let pad = 1.5 * space::edge();
+            let pad = 2.0 * space::edge();
             let left = x + pad;
             let w = (ui.content_region_avail()[0] - 2.0 * pad).max(1.0);
             let next = |gap| end_at(ui, [left, ui.item_rect_max()[1] + gap]);
             ui.set_cursor_screen_pos([left, y + pad]);
             let title = "What do you want?";
-            words::paragraph(ui, title, t::TEXT, w);
+            words::section(ui, title);
             next(space::word());
             if std::mem::take(&mut self.focus_prompt) { ui.set_keyboard_focus_here() }
             let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
@@ -277,9 +280,13 @@ impl References {
             else if matches!(&d.target, Some(Target::Material { .. })) { "Makes a new material".into() }
             else { "Makes a new picture".into() };
         let new = !d.update && d.control.is_none();
-        let shown = words::fit_middle(ui, &label, (w - 44.0).max(1.0));
-        let button = Button::new("maker-picture-scope", &shown, &label).tone(Tone::Ghost).icon(Icon::Down)
-            .off((parts == 0 && !new && part.is_none()).then_some("This picture has no model parts to pick"));
+        if parts == 0 && !new && part.is_none() {
+            words::paragraph(ui, &label, t::LABEL, w);
+            end_at(ui, [left, ui.item_rect_max()[1] + space::word()]);
+            return;
+        }
+        let shown = words::fit_middle(ui, &label, (w - size::TOOL - 2.0 * space::edge()).max(1.0));
+        let button = Button::new("maker-picture-scope", &shown, &label).tone(Tone::Ghost).icon(Icon::Down);
         if button.show(ui) {
             self.find_part.clear();
             menu::open_below(ui, "maker-parts", false);
@@ -342,7 +349,7 @@ impl References {
         let [left, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([left + (width - w) * 0.5, y]);
         let tip = Tip::new("Made by", "Choose the program for the next Make. Claude takes words and measurements only.");
-        if let Some(i) = Combo::new("maker-picture-program", tip, names[at], w).cell().ink(t::DIM).choose(ui, &names, at)
+        if let Some(i) = Combo::new("maker-picture-program", tip, names[at], w).cell().choose(ui, &names, at)
             && i != at
         {
             if let Some(d) = app.maker.ui.picture.as_mut() {
@@ -498,15 +505,15 @@ fn destination(ui: &Ui, app: &mut App, map_available: bool) {
     let mut choices = vec![default.as_str()];
     choices.extend(locals.iter().map(|(_, label)| label.as_str()));
     if map_available {
-        choices.push("This map only");
+        choices.push("This level only");
     }
     let at = if draft.map_only {
         if map_available { choices.len() - 1 } else { choices.len() }
     } else {
         locals.iter().position(|(id, _)| id == &draft.package).map_or(0, |n| n + 1)
     };
-    let shown = choices.get(at).copied().unwrap_or("This map is closed");
-    let tip = Tip::new("Keep in", "The package or the open map that gets the new tag");
+    let shown = choices.get(at).copied().unwrap_or("This level is closed");
+    let tip = Tip::new("Keep in", "The package or the open level that gets the new tag");
     Property { id: "maker-picture-to-row", tip, value: shown, ..Property::default() }.show(ui, |w, _| {
         if let Some(n) = Combo::new("maker-picture-to", tip, shown, w).choose(ui, &choices, at) {
             draft.map_only = n > locals.len();

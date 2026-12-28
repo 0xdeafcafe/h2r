@@ -172,6 +172,7 @@ commands appear in the Library and command pane.
 
 ### Picture AI
 
+The **Start** menu keeps the other ways to begin beside the preview.
 Describe the change under **What do you want?** Drop pictures on the
 reference strip, paste them or use **+** to pick a file, an open picture
 or a Library tag. Open a square to choose **Style**, **Shape**, **Colours**
@@ -203,7 +204,7 @@ request. Only **Make again** starts another job.
 
 **Keep** or K writes the selected result as one change in History.
 For a new picture the arrow above Make reveals the name and destination.
-**This map only** limits the change to the open map. New map resources
+**This level only** limits the change to the open level. New level resources
 appear on its next build and load. A material uses one coordinated set
 of maps in place of alternatives. Repeating slots use matching edges.
 Pictures keep the original format, usage and mip count supplied by the

@@ -110,7 +110,7 @@ impl Picker {
         words::section(ui, "Go by these pictures");
         let top = ui.item_rect_max()[1] + space::word();
         let gap = space::word();
-        let side = tile::LAYER;
+        let side = tile::TILE;
         let cols = ((w + gap) / (side + gap)).floor().max(1.0) as usize;
         let mut remove = None;
         self.images.retain(|path, _| draft.references.iter().any(|r| r.path == *path));

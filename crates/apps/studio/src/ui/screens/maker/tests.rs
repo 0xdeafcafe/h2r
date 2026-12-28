@@ -89,6 +89,10 @@ fn the_page_key_opens_it_and_the_keys_change_the_maker() {
         app.make_picture_open(None, false).unwrap();
         frames(h, app, 3);
         assert!(with_references(app) && !has(h, MAKE));
+        assert!(!has(h, "###maker-view-0") && !has(h, "###maker-view-mode-0"));
+        let (_, menu) = h.scene.find("tools-maker>Start: Words and references###maker-view").unwrap();
+        let ([_, _, right, _], _) = h.scene.find("win:###screen-maker").unwrap();
+        assert!(right - menu[0] <= size::FORM_LABEL_W);
         from_code(h, app, "Words and references", 2);
         key(h, app, Key::Key1);
         assert!(with_references(app) && !has(h, MAKE));
