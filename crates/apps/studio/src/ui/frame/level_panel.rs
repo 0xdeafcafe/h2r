@@ -1,10 +1,11 @@
 //! Read-only levels use the World's layout and picture. Only the pane
 //! contents differ: a reference has no editable scenario or tag document.
 use super::*;
-use crate::app::dock::{Area, Panel};
+use crate::app::dock::{self, Panel};
 use crate::app::level_tab::LevelTab;
 use crate::ui::{interact, kit, screens};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
 
 /// A face or pixel belongs to the level, even when it came from a live pick.
@@ -37,13 +38,16 @@ impl Studio {
 }
 
 pub(super) fn picture(cx: &mut Cx<'_, '_>) {
-    let [x, y] = cx.ui.cursor_screen_pos();
-    let [w, h] = cx.room;
-    cx.app.frame.dock_seen.push((Panel::World, Area::new(x, y, w, h)));
-    cx.studio.play.prepare_world(cx.app);
-    let shown = cx.studio.take_world_picture(cx.app);
-    cx.studio.draw_world_picture(cx.ui, cx.app, cx.gpu, shown, cx.actions);
-    kit::touch::settle_cursor(cx.ui);
+    let ui = cx.ui;
+    let area = Area::here(ui, cx.room);
+    let ([x, y], _) = area.corners();
+    let [w, h] = area.size();
+    cx.app.frame.dock_seen.push((Panel::World, dock::Area::new(x, y, w, h)));
+    area.draw(ui, |_| {
+        cx.studio.play.prepare_world(cx.app);
+        let shown = cx.studio.take_world_picture(cx.app);
+        cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+    });
 }
 
 #[derive(Default)]
@@ -77,7 +81,8 @@ impl Screen for Reference {
             cx.studio.reference_level(ui, cx.app, cx.actions, cx.focused);
             return;
         }
-        kit::pane::window::inset(ui, id, cx.room, || match id {
+        let area = Area::here(ui, cx.room);
+        kit::pane::window::inset(ui, id, area.size(), || match id {
             "properties" => {
                 interact::panel(ui, interact::Panel::TagData);
                 if let Some(view) = cx.app.halo1_view() {
