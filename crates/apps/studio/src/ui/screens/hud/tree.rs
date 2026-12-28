@@ -1,4 +1,4 @@
-//! The pieces: by kind and in the order they are drawn, or by what covers
+//! The pieces: by kind in reading order, or by what covers
 //! what, the front one first (docs/apps/studio/design/hud-ui.md, "Layers").
 
 use std::collections::BTreeSet;
@@ -10,15 +10,16 @@ use crate::app::Action;
 use crate::app::menus::MenusAction;
 use crate::app::menus::layers::Stack;
 use crate::app::menus::places::name_of;
-use crate::app::pieces::{Front, Piece, Sort};
+use crate::app::pieces::{Front, Piece, ROW_ART, Sort, row_art};
 use crate::ui::kit::{bar, feedback};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
 fn icon(sort: Sort) -> Icon {
@@ -26,7 +27,7 @@ fn icon(sort: Sort) -> Icon {
         Sort::Picture => Icon::Picture,
         Sort::Text => Icon::Text,
         Sort::Button => Icon::Controller,
-        Sort::List => Icon::List,
+        Sort::List | Sort::Value => Icon::List,
         Sort::Message => Icon::Chat,
         Sort::Mark => Icon::Pin,
     }
@@ -72,6 +73,8 @@ pub(super) struct Tree {
     shut_with: bool,
     /// The kinds that are folded.
     folded: BTreeSet<Sort>,
+    /// Repeated list artwork opens on demand, or on picking one copy.
+    expanded: [bool; ROW_ART.len()],
     /// The piece it was last at: one picked anywhere else is scrolled to.
     at: Option<String>,
 }
@@ -84,6 +87,9 @@ impl Tree {
         if let Some(piece) = picked {
             self.shut = false;
             self.folded.remove(&piece.sort);
+            if let Some(role) = row_art(&piece.id) {
+                self.expanded[role] = true;
+            }
             if !fits(piece, &self.typed) {
                 self.typed.clear();
             }
@@ -106,11 +112,14 @@ impl Tree {
                 });
             }
         }));
-        pane.rest().scroll(ui, "##hud-pieces", |column| column.put(|_| {
+        pane.rest().scroll(ui, "##hud-pieces", |column| column.put(|_| Rows::default().within(ui, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let open = !self.shut || !self.typed.trim().is_empty();
-            let root = Row::new("hud-piece-root", &name_of(&f.front)).tree(0, Some(open)).icon(Icon::Layers)
-                .does("Folds and opens the pieces of this screen").show(ui);
+            let root = {
+                let _bold = words::push_bold(ui);
+                Row::new("hud-piece-root", &name_of(&f.front)).tree(0, Some(open)).icon(Icon::Layers)
+                    .does("Folds and opens the pieces of this screen").show(ui)
+            };
             if self.typed.trim().is_empty() && (root.clicked || root.fold.is_some_and(|to| to != open)) {
                 self.shut = open;
             }
@@ -129,10 +138,30 @@ impl Tree {
                 }
             }
             for sort in Sort::ALL.into_iter().filter(|_| stack.is_none()) {
-                let rows: Vec<usize> = (0..f.pieces.len()).filter(|n| f.pieces[*n].sort == sort && fits(&f.pieces[*n], &self.typed)).collect();
+                let mut rows: Vec<usize> = (0..f.pieces.len()).filter(|n| f.pieces[*n].sort == sort && fits(&f.pieces[*n], &self.typed)).collect();
                 shown += rows.len();
-                if rows.is_empty() || !self.group(ui, sort, rows.len()) {
+                if rows.is_empty() {
                     continue;
+                }
+                if sort == Sort::Picture {
+                    self.pictures(cx, f, desk, rows, go);
+                    continue;
+                }
+                if !self.group(ui, sort, rows.len()) {
+                    continue;
+                }
+                // Dialogs paint the header after the rows. Read it first
+                // here, leaving the layer indices and picks untouched.
+                if sort == Sort::Text && matches!(&f.front, Front::Ours(_)) {
+                    rows.sort_by_key(|&n| match f.pieces[n].id.as_str() {
+                        "title" => 0,
+                        "header.name" => 1,
+                        "header.about" => 2,
+                        "caption" => 4,
+                        "description" => 5,
+                        "legend" => 6,
+                        _ => 3,
+                    });
                 }
                 for n in rows {
                     row(cx, f, desk, n, go, None);
@@ -146,14 +175,60 @@ impl Tree {
             } else if shown == 0 {
                 feedback::empty(ui, "hud-find-none", Icon::Search, "Nothing by that name", "Search for part of a name, or of the words it draws", None, [room[0], 5.0 * size::ROW]);
             }
-        }));
+        })));
         self.at = f.piece().map(|p| p.id.clone());
+    }
+
+    /// Keep a list's repeated artwork together. Each copy still has its
+    /// own pick and a search shows every matching copy.
+    fn pictures(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, mut rows: Vec<usize>, go: bool) {
+        let mut repeated = ROW_ART.map(|_| Vec::new());
+        rows.retain(|&n| {
+            if let Some(role) = row_art(&f.pieces[n].id) {
+                repeated[role].push(n);
+                return false;
+            }
+            true
+        });
+        let groups = repeated.iter().filter(|copies| !copies.is_empty()).count();
+        if !self.group(cx.ui, Sort::Picture, rows.len() + groups) {
+            return;
+        }
+        for n in rows {
+            row(cx, f, desk, n, go, None);
+        }
+        for (role, copies) in repeated.into_iter().enumerate() {
+            if copies.is_empty() {
+                continue;
+            }
+            let (key, name) = ROW_ART[role];
+            let open = !self.typed.trim().is_empty() || self.expanded[role];
+            let hidden = copies.iter().all(|&n| !f.pieces[n].drawn);
+            let hit = Row::new(&format!("hud-rows-{key}"), name).icon(Icon::Picture).note(&copies.len().to_string()).dim(hidden)
+                .tree(2, Some(open)).does("Shows the picture for each row").show(cx.ui);
+            if self.typed.trim().is_empty() && (hit.clicked || hit.fold.is_some_and(|to| to != open)) {
+                self.expanded[role] = !open;
+            }
+            if open {
+                for n in copies {
+                    row(cx, f, desk, n, go, None);
+                }
+            }
+        }
     }
 
     fn drawn_with(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(session) = cx.app.hud.session.as_ref() else { return };
         let matching: Vec<_> = session.huds.iter().filter(|h| Some(h.id) != session.current && session.with.contains(&h.id))
-            .map(|h| Front::Hud(h.name.clone())).collect();
+            .map(|h| {
+                let role = match h.category() {
+                    "Weapons" => "weapon",
+                    "Vehicles" => "vehicle",
+                    "Players and bipeds" => "biped",
+                    _ => "",
+                };
+                (Front::Hud(h.name.clone()), role)
+            }).collect();
         if matching.is_empty() {
             return;
         }
@@ -165,10 +240,10 @@ impl Tree {
             self.shut_with = open;
         }
         if open {
-            for front in matching {
+            for (front, role) in matching {
                 let Front::Hud(path) = &front else { continue };
                 let hit = Row::new(&format!("hud-pieces-with-{path}"), &name_of(&front)).tree(2, None)
-                    .icon(Icon::Picture).does("Selects this HUD in the editor").show(ui);
+                    .icon(Icon::Layers).note(role).does("Selects this HUD in the editor").show(ui);
                 super::huds::press(cx, &front, hit.clicked, hit.opened);
             }
         }
@@ -179,7 +254,8 @@ impl Tree {
     fn group(&mut self, ui: &Ui, sort: Sort, count: usize) -> bool {
         let open = !self.typed.trim().is_empty() || !self.folded.contains(&sort);
         let words = sort.words().1;
-        let hit = Row::new(&format!("hud-{words}"), words).icon(icon(sort)).note(&count.to_string()).tree(1, Some(open)).does("Folds and opens the group").show(ui);
+        let id = if sort == Sort::Text { "Texts" } else { words };
+        let hit = Row::new(&format!("hud-{id}"), words).icon(icon(sort)).note(&count.to_string()).tree(1, Some(open)).does("Folds and opens the group").show(ui);
         if (hit.fold.is_some_and(|to| to != open) || hit.clicked) && !self.folded.remove(&sort) {
             self.folded.insert(sort);
         }
@@ -195,13 +271,15 @@ fn row(cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, n: usize, go: bool, laye
     let on = f.picked == Some(n);
     let note = match (piece.drawn, piece.changed) {
         (true, _) if layer.is_some() => layer.unwrap_or_default().0,
-        (_, true) => "changed",
-        (false, _) => "not drawn",
+        (false, true) => "hidden, changed",
+        (true, true) => "changed",
+        (false, _) => "hidden",
         _ => "",
     };
     let does = layer.map_or_else(|| piece.notes.first().map_or("A press picks it, a double click goes to its values", String::as_str), |(_, does)| does);
     let id = format!("hud-piece-{}", piece.id);
-    let hit = Row::new(&id, &piece.name).icon(icon(piece.sort)).tree(1 + usize::from(layer.is_none()), None).note(note).selected(on, cx.focused).dim(!piece.drawn).does(does).show(ui);
+    let depth = if layer.is_some() { 1 } else if piece.sort == Sort::Picture && row_art(&piece.id).is_some() { 3 } else { 2 };
+    let hit = Row::new(&id, &piece.name).icon(icon(piece.sort)).tree(depth, None).note(note).selected(on, cx.focused).dim(!piece.drawn).does(does).show(ui);
     if on && go && !ui.is_item_visible() {
         ui.set_scroll_here_y(0.5);
     }

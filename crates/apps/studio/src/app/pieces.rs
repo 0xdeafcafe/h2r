@@ -14,6 +14,7 @@ use hud_edit::{Hud, Value, WidgetKey, WidgetKind, checks};
 
 use super::graph::Address;
 use super::map_pack::Picture;
+use super::menus::places::plain;
 use super::package_hud::PackageHudAction;
 use super::screen_kit::ui_kit::data::ScreenDoc;
 use super::screen_kit::ui_kit::findings::{self, Found};
@@ -67,6 +68,7 @@ impl Front {
 pub enum Sort {
     Picture,
     Text,
+    Value,
     Button,
     List,
     /// A line the game writes in a place of its own.
@@ -76,12 +78,13 @@ pub enum Sort {
 }
 
 impl Sort {
-    pub const ALL: [Self; 6] = [Self::Picture, Self::Text, Self::Button, Self::List, Self::Message, Self::Mark];
+    pub const ALL: [Self; 7] = [Self::Picture, Self::Text, Self::Value, Self::Button, Self::List, Self::Message, Self::Mark];
 
     pub fn words(self) -> (&'static str, &'static str) {
         match self {
             Self::Picture => ("Picture", "Pictures"),
-            Self::Text => ("Text", "Texts"),
+            Self::Text => ("Text", "Text"),
+            Self::Value => ("Value", "Values"),
             Self::Button => ("Button", "Buttons"),
             Self::List => ("List", "Lists"),
             Self::Message => ("Message", "Messages"),
@@ -339,8 +342,9 @@ pub fn id_of(key: WidgetKey) -> String {
 /// The first words of `text`, on one line, without the pictures of buttons
 /// the game's own font has in the private use area.
 fn words(text: &str) -> Option<String> {
-    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !(0xe000..=0xf8ff).contains(&u32::from(*c))).take(WORDS).collect();
-    (!line.trim().is_empty()).then_some(line)
+    let text: String = text.chars().filter(|c| !(0xe000..=0xf8ff).contains(&u32::from(*c))).collect();
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(WORDS).collect();
+    (!line.is_empty()).then_some(line)
 }
 
 /// What a widget of a menu is, by its id and what it draws.
@@ -348,9 +352,49 @@ fn sort_of(w: &Widget) -> Sort {
     match w.id.split('.').next() {
         Some("button") => Sort::Button,
         Some("list" | "table") => Sort::List,
+        Some("row") if matches!(row_slot(&w.id), Some((_, "value"))) && w.text().is_some() => Sort::Value,
         _ if w.text().is_some() => Sort::Text,
         _ => Sort::Picture,
     }
+}
+
+/// A list paints the same two pictures for each row.
+pub(crate) const ROW_ART: [(&str, &str); 2] = [("art.1", "Row highlight"), ("art.0", "Row background")];
+
+fn row_slot(id: &str) -> Option<(usize, &str)> {
+    let (index, slot) = id.strip_prefix("row.")?.split_once('.')?;
+    Some((index.parse::<usize>().ok()?.checked_add(1)?, slot))
+}
+
+/// Index in [`ROW_ART`] of the repeated picture, if any.
+pub(crate) fn row_art(id: &str) -> Option<usize> {
+    let (_, slot) = row_slot(id)?;
+    ROW_ART.into_iter().position(|(key, _)| key == slot)
+}
+
+/// Labels for artwork and empty text slots. The view numbers its rows
+/// from zero and paints each row's background before its highlight.
+fn slot_name(id: &str, sort: Sort) -> String {
+    if let Some((row, slot)) = row_slot(id) {
+        let role = match slot {
+            "label" => "Row label",
+            "value" => "Value",
+            _ => row_art(id).map_or("Row picture", |n| ROW_ART[n].1),
+        };
+        return format!("{role} {row}");
+    }
+    if let Some((head, tail)) = id.split_once('.')
+        && let Some(n) = tail.parse::<usize>().ok().and_then(|n| n.checked_add(1))
+    {
+        return match head {
+            "panel" | "frame" if n == 1 => "Frame".into(),
+            "panel" | "frame" => format!("Frame {n}"),
+            "backing" => format!("Background {n}"),
+            "art" | "bitmap" | "list" | "button" | "table" | "text" => format!("{} {n}", sort.words().0),
+            _ => plain(id),
+        };
+    }
+    plain(id)
 }
 
 /// Why the widget `id` of one of the game's menus can't be moved, and why
@@ -369,8 +413,6 @@ fn of_view(view: &View, was: Option<&View>, ours: bool) -> Vec<Piece> {
     let piece = |w: &Widget| {
         let [x, y, wide, tall] = w.pixels().map(|v| v as f32);
         let sort = sort_of(w);
-        let number = w.id.rsplit('.').next().and_then(|n| n.parse::<usize>().ok());
-        let plain = if ours { w.id.clone() } else { number.map_or_else(|| w.id.clone(), |n| format!("{} {}", sort.words().0, n + 1)) };
         let [stays, keeps] = match ours {
             false => held_menu(&w.id),
             true if matches!(w.id.as_str(), "title" | "legend") => [Some("The layout of its menu says where it is"); 2],
@@ -380,7 +422,7 @@ fn of_view(view: &View, was: Option<&View>, ours: bool) -> Vec<Piece> {
         };
         let text = w.text().map(str::to_owned);
         Piece {
-            name: text.as_deref().and_then(words).unwrap_or(plain),
+            name: text.as_deref().and_then(words).unwrap_or_else(|| slot_name(&w.id, sort)),
             id: w.id.clone(),
             sort,
             at: [x, y, x + wide, y + tall],
@@ -401,10 +443,25 @@ fn of_view(view: &View, was: Option<&View>, ours: bool) -> Vec<Piece> {
 /// What the file of a screen of ours says of its piece `p`: whether it is of
 /// a part, or of the view it is on.
 fn of_doc(p: &mut Piece, doc: &ScreenDoc) {
-    if doc.settings.is_some() && ours::settings_part(&p.id) {
-        let why = Some("The settings dialog places and sizes this piece");
-        (p.stays, p.keeps) = (why, why);
-        return;
+    if let Some(settings) = &doc.settings {
+        match p.id.as_str() {
+            "title" if p.name.chars().all(|c| !c.is_lowercase()) => p.name = plain(&p.name.to_lowercase()),
+            "art.0" => {
+                if let Some(icon) = &settings.icon {
+                    p.name = plain(icon);
+                }
+            }
+            "header.about" => p.name = "Description".into(),
+            "description" => p.name = "Help text".into(),
+            "caption" if p.name.to_lowercase().split_whitespace().any(|w| w == "host") => p.name = "Host note".into(),
+            "legend" if p.name == "SELECT BACK" => p.name = "Select and Back".into(),
+            _ => {}
+        }
+        if ours::settings_part(&p.id) {
+            let why = Some("The settings dialog places and sizes this piece");
+            (p.stays, p.keeps) = (why, why);
+            return;
+        }
     }
     let Some(id) = doc.part_of(&p.id) else {
         if p.stays.is_none() && doc.placed.as_ref().is_some_and(|v| v.piece_named(&p.id).is_some()) {
@@ -452,10 +509,17 @@ pub(super) fn of_hud(picture: &HudPicture, now: &Hud, was: Option<&Hud>) -> Vec<
         let sort = if p.key.kind == WidgetKind::Bitmap { Sort::Picture } else { Sort::Text };
         let point = p.point.unwrap_or([SIZE[0] * 0.5, SIZE[1] * 0.5]);
         let at = p.rect.map_or([point[0] - EMPTY, point[1] - EMPTY, point[0] + EMPTY, point[1] + EMPTY], |r| [r.x0, r.y0, r.x1, r.y1]);
-        let plain = || format!("{} {}", sort.words().0, p.key.index + 1);
+        let name = match w.name.as_str() {
+            "" => format!("{} {}", sort.words().0, p.key.index + 1),
+            "frag_grenade_default" => "Frag grenade".into(),
+            "plasma_grenade_default" => "Plasma grenade".into(),
+            "shield_mask" => "Shield backing".into(),
+            "motion_tracker_background" => "Motion tracker".into(),
+            other => plain(other),
+        };
         Some(Piece {
             id: id_of(p.key),
-            name: if w.name.is_empty() { plain() } else { super::menus::places::plain(&w.name) },
+            name,
             sort,
             at: at.map(f32::round),
             drawn: p.drawn,
@@ -804,6 +868,19 @@ mod tests {
         assert_eq!(words("  Start\n game "), Some("Start game".into()));
         assert_eq!(words("\u{e100}"), None, "a picture of a button is not a word");
         assert_eq!(words(&"a".repeat(90)).unwrap().len(), WORDS);
+    }
+
+    #[test]
+    fn a_list_keeps_each_rows_pictures_and_value_separate() {
+        let pieces = menu().pieces(&Front::Ours(SCREEN.into())).unwrap();
+        let piece = |id: &str| pieces.iter().find(|p| p.id == id).unwrap();
+        assert_eq!(piece("row.0.label").sort, Sort::Text);
+        assert_eq!(piece("row.0.value").sort, Sort::Value);
+        assert_eq!(piece("row.0.art.0").name, "Row background 1");
+        assert_eq!(piece("row.1.art.1").name, "Row highlight 2");
+        assert_eq!(row_art("row.1.art.1").map(|n| ROW_ART[n].1), Some("Row highlight"));
+        assert_eq!(row_art("row.1.value"), None);
+        assert_eq!(row_art("art.1"), None);
     }
 
     #[test]
