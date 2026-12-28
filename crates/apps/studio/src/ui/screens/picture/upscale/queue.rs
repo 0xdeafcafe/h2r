@@ -8,7 +8,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Column, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tile::{RowThumb, THUMB_ROW_H, ThumbRow, thumb_row_with};
+use crate::ui::kit::tile::{RowThumb, THUMB_ROW_H, ThumbRow, upscale_row};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{feedback, field, form, words};
@@ -268,6 +268,7 @@ fn entry(cx: &mut Cx<'_, '_>, n: usize, item: Item, busy: bool) {
     let off = (!current).then_some("Open this picture’s level first");
     let help = off.unwrap_or("Open this frame to compare its sizes");
     let detail = format!("{} · {} · frame {}", item.map, item.tag, item.image + 1);
+    let place = format!("{} · frame {}", item.map, item.image + 1);
     let tip = Tip::new(&title, help).note(&detail).key(Bound::Focused("Return"));
     let image = item.picture.as_ref().and_then(|pic| {
         // Recycle a bounded set of slots while scrolling a disc with many maps.
@@ -275,10 +276,10 @@ fn entry(cx: &mut Cx<'_, '_>, n: usize, item: Item, busy: bool) {
         cx.studio.map_list.picture(cx.gpu, &key, pic)
     });
     let row = ThumbRow {
-        thumb: image.map(RowThumb::Image), title: &title, meta: item.status,
+        thumb: image.map(RowThumb::Image), title: &title, meta: &place,
         chips: &[], trailing: None, selected,
     };
-    let (hit, on) = thumb_row_with(ui, &format!("upscale-row-{n}"), row, &tip);
+    let (hit, on) = upscale_row(ui, &format!("upscale-row-{n}"), row, &tip, item.status);
     let mut open = hit.row || on.key(ui, Key::Enter);
     if let Some(_menu) = menu::context(ui, &format!("upscale-actions-{n}"), &on) {
         open |= MenuRow::new("upscale-open", "Open").does(help)

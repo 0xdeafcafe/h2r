@@ -131,7 +131,7 @@ impl Default for SoundUi {
     fn default() -> Self {
         Self {
             pick: (0, 0), problem: None, note: None, looping: false, playing_from: None,
-            span: crate::ui::kit::timeline::Span::sweeping(),
+            span: crate::ui::kit::timeline::Span::sweeping_ruler(),
         }
     }
 }
@@ -141,7 +141,7 @@ impl SoundUi {
         self.pick = pick;
         self.problem = None;
         self.note = None;
-        self.span = crate::ui::kit::timeline::Span::sweeping();
+        self.span = crate::ui::kit::timeline::Span::sweeping_ruler();
         self.playing_from = None;
     }
 }

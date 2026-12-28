@@ -34,6 +34,9 @@ const NUMBER_LANE: f32 = 48.0;
 const MARK_LANE: f32 = 24.0;
 const MARK_SIZE: f32 = 14.0;
 
+/// Fixed line-number and diagnostic gutters of the script editors.
+pub(crate) const SCRIPT_GUTTER: f32 = NUMBER_LANE + MARK_LANE;
+
 /// The text widget's callback: hands it the editor's pending edit or
 /// cursor move, takes the list's selected row on Enter or Tab, keeps the
 /// cursor still while Up and Down move the list, and reports the cursor
@@ -94,10 +97,12 @@ pub(crate) fn editor(ui: &Ui, id: &str, value: &mut String, size: [f32; 2], care
         .colour(StyleColor::FrameBgHovered, theme::HIDDEN_TEXT)
         .colour(StyleColor::FrameBgActive, theme::HIDDEN_TEXT)
         .colour(StyleColor::InputTextCursor, theme::TEXT);
+    ui.indent_by(SCRIPT_GUTTER);
     ui.input_text_multiline(id, value, size)
         .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
         .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
         .build();
+    ui.unindent_by(SCRIPT_GUTTER);
     super::tips::last(ui, &super::tips::Tip::new("Source", "Edit the script. Move over a symbol to see what it does"));
 }
 
@@ -132,8 +137,8 @@ fn take(data: &mut TextCallbackData<'_>, edit: &Edit) {
     }
 }
 
-/// The line number and diagnostic lanes together. Large line numbers can
-/// grow their lane without taking room from the diagnostic mark.
+/// The line number and diagnostic lanes of a read-only listing. Large
+/// line numbers can grow their lane without taking room from the mark.
 pub(crate) fn gutter_width(ui: &Ui, lines: usize, _pad: f32) -> f32 {
     let digits = lines.to_string().len();
     number_lane(digits as f32 * ui.calc_text_size("0")[0]) + MARK_LANE
@@ -534,6 +539,29 @@ pub(crate) fn doc_blocks(ui: &Ui, fonts: &Fonts, blocks: &[HoverBlock], width: f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn script_font_changes_line_pitch_without_widening_glyphs() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([400.0, 240.0], 1.0) else { return };
+        let fonts = h.studio.fonts();
+        h.draw(|ui| {
+            ui.window("Script type").build(|| {
+                let sample = "let score = 20";
+                let body_width = {
+                    let _font = ui.push_font(fonts.code);
+                    ui.calc_text_size(sample)[0]
+                };
+                let _font = ui.push_font(fonts.editor_code);
+                assert_eq!(ui.text_line_height(), 18.0);
+                assert_eq!(ui.calc_text_size(sample)[0], body_width);
+                assert_eq!([NUMBER_LANE, MARK_LANE], [48.0, 24.0]);
+            });
+        }).unwrap();
+    }
 
     #[test]
     fn line_numbers_only_widen_their_own_lane() {

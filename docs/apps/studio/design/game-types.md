@@ -55,7 +55,7 @@ Save, Undo and Play are the window's own.
 
 ## The script
 
-**Outline** searches declarations on the left. Left folds a span into
+The source uses 12-point monospace text on an 18-point line pitch, with 48 points for line numbers and 24 for diagnostics. **Outline** searches declarations on the left. Left folds a span into
 one row and Right expands it. This is a navigation view of the same
 source, with its original line numbers. Opening a line returns to the
 editor at the corresponding byte. Folding never rewrites the buffer.

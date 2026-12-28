@@ -25,7 +25,7 @@ clip is open. **Moved** and **Keyed** show only those.
 |---|---|
 | A joint | 12 across, 20 to hit |
 | Turn rings | 96 across, whatever the zoom |
-| Poses | 166 high |
+| Poses | 164 high with 100 × 72 thumbnails in a wide shelf |
 | Match, its table | 604 wide and sized by its edge, the picture takes the rest and at least 240 |
 
 ## Pose
@@ -53,7 +53,7 @@ brows and gaze controls where the character supports them.
 | Save as a clip | One frame, ready for [Animation](animation.md) |
 
 **Show** holds the bone overlay, views and a link to **Light and background**.
-The **Pose** bench puts light and background choices below the hands.
+The **Pose** bench puts light and background choices below the hands. The pose shelf uses compact rows when docked in a narrow pane.
 **Preview settings** chooses whether the handles follow the bone or the scene.
 How a pose is kept, mirrored, lit and drawn is in
 [pose-studio.md](../pose-studio.md).

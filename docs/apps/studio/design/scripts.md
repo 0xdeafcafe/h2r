@@ -1,5 +1,7 @@
 # Scripts
 
+The source uses 12-point monospace text on an 18-point line pitch. Line numbers take 48 points and diagnostic marks take 24.
+
 Status: Built, in `h2studio` and in the browser ("In the browser").
 Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/apps/studio/src/ui/screens/script/text.rs` (the text), `crates/apps/studio/src/ui/kit/code.rs` (how it is drawn), `crates/apps/studio/src/app/scripts/nav.rs` (search, links, drafts), `crates/apps/studio/src/app/scripts.rs` (`ScriptAction`), `crates/apps/studio/src/app/script_edit.rs` (the compiler), `crates/apps/studio/src/app/external/text.rs` (every script as one text), `crates/apps/studio/src/app/browser/scripts.rs` (the browser's files).
 Switch: none.

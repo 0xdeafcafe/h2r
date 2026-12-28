@@ -117,17 +117,22 @@ impl Picker {
         let mut pick = None;
         let count = draft.references.len();
         self.images.retain(|path, _| draft.references.iter().any(|r| r.path == *path));
-        let mut sizes = vec![[tile::TILE; 2]; count];
-        if count < MAX_REFERENCES {
-            let width = words::caption_width(ui, ADD) + 2.0 * space::edge();
-            sizes.push([width, tile::TILE]);
-        }
         let (min, max) = layout::column_wide(ui, w, |column| {
             column.gap(space::word());
             column.space(space::word());
             column.put(|width| {
+                let gap = space::word();
+                let mut sizes = vec![[tile::TILE; 2]; count];
+                if count < MAX_REFERENCES {
+                    let columns = layout::tile_columns(width, tile::TILE, gap, count + 1);
+                    let mut parts = vec![Len::Is(tile::TILE); count % columns];
+                    parts.push(Len::REST);
+                    let left = layout::solve(&parts, width, gap).last().map_or(width, |(_, w)| *w);
+                    let add = if left >= size::ICON + 2.0 * space::icon() { left } else { width };
+                    sizes.push([add, tile::ADD_TILE]);
+                }
                 ui.group(|| {
-                    layout::flow(ui, width, [space::word(); 2], &sizes, |i, cell| {
+                    layout::flow(ui, width, [gap; 2], &sizes, |i, cell| {
                         if let Some(reference) = draft.references.get_mut(i) {
                             let picture = read(&mut self.images, &reference.path);
                             let thumb = picture.as_ref().and_then(|pic| cx.studio.map_list.picture(cx.gpu, &format!("maker-reference-{i}"), pic));
@@ -175,7 +180,7 @@ impl Picker {
                             if std::mem::take(&mut self.focus) {
                                 ui.set_keyboard_focus_here();
                             }
-                            if add.show(ui, cell.width()) {
+                            if add.add(ui, cell.size()) {
                                 let (min, max) = cell.corners();
                                 pick = Some(Rect { min, max });
                             }

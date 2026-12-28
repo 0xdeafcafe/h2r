@@ -42,12 +42,8 @@ use crate::ui::kit::{bar, feedback, menu, tabs};
 use crate::ui::screens::world::{land, view};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-/// The Timeline's height to start.
-const LINE_H: f32 = size::DIALOG_CAP;
-const EMPTY_LINE_H: f32 = size::SCREEN_STRIP[0];
-const LIVE_LINE_H: f32 = size::DIALOG_PREVIEW;
-const SPEED_W: f32 = size::VALUE_ROW_NUMBER;
-const FROM_W: f32 = size::LEVEL_CARD;
+const SPEED_W: f32 = size::VALUE_ROW_INLINE;
+const FROM_W: f32 = size::FORM_INLINE_MIN;
 const SHOW_W: f32 = size::VALUE_ROW_NUMBER;
 /// A narrower bar drops the words and puts overflow behind the kit arrow.
 const WORDS: f32 = size::DIALOG_WIDE;
@@ -293,13 +289,13 @@ impl EffectScreen {
             foot.stick(Stick::Centre, [width, size::BUTTON]).draw(ui, |row| {
                 let cells = [Len::Is(add.natural(ui)), Len::REST];
                 layout::across(ui, row.size(), &cells, space::WORD, |n, cell| {
-            if n == 0 && add.width(cell.width()).show(ui) {
-                cx.actions.push(line::edit(tag, Edit::Add { kind: Kind::Particles, reference: None, marker: None, at: When::Time(0.0) }, None));
-                self.line.wants_tag = true;
-            }
-            if n == 1 && from.width(cell.width()).show(ui) {
-                self.pick.open(ui, START);
-            }
+                    if n == 0 && add.width(cell.width()).show(ui) {
+                        cx.actions.push(line::edit(tag, Edit::Add { kind: Kind::Particles, reference: None, marker: None, at: When::Time(0.0) }, None));
+                        self.line.wants_tag = true;
+                    }
+                    if n == 1 && from.width(cell.width()).show(ui) {
+                        self.pick.open(ui, START);
+                    }
                 });
             });
         });
@@ -412,9 +408,9 @@ impl Screen for EffectScreen {
         // A flare has no time of its own.
         if group != fx::LENS {
             let height = match &self.shown {
-                Some(Shown::Effect(open)) if open.tag == tag && self.trial.game => LIVE_LINE_H,
-                Some(Shown::Effect(open)) if open.tag == tag && open.line.items.is_empty() => EMPTY_LINE_H,
-                _ => LINE_H,
+                Some(Shown::Effect(open)) if open.tag == tag && self.trial.game => size::EFFECT_TIMELINE_LIVE,
+                Some(Shown::Effect(open)) if open.tag == tag && open.line.items.is_empty() => size::EFFECT_TIMELINE_EMPTY,
+                _ => size::EFFECT_TIMELINE,
             };
             panes.push(Pane::new("timeline", "Timeline", Icon::Film, Place::Foot).size(height));
         }
@@ -483,7 +479,7 @@ impl Screen for EffectScreen {
         let ui = cx.ui;
         let width = cx.room[0];
         let views = tabs::switch_width(ui, &VIEWS);
-        let picture = SHOW_W + view::LIGHT_W + 2.0 * bar::GAP;
+        let picture = SHOW_W + view::LIGHT_W + 2.0 * bar::gap_width();
         let beside_views = width >= views + picture + 5.0 * size::TOOL + 2.0 * space::WORD;
         let right = views + if beside_views { picture } else { 0.0 };
         bar::tools(ui, "effect-more", width, right, |end, _| match end {

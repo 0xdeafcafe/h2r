@@ -72,8 +72,9 @@ page.fill(|rest| {
 ```
 
 Three checks keep pages to this. `ui/kit/placed_counts.txt` has the
-number of places and sizes each page still works out by itself, and it may
-only fall. The headless walk of every page and menu fails when a control is
+number of direct ImGui cursor reads and writes in each page, and it may
+only fall. Numeric constants and text editing caret positions are outside
+this count. The headless walk of every page and menu fails when a control is
 drawn past the edge of its container. `cargo xtask studio-match` measures
 each page against its drawing.
 

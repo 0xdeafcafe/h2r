@@ -47,9 +47,9 @@ use crate::viewport::Gpu;
 const USERS: usize = 12;
 /// How much of the picture what is on it fills.
 pub(super) const FILL: f32 = 0.86;
-const SUBJECT_W: f32 = size::FACT_LABEL[1];
-const RETAIL_LIGHT_W: f32 = size::VALUE_ROW_NUMBER;
-pub(super) const LIGHT_W: f32 = size::FACT_LABEL[0];
+const SUBJECT_W: f32 = size::MATERIAL_TOOLS[0];
+const RETAIL_LIGHT_W: f32 = size::MATERIAL_TOOLS[1];
+pub(super) const LIGHT_W: f32 = size::MATERIAL_TOOLS[2];
 pub(super) const INLINE_TOOLS: f32 = size::TOOL + LIGHT_W;
 /// A small picture's texels: a node's well, and a card's.
 pub(super) const SMALL: [u32; 2] = [280, 128];
@@ -335,7 +335,7 @@ impl Preview {
                 return;
             }
             let split = if above {
-                Len::Part { share: 0.4, least: 0.0, most: f32::MAX }
+                Len::Part { share: 0.4, least: 0.0, most: size::MATERIAL_BALL }
             } else {
                 Len::REST
             };

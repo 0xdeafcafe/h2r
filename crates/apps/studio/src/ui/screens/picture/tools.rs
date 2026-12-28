@@ -82,19 +82,19 @@ const PRESS: [&str; 2] = ["Press into Bumps too", "The same stroke sinks into th
 /// them, or both.
 fn stroke_w(ui: &Ui, hand: &Hand, press: bool) -> f32 {
     let word = |words: &str| ui.calc_text_size(words)[0].ceil() + 2.0 * space::ICON;
-    let field = |words: &str, w: f32| word(words) + w + bar::NEXT;
-    let check = |[name, _]: [&str; 2]| (size::CHECK + space::TAB + ui.calc_text_size(name)[0]).ceil() + bar::GAP;
-    let mut w = field("Size", NUMBER_W) + field("Flow", NUMBER_W) + bar::GAP + check(PIECE);
+    let field = |words: &str, w: f32| word(words) + w + bar::next_width();
+    let check = |[name, _]: [&str; 2]| (size::CHECK + space::TAB + ui.calc_text_size(name)[0]).ceil() + bar::gap_width();
+    let mut w = field("Size", NUMBER_W) + field("Flow", NUMBER_W) + bar::gap_width() + check(PIECE);
     if hand.has_edge() {
         w += field("Soft edge", NUMBER_W);
     }
     if press {
-        w += check(PRESS) + bar::GAP;
+        w += check(PRESS) + bar::gap_width();
     }
     if !matches!(hand.hold, Hold::Eraser | Hold::Smooth) {
         w += field("Mix", MIX_W);
     }
-    w + 2.0 * size::TOOL + bar::NEXT
+    w + 2.0 * size::TOOL + bar::next_width()
 }
 
 /// The two as tools, for a bar with no room for their words.
@@ -124,7 +124,7 @@ fn strength(ui: &Ui, hand: &mut Hand) {
 /// Before there is a picture, show only the brush settings that fit.
 pub(super) fn new_options(ui: &Ui, hand: &mut Hand, why: &str, room: f32) {
     let _off = crate::ui::kit::touch::disabled::off(ui, Some(why));
-    let width = |label: &str| ui.calc_text_size(label)[0].ceil() + 2.0 * space::ICON + NUMBER_W + bar::NEXT;
+    let width = |label: &str| ui.calc_text_size(label)[0].ceil() + 2.0 * space::ICON + NUMBER_W + bar::next_width();
     if width("Size") <= room {
         pixels(ui, "picture-size", "Size", "How wide the brush is, in pixels", SIZES, &mut hand.size);
         if width("Size") + width("Flow") + width("Soft edge") <= room {
@@ -296,7 +296,7 @@ pub(super) fn paint_on(ui: &Ui, made: &Material) -> (Option<PaintOn>, f32) {
     bar::word(ui, "Paint on");
     let to = tabs::switch(ui, "picture-paint-on", &words, now);
     bar::gap(ui);
-    let width = ui.calc_text_size("Paint on")[0].ceil() + 2.0 * space::icon() + tabs::switch_width(ui, &words) + bar::GAP;
+    let width = ui.calc_text_size("Paint on")[0].ceil() + 2.0 * space::icon() + tabs::switch_width(ui, &words) + bar::gap_width();
     (to.filter(|n| *n != now).map(|n| all[n]), width)
 }
 

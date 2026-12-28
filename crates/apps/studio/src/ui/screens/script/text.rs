@@ -13,7 +13,7 @@ use crate::app::{App, external, rules_edit};
 use crate::theme::{self, Fonts};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::code::{
-    Caret, byte_under, caret_menu, caret_point, code_width, current_line, doc_blocks, follow_caret, frame, gutter_width, line_numbers, paint, popup_width, underline,
+    Caret, SCRIPT_GUTTER, byte_under, caret_menu, caret_point, code_width, current_line, doc_blocks, follow_caret, frame, line_numbers, paint, popup_width, underline,
 };
 use crate::ui::kit::field::{note, search};
 use crate::ui::kit::layout::Area;
@@ -130,12 +130,12 @@ impl Text {
     /// The widget and what is drawn under it, its hover and the list at the
     /// caret (as you type, or Ctrl+Space).
     fn editor(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e, key): (&Loaded, &Entry, &DraftKey), d: &mut Draft) -> Said {
-        let code_font = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
+        let code_font = ui.push_font(fonts.editor_code);
         let lh = ui.text_line_height();
         let pad = ui.clone_style().frame_padding();
         let lines = d.text.split('\n').count().max(1);
         let widest = d.text.split('\n').map(|x| ui.calc_text_size(x)[0]).fold(0.0f32, f32::max);
-        let gutter = gutter_width(ui, lines, pad[0]);
+        let gutter = SCRIPT_GUTTER;
         let width = code_width(ui, gutter, widest, pad[0]);
         // One line more than the text, so the widget never scrolls itself:
         // the pane scrolls, and the colours stay where the glyphs are.
@@ -177,7 +177,6 @@ impl Text {
         let (mut typed, mut want) = (None, None);
         {
             let caret = Caret { want: &mut want, edit: &mut d.caret.edit, cursor: &mut d.caret.at, accept, accepted: &mut accepted, hold, swallow, typed: &mut typed };
-            ui.indent_by(gutter);
             let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
             let draw = || crate::ui::kit::code::editor(ui, &id, &mut d.text, [width, height], caret);
             if pending && !was_typing {
@@ -185,7 +184,6 @@ impl Text {
             } else {
                 draw();
             }
-            ui.unindent_by(gutter);
         }
         d.caret.typing = ui.is_item_active();
         // Cmd+Return leaves the widget in the frame it is pressed.
