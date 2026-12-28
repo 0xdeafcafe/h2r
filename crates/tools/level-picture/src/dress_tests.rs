@@ -119,20 +119,36 @@ fn a_map_wears_its_sky_and_its_water() {
         triangles: vec![[0, 1, 2], [0, 2, 3]],
     };
     let mut renderer = native_render::Renderer::new(ctx, (640, 480));
-    let mut draw = |forward: f32, dressing: Dressing| {
-        let mut stage = DressStage::default();
-        stage.wear(&Arc::new(dressing), true);
+    let mut draw_all = |forward: f32, worn: Vec<Dressing>| {
+        let stages = worn.into_iter().map(|dressing| {
+            let mut stage = DressStage::default();
+            stage.wear(&Arc::new(dressing), true);
+            share(stage)
+        });
+        let after_lights = stages.collect();
         let camera =
             RenderCamera { position: [0.0, 0.0, 10.0], forward: [forward, 0.0, 0.0], up: [0.0, 0.0, 1.0], ..camera() };
         let nothing =
             share(FnLayer("nothing", |_: &Attached, _: &mut wgpu::CommandEncoder, _: &RenderCamera, _: &ViewInputs| 0));
         let look = Look { lighting: native_render::Lighting::Retail, sky: [0.0; 4], ..Look::noon() };
         let frame =
-            LevelFrame { camera, opaque: vec![nothing], after_lights: vec![share(stage)], scene: Vec::new(), look };
+            LevelFrame { camera, opaque: vec![nothing], after_lights, scene: Vec::new(), look };
         let frame = frame.draw(&mut renderer, (64, 48), 1);
         let pixels = gfx::readback::read_texture(&read, &frame.colour, wgpu::TextureAspect::All, 4, frame.size);
         move |x: usize, y: usize| [0, 1, 2].map(|i| pixels[(y * 64 + x) * 4 + i])
     };
+    // What lies under the water is under it in the picture, and what stands
+    // over it is over it.
+    let bed = |z: f32| {
+        let mut bed = Pool { colour: [0.5, 0.0, 0.0], ..lake.clone() };
+        bed.corners.iter_mut().for_each(|c| c[2] = z);
+        Dressing { water: vec![bed], ..Default::default() }
+    };
+    let wet = Dressing { water: vec![lake.clone()], ..Default::default() };
+    let under = draw_all(1.0, vec![bed(-1.0), wet.clone()])(32, 46);
+    let over = draw_all(1.0, vec![bed(1.0), wet])(32, 46);
+    assert!(under[1] > under[0] && over[0] > over[1], "{under:?} {over:?}");
+    let mut draw = |forward, dressing| draw_all(forward, vec![dressing]);
     let most = |p: [u8; 3]| (0..3).max_by_key(|&i| p[i]).unwrap();
     let both = Dressing { sky: Some(sky), water: vec![lake] };
     let north = draw(1.0, both.clone());
