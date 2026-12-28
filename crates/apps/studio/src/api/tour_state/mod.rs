@@ -640,15 +640,22 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
     if game == Game::Playing {
         app.pairing.play_state = PlayState::Playing;
     }
-    let baking = pose.baking.then(|| std::mem::replace(&mut app.light_bake.queue, dialogs::bake_queue()));
+    let baking = pose.baking.then(|| {
+        let maps = dialogs::bake_levels(app);
+        let inspection = maps.first().map(|map| (map.clone(), Some(0), None));
+        let inspection = std::mem::replace(&mut app.light_bake.dialog.inspect, inspection);
+        let queue = std::mem::replace(&mut app.light_bake.queue, dialogs::bake_queue(maps));
+        (queue, inspection)
+    });
     let extraction = home_reading().then(|| {
         let reading = crate::app::workspace::Workspace::tour_reading(app.data_root());
         std::mem::replace(&mut app.workspace, reading)
     });
     let home = pose.home_session.map(|session| home::show(app, session));
     let result = draw(app);
-    if let Some(queue) = baking {
+    if let Some((queue, inspection)) = baking {
         app.light_bake.queue = queue;
+        app.light_bake.dialog.inspect = inspection;
     }
     if let Some(workspace) = extraction {
         app.workspace = workspace;
