@@ -16,7 +16,7 @@ use crate::app::colours::pictures::Stage;
 use crate::app::colours::together::shift_of;
 use crate::fields::colour::parse_hex;
 use crate::ui::kit::colour::Colour;
-use crate::ui::kit::colour::many::Shift;
+use crate::ui::kit::colour::many::{self, Shift, Shows};
 use crate::ui::kit::colour::swatches::{Source, Swatch};
 
 const COLOUR: &str = r#"{hex, strength, name}"#;
@@ -67,6 +67,14 @@ const SHIFT: MethodDef = def(
     r#"{"tag?":"string|integer (the level's without it)","which?":"[integer]","hue?":"number","richness?":"number","brightness?":"number","warmth?":"number","strength?":"number","recipe?":"{tint?,gradient?}"}"#,
     r#"{"shifted":"integer"}"#,
     r#"{"tag":"weap","hue":30,"warmth":0.2}"#,
+);
+
+const TOGETHER: MethodDef = def(
+    "colour.together",
+    "Open the level's Colours and Change many panes and set the comparison view. Optional shift values replace the pending adjustment, with the same units as colour.shift. Keep in Studio commits the preview as one undo step",
+    r#"{"shows":"before|now|both","hue?":"number","richness?":"number","brightness?":"number","warmth?":"number","strength?":"number","recipe?":"{tint?,gradient?}"}"#,
+    r#"{"shows":"before|now|both","changed":"integer","total":"integer"}"#,
+    r#"{"shows":"both","brightness":-0.14}"#,
 );
 
 const PICTURES: MethodDef = def(
@@ -251,7 +259,7 @@ fn pictures(app: &mut App, _: &P) -> Reply {
     Ok(json!({"stage": word, "why": why, "pictures": rows}))
 }
 
-fn shift(app: &mut App, p: &P) -> Reply {
+fn adjustment(p: &P) -> Result<Shift, agent_proto::RpcError> {
     let part = |k: &str| match p.opt_f32(k)?.unwrap_or(0.0) {
         v if (-1.0..=1.0).contains(&v) => Ok(v),
         v => Err(invalid(format!("{k}: -1 to 1, not {v}"))),
@@ -275,7 +283,11 @@ fn shift(app: &mut App, p: &P) -> Reply {
             shift_of(&how)
         }
     };
-    let shift = Shift { hue, saturation: part("richness")?, brightness: part("brightness")?, warmth: part("warmth")?, strength, ..laid };
+    Ok(Shift { hue, saturation: part("richness")?, brightness: part("brightness")?, warmth: part("warmth")?, strength, ..laid })
+}
+
+fn shift(app: &mut App, p: &P) -> Reply {
+    let shift = adjustment(p)?;
     let which = match p.get("which") {
         None => None,
         Some(v) => {
@@ -291,12 +303,36 @@ fn shift(app: &mut App, p: &P) -> Reply {
     Ok(json!({"shifted": shifted}))
 }
 
+fn together(app: &mut App, p: &P) -> Reply {
+    let word = p.str("shows")?;
+    let shows = match word {
+        "before" => Shows::Before,
+        "now" => Shows::Now,
+        "both" => Shows::Both,
+        _ => return Err(invalid("shows: choose before, now or both")),
+    };
+    let shift = ["hue", "richness", "brightness", "warmth", "strength", "recipe"]
+        .iter()
+        .any(|key| p.has(key))
+        .then(|| adjustment(p))
+        .transpose()?;
+    if !app.level_colours_open() || many::textures_open() {
+        app.colours_many(Source::Level).map_err(refused)?;
+    }
+    if let Some(shift) = shift {
+        many::adjust(shift);
+    }
+    many::show(shows);
+    let [changed, total] = many::count();
+    Ok(json!({"shows": word, "changed": changed, "total": total}))
+}
+
 #[derive(Default)]
 pub struct ColourSets;
 
 impl Provider for ColourSets {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![SETS, MAKE, CHANGE, READ_GAME, FOUND, SHIFT, PICTURES]
+        vec![SETS, MAKE, CHANGE, READ_GAME, FOUND, SHIFT, TOGETHER, PICTURES]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -307,6 +343,7 @@ impl Provider for ColourSets {
             m::COLOUR_READ_GAME => read_game,
             m::COLOUR_FOUND => found,
             m::COLOUR_SHIFT => shift,
+            "colour.together" => together,
             m::COLOUR_PICTURES => pictures,
             _ => return None,
         };

@@ -15,7 +15,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{DrawingCrop, Options, Record, Step, capture_all, manifest, run_dir};
+use super::{DrawingCrop, DrawingOmission, Options, Record, Step, capture_all, manifest, run_dir};
 
 const USAGE: &str = "cargo xtask studio-match --studio PATH --disc PATH --drawings DIR
                         [--only PATTERN] [--theme dark|light|both] [--out DIR]
@@ -199,6 +199,7 @@ struct BrowserJob<'a> {
     size: [u32; 2],
     theme: &'static str,
     crop: Option<&'a DrawingCrop>,
+    omissions: &'a [DrawingOmission],
 }
 
 #[derive(Clone, Copy)]
@@ -243,6 +244,7 @@ fn browser_jobs<'a>(
                     .reference
                     .as_ref()
                     .and_then(|state| state.crop.as_ref()),
+                omissions: step.reference.as_ref().map_or(&[], |state| &state.omissions),
             });
             references.insert((step.id.as_str(), theme), Reference { job });
         }
@@ -407,6 +409,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
             .reference
             .expect("a matched step has a drawing state");
         page.not_comparable.extend(reference.gaps.iter().cloned());
+        page.notes.extend(reference.omissions.iter().map(|omission| {
+            format!("Omitted transient state · {}", omission.reason)
+        }));
         page.notes.extend(record.notes.iter().map(|note| {
             format!(
                 "Example {} · {}",

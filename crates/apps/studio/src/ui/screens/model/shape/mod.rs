@@ -26,7 +26,7 @@ use super::{Desk, Facts};
 use crate::app::art_reads::is_reading;
 use crate::app::frame;
 use crate::app::mesh_tool::{self, Dispatch, ToolKey, ToolParams};
-use crate::app::model_view::SetupEdit;
+use crate::app::model_view::{SetupEdit, ShapeTool as Hand};
 use crate::app::model_view::shape::{Copies, copy_of};
 use crate::app::modeling::{self, ModelAction};
 use crate::app::{Action, App};
@@ -40,21 +40,6 @@ use crate::ui::kit::tokens::size;
 use crate::ui::shell::{Cell, Cx};
 
 pub(super) use self::hand::{ARM, Eye};
-
-/// What a press on the picture does.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Hand {
-    #[default]
-    Select,
-    Move,
-    Turn,
-    Size,
-    Raise,
-    Flatten,
-    Smooth,
-    Measure,
-    Take,
-}
 
 impl Hand {
     fn brushes(self) -> bool {
@@ -203,6 +188,9 @@ impl Shape {
     /// What is in hand this frame: the version of the part the picture
     /// shows, from the distance asked for. It is put in edit mode.
     pub(super) fn look(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
+        if let Some(tool) = cx.app.model_view.state.shape_tool_request.take() {
+            self.take(tool);
+        }
         let now = self.find(cx, f, desk).map(Rc::new).map_err(Rc::new);
         if now.is_err() {
             self.drag = None;

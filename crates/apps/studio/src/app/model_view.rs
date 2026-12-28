@@ -256,11 +256,38 @@ impl Orbit {
     }
 }
 
+/// A selection to bring into view in the model tree or damage table.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PartSelection {
+    pub part: Option<String>,
+    pub damage_step: Option<State>,
+}
+
+/// What a press on the picture does on the Shape bench.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ShapeTool {
+    #[default]
+    Select,
+    Move,
+    Turn,
+    Size,
+    Raise,
+    Flatten,
+    Smooth,
+    Measure,
+    Take,
+}
+
 /// What the tab shows of one tag: shared by the window and the API.
 #[derive(Clone, Debug)]
 pub struct ViewState {
     /// The tag it is for; another tag starts over (keeping the look).
     pub tag: Option<TagId>,
+    /// Picks to apply when this tag's Model page next draws.
+    pub(crate) selection_request: Option<PartSelection>,
+    pub(crate) shape_tool_request: Option<ShapeTool>,
     /// The variant shown (an index into the `hlmt`'s variants); `None` is
     /// the tag's default (an object's `default_variant`, else 0).
     pub variant: Option<usize>,
@@ -306,6 +333,8 @@ impl Default for ViewState {
     fn default() -> Self {
         Self {
             tag: None,
+            selection_request: None,
+            shape_tool_request: None,
             variant: None,
             overrides: BTreeMap::new(),
             shading: Shading::Textured,

@@ -158,6 +158,13 @@ impl Material {
                     sheet.go(node);
                     cx.show_pane("problems");
                 }
+                if let Some((node, problems)) = cx.app.shader_graphs.take_pick(id) {
+                    sheet.go(node);
+                    cx.show_pane("properties");
+                    if problems {
+                        cx.show_pane("problems");
+                    }
+                }
                 let picked = sheet.picked();
                 let moving = picked.iter().any(|n| sheet.graph.node(*n).is_some_and(|n| words::moves(&n.kind)));
                 // It is seen to move as soon as it is picked.

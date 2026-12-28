@@ -50,6 +50,23 @@ fn refusal(api: &mut Api, app: &mut App, method: &str, params: Value) -> agent_p
     }
 }
 
+#[test]
+fn graph_selection_is_validated_and_delivered_once() {
+    let t = Temp::new("select");
+    let (mut app, mut api) = open_floor(&t);
+    let graph = call(&mut api, &mut app, m::SHADER_GRAPH_NEW, json!({"template": "glow_strip"}));
+    let id = graph["graph"].as_u64().unwrap();
+    let node = 3;
+    let selected = json!({"graph": id, "node": node});
+    let method = "shader.graph.select";
+    assert_eq!(call(&mut api, &mut app, method, selected.clone()), selected);
+    let error = refusal(&mut api, &mut app, method, json!({"graph": id, "node": 999}));
+    assert_eq!(error.code, code::REFUSED);
+    assert_eq!(app.shader_graphs.take_pick(id), Some((NodeId(node), false)));
+    assert_eq!(app.shader_graphs.take_pick(id), None);
+    assert!(!app.shader_graphs.get(id).unwrap().is_changed());
+}
+
 /// The colour in the first slot, as the view shows it.
 fn colour(view: &Value) -> Value {
     let slot = json!({"slot": {"kind": "colour", "index": 0}});

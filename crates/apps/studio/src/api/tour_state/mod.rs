@@ -3,6 +3,7 @@
 
 pub(super) mod example;
 mod example_assets;
+mod rig;
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
@@ -321,10 +322,13 @@ impl Provider for StandIns {
             r#"{"game?":"none|running|playing","devices?":"none|list|setup|debug|installing","history?":"none|entries","dirty?":"world","assistant?":"none|settings","upscale?":"none|building","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing"}"#,
             r#"{"game":"running"}"#,
-        )]
+        ), rig::METHOD]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        if method == rig::METHOD.name {
+            return Some(rig::open(app, params));
+        }
         (method == METHOD).then(|| self.set(app, Request::parse(params)?))
     }
 }
@@ -574,17 +578,9 @@ mod tests {
 
     #[test]
     fn tour_stand_in_methods_are_reserved_for_isolated_serve() {
-        assert!(
-            !super::super::Api::new()
-                .methods()
-                .iter()
-                .any(|d| d.name == METHOD)
-        );
-        assert!(
-            super::super::Api::isolated()
-                .methods()
-                .iter()
-                .any(|d| d.name == METHOD)
-        );
+        for name in [METHOD, rig::METHOD.name] {
+            assert!(!super::super::Api::new().methods().iter().any(|d| d.name == name));
+            assert!(super::super::Api::isolated().methods().iter().any(|d| d.name == name));
+        }
     }
 }

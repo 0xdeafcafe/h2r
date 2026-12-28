@@ -487,6 +487,8 @@ function measure(snapshot, viewport) {
   const tabs = [];
   const panes = [];
   const popups = [];
+  const popupBounds = [];
+  let menuBounds = null;
   let lights = false;
   let menu = null;
   let game = null;
@@ -496,7 +498,10 @@ function measure(snapshot, viewport) {
   for (const [n, role] of roles.entries()) {
     if (!shown(n)) continue;
     if (has(n, "lights")) lights = true;
-    if (role === "popup" || role === "dialog") popups.push(tidy(wordsAt(n)).slice(0, 60));
+    if (role === "popup" || role === "dialog") {
+      popups.push(tidy(wordsAt(n)).slice(0, 60));
+      if (role === "popup") popupBounds.push(shown(n));
+    }
     if (has(n, "tabs")) {
       for (const tab of elements[n].filter(child => roles[child] === "tab" && shown(child))) {
         const label = tidy(wordsAt(tab));
@@ -512,6 +517,7 @@ function measure(snapshot, viewport) {
       }
     }
     if (role === "menu") {
+      menuBounds = shown(n);
       options = has(n, "alt");
       const active = elements[n].find(child => has(child, "o") && shown(child));
       if (active !== undefined) menu = tidy(wordsAt(active));
@@ -522,6 +528,14 @@ function measure(snapshot, viewport) {
       if (has(n, "play")) game = "playing";
       else if (/Game running\b/i.test(status)) game = "running";
       if (/\b\d+ selected\b/i.test(status)) selection = { kind: "placement" };
+    }
+  }
+  // Some drawings show the menu popup but leave the bar's button
+  // unhighlighted. A popup anchored directly under that bar is still open.
+  if (!menu && menuBounds) {
+    const [barLeft, , barRight, barBottom] = menuBounds;
+    if (popupBounds.some(([x, y]) => x >= barLeft && x < barRight && Math.abs(y - barBottom) <= 3)) {
+      menu = "menu bar";
     }
   }
   if (selection || panes.some(pane => /^Properties$/i.test(pane.title))) {
@@ -536,7 +550,7 @@ function measure(snapshot, viewport) {
   return { size, text, boxes, structures, state: { tabs, panes, selection, menu, game, focused_pane, lights, popups, options } };
 }
 
-async function takeDrawing(browser, { drawing, png, measure: output, size, theme, crop }) {
+async function takeDrawing(browser, { drawing, png, measure: output, size, theme, crop, omissions = [] }) {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
   try {
     const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
@@ -555,6 +569,23 @@ async function takeDrawing(browser, { drawing, png, measure: output, size, theme
     const ready = await send("Runtime.evaluate", {
       expression: `(async () => {
         if (!document.body || location.protocol !== "file:") throw new Error("Expected a local HTML drawing");
+        for (const omission of ${JSON.stringify(omissions)}) {
+          if (!omission.selector) continue;
+          const targets = document.querySelectorAll(omission.selector);
+          if (targets.length !== 1) throw new Error("The omitted " + omission.kind + " must identify exactly one drawing element: " + omission.selector);
+          const target = targets[0];
+          if (omission.kind === "popup" && !target.matches(".pop, .dlg, [role=menu], [role=dialog]")) {
+            throw new Error("The omitted popup selector must identify the popup itself");
+          }
+          if (omission.outline_only) {
+            target.style.setProperty("outline", "none", "important");
+          } else {
+            target.setAttribute("data-tour-omitted", "");
+          }
+        }
+        const hidden = document.createElement("style");
+        hidden.textContent = "[data-tour-omitted], [data-tour-omitted] * { visibility: hidden !important }";
+        document.head.append(hidden);
         document.body.getBoundingClientRect();
         await document.fonts.ready;
         await Promise.allSettled([...document.images].filter(img => img.loading !== "lazy").map(img => img.decode()));
