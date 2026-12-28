@@ -191,7 +191,7 @@ with them.
 | Pick what is in a box | Drag from beside it all, or `Shift` and drag from anywhere |
 | See who else wears a place | Point at it: the others are lit at half, dashed. **Pick both** picks them |
 | See how evenly it lies | Drag the line between **Stretch** and **Squares** |
-| Change the checker size | **Each** takes 8, 16, 32 or 64 dots to a square. The same choice is in **Preview settings** |
+| Change the checker size | **Each** takes 8, 16, 32 or 64 dots to a square. It is off while the model wears its own picture. The same choice is in **Preview settings** |
 | Go through the pieces | `Tab`, or **Pieces**, a card for each |
 | Go through what is wrong | `N`, or a row of **Check**, which lights and picks its faces |
 | See another of its pictures | **Sheet** or `V`. **Compare** or `Shift+V` shows two with a line to drag. Both are in **Preview settings** when the bar is too narrow |

@@ -108,6 +108,8 @@ impl Hand for Squads {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        parts::snap(cx);
+        bar::gap(ui);
         let full = cx.app.squad_growth_off();
         let now = cx.app.encounters.placing;
         let ids = PUTS.map(|(_, id, _, _)| id);
@@ -144,8 +146,6 @@ impl Hand for Squads {
         {
             cx.actions.push(Action::Encounter(EncounterAction::Ground(target)));
         }
-        bar::gap(ui);
-        parts::snap(cx);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {

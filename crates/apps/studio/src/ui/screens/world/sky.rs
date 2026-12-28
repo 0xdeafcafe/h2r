@@ -1019,11 +1019,10 @@ impl Hand for Sky {
             cx.app.sky_turns_off(Turns::Sky),
             cx.app.sky_turns_off(Turns::Sun),
             moon.is_none().then_some("Choose a sky with a moon layer first"),
-            cx.app.sky_turns_off(Turns::Picked),
+            cx.app.sky_turns_off(Turns::Picked).or((!picked).then_some("Pick a layer of the sky first")),
         ];
-        let n = if picked { names.len() } else { names.len() - 1 };
         bar::next(ui);
-        if let Some(n) = tabs::segmented_all(ui, &names[..n], &tips[..n], &stops[..n], "sky-turns", selected)
+        if let Some(n) = tabs::segmented_all(ui, &names, &tips, &stops, "sky-turns", selected)
             && n != selected
         {
             cx.app.sky_list.turns = match n {

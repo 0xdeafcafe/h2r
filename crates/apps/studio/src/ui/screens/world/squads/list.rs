@@ -155,33 +155,26 @@ impl List {
 
     fn tools(&mut self, s: &mut Shown<'_>, w: f32) {
         let ui = s.ui;
-        bar::pane_bar(ui, "squads-tools", w, SEARCH_W, |end, _| match end {
+        bar::pane_bar(ui, "squads-tools", w, SEARCH_W, |end, room| match end {
             bar::End::Left => {
-                let e = &s.state.now;
-                if self.view == GAME {
-                    let live = s.app.encounters.live.is_on();
-                    let off = s.no_game.filter(|_| !live);
-                    let does = "Shows who is alive in the running game, where they are and what they do";
-                    if Tool::new("squad-live", Icon::Show, "In the game", does).switch(live).off(off).show(ui) {
-                        s.acts.push(Do::Live(!live));
+                // The room of the most tools a list has is kept in all of
+                // them, so the lists fold into one field in all or in none.
+                let tools = bar::gap_width() + 5.0 * size::TOOL + 4.0 * bar::next_width();
+                let [names, does] = [VIEWS.map(|v| v.0), VIEWS.map(|v| v.1)];
+                if let Some(view) = tabs::choice(ui, "List", &names, &does, "squads-view", self.view, (room - tools).max(size::COMBO_MIN)) {
+                    self.turn(view);
+                    // Reading the game starts with the first look at it.
+                    if view == GAME && s.game.is_none() && s.no_game.is_none() {
+                        s.acts.push(Do::Live(true));
                     }
-                    bar::next(ui);
                 }
+                bar::gap(ui);
+                let e = &s.state.now;
                 if self.view == AREAS {
                     if Tool::new("squads-add-zone", Icon::Layers, "Add a zone", "Adds a zone with one area, for firing points").off(s.full).show(ui) {
                         let name = fresh_name("zone", e.zones.iter().map(|z| z.name()));
                         let made = Target::Area(e.zones.len(), 0);
                         s.acts.extend([Do::AddZone { name }, Do::Select(Some(made)), Do::Arm(Some(Placing::Position))]);
-                    }
-                    bar::next(ui);
-                    let zone = match s.selected {
-                        Some(Target::Zone(z) | Target::Area(z, _) | Target::Position(z, _)) => Some(z),
-                        _ => None,
-                    };
-                    let off = s.full.or(zone.is_none().then_some("Pick a zone or one of its areas first"));
-                    let add = Tool::new("squads-add-area", Icon::Add, "Add an area", "Adds an area to the picked zone").off(off);
-                    if add.show(ui) && let Some(z) = zone {
-                        s.acts.push(new_area(e, z));
                     }
                 } else {
                     let does = "Adds a squad with nobody in it. Then press on the ground where each one stands";
@@ -203,6 +196,7 @@ impl List {
                 if go.show(ui) && let Some(target) = picked {
                     s.acts.push(Do::Frame(target));
                 }
+                // What one list alone has comes after what they all have.
                 if self.view == AREAS || self.view == PROBLEMS {
                     bar::next(ui);
                     let off = (!s.findings.iter().any(|f| f.bindable)).then_some("Every firing point has the ground it stands on");
@@ -211,12 +205,25 @@ impl List {
                         s.acts.push(Do::Bind { zone: None });
                     }
                 }
-                bar::gap(ui);
-                if let Some(view) = tabs::switch(ui, "squads-view", &VIEWS, self.view) {
-                    self.turn(view);
-                    // Reading the game starts with the first look at it.
-                    if view == GAME && s.game.is_none() && s.no_game.is_none() {
-                        s.acts.push(Do::Live(true));
+                if self.view == AREAS {
+                    bar::next(ui);
+                    let zone = match s.selected {
+                        Some(Target::Zone(z) | Target::Area(z, _) | Target::Position(z, _)) => Some(z),
+                        _ => None,
+                    };
+                    let off = s.full.or(zone.is_none().then_some("Pick a zone or one of its areas first"));
+                    let add = Tool::new("squads-add-area", Icon::Add, "Add an area", "Adds an area to the picked zone").off(off);
+                    if add.show(ui) && let Some(z) = zone {
+                        s.acts.push(new_area(e, z));
+                    }
+                }
+                if self.view == GAME {
+                    bar::next(ui);
+                    let live = s.app.encounters.live.is_on();
+                    let off = s.no_game.filter(|_| !live);
+                    let does = "Shows who is alive in the running game, where they are and what they do";
+                    if Tool::new("squad-live", Icon::Show, "In the game", does).switch(live).off(off).show(ui) {
+                        s.acts.push(Do::Live(!live));
                     }
                 }
             }

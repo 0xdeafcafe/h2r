@@ -80,25 +80,9 @@ fn ways(cx: &mut Cx<'_, '_>, now: Way) {
     let ui = cx.ui;
     let at = WAYS.iter().position(|&way| way == now).unwrap_or_default();
     let along = cx.app.place_along_off().filter(|_| now != Way::Along);
-    let picked = if now == Way::Along {
-        if Tool::new("path-ways", Icon::List, "Placement", "Choose how to put pieces down").show(ui) {
-            menu::open_below(ui, "##path-placement", false);
-        }
-        let mut pick = None;
-        if let Some(_menu) = menu::popup(ui, "##path-placement") {
-            for (i, (name, does)) in WAY_WORDS.iter().enumerate() {
-                let label = format!("{name}###{}", WAY_IDS[i]);
-                if MenuRow::from_label(&label).does(does).radio(i == at).show(ui) {
-                    pick = Some(i);
-                }
-            }
-        }
-        pick
-    } else {
-        bar::centred(ui, size::field(), || {
-            tabs::named_choices(ui, "place-mode", &WAY_IDS, &WAY_WORDS, &[None, along.as_deref(), None], at, None)
-        })
-    };
+    let picked = bar::centred(ui, size::field(), || {
+        tabs::named_choices(ui, "place-mode", &WAY_IDS, &WAY_WORDS, &[None, along.as_deref(), None], at, None)
+    });
     let picked = picked.filter(|&n| n != at).map(|n| WAYS[n]);
     let asked = match picked {
         Some(Way::Along) => cx.app.place_along(),
@@ -171,9 +155,9 @@ impl Hand for Place {
         {
             if super::structures::inspecting(cx) || cx.app.world.browse_structures {
                 let now = way(cx.app);
-                ways(cx, now);
+                parts::snap(cx);
                 bar::gap(ui);
-                parts::snapping(cx, false);
+                ways(cx, now);
                 bar::gap(ui);
                 super::structures::show_joins(cx);
                 return;
@@ -265,8 +249,6 @@ impl Hand for Place {
         {
             if super::structures::inspecting(cx) || cx.app.world.browse_structures {
                 let ui = cx.ui;
-                menu::group(ui, "Grid");
-                parts::grid_step(cx);
                 let ground = if cx.app.place_scatters() { &mut cx.app.place_tools.scatter.spec.ground } else { &mut cx.app.tool_options.gravity };
                 if MenuRow::from_label("Rest on the ground###place-drop").check(*ground).does("Rests each new thing on the ground under it").show(ui) {
                     *ground = !*ground;
@@ -426,6 +408,13 @@ impl Hand for Path {
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut asked = Ok(());
+        parts::snap(cx);
+        bar::gap(ui);
+        #[cfg(feature = "native")]
+        {
+            ways(cx, Way::Along);
+            bar::gap(ui);
+        }
         let new = button::Button::new("path-new", "New path", "Leaves this path as it is, and the next press starts another").icon(Icon::Add);
         if bar::centred(ui, size::button(), || new.show(ui)) {
             asked = cx.app.desk_mut().path_select(None);
@@ -438,18 +427,11 @@ impl Hand for Path {
             cx.app.desk_mut().path_settle();
         }
         bar::gap(ui);
-        #[cfg(feature = "native")]
-        {
-            ways(cx, Way::Along);
-            bar::next(ui);
-        }
         let off = cx.app.path_tool.point.is_none().then_some("Pick a point of the path first");
         if Tool::new("path-delete", Icon::Delete, "Delete the point", "Takes the picked point out of the path").key(Bound::Shell(Command::Delete)).off(off).show(ui) {
             asked = asked.and(cx.app.path_tool.remove_point());
             cx.app.desk_mut().path_settle();
         }
-        bar::gap(ui);
-        parts::snap(cx);
         if let Err(why) = asked {
             cx.app.info(why);
         }
@@ -614,6 +596,8 @@ impl Hand for Volume {
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let selected = cx.app.session.selected_volume();
+        parts::snap(cx);
+        bar::gap(ui);
         Self::add(cx, selected);
         let face_off = if selected.is_none() {
             Some("Select a trigger volume first".to_owned())
@@ -647,8 +631,6 @@ impl Hand for Volume {
                 view.disarm();
             }
         }
-        bar::gap(ui);
-        parts::snap(cx);
         bar::gap(ui);
         let tip = Tip::new("Isolate", "Hide outlines of other trigger volumes");
         let off = selected.is_none().then_some("Select a trigger volume first");

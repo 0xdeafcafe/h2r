@@ -27,12 +27,13 @@ use crate::ui::kit::field::{self, Change, Combo};
 use crate::ui::kit::form::{Property, Settings};
 use crate::ui::kit::icon::{self as mark, Icon};
 use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::pane_head::PaneHead;
 use crate::ui::kit::tile::Plate;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{across, scroll};
+use crate::ui::kit::touch::{across, disabled, scroll};
 use crate::ui::kit::words::{self, Words};
-use crate::ui::kit::{bar, menu, row, tabs};
+use crate::ui::kit::{bar, menu, row};
 use crate::ui::picture_actions;
 use crate::ui::screens::glyphs::Icons;
 use crate::ui::screens::model::parts::Draft;
@@ -331,7 +332,6 @@ impl Kit {
         let (ui, room) = (cx.ui, cx.room);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         let mut pane = Dock::new(ui, Area::here(ui, room));
-        let mut turned = None;
         let icons = self.tab == Tab::Icons;
         let head = icons && cx.app.menus_settings(front);
         if self.reveal && head && self.icon.as_deref().and_then(icons::named).is_some_and(in_header) {
@@ -343,23 +343,19 @@ impl Kit {
             Tip::new("Fits", "Shows only those that go on the screen, or on the piece that is picked")
         };
         let narrow = room[0] <= size::LEFT.1[0];
-        let settings = icons && (narrow || ui.is_mouse_hovering_rect(pane.rest().corners().0, pane.rest().corners().1)
-            || ui.is_popup_open("##menus-kit-icon-settings-settings"));
-        let right = if settings { size::TOOL } else { 0.0 };
-        pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), right, |end| match end {
-            bar::End::Left => turned = tabs::switch(ui, "menus-kit", &TABS, self.tab as usize),
-            bar::End::Right if settings => {
-                Settings::popup(ui, "menus-kit-icon-settings", || {
-                    Property { id: "menus-kit-fits", tip: filter, fixed: true, ..Property::default() }.tick(ui, &mut self.fits);
-                    if let Some(target) = self.icon.as_deref().and_then(icons::named).and_then(|icon| icon_target(cx.app, icon)) {
-                        let picked = picture_actions::tool(ui, "menus-kit-icon-maker", size::TOOL, &target, cx.actions);
-                        picture_actions::remember(cx.app, target, picked);
-                    }
-                });
-            }
-            _ => {}
-        }));
-        if let Some(n) = turned {
+        let tip = Tip::new("Kit", "Choose views, parts or icons");
+        let head = PaneHead { id: "menus-kit", tip, sides: &TABS, on: self.tab as usize, tools: size::PANE_MENU };
+        let picked = head.bar(ui, &mut pane, || {
+            let _off = disabled::off(ui, (!icons).then_some("These are for Icons"));
+            Settings::popup(ui, "menus-kit-icon-settings", || {
+                Property { id: "menus-kit-fits", tip: filter, fixed: true, ..Property::default() }.tick(ui, &mut self.fits);
+                if let Some(target) = self.icon.as_deref().and_then(icons::named).and_then(|icon| icon_target(cx.app, icon)) {
+                    let picked = picture_actions::tool(ui, "menus-kit-icon-maker", size::TOOL, &target, cx.actions);
+                    picture_actions::remember(cx.app, target, picked);
+                }
+            });
+        });
+        if let Some(n) = picked {
             self.tab = Tab::ALL[n];
         }
         pane.search(|bar| {

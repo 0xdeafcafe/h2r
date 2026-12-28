@@ -531,8 +531,6 @@ impl Clip {
 
     fn view_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
         let ui = cx.ui;
-        self.show_menu(cx);
-        bar::gap(ui);
         Settings::popup(ui, "clip-settings", || self.settings(cx, s));
         bar::next(ui);
         if self.view.swing().is_some() {
@@ -543,10 +541,25 @@ impl Clip {
         if Tool::new("clip-light", Icon::Light, "Light", "Shows the light or his plain colours").switch(cx.app.lit()).key(key).show(ui) {
             cx.actions.push(cx.app.other_light());
         }
-        bar::next(ui);
+        bar::gap(ui);
+        self.shared_tools(cx, Some(s.tag));
+    }
+
+    /// The end of the bar, the same over the picture and over the graph.
+    fn shared_tools(&mut self, cx: &mut Cx<'_, '_>, id: Option<map::TagId>) {
+        self.show_menu(cx);
+        bar::next(cx.ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
-            tag::bar::whole(cx, &link, Some(s.tag));
+            tag::bar::whole(cx, &link, id);
         }
+    }
+
+    /// The picture or the graph, at the start of the bar over both.
+    fn display(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) else { return };
+        cx.app.anim.bench.page = ClipPage::ALL[n];
+        self.graph.show(n);
+        cx.show_pane(if n == 0 { BONES } else { CLIPS });
     }
 
     /// What a drag does with the tool in hand.
@@ -707,20 +720,15 @@ impl Screen for Clip {
         let front = self.ready(cx);
         let graph = cx.app.clip_graph_read();
         if self.graph.showing() && let Some(graph) = &graph {
-            let modes = SHOW_W + bar::gap_width() + tabs::switch_width(cx.ui, &graph::MODES);
-            bar::tools(cx.ui, "clip-graph-tools", cx.room[0], modes, |end, _| match end {
-                bar::End::Left => self.graph.tools(cx.ui, graph),
-                bar::End::Right => {
-                    self.show_menu(cx);
+            let id = self.tag.as_ref().map(|t| t.id);
+            let right = SHOW_W + bar::next_width() + size::TOOL;
+            bar::tools(cx.ui, "clip-graph-tools", cx.room[0], right, |end, _| match end {
+                bar::End::Left => {
+                    self.display(cx);
                     bar::gap(cx.ui);
-                    if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
-                        cx.app.anim.bench.page = ClipPage::ALL[n];
-                        self.graph.show(n);
-                        if n == 0 {
-                            cx.show_pane(BONES);
-                        }
-                    }
+                    self.graph.tools(cx.ui, graph);
                 }
+                bar::End::Right => self.shared_tools(cx, id),
             });
             return;
         }
@@ -735,13 +743,7 @@ impl Screen for Clip {
         bar::ends(cx.ui, cx.room[0], right, |end| match end {
             bar::End::Left => {
                 if graph.is_some() {
-                    if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
-                        cx.app.anim.bench.page = ClipPage::ALL[n];
-                        self.graph.show(n);
-                        if n != 0 {
-                            cx.show_pane(CLIPS);
-                        }
-                    }
+                    self.display(cx);
                     bar::gap(cx.ui);
                 }
                 self.hand_tools(cx, s);

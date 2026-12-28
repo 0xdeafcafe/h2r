@@ -610,41 +610,28 @@ impl Vr {
         }
     }
 
-    fn left_tools(&mut self, cx: &mut Cx<'_, '_>) {
+    fn left_tools(&mut self, cx: &mut Cx<'_, '_>, views: f32) {
         let ui = cx.ui;
         let mut asked = None;
-        if let Some(n) = tabs::switch(ui, "vr-view", &VIEWS, cx.app.vr_desk.view as usize) {
+        let [names, does] = [VIEWS.map(|v| v.0), VIEWS.map(|v| v.1)];
+        if let Some(n) = tabs::choice(ui, "View", &names, &does, "vr-view", cx.app.vr_desk.view as usize, views) {
             asked = Some(Does::View(View::ALL[n]));
         }
         bar::gap(ui);
-        let view = cx.app.vr_desk.view;
-        if matches!(view, View::Weapons | View::Speed) {
-            let more = match view {
-                View::Weapons => hold_tools(cx),
-                View::Speed => frame_tools(cx),
-                _ => None,
-            };
-            bar::gap(ui);
-            let menu = Tool::new("vr-game-tools", Icon::Down, "More", "Start or stream the VR test, or manage measurements").more().show(ui);
-            let mut extra = None;
-            crate::ui::kit::button::fly_out(ui, "vr-game-tools", menu, || {
-                extra = game_tools(cx);
-                if view == View::Speed {
-                    bar::gap(ui);
-                    extra = frame_other_tools(cx).or(extra);
-                }
-            });
-            if let Some(does) = more.or(extra).or(asked) {
-                run(cx, does);
-            }
-            return;
-        }
+        // The game's tools are every view's, so they come before its own.
         asked = game_tools(cx).or(asked);
         bar::gap(ui);
         let more = match cx.app.vr_desk.view {
             View::Look => picture_tools(cx),
             View::Controls => controls::tools(cx),
-            View::Weapons | View::Speed => None,
+            View::Weapons => hold_tools(cx),
+            View::Speed => {
+                let hit = frame_tools(cx);
+                bar::gap(ui);
+                let hit = frame_other_tools(cx).or(hit);
+                frame_words(cx);
+                hit
+            }
         };
         if let Some(does) = more.or(asked) {
             run(cx, does);
@@ -857,17 +844,29 @@ fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
         if Tool::new(id, icon, name, "Picks it, and says why it was late").key(Bound::Own(key)).off(late.is_empty().then_some("No picture came late")).show(ui) {
             asked = Some(Does::Late { back });
         }
-        bar::next(ui);
+        if back {
+            bar::next(ui);
+        }
     }
+    asked
+}
+
+/// What is said of the frames, after every tool: words that come and go
+/// push nothing.
+fn frame_words(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let frames = &mut cx.app.vr_desk.frames;
+    let told = frames.told();
+    let late = &told.judged.late;
     if let Some(n) = late.iter().position(|l| Some(l.n) == frames.picked) {
+        bar::gap(ui);
         bar::said(ui, &format!("Late picture {} of {}", n + 1, late.len()));
     }
     if let Some(left) = frames.left(Instant::now()) {
-        bar::next(ui);
+        bar::gap(ui);
         let which = cx.app.vr_desk.trial.as_ref().map_or("", |t| t.which());
         bar::said(ui, &format!("Measuring{which}, {} s left", left.as_secs()));
     }
-    asked
 }
 
 fn frame_other_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
@@ -1006,13 +1005,19 @@ impl Screen for Vr {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let view = cx.app.vr_desk.view;
+        let hold = give_button().natural(cx.ui) + worn_button().natural(cx.ui) + size::TOOL + 2.0 * bar::next_width();
+        let against = cx.ui.calc_text_size("Against")[0].ceil() + bar::next_width() + AGAINST_W;
         let right = match view {
-            View::Weapons => give_button().natural(cx.ui) + worn_button().natural(cx.ui) + size::TOOL + 2.0 * bar::NEXT,
-            View::Speed => cx.ui.calc_text_size("Against")[0].ceil() + bar::NEXT + AGAINST_W,
+            View::Weapons => hold,
+            View::Speed => against,
             _ => 0.0,
         };
+        // Beside the widest right end, the game's tools and the arrow: the
+        // views fold into one field in all of them or in none.
+        let beside = hold.max(against) + 2.0 * bar::gap_width() + 3.0 * size::TOOL + bar::next_width() + 2.0 * space::WORD;
+        let views = (cx.room[0] - beside).max(size::COMBO_MIN);
         bar::tools(cx.ui, "vr-more", cx.room[0], right, |end, _| match (end, view) {
-            (bar::End::Left, _) => self.left_tools(cx),
+            (bar::End::Left, _) => self.left_tools(cx, views),
             (bar::End::Right, View::Weapons) => hold_actions(cx),
             (bar::End::Right, View::Speed) => self.against_tools(cx),
             (bar::End::Right, _) => {}

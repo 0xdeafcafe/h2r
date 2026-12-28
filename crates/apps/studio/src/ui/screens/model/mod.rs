@@ -881,8 +881,13 @@ impl Screen for Model {
                             *tip = text.strip_suffix([" 1", " 2", " 3", " 4"][i]).unwrap_or(text);
                         }
                     }
-                    if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "model-bench", &benches, bench as usize)) {
-                        self.go_to(cx.app, Bench::ALL[n]);
+                    // Those the other benches show keep their places: Wrap
+                    // comes after them.
+                    let order = [Bench::Looks, Bench::Damage, Bench::Shape, Bench::Bumps, Bench::Wrap];
+                    let words = order.map(|b| benches[b as usize]);
+                    let ids = ["model-bench-0", "model-bench-1", "model-bench-2", "model-bench-4", "model-bench-3"];
+                    if let Some(n) = bar::centred(ui, size::field(), || tabs::named(ui, "model-bench", &ids, &words, order.len() - 1)) {
+                        self.go_to(cx.app, order[n]);
                     }
                 } else {
                     let on = MAIN_BENCH_VALUES.iter().position(|b| *b == bench).unwrap_or_default();

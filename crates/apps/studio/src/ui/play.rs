@@ -366,12 +366,14 @@ pub(super) fn play_picture_controls(ui: &Ui, app: &mut App, cameras: bool) {
         }
         bar::next(ui);
     }
-    let (label, does) = if captured {
-        ("Release controls", "Gives the keyboard, mouse and controller back to ick")
-    } else {
-        ("Take controls", "Plays the game through the Spartan's camera")
-    };
-    if Button::new("play-picture-capture", label, does).show(ui) {
+    let ways = [
+        Button::new("play-picture-capture", "Take controls", "Plays the game through the Spartan's camera"),
+        Button::new("play-picture-capture", "Release controls", "Gives the keyboard, mouse and controller back to ick"),
+    ];
+    // As wide for either word.
+    let width = ways[0].natural(ui).max(ways[1].natural(ui));
+    let [take, release] = ways;
+    if (if captured { release } else { take }).width(width).show(ui) {
         if captured {
             app.pairing.input.request_release();
         } else {

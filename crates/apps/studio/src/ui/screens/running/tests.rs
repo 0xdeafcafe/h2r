@@ -380,3 +380,11 @@ fn a_failed_call_is_said_in_plain_words() {
     ]);
     assert!(plain::taken().iter().any(|line| line == raw));
 }
+
+#[test]
+fn going_between_objects_and_rendering_keeps_hold_in_its_place() {
+    use crate::ui::screens::steady::{Sides, hold};
+    page("running-steady", LinkPage::Objects, |h, app| {
+        hold(h, app, &Sides { window: "tools-running", switch: "running-view", count: 2, shared: &["##running-hold"], last: None });
+    });
+}

@@ -430,7 +430,6 @@ pub(super) fn transport(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st:
     let edit_off = bank.held.as_ref().map(|_| "Open the level that holds this sound to edit it");
     let heard = playing(cx.app, id, st);
     let width = cx.room[0];
-    bar::ground(ui, width, size::PANE_TOOLS);
     bar::pane_tools(ui, width, 4.0 * size::TOOL + 3.0 * bar::NEXT, |side| match side {
         bar::End::Left => {
             if Tool::new("sound-start", Icon::ToStart, "To the start", "Puts the playhead at the start of the take").key(Bound::Panel("To the start")).show(ui) || key(Key::Home) {

@@ -78,7 +78,6 @@ impl Voices {
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         dock.top(size::PANE_TOOLS, |area| {
             let w = area.width();
-            bar::ground(ui, w, size::PANE_TOOLS);
             bar::pane_tools(ui, w, size::TOOL, |end| match end {
                 bar::End::Left => self.adds(cx, ears),
                 bar::End::Right => {

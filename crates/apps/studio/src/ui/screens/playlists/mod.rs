@@ -238,13 +238,13 @@ impl Playlists {
     /// The 16 of the file.
     fn list(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let Some(mut all) = cx.app.hoppers.hoppers().map(<[_]>::to_vec) else { return };
-        let errors = cx.app.hoppers.errors();
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         dock.gap(space::EDGE);
         dock.search(|bar| {
             search(ui, "playlist-find", Tip::new("Find a playlist", "Searches slot numbers and titles"), "Find a playlist", &mut self.find, bar.width());
         });
+        let Some(mut all) = cx.app.hoppers.hoppers().map(<[_]>::to_vec) else { return };
+        let errors = cx.app.hoppers.errors();
         let query = self.find.trim().to_lowercase();
         all.retain(|h| query.is_empty() || format!("{} {}", h.index + 1, name(h)).to_lowercase().contains(&query));
         if all.is_empty() {

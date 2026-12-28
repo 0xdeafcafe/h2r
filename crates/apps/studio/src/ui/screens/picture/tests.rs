@@ -1277,9 +1277,11 @@ fn comparing_without_a_pack_leaves_the_picture_and_its_layers_alone() {
     click(&mut h, &mut app, "pane-picture-upscale-queue>###upscale-undo");
     assert!(!app.upscale.excluded(FLOOR));
     click(&mut h, &mut app, "tools-picture>###upscale-mode-0");
-    assert!(h.scene.find("tools-picture>###upscale-size").is_ok());
+    let size = h.scene.find("tools-picture>###upscale-size").unwrap().0;
+    let zoom = h.scene.find("tools-picture>###upscale-zoom").unwrap().0;
     click(&mut h, &mut app, "tools-picture>###upscale-mode-1");
-    assert!(h.scene.find("tools-picture>###upscale-size").is_err());
+    assert_eq!(h.scene.find("tools-picture>###upscale-size").unwrap().0, size, "off beside Compare, and in its place");
+    assert_eq!(h.scene.find("tools-picture>###upscale-zoom").unwrap().0, zoom);
     assert!(h.scene.find(SHEET).is_err());
     app.upscale_view(Some(true), 0.25);
     frames(&mut h, &mut app, 2);

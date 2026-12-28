@@ -417,7 +417,8 @@ impl Screen for Skulls {
         let keys = !io.want_text_input() && !ui.is_any_item_active() && !io.key_shift() && !io.key_alt()
             && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         let cmd = io.key_ctrl() || io.key_super();
-        bar::ends(ui, cx.room[0], (cx.room[0] * 0.26).min(size::SCREEN_STRIP[1]), |end| match end {
+        let find_w = (cx.room[0] * 0.26).min(size::SCREEN_STRIP[1]);
+        bar::ends(ui, cx.room[0], find_w, |end| match end {
             bar::End::Left => {
                 let new = Tool::new("skulls-new", Icon::Add, "New set", "Starts an empty skull set").key(Bound::Panel("Start an empty skull set"));
                 if new.show(ui) || keys && !cmd && ui.is_key_pressed_with_repeat(Key::N, false) {
@@ -435,7 +436,7 @@ impl Screen for Skulls {
                 }
             }
             bar::End::Right => {
-                field::search(ui, "skull-find", Tip::new("Find a skull", "Searches names, effects and missions"), "Find a skull", &mut self.find, ui.content_region_avail()[0]);
+                field::search(ui, "skull-find", Tip::new("Find a skull", "Searches names, effects and missions"), "Find a skull", &mut self.find, find_w);
             }
         });
     }

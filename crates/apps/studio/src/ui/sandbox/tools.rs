@@ -75,8 +75,8 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
         "Choose the window size, HUD position, players, language and panel",
     )
     .key(KEY);
-    let choices = if mode == Mode::Compare { &PICTURE[..2] } else { &PICTURE[..] };
-    let views = tabs::switch_width(ui, choices);
+    let compares = (mode == Mode::Compare).then_some("Compare shows the three HUDs. Press Design to edit one");
+    let views = tabs::switch_width(ui, &PICTURE);
     let right = view.natural(ui) + bar::NEXT + views;
     bar::pane_bar(
         ui,
@@ -106,20 +106,19 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
                 if let Some(selected) = tabs::segmented_tips(ui, &NAMES, &HELP, "hud-games", game) {
                     switch(cx, mode, selected);
                 }
-                if mode != Mode::Compare {
-                    bar::gap(ui);
-                    if Tool::new(
-                        "hud-snaps",
-                        Icon::Snap,
-                        "Snap",
-                        "Line up a drag with nearby pieces",
-                    )
-                    .key(KEY)
-                    .switch(!cx.app.sandbox_design.free_drag)
-                    .show(ui)
-                    {
-                        cx.app.sandbox_design.free_drag = !cx.app.sandbox_design.free_drag;
-                    }
+                bar::gap(ui);
+                if Tool::new(
+                    "hud-snaps",
+                    Icon::Snap,
+                    "Snap",
+                    "Line up a drag with nearby pieces",
+                )
+                .key(KEY)
+                .switch(!cx.app.sandbox_design.free_drag)
+                .off(compares)
+                .show(ui)
+                {
+                    cx.app.sandbox_design.free_drag = !cx.app.sandbox_design.free_drag;
                 }
                 bar::gap(ui);
                 if Button::new("hud-design-mode-1", "Compare…", "Compare this selection with both other HUDs")
@@ -136,8 +135,8 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
             bar::End::Right => {
                 let current = cx.app.sandbox_design.picture_view;
                 let selected = Show::ALL.iter().position(|&view| view == current).unwrap_or_default();
-                let off = super::game_picture::off(cx.app);
-                if let Some(to) = tabs::named_choices(ui, "sandbox-picture-view", &[], choices, &[None, None, off, off], selected, None) {
+                let off = compares.or(super::game_picture::off(cx.app));
+                if let Some(to) = tabs::named_choices(ui, "sandbox-picture-view", &[], &PICTURE, &[None, None, off, off], selected, None) {
                     super::game_picture::pick(cx.app, Show::ALL[to], to == selected);
                 }
                 bar::next(ui);

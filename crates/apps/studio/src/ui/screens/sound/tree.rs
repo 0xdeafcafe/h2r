@@ -224,7 +224,6 @@ impl Tree {
         let mut asked = None;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         dock.top(size::PANE_TOOLS, |area| {
-            bar::ground(ui, area.width(), size::PANE_TOOLS);
             bar::pane_tools(ui, area.width(), size::TOOL, |end| match end {
                 bar::End::Left => {
                     if Tool::new("sound-tree-new", Icon::Add, "Add", "A sound of your own, or a file in this one's place").more().show(ui) {
