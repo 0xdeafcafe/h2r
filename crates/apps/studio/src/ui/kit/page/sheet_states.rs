@@ -379,6 +379,7 @@ fn document(ui: &Ui, [x, y]: [f32; 2], state: State) {
         id: "document",
         words: "warthog.vehicle",
         icon: Some(Icon::Vehicle),
+        ring: None,
         on: matches!(state, Edit | Focus | Off),
         focused: state != Off,
         dirty: true,

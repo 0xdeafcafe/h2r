@@ -1,7 +1,7 @@
 # Home
 
 Status: Built. Halo 3 levels open once converted, as the tag store builds them. Headless tests cover the picker's empty state and Continue's way back after a failed open.
-Code: `crates/apps/studio/src/ui/screens/home/` (the page), `app/work.rs` (where you were), `app/home_attention.rs` (problems and repairs), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step). Tests: `headless/frame_sidebar_shots.rs`, `app/home_attention.rs`, `ui/screens/home/tests.rs`, `app/work_tests.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`home_counts_…`), `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
+Code: `crates/apps/studio/src/ui/screens/home/` (the page), `app/getting_ready.rs` and `ui/screens/getting_ready/` (the disc being read), `app/work.rs` (where you were), `app/home_attention.rs` (problems and repairs), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step). Tests: `headless/frame_sidebar_shots.rs`, `app/getting_ready_tests.rs`, `ui/screens/getting_ready/tests.rs`, `app/home_attention.rs`, `ui/screens/home/tests.rs`, `app/work_tests.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`home_counts_…`), `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
 ## Home
@@ -64,6 +64,39 @@ back, with **Back**.
 The [Library](frame.md#the-library) does not stand beside
 the page. Cmd+L brings it as a pane at its left until it is closed or a tag
 is opened.
+
+### Getting ready
+
+`LinkPage::GettingReady` (key `getting-ready`, title **Getting ready 35%**)
+is a tab beside Home while the disc is read for the tag library
+(`app/getting_ready.rs`, `ui/screens/getting_ready/`). The first time the
+levels come off the disc (`Workspace::disc_reading`) and then their tags
+are listed (`App::index_reading`): one bar, half for each. A later start
+with no library kept has only the second. With the library kept there is no
+tab.
+
+| Part | Does |
+|---|---|
+| The tab | Opens once a reading the library waits for has gone on for 0.4 s (`App::tick_getting_ready`): in front of Home, behind anything else that is open. Its ring and number are the bar's. It closes when the reading ends, and Home comes forward if it was in front. Closing it does not stop the reading, and a session does not keep it |
+| The bar and its line | How many levels are read, of how many, and which is next. A file the levels share counts as one and has no tile |
+| A tile | A Halo 2 level by its picture on the disc and its name. One that is read has a tick and opens with a press, or with Return once the arrow keys are on it. The one being read has an outline and its own bar, which sweeps while the disc's reader gives no number. The others are grey. A level with no picture read is a plain dark tile |
+| **You can already** | The level picker, the New level dialog and Home |
+| **When it is done** | What the library adds |
+| A reading that stops | Why, and **Try again** (`App::read_again`) |
+
+The levels opened last have their tags listed first. The order the levels
+come off the disc is fixed: the first file to hold a tag is the one its
+main copy is read from (`tags::repo::store::extraction_order`).
+
+The Library has the count and the bar over its tags, or alone while there
+are none to list. A press on it, or on the reading in the status bar, brings
+the tab back. The browser reads the tags of its levels only when it is asked
+to, in the Library, and has no such page.
+
+### What is in front at the start
+
+A start with nothing to reopen shows Home (`App::start_on_home`). Closing
+the last document later leaves the empty document area.
 
 ### Where you were
 

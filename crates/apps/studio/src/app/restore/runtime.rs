@@ -291,6 +291,9 @@ impl App {
                     }
                 }
                 self.finish_workspace(record, opening.focus);
+                if opening.focus {
+                    self.start_on_home();
+                }
             }
             self.frame.restart.report["state"] = json!(if opening.focus {
                 "opened"

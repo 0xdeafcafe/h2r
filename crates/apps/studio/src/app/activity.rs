@@ -152,9 +152,9 @@ impl App {
             let amount = if total == 0 {
                 Amount::Unknown
             } else {
-                Amount::Count { done: done as u64, of: total as u64, unit: "maps" }
+                Amount::Count { done: done as u64, of: total as u64, unit: "levels" }
             };
-            out.push(Task::new("disc", "Reading the disc", last.unwrap_or_default(), amount)
+            out.push(Task::new("disc", "Reading your disc", last.unwrap_or_default(), amount)
                 .with_cancel(self.workspace.extraction_cancel_off().is_none(), CANCEL_DISC));
         }
         if self.content_scanning() {
@@ -166,9 +166,12 @@ impl App {
             let amount = if of == 0 {
                 Amount::Unknown
             } else {
-                Amount::Count { done: index["maps_done"].as_u64().unwrap_or(0), of, unit: "maps read" }
+                Amount::Count { done: index["maps_done"].as_u64().unwrap_or(0), of, unit: "levels" }
             };
-            out.push(Task::new("index", "Building the tag library", "", amount));
+            // After the levels come off the disc, their tags are listed.
+            let after_disc = self.reading().is_some_and(|reading| reading.both);
+            let name = if after_disc { "Listing the tags" } else { "Reading your disc" };
+            out.push(Task::new("index", name, "", amount));
         }
         if let Some(at) = self.palettes.progress() {
             let amount = match at.of {
@@ -300,6 +303,8 @@ impl App {
             self.imports_show(true, None);
         } else if lead.key == "games-scan" {
             self.open_link_page(super::shell::LinkPage::Games);
+        } else if matches!(lead.key.as_str(), "disc" | "index") && self.reading().is_some() {
+            self.show_getting_ready();
         } else if lead.key == "extract" {
             self.extract_show();
         } else if let Some(device) = lead.key.strip_prefix(ON_DEVICE) {

@@ -890,6 +890,7 @@ impl Startup {
             app.start_window_restart();
         } else {
             app.frame.panes.fresh = true;
+            app.start_on_home();
             for src in self.sources {
                 app.dispatch(Action::OpenSource(src));
             }

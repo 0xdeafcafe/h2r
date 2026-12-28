@@ -229,6 +229,11 @@ pub const GATED: &[Gated] = &[
         instead: "focus the field or pane and use the browser’s clipboard shortcuts",
     },
     Gated {
+        name: "Getting ready",
+        why: "the page reads the tags of every level only when they are asked for",
+        instead: "the Library reads them when you press Read every level, and says how far it is",
+    },
+    Gated {
         name: "The layout from visit to visit",
         why: "h2studio keeps its panes in a file on the computer",
         instead: "the default panes every visit; Window > Reset the panes brings them back",
@@ -248,6 +253,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Make => "Picture AI and Make from code",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Bots and training",
+        LinkPage::GettingReady => "Getting ready",
         LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }

@@ -2186,6 +2186,7 @@ impl Api {
         // The workspace's background extraction, as the window polls it
         // each frame.
         app.poll_workspace();
+        app.tick_getting_ready();
         app.poll_jobs();
         app.training_tick();
         // Outside editors' saves, as the window polls them each frame.

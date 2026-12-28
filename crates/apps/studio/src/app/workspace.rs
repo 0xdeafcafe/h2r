@@ -118,6 +118,7 @@ impl Workspace {
                     ..Shared::default()
                 })),
                 cancelled: Arc::new(AtomicBool::new(false)),
+                fresh: true,
             }),
             ..Self::default()
         }
@@ -160,6 +161,23 @@ impl Workspace {
         Some((s.done, s.total, step))
     }
 
+    /// The running extraction, map by map: `None` before its plan is made
+    /// unless the tree is a new one, and when there is nothing to read.
+    pub(crate) fn disc_reading(&self) -> Option<DiscReading> {
+        let job = self.job.as_ref().filter(|j| !j.done())?;
+        let s = job.shared.lock().unwrap_or_else(|e| e.into_inner());
+        if s.total == 0 && !job.fresh {
+            return None;
+        }
+        let order = s.plan.iter().flat_map(|plan| &plan.maps).map(|work| work.map.clone()).collect();
+        Some(DiscReading { order, done: s.done, of: s.total, first: job.fresh })
+    }
+
+    /// Why the last extraction wrote nothing, unless it was stopped.
+    pub(crate) fn extraction_error(&self) -> Option<&str> {
+        self.last.as_ref()?.as_ref().err().filter(|_| !self.cancelled).map(String::as_str)
+    }
+
     pub(crate) fn extraction_cancelled(&self) -> bool {
         self.cancelled || self.job.as_ref().is_some_and(|job| job.cancelled.load(Ordering::Relaxed))
     }
@@ -199,6 +217,18 @@ struct Shared {
     replacing: bool,
 }
 
+/// The disc being read, map by map ([`Workspace::disc_reading`]).
+#[derive(Clone, Debug)]
+pub(crate) struct DiscReading {
+    /// The maps in the order they are read. Empty until the plan is made.
+    pub order: Arc<[String]>,
+    pub done: usize,
+    /// 0 until the plan is made.
+    pub of: usize,
+    /// The tree is a new one: the first time on this computer.
+    pub first: bool,
+}
+
 /// An extraction running on its own thread.
 struct Job {
     pub disc: PathBuf,
@@ -207,6 +237,8 @@ struct Job {
     pub root: PathBuf,
     shared: Arc<Mutex<Shared>>,
     cancelled: Arc<AtomicBool>,
+    /// There was no tree when it began.
+    fresh: bool,
 }
 
 impl Job {
@@ -670,6 +702,7 @@ impl App {
             root: root.clone(),
             shared: Arc::default(),
             cancelled: Arc::default(),
+            fresh: !root.join("repo.txt").exists(),
         };
         let shared = Arc::clone(&job.shared);
         let cancelled = Arc::clone(&job.cancelled);

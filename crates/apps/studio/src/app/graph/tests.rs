@@ -330,13 +330,14 @@ fn the_index_is_kept_and_read_again_until_the_tree_changes() {
     let dir = t.path("data/workspace/index");
     let progress = Mutex::new(Vec::new());
     let note = |d: usize, n: usize| progress.lock().unwrap().push((d, n));
-    let first = load_or_build(&root, &dir, &note).unwrap();
+    let follow = Follow { progress: &note, ..Follow::default() };
+    let first = load_or_build(&root, &dir, &follow).unwrap();
     // Maps read, in order, of three.
     assert_eq!(*progress.lock().unwrap(), [(0, 3), (1, 3), (2, 3), (3, 3)]);
     assert!(dir.join(FILE).is_file());
     // Read, not built: one report, and the same Index.
     progress.lock().unwrap().clear();
-    let again = load_or_build(&root, &dir, &note).unwrap();
+    let again = load_or_build(&root, &dir, &follow).unwrap();
     assert_eq!(*progress.lock().unwrap(), [(3, 3)]);
     assert_eq!(first, again);
     // A manifest that changes is another stamp: built again.
@@ -345,7 +346,7 @@ fn the_index_is_kept_and_read_again_until_the_tree_changes() {
     m.tags.pop();
     repo.write_manifest(&m).unwrap();
     progress.lock().unwrap().clear();
-    let third = load_or_build(&root, &dir, &note).unwrap();
+    let third = load_or_build(&root, &dir, &follow).unwrap();
     assert_eq!(progress.lock().unwrap().len(), 4);
     assert_eq!(third.maps["gamma"].tags.len(), 1);
 }
@@ -447,10 +448,24 @@ fn a_superseded_build_stops_at_the_next_map_and_writes_nothing() {
     let read = Mutex::new(Vec::new());
     let note = |d: usize, n: usize| read.lock().unwrap().push((d, n));
     let wanted = || read.lock().unwrap().len() < 2;
-    let stopped = load_or_build_while(&root, &dir, &note, &wanted);
+    let stopped = load_or_build(&root, &dir, &Follow { progress: &note, wanted: &wanted, ..Follow::default() });
     assert_eq!(stopped, Err(SUPERSEDED.to_owned()));
     assert_eq!(*read.lock().unwrap(), [(0, 3), (1, 3)]);
     assert!(!dir.join(FILE).exists());
+}
+
+#[test]
+fn a_level_opened_lately_is_read_first_and_the_index_is_the_same() {
+    let t = Temp::new("read-first");
+    let root = t.path("tags");
+    tree(&root);
+    let said = Mutex::new(Vec::new());
+    let begins = |stems: &[String]| said.lock().unwrap().push(stems.to_vec());
+    let plain = build_while(&root, &Follow { begins: &begins, ..Follow::default() }).unwrap();
+    let first = ["gamma".to_owned(), "not a map here".to_owned()];
+    let lately = build_while(&root, &Follow { begins: &begins, first: &first, ..Follow::default() }).unwrap();
+    assert_eq!(*said.lock().unwrap(), [["alpha", "beta", "gamma"], ["gamma", "alpha", "beta"]]);
+    assert_eq!(plain, lately);
 }
 
 #[test]

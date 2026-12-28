@@ -40,11 +40,16 @@ impl Level {
         }
     }
 
-    pub(in crate::ui::screens) fn shown(&self, cx: &mut Cx<'_, '_>) -> Option<Shown> {
-        let pic = self.picture.clone().or_else(|| {
+    /// Its picture on the disc, once that is read.
+    pub(in crate::ui::screens) fn picture(&self, app: &App) -> Option<Arc<Picture>> {
+        self.picture.clone().or_else(|| {
             let (game, stem) = self.open.identity();
-            (game == Game::Halo2).then(|| cx.app.test_level_picture(&stem)).flatten()
-        })?;
+            (game == Game::Halo2).then(|| app.test_level_picture(&stem)).flatten()
+        })
+    }
+
+    pub(in crate::ui::screens) fn shown(&self, cx: &mut Cx<'_, '_>) -> Option<Shown> {
+        let pic = self.picture(cx.app)?;
         let texture = cx.studio.map_list.picture(cx.gpu, &format!("home-{}", self.id), &pic)?;
         Some((texture, [pic.width, pic.height]))
     }
@@ -73,6 +78,26 @@ impl Levels {
     /// How many Halo 2 levels there are to play.
     pub(in crate::ui::screens) fn halo2(&self) -> usize {
         self.all.iter().filter(|l| l.mode != Mode::Shared && l.open.identity().0 == Game::Halo2).count()
+    }
+
+    /// Every Halo 2 level there is to play, once each: the campaign in its
+    /// order, then the others as the picker lists them.
+    pub(in crate::ui::screens) fn halo2_in_order(&self) -> Vec<&Level> {
+        let mut out: Vec<(String, &Level)> = Vec::new();
+        for level in self.all.iter().filter(|l| l.mode != Mode::Shared) {
+            let (game, stem) = level.open.identity();
+            if game != Game::Halo2 {
+                continue;
+            }
+            match out.iter_mut().find(|(held, _)| *held == stem) {
+                Some((_, held)) if held.picture.is_none() && level.picture.is_some() => *held = level,
+                Some(_) => {}
+                None => out.push((stem, level)),
+            }
+        }
+        let mut out: Vec<&Level> = out.into_iter().map(|(_, level)| level).collect();
+        out.sort_by_key(|level| level.mode != Mode::Campaign);
+        out
     }
 
     /// Those to start with, the best first.

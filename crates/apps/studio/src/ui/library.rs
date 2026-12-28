@@ -841,6 +841,8 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
     {
         st.converted = Default::default();
     }
+    #[cfg(feature = "native")]
+    let reading = reading_bar(ui, app);
     let index = app.index_now();
     #[cfg(not(feature = "native"))]
     if scope == LibraryScope::Everything && index.is_none() {
@@ -871,7 +873,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
         Some((_, Err(why))) => {
             let why = why.clone();
             #[cfg(feature = "native")]
-            return failed(ui, app, &why, actions);
+            return if reading { still_reading(ui, app, actions) } else { failed(ui, app, &why, actions) };
             #[cfg(not(feature = "native"))]
             return feedback::explain(ui, Level::Warning, &why, ui.content_region_avail()[0]);
         }
@@ -1030,6 +1032,32 @@ fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[(String, 
             }
         }
     }));
+}
+
+/// How far the disc is read, over the tags already listed. A press opens
+/// the page that shows it. Whether it is being read.
+#[cfg(feature = "native")]
+fn reading_bar(ui: &Ui, app: &mut App) -> bool {
+    use crate::app::getting_ready::Stage;
+    let Some(reading) = app.reading() else { return false };
+    let words = if reading.both && reading.stage == Stage::Tags { "Listing tags" } else { "Reading levels" };
+    let amount = if reading.of == 0 { String::new() } else { format!("{} of {}", reading.done, reading.of) };
+    let tip = Tip::new(words, "Shows each level as it is read");
+    if feedback::pane_work(ui, "library-reading", words, &amount, reading.share(), &tip) {
+        app.show_getting_ready();
+    }
+    true
+}
+
+/// Nothing to list until the disc is read, but the open level's own tags.
+#[cfg(feature = "native")]
+fn still_reading(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    let Some(level) = app.session.is_open().then(|| app.loaded_map()).flatten() else { return };
+    let name = format!("Browse {level}'s tags");
+    let link = super::kit::start::Link::new("tags-browse-level", Icon::Level, Tip::new(&name, "The open level's tags are listed already"));
+    if link.show(ui, ui.content_region_avail()[0]) {
+        actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+    }
 }
 
 /// The library cannot be listed: what is wrong and what to do about it.

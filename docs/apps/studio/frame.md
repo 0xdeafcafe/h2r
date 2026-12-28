@@ -2,9 +2,10 @@
 
 [Home](home.md#home) stays first in the document list. It opens or creates a
 level, continues a session and opens Devices, Packages, Game content or
-Games. With content ready and no document or page explicitly opened,
-the desktop shows the empty document with the Library, Properties and
-the shortcuts for finding, opening, creating and opening the Start page.
+Games. A start with nothing to reopen shows it. With content ready and the
+last document or page closed, the desktop shows the empty document with the
+Library, Properties and the shortcuts for finding, opening, creating and
+opening the Start page.
 
 **Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens it. **View > Home** (Cmd+1) brings it forward while the map and its edits remain open.
 
@@ -240,6 +241,7 @@ package or a file brings it in front of Home.
 | Page | Key | Body it draws |
 |---|---|---|
 | Home | `home` | its own page (`page:home`, `ui::screens::home`): where you were, the ways in, and [what needs an answer](home.md#needs-attention) |
+| Getting ready | `getting-ready` | its own page (`page:getting-ready`, `ui::screens::getting_ready`): [the disc being read](home.md#getting-ready), level by level. Its tab opens and closes with the reading |
 | Guide | `guide` | its own page (`page:guide`, `ui::screens::guide`): [the guide](design/guide.md). `guide:<page>` opens one page of it, and the tab has that page's name |
 | World | `world` | the dock. First when Home is hidden, otherwise just after Home. The map's tab is this page |
 | Scripts, Cinematics, Sky | `scripts:<map>`, `cinematics:<map>`, `sky:<map>` (`scripts`, `cinematics`, `sky` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`, `ui::screens::skybox`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |

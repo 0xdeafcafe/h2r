@@ -31,6 +31,9 @@ pub(in crate::ui) mod games;
 #[cfg(not(feature = "native"))]
 #[path = "games/browser.rs"]
 mod games;
+/// The browser reads the tags of its levels when it is asked to.
+#[cfg(feature = "native")]
+mod getting_ready;
 /// Words with the game's own button pictures.
 mod glyphs;
 mod guide;
@@ -88,6 +91,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
         Box::new(crate::ui::reference::Reader),
         Box::new(home::Home::default()),
+        Box::new(getting_ready::GettingReady::default()),
         Box::new(guide::Guide::default()),
         Box::new(games::Games::default()),
         Box::new(world::World::default()),
