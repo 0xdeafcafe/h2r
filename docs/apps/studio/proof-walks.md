@@ -1,6 +1,6 @@
 # Studio proof walks
 
-Status: Built. Geometry has a walk on Coagulation. The game check runs separately.
+Status: Built. Geometry has a walk on Coagulation. Workspace walks use the retail catalogue, with Lockout where a level needs to open. Game checks run separately.
 Code: `crates/apps/studio/src/headless/walks/mod.rs` (`walk`, `Run::open`, `Walk::step`). Tests: `crates/apps/studio/src/headless/walks/geometry.rs` (`coagulation_base_wall`).
 Switch: `H2_DISC` (defaults to `disc/halo2.iso`) and `H2_BIN` (optional), listed in [switches.md](../../runtime/switches.md).
 
@@ -88,6 +88,12 @@ Under `$TMPDIR/studio-walks/`, `walks.txt` appends one verdict per step.
 A failure prints the whole run at the end. `geometry/NN-step.png` is the frame
 for that verdict. A repeat moves the earlier directory under `previous-*/`.
 Keep these pictures and all package files outside the repository.
+
+The workspace walks write to `workspace-*/`. The Package walk keeps its
+package and `game/check.json`. Export writes a Lockout file for each target,
+with the Xbox checklist beside its file. The walk checks the dialog and
+uses `map.export` for the file write. The system destination picker needs an
+interactive window.
 
 ## Not verified
 
