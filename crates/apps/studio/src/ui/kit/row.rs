@@ -867,7 +867,7 @@ impl ChoiceRow<'_> {
     /// the rest of the row.
     pub(crate) fn show(&self, ui: &Ui, id: &str, choice: impl FnOnce(f32, [f32; 4])) -> Touch {
         let [x, y] = ui.cursor_screen_pos();
-        let w = RowGrid::width(ui, x, ui.content_region_avail()[0]);
+        let w = ui.content_region_avail()[0].max(1.0);
         let places = columns_at(self.columns, w);
         let (from, wide) = places[self.at];
         let words = self.cells.first().copied().unwrap_or("");

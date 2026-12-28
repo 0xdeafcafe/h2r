@@ -70,7 +70,7 @@ fn columns(room: f32) -> [Column<'static>; 3] {
 /// The list's head. The column pressed, to sort by; `sorted` as for
 /// [`table_head`].
 pub(crate) fn head(ui: &Ui, id: &str, sorted: Option<(usize, bool)>) -> Option<usize> {
-    let w = RowGrid::width(ui, ui.cursor_screen_pos()[0], ui.content_region_avail()[0]);
+    let w = ui.content_region_avail()[0].max(1.0);
     table_head(ui, id, &columns(w), sorted)
 }
 
@@ -139,7 +139,7 @@ impl<'a> Finding<'a> {
     /// Draw it across `ui`'s width. The touch is the row's, for its menu.
     pub(crate) fn show(&self, ui: &Ui) -> (Option<FindingHit>, Touch) {
         let [x, y] = ui.cursor_screen_pos();
-        let w = RowGrid::width(ui, x, ui.content_region_avail()[0]);
+        let w = ui.content_region_avail()[0].max(1.0);
         let columns = columns(w);
         let fix_w = columns[2].width;
         let grid = RowGrid::at(x, x + w, 1 + usize::from(self.inside), fix_w - space::icon());
