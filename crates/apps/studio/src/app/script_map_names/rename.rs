@@ -1,4 +1,5 @@
-//! A level rename and its script edits share the placement's undo step.
+//! A level rename and its script edits share the placement's undo step, and
+//! so does another name for a script the level's own things name.
 
 use std::{collections::BTreeMap, ops::Range, path::PathBuf, sync::Arc};
 
@@ -13,7 +14,8 @@ use crate::app::{
     Action, App,
     encounters::EncounterAction,
     rules_edit::{CodeOffsets, Edit, apply_text_edits},
-    scripts::nav::Key,
+    script_many::Texts,
+    scripts::{Loaded, nav::Key},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -84,6 +86,8 @@ struct Step {
     tables: Option<(Scenario, Scenario)>,
     game_type: Option<GameType>,
     drafts: Vec<Draft>,
+    /// Of a script's own new name: the texts it is in, and its text's key.
+    texts: Option<Arc<Texts>>,
     references: References,
 }
 
@@ -121,13 +125,8 @@ impl App {
             .as_ref()
             .map(|(_, after)| self.scripts_loaded()?.rebuilt(after.clone()))
             .transpose()?;
-        let before = self.session.step_serial();
-        let tried = self
-            .session
-            .try_out()
-            .ok_or("Open a level to rename a thing in it")?;
-        let placement = match kind {
-            NameKind::Volume => self
+        let serial = self.level_step_with(&mut step, checked, |app| match kind {
+            NameKind::Volume => app
                 .perform(
                     Action::NameVolume {
                         index,
@@ -137,7 +136,7 @@ impl App {
                 )
                 .map(drop)
                 .map_err(|why| why.to_string()),
-            NameKind::Squad => self
+            NameKind::Squad => app
                 .encounter_apply(EncounterAction::Set {
                     target: Target::Squad(index),
                     fields: vec![("name".into(), Val::Text(name.to_owned()))],
@@ -147,8 +146,57 @@ impl App {
             _ => Err(
                 "Only squads and trigger volumes can take their script references with them".into(),
             ),
-        };
-        let applied = placement.and_then(|()| {
+        })?;
+        let Some(serial) = serial else { return Ok(References::default()) };
+        if step.references.total() > 0 {
+            self.apply_rename_buffers(&step, serial, false);
+        }
+        let references = step.references;
+        if references.total() > 0 {
+            self.keep_rename(serial, step);
+        }
+        Ok(references)
+    }
+
+    /// Gives the script `old` the name `new` where the level's own things
+    /// name it, with its tables as `after` and what that does to `texts`, as
+    /// one step of the level.
+    pub(in crate::app) fn rename_script_in_level(
+        &mut self,
+        [old, new]: [&str; 2],
+        title: &str,
+        after: Loaded,
+        texts: Arc<Texts>,
+    ) -> Result<(), String> {
+        let tables = (self.scripts_loaded()?.tables.clone(), after.tables.clone());
+        let mut step = Step { tables: Some(tables), texts: Some(Arc::clone(&texts)), ..Step::default() };
+        let serial = self.level_step_with(&mut step, Some(after), |app| {
+            app.session
+                .edit_encounters(title, None, |e, _| e.rename_script(old, new))
+                .map(drop)
+                .map_err(|why| why.to_string())
+        })?;
+        let serial = serial.ok_or("Nothing in the level names that script")?;
+        self.move_texts(&texts, serial, false);
+        self.keep_rename(serial, step);
+        Ok(())
+    }
+
+    /// Makes `placement` in the level with the scripts' tables as `checked`
+    /// beside it, or neither. Gives the level's step, none when it had
+    /// nothing to change.
+    fn level_step_with(
+        &mut self,
+        step: &mut Step,
+        checked: Option<Loaded>,
+        placement: impl FnOnce(&mut App) -> Result<(), String>,
+    ) -> Result<Option<u64>, String> {
+        let before = self.session.step_serial();
+        let tried = self
+            .session
+            .try_out()
+            .ok_or("Open a level to rename a thing in it")?;
+        let applied = placement(self).and_then(|()| {
             let Some(serial) = self
                 .session
                 .step_serial()
@@ -168,33 +216,29 @@ impl App {
             }
             Ok(Some(serial))
         });
-        let serial = match applied {
-            Ok(Some(serial)) => serial,
-            outcome => {
-                self.session
-                    .take_back(tried)
-                    .map_err(|why| why.to_string())?;
-                return outcome.map(|_| References::default());
-            }
-        };
-        let references = step.references;
-        if references.total() > 0 {
-            self.apply_rename_buffers(&step, serial, false);
-            let world = self.session.world_rev();
-            let active: std::collections::BTreeSet<_> = self
-                .session
-                .steps(true, 0)
-                .map(|(serial, _)| serial)
-                .collect();
-            let history = &mut self.scripts.level_names.renames;
-            if history.world != world {
-                history.steps.clear();
-                history.world = world;
-            }
-            history.steps.retain(|older, _| active.contains(older));
-            history.steps.insert(serial, Arc::new(step));
+        if !matches!(applied, Ok(Some(_))) {
+            self.session
+                .take_back(tried)
+                .map_err(|why| why.to_string())?;
         }
-        Ok(references)
+        applied
+    }
+
+    /// Keeps what goes with the level's step `serial` when it is taken.
+    fn keep_rename(&mut self, serial: u64, step: Step) {
+        let world = self.session.world_rev();
+        let active: std::collections::BTreeSet<_> = self
+            .session
+            .steps(true, 0)
+            .map(|(serial, _)| serial)
+            .collect();
+        let history = &mut self.scripts.level_names.renames;
+        if history.world != world {
+            history.steps.clear();
+            history.world = world;
+        }
+        history.steps.retain(|older, _| active.contains(older));
+        history.steps.insert(serial, Arc::new(step));
     }
 
     fn plan_script_rename(
@@ -405,7 +449,21 @@ impl App {
     /// Whether such a rename is what Undo of the level takes next.
     pub(in crate::app) fn level_rename_is_next(&self) -> bool {
         self.level_rename_holds_script_undo()
-            && self.map_newest().is_some_and(|serial| self.scripts.level_names.renames.steps.contains_key(&serial))
+            && self.map_next_serial(true).is_some_and(|serial| self.scripts.level_names.renames.steps.contains_key(&serial))
+    }
+
+    /// Whether such a rename, taken back, is what Redo of the level puts
+    /// again, and the scripts are as it found them.
+    pub(in crate::app) fn level_rename_is_next_again(&self) -> bool {
+        let history = &self.scripts.level_names.renames;
+        if history.world != self.session.world_rev() {
+            return false;
+        }
+        let step = self.map_next_serial(false).and_then(|serial| history.steps.get(&serial));
+        let (Some((before, _)), Ok(current)) = (step.and_then(|s| s.tables.as_ref()), self.scripts_loaded()) else {
+            return false;
+        };
+        same_tables(&current.tables, before)
     }
 
     fn take_script_rename(&mut self, step: &Step, serial: u64, undo: bool) -> Result<(), String> {
@@ -415,6 +473,9 @@ impl App {
                 || self.rules.text != change.buffer.expected(undo))
         {
             return Err("The game type script changed after the rename. Restore its text before stepping the rename".into());
+        }
+        if let Some(why) = step.texts.as_ref().and_then(|texts| self.texts_refusal(texts, undo)) {
+            return Err(why);
         }
         for change in &step.drafts {
             if self
@@ -467,6 +528,9 @@ impl App {
             });
         }
         self.apply_rename_buffers(step, serial, undo);
+        if let Some(texts) = &step.texts {
+            self.move_texts(texts, serial, undo);
+        }
         Ok(())
     }
 }

@@ -144,7 +144,7 @@ impl App {
     }
 
     fn compiles(&self, undo: bool, most: usize) -> Vec<String> {
-        if undo && self.level_rename_holds_script_undo() {
+        if (undo && self.level_rename_holds_script_undo()) || (!undo && self.level_rename_is_next_again()) {
             return vec!["rename in the level and its scripts".to_owned(); most.min(1)];
         }
         self.scripts.edit.as_ref().map_or_else(Vec::new, |d| d.titles(!undo).take(most).map(str::to_owned).collect())

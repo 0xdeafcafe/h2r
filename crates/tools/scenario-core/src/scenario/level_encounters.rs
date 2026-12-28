@@ -6,7 +6,7 @@ use content::level_doc::{self, RowId};
 use tags::bytes::{i16_at, put_u32, u16_at};
 
 use super::*;
-use crate::encounters::{AreaRef, Encounters, Order, Squad, Zone};
+use crate::encounters::{AreaRef, Encounters, Order, Squad, Trigger, Zone};
 
 fn declined(why: impl Into<String>) -> Error {
     Error::Declined(why.into())
@@ -32,7 +32,7 @@ fn bytes(rows: Vec<Raw>) -> Vec<Vec<u8>> {
 }
 
 /// The blocks in [`lists`]' order.
-fn raws(e: &Encounters) -> [Vec<Raw>; 4] {
+fn raws(e: &Encounters) -> [Vec<Raw>; 5] {
     let areas = |set: &[AreaRef]| plain(&set.iter().map(AreaRef::bytes).collect::<Vec<_>>());
     let squad = |s: &Squad| Raw {
         bytes: s.raw.clone(),
@@ -46,17 +46,22 @@ fn raws(e: &Encounters) -> [Vec<Raw>; 4] {
         bytes: o.raw.clone(),
         nested: vec![areas(&o.primary), areas(&o.secondary)],
     };
+    let trigger = |t: &Trigger| Raw {
+        bytes: t.raw.clone(),
+        nested: vec![plain(&t.conditions)],
+    };
     [
         plain(&e.groups),
         e.squads.iter().map(squad).collect(),
         e.zones.iter().map(zone).collect(),
         e.orders.iter().map(order).collect(),
+        e.triggers.iter().map(trigger).collect(),
     ]
 }
 
 fn encounters(
     characters: Vec<TagRef>,
-    [groups, squads, zones, orders]: [Vec<Raw>; 4],
+    [groups, squads, zones, orders, triggers]: [Vec<Raw>; 5],
 ) -> Encounters {
     let areas = |set: Vec<Raw>| {
         let area = |r: Raw| AreaRef {
@@ -80,12 +85,17 @@ fn encounters(
         secondary: areas(std::mem::take(&mut r.nested[1])),
         raw: r.bytes,
     };
+    let trigger = |mut r: Raw| Trigger {
+        conditions: bytes(std::mem::take(&mut r.nested[0])),
+        raw: r.bytes,
+    };
     Encounters {
         characters,
         groups: bytes(groups),
         squads: squads.into_iter().map(squad).collect(),
         zones: zones.into_iter().map(zone).collect(),
         orders: orders.into_iter().map(order).collect(),
+        triggers: triggers.into_iter().map(trigger).collect(),
     }
 }
 
@@ -247,7 +257,7 @@ impl Scenario {
             characters.push(find(tag)?);
         }
         let was = raws(&self.encounters.source);
-        let mut blocks: [Vec<Raw>; 4] = Default::default();
+        let mut blocks: [Vec<Raw>; 5] = Default::default();
         for (i, list) in lists().iter().enumerate() {
             blocks[i] = self.encounter_raws(list, &now.lists[i], (&source.lists[i], &was[i]))?;
         }

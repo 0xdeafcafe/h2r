@@ -282,3 +282,20 @@ fn an_orders_areas_change_in_place_and_grow_then_read_back() {
     assert_eq!(o.secondary, [AreaRef { kind: 1, zone: 0, area: 1 }]);
     assert_eq!(o.name(), "advance");
 }
+
+#[test]
+fn a_script_takes_another_name_in_place_where_the_level_names_it() {
+    let mut ed = open(fixture::fixture_with_encounters(), "script");
+    ed.set_allow_growth(false);
+    ed.edit_encounters("script", None, |e, l| e.set(Target::Squad(1), "placement_script", Val::Text("hold_line".into()), &l)).unwrap();
+    let was = now(&ed).clone();
+    let uses = ed.edit_encounters("name", None, |e, _| e.rename_script("hold_line", "fall_back")).unwrap();
+    assert_eq!(uses, ScriptUses { squads: 1, orders: 1, triggers: 1 });
+    let c = ed.scenario().unwrap().changes();
+    assert!(c.tag_grown.is_empty() && c.tree_grown.is_empty(), "it fits where it was");
+    let reread = saved(&mut ed, "script");
+    assert_eq!(reread.encounters().now.script_uses("fall_back"), uses);
+    assert_eq!(reread.encounters().now, *now(&ed));
+    assert!(ed.undo());
+    assert_eq!(*now(&ed), was);
+}

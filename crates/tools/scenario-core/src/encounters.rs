@@ -25,9 +25,11 @@ use crate::{Error, Result};
 pub mod audit;
 mod fields;
 mod halves;
+mod scripts;
 pub use audit::{Finding, Severity, audit};
 pub use fields::{Field, Index, Ty, Val, fields};
 pub use halves::SquadsOver;
+pub use scripts::ScriptUses;
 
 /// `(offset in its parent, element size)` of each block.
 pub mod layout {
@@ -45,6 +47,9 @@ pub mod layout {
     /// In an order: its primary and secondary area sets.
     pub const ORDER_PRIMARY: (usize, usize) = (0x54, 0x8);
     pub const ORDER_SECONDARY: (usize, usize) = (0x5c, 0x8);
+
+    /// In an AI trigger.
+    pub const CONDITIONS: (usize, usize) = (0x28, 0x38);
 
     pub const SQUAD_GROUP: usize = 0x26;
     /// How many come out on Normal and on Legendary.
@@ -155,6 +160,13 @@ pub struct Order {
     pub secondary: Vec<AreaRef>,
 }
 
+/// One AI trigger: its element and its conditions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trigger {
+    pub raw: Vec<u8>,
+    pub conditions: Vec<Vec<u8>>,
+}
+
 /// The encounter blocks as they are now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Encounters {
@@ -164,6 +176,7 @@ pub struct Encounters {
     pub squads: Vec<Squad>,
     pub zones: Vec<Zone>,
     pub orders: Vec<Order>,
+    pub triggers: Vec<Trigger>,
 }
 
 /// What an edit names.
@@ -815,8 +828,8 @@ pub struct EncounterState {
     pub source: Encounters,
     pub now: Encounters,
     /// Element 0's address of each top block in the source (0 when empty):
-    /// groups, squads, zones, orders.
-    at: [u32; 4],
+    /// groups, squads, zones, orders, triggers.
+    at: [u32; 5],
     /// The AI triggers' names, by index (orders name them).
     pub triggers: Vec<String>,
     /// Starting location names, by string ID.
@@ -874,7 +887,7 @@ impl EncounterState {
         let (z_at, zone_rows) = top(layout::ZONES)?;
         let (o_at, order_rows) = top(layout::ORDERS)?;
         let (_, chars) = top(layout::CHARACTERS)?;
-        let (_, triggers) = top(layout::TRIGGERS)?;
+        let (t_at, trigger_rows) = top(layout::TRIGGERS)?;
         let mut squads = Vec::with_capacity(squad_rows.len());
         for raw in squad_rows {
             let (_, starts) = block(&raw, layout::STARTS.0, layout::STARTS.1)?;
@@ -897,13 +910,19 @@ impl EncounterState {
             let (_, s) = block(&raw, layout::ORDER_SECONDARY.0, layout::ORDER_SECONDARY.1)?;
             orders.push(Order { primary: refs(p), secondary: refs(s), raw });
         }
+        let names = trigger_rows.iter().map(|t| name32(t, 0)).collect();
+        let mut triggers = Vec::with_capacity(trigger_rows.len());
+        for raw in trigger_rows {
+            let (_, conditions) = block(&raw, layout::CONDITIONS.0, layout::CONDITIONS.1)?;
+            triggers.push(Trigger { raw, conditions });
+        }
         let characters = chars.iter().map(|e| TagRef::decode(e)).collect();
-        let now = Encounters { characters, groups, squads, zones, orders };
+        let now = Encounters { characters, groups, squads, zones, orders, triggers };
         Ok(Self {
             source: now.clone(),
             now,
-            at: [g_at, s_at, z_at, o_at],
-            triggers: triggers.iter().map(|t| name32(t, 0)).collect(),
+            at: [g_at, s_at, z_at, o_at, t_at],
+            triggers: names,
             names: HashMap::new(),
             error: None,
             scripted: false,
@@ -951,6 +970,8 @@ impl EncounterState {
             || next.zones.len() < src.zones.len()
             || next.groups.len() != src.groups.len()
             || next.orders.len() != src.orders.len()
+            || next.triggers.len() != src.triggers.len()
+            || next.triggers.iter().zip(&src.triggers).any(|(n, s)| n.conditions.len() != s.conditions.len())
             || next.zones.iter().zip(&src.zones).any(|(n, s)| n.areas.len() < s.areas.len())
         {
             return Err(Error::Refused(KEEP_SOURCE));
@@ -1023,6 +1044,12 @@ impl EncounterState {
         for (i, (n, s)) in now.orders.iter().zip(&src.orders).enumerate() {
             let at = self.at[3] + (i * layout::ORDERS.1) as u32;
             in_place(patches, grown, at, &n.raw, &s.raw, &nested, &n.rows(), &s.rows());
+        }
+        // AI triggers keep their count and their conditions'.
+        for (i, (n, s)) in now.triggers.iter().zip(&src.triggers).enumerate() {
+            let at = self.at[4] + (i * layout::TRIGGERS.1) as u32;
+            let rows = |t: &Trigger| [t.conditions.clone()];
+            in_place(patches, grown, at, &n.raw, &s.raw, &[layout::CONDITIONS], &rows(n), &rows(s));
         }
         // Squads.
         let rows = |s: &Squad| vec![s.starts.clone()];

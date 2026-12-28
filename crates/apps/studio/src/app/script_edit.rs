@@ -33,7 +33,7 @@ use hs::{Expression, Item, Literal, Message, Options, Scenario};
 use scenario_edit::NameKind;
 
 use super::level_file::grown;
-use super::script_many::Texts;
+use super::script_many::{Texts, own_step};
 use super::scripts::Loaded;
 
 /// The map's tables as opened and the header they were read from, with
@@ -474,6 +474,9 @@ impl super::App {
             }
             return Ok(self.map_step(true));
         }
+        if redo && self.level_rename_is_next_again() {
+            return Ok(self.map_step(false));
+        }
         let texts = self.scripts.edit.as_ref().and_then(|doc| doc.texts.get(&doc.top(redo)?).cloned());
         if let Some(why) = texts.as_ref().and_then(|t| self.texts_refusal(t, !redo)) {
             return Err(Refusal::Refused(why));
@@ -537,7 +540,7 @@ impl super::App {
         self.scripts_compiled();
         self.scripts_said(said);
         if let Some(texts) = texts {
-            self.move_texts(&texts, stamp, !redo);
+            self.move_texts(&texts, own_step(stamp), !redo);
             self.scripts.compiles += 1;
         }
         Ok(true)

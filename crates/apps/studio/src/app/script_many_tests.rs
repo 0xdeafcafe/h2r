@@ -18,6 +18,27 @@ fn open(t: &Temp) -> App {
     app
 }
 
+/// The same level with one order, which runs `helper` as it is taken.
+fn open_with_order(t: &Temp) -> App {
+    use scenario_edit::fixture::{META, SCNR, put, sfile};
+    const ORDER: usize = 0x900;
+    let map = scripts::scripted_source(&t.0, true);
+    let mut b = std::fs::read(&map).unwrap();
+    put(&mut b, sfile(0x240), 1);
+    put(&mut b, sfile(0x244), META + (SCNR + ORDER) as u32);
+    let order = sfile(ORDER);
+    b[order..order + 0x7c].fill(0);
+    b[order..order + 7].copy_from_slice(b"advance");
+    b[order + 0x2c..order + 0x32].copy_from_slice(b"helper");
+    std::fs::write(&map, b).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    app.dispatch(Action::SetTool(ToolKind::Scripts));
+    app.sync_scripts();
+    app
+}
+
 fn key(app: &App, name: &str) -> Key {
     let l = app.scripts_loaded().unwrap();
     Key::of(&l.map, l.entries.iter().find(|e| e.source.name == name).unwrap())
@@ -57,7 +78,7 @@ fn replace_all_is_one_step_over_every_text() {
     });
     let places = edits.iter().map(|(_, e)| e.len()).sum();
     let reach = app.scripts_replace(edits.into(), "replace invented_".to_owned()).unwrap();
-    assert_eq!(reach, Reach { places, scripts: 2 });
+    assert_eq!(reach, Reach { places, scripts: 2, ..Reach::default() });
     let now = was.clone().map(|text| text.replace("invented_", "made_"));
     assert_eq!([text(&app, "helper").unwrap(), text(&app, "main").unwrap()], now);
     assert_eq!(app.scripts.edit.as_ref().unwrap().titles(false).next(), Some("replace invented_"));
@@ -90,7 +111,7 @@ fn a_script_takes_another_name_with_every_use_and_undo_gives_it_back() {
     // A text being written keeps what was written in it.
     let mine = format!("{}\n; helper is mine", source(&app, "main").unwrap());
     write(&app, "main", &mine);
-    assert_eq!(app.preview_definition_rename(item, "assist"), Ok(Reach { places: 1, scripts: 1 }));
+    assert_eq!(app.preview_definition_rename(item, "assist"), Ok(Reach { places: 1, scripts: 1, ..Reach::default() }));
     assert!(app.preview_definition_rename(item, "main").is_err(), "another script has that name");
     app.rename_definition(item, "assist").unwrap();
     assert_eq!(source(&app, "helper"), None);
@@ -110,9 +131,48 @@ fn a_global_takes_another_name_where_it_is_read() {
     let t = Temp::new("rename-global");
     let mut app = open(&t);
     let item = app.scripts_loaded().unwrap().find("count").unwrap();
-    assert_eq!(app.rename_definition(item, "waves").unwrap(), Reach { places: 1, scripts: 1 });
+    assert_eq!(app.rename_definition(item, "waves").unwrap(), Reach { places: 1, scripts: 1, ..Reach::default() });
     assert!(source(&app, "waves").unwrap().contains("waves"));
     assert!(source(&app, "main").unwrap().contains("waves"));
     assert!(app.script_step(false).unwrap());
     assert!(source(&app, "main").unwrap().contains("count"));
+}
+
+#[test]
+fn an_order_takes_its_scripts_new_name_in_the_same_step() {
+    let t = Temp::new("rename-in-level");
+    let mut app = open_with_order(&t);
+    let runs = |app: &App, name: &str| app.session.encounters().unwrap().now.script_uses(name).orders;
+    let item = app.scripts_loaded().unwrap().find("helper").unwrap();
+    let mine = format!("{}\n; helper is mine", source(&app, "main").unwrap());
+    write(&app, "main", &mine);
+    let reach = Reach { places: 1, scripts: 1, level: ScriptUses { orders: 1, ..ScriptUses::default() } };
+    assert_eq!(app.preview_definition_rename(item, "assist"), Ok(reach));
+    assert_eq!(runs(&app, "helper"), 1, "looking changes nothing");
+    assert_eq!(app.rename_definition(item, "assist"), Ok(reach));
+    let renamed = |app: &App| {
+        assert_eq!([runs(app, "helper"), runs(app, "assist")], [0, 1]);
+        assert_eq!(source(app, "helper"), None);
+        assert!(text(app, "main").unwrap().contains("(assist)"));
+    };
+    let as_it_was = |app: &App| {
+        assert_eq!([runs(app, "helper"), runs(app, "assist")], [1, 0]);
+        assert_eq!(source(app, "assist"), None);
+        assert_eq!(text(app, "main").unwrap(), mine);
+    };
+    renamed(&app);
+    // From the scripts' page, and from the level's.
+    assert!(app.script_step(false).unwrap());
+    as_it_was(&app);
+    assert!(app.script_step(true).unwrap());
+    renamed(&app);
+    assert!(app.map_step(true));
+    as_it_was(&app);
+    assert!(app.map_step(false));
+    renamed(&app);
+
+    // Written in since, it is left as it is and says so.
+    write(&app, "main", "; other");
+    app.script_step(false).unwrap();
+    assert_eq!(runs(&app, "assist"), 1);
 }

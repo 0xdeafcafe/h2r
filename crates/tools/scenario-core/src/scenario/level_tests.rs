@@ -263,6 +263,30 @@ fn squads_and_where_they_fight_come_back() {
 }
 
 #[test]
+fn a_scripts_new_name_comes_back_and_the_triggers_are_held_to_the_maps() {
+    let bytes = fixture_with_spare_character();
+    let mut s = read(&bytes);
+    let mut next = s.encounters().now.clone();
+    let uses = next.rename_script("hold_line", "fall_back").unwrap();
+    assert_eq!((uses.orders, uses.triggers), (1, 1));
+    s.set_encounters(next.clone()).unwrap();
+    let (doc, back) = reopened(&bytes, &mut s);
+    let said = doc.encounters.as_ref().unwrap();
+    assert_eq!(said.lists.keys().collect::<Vec<_>>(), ["orders", "triggers"]);
+    assert_eq!(back.encounters().now, next);
+
+    // Over a map whose trigger asks another way, that document does not go.
+    let mut other = bytes.clone();
+    other[sfile(encounters_at::TRIGGERS) + 0x24] ^= 1;
+    assert!(read(&other).load_level(&doc).is_err());
+    // One that says nothing of the triggers does.
+    let mut s = read(&bytes);
+    s.set_encounters(fight(&s)).unwrap();
+    let doc = s.level_doc("example").unwrap().unwrap();
+    read(&other).load_level(&doc).unwrap();
+}
+
+#[test]
 fn encounters_that_do_not_fit_change_nothing() {
     let bytes = fixture_with_spare_character();
     let mut s = read(&bytes);

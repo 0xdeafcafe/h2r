@@ -300,7 +300,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let (to, apply) = (p.str("to")?, p.bool("apply")?);
             let reach = if apply { app.rename_definition(item, to) } else { app.preview_definition_rename(item, to) };
             let reach = reach.map_err(|why| err(code::REFUSED, why))?;
-            Ok(json!({ "name": to, "item": item_kind(item), "applied": apply, "uses": reach.places, "scripts": reach.scripts }))
+            Ok(json!({ "name": to, "item": item_kind(item), "applied": apply, "uses": reach.places, "scripts": reach.scripts,
+                "level": {"squads": reach.level.squads, "orders": reach.level.orders, "triggers": reach.level.triggers} }))
         }
         m::SCRIPT_FOLLOW => {
             let item = pick(app, p.opt_str("name")?)?;

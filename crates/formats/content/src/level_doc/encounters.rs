@@ -1,7 +1,8 @@
 //! What a level's author changed of its encounters, in the level document:
 //! the squad groups, the squads with their starting locations, the zones
 //! with their firing positions and areas, the orders with their area sets,
-//! and the characters a squad may be made of.
+//! the AI triggers with their conditions, and the characters a squad may be
+//! made of.
 //!
 //! ```toml
 //! [encounters]
@@ -187,6 +188,23 @@ const AREA_REF: &[FieldDef] = &[
     field("area", 0x6, FieldType::I16),
 ];
 
+const TRIGGER: &[FieldDef] = &[
+    field("trigger flags", 0x20, FieldType::U32),
+    field("combination rule", 0x24, FieldType::U16),
+];
+const CONDITION: &[FieldDef] = &[
+    field("rule type", 0x0, FieldType::U16),
+    field("squad", 0x2, FieldType::I16),
+    field("squad group", 0x4, FieldType::I16),
+    field("a", 0x6, FieldType::I16),
+    field("x", 0x8, FieldType::F32),
+    field("trigger volume", 0xc, FieldType::I16),
+    field("exit condition script index", 0x30, FieldType::I16),
+    field("flags", 0x34, FieldType::U32),
+];
+/// The list a document may leave out of its hash ([`hash`]).
+const TRIGGERS: &str = "triggers";
+
 fn list(
     name: &'static str,
     root: u32,
@@ -203,7 +221,7 @@ fn list(
     }
 }
 
-/// The squad groups, the squads, the zones and the orders.
+/// The squad groups, the squads, the zones, the orders and the AI triggers.
 pub fn lists() -> &'static [List] {
     static LISTS: LazyLock<Vec<List>> = LazyLock::new(|| {
         let starts = List {
@@ -271,6 +289,14 @@ pub fn lists() -> &'static [List] {
                     ORDER,
                     &[(0x0, "name"), (0x2c, "entry_script")],
                 )
+            },
+            List {
+                labels: &[0x0],
+                nested: vec![List {
+                    labels: &[0x10],
+                    ..list("conditions", 0x28, 0x38, CONDITION, &[(0x10, "exit_condition_script")])
+                }],
+                ..list(TRIGGERS, 0x248, 0x30, TRIGGER, &[(0x0, "name")])
             },
         ]
     });
@@ -475,9 +501,12 @@ pub struct EntryDoc {
     pub lists: BTreeMap<String, ListDoc>,
 }
 
-fn hash(e: &Encounters) -> String {
+/// The AI triggers are in it when the document changes one (`triggers`), so
+/// that one that does not is held to what it does say.
+fn hash(e: &Encounters, triggers: bool) -> String {
     let mut bytes = Vec::new();
-    for (l, rows) in lists().iter().zip(&e.lists) {
+    let said = |l: &List| triggers || l.shape.name != TRIGGERS;
+    for (l, rows) in lists().iter().zip(&e.lists).filter(|(l, _)| said(l)) {
         l.say(rows, &mut bytes);
     }
     short_hash(&bytes)
@@ -637,7 +666,7 @@ impl EncountersDoc {
             .iter()
             .map(|c| c.clone().ok_or("a new character has no tag"));
         let mut doc = Self {
-            hash: hash(source),
+            hash: String::new(),
             listed: source.characters.len() as u32,
             characters: characters.collect::<Result<_, _>>()?,
             lists: BTreeMap::new(),
@@ -651,6 +680,7 @@ impl EncountersDoc {
                 doc.lists.insert(l.shape.name.to_owned(), list);
             }
         }
+        doc.hash = hash(source, doc.lists.contains_key(TRIGGERS));
         if doc.apply(source, palettes)? != *now {
             return Err(
                 "the level document does not read back to the encounters: it is not saved".into(),
@@ -661,7 +691,7 @@ impl EncountersDoc {
 
     /// Whether it was made over `source`, the map's own.
     pub fn check_source(&self, source: &Encounters) -> Result<(), String> {
-        if hash(source) != self.hash {
+        if hash(source, self.lists.contains_key(TRIGGERS)) != self.hash {
             return Err("the map's encounters are not the ones the level was edited over".into());
         }
         Ok(())

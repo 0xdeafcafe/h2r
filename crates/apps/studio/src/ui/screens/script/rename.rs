@@ -3,7 +3,7 @@
 //! scripts, in one step to undo (docs/apps/studio/design/scripts.md, "Renaming").
 
 use hs::Item;
-use scenario_edit::NameKind;
+use scenario_edit::{NameKind, encounters::ScriptUses};
 use script_names::Target;
 
 use super::text::Under;
@@ -68,6 +68,19 @@ fn says(thing: Thing) -> &'static str {
     }
 }
 
+/// What a rename of a `thing` changes with it.
+fn renames(thing: &str, reach: Reach) -> String {
+    let level = reach.level.words();
+    let uses = match reach {
+        Reach { places: 0, .. } if level.is_empty() => return format!("Renames the {thing}. Nothing uses it"),
+        Reach { places: 0, .. } => String::new(),
+        Reach { scripts: 0, places, .. } => format!(" and its {places} uses in the scripts"),
+        _ => format!(" and its {}", reach.words()),
+    };
+    let level = if level.is_empty() { level } else { format!(", and changes {level} in the level") };
+    format!("Renames the {thing}{uses}{level}")
+}
+
 impl Rename {
     pub(super) fn begin(&mut self, app: &App, under: &Under, at: [f32; 2]) -> Result<(), &'static str> {
         let defined = app.scripts_loaded().ok().and_then(|l| l.find(&under.word));
@@ -100,18 +113,13 @@ impl Rename {
                 if first {
                     ui.set_keyboard_focus_here();
                 }
-                let tip = Tip::new("Its new name", "It and every use of it in the scripts take the name").key(Bound::Own("Return, Escape"));
+                let tip = Tip::new("Its new name", "It and every use of it take the name: in the scripts, and the squads, orders and triggers that name it").key(Bound::Own("Return, Escape"));
                 TextField::new("script-rename-name", tip, "A name", w).select_all().show(ui, &mut on.name);
                 returned(ui)
             });
             let takes = on.takes(cx.app);
             let off = if on.name == on.was { Some("It has this name") } else { takes.as_ref().err().map(String::as_str) };
-            let words = match &takes {
-                Ok(Reach { places: 0, .. }) => format!("Renames the {}. No script uses it", says(on.thing)),
-                Ok(reach) if reach.scripts > 0 => format!("Renames the {} and its {}", says(on.thing), reach.words()),
-                Ok(reach) => format!("Renames the {} and its {} uses in the scripts", says(on.thing), reach.places),
-                Err(why) => why.clone(),
-            };
+            let words = takes.as_ref().map_or_else(Clone::clone, |reach| renames(says(on.thing), *reach));
             col.put(|_| note(ui, &words));
             let answer = col.put(|_| menu::popup_actions(ui, "script-rename", "Rename", false, off));
             answer.or((entered && off.is_none()).then_some(true))
@@ -120,11 +128,14 @@ impl Rename {
         ui.close_current_popup();
         if let Some(on) = self.on.take().filter(|_| yes) {
             let done = match on.thing {
-                Thing::Level(kind, index) => cx.app.rename_with_scripts(kind, index, &on.name).map(drop),
-                Thing::Definition(item) => cx.app.rename_definition(item, &on.name).map(drop),
+                Thing::Level(kind, index) => cx.app.rename_with_scripts(kind, index, &on.name).map(|_| ScriptUses::default()),
+                Thing::Definition(item) => cx.app.rename_definition(item, &on.name).map(|reach| reach.level),
             };
             match done {
-                Ok(()) => cx.app.info(format!("{} is now {} in the level and its scripts", on.was, on.name)),
+                Ok(level) if level.total() > 0 => {
+                    cx.app.info(format!("{} is now {} in the scripts, and in {}", on.was, on.name, level.words()));
+                }
+                Ok(_) => cx.app.info(format!("{} is now {} in the level and its scripts", on.was, on.name)),
                 Err(why) => cx.app.error(format!("Not renamed: {why}")),
             }
         }
@@ -137,11 +148,27 @@ impl On {
     fn takes(&mut self, app: &mut App) -> Result<Reach, String> {
         if self.takes.as_ref().is_none_or(|(name, _)| *name != self.name) {
             let takes = match self.thing {
-                Thing::Level(kind, index) => app.preview_script_rename(kind, index, &self.name).map(|uses| Reach { places: uses.total(), scripts: 0 }),
+                Thing::Level(kind, index) => app.preview_script_rename(kind, index, &self.name).map(|uses| Reach { places: uses.total(), ..Reach::default() }),
                 Thing::Definition(item) => app.preview_definition_rename(item, &self.name),
             };
             self.takes = Some((self.name.clone(), takes));
         }
         self.takes.as_ref().map_or(Ok(Reach::default()), |(_, takes)| takes.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_field_says_what_changes_with_the_name() {
+        let level = ScriptUses { squads: 2, orders: 1, triggers: 0 };
+        let says = |places, scripts, level| renames("script", Reach { places, scripts, level });
+        let none = ScriptUses::default();
+        assert_eq!(says(0, 0, none), "Renames the script. Nothing uses it");
+        assert_eq!(says(5, 3, none), "Renames the script and its 5 uses in 3 scripts");
+        assert_eq!(says(5, 3, level), "Renames the script and its 5 uses in 3 scripts, and changes 2 squads and 1 order in the level");
+        assert_eq!(says(0, 0, level), "Renames the script, and changes 2 squads and 1 order in the level");
     }
 }

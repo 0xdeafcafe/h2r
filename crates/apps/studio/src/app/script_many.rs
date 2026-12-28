@@ -12,6 +12,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use hs::Item;
+use scenario_edit::encounters::ScriptUses;
 
 use super::script_map_names::rename::{Buffer, rename_code};
 use super::scripts::Loaded;
@@ -20,6 +21,11 @@ use super::App;
 
 /// The level's own steps number the edits they own from below.
 const OWNED: u64 = 1 << 63;
+
+/// The number the texts know the scripts' step `stamp` by.
+pub(super) fn own_step(stamp: u64) -> u64 {
+    stamp | OWNED
+}
 
 /// What a step did to one text.
 struct Moved {
@@ -41,6 +47,8 @@ pub(super) struct Texts {
 pub(crate) struct Reach {
     pub places: usize,
     pub scripts: usize,
+    /// What of the level names the script: its squads, orders and triggers.
+    pub level: ScriptUses,
 }
 
 impl Reach {
@@ -102,7 +110,7 @@ impl App {
         let doc = self.scripts.edit.as_mut().ok_or("The level's script tables are not open")?;
         let texts = Arc::new(Texts { title, moved });
         let stamp = doc.keep(tables, Some(Arc::clone(&texts)));
-        self.move_texts(&texts, stamp, false);
+        self.move_texts(&texts, own_step(stamp), false);
         Ok(reach)
     }
 
@@ -113,16 +121,25 @@ impl App {
     }
 
     /// Gives the script or global `item` another name in the level and in
-    /// every text being written, as one step to undo.
+    /// every text being written, as one step to undo. The squads, orders and
+    /// triggers that name a script take its name in the same step, which is
+    /// then the level's.
     pub(crate) fn rename_definition(&mut self, item: Item, name: &str) -> Result<Reach, String> {
         self.sync_scripts();
         let (next, texts, reach) = self.definition_renamed(item, name)?;
-        let was = self.scripts_loaded()?.tables.clone();
-        self.level_rename_tables(next)?;
         let texts = Arc::new(texts);
+        let l = self.scripts_loaded()?;
+        if reach.level.total() > 0 {
+            let old = l.entry(item).ok_or("The level has no such script")?.source.name.clone();
+            let title = texts.title.clone();
+            self.rename_script_in_level([&old, name], &title, next, texts)?;
+            return Ok(reach);
+        }
+        let was = l.tables.clone();
+        self.level_rename_tables(next)?;
         let doc = self.scripts.edit.as_mut().ok_or("The level's script tables are not open")?;
         let stamp = doc.keep(was, Some(Arc::clone(&texts)));
-        self.move_texts(&texts, stamp, false);
+        self.move_texts(&texts, own_step(stamp), false);
         Ok(reach)
     }
 
@@ -163,7 +180,9 @@ impl App {
                 buffer: Buffer::ranges(&draft.text, edits)?,
             });
         }
-        let reach = Reach { places: uses.iter().sum(), scripts: uses.iter().filter(|n| **n > 0).count() };
+        // Nothing of the level names a global.
+        let level = self.session.encounters().filter(|_| !global).map_or_else(ScriptUses::default, |e| e.now.script_uses(old));
+        let reach = Reach { places: uses.iter().sum(), scripts: uses.iter().filter(|n| **n > 0).count(), level };
         Ok((next, Texts { title: format!("name {} {old} {name}", word(item)), moved }, reach))
     }
 
@@ -177,9 +196,9 @@ impl App {
         })
     }
 
-    /// Moves the texts of step `stamp`: back with `undo`, else to what the
+    /// Moves the texts of the step they know as `owner`: back with `undo`, else to what the
     /// step made of them.
-    pub(super) fn move_texts(&mut self, texts: &Texts, stamp: u64, undo: bool) {
+    pub(super) fn move_texts(&mut self, texts: &Texts, owner: u64, undo: bool) {
         let (from, to) = (usize::from(undo), usize::from(!undo));
         let mut drafts = self.scripts.drafts.borrow_mut();
         let taken: Vec<Option<Draft>> = texts.moved.iter().map(|m| drafts.remove(&m.keys[from])).collect();
@@ -196,7 +215,7 @@ impl App {
                 }
             };
             draft.base.clone_from(&m.bases[to]);
-            draft.caret.at = rename_code(&mut draft.code_editor, &mut draft.text, draft.caret.at, &m.buffer, stamp | OWNED, undo);
+            draft.caret.at = rename_code(&mut draft.code_editor, &mut draft.text, draft.caret.at, &m.buffer, owner, undo);
             draft.caret.edit = None;
             draft.revision += 1;
             drafts.insert(m.keys[to].clone(), draft);
