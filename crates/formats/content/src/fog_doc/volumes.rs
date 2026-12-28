@@ -120,7 +120,7 @@ fn made(
     body: &Body,
 ) -> FogVolume {
     let shown = linear(colour);
-    let Drift { towards, speed } = body.drift;
+    let Drift { towards, speed, .. } = body.drift;
     let (s, c) = towards.to_radians().sin_cos();
     FogVolume {
         over,

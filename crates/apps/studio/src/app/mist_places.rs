@@ -116,6 +116,8 @@ pub struct Placing {
     pub outline: Vec<Vec3>,
     /// Where the pointer is on the ground, and the mist it is on.
     pub cursor: Option<Vec3>,
+    /// Where it last was there, for a ring round it while it is in the pane.
+    pub last: Option<Vec3>,
     pub over: Option<String>,
     /// The picked keys of the day's rows, for Delete.
     pub keys: Vec<(Of, f32)>,
@@ -139,6 +141,7 @@ impl Default for Placing {
             hold: None,
             outline: Vec::new(),
             cursor: None,
+            last: None,
             over: None,
             keys: Vec::new(),
             day_at: None,
@@ -151,7 +154,7 @@ impl Default for Placing {
 impl Placing {
     /// Takes a way to make mist in hand. What was picked and the brush go.
     pub fn take(&mut self, way: Way) {
-        *self = Self { way, size: self.size, ..Self::default() };
+        *self = Self { way, size: self.size, last: self.last, ..Self::default() };
     }
 
     pub fn pick(&mut self, id: Option<String>) {

@@ -204,6 +204,21 @@ impl LevelFog {
         self.air.is_none() && self.mist.is_none() && self.places.is_empty()
     }
 
+    /// Some of its mist goes with the wind.
+    pub fn takes_wind(&self) -> bool {
+        let mut bodies = self.mist.iter().map(|m| &m.body).chain(self.places.iter().map(|p| &p.body));
+        bodies.any(|body| body.drift.wind.is_some())
+    }
+
+    /// What goes with the wind goes as one does that blows `towards`, in
+    /// degrees, at `speed` world units a second.
+    pub fn blow(&mut self, towards: f32, speed: f32) {
+        let bodies = self.mist.iter_mut().map(|m| &mut m.body).chain(self.places.iter_mut().map(|p| &mut p.body));
+        for body in bodies {
+            body.drift = body.drift.in_wind(towards, speed);
+        }
+    }
+
     /// It as the file keeps it: every number to a thousandth.
     #[must_use]
     pub fn rounded(mut self) -> Self {
@@ -572,6 +587,20 @@ mod tests {
         assert_eq!(FogDoc::parse(&doc.to_toml().unwrap()).unwrap(), doc);
         doc.fog.air.as_mut().unwrap().takes = 1.5;
         assert!(doc.to_toml().unwrap_err().contains("air's light it takes"));
+    }
+
+    #[test]
+    fn mist_in_the_wind_goes_as_the_wind_does() {
+        let mut doc = doc();
+        assert!(!doc.fog.takes_wind() && !doc.to_toml().unwrap().contains("wind"));
+        let before = doc.fog.clone();
+        doc.fog.blow(90.0, 5.0);
+        assert_eq!(doc.fog, before, "it goes its own way");
+        doc.fog.mist.as_mut().unwrap().body.drift.wind = Some(0.2);
+        doc.fog.blow(90.0, 5.0);
+        let drift = doc.fog.mist.as_ref().unwrap().body.drift;
+        assert_eq!((drift.towards, drift.speed, drift.wind), (90.0, 1.0, Some(0.2)));
+        assert_eq!(FogDoc::parse(&doc.to_toml().unwrap()).unwrap(), doc);
     }
 
     #[test]

@@ -910,6 +910,93 @@ fn set_fog_and_low_mist() -> Result<()> {
     })
 }
 
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn shape_mist_in_one_place() -> Result<()> {
+    let bar = |w: &mut Walk<'_>, id: &str| {
+        if w.h.scene.find(&format!("tools-world>{id}")).is_err() {
+            w.click("tools-world>##world-more")?;
+            return w.click(id);
+        }
+        w.click(&format!("tools-world>{id}"))
+    };
+    let place = |app: &App| app.placed_mist().cloned().context("no mist is picked");
+    walk("landscape-fog-area", |run| {
+        let mut w = run.open()?;
+        new_ground(&mut w);
+        w.step("light-it-as-evolve", |w| {
+            ground_view(w, WorldTool::Fog)?;
+            bar(w, "###world-lighting")?;
+            w.click("###menu-world-lighting-1")?;
+            w.settled()?;
+            ensure!(w.app.mist_off().is_none(), "mist in one place is off: {:?}", w.app.mist_off());
+            Ok(())
+        });
+        w.step("drag-a-box", |w| {
+            w.click("tools-world>##fog-box")?;
+            drag(w, BRUSH, [-3., -3.])?;
+            ensure!(w.app.placed_mists().len() == 1, "the drag laid no mist");
+            place(&w.app).map(drop)
+        });
+        w.step("option-and-the-ceiling-is-the-floor", |w| {
+            let hour = w.app.mist_hour();
+            let laid = place(&w.app)?;
+            w.h.hold(Key::ModAlt, true);
+            let moved = lower_floor(w);
+            w.h.hold(Key::ModAlt, false);
+            moved?;
+            let ([low, high], [was_low, was_high]) = (place(&w.app)?.heights(hour), laid.heights(hour));
+            ensure!(low < was_low - 0.04, "Option and the ceiling's arrow left the floor at {low}");
+            ensure!((high - was_high).abs() < 1e-3, "the ceiling went too, from {was_high} to {high}");
+            w.shortcut(Key::Z, false)?;
+            ensure!(place(&w.app)? == laid, "one Undo did not put the floor back");
+            Ok(())
+        });
+        w.step("see-in-it-is-a-ring", |w| {
+            let at = point(w.project(on(&w.app, BRUSH)?)?);
+            w.input(Step::Move(at))?;
+            w.reveal(FOG, "###fog-place-sight")?;
+            w.input(Step::Move(format!("{FOG}>###fog-place-sight")))?;
+            w.input(Step::Wait(3))?;
+            let ring = w.h.overlay.iter().any(|mark| mark.text.starts_with("One sees"));
+            ensure!(ring && w.app.fog.within.is_some(), "pointing at See in it drew no ring");
+            let round = w.app.fog.placing.last.context("the pointer was not on the ground")?;
+            ensure!((round[0] - BRUSH[0]).abs() < 0.3 && (round[1] - BRUSH[1]).abs() < 0.3, "the ring is round {round:?}");
+            w.reveal(FOG, "###fog-game")?;
+            w.input(Step::Move(format!("{FOG}>###fog-game")))?;
+            w.input(Step::Wait(3))?;
+            ensure!(w.app.fog.within.is_none(), "the ring stayed");
+            clear_pointer(w)
+        });
+        w.step("drift-with-the-wind", |w| {
+            let laid = place(&w.app)?;
+            action(w, FOG, "###fog-drift-way")?;
+            w.click("###menu-fog-drift-way-0")?;
+            type_number(w, FOG, "##fog-drift-share", "0.5")?;
+            let [towards, speed] = w.app.level_wind().context("the level has no wind")?;
+            let drift = place(&w.app)?.body.drift;
+            ensure!(drift.wind == Some(0.5), "it does not go with half the wind: {drift:?}");
+            ensure!((drift.towards - towards).abs() < 0.01 && (drift.speed - speed * 0.5).abs() < 0.01, "it goes {drift:?} in a wind {towards}, {speed}");
+            w.shortcut(Key::Z, false)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(place(&w.app)? == laid, "two Undos did not give it its own way again");
+            clear_pointer(w)
+        });
+        Ok(())
+    })
+}
+
+/// Drags the ceiling's arrow of the picked mist down a little.
+fn lower_floor(w: &mut Walk<'_>) -> Result<()> {
+    let block = format!("{}mist ceiling", crate::ui::kit::overlay::BLOCK);
+    let [l, t, r, b] = w.h.overlay.iter().find(|mark| mark.text == block).context("the ceiling's arrow is not drawn")?.rect;
+    let [x, y] = [(l + r) * 0.5, (t + b) * 0.5];
+    w.input(Step::Move(point([x, y])))?;
+    let moved = w.input(Step::Down).and_then(|_| w.input(Step::Move(point([x, y + 24.]))));
+    let release = w.input(Step::Up);
+    moved.and(release)
+}
+
 fn palette(
     w: &mut Walk<'_>,
     palette: level_palettes::Palette,

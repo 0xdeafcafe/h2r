@@ -113,7 +113,11 @@ Picking mist in one place brings its list and inspector to the top of the
 Fog pane. **Show the air**, in the Mist band's menu, also shows the air and
 ready-made presets. The picked mist's band menu holds its name, shape, ground
 attachment, exclusion, patch size and removal. **In a game** says how the
-game draws the picked mist.
+game draws the picked mist, and its heading, pointed at, says what is left out
+piece by piece: only what this mist has (`places::left_out`, **Test**
+`a_game_leaves_out_what_the_mist_has_and_nothing_else`). While **See in it** is
+pointed at, the picture has a ring that wide round the place the pointer last
+was on the ground, or round the mist's middle.
 
 The bar's tools, the handles and the numbers are there while the level is lit
 as Evolve (`App::mist_off`, **Test**
@@ -140,7 +144,7 @@ round it, and a hilltop is refused.
 | A corner, or the middle of a side | shapes it. A double click on a side of an outline adds a corner |
 | The knob | turns it. Shift goes by 15 degrees |
 | The dashed line inside its sides | its soft edge |
-| The arrow up, the arrow down | its ceiling, its floor |
+| The arrow up, the arrow down | its ceiling, its floor. Option and the arrow up is its floor too |
 | The gold arrow | its [drift](#handles-in-the-picture), where it has patches |
 
 | Key over the level | Does |
@@ -180,8 +184,9 @@ level as well:
 
 | Band | Holds |
 |---|---|
-| Torn and moving | Patches: how torn it is. With any, how fast it drifts and the way it drifts. Patch size is in the mist's band menu |
+| Torn and moving | Patches: how torn it is. With any, **Drift**: with the wind, or its own way. With the wind it has the way of the sky's wind and **How much** of its speed; its own way has a speed and a direction, and dragging the gold arrow gives it one. Patch size is in the mist's band menu |
 | Light in it | how much light it takes, how much brighter it is towards the light, whether the level's shadows show in it, and its own glow. The lamp beside the first has the picture without that light while it is held down (**Test** `a_mist_whose_light_is_held_off_is_dark_in_the_picture_alone`) |
+| | Mist takes the wind as it blows at noon, without gusts. The document keeps the share (`Drift::wind`) and the way and speed that come of it, so a game reads those alone; changing the wind changes both in one step (**Test** `mist_with_the_wind_goes_along_when_the_wind_is_changed_and_that_is_one_step`). A level with no sky of its own has no wind |
 | Painted | what the brush did, seen from above in the mist's colour. **Fill** makes all of it as thick as its thickest. **Clear** takes the paint off: a shape is whole again, and mist that is all paint is empty |
 
 A level holds 32 (`MAX_PLACES`). A row's menu also lays one over the whole

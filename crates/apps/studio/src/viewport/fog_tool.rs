@@ -85,7 +85,7 @@ fn drawn(at: Vec3, to: Vec3, shift: bool) -> Drift {
     let way = [to[0] - at[0], to[1] - at[1]];
     let step = if shift { TURN } else { 1.0 };
     let towards = (way[1].atan2(way[0]).to_degrees() / step).round() * step;
-    Drift { towards, speed: speed(way[0].hypot(way[1])) }
+    Drift { towards, speed: speed(way[0].hypot(way[1])), wind: None }
 }
 
 /// The way something goes, in words: 0 degrees is north and 90 west.
@@ -241,6 +241,15 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
         let places: Vec<Vec3> = (0..ROUND).map(turn).map(|(sin, cos)| [eye[0] + cos * wide, eye[1] + sin * wide, z]).collect();
         round(&places, faded(WORDS, 0.6));
     }
+    if let Some((at, far)) = fogs.within() {
+        let [x, y, z] = at.unwrap_or_else(|| [camera.target[0], camera.target[1], ring_z(camera)]);
+        let turn = |n: usize| (n as f32 / ROUND as f32 * std::f32::consts::TAU).sin_cos();
+        let places: Vec<Vec3> = (0..ROUND).map(turn).map(|(sin, cos)| [x + cos * far, y + sin * far, z]).collect();
+        round(&places, WORDS);
+        if let Some(at) = s.at([x, y, z]) {
+            say(at, &format!("One sees {far:.1} in it"));
+        }
+    }
     if let Some((at, drift)) = fogs.drift() {
         let at = match held {
             Some(Drag::Drift { at }) => at,
@@ -255,7 +264,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             let side = |k: f32| [x - way[0] * 8.0 - way[1] * 6.0 * k, y - way[1] * 8.0 + way[0] * 6.0 * k];
             list.add_triangle([x + way[0] * 6.0, y + way[1] * 6.0], side(1.0), side(-1.0), GOLD).filled(true).build();
             crate::ui::kit::overlay::record_overlay_block("mist drift", [x - 7.0, y - 7.0], [14.0; 2]);
-            let words = if drift.speed > 0.0 { format!("Drift {:.2}, to the {}", drift.speed, compass(drift.towards)) } else { "It stands still".to_owned() };
+            let words = if drift.wind.is_some() { format!("Drift {:.2}, with the wind", drift.speed) } else if drift.speed > 0.0 { format!("Drift {:.2}, to the {}", drift.speed, compass(drift.towards)) } else { "It stands still".to_owned() };
             say([x, y], &words);
         }
     }
@@ -303,7 +312,7 @@ mod tests {
     fn a_drift_is_the_one_its_arrow_was_drawn_for() {
         let at = [2.0, -1.0, 0.5];
         for (towards, speed) in [(0.0, 0.25), (90.0, 1.0), (-135.0, 9.0)] {
-            let drift = Drift { towards, speed };
+            let drift = Drift { towards, speed, wind: None };
             let back = drawn(at, tip(at, drift), false);
             assert!((back.towards - towards).abs() < 1e-3 && (back.speed - speed).abs() < 0.011, "{back:?}");
         }

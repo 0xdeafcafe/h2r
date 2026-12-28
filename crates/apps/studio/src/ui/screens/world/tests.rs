@@ -756,6 +756,13 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
         }
         assert!(h.scene.find("pane-world-fog>###fog-height").is_err(), "the level's mist has its own numbers");
         assert!(h.scene.find("pane-world-fog>##fog-add-mist").is_ok(), "the list's +");
+        assert_eq!(app.fog.within, None);
+        h.step(app, &Step::Move("pane-world-fog>###fog-place-sight".into())).unwrap();
+        frames(h, app, 2);
+        assert_eq!(app.fog.within, Some(app.placed_mist().unwrap().sight.at(12.0)), "the picture has a ring that wide");
+        h.step(app, &Step::Move("pane-world-fog>###fog-edge".into())).unwrap();
+        frames(h, app, 2);
+        assert_eq!(app.fog.within, None);
         app.fog.placing.pick(None);
         press(h, app, "pane-world-level>###level-mist-mist-1");
         assert_eq!(app.placed_mist().map(|p| p.id.as_str()), Some("mist-1"), "its row in the level's tree picks it");

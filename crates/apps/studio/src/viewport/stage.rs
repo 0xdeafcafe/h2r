@@ -183,6 +183,9 @@ pub(crate) trait Fogs {
     fn set_sight(&mut self, far: f32);
     /// A distance the Fog pane's curve is pointed at.
     fn ringed(&self) -> Option<f32>;
+    /// How far one sees in the mist in hand while that is pointed at, and the
+    /// place the pointer last was on the ground, else the mist's middle.
+    fn within(&self) -> Option<(Option<Vec3>, f32)>;
     /// How the patches of the mist in hand go by, and where in it that is
     /// shown; `None` for the mist over all of the level, and all of it `None`
     /// for mist that is even.

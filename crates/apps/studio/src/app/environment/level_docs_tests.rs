@@ -154,6 +154,32 @@ fn fog_now(app: &App) -> (Vec<sky_edit::Fog>, Option<LevelMist>) {
 }
 
 #[test]
+fn mist_with_the_wind_goes_along_when_the_wind_is_changed_and_that_is_one_step() {
+    let t = Temp::new("fog-wind");
+    let mut app = fogged(&t);
+    mist(&mut app);
+    let blows = |app: &mut App, towards: f32, speed: f32| {
+        let wind = sky_edit::air::Wind { towards: towards.into(), speed: speed.into(), ..app.level_sky().unwrap().wind.clone() };
+        app.level_sky_edit(&sky_edit::Op::Wind { wind }).unwrap();
+    };
+    let drift = |app: &App| app.level_mist().unwrap().body.drift;
+    let own = drift(&app);
+    blows(&mut app, 90.0, 2.0);
+    assert_eq!(drift(&app), own, "it goes its own way");
+
+    let mut with = app.level_mist().unwrap().clone();
+    with.body.drift.wind = Some(0.5);
+    app.set_level_mist(Some(with)).unwrap();
+    app.fog_let_go();
+    assert_eq!((drift(&app).towards, drift(&app).speed), (90.0, 1.0));
+    blows(&mut app, 45.0, 4.0);
+    assert_eq!((drift(&app).towards, drift(&app).speed), (45.0, 2.0));
+    app.dispatch(Action::Undo);
+    assert_eq!((drift(&app).towards, drift(&app).speed), (90.0, 1.0), "the wind and the mist are one step");
+    assert_eq!(app.level_wind(), Some([90.0, 2.0]));
+}
+
+#[test]
 fn undo_with_the_fog_tool_takes_the_air_and_the_mist_in_the_order_they_were_changed() {
     let t = Temp::new("fog-order");
     let mut app = fogged(&t);
