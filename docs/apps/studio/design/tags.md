@@ -3,7 +3,7 @@
 Status: Built. The tag document: a form with one value column, its search, its
 bytes, the panes beside it, and its **Drive**, **Fire** and **Damage** in the
 running game.
-Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/tag_preview.rs`, `crates/apps/studio/src/ui/kit/form/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
+Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/place.rs`, `crates/tools/try-range/src/lib.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/tag_preview.rs`, `crates/apps/studio/src/ui/kit/form/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
 Switch: none.
 
 ```text
@@ -278,7 +278,7 @@ Ending the trial closes the range game, releases the temporary map and
 restores the editor camera. A previous game session ends when the range
 starts.
 
-`play/try_it/course.rs` builds an 80 by 60 floor, ramp, slope, drop, bumps,
+`course.rs` of [try-range](../../../tools/try-range/try-range.md) builds an 80 by 60 floor, ramp, slope, drop, bumps,
 wall and targets. The same brushes supply the visible faces and collision.
 The slope climbs at 15 degrees to a deck that ends in a 5 unit drop. The
 player starts facing the targets. They stand further apart for a vehicle,
@@ -322,7 +322,7 @@ restart, including list and resource changes. End the trial and choose
 
 ### Open level
 
-`play/try_it/stage.rs` lays temporary instances above the open level near
+`play/try_it/place.rs` lays temporary instances above the open level near
 the World camera or a player start. If space or collision is unavailable,
 the player uses the ground. **Ramp** and **Slope** are off and **Drop**
 lets go from 5 units up. Studio removes the stage and restores the player's

@@ -20,7 +20,7 @@ pub struct Gated {
 pub const GATED: &[Gated] = &[
     Gated {
         name: "Level checks",
-        why: "the checks start games of their own and drive them over the desktop's link, which the game in the page does not have",
+        why: "the checks start games of their own, one after another, and the page runs one: the level you play",
         instead: "press Play and walk the level, or open Level checks in ick",
     },
     Gated {
@@ -60,7 +60,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "A plan drawn for a block-out, and a block-out that follows you as you draw while you walk it",
-        why: "a plan is made into shapes by a program that runs beside Studio, and the game in the page takes edits only as it starts",
+        why: "a plan is made into shapes by a program that runs beside Studio, and the game in the page takes new shapes only as it starts",
         instead: "Tools > Block-out draws the shapes themselves, Build puts them in the level, and Play walks it",
     },
     Gated {
@@ -95,8 +95,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Whether a level is ready to play, and where its bots can walk",
-        why: "both come from the bots' own code, which is not in the page",
-        instead: "press Play and walk it",
+        why: "the desktop reads the whole level's shape for it in the background, which the page does not do",
+        instead: "press Play and walk it, or play a round with bots, who find their way for themselves",
     },
     Gated {
         name: "What agents leave for you to review, and looks made from a concept",
@@ -149,9 +149,9 @@ pub const GATED: &[Gated] = &[
         instead: "File > Export map for the original Xbox does it when you ask, and lists the same things before you save the file",
     },
     Gated {
-        name: "Bots, Forge, and a game that runs elsewhere",
-        why: "bots join over a network a page has no sockets for, and a page cannot reach a game on this computer or a device",
-        instead: "Play starts the open level in the page itself, with you in it",
+        name: "Forge, a match of bots alone, and a game that runs elsewhere",
+        why: "the game in the page plays the open level as a walk, a round or by itself, and a page cannot reach a game on this computer or a device",
+        instead: "Play starts the open level in the page itself, with you and up to 15 bots in it",
     },
     Gated {
         name: "Profiler",
@@ -209,9 +209,9 @@ pub const GATED: &[Gated] = &[
         instead: "the same methods answer inside the page",
     },
     Gated {
-        name: "Console",
-        why: "Game commands, Terminal and Director go over the desktop's link to a game, which the game in the page does not have",
-        instead: "the Log pane shows what was said and done",
+        name: "Terminal and Director",
+        why: "a page has no shell, and the Director leads a game over the desktop's link",
+        instead: "the Console runs commands in the game that plays, and the Log pane shows what was said and done",
     },
     Gated {
         name: "Recording a sound",

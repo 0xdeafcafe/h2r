@@ -1,4 +1,4 @@
-# Game agent connections and wire format
+`cheat.*`, `player.*`, `bots.*` |# Game agent connections and wire format
 
 Status: Built. The client and server use JSON-RPC to exchange requests, replies and game stamps.
 Code: `crates/extensions/agent-proto`, `crates/extensions/agent`.
