@@ -173,6 +173,15 @@ pub(crate) struct Inks {
     pub picked: [f32; 4],
 }
 
+/// How the asset stage shows its model over the ground.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Surface {
+    #[default]
+    Opaque,
+    Triangles,
+    SeeThrough,
+}
+
 fn bytes(ink: [f32; 4]) -> [u8; 4] {
     ink.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
@@ -355,6 +364,10 @@ impl Body {
     /// The pieces, each in its own pictures and lit from the eye, on the
     /// squares of the ground.
     pub(crate) fn picture(&self, camera: &Camera, size: [u32; 2], inks: Inks) -> Canvas {
+        self.picture_as(camera, size, inks, Surface::Opaque)
+    }
+
+    pub(crate) fn picture_as(&self, camera: &Camera, size: [u32; 2], inks: Inks, surface: Surface) -> Canvas {
         let mut canvas = Canvas::new(size, BACKGROUND);
         let (w, h) = (canvas.width as f32, canvas.height as f32);
         let on = |p: Vec3| project(camera, w / h, p).map(|(uv, d)| [uv[0] * w, uv[1] * h, d]);
@@ -371,6 +384,8 @@ impl Body {
                 }
             }
         }
+        let background = (surface == Surface::SeeThrough).then(|| canvas.rgba.clone());
+        let edges = (surface == Surface::Triangles).then(|| bytes(crate::ui::kit::tokens::MESH_EDGE));
         let forward = camera.forward();
         for (n, piece) in self.pieces.iter().enumerate() {
             let mesh = piece.placed();
@@ -383,10 +398,10 @@ impl Body {
                 let across = math::cross(math::sub(p[1], p[0]), math::sub(p[2], p[0]));
                 let light = 0.35 + 0.65 * math::dot(math::normalize(across), forward).abs().min(1.0);
                 let light = if light.is_finite() { light } else { 0.35 };
-                let material = t.material.and_then(|m| piece.materials.get(m as usize));
+                let material = (surface != Surface::Triangles).then(|| t.material.and_then(|m| piece.materials.get(m as usize))).flatten();
                 let colour = material.map_or(PLAIN, |m| m.colour);
                 let picture = material.and_then(|m| m.picture.as_ref()).filter(|_| mesh.uvs.len() == mesh.positions.len());
-                canvas.triangle_with([a, b, c], |share| {
+                canvas.triangle_preview([a, b, c], camera.ortho.is_none(), edges, |share| {
                     let mut rgb = [0, 1, 2].map(|k| colour[k]);
                     if let Some(pic) = picture {
                         let at = [0, 1].map(|k| (0..3).map(|i| mesh.uvs[v[i]][k] * share[i]).sum::<f32>());
@@ -401,6 +416,9 @@ impl Body {
                     })
                 });
             }
+        }
+        if let Some(background) = background {
+            canvas.reveal_background(&background, 0.55);
         }
         canvas
     }

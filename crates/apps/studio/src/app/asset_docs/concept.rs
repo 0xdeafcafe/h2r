@@ -294,15 +294,32 @@ impl App {
         Ok(kept)
     }
 
-    fn asset_read_picture(&self, path: &Path) -> Result<(Vec<u8>, bool), String> {
+    fn asset_read_picture(&self, path: &Path, from_game: bool) -> Result<(Vec<u8>, bool), String> {
         let bytes = read_reference(path)?;
         let origin = self.picture_file_origin(path);
-        Ok((bytes.clone(), origin != Origin::Own || content::disc_mark::holds(&bytes)))
+        use super::super::asset_maker::picture_references::provenance_has_halo;
+        let derived = [Some(path.with_extension("provenance.json")), path.parent().map(|dir| dir.join("make-picture.json"))]
+            .into_iter().flatten().any(|sidecar| std::fs::read(sidecar).is_ok_and(|bytes| provenance_has_halo(&bytes)));
+        let protected = origin != Origin::Own || content::disc_mark::holds(&bytes);
+        // An imported disc picture keeps its mark even if the original
+        // path was its only protection. A generated drawing gets a sidecar.
+        let bytes = if protected && !derived && !content::disc_mark::holds(&bytes) {
+            let (w, h, rgba) = decode(&bytes)?;
+            let png = bitmap_edit::encode_png(w, h, &rgba).map_err(|why| why.to_string())?;
+            marked_picture(&png)?
+        } else {
+            bytes
+        };
+        Ok((bytes, from_game || protected || derived))
     }
 
     /// A picture of the person's own, picked as the concept. Its place.
     pub(crate) fn asset_own_picture(&mut self, id: u64, path: &Path) -> Result<usize, String> {
-        let (bytes, disc) = self.asset_read_picture(path)?;
+        self.asset_import_picture(id, path, false)
+    }
+
+    pub(crate) fn asset_import_picture(&mut self, id: u64, path: &Path, from_game: bool) -> Result<usize, String> {
+        let (bytes, disc) = self.asset_read_picture(path, from_game)?;
         let picture = self.asset_put_picture(id, "concept", &bytes, disc)?;
         let at = self.asset_change(id, "Own picture", |a| {
             a.concept.way = Way::Import;
@@ -317,7 +334,7 @@ impl App {
 
     /// A picture of the person's own as the colours of `material`. Its file.
     pub(crate) fn asset_colour(&mut self, id: u64, material: &str, path: &Path) -> Result<String, String> {
-        let (bytes, disc) = self.asset_read_picture(path)?;
+        let (bytes, disc) = self.asset_read_picture(path, false)?;
         let picture = self.asset_put_picture(id, "materials", &bytes, disc)?;
         let kept = picture.clone();
         self.asset_change(id, "Colours of a material", |a| {
@@ -329,12 +346,16 @@ impl App {
 
     /// The model sheet from a file of the person's own.
     pub(crate) fn asset_own_sheet(&mut self, id: u64, path: &Path) -> Result<String, String> {
-        let (bytes, disc) = self.asset_read_picture(path)?;
+        self.asset_import_sheet(id, path, false)
+    }
+
+    pub(crate) fn asset_import_sheet(&mut self, id: u64, path: &Path, from_game: bool) -> Result<String, String> {
+        let (bytes, disc) = self.asset_read_picture(path, from_game)?;
         self.asset_put_sheet(id, &bytes, disc)
     }
 
     pub(crate) fn asset_like_file(&mut self, id: u64, path: &Path) -> Result<(), String> {
-        let (bytes, disc) = self.asset_read_picture(path)?;
+        let (bytes, disc) = self.asset_read_picture(path, false)?;
         let picture = self.asset_put_picture(id, "like", &bytes, disc)?;
         self.asset_like(id, picture)
     }

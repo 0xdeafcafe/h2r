@@ -311,6 +311,15 @@ impl App {
     }
 
     pub fn start_job(&mut self, key: &str, params: &Value) -> Result<u64, String> {
+        self.start_job_from(key, params, false)
+    }
+
+    /// Only a press on the asset's Model page can grant this use of its pictures.
+    pub(super) fn start_asset_model_in_window(&mut self, params: &Value) -> Result<u64, String> {
+        self.start_job_from("asset-model", params, true)
+    }
+
+    fn start_job_from(&mut self, key: &str, params: &Value, window: bool) -> Result<u64, String> {
         let spec = CATALOG
             .iter()
             .find(|spec| spec.key == key)
@@ -382,7 +391,7 @@ impl App {
             }
             catalog::Action::Model => {
                 let id = self.jobs.last_id;
-                let task = super::asset_model_ai::Work::start(self, id, params)?;
+                let task = super::asset_model_ai::Work::start(self, id, params, window)?;
                 Ok(Box::new(task))
             }
             catalog::Action::Studio(method) => {

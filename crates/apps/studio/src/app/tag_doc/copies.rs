@@ -274,6 +274,9 @@ impl TagDoc {
             c.filed = true;
         }
         for step in self.undo.iter_mut().chain(&mut self.redo) {
+            if step.brought.is_some() {
+                continue;
+            }
             // The names in a tag made of a file are its own to keep.
             if step.made.iter().any(|(t, c)| t.id == id && c.like == id) {
                 step.strings.clear();

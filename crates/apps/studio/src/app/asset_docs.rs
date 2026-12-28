@@ -22,6 +22,7 @@ use super::shell::Doc;
 
 mod concept;
 mod joins;
+mod marks;
 mod model;
 mod things;
 
@@ -74,6 +75,9 @@ pub enum AssetAction {
     ModelApart(u64),
     /// Marks where the model says they are, all of them again.
     Guess(u64),
+    MarksCopy { id: u64, from: String },
+    DamageFile { id: u64, state: asset_flow::Hurt, path: PathBuf },
+    AttachmentFile { id: u64, step: StepId, when: String, path: PathBuf },
     /// Put a fault right.
     Mend { id: u64, fix: Fix },
     /// Put right all a step can by itself.
@@ -90,6 +94,11 @@ pub struct Open {
     pub step: StepId,
     /// Only the steps with something missing show in the tree.
     pub missing_only: bool,
+    pub(crate) perspective: bool,
+    pub(crate) show_triangles: bool,
+    pub(crate) see_through: bool,
+    pub(crate) model_focus: Option<String>,
+    pub(crate) damage_preview: Option<asset_flow::Hurt>,
     /// The model's file as it was read, or why it was not.
     model: Option<(String, Result<Arc<Loaded>, String>)>,
     /// Pieces put together for the model, while they are.
@@ -313,6 +322,11 @@ impl App {
             history,
             step: StepId::Concept,
             missing_only: false,
+            perspective: true,
+            show_triangles: false,
+            see_through: false,
+            model_focus: None,
+            damage_preview: None,
             model: None,
             build: None,
             looks_at,
@@ -429,6 +443,9 @@ impl App {
     /// Closes its tab: what is still being made for it stops.
     pub(super) fn asset_close(&mut self, id: u64) {
         let _ = self.asset_stop_pictures(id);
+        if self.asset_ai_work(id).is_some() {
+            let _ = self.asset_model_ai_stop();
+        }
         self.asset_docs.close(id);
     }
 
@@ -484,6 +501,7 @@ impl App {
             A::Make { .. } | A::Open { .. } => None,
             A::Save(id) | A::Sheet(id) | A::StopPictures(id) | A::ModelBuilt(id) | A::ModelAi(id) | A::ModelAiStop(id) | A::ModelTurn(id) | A::ModelApart(id) | A::Guess(id) | A::TryIt(id) => Some(*id),
             A::Step { id, .. } | A::Edit { id, .. } | A::Pictures { id, .. } | A::OwnPicture { id, .. } | A::LikeFile { id, .. } | A::Like { id, .. } | A::OwnSheet { id, .. } | A::Colour { id, .. } | A::Scale { id, .. } | A::MendAll { id, .. } | A::ModelFile { id, .. } | A::Mend { id, .. } => Some(*id),
+            A::MarksCopy { id, .. } | A::DamageFile { id, .. } | A::AttachmentFile { id, .. } => Some(*id),
         };
         let done = match action {
             A::Make { package, name, kind, start } => self.asset_make(&package, &name, kind, start).map(drop),
@@ -507,6 +525,9 @@ impl App {
             A::ModelTurn(id) => self.asset_model_turned(id),
             A::ModelApart(id) => self.asset_apart(id).map(drop),
             A::Guess(id) => self.asset_guess(id, true),
+            A::MarksCopy { id, from } => self.asset_marks_copy(id, &from),
+            A::DamageFile { id, state, path } => self.asset_damage_file(id, state, &path).map(drop),
+            A::AttachmentFile { id, step, when, path } => self.asset_attachment_file(id, step, &when, &path).map(drop),
             A::Mend { id, fix } => self.asset_mend(id, &fix),
             A::MendAll { id, step } => self.asset_mend_all(id, step).map(drop),
             A::TryIt(id) => self.asset_try(id),

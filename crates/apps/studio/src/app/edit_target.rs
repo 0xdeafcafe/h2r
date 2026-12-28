@@ -240,8 +240,19 @@ fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<FiledCo
         let name = |id: TagId| edit_lines::tag_ref(doc, id).ok_or("the map gives the tag no path");
         let (tag, like) = (name(id)?, name(copied.like)?);
         let path = tag.split_once(':').map_or(tag.as_str(), |(_, path)| path);
-        if list.iter().any(|p| p.new.is_some() && p.tag.eq_ignore_ascii_case(&tag)) {
-            return Err(format!("the package makes {tag} already"));
+        if let Some(patch) = list.iter_mut().find(|p| p.new.is_some() && p.tag.eq_ignore_ascii_case(&tag)) {
+            let Some(mesh) = mesh.filter(|m| m.vehicle() == Some(id)) else {
+                return Err(format!("the package makes {tag} already"));
+            };
+            let new = patch.new.as_mut().filter(|n| n.is_mesh()).ok_or_else(|| format!("the package makes {tag} another way"))?;
+            let digest = content_hash::Sha256::of(&mesh.glb);
+            let file = format!("models/vehicle-{digest}.glb");
+            new.source = file.clone();
+            out.files.push((file, mesh.glb.clone()));
+            out.tags.extend(mesh.all_tags().filter_map(|(_, _, id)| {
+                doc.copied(*id).filter(|c| !c.filed).map(|_| (*id, patch.id.clone()))
+            }));
+            continue;
         }
         let new = next_id(list);
         let brought = match mesh {

@@ -12,7 +12,7 @@ use mesh_recipe::{SheetViews, steps};
 use serde_json::{Value, json};
 
 use super::activity::Amount;
-use super::asset_maker::picture_references::read_reference;
+use super::asset_maker::picture_references::{provenance_has_halo, read_reference};
 use super::rush_session::Harness;
 use super::{App, package_doc, rush_run};
 use crate::asset_maker::references::Origin;
@@ -39,6 +39,10 @@ pub struct State {
 }
 
 impl State {
+    pub(super) fn running(&self) -> bool {
+        self.status == "running"
+    }
+
     pub(super) fn activity(&self, id: u64) -> Option<(&str, Amount, Option<&'static str>)> {
         if self.id != Some(id) || self.status != "running" {
             return None;
@@ -57,14 +61,9 @@ impl State {
 }
 
 impl App {
-    /// Build it with AI on the Model page. The job number also works with job.stop.
-    pub fn asset_model_build(&mut self, asset: &str) -> Result<Value, String> {
-        self.start_job("asset-model", &json!({"asset":asset}))?;
-        Ok(self.asset_model_ai.json())
-    }
-
     pub fn asset_model_state(&mut self) -> Value {
         self.poll_jobs();
+        self.asset_model_ai_turn();
         self.asset_model_ai.json()
     }
 
@@ -128,20 +127,28 @@ fn snapshot(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-fn picture(app: &App, dir: &Path, file: &str) -> Result<Vec<u8>, String> {
+fn picture(app: &App, dir: &Path, file: &str, sends: bool, window: bool) -> Result<Vec<u8>, String> {
     let path = path(dir, file)?;
     let bytes = read_reference(&path)?;
-    if app.picture_file_origin(&path) != Origin::Own || content::disc_mark::holds(&bytes) {
-        return Err(format!("Choose an original picture for {file}. Pictures from the disc stay on this machine"));
+    if sends && content::disc_mark::holds(&bytes) {
+        return Err(format!("ai.disc_upload: {file} is a picture of the game. Use a concept or sheet made from it"));
+    }
+    if sends && app.picture_file_origin(&path) != Origin::Own {
+        let derived = fs::read(path.with_extension("provenance.json"))
+            .is_ok_and(|bytes| provenance_has_halo(&bytes));
+        if !derived || !window {
+            return Err(format!("ai.disc_upload: {file} uses pictures of the game. Press AI from the concept in the window to use a concept or sheet made from those pictures"));
+        }
     }
     Ok(bytes)
 }
 
 impl Work {
-    pub fn start(app: &mut App, id: u64, params: &Value) -> Result<Self, String> {
+    pub fn start(app: &mut App, id: u64, params: &Value, window: bool) -> Result<Self, String> {
         if app.asset_model_ai.status == "running" {
             return Err("Stop the current model build or let it finish first".into());
         }
+        app.asset_model_ai_turn();
         let name = params["asset"].as_str().ok_or("Choose an asset")?;
         if !asset_flow::doc::is_name(name) { return Err("Give the asset's name in the package".into()); }
         let data = app.data_root();
@@ -149,13 +156,19 @@ impl Work {
             .ok_or("Choose a local package for the asset")?;
         let directory = package_doc::local_dir(&data, &package).map_err(|e| e.to_string())?
             .canonicalize().map_err(|e| e.to_string())?;
-        let source = params["source"].as_str().unwrap_or_else(|| app.imagegen.source_name());
+        let source = params["source"].as_str().unwrap_or_else(|| {
+            if app.imagegen.source_name() == "claude" { "claude" } else { "codex" }
+        });
         let agent = match source {
             "codex" => Some(Harness::Codex),
             "claude" => Some(Harness::Claude),
             "recipe" => None,
             _ => return Err("Choose codex, claude or recipe".into()),
         };
+        let recipe_path = params["recipe"].as_str();
+        if agent.is_some() && recipe_path.is_some() {
+            return Err("Choose the recipe source to use a local YAML file".into());
+        }
         let file = format!("assets/{name}/asset.yaml");
         let text = snapshot(&directory, &file)?.ok_or_else(|| format!("Save {name} in {package} first"))?;
         let asset: Asset = serde_yaml_ng::from_slice(&text).map_err(|e| format!("{file}: {e}"))?;
@@ -163,17 +176,30 @@ impl Work {
         if name != asset.name { return Err(format!("{file} describes another asset")); }
         let mut before = BTreeMap::from([(file, Some(text))]);
         let drawing = asset.concept.sheet.as_ref().ok_or("Make the four-view model sheet first")?;
-        let sheet = picture(app, &directory, &drawing.picture)?;
+        if drawing.scale <= 0.0 {
+            return Err("Mark a known length on the model sheet first".into());
+        }
+        let sheet = picture(app, &directory, &drawing.picture, agent.is_some(), window)?;
         before.insert(drawing.picture.clone(), Some(sheet.clone()));
         let (concept, recipe) = if agent.is_some() {
             let picked = asset.picture().ok_or("Pick a concept picture first")?;
-            let bytes = picture(app, &directory, &picked.picture)?;
+            let bytes = picture(app, &directory, &picked.picture, true, window)?;
             before.insert(picked.picture.clone(), Some(bytes.clone()));
             (Some(bytes), None)
         } else {
-            let file = asset.model.recipe.as_deref().ok_or("This model has no saved recipe")?;
-            let bytes = snapshot(&directory, file)?.ok_or_else(|| format!("The recipe {file} is missing"))?;
-            before.insert(file.to_owned(), Some(bytes.clone()));
+            let bytes = if let Some(file) = recipe_path {
+                let file = Path::new(file);
+                let meta = fs::metadata(file).map_err(|why| format!("Reading the recipe {}: {why}", file.display()))?;
+                if !meta.is_file() || meta.len() > ::workspace::MAX_FILE_BYTES {
+                    return Err("Choose a YAML file small enough for the package".into());
+                }
+                fs::read(file).map_err(|why| format!("Reading the recipe {}: {why}", file.display()))?
+            } else {
+                let file = asset.model.recipe.as_deref().ok_or("This model has no saved recipe")?;
+                let bytes = snapshot(&directory, file)?.ok_or_else(|| format!("The recipe {file} is missing"))?;
+                before.insert(file.to_owned(), Some(bytes.clone()));
+                bytes
+            };
             (None, Some(String::from_utf8(bytes).map_err(|_| "Save the recipe as UTF-8 YAML")?))
         };
         let folder = next_folder(&directory, &asset)?;
@@ -193,6 +219,7 @@ impl Work {
             source: source.into(), step: "Reading the model sheet".into(), stop: stop.clone(),
             limit: if agent.is_some() { TRIES } else { 1 }, ..Default::default()
         };
+        app.asset_model_started();
         Ok(Self { rx, stop, before, directory, by: super::package_journal::by() })
     }
 

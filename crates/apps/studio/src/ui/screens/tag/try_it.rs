@@ -426,6 +426,22 @@ fn picture(cx: &mut Cx<'_, '_>, room: [f32; 2], live: bool) -> Result<Option<(Te
     Ok(texture.map(|texture| (texture, shape)))
 }
 
+/// Draw the active trial in another document that owns the same subject.
+pub(in crate::ui::screens) fn show_trial_game(cx: &mut Cx<'_, '_>, area: Area, tag: TagId) -> Result<bool, String> {
+    let Some((kind, active)) = cx.app.pairing.trying.on else { return Ok(false) };
+    if active != tag {
+        return Ok(false);
+    }
+    let live = cx.app.pairing.trying.live && !cx.app.pairing.trying.leaving;
+    cx.app.pairing.trying.seen();
+    if let Some(frame) = picture(cx, area.size(), live)? {
+        game(cx, area, frame, kind, true);
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 /// Only interpret the picture against the very map its handles belong to.
 pub(in crate::ui::screens) fn targets(app: &App, tag: Option<TagId>) -> Option<(u64, Vec<u32>)> {
     let sample = app.pairing.shown.as_ref()?;
@@ -551,6 +567,11 @@ fn gear_and_wheels(drive: try_it::DriveTelemetry) -> String {
 
 fn chip_width(ui: &Ui, icon: Option<Icon>, words: &str) -> f32 {
     2.0 * space::WORD + ui.calc_text_size(words)[0].ceil() + icon.map_or(0.0, |_| size::ICON + space::ICON)
+}
+
+pub(in crate::ui::screens) fn stage_fact(ui: &Ui, area: Area, icon: Icon, words: &str) {
+    let width = chip_width(ui, Some(icon), words);
+    picture_fact(ui, area.inset(Stick::TopLeft, [width, size::CHIP], Pad::all(space::word())), Some(icon), words);
 }
 
 fn picture_fact(ui: &Ui, area: Area, icon: Option<Icon>, words: &str) {

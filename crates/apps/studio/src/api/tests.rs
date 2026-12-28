@@ -3169,6 +3169,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e)) if d.name == m::TRAIN_PLAY && e.code == code::REFUSED => {}
             // A box is not a vehicle yet, and says what it lacks (`asset_flow_tests`).
             (None, Err(e)) if d.name == "asset.try" && e.code == code::REFUSED => {}
+            // The fixture has a model and no installed Warthog to copy.
+            (None, Err(e)) if d.name == "asset.marks.copy" && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             // No run was left unended here (`gate1_tests` offers a safe start).

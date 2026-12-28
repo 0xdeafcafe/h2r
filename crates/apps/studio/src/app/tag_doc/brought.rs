@@ -159,6 +159,15 @@ impl TagDoc {
         self.loaded.as_ref()?.brought.as_ref()
     }
 
+    pub(crate) fn brought_reserved(&self) -> usize {
+        self.brought().into_iter()
+            .chain(self.redo.iter().flat_map(|step| step.brought_append.iter()))
+            .flat_map(|map| &map.models)
+            .flat_map(Brought::all_tags)
+            .map(|(_, _, id)| id.index() + 1)
+            .max().unwrap_or_default()
+    }
+
     /// The model `id` is one of the tags of, when it was brought in.
     pub(crate) fn brought_as(&self, id: TagId) -> Option<&Brought> {
         self.copied(id).filter(|c| c.like == id)?;
@@ -170,10 +179,35 @@ impl TagDoc {
     /// `map` stays when it is undone, for the redo. With `filed` a package
     /// makes them, and there is no step.
     pub(crate) fn lay_brought(&mut self, map: BroughtMap, set: &TagSet, raw: &[u32], first: usize, filed: bool) -> Result<(), String> {
-        let models = map.models.get(first..).filter(|m| !m.is_empty()).ok_or("there is no model to bring in")?;
+        self.lay_brought_models(map, set, raw, first, filed, None)
+    }
+
+    pub(crate) fn replace_brought(&mut self, map: BroughtMap, set: &TagSet, raw: &[u32], index: usize) -> Result<(), String> {
+        let before = self.brought().cloned().ok_or("There is no vehicle to replace")?;
+        self.lay_brought_models(map, set, raw, index, false, Some(before))
+    }
+
+    fn lay_brought_models(
+        &mut self,
+        map: BroughtMap,
+        set: &TagSet,
+        raw: &[u32],
+        first: usize,
+        filed: bool,
+        before: Option<Arc<BroughtMap>>,
+    ) -> Result<(), String> {
+        let end = if before.is_some() { first + 1 } else { map.models.len() };
+        let models = map.models.get(first..end).filter(|m| !m.is_empty()).ok_or("there is no model to bring in")?;
         let id = models[0].root().ok_or("it has no model")?;
         let verb = if models[0].vehicle().is_some() { "compile" } else { "bring in" };
         let label = format!("{verb} {}", models[0].path);
+        let replaced: Vec<_> = before.iter().flat_map(|m| {
+            let old = &m.models[first];
+            old.tags.iter().chain(old.loaned.iter().filter(|(_, _, id)| {
+                !map.models.iter().any(|m| m.all_tags().any(|(_, _, kept)| kept == id))
+            }))
+        }).filter_map(|(_, _, id)| Some((self.tag(*id)?.clone(), self.copied(*id)?))).collect();
+        let goes = |id| replaced.iter().any(|(t, _)| t.id == id);
         let mut tags: Vec<_> = models.iter().flat_map(|m| m.tags.iter().map(|tag| (tag, false))).collect();
         let mut loans = HashSet::new();
         for loan @ (group, name, id) in models.iter().flat_map(|m| &m.loaned) {
@@ -182,7 +216,9 @@ impl TagDoc {
             }
         }
         for ((group, name, id), _) in &tags {
-            if self.tag(*id).is_some() || self.tags().iter().any(|t| t.group == *group && t.name.eq_ignore_ascii_case(name)) {
+            if self.tag(*id).is_some_and(|t| !goes(t.id))
+                || self.tags().iter().any(|t| !goes(t.id) && t.group == *group && t.name.eq_ignore_ascii_case(name))
+            {
                 return Err(format!("there is a tag {name} already"));
             }
         }
@@ -212,12 +248,20 @@ impl TagDoc {
         l.ext.resize((base - l.ext_base) as usize, 0);
         l.ext.extend(bytes);
         l.new_strings.extend(strings.iter().cloned());
+        for (old, _) in &replaced {
+            l.drop_copy(old.id);
+        }
         for m in &made {
             l.add_copy(m.clone());
         }
-        l.brought = Some(Arc::new(map));
+        let map = Arc::new(map);
+        l.brought = Some(map.clone());
         if !filed {
-            let step = Step { label, shape: true, made, strings, ..Step::default() };
+            let brought_append = before.is_none().then(|| map.clone());
+            let step = Step {
+                label, shape: true, made, gone: replaced, strings, brought_append,
+                brought: before.map(|before| (before, map)), ..Step::default()
+            };
             self.changed_tag_step(id, &step);
             self.push_step(id, step);
         }

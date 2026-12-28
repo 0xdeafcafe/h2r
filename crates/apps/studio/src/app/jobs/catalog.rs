@@ -247,7 +247,7 @@ pub const CATALOG: &[JobSpec] = &[
             optional("levels", "Only these levels of a Halo or Halo 3 source, by map name, comma separated"),
         ],
     ),
-    job("asset-model", "Build it with AI", Action::Model, &[arg("asset", "Asset name"), optional("package", "Local package ID"), optional("source", "codex, claude or recipe")]),
+    job("asset-model", "Build it with AI", Action::Model, &[arg("asset", "Asset name"), optional("package", "Local package ID"), optional("source", "codex, claude or recipe"), optional("recipe", "Local YAML recipe file")]),
     job("h2-help", "h2 command help", Child(&["--help"]), &[]),
 ];
 

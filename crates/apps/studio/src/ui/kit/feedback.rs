@@ -115,6 +115,11 @@ fn picture_job_is_centred_clear_of_the_foot() {
 /// A cancellable job over a live picture. Its own child takes the press
 /// before the model behind it can pick a surface or begin a drag.
 pub(crate) fn picture_job(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, stop: Button<'_>) -> bool {
+    picture_job_at(ui, [x, y, w, h], words, None, stop)
+}
+
+/// A cancellable job that can show how many of its steps have finished.
+pub(crate) fn picture_job_at(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, done: Option<f32>, stop: Button<'_>) -> bool {
     let mut pressed = false;
     let job = job_bounds(Area::new([x, y], [w, h]));
     job.overlay_controls(ui, "##picture-job", |area| {
@@ -128,7 +133,7 @@ pub(crate) fn picture_job(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, stop: Bu
         if width > 0.0 {
             let ([left, top], [_, bottom]) = content.corners();
             text(ui, &dl, left, top, size::BODY_LINE, width, t::TEXT, words);
-            progress_at(ui, [left, bottom - PROGRESS_HEIGHT], [left + width, bottom], None);
+            progress_at(ui, [left, bottom - PROGRESS_HEIGHT], [left + width, bottom], done);
         }
         button.draw(ui, |slot| pressed = stop.beside_field().width(slot.width()).show(ui));
     });
