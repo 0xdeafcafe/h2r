@@ -22,7 +22,6 @@ work. How it looks is in [design/start.md](design/start.md).
 |  The guide ... | Getting started           steps, Open      |               |
 |                |  ten cards, five across                    | What's new    |
 | disc    Games  |                                            |               |
-| [x] Show Home  |                                            |               |
 +----------------+--------------------------------------------+---------------+
 ```
 
@@ -43,7 +42,6 @@ together so the disc and the checkbox stay within reach.
 | **Open: A console, phone or headset** | [Devices](design/devices.md) |
 | **Read** | [The guide](design/guide.md), and every key |
 | The foot | What the levels are read from, and **Games** |
-| **Show Home when ick opens** | An ordinary launch shows Home with the workspace held for **Carry on**. The option is off with fresh settings. Kept in the layout file (`Frame::ini`, `StartHidden`) |
 | **Where you were** | [What was open](#where-you-were). The last level has a large picture even on its own |
 | **Getting started** | Four steps in the heading until all four are complete. **Open** always opens the guide. Each card below has a picture, name and short description. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
 | **Needs you** | [What needs an answer](#needs-attention), each row with its button |
@@ -133,8 +131,23 @@ the levels while they are read, and above them after that
 
 ### What is in front at the start
 
-A start with nothing to reopen shows Home (`App::start_on_home`). Closing
-the last document later leaves the empty document area.
+ick opens on Home every time.
+
+| Start | In front | Behind it |
+|---|---|---|
+| Nothing to reopen | Home (`App::start_on_home`) | |
+| A saved workspace, after a crash too | Home, from the first frame | What was open, as tabs. **Carry on** goes to the page that was in front (`App::back_from_home`) |
+| A saved workspace whose disc or folder is gone | Home, which says what is missing | Nothing: the workspace is [held](#continue) |
+| A restart the person asked for (**Restart to update**) | The page they were on | |
+| A level or file on the command line or double-clicked | That document | |
+| A new visit in the browser | Home | Its tabs |
+| A reload of the browser's tab | The page it was on | |
+
+The tabs load while Home can be used. A page opened meanwhile stays in
+front. Closing the last document later leaves the empty document area.
+
+The Library and the Package are folded to their names while Home is in
+front ([Docking](frame.md#docking)).
 
 ### Where you were
 
@@ -169,8 +182,8 @@ or game, and time. **N more** expands the list and **Fewer** folds it.
 Filtering includes the top item in the results. With no history, up to
 three starter levels appear above **Getting started**. Pictures come from
 the level catalogue or package. A kit icon fills a missing recent preview.
-The model, sound, voice and HUD cards in **Getting started** use the kit’s
-illustrations.
+A card in **Getting started** with no level's picture has
+[the game's own](component-kit.md#the-games-own-pictures) for its kind.
 
 ### Needs attention
 
@@ -217,8 +230,9 @@ Job history stays in Jobs. Agents can read the same list with
 
 ### Continue
 
-**Carry on** opens the session the last run left, held and not applied until
-then (`App::continue_check`, `App::continue_session`). The top names its
+A session is held when it cannot simply be opened behind Home: its disc is
+gone, or it was open in two unexpected exits. **Carry on** opens it, and it is
+not applied until then (`App::continue_check`, `App::continue_session`). The top names its
 level, its source, its tabs and what opens with it. The button's tooltip says
 the check: a level is "checked" only when it is found in the open source, the
 Map Pack, the tag store, or the saved folder's or loose map's own list

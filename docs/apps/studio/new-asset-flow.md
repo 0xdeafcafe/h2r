@@ -63,6 +63,9 @@ effects and sounds (`Asset::borrowed`), and each page names what lends them.
 Lengths in the document are world units, with ahead +X, left +Y and up +Z. The
 pages show metres (`UNITS_PER_METRE`).
 
+In the dialog that starts one, each kind's card has
+[the game's own picture](component-kit.md#the-games-own-pictures).
+
 ## Pictures made from game references
 
 Making pictures runs through the image source in use

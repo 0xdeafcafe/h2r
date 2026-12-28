@@ -705,7 +705,7 @@ and shows while Option is held. An empty state's button takes one through
 | Section line of a page (`start::section`, `section_note`, `section_link`): a title on a band, with a note, a link or tools at the right | The link does it | | Tab |
 | What waits for an answer (`start::Want`): an icon, its words, a note, its button and a second, quieter one | The button does it | | Tab |
 | Under way (`start::Running`): its words, how far, a bar, and a cross when it can be stopped | Shows it; the cross stops it | | Tab |
-| Getting started card (`card::topic`): a picture with one name line and one caption line. A photo and an illustration occupy the same space | Opens its guide | | Return |
+| Getting started card (`card::topic`): a picture with one name line and one caption line. A picture and the plain face occupy the same space | Opens its guide | | Return |
 | Recent work (`start::Was`) with a thumbnail, name and time. Wider rows add the package and what changed | Picks it | The tooltip includes the kind and full details | Return, Up and Down |
 | A step (`start::step_open`): its number or a tick, its words, and what it asks for under them | | | |
 | What is new (`start::news`): its name, a line, one link and a dot until it was looked at | The link does it | | Tab |
@@ -725,6 +725,30 @@ and shows while Option is held. An empty state's button takes one through
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
+
+### The game's own pictures
+
+A card for a kind of thing, not for one thing, has the game's own picture
+(`game_art::GameArt`). It is read off the person's disc on a worker the first
+time a card asks (`App::game_art`, `app/object_pictures/kinds.rs`) and kept with
+the pictures of the Library in the cache folder. None is in the repository, a
+package or the build.
+
+| Kind | Picture | From |
+|---|---|---|
+| Sound | Two loudspeakers | `player_profile\edit_profile`, 2 |
+| Voice line | A headset with its microphone | the same, 3 |
+| HUD | The Chief's helmet | the same, 1 |
+| Film | A television with subtitles | the same, 5 |
+| Game type | The seven game types' marks | `variant_settings\edit_variant`, 3 |
+| Vehicle, weapon | The Warthog, the battle rifle | their models, drawn as the Library's are |
+| Colours | The Warthog's paint | `warthog\bitmaps\chassis` |
+| Level, building, sky | Coagulation, Zanzibar, a dark sky | the pictures of levels in the menus |
+
+With no disc, while one is read, and in the browser, the card has its kind's
+small icon in the middle of the plain face. A card of one vehicle, weapon or
+picture has that until its own picture is there, never another's
+(`GameArt::of`).
 
 ### Steps
 
