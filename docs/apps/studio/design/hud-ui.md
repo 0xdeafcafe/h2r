@@ -103,8 +103,8 @@ nine languages, **Also drawn on**, and the button pictures as pictures.
 |---|---|
 | Halo, Halo 2, Halo 3 | Open the player and current weapon panels from the imported level. Each HUD has its own editing session. |
 | Pieces | Select a widget in the list or picture. Drag or use arrows to move it. Shift moves ten pixels. Properties edits the selected widget. |
-| State and Behaviour | Set the shared preview inputs and inspect the selected piece's visibility and values. |
-| View | Choose one, two or four players, language, word treatment and the panel to edit. |
+| State and Behaviour | Hit and Recharge play on all three HUDs. Pause or drag the playhead to inspect a piece's visibility and values. Stop restores the manual inputs. |
+| View | Choose the window size, one, two or four players, language, word treatment and panel. On a wide screen, Edges follows the window sides and Centred keeps the HUD in a central 4:3 frame. |
 | Weapons | Pick a weapon in the left tab. Its panel stays in the large picture. Drag inside the inset to move the picture or pull a corner to size it. |
 | Picture | Turn the model, adjust lines, size and position, or choose authored art where available or a local transparent PNG. Same in all three HUDs links the fitting. Reset restores the import fitting. |
 | Compare | Hold the same weapon and state in three views. Pick a matching piece and drag it onto another view or use Copy. Look takes artwork, mirroring and sequences or fonts. Whole piece also takes placement, behaviour and references. |
@@ -122,8 +122,9 @@ detach health stops the copy before it changes the destination. An accepted
 copy is one undo step. Compare uses the same fitting as the Weapons tab.
 
 See the [agent calls](../agent-api/agent-api.md#sandbox-and-hud-design)
-and [game boundary](../engine-needs.md). Wide and centred preview controls,
-live hit and recharge playback and direct game holds remain open.
+and [game boundary](../engine-needs.md). Hit and Recharge use local examples.
+Holding an actual frame from the running game needs the game's effect clock
+and active inputs.
 
 ## Which HUD
 

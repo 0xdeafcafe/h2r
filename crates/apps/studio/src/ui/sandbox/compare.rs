@@ -459,7 +459,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
     let [x, y] = ui.cursor_screen_pos();
     let gap = space::icon();
     let width = ((cx.room[0] - 2.0 * gap) / 3.0).floor().max(1.0);
-    let state = &cx.app.hud.state;
+    let state = &super::playback::state(cx.app);
     let frame = Shape::of(cx.app,state.mode).size();
     let aspect = frame[0] / frame[1];
     let height = (cx.room[1] - size::row()).min(width / aspect).max(1.0);
@@ -901,7 +901,7 @@ fn facts(app: &App, game: usize, key: WidgetKey) -> Option<Facts> {
             },
         )
     };
-    let state = &app.hud.state;
+    let state = &super::playback::state(app);
     let visible = !state.gate || hud_edit::state::shown(w.state(), state.masks());
     let inputs = w
         .inputs()

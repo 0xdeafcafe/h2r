@@ -87,8 +87,17 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
     if id == "state" {
         return scroll(ui, "##state", cx.room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([space::FIELD, 0.0]));
+            cx.app.sandbox_design.playback.controls(ui);
+            let frame = super::playback::state(cx.app);
             let current = &cx.app.hud.state;
             let mut next = current.clone();
+            if cx.app.sandbox_design.playback.name().is_some() {
+                let help = "Stop playback to set this value by hand";
+                shown(ui, "clip-shield", "Shield", &format!("{:.0}%", frame.input(16).0 * 100.0), help);
+                shown(ui, "clip-health", "Health", &format!("{:.0}%", frame.input(17).0 * 100.0), help);
+            } else {
+                vitals(ui,game,&mut next);
+            }
             state_strip(ui, game, &mut next);
             if next != *current {
                 cx.actions.push(Action::HudState(Box::new(next)));
@@ -96,6 +105,7 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
         });
     }
 
+    let frame = super::playback::state(cx.app);
     VIEW.with(|view| {
         let view = &mut *view.borrow_mut();
         let Some(session) = cx.app.sandbox_design.sessions.get_mut(game).and_then(Option::as_mut) else {
@@ -124,7 +134,7 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
             let mut selected = None;
             scroll(ui, "##piece-rows", room, || {
                 let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-                selected = piece_rows(ui, session, hud, &cx.app.hud.state, pick, cx.focused, view);
+                selected = piece_rows(ui, session, hud, &frame, pick, cx.focused, view);
             });
             if let Some(key) = selected {
                 cx.app.sandbox_design.pick = Some(key);
@@ -148,7 +158,8 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
                 properties(ui, session, &widget, cx.app.hud.state.mode, view);
             } else {
                 let current = &cx.app.hud.state;
-                if let Some(next) = behaviour(ui, session, &widget, current, view) {
+                if let Some(next) = behaviour(ui, session, &widget, &frame, current, view) {
+                    cx.app.sandbox_design.playback = Default::default();
                     cx.actions.push(Action::HudState(Box::new(next)));
                 }
             }
@@ -600,7 +611,7 @@ fn conditions(widget: &Widget, fields: &[&str]) -> u32 {
         .sum()
 }
 
-fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, view: &mut View) -> Option<HudState> {
+fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, base: &HudState, view: &mut View) -> Option<HudState> {
     let mut reads: Vec<u8> = widget.inputs().into_iter().filter(|n| *n > 1).collect();
     if widget.key.kind == WidgetKind::Bitmap && widget.special() == layout::SPECIAL_SHIELD {
         reads.push(16);
@@ -679,7 +690,7 @@ fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, 
             ("empty", "Empty", 0.0),
         ] {
             if row.show(Button::new(id, label, "Sets this level in the preview")) {
-                let mut to = st.clone();
+                let mut to = base.clone();
                 let (input, field) = if health { (17, &mut to.body) } else { (16, &mut to.shield) };
                 *field = value;
                 to.inputs.remove(&input);
@@ -712,7 +723,7 @@ fn preview_count(ui: &Ui, id: &str, label: &str, does: &str, value: u16, max: u1
     preview_number(ui, id, Tip::new(label, does), &mut count, f32::from(max), "").then_some(count.round() as u16)
 }
 
-fn state_strip(ui: &Ui, game: usize, st: &mut HudState) {
+fn vitals(ui: &Ui, game: usize, st: &mut HudState) {
     let mut shield = st.shield.min(1.0);
     if preview_percent(ui, "shield", "Shield", "How much of the base shield remains", &mut shield, 100.0) {
         st.shield = shield;
@@ -735,6 +746,9 @@ fn state_strip(ui: &Ui, game: usize, st: &mut HudState) {
     if preview_percent(ui, "health", "Health", "How much health remains in the preview", &mut st.body, 100.0) {
         st.inputs.remove(&17);
     }
+}
+
+fn state_strip(ui: &Ui, game: usize, st: &mut HudState) {
     for (id, label, does, count) in [
         ("rounds", "Rounds", "Rounds loaded in the weapon", &mut st.rounds_loaded),
         ("capacity", "Magazine", "How many rounds fit in the magazine", &mut st.magazine),
