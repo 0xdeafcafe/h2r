@@ -252,6 +252,7 @@ impl References {
                 }) {
                     cx.app.maker.ui.said = None;
                 }
+                inset.space(space::icon());
                 inset.put(|width| self.pick.draw(cx, width));
                 inset.space(space::edge());
                 let report = cx.app.make_picture_quote();
