@@ -37,7 +37,7 @@ enum Ask {
     Show(View, Game, Option<String>, Option<String>),
     Open { game: Game, name: String, check: String, play: bool },
     Known { game: Game, name: String, check: String, known: bool },
-    Overview { game: Game, name: String },
+    Overview,
 }
 
 impl Ask {
@@ -48,7 +48,7 @@ impl Ask {
             Self::Show(view, game, level, check) => app.show_play_checks(view, Some(game), level.as_deref(), check.as_deref()),
             Self::Open { game, name, check, play } => app.play_check_visit(game, &name, &check, play),
             Self::Known { game, name, check, known } => app.play_check_mark(game, &name, &check, known),
-            Self::Overview { game, name } => app.play_check_preview(game, &name, None),
+            Self::Overview => app.play_check_route(),
         }
     }
 }

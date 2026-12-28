@@ -144,7 +144,7 @@ impl LevelChecks {
                 (!triggers.iter().any(|r| r.position.is_some())).then_some("The report has no trigger positions")
             });
         if report::actions(ui, foot, "Played · Not reached · Script wait", &[button]).is_some() {
-            ask = Some(Ask::Overview { game: level.game, name: level.name.clone() });
+            ask = Some(Ask::Overview);
         }
 
         if !frames.is_empty() {

@@ -53,6 +53,7 @@ level. A manual retry starts a fresh game at the recorded position.
 | `play_check.open`, `play_check.visit` | Open a saved fault or trial in World. `play:true` starts the game on the level. |
 | `play_check.picture` | Shows a recorded picture by index. A null index returns to the level view. |
 | `play_check.scrub` | Moves to a tick relative to the start of the selected physics trial. The optional `compare` selects Halo 2 or Halo 3 physics. |
+| `play_check.route` | Frames the selected campaign's reported places from above. |
 | `play_check.known` | Mark or clear a known fault, with a step on the editor's undo stack. |
 
 `tour.play_checks {"on":true}` in `h2studio --serve --isolated` supplies

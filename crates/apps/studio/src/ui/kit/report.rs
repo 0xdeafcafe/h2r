@@ -8,6 +8,7 @@ use super::card::{self, Shown};
 use super::feedback::{self, Level};
 use super::icon::{self, Icon};
 use super::layout::{Area, Dock, Edge, Len, Pad, Stick};
+use super::plot::Canvas;
 use super::tokens::{self as t, size, space};
 use super::touch::text;
 use super::words;
@@ -255,7 +256,6 @@ pub(crate) fn traces(
     tick: &mut u64,
 ) {
     use dear_imgui_rs::Key;
-    use super::plot::Canvas;
     let mut dock = Dock::new(ui, area.paint(t::DOCUMENT).pad(Pad::sides(space::EDGE, space::ICON)));
     let caption = dock.cut(Edge::Left, Len::Is(112.0));
     line(ui, caption, t::LABEL, name);

@@ -126,6 +126,24 @@ impl App {
         Ok(())
     }
 
+    pub(crate) fn play_check_route(&mut self) -> Result<(), String> {
+        let page = &self.play_check.page;
+        if page.view != View::Campaign {
+            return Err("Open a saved campaign report first.".into());
+        }
+        let (game, level) = page.game.zip(page.level.clone()).ok_or("Choose a campaign level first.")?;
+        if !self.play_check_source_is_here(game, &level) {
+            return Err("The level's source is unavailable.".into());
+        }
+        let report = self.play_check.level(game, &level)?;
+        if !report.checks.iter().any(|check| check.is_campaign_place() && check.position.is_some()) {
+            return Err("The report has no trigger positions.".into());
+        }
+        self.play_check_preview(game, &level, None)?;
+        self.play_check.page.picture = None;
+        Ok(())
+    }
+
     pub(crate) fn play_check_scrub(&mut self, tick: u64, compare: Option<Game>) -> Result<(), String> {
         let page = &self.play_check.page;
         if page.view != View::Physics {

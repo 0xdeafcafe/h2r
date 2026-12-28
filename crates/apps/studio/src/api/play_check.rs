@@ -19,6 +19,7 @@ const SHOW: &str = "play_check.show";
 const KNOWN: &str = "play_check.known";
 const PICTURE: &str = "play_check.picture";
 const SCRUB: &str = "play_check.scrub";
+const ROUTE: &str = "play_check.route";
 const STATE_RESULT: &str = r#"{"state":"idle|starting|running|stopping|stopped|done|failed","out":"string","report":"object|null","page":"object","level?":"object","error":"string|null","opening":"object|null","opened":"object|null"}"#;
 
 pub(super) struct PlayCheckApi;
@@ -41,6 +42,8 @@ impl Provider for PlayCheckApi {
                 r#"{"index":"integer|null"}"#, STATE_RESULT, r#"{"index":0}"#),
             def(SCRUB, "Move to a recorded tick relative to the start of the selected physics trial. Choose which physics to compare alongside Halo 1.",
                 r#"{"tick":"integer","compare?":"halo2|halo3"}"#, STATE_RESULT, r#"{"tick":6,"compare":"halo2"}"#),
+            def(ROUTE, "Show the selected campaign's reported places from above in the real level.",
+                "{}", STATE_RESULT, "{}"),
             def(KNOWN, "Mark a saved failure as known, or clear its mark. Undo and Redo on Level checks take this step.",
                 r#"{"game":"halo1|halo2|halo3","level":"string","check":"string","known":"boolean"}"#,
                 r#"{"known":"boolean"}"#, r#"{"game":"halo1","level":"bloodgulch","check":"opens","known":true}"#),
@@ -73,6 +76,8 @@ impl Provider for PlayCheckApi {
                 Ok(app.play_check.json())
             }),
             SCRUB => scrub(app, &p),
+            ROUTE => app.play_check_route().map_err(|why| err(code::REFUSED, why))
+                .map(|()| app.play_check.json()),
             _ => return None,
         })
     }
