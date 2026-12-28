@@ -7,7 +7,7 @@
 //! biped's model, so every group says which tag holds it ([`Home`]).
 
 /// The tag that holds a group's values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Home {
     Globals,
     /// What the globals name as the multiplayer globals.

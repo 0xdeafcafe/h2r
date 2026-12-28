@@ -21,6 +21,9 @@ mod preview;
 pub(in crate::ui) mod reach;
 pub(in crate::ui) mod side;
 pub(in crate::ui) mod steer;
+/// The browser build shows the globals as their fields.
+#[cfg(feature = "native")]
+mod values;
 #[cfg(feature = "native")]
 pub(super) mod try_it;
 #[cfg(feature = "native")]
@@ -50,6 +53,9 @@ use crate::ui::shell::{Bars, Cell, Cx, NOT_BESIDE, Pane, Place, Screen, Status};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum View {
     Form,
+    /// The globals by what each value does.
+    #[cfg(feature = "native")]
+    Values,
     /// The editor of the tag's kind, for a kind with no screen of its own.
     Kind,
     /// How a weapon is held in a headset.
@@ -65,6 +71,8 @@ impl View {
     fn id(self) -> &'static str {
         match self {
             View::Form => "data",
+            #[cfg(feature = "native")]
+            View::Values => "primary",
             View::Kind => "kind",
             View::Grips => "vr",
             View::Bytes => "bytes",
@@ -84,6 +92,12 @@ pub(in crate::ui) struct Tag {
     curve_shown: bool,
     /// The frame and the tag last made ready.
     ready: Option<(usize, TagId)>,
+    #[cfg(feature = "native")]
+    values: values::Values,
+    #[cfg(feature = "native")]
+    areas: values::tree::Tree,
+    /// The globals are in front: their areas stand at the left.
+    globals: bool,
 }
 
 impl Tag {
@@ -97,6 +111,7 @@ impl Tag {
         }
         let st = &mut cx.studio.tags;
         self.ready = Some((frame, t.id));
+        self.globals = by_value(cx.app);
         st.begin(cx.app, &t);
         // The editor of the kind follows the page.
         let kind = frame::kind_tab(t.group).filter(|_| view_of(cx.app) == Some(View::Kind));
@@ -140,6 +155,7 @@ fn view_of(app: &App) -> Option<View> {
         "vr" => Some(View::Grips),
         lens if frame::tab_of(&link.address, lens) == "data" => Some(View::Form),
         // The level's own page shows it, but in the Library.
+        "primary" if key.group.0 == *b"matg" => Some(View::Values),
         "primary" if key.group.0 == *b"scnr" => app.on_repository().then_some(View::Form),
         lens if kind.is_some_and(|k| k.rich.is_some() && k.lens == lens) => Some(View::Kind),
         "primary" => None,
@@ -157,6 +173,17 @@ fn view_of(app: &App) -> Option<View> {
         return None;
     }
     Some(if link.lens == "bytes" { View::Bytes } else { View::Form })
+}
+
+/// Whether the page is the globals by what each value does.
+fn by_value(app: &App) -> bool {
+    #[cfg(feature = "native")]
+    return view_of(app) == Some(View::Values);
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = app;
+        false
+    }
 }
 
 /// The tag in front, where it is in the document shown: the one selected
@@ -215,6 +242,11 @@ impl Screen for Tag {
         "tag"
     }
 
+    /// The globals keep a layout of their own: their areas at the left.
+    fn kept_as(&self, app: &App) -> &'static str {
+        if by_value(app) { "globals" } else { self.id() }
+    }
+
     fn shows(&self, app: &App, page: Page) -> bool {
         view_of(app).is_some() && !matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky)
     }
@@ -223,6 +255,8 @@ impl Screen for Tag {
         match entry(app) {
             _ if app.frame.aside_folded => Vec::new(),
             Some(_) if view_of(app) == Some(View::Bytes) => side::beside_bytes(self.curve),
+            #[cfg(feature = "native")]
+            Some(_) if by_value(app) => side::beside_values(values::comes_to::has(app)),
             Some(t) => {
                 let mut panes = side::panes(t.group, self.curve);
                 if self.panes.preview.expanded(t.id) && view_of(app) == Some(View::Form) {
@@ -237,11 +271,15 @@ impl Screen for Tag {
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
-        (place == Place::Left).then_some("library")
+        (place == Place::Left).then_some(if self.globals { "globals" } else { "library" })
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match self.ready(cx) {
+            #[cfg(feature = "native")]
+            Some(_) if id == "globals" => self.areas.draw(cx),
+            #[cfg(feature = "native")]
+            Some(_) if id == "comes-to" => values::comes_to::draw(cx),
             Some(t) if id == "bytes" => bytes::meaning::draw(cx, &mut self.bytes, &t),
             Some(t) if id == "preview" && self.panes.enlarged => form::draw(cx, &t),
             Some(t) => self.panes.draw(id, cx, &t),
@@ -307,6 +345,12 @@ impl Screen for Tag {
                 let st = &cx.studio.tags;
                 self.help.push_str(st.found.said.as_deref().unwrap_or(&st.panel.help_line));
             }
+            #[cfg(feature = "native")]
+            View::Values => {
+                cx.studio.tags.data_active = false;
+                self.values.draw(cx);
+                self.help.push_str(self.values.hint());
+            }
             View::Bytes => {
                 // Its keys are not the form's.
                 cx.studio.tags.data_active = false;
@@ -331,6 +375,7 @@ impl Screen for Tag {
     fn beside(&self, app: &App, page: Page) -> Result<(), String> {
         match page {
             Page::Doc(Doc::Tag(_)) if view_of(app) == Some(View::Form) => Ok(()),
+            Page::Doc(Doc::Tag(_)) if by_value(app) => Err("Only the globals' fields can stand beside another page yet: pick All fields over them first".to_owned()),
             Page::Doc(Doc::Tag(_)) => Err("Only a tag shown as its fields can stand beside another page yet: pick Form over it first".to_owned()),
             _ => Err(NOT_BESIDE.to_owned()),
         }
@@ -346,7 +391,7 @@ impl Screen for Tag {
 
     fn status(&self, app: &App) -> Status {
         let mut cells = entry(app).map(|t| cells(app, t.id)).unwrap_or_default();
-        if view_of(app) == Some(View::Form) && entry(app).is_some_and(|t| !app.doc_dirty(Doc::Tag(t.id))) {
+        if (view_of(app) == Some(View::Form) || by_value(app)) && entry(app).is_some_and(|t| !app.doc_dirty(Doc::Tag(t.id))) {
             cells.push(Cell { id: "tag-clean", words: "No changes".to_owned(), does: "This tag has no unsaved changes", acts: false });
         }
         cells.extend(crate::ui::tags::receipt::foot(app));

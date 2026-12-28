@@ -128,6 +128,8 @@ pub(crate) mod map_picture;
 mod map_facts;
 /// How near the open level is to what a game holds.
 pub mod limits;
+/// The globals by what each value does.
+pub mod globals;
 pub use map_facts::MapFacts;
 pub(crate) use map_facts::placed_now;
 pub mod map_pack;
@@ -1523,6 +1525,8 @@ pub struct App {
     pub encounters: EncountersTool,
     /// How near the open level is to what a game holds.
     pub limits: limits::Limits,
+    /// The page of the globals in front, and what is picked on it.
+    pub globals: globals::Globals,
     /// The level's flocks and herds, and their preview.
     pub creatures: CreaturesTool,
     pub events: EventsTool,
@@ -1968,6 +1972,7 @@ impl App {
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             limits: Default::default(),
+            globals: Default::default(),
             creatures: CreaturesTool::default(),
             events: EventsTool::default(),
             game_setup: Default::default(),

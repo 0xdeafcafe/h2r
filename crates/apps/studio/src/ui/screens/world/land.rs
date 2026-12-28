@@ -276,7 +276,7 @@ fn share(ui: &Ui, id: &str, width: f32, tip: Tip<'_>, ends: [f32; 2], value: &mu
 }
 
 /// The open level's name, for a sentence.
-pub(super) fn level(app: &App) -> String {
+pub(in crate::ui::screens) fn level(app: &App) -> String {
     #[cfg(feature = "native")]
     if let Some(card) = app.level_card().filter(|c| !c.name.is_empty()) {
         return card.name.clone();

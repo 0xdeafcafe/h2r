@@ -392,6 +392,12 @@ impl App {
         (filed, words)
     }
 
+    /// The path an edit line names the field at `path` of `tag` by: how
+    /// [`FieldValues::path`] says it.
+    pub(crate) fn level_line(&self, tag: TagId, path: &str) -> Option<String> {
+        line_path(self.shown_tags(), tag, path).ok().map(|(line, ..)| line.as_str().to_owned())
+    }
+
     /// The field at `path` of a tag the Tags tool shows: its value on this
     /// level and everywhere.
     pub(crate) fn field_values(&mut self, tag: TagId, path: &str) -> Result<FieldValues, String> {

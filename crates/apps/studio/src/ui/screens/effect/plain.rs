@@ -27,7 +27,7 @@ pub(super) const WIDE: f32 = crate::ui::kit::tokens::size::DIALOG_PREVIEW;
 
 /// How a plain value is drawn.
 #[derive(Clone, Copy)]
-pub(super) struct Plainly<'a> {
+pub(in crate::ui::screens) struct Plainly<'a> {
     pub id: &'a str,
     pub tip: Tip<'a>,
     pub choices: &'a [&'a str],
@@ -39,7 +39,7 @@ pub(super) struct Plainly<'a> {
 }
 
 /// The field, `w` wide: the value it was changed to.
-pub(super) fn field(ui: &Ui, f: &Plainly<'_>, value: &Plain, w: f32) -> Option<Plain> {
+pub(in crate::ui::screens) fn field(ui: &Ui, f: &Plainly<'_>, value: &Plain, w: f32) -> Option<Plain> {
     let w = w.min(WIDE);
     let (shown, kept): (fn(f32) -> f32, fn(f32) -> f32) = if f.angle { (f32::to_degrees, f32::to_radians) } else { (|v| v, |v| v) };
     let (unit, speed, places) = if f.angle { ("\u{b0}", 0.5, 1) } else { ("", 0.01, 3) };
@@ -83,7 +83,7 @@ pub(super) fn field(ui: &Ui, f: &Plainly<'_>, value: &Plain, w: f32) -> Option<P
 }
 
 /// A tag's field in a row: what is asked of it.
-pub(super) struct TagRow<'a> {
+pub(in crate::ui::screens) struct TagRow<'a> {
     pub id: &'a str,
     pub tip: Tip<'a>,
     /// Its path; "" for none.
@@ -97,7 +97,7 @@ pub(super) struct TagRow<'a> {
 }
 
 /// What a tag's row is asked: another tag, none, or its old one back.
-pub(super) enum TagAsked {
+pub(in crate::ui::screens) enum TagAsked {
     /// Of which group and at which path.
     To(FourCC, String),
     Clear,
@@ -108,24 +108,30 @@ impl TagRow<'_> {
     /// The row, on tag `of`.
     pub(super) fn show(&self, cx: &mut Cx<'_, '_>, of: TagId, pick: &mut Pick) -> Option<TagAsked> {
         let ui = cx.ui;
+        let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of, self.path);
+        let mut asked = None;
+        let p = Property { id: self.id, tip: self.tip, change: stands.change, was: &stands.was, value: self.now, off: self.off, ..Property::default() };
+        let hit = row(ui, false, &p, |w| asked = self.control(cx, w, stands.change, pick));
+        asked.or(hit.reset.then_some(TagAsked::Reset))
+    }
+
+    /// The field alone, `w` wide, for a page that lays its rows out itself.
+    pub(in crate::ui::screens) fn control(&self, cx: &mut Cx<'_, '_>, w: f32, change: Change, pick: &mut Pick) -> Option<TagAsked> {
+        let ui = cx.ui;
         let doc = cx.app.shown_tags();
-        let stands = cx.studio.tags.panel.stands(doc, of, self.path);
         let here = group_of(doc, self.groups, self.now);
         let class = here.or(self.groups.first().copied()).unwrap_or(FourCC(*b"    "));
         let takes: Vec<String> = self.groups.iter().map(FourCC::to_string).collect();
         let takes: Vec<&str> = takes.iter().map(String::as_str).collect();
         let list = format!("##{}-list", self.id);
-        let (mut asked, mut picked) = (None, None);
-        let p = Property { id: self.id, tip: self.tip, change: stands.change, was: &stands.was, value: self.now, off: self.off, ..Property::default() };
-        let hit = row(ui, false, &p, |w| {
-            let name = class.to_string();
-            let field = TagField { id: self.id, tip: self.tip, icon: class::icon(class), path: self.now, class: &name, missing: !self.now.is_empty() && here.is_none(), takes: &takes, width: w, change: stands.change, off: self.off };
-            ui.group(|| asked = field.show(ui));
-            if asked == Some(TagHit::Pick) || self.ask {
-                pick.open(ui, &list);
-            }
-            picked = pick.show(ui, doc, &list, self.groups, self.now);
-        });
+        let name = class.to_string();
+        let field = TagField { id: self.id, tip: self.tip, icon: class::icon(class), path: self.now, class: &name, missing: !self.now.is_empty() && here.is_none(), takes: &takes, width: w, change, off: self.off };
+        let mut asked = None;
+        ui.group(|| asked = field.show(ui));
+        if asked == Some(TagHit::Pick) || self.ask {
+            pick.open(ui, &list);
+        }
+        let picked = pick.show(ui, doc, &list, self.groups, self.now);
         let to = |path: String| {
             let group = group_of(doc, self.groups, &path).unwrap_or(class);
             Some(TagAsked::To(group, path))
@@ -138,25 +144,24 @@ impl TagRow<'_> {
                 open_tag(cx.app, class, self.now, cx.actions);
                 None
             }
-            _ if hit.reset => Some(TagAsked::Reset),
             _ => None,
         }
     }
 }
 
 /// Which of `groups` has a tag at `path` in the level.
-pub(super) fn group_of(doc: &TagDoc, groups: &[FourCC], path: &str) -> Option<FourCC> {
+pub(in crate::ui::screens) fn group_of(doc: &TagDoc, groups: &[FourCC], path: &str) -> Option<FourCC> {
     let takes = |group: FourCC| groups.iter().any(|g| *g == group || (*g == FourCC(*b"obje") && tags::object::is_object_group(group)));
     doc.tags().iter().find(|t| t.name.eq_ignore_ascii_case(path) && takes(t.group)).map(|t| t.group)
 }
 
 /// A value read from a tag by its path.
-enum Read {
+pub(in crate::ui::screens) enum Read {
     Plain(Plain),
     Tag(Vec<FourCC>, String),
 }
 
-fn read(doc: &TagDoc, tag: TagId, path: &str) -> Option<(registry::Field, Read)> {
+pub(in crate::ui::screens) fn read(doc: &TagDoc, tag: TagId, path: &str) -> Option<(registry::Field, Read)> {
     let (at, _, f) = tag_api::resolve(doc, tag, path).ok()?;
     let raw = doc.read(tag, at + f.offset, f.kind.width())?;
     let float = |n: usize| raw.get(4 * n..4 * n + 4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
@@ -176,7 +181,7 @@ fn read(doc: &TagDoc, tag: TagId, path: &str) -> Option<(registry::Field, Read)>
     Some((f, read))
 }
 
-fn to_json(value: &Plain) -> Value {
+pub(in crate::ui::screens) fn to_json(value: &Plain) -> Value {
     match value {
         Plain::Number(v) => json!(v),
         Plain::Whole(v) => json!(v),
@@ -246,7 +251,7 @@ pub(super) fn back(cx: &mut Cx<'_, '_>, tag: TagId, path: &str) {
 }
 
 /// A name of a tag's definition as words.
-pub(super) fn said(name: &str) -> String {
+pub(in crate::ui::screens) fn said(name: &str) -> String {
     let words = name.replace('_', " ");
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
