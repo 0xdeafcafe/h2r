@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use dear_imgui_rs::Ui;
 
-use super::looks::{HEALTH_W, PART_W, health, of_points, of_share, typed_health};
-use super::parts::{percent, tidy, tools};
+use super::looks::{health, of_points, of_share, typed_health};
+use super::parts::{percent, tidy};
 use super::{Desk, Facts};
 use crate::app::model_damage::edit::{Edit, StepEdit};
 use crate::app::model_damage::plan::{Plan, State, Step, Warning};
@@ -30,9 +30,11 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
-const STATE_W: f32 = 122.0;
+const PART_W: f32 = 112.0;
+const HEALTH_W: f32 = 96.0;
+const STATE_W: [f32; 5] = [96.0, 144.0, 144.0, 144.0, 142.0];
 const STATE_ENDS: [f32; 2] = [80.0, 240.0];
-const WHOLE_W: f32 = 64.0;
+const WHOLE_W: f32 = 84.0;
 /// The columns before the states.
 const HELD: usize = 2;
 /// What a thing nothing hurts yet starts with.
@@ -335,10 +337,10 @@ impl Table {
     fn heads(&self) -> Vec<Heading> {
         let still = |words: &str, does: &str, width: f32| Heading { words: words.into(), does: does.into(), width, ends: [width; 2], ..Heading::default() };
         let mut out = vec![still("Part", "The whole, then each part", PART_W), still("Health", "How much of the health each part holds", HEALTH_W)];
-        out.extend(State::ALL.into_iter().zip(self.wide).map(|(s, wide)| Heading {
+        out.extend(State::ALL.into_iter().zip(self.wide).zip(STATE_W).map(|((s, wide), start)| Heading {
             words: s.label().into(),
             does: format!("What each part shows when it is {}. A press shows them all so", s.words()),
-            width: wide.unwrap_or(STATE_W),
+            width: wide.unwrap_or(start),
             ends: STATE_ENDS,
             marks: s != State::New,
             ..Heading::default()
@@ -433,68 +435,67 @@ impl Table {
         let ui = cx.ui;
         let room = cx.room[0];
         let mut ask = None;
-        let [x, y] = ui.cursor_screen_pos();
-        let level = y + (size::PANE_TOOLS - size::TOOL) * 0.5;
-        tools(ui, || {
-            let picked = self.picked(plan);
-            let is = |(part, state): &(Option<&str>, State)| plan.step(*part, *state).is_some();
-            let all = picked.iter().all(is).then_some("Pick a cell with no change in it");
-            let none = (!picked.iter().any(is)).then_some("Pick a step first");
-            if Tool::new("damage-add", Icon::Add, "Add a step", "Something happens here: the part shows the version named for it").off(f.off().or(all)).show(ui) {
-                ask = Some(Ask::Add);
-            }
-            bar::next(ui);
-            if Tool::new("damage-remove", Icon::Delete, "Take the step out", "Nothing changes here any more").key(Bound::Own("Delete")).off(f.off().or(none)).show(ui) {
-                ask = Some(Ask::Remove);
-            }
-            bar::gap(ui);
-            if Tool::new("damage-copy", Icon::Copy, "Copy", "Copies what the picked cells do").key(Bound::Own("Cmd+C")).show(ui) {
-                ask = Some(Ask::Copy);
-            }
-            bar::next(ui);
-            let to = PasteTo::Model(ModelTable::Damage);
-            let system = interact::system_text(ui);
-            let why = cx.app.editor_paste_refusal(&to, system.as_deref());
-            let empty = f.off().or(why.as_deref());
-            if Tool::new("damage-paste", Icon::Paste, "Paste", "Has the picked cells do what was copied").key(Bound::Own("Cmd+V")).off(empty).show(ui) {
-                ask = Some(Ask::Paste);
-            }
-            bar::gap(ui);
-            let new = f.hurt.as_ref().is_none_or(|h| h.is_new()).then_some("Hit it first: it is as new");
-            let keep = Button::new("damage-keep", "Keep what you see as a look", "Makes a look of the wreck in the picture, as another version of the thing").icon(Icon::Star).off(f.off().or(new));
-            if bar::centred(ui, size::BUTTON, || keep.show(ui)) {
-                desk.keep(cx.app, f);
-            }
-            let mut left = ui.item_rect_max()[0] + space::WORD;
-
-            // At the right: what the whole has, and what the numbers are.
-            let mut right = x + room - space::ICON - tabs::switch_width(ui, &AS);
-            if right <= left {
+        let word_width = |words| ui.calc_text_size(words)[0].ceil() + 2.0 * space::icon();
+        let right = word_width("Whole") + word_width("Shield") + 2.0 * WHOLE_W
+            + word_width("Show as") + tabs::switch_width(ui, &AS);
+        let fits = room >= right + size::TOOL;
+        bar::pane_bar(ui, "damage-tools-more", room, if fits { right } else { 0.0 }, |end, _| {
+            if end == bar::End::Right && !fits {
                 return;
             }
-            ui.set_cursor_screen_pos([right, level]);
-            if let Some(n) = tabs::switch(ui, "damage-as", &AS, usize::from(self.points)) {
-                self.points = n == 1;
-            }
-            for (id, words, does, now, shield) in [
-                ("damage-shield", "Shield", "What a hit takes before the health", plan.shield, true),
-                ("damage-whole", "Health", "All the health there is. Its parts keep their shares", plan.health, false),
-            ] {
-                let words_w = ui.calc_text_size(words)[0].ceil() + 2.0 * space::ICON;
-                right -= WHOLE_W + space::WORD;
-                if right - words_w <= left {
-                    left = f32::MAX;
-                    continue;
+            if end == bar::End::Left {
+                let picked = self.picked(plan);
+                let is = |(part, state): &(Option<&str>, State)| plan.step(*part, *state).is_some();
+                let all = picked.iter().all(is).then_some("Pick a cell with no change in it");
+                let none = (!picked.iter().any(is)).then_some("Pick a step first");
+                if Tool::new("damage-add", Icon::Add, "Add a step", "Something happens here: the part shows the version named for it").off(f.off().or(all)).show(ui) {
+                    ask = Some(Ask::Add);
                 }
-                ui.set_cursor_screen_pos([right - words_w, level]);
+                bar::next(ui);
+                if Tool::new("damage-remove", Icon::Delete, "Take the step out", "Nothing changes here any more").key(Bound::Own("Delete")).off(f.off().or(none)).show(ui) {
+                    ask = Some(Ask::Remove);
+                }
+                bar::gap(ui);
+                if Tool::new("damage-copy", Icon::Copy, "Copy", "Copies what the picked cells do").key(Bound::Own("Cmd+C")).show(ui) {
+                    ask = Some(Ask::Copy);
+                }
+                bar::next(ui);
+                let to = PasteTo::Model(ModelTable::Damage);
+                let system = interact::system_text(ui);
+                let why = cx.app.editor_paste_refusal(&to, system.as_deref());
+                let empty = f.off().or(why.as_deref());
+                if Tool::new("damage-paste", Icon::Paste, "Paste", "Has the picked cells do what was copied").key(Bound::Own("Cmd+V")).off(empty).show(ui) {
+                    ask = Some(Ask::Paste);
+                }
+                bar::gap(ui);
+                let new = f.hurt.as_ref().is_none_or(|h| h.is_new()).then_some("Hit it first: it is as new");
+                let keep = Button::new("damage-keep", "Keep what you see as a look", "Makes a look of the wreck in the picture, as another version of the thing").icon(Icon::Star).off(f.off().or(new));
+                if bar::centred(ui, size::BUTTON, || keep.show(ui)) {
+                    desk.keep(cx.app, f);
+                }
+                if fits {
+                    return;
+                }
+                bar::gap(ui);
+            }
+            // What the whole has, then how the table shows it.
+            for (id, words, does, now, shield) in [
+                ("damage-whole", "Whole", "All the health there is. Its parts keep their shares", plan.health, false),
+                ("damage-shield", "Shield", "What a hit takes before the health", plan.shield, true),
+            ] {
                 bar::word(ui, words);
                 let tip = Tip::new(words, does);
-                let to = bar::centred(ui, size::FIELD, || desk.draft.number(ui, id, tip, now, WHOLE_W, |n| n.step(1.0, 0).ends([0.0, 100_000.0]).off(f.off())));
+                let unit = if shield { "" } else { "health" };
+                let to = bar::centred(ui, size::FIELD, || desk.draft.number(ui, id, tip, now, WHOLE_W, |n| n.step(1.0, 0).unit(unit).ends([0.0, 100_000.0]).off(f.off())));
                 if let Some(v) = to {
                     let (health, shield) = if shield { (None, Some(v)) } else { (Some(v), None) };
                     desk.damage(cx.app, f, false, &[Edit::Whole { health, shield, mends_after: None, all_back_in: None }]);
                 }
-                right -= words_w;
+                bar::next(ui);
+            }
+            bar::word(ui, "Show as");
+            if let Some(n) = tabs::switch(ui, "damage-as", &AS, usize::from(self.points)) {
+                self.points = n == 1;
             }
         });
         ask

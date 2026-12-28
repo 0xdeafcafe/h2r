@@ -63,9 +63,11 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 const ID: &str = crate::fields::model_view::ID;
 /// How tall the tables start.
 const TABLE_H: f32 = 304.0;
+const EMPTY_TABLE_H: f32 = 184.0;
 /// What the places of the panes are kept as while the Wrap bench is on.
 const WRAP_PAGE: &str = "model-wrap";
-const SHOW_W: f32 = 72.0;
+const SHOW_W: f32 = 68.0;
+const LIGHT_W: f32 = 68.0;
 
 const BENCHES: [(&str, &str); 5] = [
     ("Looks", "Which version of each part it wears, and what it carries. 1"),
@@ -75,6 +77,9 @@ const BENCHES: [(&str, &str); 5] = [
     ("Bumps", "What other things hit when they meet it, and what shots hit. 5"),
 ];
 const KEYS: [Key; 5] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5];
+const MAIN_BENCHES: [(&str, &str); 4] = [BENCHES[0], BENCHES[1], BENCHES[2], BENCHES[4]];
+const MAIN_BENCH_IDS: [&str; 4] = ["model-bench-0", "model-bench-1", "model-bench-2", "model-bench-4"];
+const MAIN_BENCH_VALUES: [Bench; 4] = [Bench::Looks, Bench::Damage, Bench::Shape, Bench::Bumps];
 
 /// A render model by itself has no looks or damage, and bumps into nothing.
 const PLAIN: [(&str, &str); 3] = [("Model", "The model as it is. 1"), BENCHES[2], BENCHES[3]];
@@ -448,8 +453,13 @@ impl Model {
 
     fn look_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bench: Bench) {
         let ui = cx.ui;
+        bar::word(ui, "Look");
+        let width = if bench == Bench::Damage { 84.0 } else { 120.0 };
+        self.look_field(cx, f, width);
+        bar::next(ui);
         match bench {
             Bench::Damage => {
+                self.damage_tools(cx, f);
                 let (Some(plan), Some(_)) = (&f.plan, &f.hurt) else { return };
                 let off = (!plan.known).then_some("Give it health first");
                 let new = cx.app.model_view.state.blows.is_empty().then_some("It is as new");
@@ -468,38 +478,41 @@ impl Model {
         if bar::centred(ui, size::BUTTON, || new.show(ui)) {
             self.desk.keep(cx.app, f);
         }
+        if let (Some(point), Some(look)) = (f.setup.fitting_points().first().copied(), f.look()) {
+            bar::gap(ui);
+            let label = if point.eq_ignore_ascii_case("turret") { "Turret" } else { "Fitted" };
+            bar::word(ui, label);
+            self.fitted_field(cx, f, point, look);
+        }
     }
 
-    fn look_settings(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, rows: &Settings, point: Option<&str>) {
+    fn look_field(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, width: f32) {
         let ui = cx.ui;
         let names: Vec<&str> = f.setup.variants.iter().map(|v| if v.name.is_empty() { "(no name)" } else { v.name.as_str() }).collect();
         let on = f.setup.variant.unwrap_or(names.len());
         let none = names.is_empty().then_some("It has no look yet");
         let tip = Tip::new("Look", "What the picture wears").key(Bound::Own("[ ]"));
-        if let Some(n) = rows.show(ui, "Look", |width| {
-            Combo::new("model-look", tip, names.get(on).copied().unwrap_or("None"), width).off(none).choose(ui, &names, on)
-        }) {
+        if let Some(n) = Combo::new("model-look", tip, names.get(on).copied().unwrap_or("None"), width).bar().off(none).choose(ui, &names, on) {
             self.desk.edit(cx.app, f, SetupEdit::Select(Some(n)));
-        }
-        if let (Some(point), Some(look)) = (point, f.look()) {
-            let now = look.fitted(point).and_then(|o| o.object.as_deref());
-            let mut worn: Vec<&str> = f.setup.variants.iter().filter_map(|v| v.fitted(point)?.object.as_deref()).collect();
-            worn.sort_unstable();
-            worn.dedup();
-            let mut names = vec!["None"];
-            names.extend(worn.iter().map(|w| short(w)));
-            let on = now.and_then(|n| worn.iter().position(|w| *w == n)).map_or(0, |n| n + 1);
-            let tip = Tip::new(point, "What the look carries at this point");
-            if let Some(n) = rows.show(ui, "Fitted", |width| {
-                Combo::new("model-fits", tip, names[on], width).off(f.off()).choose(ui, &names, on)
-            }) {
-                let object = n.checked_sub(1).map(|n| worn[n].to_owned());
-                self.desk.edit(cx.app, f, SetupEdit::Fit { index: look.index, marker: point.to_owned(), object });
-            }
         }
     }
 
-    fn damage_settings(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, rows: &Settings) {
+    fn fitted_field(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, point: &str, look: &crate::app::model_view::Variant) {
+        let now = look.fitted(point).and_then(|o| o.object.as_deref());
+        let mut worn: Vec<&str> = f.setup.variants.iter().filter_map(|v| v.fitted(point)?.object.as_deref()).collect();
+        worn.sort_unstable();
+        worn.dedup();
+        let mut names = vec!["None"];
+        names.extend(worn.iter().map(|w| short(w)));
+        let on = now.and_then(|n| worn.iter().position(|w| *w == n)).map_or(0, |n| n + 1);
+        let tip = Tip::new(point, "What the look carries at this point");
+        if let Some(n) = Combo::new("model-fits", tip, names[on], 96.0).bar().off(f.off()).choose(cx.ui, &names, on) {
+            let object = n.checked_sub(1).map(|n| worn[n].to_owned());
+            self.desk.edit(cx.app, f, SetupEdit::Fit { index: look.index, marker: point.to_owned(), object });
+        }
+    }
+
+    fn damage_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
         let (Some(plan), Some(hurt)) = (&f.plan, &f.hurt) else { return };
         let off = (!plan.known).then_some("Give it health first");
@@ -509,9 +522,8 @@ impl Model {
         let on = self.desk.with.as_ref().and_then(|(t, _)| weapons.iter().position(|w| w == t)).map_or(0, |n| n + 1);
         let tip = Tip::new("Hit with", "A tenth of its health, or one hit from a weapon");
         let shown = picture::with_words(&self.desk);
-        if let Some(n) = rows.show(ui, "Hit with", |width| {
-            Combo::new("model-hit-with", tip, &shown, width).icon(Icon::Weapon).off(off).choose(ui, &names, on)
-        }) {
+        bar::word(ui, "Hit with");
+        if let Some(n) = Combo::new("model-hit-with", tip, &shown, 124.0).bar().icon(Icon::Weapon).off(off).choose(ui, &names, on) {
             self.desk.with = None;
             if let Some(weapon) = n.checked_sub(1).map(|n| weapons[n].clone()) {
                 let doc = cx.app.shown_tags();
@@ -523,50 +535,32 @@ impl Model {
         }
         let mut left = hurt.whole * 100.0;
         let tip = Tip::new("Left", "How much of the object's health is left");
-        if rows.show(ui, "Left", |width| {
-            Number::new("model-left", tip, width).step(0.5, 0).unit("%").ends([0.0, 100.0]).off(off).show(ui, &mut left)
+        bar::next(ui);
+        bar::word(ui, "Left");
+        if bar::centred(ui, size::FIELD, || {
+            Number::new("model-left", tip, 72.0).step(0.5, 0).unit("%").ends([0.0, 100.0]).off(off).show(ui, &mut left)
         })
             && let Err(why) = cx.app.model_blow(f.tag, Blow::Left((left / 100.0).clamp(0.0, 1.0)), 1)
         {
             self.desk.said(cx.app, &why);
         }
+        bar::next(ui);
     }
 
-    fn settings(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bench: Bench) {
+    fn settings(&mut self, cx: &mut Cx<'_, '_>, bench: Bench) {
         let ui = cx.ui;
         let swing = self.view.swing();
-        let looks = !f.setup.target.alone() && !matches!(bench, Bench::Shape | Bench::Wrap);
-        let can_fit = looks && !matches!(bench, Bench::Damage | Bench::Bumps) && f.look().is_some();
-        let point = can_fit.then(|| f.setup.fitting_points().first().copied()).flatten();
-        let damage = bench == Bench::Damage && f.plan.is_some() && f.hurt.is_some();
-        let mut labels = vec!["Backdrop", "Lit from", "Brightness"];
-        labels.extend(looks.then_some("Look"));
-        labels.extend(point.map(|_| "Fitted"));
+        let mut labels = vec!["Backdrop", "Brightness"];
         labels.extend(swing.map(|_| "Time"));
-        if damage {
-            labels.extend(["Hit with", "Left"]);
-        }
-        if bench == Bench::Shape {
-            labels.push("Seen from");
-        }
         if bench == Bench::Wrap {
-            labels.extend(["Material", "Wearing", "Sheet", "Compare"]);
+            labels.extend(["Lit from", "Material", "Wearing", "Sheet", "Compare"]);
         }
         let rows = Settings::new(ui, &labels);
         rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "model-backdrop", width));
-        // A shape that is worked on has the key for what hangs together.
-        let next = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
-        rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "model-lit-from", width, next, false));
+        if bench == Bench::Wrap {
+            rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "model-lit-from", width, Bound::Own("L"), false));
+        }
         rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "model-brightness", width));
-        if looks {
-            self.look_settings(cx, f, &rows, point);
-        }
-        if damage {
-            self.damage_settings(cx, f, &rows);
-        }
-        if bench == Bench::Shape {
-            rows.show(ui, "Seen from", |width| self.shape.seen_from(cx, "shape-seen", width));
-        }
         if bench == Bench::Wrap {
             self.lay.settings(cx, &rows);
         }
@@ -580,13 +574,23 @@ impl Model {
         let ui = cx.ui;
         if bench == Bench::Wrap {
             self.lay.ends(cx);
+            Settings::popup(ui, "model-settings", || self.settings(cx, bench));
+            bar::next(ui);
         } else {
             let tip = Tip::new("Show", "What stands over the model, how it is drawn and where it is seen from");
-            Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx, f));
+            Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || {
+                self.show_rows(cx, f);
+                menu::rule(ui);
+                if !f.setup.target.alone() && MenuRow::new("model-bench-3", "Wrap").does(BENCHES[3].1).key(Bound::Own("4")).show(ui) {
+                    self.go_to(cx.app, Bench::Wrap);
+                }
+                Settings::popup(ui, "model-settings", || self.settings(cx, bench));
+                if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
+                    tag::bar::whole(cx, &link, Some(f.tag));
+                }
+            });
             bar::gap(ui);
         }
-        Settings::popup(ui, "model-settings", || self.settings(cx, f, bench));
-        bar::next(ui);
         if self.view.swing().is_some() {
             lit_by::run_tool(cx, "model-runs", Bound::Own("T"));
             bar::next(ui);
@@ -595,8 +599,13 @@ impl Model {
             cx.actions.push(cx.app.other_light());
         }
         bar::next(ui);
-        if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
-            tag::bar::whole(cx, &link, Some(f.tag));
+        if bench == Bench::Wrap {
+            if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
+                tag::bar::whole(cx, &link, Some(f.tag));
+            }
+        } else {
+            let key = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
+            lit_by::lit_from(cx, "model-lit-from", LIGHT_W, key, true);
         }
     }
 
@@ -637,6 +646,43 @@ impl Model {
         }
     }
 
+    fn blank_tools(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) {
+        let ui = cx.ui;
+        let off = Some(blank::CELL);
+        let right = SHOW_W + bar::GAP + size::TOOL + bar::NEXT + LIGHT_W;
+        bar::ends(ui, cx.room[0], right, |end| match end {
+            bar::End::Left => {
+                let disabled = crate::ui::kit::touch::disabled::off(ui, off);
+                tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, 0);
+                drop(disabled);
+                bar::gap(ui);
+                bar::word(ui, "Look");
+                let tip = Tip::new("Look", "What the picture wears");
+                Combo::new("model-look", tip, "None", 120.0).bar().off(off).choose(ui, &[], 0);
+                bar::next(ui);
+                bar::centred(ui, size::BUTTON, || {
+                    Button::new("model-new-look", "New from this", "Makes a look of what the picture shows")
+                        .icon(Icon::Add).key(Bound::Own("Cmd+D")).off(off).show(ui);
+                });
+            }
+            bar::End::Right => {
+                let tip = Tip::new("Show", "What stands over the model, how it is drawn and where it is seen from");
+                Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || {
+                    Settings::popup(ui, "model-settings", || self.settings(cx, Bench::Looks));
+                    if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
+                        tag::bar::whole(cx, &link, Some(tag));
+                    }
+                });
+                bar::gap(ui);
+                if Tool::new("model-light", Icon::Light, "Light", "Shows the light or the model's plain colours").switch(cx.app.lit()).show(ui) {
+                    cx.actions.push(cx.app.other_light());
+                }
+                bar::next(ui);
+                lit_by::lit_from(cx, "model-lit-from", LIGHT_W, Bound::None, true);
+            }
+        });
+    }
+
 }
 
 impl Screen for Model {
@@ -653,7 +699,8 @@ impl Screen for Model {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let foot = |id, words, icon| Pane::new(id, words, icon, Place::Foot).size(TABLE_H);
+        let table = if blank_tag(app).is_some() { EMPTY_TABLE_H } else { TABLE_H };
+        let foot = |id, words, icon| Pane::new(id, words, icon, Place::Foot).size(table);
         let mut panes = vec![Pane::new("model", "Model", Icon::Volume, Place::Left)];
         // A render model alone has none of them.
         let whole = tag::front(app).is_some_and(|(_, key)| key.group.0 != *b"mode");
@@ -702,7 +749,8 @@ impl Screen for Model {
         let Ok(f) = facts.as_ref() else {
             let Some(tag) = blank_tag(cx.app) else { return };
             return match (id, blank::foot(id)) {
-                ("model", _) => blank::tree(cx.ui),
+                ("model", _) => self.blank.tree(cx.ui),
+                ("looks", Some(words)) => blank::looks(cx.ui, cx.room[0], words),
                 (_, Some(words)) => parts::words_in(cx.ui, words),
                 _ => self.blank.side(cx, &mut self.desk, tag),
             };
@@ -746,7 +794,7 @@ impl Screen for Model {
     }
 
     fn bars(&self, app: &App) -> Bars {
-        Bars { tools: true, strip: self.bench(app) == Bench::Shape }
+        Bars { tools: true, strip: self.bench(app) == Bench::Shape && blank_tag(app).is_none() }
     }
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
@@ -759,14 +807,23 @@ impl Screen for Model {
         let Some(facts) = self.ready(cx) else { return };
         let ui = cx.ui;
         let Ok(f) = facts.as_ref() else {
-            return bar::word(ui, if blank_tag(cx.app).is_some() { blank::CELL } else { "The model could not be read" });
+            return if let Some(tag) = blank_tag(cx.app) {
+                self.blank_tools(cx, tag);
+            } else {
+                bar::word(ui, "The model could not be read");
+            };
         };
         let room = cx.room[0];
         let bench = self.bench(cx.app);
-        let shows = if bench == Bench::Wrap { lay::Lay::ENDS_W } else { SHOW_W + bar::GAP };
-        let tools = 3.0 + f32::from(u8::from(self.view.swing().is_some()));
-        let right = shows + tools * size::TOOL + (tools - 1.0) * bar::NEXT;
-        bar::ends(ui, room, right, |end| match end {
+        let run = self.view.swing().is_some();
+        let right = if bench == Bench::Wrap {
+            let tools = 3.0 + f32::from(u8::from(run));
+            lay::Lay::ENDS_W + tools * size::TOOL + (tools - 1.0) * bar::NEXT
+        } else {
+            SHOW_W + bar::GAP + size::TOOL + bar::NEXT + LIGHT_W
+                + if run { size::TOOL + bar::NEXT } else { 0.0 }
+        };
+        let draw = |end| match end {
             bar::End::Left => {
                 let alone = f.setup.target.alone();
                 if alone {
@@ -774,8 +831,15 @@ impl Screen for Model {
                     if let Some(n) = tabs::switch(ui, "model-bench", &PLAIN, on) {
                         self.go_to(cx.app, Bench::PLAIN[n]);
                     }
-                } else if let Some(n) = tabs::switch(ui, "model-bench", &BENCHES, bench as usize) {
-                    self.go_to(cx.app, Bench::ALL[n]);
+                } else if bench == Bench::Wrap {
+                    if let Some(n) = tabs::switch(ui, "model-bench", &BENCHES, bench as usize) {
+                        self.go_to(cx.app, Bench::ALL[n]);
+                    }
+                } else {
+                    let on = MAIN_BENCH_VALUES.iter().position(|b| *b == bench).unwrap_or_default();
+                    if let Some(n) = tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, on) {
+                        self.go_to(cx.app, MAIN_BENCH_VALUES[n]);
+                    }
                 }
                 bar::gap(ui);
                 match bench {
@@ -786,7 +850,13 @@ impl Screen for Model {
                 }
             }
             bar::End::Right => self.view_tools(cx, f, bench),
-        });
+        };
+        if bench == Bench::Wrap {
+            bar::ends(ui, room, right, draw);
+        } else {
+            let mut draw = draw;
+            bar::tools(ui, "model-tools-more", room, right, |end, _| draw(end));
+        }
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {

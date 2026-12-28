@@ -32,7 +32,7 @@ const GOES_BY: [(&str, &str, &str); 3] = [
 ];
 
 /// Groups that start folded are the long ones.
-const FOLDED: [&str; 3] = ["points", "materials", "bones"];
+const FOLDED: [&str; 2] = ["materials", "bones"];
 
 /// A tag a row opens: what it is called there, its words, what it is.
 type Way = (String, String, &'static str);
@@ -134,9 +134,13 @@ impl Tree {
             let shown = r.picked.is_some();
             let on = desk.part.as_deref() == Some(&r.name);
             let id = format!("model-part-{}", r.name);
-            let row = Row::new(&id, &r.name).icon(Icon::Crate).tree(1, None).selected(on, cx.focused).dim(!shown).does("A part of the model. A press picks it, a double click goes to it");
+            let mut does = "A part of the model. A press picks it, a double click goes to it".to_owned();
+            if let Some(version) = &r.picked {
+                does.push_str(&format!(". Shows {version}"));
+            }
+            let row = Row::new(&id, &r.name).icon(Icon::Crate).tree(1, None).selected(on, cx.focused).dim(!shown).does(&does);
             let row = if shown {
-                row.note(r.picked.as_deref().unwrap_or_default()).eye(true, "Hide it", "Leaves the part out of the picture. The look keeps it")
+                row.eye(true, "Hide it", "Leaves the part out of the picture. The look keeps it")
             } else {
                 row.eye(false, "Show it", "Puts the part back in the picture")
             };

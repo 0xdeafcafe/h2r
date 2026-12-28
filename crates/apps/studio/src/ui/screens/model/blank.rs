@@ -3,31 +3,34 @@
 //! Properties, and what the other panes say until then. Starting one is
 //! `app::model_view::blank`.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::{FourCC, TagId};
 
-use super::parts::{short, words_in};
+use super::parts::{property, short, words_in};
 use super::side::names_tag;
-use super::{Desk, bring, build};
+use super::{Desk, bring, build, free};
 use crate::app::model_view::blank::{Need, What};
 use crate::app::{App, kinds};
 use crate::theme;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::card::{CHOICE, Card};
+use crate::ui::kit::field::{Shown, search};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Column, Row, table_head};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch;
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
-use crate::ui::tags::class;
 
 const WIDE: f32 = 400.0;
 /// The list of what it can start from.
 const LIST: &str = "##model-start-list";
 
 /// What the status bar says meanwhile.
-pub(super) const HINT: &str = "Tab to a starting point and press Return. What it still needs is at the right.";
+pub(super) const HINT: &str = "Return brings in a model. Tab to choose another way to start.";
 pub(super) const CELL: &str = "Nothing to draw yet";
 
 #[derive(Default)]
@@ -35,6 +38,7 @@ pub(super) struct Blank {
     pick: Pick,
     build: build::Build,
     folded: bool,
+    typed: String,
 }
 
 /// A tag's last name as words: `supply cart`.
@@ -46,11 +50,11 @@ fn called(app: &App, tag: TagId) -> String {
 /// without.
 fn words_of(what: What) -> (Icon, &'static str, &'static str) {
     match what {
-        What::Shape => (Icon::Mesh, "A shape", "nothing to draw yet"),
-        What::Shots => (Icon::Weapon, "A skin for shots", "they go through it"),
-        What::Moves => (Icon::Collide, "Something to move by", "it stays where it is put"),
-        What::Clips => (Icon::Film, "Clips", "it plays none"),
-        What::Seats => (Icon::Players, "A place to sit", "nobody can get in"),
+        What::Shape => (Icon::Mesh, "A shape", "Nothing to draw yet"),
+        What::Shots => (Icon::Collide, "Something to bump into", "Shots pass through"),
+        What::Moves => (Icon::Move, "Something to move by", "It stays where it is put"),
+        What::Clips => (Icon::Film, "Clips", "It plays none"),
+        What::Seats => (Icon::Players, "A place to sit", "Nobody can get in"),
     }
 }
 
@@ -59,7 +63,7 @@ fn has_words(need: &Need) -> String {
     match (&need.has, need.what) {
         (Some(n), What::Seats) if n == "1" => "1 seat".to_owned(),
         (Some(n), What::Seats) => format!("{n} seats"),
-        (Some(tag), _) => format!("from {}", short(tag)),
+        (Some(tag), _) => format!("Uses {}", short(tag)),
         (None, what) => words_of(what).2.to_owned(),
     }
 }
@@ -81,35 +85,39 @@ impl Blank {
         let no_build = no_file.as_deref().or(build::REFUSAL);
         let missing = crate::app::model_view::blank::NO_MODEL_MAKER;
         let starts = [
-            ("model-start-game", Icon::Vehicle, "Start from one in the game", "Level", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
             ("model-start-file", Icon::Download, "Bring in a model", "GLB, glTF or OBJ", "Asks for a file, and shows its size and what is changed in it before it is taken", no_file.as_deref()),
-            ("model-start-build", Icon::Crate, "Build it here", "Pieces or outlines", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
-            ("model-start-words", Icon::Picture, "From words or a picture", "No generator", missing, Some(missing)),
+            ("model-start-game", Icon::Vehicle, "Start from one in the game", "Copies its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
+            ("model-start-build", Icon::Crate, "Build it here", "Put pieces or outlines together", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
+            ("model-start-words", Icon::Star, "Have one made", "From words, or from a picture of your own", missing, Some(missing)),
         ];
         let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
-        let step = size::row();
-        let tall = size::ROW + space::WORD + step * starts.len() as f32;
-        let left = (x + (w - wide) * 0.5).round();
-        let mut at = (y + ((h - tall) * 0.5).max(space::WORD)).round();
+        let tall = size::ROW + (CHOICE + space::WORD) * starts.len() as f32;
+        touch::fill(&theme::paint(), [x, y], [x + w, y + h], t::THUMB);
+        ui.set_cursor_screen_pos([touch::mid(x, w, wide), touch::mid(y, h.max(tall), tall)]);
+        let _card_gap = ui.push_style_var(StyleVar::ItemSpacing([0.0, space::WORD]));
         let head = format!("What does the {} look like?", called(cx.app, tag));
-        touch::text(ui, &theme::paint(), left, at, size::ROW, wide, t::TEXT, &head);
-        at += size::ROW + space::WORD;
-        for (id, icon, name, note, does, off) in starts {
-            ui.set_cursor_screen_pos([left, at]);
-            let row = Row::new(id, name).icon(icon).list().note(note).does(does).off(off);
-            if row.show_width(ui, wide).clicked && off.is_none() {
-                match id {
-                    "model-start-file" => bring::begin(cx, desk, tag),
-                    "model-start-build" => self.build.begin(cx, desk, tag),
-                    "model-start-game" => self.pick.open(ui, LIST),
-                    _ => continue,
+        let enter = cx.focused && free(ui) && !ui.is_any_item_focused() && !ui.is_any_item_active()
+            && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false));
+        ui.group(|| {
+            {
+                let _bold = crate::ui::kit::words::push_bold(ui);
+                ui.text(crate::ui::kit::words::fit(ui, &head, wide));
+            }
+            for (id, icon, name, note, does, off) in starts {
+                let selected = id == "model-start-file";
+                let card = Card { id, tip: Tip::new(name, does), note, picture: None, icon, selected, off };
+                let hit = card.choice(ui, wide);
+                if off.is_none() && (hit.clicked || hit.return_pressed(ui) || (selected && enter)) {
+                    match id {
+                        "model-start-file" => bring::begin(cx, desk, tag),
+                        "model-start-build" => self.build.begin(cx, desk, tag),
+                        "model-start-game" => self.pick.open(ui, LIST),
+                        _ => {}
+                    }
                 }
             }
-            at += step;
-        }
+        });
         self.picked(cx, desk, tag);
-        ui.set_cursor_screen_pos([x, y]);
-        ui.dummy(cx.room);
     }
 
     /// The list while it is open, and starting from what is picked in it.
@@ -139,7 +147,15 @@ impl Blank {
     pub(super) fn side(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
         let ui = cx.ui;
         let Some((name, group)) = cx.app.shown_tags().tag(tag).map(|t| (t.name.clone(), t.group)) else { return };
-        Row::new("blank-name", short(&name)).icon(class::icon(group)).note(&kinds::group_label(group)).list().does(&name).show(ui);
+        let tip = Tip::new("Name", &name);
+        property(ui, "blank-identity", tip, "", None, |w| {
+            Shown::new("blank-name", tip, short(&name), w).show(ui);
+        });
+        let kind = kinds::group_label(group);
+        let tip = Tip::new("Kind", "The kind of thing that uses the model");
+        property(ui, "blank-kind", tip, "", None, |w| {
+            Shown::new("blank-kind-field", tip, &kind, w).show(ui);
+        });
         if build::shows(cx.app, tag) {
             return self.build.side(cx, desk);
         }
@@ -162,8 +178,10 @@ impl Blank {
         // Until it has a model there is nothing for the rest to go on.
         let model = !cx.app.nothing_to_draw(tag);
         let off = cx.app.model_locked();
+        let vehicle = cx.app.shown_tags().tag(tag).is_some_and(|t| t.group.0 == *b"vehi");
         for need in &needs {
             let (icon, words, _) = words_of(need.what);
+            let words = if vehicle && need.what == What::Moves { "A weight and wheels" } else { words };
             let id = format!("need-{}", need.what.word());
             let note = has_words(need);
             let icon = if need.has.is_some() { Icon::Done } else { icon };
@@ -182,21 +200,45 @@ impl Blank {
             words_in(ui, "Seats are added in its form, under Seats.");
         }
     }
+
+    /// The Model pane until there is one.
+    pub(super) fn tree(&mut self, ui: &Ui) {
+        let tip = Tip::new("Search this model", "Shows only the parts, points, materials and bones with these words");
+        search(ui, "model-find", tip, tip.name, &mut self.typed, ui.content_region_avail()[0]);
+        let groups = [
+            ("parts", "Parts", Icon::Crate),
+            ("points", "Points", Icon::Target),
+            ("materials", "Materials", Icon::Material),
+            ("bones", "Bones", Icon::Bone),
+            ("bumps", "What it bumps into", Icon::Collide),
+            ("moves", "How it moves", Icon::Move),
+        ];
+        let search = self.typed.trim().to_lowercase();
+        for (id, words, icon) in groups.into_iter().filter(|(_, words, _)| words.to_lowercase().contains(&search)) {
+            Row::new(&format!("blank-{id}"), words).icon(icon).note("none").tree(0, None).dim(true).does("Fills once there is a model").show(ui);
+        }
+    }
 }
 
-/// The Model pane until there is one.
-pub(super) fn tree(ui: &Ui) {
-    let groups = [
-        ("parts", "Parts", Icon::Crate),
-        ("points", "Points", Icon::Target),
-        ("materials", "Materials", Icon::Material),
-        ("bones", "Bones", Icon::Bone),
-        ("bumps", "What it bumps into", Icon::Collide),
-        ("moves", "How it moves", Icon::Move),
+/// The Looks table before there are parts or looks to edit.
+pub(super) fn looks(ui: &Ui, width: f32, words: &str) {
+    let off = Some(CELL);
+    bar::pane_tools(ui, width, 0.0, |end| {
+        if end == bar::End::Left {
+            Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").off(off).show(ui);
+            bar::next(ui);
+            Tool::new("looks-duplicate", Icon::Duplicate, "Duplicate", "A copy of the look the picture wears, with every chance it has").off(off).show(ui);
+            bar::next(ui);
+            Tool::new("looks-delete", Icon::Delete, "Delete the look", "Takes the look the picture wears out of the model").off(off).show(ui);
+        }
+    });
+    let columns = [
+        Column { title: "Part", width: super::looks::PART_W, right: false },
+        Column { title: "Health", width: super::looks::HEALTH_W, right: false },
     ];
-    for (id, words, icon) in groups {
-        Row::new(&format!("blank-{id}"), words).icon(icon).note("none").tree(0, None).dim(true).does("Fills once there is a model").show(ui);
-    }
+    let _off = touch::disabled::off(ui, off);
+    table_head(ui, "model-blank-looks", &columns, None);
+    words_in(ui, words);
 }
 
 /// What a table at the foot says until there is one.
@@ -219,8 +261,8 @@ mod tests {
         let need = |what, has: Option<&str>| has_words(&Need { what, has: has.map(str::to_owned) });
         assert_eq!(need(What::Seats, Some("1")), "1 seat");
         assert_eq!(need(What::Seats, Some("4")), "4 seats");
-        assert_eq!(need(What::Moves, Some(r"phmo:objects\vehicles\warthog\warthog")), "from warthog");
-        assert_eq!(need(What::Shape, None), "nothing to draw yet");
+        assert_eq!(need(What::Moves, Some(r"phmo:objects\vehicles\warthog\warthog")), "Uses warthog");
+        assert_eq!(need(What::Shape, None), "Nothing to draw yet");
     }
 
     #[test]
