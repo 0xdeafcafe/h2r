@@ -35,7 +35,7 @@ pub(crate) struct Two {
     /// The one that shows is the one in the player's hands.
     pub hands: bool,
     /// Both wear a picture in the same way.
-    pub same: bool,
+    pub same: Result<bool, String>,
     pub faces: Result<usize, String>,
     /// Why the other can't be laid as this one is.
     pub off: Option<String>,
@@ -103,7 +103,10 @@ impl App {
         let other = target.other?;
         self.sync_modeling();
         let same = self.one_picture(target.mode, other);
-        let off = self.match_off(target.mode, same);
+        let off = match &same {
+            Ok(shared) => self.match_off(target.mode, *shared),
+            Err(why) => Some(why.clone()),
+        };
         let faces = self.other_faces(other);
         Some(Two { hands: target.hands, same, faces, off })
     }
@@ -134,17 +137,17 @@ impl App {
     }
 
     /// Whether render models `a` and `b` wear a picture in the same way.
-    fn one_picture(&mut self, a: TagId, b: TagId) -> bool {
+    fn one_picture(&mut self, a: TagId, b: TagId) -> Result<bool, String> {
         let key = (self.session.world_rev(), self.shown_tags().rev(), a, b);
         if let Some((_, same)) = self.model_view.wraps.two.as_ref().filter(|(at, _)| *at == key) {
-            return *same;
+            return Ok(*same);
         }
         let two = (u64::from(a.0) << 32) | u64::from(b.0);
         let read = self.disc().read(("two models", two), || Ok(!pairs(&self.all_materials(b), &self.all_materials(a)).is_empty()));
         // While a page waits for the disc it is not known yet.
-        let Ok(same) = read else { return false };
+        let same = read?;
         self.model_view.wraps.two = Some((key, same));
-        same
+        Ok(same)
     }
 
     fn match_off(&self, mode: TagId, same: bool) -> Option<String> {

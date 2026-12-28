@@ -244,7 +244,11 @@ impl Lay {
         if !bands.band(ui, "lay-two", other, "", true) {
             return;
         }
-        let shared = if two.same { "Same picture" } else { "Other pictures" };
+        let shared = match &two.same {
+            Ok(true) => "Same picture",
+            Ok(false) => "Other pictures",
+            Err(why) => why.as_str(),
+        };
         let about = match &two.faces {
             Ok(1) => format!("{shared}, 1 face"),
             Ok(n) => format!("{shared}, {} faces", thousands(*n)),

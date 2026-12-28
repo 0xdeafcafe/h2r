@@ -595,9 +595,10 @@ spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
   `corners`, some of the faces, adds `lies.corners`, where the
   three corners of each lie, in pixels. `two`, for a weapon with one model in
   the player's hands and one everybody else sees, is `{shows, other,
-  same_picture, other_faces, faces_off, match_off}`. It gives the view
+  same_picture, picture_off, other_faces, faces_off, match_off}`. It gives the view
   (`hands` or `held`, set by `model.view`), the other model, whether they
-  wear a picture in the same way, the face count of the other model’s
+  wear a picture in the same way or why the comparison is unavailable,
+  the face count of the other model’s
   default look or why that count is unavailable, and why the other
   cannot be matched. It is `null` for a thing with one model.
   Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`,
