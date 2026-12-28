@@ -308,7 +308,7 @@ mod tests {
         for class in [*b"scnr", *b"matg", *b"sky ", *b"hmt ", *b"$#!+", *b"wphi"] {
             assert!(is_retail_group(FourCC(class)), "{}", FourCC(class));
         }
-        for class in [*b"clds", *b"wrld", *b"wgeo", *b"h1mv", *b"rmsh", *b"pixl"] {
+        for class in [*b"clds", *b"wrld", *b"wgeo", *b"h1mv", *b"rmsh", *b"pixl", *b"wthr"] {
             assert!(!is_retail_group(FourCC(class)), "{}", FourCC(class));
         }
     }

@@ -1,4 +1,4 @@
-//! Which of the disc's `weat` tags a document's rain or snow becomes, and
+//! Which of the disc's `weat` tags a document's rain, snow or ash becomes, and
 //! the tag's numbers scaled by the document's.
 //!
 //! A tag has three parts that matter: drops or flakes round the eye
@@ -8,13 +8,14 @@
 //! gets them as the disc has them; any other scales them by as much as it is
 //! over that.
 
-use sky_edit::{Sky, day, way};
+use sky_edit::{Sky, Weather, day, way};
 
 /// What falls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Rain,
     Snow,
+    Ash,
 }
 
 impl Kind {
@@ -22,6 +23,7 @@ impl Kind {
         match self {
             Kind::Rain => "rain",
             Kind::Snow => "snow",
+            Kind::Ash => "ash",
         }
     }
 }
@@ -37,13 +39,16 @@ pub struct Tag {
     pub amount: f32,
 }
 
-/// The tags a document can become, the lightest first.
-pub const TAGS: [Tag; 5] = [
+/// The tags a document can become, the lightest first. The disc has no ash:
+/// what is nearest are the specks a wind blows round the gas mine, with mist
+/// between them. They take the ash's colour, as all of these do.
+pub const TAGS: [Tag; 6] = [
     Tag { kind: Kind::Rain, map: "warlock", path: r"scenarios\multi\halo\warlock\light_rain_w", amount: 0.3 },
     Tag { kind: Kind::Rain, map: "08a_deltacliffs", path: r"scenarios\solo\08a_deltacliffs\dcr_rain_heavy", amount: 0.65 },
     Tag { kind: Kind::Rain, map: "08b_deltacontrol", path: r"scenarios\solo\08a_deltacliffs\dcr_rain_monsoon", amount: 1.0 },
     Tag { kind: Kind::Snow, map: "06a_sentinelwalls", path: r"scenarios\solo\06a_sentinelwalls\snow_light", amount: 0.4 },
     Tag { kind: Kind::Snow, map: "06a_sentinelwalls", path: r"scenarios\solo\06a_sentinelwalls\snow_heavy", amount: 1.0 },
+    Tag { kind: Kind::Ash, map: "04a_gasgiant", path: r"scenarios\skies\solo\alphagasgiant\weather\alphagas", amount: 0.7 },
 ];
 
 /// Fields of a `weat` tag's root.
@@ -83,7 +88,7 @@ const RANGE: [f32; 2] = [0.1, 8.0];
 /// The least light rain is seen by, so it does not go out at night.
 const DARKEST: f32 = 0.08;
 
-/// Rain or snow of a document at its hour: a tag of the disc's and what its
+/// Rain, snow or ash of a document at its hour: a tag of the disc's and what its
 /// numbers are multiplied by.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Falling {
@@ -105,25 +110,36 @@ pub struct Falling {
     pub even: f32,
 }
 
-/// The rain or snow a document has at `hour`, and what of it a level cannot
-/// have. A level's cluster has one weather, so of rain and snow together the
-/// heavier falls. `light` is the colour the sky gives what hangs in the air,
+/// What falls of a document at `hour`, how heavy each is, the heaviest first.
+/// Of two that are alike rain goes before snow, and snow before ash.
+pub fn amounts(sky: &Sky, hour: f32) -> Vec<(Kind, f32)> {
+    let Weather { rain, snow, ash, .. } = &sky.weather;
+    let all = [(Kind::Rain, rain), (Kind::Snow, snow), (Kind::Ash, ash)];
+    let all = all.map(|(kind, fall)| (kind, day::at(&fall.amount, hour).clamp(0.0, 1.0)));
+    let mut out: Vec<_> = all.into_iter().filter(|(_, amount)| *amount > 0.0).collect();
+    out.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out
+}
+
+/// What falls of a document at `hour` in Halo 2's own terms, and what of it a
+/// level cannot have. A level's cluster has one weather, so of two together
+/// the heavier falls. `light` is the colour the sky gives what hangs in the air,
 /// as the game's bytes have it, for a document with no tint of its own.
 pub fn falling(sky: &Sky, hour: f32, light: [f32; 3]) -> (Option<Falling>, Option<String>) {
     let weather = &sky.weather;
-    let normal = sky_edit::Weather::default();
-    let amounts = [&weather.rain, &weather.snow].map(|f| day::at(&f.amount, hour).clamp(0.0, 1.0));
-    let (kind, amount) = if amounts[0] >= amounts[1] { (Kind::Rain, amounts[0]) } else { (Kind::Snow, amounts[1]) };
-    if amount <= 0.0 {
-        return (None, None);
-    }
-    let note = (amounts[0].min(amounts[1]) > 0.0).then(|| {
-        let other = if kind == Kind::Rain { Kind::Snow } else { Kind::Rain };
-        format!("a level has rain or snow, not both: the {} falls and the {} is left out", kind.word(), other.word())
+    let normal = Weather::default();
+    let all = amounts(sky, hour);
+    let Some(&(kind, amount)) = all.first() else { return (None, None) };
+    let lighter: Vec<&str> = all[1..].iter().map(|(kind, _)| kind.word()).collect();
+    let note = (!lighter.is_empty()).then(|| {
+        let verb = if lighter.len() == 1 { "is" } else { "are" };
+        let (heavier, lighter) = (kind.word(), lighter.join(" and the "));
+        format!("Halo 2's own weather is one kind at a time: the {heavier} falls and the {lighter} {verb} left out of it")
     });
     let (fall, usual) = match kind {
         Kind::Rain => (&weather.rain, &normal.rain),
         Kind::Snow => (&weather.snow, &normal.snow),
+        Kind::Ash => (&weather.ash, &normal.ash),
     };
     let tag = nearest(kind, amount);
     let of = |now: f32, usual: f32| if usual > 0.0 { (now / usual).clamp(RANGE[0], RANGE[1]) } else { 1.0 };

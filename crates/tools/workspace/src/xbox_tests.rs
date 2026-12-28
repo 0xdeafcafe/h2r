@@ -88,7 +88,7 @@ fn level(with: &With) -> TagSet {
     set
 }
 
-fn plain() -> TagSet {
+pub(super) fn plain() -> TagSet {
     level(&With { crates: CRATES, script: false })
 }
 
@@ -96,7 +96,7 @@ fn built(set: &TagSet) -> Vec<u8> {
     set.build().unwrap().0
 }
 
-fn made(set: &TagSet) -> Made {
+pub(super) fn made(set: &TagSet) -> Made {
     make(&built(set), &Project { map: "tiny", ..Project::default() }).unwrap()
 }
 

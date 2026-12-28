@@ -95,6 +95,7 @@ pub static FILES: &[(&str, &str)] = &[
     ("pgcm.txt", include_str!("../defs/pgcm.txt")),
     ("wrld.txt", include_str!("../defs/wrld.txt")),
     ("wgeo.txt", include_str!("../defs/wgeo.txt")),
+    ("wthr.txt", include_str!("../defs/wthr.txt")),
 ];
 
 /// Installs [`FILES`] into `tags` before a test binary's tests run, so no

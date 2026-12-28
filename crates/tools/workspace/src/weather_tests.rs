@@ -5,7 +5,7 @@ use std::io::Cursor;
 use map::Map;
 use map::build::{BspField, TagPayload};
 use sky_edit::air::{Shape, Volume};
-use skybox::carried::Carried;
+use skybox::carried::Carried as Held;
 use tags::decorators::read_bsp;
 use tags::repo::{RawRes, Region, Tree};
 
@@ -48,7 +48,7 @@ fn floats(node: &mut Node, of: &[(usize, f32)]) {
     }
 }
 
-fn disc(sky: &Sky) -> Carried {
+fn disc(sky: &Sky) -> Held {
     let mut root = node(0xb0, 1, vec![(PARTICLES, Value::Block(1)), (PLATES, Value::Block(2))]);
     floats(&mut root, &[(0x28, 2.0)]);
     let mut drops = node(0x8c, 1, Vec::new());
@@ -57,7 +57,7 @@ fn disc(sky: &Sky) -> Carried {
     floats(&mut plates, &[(0x24, 4.0), (0x48, 1.0), (0x88, 0.5)]);
     let (_, key) = weather_source(sky).unwrap();
     let tree = Tree { region: Region::Metadata, nodes: vec![root, drops, plates], raws: Vec::new(), losses: Vec::new(), format: Default::default() };
-    let mut out = Carried::default();
+    let mut out = Held::default();
     out.take(&mut Disc(LooseTag { key: key.clone(), body: Body::Tree(tree) }), &key).unwrap();
     out
 }
@@ -166,6 +166,53 @@ fn laid(base: &[u8], sky: &Sky) -> BuiltMap {
     lay_weather(base, "tiny", sky, &disc(sky)).unwrap().unwrap()
 }
 
+/// The document a built map carries.
+fn carried(file: &[u8]) -> Option<Carried> {
+    let mut map = Map::from_reader(Cursor::new(file)).unwrap();
+    crate::xbox::carried_weather(&mut map).map(Result::unwrap)
+}
+
+/// The game reads the root by hand, so it is what the definition says.
+#[test]
+fn the_definition_is_the_layout() {
+    let def = tags::defs::Defs::builtin().group(cc(&carried::GROUP)).expect("a wthr definition");
+    assert_eq!(def.size as usize, carried::ROOT);
+    let [document] = &def.fields[..] else { panic!("{} fields", def.fields.len()) };
+    assert_eq!((document.name.as_str(), document.offset), ("document", 0));
+}
+
+/// One document, and both kinds of weather made from it.
+#[test]
+fn the_document_goes_across_whole_beside_the_games_own() {
+    let (file, bsp) = level(false);
+    let mut sky = rain(0.5);
+    sky.weather.ash.amount = 0.2.into();
+    sky.weather.lightning.often = 4.0.into();
+    sky.weather.dry = vec![hut()];
+    let built = laid(&file, &sky);
+    let is = carried(&built.bytes).unwrap();
+    assert_eq!((&is.weather, &is.wind), (&sky.weather, &sky.wind));
+    assert_eq!(is.legacy, Legacy { falls: Some("rain".into()), why: None, left_out: vec!["ash".into()], dry: [1, 1] });
+    assert_eq!(lies(&built.bytes, bsp).listed.len(), 1);
+    // Another sky over it takes its place.
+    sky.weather.rain.amount = 0.9.into();
+    let again = laid(&built.bytes, &sky);
+    assert_eq!(carried(&again.bytes).unwrap().weather, sky.weather);
+    let map = Map::from_reader(Cursor::new(&again.bytes[..])).unwrap();
+    assert_eq!(map.tags().iter().filter(|t| t.group == cc(&carried::GROUP)).count(), 1);
+}
+
+#[test]
+fn lightning_alone_goes_across_with_none_of_the_games_own() {
+    let (file, bsp) = level(false);
+    let mut sky = Sky::default();
+    sky.weather.lightning.often = 4.0.into();
+    let built = lay_weather(&file, "tiny", &sky, &Held::default()).unwrap().unwrap();
+    assert!(built.report.skipped.is_empty(), "{:?}", built.report.skipped);
+    assert_eq!(carried(&built.bytes).unwrap().legacy, Legacy::default());
+    assert_eq!(lies(&built.bytes, bsp), lies(&file, bsp));
+}
+
 #[test]
 fn rain_falls_in_the_clusters_under_the_sky_and_not_in_a_dry_place() {
     let (file, bsp) = level(false);
@@ -195,7 +242,7 @@ fn a_level_keeps_the_weather_it_has_where_it_has_it() {
 }
 
 #[test]
-fn a_dry_document_changes_nothing() {
+fn a_document_with_no_weather_changes_nothing() {
     let (file, _) = level(true);
     assert!(lay_weather(&file, "tiny", &rain(0.0), &disc(&rain(1.0))).unwrap().is_none());
 }
@@ -203,9 +250,12 @@ fn a_dry_document_changes_nothing() {
 #[test]
 fn a_disc_without_the_weather_says_so_and_leaves_the_level() {
     let (file, bsp) = level(false);
-    let built = lay_weather(&file, "tiny", &rain(0.5), &Carried::default()).unwrap().unwrap();
+    let built = lay_weather(&file, "tiny", &rain(0.5), &Held::default()).unwrap().unwrap();
     let [said] = &built.report.skipped[..] else { panic!("{:?}", built.report.skipped) };
     assert!(said.contains("no rain falls"), "{said}");
+    let is = carried(&built.bytes).unwrap();
+    assert_eq!(is.legacy.falls.as_deref(), Some("rain"));
+    assert!(is.legacy.why.is_some(), "our own look has it all the same");
     assert_eq!(lies(&built.bytes, bsp), lies(&file, bsp));
 }
 

@@ -72,12 +72,12 @@ pub struct Dressing {
     pub sky: Option<Dome>,
 
     pub water: Vec<Pool>,
-    /// Its rain or snow, which the level's process draws and [`DressStage`]
+    /// Its weather, which the level's process draws and [`DressStage`]
     /// does not.
     pub weather: Option<Falls>,
 }
 
-/// The rain or snow a map wears.
+/// The weather a map wears.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Falls {
@@ -87,9 +87,9 @@ pub struct Falls {
 }
 
 impl Falls {
-    /// Whether rain or snow falls of `sky`.
+    /// Whether `sky` has any weather, at any hour.
     pub fn any(sky: &sky_edit::Sky) -> bool {
-        level_weather::now(sky).0.is_some()
+        level_weather::goes(sky)
     }
 }
 

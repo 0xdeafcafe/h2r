@@ -1,6 +1,6 @@
 [package]
 name = "level-weather"
-description = "A level's weather in Halo 2's own terms: which of the disc's rain or snow a sky document becomes and how its numbers are scaled, and the dry places under a level's roofs as weather polyhedra"
+description = "A level's weather in Halo 2's own terms: which of the disc's rain, snow or blown specks a sky document becomes and how its numbers are scaled, and the dry places under a level's roofs as weather polyhedra"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -11,7 +11,9 @@ doc = ["apps/studio/weather.md"]
 status = "in progress"
 
 [dependencies]
-# The document's rain, snow, wind and dry places.
+serde.workspace = true
+serde_json.workspace = true
+# The document's rain, snow, ash, wind and dry places.
 sky-edit = { path = "../sky-edit" }
 
 [lints]

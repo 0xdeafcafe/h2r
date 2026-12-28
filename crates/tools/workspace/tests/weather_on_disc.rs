@@ -1,4 +1,4 @@
-//! Rain and snow laid in levels of the disc as a package's build lays them
+//! Rain, snow and ash laid in levels of the disc as a package's build lays them
 //! (docs/apps/studio/weather.md), read back from the built file. Writes no map.
 //!
 //! ```sh
@@ -15,6 +15,7 @@ use std::time::Instant;
 use anyhow::{Context, ensure};
 use content::package::{Lock, Manifest, Package};
 use content_hash::Sha256;
+use level_weather::Kind;
 use map::{FourCC, Map, TagId};
 use tags::decorators::read_bsp;
 use tags::geometry::TagView;
@@ -38,17 +39,21 @@ struct Has {
 fn weather_on_disc() {
     let tree = PathBuf::from(std::env::var("H2_TAGS").expect("H2_TAGS is the tag tree"));
     for name in LEVELS {
-        for snow in [false, true] {
-            lays(&tree, name, snow).unwrap_or_else(|why| panic!("{name}: {why:#}"));
+        for kind in [Kind::Rain, Kind::Snow, Kind::Ash] {
+            lays(&tree, name, kind).unwrap_or_else(|why| panic!("{name}: {why:#}"));
         }
     }
 }
 
-fn lays(tree: &Path, name: &str, snow: bool) -> anyhow::Result<()> {
+fn lays(tree: &Path, name: &str, kind: Kind) -> anyhow::Result<()> {
     let mut file = Vec::new();
     tags::repo::StoreFile::open(tree, name)?.read_to_end(&mut file)?;
     let mut sky = sky_edit::Sky::default();
-    let fall = if snow { &mut sky.weather.snow } else { &mut sky.weather.rain };
+    let fall = match kind {
+        Kind::Rain => &mut sky.weather.rain,
+        Kind::Snow => &mut sky.weather.snow,
+        Kind::Ash => &mut sky.weather.ash,
+    };
     fall.amount = 0.6.into();
     let source = format!("{name}.weather.json");
     let text = serde_json::to_vec(&sky)?;
