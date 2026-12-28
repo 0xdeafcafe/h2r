@@ -238,6 +238,7 @@ pub(super) enum Waiting {
 pub(super) enum Destination {
     Position(Vec3),
     Place(Place),
+    Check { world: u64, position: Vec3 },
 }
 
 impl Play {

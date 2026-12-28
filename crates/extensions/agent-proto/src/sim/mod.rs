@@ -151,6 +151,8 @@ pub mod method {
     /// Seat a unit in a vehicle through the guest's own seat entry
     /// ([`super::UnitEnterParams`]): host only, never in a co-op session.
     pub const UNIT_ENTER: &str = "sim.unit.enter";
+    /// Read every seat on a live vehicle and the label for its entry.
+    pub const VEHICLE_SEATS: &str = "sim.vehicle.seats";
     /// Ask the vehicle to release its occupants. Host only, outside co-op.
     pub const VEHICLE_UNLOAD: &str = "sim.vehicle.unload";
 
@@ -195,6 +197,7 @@ pub mod method {
         PLACEMENT_FILL,
         OBJECT_ANIMATE,
         UNIT_ENTER,
+        VEHICLE_SEATS,
         VEHICLE_UNLOAD,
     ];
 }

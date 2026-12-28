@@ -1147,6 +1147,24 @@ impl Play {
         Ok(())
     }
 
+    fn retry_check(&mut self, app: &mut App, at: Option<Vec3>, physics: Option<play_check::Game>) -> Result<(), String> {
+        app.pairing.hold_next = false;
+        app.pairing.start_failure = None;
+        let mut setup = setup::Setup::default();
+        if let Some(game) = physics {
+            let mut mix = vfs::level_map::Mix::uniform("native");
+            mix.gameplay = game.name().to_owned();
+            setup.sandbox = setup::Sandbox::from_mix(&mix)?;
+        }
+        let mut launch = self.prepare_with_copy(app, None, None, None, None, Some(setup))?;
+        launch.bots = None;
+        self.run_launch(app, launch)?;
+        self.pending_spawn = at.map(|position| Destination::Check { world: app.session.world_rev(), position });
+        app.pairing.view.choose(camera::Mode::Player, None);
+        app.frame.world.asked = crate::app::world::Source::Game;
+        Ok(())
+    }
+
     /// F5, the Play button and a reload's relaunch: the same start as
     /// `game.start`.
     fn launch_copy(&mut self, app: &mut App) -> Result<(), String> {
@@ -2461,7 +2479,7 @@ impl Play {
         if self.edits.opening_walk.is_some() {
             if !app.pairing.held || !self.rests() || self.edits.world != Some(app.session.world_rev())
                 || reqs.iter().any(|r| matches!(r, Request::Stop | Request::EndGame | Request::Mode { .. }
-                    | Request::Play | Request::WalkHere(_) | Request::Launch(_) | Request::SetupChanged(_)
+                    | Request::Play | Request::WalkHere(_) | Request::Launch(_) | Request::RetryCheck { .. } | Request::SetupChanged(_)
                     | Request::TryMix { .. }
                     | Request::Unpair | Request::Simulate | Request::PlayHere | Request::Pause
                     | Request::Pair(_) | Request::PairSocket(_) | Request::StartOwn | Request::StartPackage(_) | Request::StartXbox(_)
@@ -2520,7 +2538,7 @@ impl Play {
                 if matches!(r, Request::Stop) {
                     Self::back_to_map(app);
                 }
-                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnForge | Request::StartXbox(_) | Request::Launch(_) | Request::LaunchSimulation { .. }) {
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnForge | Request::StartXbox(_) | Request::Launch(_) | Request::LaunchSimulation { .. } | Request::RetryCheck { .. }) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 if matches!(r, Request::LaunchSimulation { .. }) {
@@ -2658,6 +2676,14 @@ impl Play {
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
                 Request::WalkHere(at) => self.walk_here(app, at),
+                Request::RetryCheck { world, position, physics } => {
+                    if world == app.session.world_rev()
+                        && let Err(why) = self.retry_check(app, position, physics)
+                    {
+                        app.pairing.start_failure = Some(why.clone());
+                        app.error(why);
+                    }
+                }
                 Request::GetIn(entry) => self.get_in(app, entry, now),
                 // The game is there: it stays while it is used.
                 Request::Need(_) => self.upkeep.needed(now),
@@ -3516,14 +3542,27 @@ impl Play {
         if matches!(self.waiting, Waiting::Spawn(_)) || self.methods.is_none() {
             return;
         }
+        let check = if let Destination::Check { world, .. } = destination {
+            if world != app.session.world_rev() || !self.own_game() || self.own_document.as_deref() != app.session.map_name() {
+                self.abandon_spawn(app, "the play-check retry's game or level changed");
+                return;
+            }
+            true
+        } else {
+            false
+        };
         if let Some(missing) = [
             agent_proto::sim::method::STATE_SET,
-            agent_proto::hot::method::EDIT_MAP,
-            agent_proto::hot::method::EDIT_CHANGES,
             agent_proto::live::SUBSCRIBE,
         ]
         .into_iter()
         .find(|name| !self.has_method(name))
+        {
+            self.abandon_spawn(app, &format!("moving the local player needs {missing}"));
+            return;
+        }
+        if !check && let Some(missing) = [agent_proto::hot::method::EDIT_MAP, agent_proto::hot::method::EDIT_CHANGES]
+            .into_iter().find(|name| !self.has_method(name))
         {
             self.abandon_spawn(app, &format!("moving the local player needs {missing}"));
             return;
@@ -3537,16 +3576,27 @@ impl Play {
         if s.at.phase != Phase::Gameplay
             || !ticked
             || self.session.is_none()
-            || !self.edits.journal_ready
+            || (!check && (!self.edits.journal_ready || self.edits.epoch.is_none()))
             || self.map_match(app) != MapMatch::Same
-            || self.edits.epoch.is_none()
         {
             return;
         }
-        if app.pairing.shown.as_ref().is_some_and(|s| !app.pairing.matches_sample(app, s)) {
+        if app.pairing.shown.as_ref().is_some_and(|sample| {
+            if check {
+                app.pairing.stream_map["epoch"].as_u64() != Some(sample.epoch)
+                    || pair::map_match(app, app.pairing.stream_map["name"].as_str()) != MapMatch::Same
+            } else {
+                !app.pairing.matches_sample(app, sample)
+            }
+        }) {
             return;
         }
-        if let Some(why) = self.map_refusal(app).or_else(|| self.session_refusal(app)) {
+        let refused = if check {
+            self.session.and_then(|session| session.writes().err()).map(str::to_owned)
+        } else {
+            self.map_refusal(app).or_else(|| self.session_refusal(app))
+        };
+        if let Some(why) = refused {
             self.abandon_spawn(app, &why);
             return;
         }
@@ -3556,6 +3606,7 @@ impl Play {
         let mut params = match destination {
             Destination::Position(pos) => json!({"pos": pos}),
             Destination::Place(place) => place.json(),
+            Destination::Check { position, .. } => json!({"pos": position, "exact": true}),
         };
         params["player"] = json!(format!("player.{}", player.index));
         self.waiting = Waiting::Spawn(deadline);

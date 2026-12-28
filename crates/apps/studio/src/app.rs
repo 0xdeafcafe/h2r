@@ -218,6 +218,7 @@ pub mod playlist_live;
 mod playlist_save;
 pub mod playlist_table;
 pub mod playlist_variants;
+pub(crate) mod play_check;
 pub mod playtest;
 pub mod playtest_ask;
 pub mod playtest_sim;
@@ -1518,6 +1519,7 @@ pub struct App {
     /// The playtest result the layers draw and the pages list
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
+    pub(crate) play_check: play_check::PlayCheck,
     /// What the next playtest is asked to be (`app::playtest_ask`).
     pub playtest_ask: playtest_ask::Ask,
     /// The Playtest panel's level check, run after each edit
@@ -1762,6 +1764,7 @@ impl App {
             imports: Default::default(),
             extract: Default::default(),
             playtest: Default::default(),
+            play_check: Default::default(),
             playtest_ask: Default::default(),
             readiness: Default::default(),
             map_review: Default::default(),

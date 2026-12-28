@@ -30,7 +30,7 @@ default = ["native", "decline"]
 # test-engine: the item hooks the headless screenshots aim input with.
 # Native only: dear-imgui-rs refuses it on wasm32.
 native = [
-    "dep:mesh-recipe",
+    "dep:mesh-recipe", "dep:play-check",
     "dep:texture-upscale",
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",
@@ -368,6 +368,7 @@ ureq = { version = "2", default-features = false, features = ["tls"], optional =
 
 # Play and pair (src/play.rs): the agent API's wire types and client.
 agent-proto = { path = "../../extensions/agent-proto" }
+play-check = { path = "../../tools/play-check", optional = true }
 vr-grip.workspace = true
 # The render.* and vr.* methods Studio calls (src/play/, src/api/).
 agent-proto-render = { path = "../../extensions/agent-proto-render", optional = true }

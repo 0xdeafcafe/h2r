@@ -955,8 +955,13 @@ const SHARED_DATA: [&str; 3] = ["bots", "tags", "campaigns"];
 
 /// A run's own data directory, [`SHARED_DATA`] linked to the shared one.
 fn make_data(run: &RunDir, shared: &Path) -> Result<()> {
-    let data = run.data();
-    std::fs::create_dir_all(&data)?;
+    link_run_data(&run.data(), shared)
+}
+
+/// Give a game run its own guest disk, with shared content and navigation.
+pub(crate) fn link_run_data(data: &Path, shared: &Path) -> Result<()> {
+    std::fs::create_dir_all(data)?;
+    let shared = std::path::absolute(shared)?;
     for name in SHARED_DATA {
         let from = shared.join(name);
         let link = data.join(name);

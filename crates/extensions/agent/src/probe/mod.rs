@@ -1,6 +1,7 @@
 //! Tick-boundary measurements with scoped capture of transient engine events.
 pub(crate) mod animation;
 mod hooks;
+pub(crate) mod spawns;
 mod weapon;
 use crate::{
     Access, Agent,

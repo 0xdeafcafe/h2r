@@ -681,7 +681,8 @@ impl App {
         let source = self.poll_source_open();
         let level = self.poll_level();
         let saved = self.poll_saves();
-        self.poll_reads() || saved || level || source || details
+        let play_check = self.poll_play_check();
+        self.poll_reads() || saved || level || source || details || play_check
     }
 
     fn start_details(&mut self, name: String, mut details: Box<ReadDetails>) {

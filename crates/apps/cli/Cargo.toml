@@ -62,6 +62,7 @@ h1-assets = { path = "../../games/h1-assets", optional = true }
 h1-objects = { path = "../../games/h1-objects", optional = true }
 # Halo 1 in the tag store (`h2 import halo1`, `h2 h1 store`).
 h1-store = { path = "../../games/h1-store", optional = true }
+play-check = { path = "../../tools/play-check", optional = true }
 movies = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
 analyze = { workspace = true, optional = true }
@@ -250,6 +251,7 @@ desktop = [
     "dep:h1-assets",
     "dep:h1-objects",
     "dep:h1-store",
+    "dep:play-check",
     "dep:movies",
     "dep:xbe",
     "dep:analyze",
