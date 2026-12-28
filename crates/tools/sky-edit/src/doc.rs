@@ -14,7 +14,7 @@ pub const MAX_LAYERS: usize = 32 + MAX_PIECES;
 /// The most fog areas a map has.
 pub const MAX_FOGS: usize = 64;
 /// Names the parts of a sky have, so no layer and no fog may.
-pub(crate) const PARTS: [&str; 9] = ["day", "sun", "sky", "light", "rain", "snow", "lightning", "wind", "weather"];
+pub(crate) const PARTS: [&str; 10] = ["day", "sun", "sky", "light", "rain", "snow", "ash", "lightning", "wind", "weather"];
 
 /// A map's sky and air.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,11 +78,23 @@ impl From<Saved> for Sky {
         if !depth.is_empty() {
             sky.take_in(&depth);
         }
+        sky.make_way("ash");
         sky
     }
 }
 
 impl Sky {
+    /// Gives a layer or a fog another name when it has the one of a part: a
+    /// file may be from before the part was there.
+    fn make_way(&mut self, part: &str) {
+        let id = self.new_id(part);
+        let layer = self.layers.iter_mut().map(|l| &mut l.id).find(|id| id.as_str() == part);
+        let fog = self.fog.iter_mut().map(|f| &mut f.id).find(|id| id.as_str() == part);
+        if let Some(had) = layer.or(fog) {
+            *had = id;
+        }
+    }
+
     /// Takes in the clouds a file has beside the painted ones.
     fn take_in(&mut self, depth: &str) {
         let hidden: Vec<bool> = self.layers.iter().filter(|l| matches!(l.kind, Kind::Clouds(_))).map(|l| l.hidden).collect();

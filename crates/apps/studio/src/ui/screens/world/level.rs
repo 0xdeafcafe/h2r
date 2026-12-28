@@ -2081,7 +2081,11 @@ impl Level {
 /// What falls out of the level's sky now.
 fn falls(app: &App) -> Option<&'static str> {
     let (weather, hour) = (&app.level_sky()?.weather, app.sky_hour());
-    let [rain, snow] = [&weather.rain.amount, &weather.snow.amount].map(|amount| sky_edit::day::at(amount, hour));
+    let amounts = [&weather.rain.amount, &weather.snow.amount, &weather.ash.amount];
+    let [rain, snow, ash] = amounts.map(|amount| sky_edit::day::at(amount, hour));
+    if ash > rain.max(snow) {
+        return Some("Ash");
+    }
     if snow > rain {
         return Some("Snow");
     }

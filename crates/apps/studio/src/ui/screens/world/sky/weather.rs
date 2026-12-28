@@ -28,8 +28,6 @@ use crate::ui::shell::Cx;
 const PICTURE: [u32; 2] = [128, 80];
 /// The hour the cards' pictures are of.
 const NOON: f32 = 13.0;
-/// What the game does not draw or play of what is on the rows.
-const PARTS: [(&str, &str); 5] = [("rain", "rain"), ("snow", "snow"), ("lightning", "lightning"), ("wind", "the wind"), ("sound", "its sound")];
 
 /// What the tab has that is no part of the level.
 pub(super) struct Desk {
@@ -212,7 +210,7 @@ impl Sky {
         if water::looping_sound(cx, "sky-weather-sound", Tip::new("Sound", does), &mut next.sound) {
             self.edit(cx, &[sky_edit::Op::Weather { weather: next }]);
         }
-        air::not_drawn(cx, dials.sky, &PARTS);
+        air::who_draws_it(cx, dials.sky);
     }
 }
 
@@ -269,26 +267,29 @@ fn picture(weather: Weather) -> Picture {
     Picture { width, height, rgba }
 }
 
-/// Draws streaks for rain and dots for snow: no more than a mark on a card,
+/// Draws streaks for rain and dots for snow and ash: no more than a mark on a card,
 /// always in the same places.
 fn falls(weather: Weather, rgba: &mut [u8], [w, h]: [usize; 2]) {
-    let (count, long) = match weather {
-        Weather::Rain => (60, 9),
-        Weather::Storm => (110, 12),
-        Weather::Snow => (90, 2),
+    // How many, how long, and how much lighter than what is behind it.
+    let (count, long, light) = match weather {
+        Weather::Rain => (60, 9, 60),
+        Weather::Storm => (110, 12, 60),
+        Weather::Snow => (90, 2, 150),
+        Weather::Ash => (70, 2, 70),
         _ => return,
     };
+    let flakes = matches!(weather, Weather::Snow | Weather::Ash);
     for n in 0..count {
         // Two steps with no common part fill the card evenly.
         let (x, y) = (n * 47 % w, n * 29 % h);
         for step in 0..long {
-            let slant = if weather == Weather::Snow { step % 2 } else { step / 4 };
-            let (x, y) = (x + slant, y + if weather == Weather::Snow { 0 } else { step });
+            let slant = if flakes { step % 2 } else { step / 4 };
+            let (x, y) = (x + slant, y + if flakes { 0 } else { step });
             if x >= w || y >= h {
                 continue;
             }
             for channel in &mut rgba[(y * w + x) * 4..][..3] {
-                *channel = channel.saturating_add(if weather == Weather::Snow { 150 } else { 60 });
+                *channel = channel.saturating_add(light);
             }
         }
     }

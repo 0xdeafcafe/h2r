@@ -44,7 +44,9 @@ fn an_author_is_told_what_is_not_drawn() {
     let mut one = Sky { layers: vec![Layer::new("a", Kind::Stars(Stars::default()))], ..Sky::default() };
     one.weather.lightning.often = keyed(&[(1.0, 0.0), (5.0, 0.4)]);
     let shows = |part: &str| one.shows().iter().find(|r| r.part == part).map(|r| r.shows);
-    assert_eq!(["stars", "lightning"].map(shows), [Some(Shows::Partly), Some(Shows::No)]);
+    assert_eq!(["stars", "lightning"].map(shows), [Some(Shows::Partly), Some(Shows::Partly)]);
+    one.weather.ash.amount = 0.5.into();
+    assert_eq!(one.shows().iter().find(|r| r.part == "ash").map(|r| r.shows), Some(Shows::Yes));
 }
 
 /// The clouds of a sky are one set: with depth they have the height, the wind

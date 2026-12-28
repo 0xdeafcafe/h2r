@@ -94,12 +94,28 @@ fn wind_carries_snow_more_than_rain() {
     let sky = Sky { wind: Wind { towards: 90.0.into(), speed: 5.0.into(), gusts: 0.0.into() }, ..Sky::default() };
     let falls = sky.falls(12.0, 3.0);
     assert!((falls.flake[1] - 4.5).abs() < 1e-3 && (falls.drop[1] - 1.75).abs() < 1e-3, "{falls:?}");
-    assert!(falls.drop[2] < falls.flake[2] && falls.flake[2] < 0.0);
+    assert!(falls.drop[2] < falls.flake[2] && falls.flake[2] < falls.fleck[2] && falls.fleck[2] < 0.0);
+    assert!(falls.fleck[1] > falls.flake[1], "ash goes with the wind most of all: {falls:?}");
     // Gusts change it, and it stays near what was asked for.
     let gusty = Wind { gusts: 1.0.into(), ..sky.wind.clone() };
     let speeds: Vec<f32> = (0..200).map(|k| gusty.at(12.0, f64::from(k))).map(|[x, y]| x.hypot(y)).collect();
     let mean = speeds.iter().sum::<f32>() / 200.0;
     assert!((3.5..6.5).contains(&mean) && speeds.iter().any(|s| (s - mean).abs() > 1.0), "{mean}");
+}
+
+/// A file from before there was ash reads as it did, and has none.
+#[test]
+fn an_older_file_has_no_ash() {
+    let mut was = Sky::default();
+    was.weather.snow.amount = 0.4.into();
+    let mut file = serde_json::to_value(&was).expect("JSON");
+    file["weather"].as_object_mut().expect("weather").remove("ash");
+    assert_eq!(serde_json::from_value::<Sky>(file.clone()).expect("it reads"), was);
+    // One may have called its fog what is now a part.
+    file["fog"] = serde_json::to_value([Fog::everywhere("ash", 0.0, 10.0, 1.0)]).expect("JSON");
+    let sky: Sky = serde_json::from_value(file).expect("it reads");
+    sky.check().expect("sound");
+    assert_eq!(sky.fog[0].id, "ash-1");
 }
 
 #[test]

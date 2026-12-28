@@ -162,7 +162,7 @@ impl Fog {
     }
 }
 
-/// Rain or snow.
+/// Rain, snow or ash.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fall {
@@ -170,7 +170,8 @@ pub struct Fall {
     pub amount: Number,
     /// How fast it comes down, in world units a second.
     pub speed: Number,
-    /// How long a drop is drawn, or how wide a flake, in world units.
+    /// How long a drop is drawn, or how wide a flake of snow or ash, in
+    /// world units.
     pub size: f32,
     /// How much of the wind's speed it takes, 0 to 1.
     pub taken: f32,
@@ -202,7 +203,9 @@ impl Default for Lightning {
 pub struct Weather {
     pub rain: Fall,
     pub snow: Fall,
-    /// Neither falls here: under a roof, in a cave.
+    /// Flakes of ash: slower than snow, and the wind has nearly all of them.
+    pub ash: Fall,
+    /// None of them falls here: under a roof, in a cave.
     pub dry: Vec<Volume>,
     /// The colour drops and flakes are lit; none is the sky's own light.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -219,6 +222,7 @@ impl Default for Weather {
         Weather {
             rain: Fall { amount: 0.0.into(), speed: 3.0.into(), size: 0.12, taken: 0.35 },
             snow: Fall { amount: 0.0.into(), speed: 0.45.into(), size: 0.012, taken: 0.9 },
+            ash: Fall { amount: 0.0.into(), speed: 0.25.into(), size: 0.01, taken: 0.95 },
             dry: Vec::new(),
             tint: None,
             lightning: Lightning::default(),
@@ -373,6 +377,7 @@ impl Weather {
     pub(crate) fn check(&self) -> Result<()> {
         self.rain.check("rain")?;
         self.snow.check("snow")?;
+        self.ash.check("ash")?;
         if self.dry.len() > MAX_DRY {
             return Err(bad("weather", format!("{} dry places; a map holds {MAX_DRY}", self.dry.len())));
         }
@@ -384,7 +389,7 @@ impl Weather {
         within("lightning's furthest", self.lightning.far, self.lightning.near, 1e5)
     }
 
-    /// Whether rain and snow reach a place.
+    /// Whether rain, snow and ash reach a place.
     pub fn falls_at(&self, at: Vec3) -> bool {
         !self.dry.iter().any(|v| v.depth(at) > 0.0)
     }
@@ -853,15 +858,18 @@ impl Fog {
     }
 }
 
-/// Rain and snow at a moment.
+/// Rain, snow and ash at a moment.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Falls {
     /// How much, 0 to 1.
     pub rain: f32,
     pub snow: f32,
-    /// Where a drop and a flake go, in world units a second.
+    pub ash: f32,
+    /// Where a drop, a flake of snow and one of ash go, in world units a
+    /// second.
     pub drop: Vec3,
     pub flake: Vec3,
+    pub fleck: Vec3,
 }
 
 /// One strike of lightning.
@@ -883,8 +891,9 @@ impl Sky {
     pub fn falls(&self, hour: f32, seconds: f64) -> Falls {
         let [x, y] = self.wind.at(hour, seconds);
         let of = |fall: &Fall| [x * fall.taken, y * fall.taken, -day::at(&fall.speed, hour)];
-        let Weather { rain, snow, .. } = &self.weather;
-        Falls { rain: day::at(&rain.amount, hour), snow: day::at(&snow.amount, hour), drop: of(rain), flake: of(snow) }
+        let Weather { rain, snow, ash, .. } = &self.weather;
+        let [rains, snows, ashes] = [rain, snow, ash].map(|fall| day::at(&fall.amount, hour));
+        Falls { rain: rains, snow: snows, ash: ashes, drop: of(rain), flake: of(snow), fleck: of(ash) }
     }
 
     /// The strikes from one moment of play up to another. The same moments

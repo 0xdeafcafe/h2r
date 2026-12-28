@@ -16,11 +16,11 @@ level's sky document ([water-and-sky.md](water-and-sky.md), "The sky"):
 | Sky light | the gradient, with a horizon that is warm under a low sun in fair weather; the light from above and below | a picture behind the sky, which is dimmed and tinted, and a plain colour |
 | Fog | the fog that is everywhere, added when there is none | every fog with a place of its own |
 | Wind | speed and gusts | the way it blows |
-| Rain and snow | how much of each | how a drop looks, and the dry places |
+| Rain, snow and ash | how much of each | how a drop looks, and the dry places |
 | Lightning | strikes a minute | how bright, how far, thunder |
 | Sound | a looping sound of the disc's for Storm and Snow, none for the others | |
 
-The eight are Clear, Fair, Cloudy, Overcast, Rain, Storm, Snow and Mist, each
+The nine are Clear, Fair, Cloudy, Overcast, Rain, Storm, Snow, Ash and Mist, each
 from 0 (a little) to 1 (all of it), and 0.7 when nobody says. A locked row is
 left alone. `change` answers the edits, for one step of Undo, the rows they
 change, and in words what did not go.
@@ -28,8 +28,11 @@ change, and in words what did not go.
 `now` reads a document's weather back: what falls says it first, then mist,
 then how much of the sky the clouds cover.
 
+Ash is a dim, warm light: brown at the horizon, so the haze is brown too, slow
+flakes and hardly a wind.
+
 Halo 2 has rain in its levels and no looping sound that is only rain, so Rain
-names none.
+names none. Ash has none either.
 
 ## The Weather tab
 
@@ -39,19 +42,21 @@ The first of the four tabs of **Sky and weather**
 | From the top | Does |
 |---|---|
 | Words, and **Set it** or Return | what they ask for; what was not known is named under them |
-| Eight cards | pointing at one shows it in the level's picture until the pointer leaves. A press gives it to the level |
+| Nine cards | pointing at one shows it in the level's picture until the pointer leaves. A press gives it to the level |
 | **How much** | the same weather, more or less of it. One drag is one step of Undo |
 | **Time of day** | the day line, the hour and whether the day runs |
 | **What Rain set** | a row for each thing it changed, to change by itself |
 
 **Lock** beside the tabs has a tick for each row a weather is to
-leave alone. What the game does not draw yet says so on its row.
+leave alone. A line under the rows says which look
+of the game has what: Evolve all of it, Retail and an original Xbox Halo 2's own
+flat sheets and no lightning.
 
 The search knows the same words: "make it rain" or "stormy night" is its first
 row. An agent has `level_sky.weather`
 ([the agent API](agent-api/agent-api-extensions.md#sky-and-water-of-a-level)).
 In the level's list the row **Sky and weather** says the weather and the hour.
-Under it are **Rain** or **Snow** while one falls, **Clouds** and **Fog**, and
+Under it are **Rain**, **Snow** or **Ash** while one falls, **Clouds** and **Fog**, and
 each opens its tab.
 
 ## Words
@@ -61,8 +66,8 @@ names back, and does the rest.
 
 | Kind | Examples |
 |---|---|
-| A weather | "raining", "stormy", "thunder and lightning", "sunny", "grey skies", "foggy" |
-| With an amount in it | "drizzle", "downpour", "blizzard", "flurries" |
+| A weather | "raining", "stormy", "thunder and lightning", "sunny", "grey skies", "foggy", "ashfall", "volcano" |
+| With an amount in it | "drizzle", "downpour", "blizzard", "flurries", "embers", "eruption" |
 | An amount, before or after | "light rain", "raining hard", "rain 40%", "a bit of snow" |
 | More or less than there is | "more rain", "harder", "less" |
 | An hour | "at dusk", "misty morning", "golden hour", "at 6:30pm", "18:50" |

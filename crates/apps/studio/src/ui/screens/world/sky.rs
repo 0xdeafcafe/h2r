@@ -492,12 +492,12 @@ impl Sky {
         }
     }
 
-    /// Rain, snow and lightning on the Skybox, which has no tabs.
+    /// Rain, snow, ash and lightning on the Skybox, which has no tabs.
     fn falls(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
         if self.band(cx.ui, Part::Weather, "sky-weather", "Weather", "") {
             let asked = air::weather(cx, dials);
             self.edit(cx, &asked);
-            air::not_drawn(cx, dials.sky, &[("rain", "rain"), ("snow", "snow"), ("lightning", "lightning")]);
+            air::who_draws_it(cx, dials.sky);
         }
     }
 

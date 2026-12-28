@@ -36,7 +36,7 @@ const fn row(part: &'static str, shows: Shows, how: &'static str, needs: &'stati
 }
 
 /// Every part of a sky and what the game does with it.
-pub const ROWS: [Row; 20] = [
+pub const ROWS: [Row; 21] = [
     row(
         "day",
         Shows::Partly,
@@ -88,22 +88,38 @@ pub const ROWS: [Row; 20] = [
     ),
     row(
         "rain",
-        Shows::Partly,
-        "in the level from its next build as Halo 2's own weather, dry under its roofs; an original Xbox draws it",
-        "Retail and Evolve drawing it: they show neither its sheets nor what falls between them",
+        Shows::Yes,
+        "Evolve has it in the air, lit by all there is; Retail and an original Xbox have Halo 2's own flat sheets of it",
+        "",
     ),
     row(
         "snow",
-        Shows::Partly,
-        "in the level from its next build as Halo 2's own weather, dry under its roofs; an original Xbox draws it",
-        "Retail and Evolve drawing it: they show neither its sheets nor what falls between them",
+        Shows::Yes,
+        "Evolve has it in the air, lit by all there is; Retail and an original Xbox have Halo 2's own flat sheets of it",
+        "",
     ),
-    row("lightning", Shows::No, "nothing", "a flash on the sun's light, and thunder"),
-    row("sound", Shows::No, "nothing", "a looping sound that is heard all over the level"),
+    row(
+        "ash",
+        Shows::Yes,
+        "Evolve has it in the air, lit by all there is; Retail and an original Xbox have Halo 2's own sheets of blown specks, in its colour",
+        "",
+    ),
+    row(
+        "lightning",
+        Shows::Partly,
+        "Evolve has the flash on the clouds, the mist and the ground, and the thunder after it",
+        "Retail and an original Xbox drawing it: Halo 2 has no lightning of its own",
+    ),
+    row(
+        "sound",
+        Shows::Partly,
+        "Evolve plays it all over the level",
+        "Retail and an original Xbox playing it: a part of a level has one sound behind it there, its own",
+    ),
     row(
         "wind",
         Shows::Partly,
-        "leans the level's rain and snow, and is the way its clouds with depth go",
+        "leans the level's rain, snow and ash, and is the way its clouds with depth go",
         "one wind that painted clouds, waves and fog read too",
     ),
     row(
@@ -247,6 +263,7 @@ impl Sky {
             "fog" => self.fog.iter().any(|f| !f.hidden),
             "rain" => falls(&self.weather.rain.amount),
             "snow" => falls(&self.weather.snow.amount),
+            "ash" => falls(&self.weather.ash.amount),
             "lightning" => falls(&self.weather.lightning.often),
             "sound" => self.weather.sound.is_some(),
             "wind" => falls(&self.wind.speed),

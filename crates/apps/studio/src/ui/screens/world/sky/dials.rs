@@ -81,6 +81,8 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("rain", "speed") => ("Rain falls at", "How fast it comes down", 10.0),
         ("snow", "amount") => ("Snow", "How much falls: 0 is none, 1 as heavy as it gets", 1.0),
         ("snow", "speed") => ("Snow falls at", "How fast it comes down", 5.0),
+        ("ash", "amount") => ("Ash", "How much falls: 0 is none, 1 as heavy as it gets", 1.0),
+        ("ash", "speed") => ("Ash falls at", "How fast it comes down", 5.0),
         ("lightning", "often") => ("Lightning", "How often it strikes", 20.0),
         ("lightning", "strength") => ("Flash", "How bright a strike is, of full daylight", 4.0),
         ("wind", "towards") => ("Blows towards", "0 is north, 90 west. Clouds go this way", 360.0),

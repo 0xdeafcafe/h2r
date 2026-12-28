@@ -1658,7 +1658,15 @@ fn a_weather_card_sets_all_of_the_sky_in_one_step_and_a_locked_row_stays() {
         let storm = app.level_sky().unwrap();
         assert_eq!(storm.wind, rain.wind, "a locked row stays");
         assert_ne!(storm.weather, rain.weather);
+        for part in ["###sky-lightning-strength", "###sky-lightning-near", "###sky-lightning-far", "###sky-thunder"] {
+            assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
+        }
         press(h, app, "pane-world-sky>###sky-undo");
         assert_eq!(app.level_sky(), Some(&rain), "one pick is one step");
+        press(h, app, "pane-world-sky>###sky-weather-ash");
+        assert_eq!(app.weather_now().unwrap().weather, sky_weather::Weather::Ash);
+        for part in ["###sky-ash-amount", "###sky-ash-speed"] {
+            assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
+        }
     });
 }

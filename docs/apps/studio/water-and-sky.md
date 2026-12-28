@@ -12,7 +12,7 @@ document can say and the game cannot draw is told, never left out in silence.
 | Document | Crate | Holds |
 |---|---|---|
 | `Waters` | `water-edit` | how the ground's water level looks, and every other body of water |
-| `Sky` | `sky-edit` | the day, the sun, a picture or a gradient, layers before it, fog areas, rain, snow, lightning and wind |
+| `Sky` | `sky-edit` | the day, the sun, a picture or a gradient, layers before it, fog areas, rain, snow, ash, lightning and wind |
 
 Both crates open no file, start no thread and build for wasm.
 [Placed water](water.md) and the [sky library](sky-library.md) are how a
@@ -142,7 +142,7 @@ of Undo. An arrow press on the day line starts a new step after a drag.
   │
   ├─► air(hour, eye) ─► Air ─┬─► between(eye, place)  fog on one thing
   │                          └─► ramp(eye)            all of it as one fog for a view
-  ├─► falls, strikes, flash, wind.at    rain, snow, lightning, wind
+  ├─► falls, strikes, flash, wind.at    rain, snow, ash, lightning, wind
   ├─► dials(hour)            every number and colour, by name
   └─► today(), shows()       what a running game takes and draws
 ```
@@ -234,12 +234,12 @@ degrees and row `v` elevation `90 - 180v`, as
 Each edit gives the `Patch` it replaced, and `put` swaps it back. The
 document names a picture; its pixels are kept beside it by the caller.
 
-## Fog, rain, snow and wind
+## Fog, rain, snow, ash and wind
 
 | Part | Holds |
 |---|---|
 | `Fog` | everywhere, or a rectangle or outline with a floor and a ceiling; soft at its edge; its own colour or the sky's; where it starts, where it is full, how much it hides there, how much of the light on it it gives back; how low it lies |
-| `Fall` (rain, snow) | amount, speed, size, share of the wind |
+| `Fall` (rain, snow, ash) | amount, speed, size, share of the wind |
 | `weather.dry` | up to 256 places neither falls: under a roof, in a cave |
 | `Lightning` | strikes a minute, how bright, how far off, thunder. The same moment always has the same strikes |
 | `Wind` | its way, speed and gusts. Clouds go its way at their own `drift` |
@@ -394,7 +394,7 @@ four tabs:
 | **Weather** | A weather in one pick or in words, how much of it, the time of day, and a row for each thing it set ([sky-weather.md](sky-weather.md#the-weather-tab)) |
 | **Clouds** | The clouds of the level, whichever kind it has, with the same cards, numbers and marks ([clouds-editor.md](clouds-editor.md#two-homes)) |
 | **Sky** | **Skies**, a press of which applies a whole sky; **Sun**; **Behind it all**, the backdrop and the colours from the top to the horizon; **In the sky**, the authored sky's [layers](design/skybox.md#the-list); **Night**; the day's keyframes, the world it stands on, its light and exposure. The way to the Skybox is here too |
-| **Air** | **Fog** and the way to the Fog tool ([full editor](design/fog.md)), **Wind**, rain, snow and lightning in full, and the air of the game's own light |
+| **Air** | **Fog** and the way to the Fog tool ([full editor](design/fog.md)), **Wind**, rain, snow, ash and lightning in full, and the air of the game's own light |
 
 Under the bands, while the day or the light of the level is not saved, **Save** and
 **Put back**, and **As the game has it** while anything is changed.
@@ -417,7 +417,7 @@ environment has, and a script that moves the sun is said.
 | The night is changed, put back, and put back to what is saved | `the_night_is_changed_put_back_and_reverted_from_the_pane` |
 | `env.tab`, Content > Sky and Level > Lightmaps open the band they ask for | `a_part_that_is_asked_for_opens_in_the_tool_that_has_it` |
 | Every number the document has is in the pane with words of its own | `every_dial_of_every_preset_has_words` |
-| What the game does not draw is said under it, once the sky has some | `only_what_the_sky_has_and_the_game_lacks_is_said` |
+| Which look of the game draws what falls is said under it, once the sky has some | `each_look_of_the_game_is_said_of_what_the_sky_has` |
 
 Fog in a part of the map, or low down, is drawn by no game and has no control. The places
 rain is kept from are the API's to put down. Pieces are added by
@@ -479,8 +479,8 @@ A map made here after a build, and a level of the disc whose package has a sky:
 | Light of the sun and the sky | yes, in the lightmap and the sky's light; on a level of the disc the baked light changes colour and its shadows stay ([design/skybox.md](design/skybox.md), "The level's light") | yes | |
 | Fog | one over the whole map, by distance | the same | fog areas: the view's fog set from `Air::ramp` at the eye |
 | A day that runs | no, the hour it was built at | yes, by the game's own path of the sun | the painted sky does not go with it; the document's path; numbers read at their hour |
-| Rain, snow, and the wind that leans them | in the level as the game's own weather, and an original Xbox draws it ([weather.md](weather.md)); not drawn | the same | [below](#what-the-renderer-and-the-simulation-need) |
-| Lightning | no | no | [below](#what-the-renderer-and-the-simulation-need) |
+| Rain, snow, ash, and the wind that leans them | Halo 2's own flat sheets, as an original Xbox draws them ([weather.md](weather.md)) | in the air, from the document itself | |
+| Lightning, thunder and the weather's sound | no: Halo 2 has none of its own | yes | |
 | Water: level, lakes, rivers, rectangles, outlines | yes, their own mesh with shore, foam, flow and waves | yes | nothing in split screen |
 | Being in it: floating, drowning, its fog and sound | no | no | [below](#what-the-renderer-and-the-simulation-need) |
 
@@ -508,8 +508,6 @@ marks a part where the author sets it.
 | Water in split views | a pass per view |
 | Ring, planet, moon and pieces that move | the sky draw taking a place, a tint and a strength for each part each frame |
 | Fog areas | the view's fog (`frame_scene::view_fog::ViewFog`) set from `Air::ramp` |
-| Rain and snow | `scene_extract::weather` moving the sheets of the level's weather (`weather_plates::Moving`), and a draw of the drops between them |
-| Lightning | `Sky::flash` on the sun's light, `Strike::heard` for thunder |
 | Wind | one value that painted clouds, waves and fog read too |
 | Keys over the day | the game reading each number at its hour |
 
