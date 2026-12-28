@@ -204,6 +204,7 @@ impl Play {
     fn vr_desk_mirror(&mut self, app: &mut App) {
         let desk = &mut app.vr_desk;
         desk.settings_are(&self.editor.graphics.rows);
+        desk.game_centre = self.bench.centre();
         desk.reach_is(self.bench.current().map(|(_, pair)| pair.get(pair.active)));
         desk.pacing.in_force = self.bench.pacing_in_force;
         if let Some(root) = desk.root().filter(|_| self.bench.root.is_none()) {

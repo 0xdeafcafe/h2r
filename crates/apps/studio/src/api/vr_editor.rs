@@ -45,7 +45,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VR_EDITOR_GRAPHICS,
-        "Read the game's Video settings (no params: `settings.list {screen: video}`, the rows Settings > Video is made of), or set one: `key` and `value` (a bool, a number, or a choice's number or name) go through `settings.set`, which saves and applies it as the setting applies. A row `pending` waits for a restart or the next map; a `locked` row was set by a flag or the environment and does not change",
+        "Read the game's Video settings (no params), or set one with `key` and `value` (a bool, a number, or a choice's number or name). VR Resolution is read-only to keep the centre sharp. A row marked `pending` waits for a restart or the next map. A `locked` row was set by a flag or the environment and does not change",
         r#"{"key?":"string","value?":"boolean|number|string"}"#,
         r#"{"requested":"boolean"}"#,
         r#"{"key":"graphics.fov","value":90}"#,
@@ -172,12 +172,15 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
 
     let requests: Vec<Request> = match method {
         m::VR_EDITOR_GRAPHICS => {
-            needs_game(app)?;
             let change = match (p.opt_str("key")?, p.get("value")) {
                 (None, None) => None,
+                (Some(key), Some(_)) if crate::app::vr_desk::fixed_setting(key) => {
+                    return Err(err(code::REFUSED, crate::app::vr_desk::FIXED_RESOLUTION));
+                }
                 (Some(key), Some(value)) => Some((key.to_owned(), value.clone())),
                 _ => return Err(invalid("key and value go together: both to set a row, neither to read")),
             };
+            needs_game(app)?;
             vec![Request::VrEditor(EditorOp::Graphics(change))]
         }
         m::VR_EDITOR_PAUSE_MENU => {

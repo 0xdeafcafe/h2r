@@ -11,7 +11,7 @@ use std::f32::consts::{PI, TAU};
 
 use level_view::wire::Eye;
 use vr_grip::VrGripDoc;
-use workspace::vr_tuning::{Tuning, WalkBy};
+use workspace::vr_tuning::Tuning;
 
 /// A world unit is ten feet.
 pub const M: f32 = 3.048;
@@ -391,12 +391,8 @@ impl Wear {
     pub fn step(&mut self, t: &Tuning, sticks: Sticks, dt: f32, floor: impl Fn(V3) -> Option<f32>) -> bool {
         let before = *self;
         self.heading = wrap(self.heading + stick_turn(t, sticks.turn, dt));
-        // The way walked is dragged along by the head, past a dead band. The
-        // hand is followed as it points.
-        let (face, band) = match t.hand_aim.walk_by {
-            WalkBy::Head => (self.yaw, t.hand_aim.walk_deadband_deg.to_radians()),
-            WalkBy::Hand => (self.hands[1].yaw, 0.0),
-        };
+        // The way walked follows the head past a dead band.
+        let (face, band) = (self.yaw, t.hand_aim.walk_deadband_deg.to_radians());
         let walk = self.walk.map_or(face, |w| {
             let off = wrap(face - w);
             if off.abs() <= band { w } else { wrap(face - band * off.signum()) }
@@ -447,12 +443,9 @@ impl Wear {
     }
 
     /// The way walked, as a line on the floor ahead of the feet.
-    pub fn way(&self, t: &Tuning) -> Option<[V3; 2]> {
+    pub fn way(&self, _t: &Tuning) -> Option<[V3; 2]> {
         let feet = add(self.feet?, [0.0, 0.0, 0.01]);
-        let face = self.walk.unwrap_or(match t.hand_aim.walk_by {
-            WalkBy::Head => self.yaw,
-            WalkBy::Hand => self.hands[1].yaw,
-        });
+        let face = self.walk.unwrap_or(self.yaw);
         let [f, ..] = axes(self.heading + face, 0.0);
         Some([add(feet, by(f, 0.35)), add(feet, by(f, 1.2))])
     }

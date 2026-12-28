@@ -32,7 +32,7 @@ open document stays as it is.
 | Look | **Headset**, **Comfort** |
 | Weapons | **Weapons** with headset status, **Grip**, **Hold** |
 | Controls | **Headset**, **Controls** |
-| Speed | **Measurements**, **Late pictures** |
+| Speed | **Measurements**, **Comfort**, **Late pictures** |
 
 **Menu and HUD**, **Motion**, **Picture** and **Stream** stand behind them as
 tabs. The toolbar's arrow opens controls that do not fit. In Weapons, Give
@@ -74,7 +74,7 @@ Every row changes the picture at once and is a step of Undo.
 |---|---|
 | Start from | As shipped, Gentle, Seated or Quick: several rows as one step |
 | Turning | The speed, and how far the stick goes first. The stick turns for as long as it is held, and there is no turn by steps |
-| Walking | Where the head looks or the hand points, and how small a turn is let go |
+| Walking | Follows the head. The arms start at the shoulders |
 | Height | How far the eyes are raised, and how far a head may go up and down |
 | Menu, HUD | Distance, width and drop of the panel, distance and width of the HUD |
 | Lens of the stand-in | What each eye takes in, and how far apart they are |
@@ -204,9 +204,16 @@ first with the pacing and the tuning as they are saved, then as they are set,
 one held against the other. Measurements are kept as files (`studio/vr-frames`
 in the app's folder).
 
-The **Stream** pane has the pacing, which is how the stream keeps to what the
-way and the decoder carry, and **Edge detail**, how sharp the picture is away
-from its middle. The middle has a number of its own that no row here lowers.
+Pick a late picture in the foot of Speed to see where its time went. Compare
+with another measurement to see the usual time in each stage beside it.
+Right-click a measurement to use it for comparison, rename it or delete it.
+
+**Comfort** holds the stick speed and dead zone, seat, **Stream** and **Pacing**.
+Movement follows the head, turning is smooth and arms start at the shoulders.
+The stream can change edge detail while preserving the centre. Studio shows
+the inset density at the game's resolution, or at the package reference scale
+before the game answers. A warped view has no separate inset. Studio leaves
+the game's overall VR resolution alone, including when applying a preset.
 
 ## Headset
 
@@ -289,6 +296,8 @@ needs of them:
 | X | Controls | On foot, in a vehicle, two weapons |
 | T | Speed | Compare with what is saved |
 | H, K, A | Speed | Hold the frames, keep them, against another |
+| Y | Speed | Undo the last keep, rename or delete |
+| F2, Delete | Speed | Rename or delete the selected measurement |
 | Comma, full stop | Speed | The late one before, the late one after |
 | Left, Right, Home, End | Speed | Along the frames |
 

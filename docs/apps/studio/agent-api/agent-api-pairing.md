@@ -214,7 +214,7 @@ One game session per Studio instance, launched or connected locally or through a
   |---|---|
   | `vr.status` | The view, the weapon, the frames shown in a few numbers, what is unsaved |
   | `vr.look {stand?, heading_deg?, head?, walk?, hands?, rest?, sit?, centre?, shows?, both?, hud?}` | The headset that is not there: moves it, its head and its hands in the open level |
-  | `vr.comfort {set?, start?}` | Comfort, the menu, the HUD, the stand-in's lens and the edge detail, a row each; `start` begins from a named set |
+  | `vr.comfort {set?, start?}` | Comfort, the menu, the HUD, the stand-in's lens and the edge detail, with `fixed` reporting movement, turn, arms and centre density. `start` applies a named set |
   | `vr.controls {place?, set?, both?, reset?, listen?, cancel?}` | The buttons on foot, in a vehicle or with two weapons, and the clashes. `listen` needs a game |
   | `vr.trial {stop?}` | Measures what is saved and what is set by one motion, one against the other |
   | `vr.show {view?, see?, weapon?, point?, from?, moves?, place?, run?, against?, frame?, late?, hold?, page?}` | Sets what is shown. A wrong value changes nothing |
@@ -224,8 +224,8 @@ One game session per Studio instance, launched or connected locally or through a
   | `vr.keep`, `vr.runs`, `vr.rename {run, name}`, `vr.delete {run}`, `vr.compare {run, against}` | The measurements kept |
   | `vr.pacing {set?, usual?}` | The stream's pacing: the page's, the file's and the game's |
   | `vr.hold {weapon?, points?, amounts?, way?, copy_to?, new?, headset?}` | A weapon's points in centimetres, the way it is held and its scope; copies it, begins one, or has the player fit it with the headset on |
-  | `vr.setting {key, value}` | One of the game's own Video settings |
-  | `vr.undo {redo?}`, `vr.save`, `vr.discard` | The page's steps and its files |
+  | `vr.setting {key, value}` | A game Video setting. VR Resolution is read-only to preserve centre detail |
+  | `vr.undo {redo?, measurement?}`, `vr.save`, `vr.discard` | The page’s steps and files. `measurement` undoes the last keep, rename or delete separately, without redo |
 
 - **VR.** `game.vr {op}` queues one step of the link to the headset
   ([game-view.md](../game-view.md#enable-vr)): `enable {lan?}` and `disable`

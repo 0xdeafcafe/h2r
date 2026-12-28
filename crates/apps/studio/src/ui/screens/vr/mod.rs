@@ -40,7 +40,7 @@ use crate::play::vr_editor::{EditorOp, KeysOp, plain_words};
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Change, Combo, Number};
+use crate::ui::kit::field::{Change, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -49,7 +49,6 @@ use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{bar, form, live, row, tabs, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-const AGAINST_W: f32 = 136.0;
 const NO_HOLD: &str = "No weapon has a grip yet";
 
 const VIEWS: [(&str, &str); 4] = [
@@ -82,7 +81,7 @@ const MOVES: [(&str, &str); 4] = [
 
 /// A key of the screen, the view it works in where it is one view's, and
 /// what it does. The tools and their tooltips name the same ones.
-const KEYS: [(Key, Option<View>, Does); 41] = [
+const KEYS: [(Key, Option<View>, Does); 42] = [
     (Key::Key1, None, Does::View(View::Look)),
     (Key::Key2, None, Does::View(View::Weapons)),
     (Key::Key3, None, Does::View(View::Controls)),
@@ -120,6 +119,7 @@ const KEYS: [(Key, Option<View>, Does); 41] = [
     (Key::X, Some(View::Controls), Does::Place),
     (Key::H, Some(View::Speed), Does::Still),
     (Key::K, Some(View::Speed), Does::Keep),
+    (Key::Y, Some(View::Speed), Does::UndoMeasurement),
     (Key::A, Some(View::Speed), Does::Against),
     (Key::T, Some(View::Speed), Does::Trial),
     (Key::Comma, Some(View::Speed), Does::Late { back: true }),
@@ -175,6 +175,7 @@ enum Does {
     /// The live frames stand still, or go on.
     Still,
     Keep,
+    UndoMeasurement,
     Against,
     /// Measure as it is saved and as it is set, by the same motion.
     Trial,
@@ -338,6 +339,7 @@ fn run(cx: &mut Cx<'_, '_>, does: Does) {
             let desk = &mut cx.app.vr_desk;
             desk.frames.keep(desk.pacing.in_force).map(|_| ())
         }
+        Does::UndoMeasurement => cx.app.vr_desk.frames.undo_measurement(),
         Does::Against => against(cx.app),
         Does::Trial => trial(cx),
         Does::Late { back } => {
@@ -555,7 +557,7 @@ impl Vr {
             View::Look => &["headset", "comfort"],
             View::Weapons => &["weapons", "hold", "grip"],
             View::Controls => &["headset", "controls"],
-            View::Speed => &["kept", "late"],
+            View::Speed => &["kept", "comfort", "late"],
         };
         for &id in panes {
             cx.show_pane(id);
@@ -626,15 +628,15 @@ impl Vr {
     }
 
     fn against_tools(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, frames) = (cx.ui, &mut cx.app.vr_desk.frames);
-        let runs: Vec<(String, String)> = frames.runs.list().iter().map(|e| (e.id.clone(), e.head.name.clone())).collect();
-        let on = frames.against.as_ref().and_then(|id| runs.iter().position(|(i, _)| i == id)).map_or(0, |n| n + 1);
-        let words: Vec<&str> = std::iter::once("Nothing").chain(runs.iter().map(|(_, name)| name.as_str())).collect();
-        let shown = format!("Against {}", if on == 0 { "nothing" } else { words[on] });
-        let tip = Tip::new("Held against", "The measurement each time is put beside").key(Bound::Own("A"));
-        if let Some(n) = Combo::new("vr-against", tip, &shown, AGAINST_W).bar().choose(ui, &words, on) {
-            let id = n.checked_sub(1).map(|n| runs[n].0.clone());
-            frames.against = id.filter(|id| !matches!(&frames.shown, Shown::Kept(on) if on == id));
+        let frames = &cx.app.vr_desk.frames;
+        let active = frames.against.is_some();
+        let other = frames.runs.list().iter().any(|e| !matches!(&frames.shown, Shown::Kept(id) if *id == e.id));
+        let tip = if active { "Stop comparing" } else { "Compare with the newest other measurement. Right-click a measurement to choose it" };
+        if Tool::new("vr-against", Icon::Split, "Compare", tip)
+            .key(Bound::Own("A")).switch(active)
+            .off((!active && !other).then_some("Keep another measurement first")).show(cx.ui)
+        {
+            run(cx, Does::Against);
         }
     }
 }
@@ -774,11 +776,18 @@ fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
         asked = Some(Does::Keep);
     }
     bar::next(ui);
+    let undo = frames.undo_name();
+    if Tool::new("vr-undo-measurement", Icon::Undo, "Undo", undo.unwrap_or("Undo a measurement edit"))
+        .key(Bound::Own("Y")).off(undo.is_none().then_some("No measurement edit to undo")).show(ui)
+    {
+        asked = Some(Does::UndoMeasurement);
+    }
+    bar::gap(ui);
     let running = frames.left(Instant::now());
     let off = (!frames.paired()).then_some("No game is running: start a VR test");
     let (icon, name, does) = match running {
         Some(_) => (Icon::Stop, "End the measurement", "Ends the stand-in and keeps what it gave"),
-        None => (Icon::Measure, "Measure without a headset", "The game takes its own stream as a headset would, and keeps the frames. Stream sets it"),
+        None => (Icon::Measure, "Measure without a headset", "The stand-in receives the stream and keeps the frames. Choose its settings under Measurements"),
     };
     if Tool::new("vr-measure", icon, name, does).key(Bound::Own("M")).on(running.is_some()).off(off).show(ui) {
         asked = Some(Does::Measure);
@@ -827,9 +836,12 @@ impl Screen for Vr {
             Pane::new("controls", "Controls", Icon::Controller, Place::Right),
             Pane::new("view", "Picture", Icon::Picture, Place::Right),
             Pane::new("hold", "Hold", Icon::Weapon, Place::Right),
-            Pane::new("stream", "Stream", Icon::Link, Place::Right),
-            Pane::new("late", "Late pictures", Icon::Warning, Place::Right),
         ];
+        if app.vr_desk.view == View::Speed {
+            panes.push(Pane::new("late", "Late pictures", Icon::Warning, Place::Foot).size(192.0));
+        } else {
+            panes.push(Pane::new("stream", "Stream", Icon::Link, Place::Right));
+        }
         if app.vr_desk.view == View::Weapons {
             panes.push(Pane::new("grip", "Grip", Icon::Weapon, Place::Foot).size(292.0));
         }
@@ -849,7 +861,7 @@ impl Screen for Vr {
         let changed = |on: bool| on.then(|| "changed".to_owned());
         match id {
             "kept" => Some(desk.frames.runs.list().len()).filter(|n| *n > 0).map(|n| n.to_string()),
-            "comfort" => changed(desk.tuning.group_dirty(&Group::COMFORT)),
+            "comfort" => changed(desk.tuning.group_dirty(&Group::COMFORT) || desk.pacing_dirty() || desk.tuning.group_dirty(&[Group::Edges])),
             "placed" => changed(desk.tuning.group_dirty(&Group::PLACED)),
             "controls" => changed(desk.tuning.controls_dirty()),
             "weapons" => desk.hold.lacking.tags.as_ref().and_then(|t| t.as_ref().ok()).map(Vec::len).filter(|n| *n > 0).map(|n| format!("{n} without")),
@@ -866,7 +878,7 @@ impl Screen for Vr {
             "headset" => self.headset.link(cx),
             "motion" => self.headset.motion(cx),
             "kept" => self.frames.kept(cx),
-            "comfort" => self.comfort.draw(cx),
+            "comfort" => self.comfort.draw(cx, self.frames.focus.take()),
             "placed" => self.placed.pane(cx),
             "weapons" => {
                 let room = cx.room;
@@ -899,7 +911,7 @@ impl Screen for Vr {
         let view = cx.app.vr_desk.view;
         let right = match view {
             View::Weapons => 3.0 * size::TOOL + 2.0 * bar::NEXT,
-            View::Speed => AGAINST_W,
+            View::Speed => size::TOOL,
             _ => 0.0,
         };
         bar::tools(cx.ui, "vr-more", cx.room[0], right, |end, _| match (end, view) {

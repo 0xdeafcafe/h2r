@@ -6,6 +6,42 @@
 
 use workspace::vr_tuning::{Tuning as VrTuning, WalkBy};
 
+/// Fixed on the desk, including for files made with earlier tools. The
+/// stick already turns continuously. The tuning's `snap` is aim assist.
+pub(crate) fn fixed(mut t: VrTuning) -> VrTuning {
+    t.hand_aim.walk_by = WalkBy::Head;
+    if !t.hand_aim.turn_rate.is_finite() || t.hand_aim.turn_rate <= 0.0 {
+        t.hand_aim.turn_rate = VrTuning::default().hand_aim.turn_rate;
+    }
+    t.own_body.enabled = true;
+    t.own_body.only = false;
+    t.arm_ik.enabled = true;
+    t.arm_ik.upper_arm = true;
+    t
+}
+
+/// Only inset foveation (the tuning default) has a separate centre and
+/// periphery. A warped eye's density also needs the headset's projection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Centre {
+    Inset(f32),
+    Warp,
+}
+
+pub(crate) fn inset_ppd(t: &VrTuning) -> Option<f32> {
+    (t.stream.foveation == VrTuning::default().stream.foveation).then_some(t.stream.inset_ppd)
+}
+
+/// The first profile defines the density. A subsequent load may improve
+/// it, but must not give up centre detail.
+pub(super) fn loaded(t: VrTuning, active: Option<f32>) -> VrTuning {
+    let mut t = fixed(t);
+    if let (Some(ppd), Some(active)) = (inset_ppd(&t), active) {
+        t.stream.inset_ppd = ppd.max(active);
+    }
+    t
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Turning,
@@ -78,7 +114,7 @@ const fn number(unit: &'static str, lo: f32, hi: f32, decimals: usize) -> Kind {
 const DEG: &str = "\u{b0}";
 
 /// In the page's order.
-pub const DIALS: [Dial; 22] = [
+pub const DIALS: [Dial; 21] = [
     Dial {
         id: "turn_rate_deg",
         group: Group::Turning,
@@ -96,15 +132,6 @@ pub const DIALS: [Dial; 22] = [
         kind: number("%", 0.0, 60.0, 0),
         read: |t| t.hand_aim.turn_dead * 100.0,
         write: |t, v| t.hand_aim.turn_dead = v / 100.0,
-    },
-    Dial {
-        id: "walk_by",
-        group: Group::Walking,
-        name: "Forward is where",
-        does: "What the left stick walks towards",
-        kind: Kind::Choice(&["The head looks", "The hand points"]),
-        read: |t| f32::from(t.hand_aim.walk_by == WalkBy::Hand),
-        write: |t, v| t.hand_aim.walk_by = if v >= 0.5 { WalkBy::Hand } else { WalkBy::Head },
     },
     Dial {
         id: "walk_deadband_deg",
@@ -302,6 +329,9 @@ impl Dial {
 
     /// Set it, held to its ends. What cannot run is refused.
     pub fn put(&self, t: &VrTuning, v: f32) -> Result<VrTuning, String> {
+        if let Some(why) = self.off(t) {
+            return Err(why.to_owned());
+        }
         if !v.is_finite() {
             return Err(format!("{} is a number", self.name));
         }
@@ -309,7 +339,7 @@ impl Dial {
             Kind::Number { ends: [lo, hi], .. } => v.clamp(lo, hi),
             Kind::Choice(words) => v.round().clamp(0.0, words.len() as f32 - 1.0),
         };
-        let mut to = *t;
+        let mut to = fixed(*t);
         (self.write)(&mut to, v);
         to.check()?;
         Ok(to)
@@ -326,7 +356,7 @@ impl Dial {
 
     /// Why setting it does nothing now.
     pub fn off(&self, t: &VrTuning) -> Option<&'static str> {
-        (self.id == "walk_deadband_deg" && t.hand_aim.walk_by == WalkBy::Hand).then_some("The hand is followed exactly")
+        (self.group == Group::Edges && inset_ppd(t).is_none()).then_some("The warped picture has no separate edge setting")
     }
 }
 
@@ -345,8 +375,8 @@ pub const STARTS: [Start; 4] = [
     Start {
         id: "gentle",
         name: "Gentle",
-        does: "Turns at half the speed, and walks where the head looks",
-        sets: &[("turn_rate_deg", 60.0), ("walk_by", 0.0), ("walk_deadband_deg", 10.0)],
+        does: "Turns slowly and ignores small turns of the head while walking",
+        sets: &[("turn_rate_deg", 60.0), ("walk_deadband_deg", 10.0)],
     },
     Start {
         id: "seated",
@@ -357,8 +387,8 @@ pub const STARTS: [Start; 4] = [
     Start {
         id: "quick",
         name: "Quick",
-        does: "Turns faster, and walks where the hand points",
-        sets: &[("turn_rate_deg", 200.0), ("walk_by", 1.0), ("walk_deadband_deg", 0.0)],
+        does: "Turns faster and follows every turn of the head while walking",
+        sets: &[("turn_rate_deg", 200.0), ("walk_deadband_deg", 0.0)],
     },
 ];
 
@@ -373,7 +403,7 @@ fn vr_hud(ships: VrTuning, aim_stub: f32) -> workspace::vr_tuning::Hud {
 
 impl Start {
     pub fn put(&self, t: &VrTuning) -> Result<VrTuning, String> {
-        let mut to = *t;
+        let mut to = fixed(*t);
         if self.sets.is_empty() {
             let ships = VrTuning::default();
             for d in DIALS.iter().filter(|d| !matches!(d.group, Group::Lens | Group::Edges)) {
@@ -421,10 +451,28 @@ mod tests {
     }
 
     #[test]
-    fn a_walk_by_the_hand_has_no_angle_to_keep_straight_in() {
-        let by = |v| dial("walk_by").unwrap().put(&VrTuning::default(), v).unwrap();
-        let straight = dial("walk_deadband_deg").unwrap();
-        assert!(straight.off(&by(0.0)).is_none() && straight.off(&by(1.0)).is_some());
+    fn every_start_and_edit_keeps_the_shoulders_head_and_centre() {
+        let mut t = VrTuning::default();
+        t.stream.inset_ppd = 24.0;
+        t.hand_aim.walk_by = WalkBy::Hand;
+        t.own_body.enabled = false;
+        t.own_body.only = true;
+        t.arm_ik.enabled = false;
+        t.arm_ik.upper_arm = false;
+        assert!(dial("walk_by").is_none());
+        for set in STARTS.iter().map(|s| s.put(&t)).chain(DIALS.iter().map(|d| d.put(&t, 5.0))) {
+            let to = set.unwrap();
+            assert_eq!(to.hand_aim.walk_by, WalkBy::Head);
+            assert!(to.own_body.enabled && !to.own_body.only && to.arm_ik.enabled && to.arm_ik.upper_arm);
+            assert_eq!(inset_ppd(&to), Some(24.0));
+        }
+    }
+
+    #[test]
+    fn warp_has_no_independent_edge_dial() {
+        let t = VrTuning::parse("stream:\n  foveation: warp\n").unwrap();
+        assert_eq!(inset_ppd(&t), None);
+        assert!(dial("edge_detail").unwrap().put(&t, 5.0).is_err());
     }
 
     #[test]

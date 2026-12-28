@@ -33,10 +33,10 @@ pub(super) const METHODS: [MethodDef; 4] = [
     ),
     def(
         m::VR_COMFORT,
-        "What a person sets of the VR tuning, a row each: turning, walking, height, the menu's panel, the HUD, the stand-in's lens and the edges of the picture. `set` changes rows by their id as one step of Undo (a choice by its word or its place), `start` begins from a named set. Look shows a change at once, a solo game takes it a moment later, and vr.save writes content/vr/tuning.vr.yaml",
+        "Read or change comfort, menu, HUD, lens and edge detail. Walking follows the head, stick turns are smooth and arms start at the shoulders. Centre density is read-only, null for a warped eye. `set` changes rows by id as one Undo step. `start` applies a named set. A solo game takes changes live and vr.save writes content/vr/tuning.vr.yaml",
         r#"{"set?":"{id:number|string}","start?":"string"}"#,
-        r#"{"rows":"[{id,group,name,does,unit,ends,words,value,saved,off}]","starts":"[{id,name,does,on}]","trouble":"string|null"}"#,
-        r#"{"set":{"turn_rate_deg":90,"walk_by":"The head looks"}}"#,
+        r#"{"rows":"[{id,group,name,does,unit,ends,words,value,saved,off}]","starts":"[{id,name,does,on}]","fixed":"{walk_by,turn,arms,centre_ppd}","trouble":"string|null"}"#,
+        r#"{"set":{"turn_rate_deg":90,"walk_deadband_deg":8}}"#,
     ),
     def(
         m::VR_CONTROLS,
@@ -216,8 +216,10 @@ fn comfort(app: &mut App, p: &P) -> Reply {
     }
     if !set.is_empty() {
         let mut to = desk.tuning.now;
-        // In the page's order: whether it steps before how far.
         for (d, v) in DIALS.iter().filter_map(|d| Some((d, set.get(d.id)?))) {
+            if let Some(why) = desk.dial_off(d) {
+                return Err(invalid(why));
+            }
             to = d.put(&to, turned(d, v)?).map_err(invalid)?;
         }
         if let Some(id) = set.keys().find(|id| dial(id).is_none()) {
@@ -240,12 +242,15 @@ fn comfort(app: &mut App, p: &P) -> Reply {
             };
             json!({
                 "id": d.id, "group": d.group.id(), "name": d.name, "does": d.does, "unit": unit, "ends": ends, "words": words,
-                "value": d.of(now), "saved": d.of(saved), "off": d.off(now),
+                "value": d.of(now), "saved": d.of(saved), "off": desk.dial_off(d),
             })
         })
         .collect();
     let starts: Vec<Value> = STARTS.iter().map(|s| json!({"id": s.id, "name": s.name, "does": s.does, "on": s.is(now)})).collect();
-    Ok(json!({"rows": rows, "starts": starts, "trouble": desk.live_trouble}))
+    Ok(json!({
+        "rows": rows, "starts": starts, "trouble": desk.live_trouble,
+        "fixed": {"walk_by": "head", "turn": "smooth", "arms": "shoulders", "centre_ppd": desk.centre_ppd()},
+    }))
 }
 
 fn act(id: &str) -> Result<Act, Failed> {
@@ -339,18 +344,28 @@ mod tests {
     use crate::api::vr_desk::tests::set;
 
     #[test]
-    fn a_dial_is_set_by_its_word_and_a_start_sets_many_in_one_step() {
+    fn a_start_or_several_dials_are_one_step_and_fixed_choices_are_read_only() {
         let (_t, mut app, mut api) = set("vr-dials");
         let row = |v: &Value, id: &str| v["rows"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap().clone();
-        let v = api.call(&mut app, m::VR_COMFORT, json!({"set": {"turn_rate_deg": 90, "walk_by": "the hand points"}})).unwrap();
-        assert_eq!((&row(&v, "walk_by")["value"], &row(&v, "turn_rate_deg")["value"]), (&json!(1.0), &json!(90.0)));
-        assert_eq!(row(&v, "walk_deadband_deg")["off"], "The hand is followed exactly");
+        let v = api.call(&mut app, m::VR_COMFORT, json!({"set": {"turn_rate_deg": 90, "walk_deadband_deg": 8}})).unwrap();
+        assert_eq!((&row(&v, "walk_deadband_deg")["value"], &row(&v, "turn_rate_deg")["value"]), (&json!(8.0), &json!(90.0)));
+        assert_eq!(v["fixed"], json!({"walk_by": "head", "turn": "smooth", "arms": "shoulders", "centre_ppd": 18.0}));
         api.call(&mut app, m::VR_UNDO, json!({})).unwrap();
         assert!(!app.vr_desk.tuning.dirty(), "both went back in one step");
         let v = api.call(&mut app, m::VR_COMFORT, json!({"start": "seated"})).unwrap();
         assert_eq!(v["starts"].as_array().unwrap().iter().find(|s| s["id"] == "seated").unwrap()["on"], true);
-        for bad in [json!({"set": {"walk_by": "sideways"}}), json!({"set": {"turn_step_deg": 30}}), json!({"start": "wild"}), json!({"set": {"walk_by": 1}, "start": "gentle"})] {
+        let before = app.vr_desk.tuning;
+        for bad in [
+            json!({"set": {"walk_by": "the hand points", "turn_rate_deg": 180}}),
+            json!({"set": {"walk_by": 1}}),
+            json!({"set": {"turn_step_deg": 30}}),
+            json!({"set": {"centre_ppd": 10}}),
+            json!({"set": {"inset_ppd": 10}}),
+            json!({"start": "wild"}),
+            json!({"set": {"turn_rate_deg": 90}, "start": "gentle"}),
+        ] {
             assert_eq!(api.call(&mut app, m::VR_COMFORT, bad.clone()).unwrap_err().code, code::INVALID_PARAMS, "{bad}");
+            assert_eq!(app.vr_desk.tuning, before);
         }
     }
 

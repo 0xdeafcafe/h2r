@@ -476,6 +476,9 @@ impl Play {
                 self.call(SETTINGS_LIST, json!({"screen": "video"}), Purpose::VrEditor);
             }
             Some((key, value)) => {
+                if crate::app::vr_desk::fixed_setting(&key) {
+                    return self.editor_fail(app, crate::app::vr_desk::FIXED_RESOLUTION);
+                }
                 // A key the Video screen does not hold is not this page's to set.
                 if self.editor.graphics.read && !self.editor.graphics.rows.iter().any(|r| r.key == key) {
                     return self.editor_fail(app, format!("{key} is not a Video setting"));

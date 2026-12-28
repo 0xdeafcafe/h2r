@@ -238,6 +238,44 @@ fn the_late_ones_are_gone_through_and_let_go() {
 }
 
 #[test]
+fn the_held_frame_and_measurement_return_on_undo() {
+    page("vr-undo-measurement", |h, app| {
+        key(h, app, Key::Key4);
+        let id = "pane-vr-kept>###vr-run-1";
+        press(h, app, id);
+        press(h, app, "pane-vr-late>###vr-late-10");
+        assert_eq!(app.vr_desk.frames.picked, Some(10));
+        h.step(app, &Step::Click(id.into(), Button::Right)).unwrap();
+        frames(h, app, 2);
+        press(h, app, "###menu-vr-run-delete");
+        assert!(app.vr_desk.frames.runs.entry("1").is_none());
+        assert!(h.scene.find(id).is_err());
+        press(h, app, "tools-vr>##vr-undo-measurement");
+        assert_eq!(app.vr_desk.frames.shown, Shown::Kept("1".into()));
+        assert_eq!(app.vr_desk.frames.picked, Some(10));
+        assert!(app.vr_desk.frames.runs.entry("1").unwrap().path.is_file());
+        assert!(h.scene.find(id).is_ok());
+        assert!(h.scene.find("screen-vr>##vr-frame-ruler").is_ok());
+    });
+}
+
+#[test]
+fn a_comfort_preset_leaves_the_fixed_rows_in_place() {
+    page("vr-speed-comfort", |h, app| {
+        key(h, app, Key::Key4);
+        let centre = app.vr_desk.centre_ppd();
+        press(h, app, "pane-vr-comfort>###vr-from-quick");
+        assert_eq!(app.vr_desk.centre_ppd(), centre);
+        assert!(app.vr_desk.can_undo());
+        for part in ["forward", "turn", "arms", "centre"] {
+            assert!(h.scene.find(&format!("pane-vr-comfort>###vr-fixed-{part}")).is_ok());
+        }
+        assert!(h.scene.find("pane-vr-comfort>###vr-dial-walk_by").is_err());
+        assert!(h.scene.find("win:pane-vr-late").is_ok());
+    });
+}
+
+#[test]
 fn frames_are_kept_and_held_against() {
     page("vr-keep", |h, app| {
         key(h, app, Key::Key4);
@@ -245,13 +283,15 @@ fn frames_are_kept_and_held_against() {
         key(h, app, Key::K);
         let Shown::Kept(first) = app.vr_desk.frames.shown.clone() else { panic!("what was kept is shown") };
         key(h, app, Key::A);
-        assert_eq!(app.vr_desk.frames.against, None, "nothing else is kept");
+        assert_eq!(app.vr_desk.frames.against.as_deref(), Some("1"), "the earlier stand-in measurement");
+        key(h, app, Key::A);
+        assert!(app.vr_desk.frames.against.is_none());
         app.vr_desk.frames.show(Shown::Live);
         frames(h, app, 2);
         press(h, app, "win:screen-vr@300,300");
         key(h, app, Key::A);
         assert_eq!(app.vr_desk.frames.against, Some(first));
-        assert!(h.scene.find(&format!("{PAGE}###vr-hop-6")).is_ok(), "the encoder's part is listed");
+        assert!(h.scene.find(&format!("{PAGE}##vr-compare-saved")).is_ok());
         key(h, app, Key::A);
         assert_eq!(app.vr_desk.frames.against, None);
     });

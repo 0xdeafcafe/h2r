@@ -19,7 +19,7 @@ use crate::ui::shell::Cx;
 /// One dial. What it is set to.
 fn row(ui: &Ui, dial: &Dial, desk: &VrDesk) -> Option<f32> {
     let (now, saved) = (&desk.tuning.now, &desk.tuning.saved);
-    let (v, was, off) = (dial.of(now), dial.of(saved), dial.off(now));
+    let (v, was, off) = (dial.of(now), dial.of(saved), desk.dial_off(dial));
     let id = format!("vr-dial-{}", dial.id);
     match dial.kind {
         Kind::Number { unit, ends, decimals } => Num { id: &id, name: dial.name, does: dial.does, unit, ends, decimals, was: Some(was), more: "", off }.show(ui, v),
@@ -59,7 +59,7 @@ pub(super) fn rows(cx: &mut Cx<'_, '_>, group: Group) {
 /// Where a change shows, when that is not on the screen now.
 fn shows_where(cx: &mut Cx<'_, '_>) {
     let desk = &mut cx.app.vr_desk;
-    if desk.view == View::Look && desk.see == See::Here {
+    if desk.view != View::Look || desk.see == See::Here {
         return;
     }
     let mut look = false;
@@ -74,10 +74,15 @@ fn said(cx: &Cx<'_, '_>) -> Option<(Level, String)> {
     cx.app.vr_desk.live_trouble.as_ref().map(|why| (Level::Info, format!("The game goes by its own: {why}")))
 }
 
+pub(super) fn fixed(ui: &Ui, id: &str, name: &str, value: &str, tip: &str) {
+    crate::ui::kit::row::Row::new(&format!("vr-fixed-{id}"), name)
+        .list().icon(crate::ui::kit::icon::Icon::Lock).note(value).does(tip).show(ui);
+}
+
 /// The starting sets, and the rows of comfort.
 pub(super) fn comfort(cx: &mut Cx<'_, '_>, open: &mut [bool; 4]) {
     let ui = cx.ui;
-    let [sets, open @ ..] = open;
+    let [sets, movement, height, menu] = open;
     part(ui, "vr-starts", "Start from", "", sets, || {
         let mut from = None;
         let w = ui.content_region_avail()[0];
@@ -100,8 +105,16 @@ pub(super) fn comfort(cx: &mut Cx<'_, '_>, open: &mut [bool; 4]) {
             cx.app.info(why);
         }
     });
-    for (one, open) in Group::COMFORT.into_iter().zip(open) {
-        group(cx, one, open);
+    part(ui, "vr-movement", "Movement", "", movement, || {
+        fixed(ui, "forward", "Forward", "Where the head looks", "Movement always follows the headset");
+        fixed(ui, "turn", "Turn", "Smooth stick only", "The stick turns continuously while held");
+        rows(cx, Group::Turning);
+        rows(cx, Group::Walking);
+        fixed(ui, "arms", "Arms", "From the shoulders", "Arm movement starts at the shoulders");
+    });
+    group(cx, Group::Height, height);
+    if cx.app.vr_desk.view == View::Speed {
+        group(cx, Group::Menu, menu);
     }
     live::note(ui, "vr-comfort-live", said(cx).as_slice());
     shows_where(cx);
