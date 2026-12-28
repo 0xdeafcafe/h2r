@@ -141,9 +141,12 @@ fn map_file(level: &Level) -> String {
     format!("Map file: {}", level.file)
 }
 
-/// A level's picture, from its game's own files.
+/// A level's picture, from its game's own files. Halo 2's are with the
+/// cards of the disc that is open.
 pub(super) fn picture(cx: &mut Cx<'_, '_>, row: &Row, level: &Level) -> Option<Shown> {
-    let pic = cx.app.level_picture(&row.path, &level.file).cloned()?;
+    let halo2 = row.kind.is_some_and(|k| k.game().key() == "halo2");
+    let pic = cx.app.level_picture(&row.path, &level.file).cloned()
+        .or_else(|| cx.app.test_level_picture(&level.file).filter(|_| halo2))?;
     let on = cx.studio.map_list.picture(cx.gpu, &format!("games-{}-{}", row.id, level.stem), &pic)?;
     Some((on, [pic.width, pic.height]))
 }

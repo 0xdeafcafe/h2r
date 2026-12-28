@@ -118,6 +118,11 @@ pub(super) fn facts(studio: &mut Studio, app: &mut App) -> Option<changes::Facts
     Some(crate::ui::play::changes::facts(app, &studio.play.play, &records))
 }
 
+/// What was done to the open level since it was saved, the newest first.
+pub(super) fn level_steps(app: &App) -> impl Iterator<Item = (u64, String)> {
+    app.unsaved_level_steps()
+}
+
 /// Undo, Redo and Save all, over the changes they are for.
 pub(super) fn change_tools(cx: &mut Cx<'_, '_>) {
     for (n, (id, icon)) in [("undo", Icon::Undo), ("redo", Icon::Redo), ("save-all", Icon::SaveAll)].into_iter().enumerate() {

@@ -319,6 +319,13 @@ impl Update {
         self.studio_ready
     }
 
+    /// `tour.stand_in`: a new ick as if it had been built. Nothing is watched
+    /// there, so it stays as it is put.
+    #[cfg(feature = "native")]
+    pub(crate) fn stand_in(&mut self, ready: bool) {
+        self.studio_ready = ready;
+    }
+
     /// Ask through the ordinary restart action once, after a notice can
     /// draw. A cancelled save prompt leaves the offer in the bar.
     pub fn take_auto_restart(&mut self, blocked: bool, now: Instant) -> bool {

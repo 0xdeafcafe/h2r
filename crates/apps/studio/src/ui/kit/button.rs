@@ -682,8 +682,13 @@ pub(crate) enum Stands {
     Runs,
 }
 
-/// A command with a menu of its kind at its right: Play here.
+/// A command with a menu of its kind at its right: Play here. It is one item
+/// for what comes after it, so its menu opens under the whole of it.
 pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, stands: Stands, off: Option<&str>) -> Option<Split> {
+    ui.group(|| split_parts(ui, id, icon, tip, stands, off))
+}
+
+fn split_parts(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, stands: Stands, off: Option<&str>) -> Option<Split> {
     let words = tip.name;
     let h = size::TOOL;
     let pad = space::FIELD;

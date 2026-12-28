@@ -880,6 +880,7 @@ The method reports `stand_in: true` and the selected game state.
 | `getting_ready` | `reading`, `failed`, `none` | Holds the tag library's build with 14 of 43 levels read, or stopped with a reason, for the Getting ready page. |
 | `dialog` | `move`, `move-new`, `close-unsaved`, `duplicate-package`, `baking` | Opens the move picker for the History fixture’s saved entry, pretypes Night rifles for `move-new`, opens the level’s ordinary unsaved close confirmation, or shows the duplicate Lockout night name. The close confirmation requires an unsaved edit and duplicate-name validation requires the Lockout night package. Baking shows the Generate lightmaps queue at 27%. |
 | `dirty` | `world` | Makes an ordinary unsaved nudge in the isolated level with the selected placement, or the first available placement. Undo or open the level again with discard to clear the draft. |
+| `update` | `true`, `false` | Has a new ick wait: **Restart to update** in the title row, and its row under Needs you on Home. |
 | `clear` | `true` | Removes the stand-ins. Send this on its own. |
 
 These fixtures use the same records the pages read. They start no game,
