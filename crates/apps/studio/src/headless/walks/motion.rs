@@ -11,7 +11,7 @@ use tags::anim_keys::Kind;
 
 use super::{Button, Run, Step, Walk, picture::Rect, walk, world::point};
 use crate::app::{
-    App, Doc, films, lips,
+    App, Doc, films, lips, pose::Space,
     shell::{LinkPage, Page},
 };
 use ::workspace::cinematic::{Cinematic, Player};
@@ -493,6 +493,22 @@ fn clip_holding_previews_a_weapon_without_editing_the_clip() -> Result<()> {
             w.app.clip_hand_marker().map_err(anyhow::Error::msg)?;
             Ok(())
         });
+        w.step("who-and-light", |w| {
+            // Who wears it: another where the level has one, then him again.
+            let users = w.app.clip_info().context("no clips")?.users.len();
+            let was = w.app.anim.bench.model;
+            if let Some(other) = (0..users).find(|&n| n != was) {
+                for to in [other, was] {
+                    on_bar(w, "###clip-on", "###clip-more")?;
+                    w.click(&format!("###clip-on-{to}"))?;
+                    ensure!(w.app.anim.bench.model == to, "On did not change who wears the clip");
+                }
+            }
+            on_bar(w, "###clip-lit-from", "###clip-more")?;
+            w.click("###clip-lit-from-0")?;
+            ensure!(w.app.preview_light.picked.is_some(), "Lit from did not pick a light");
+            Ok(())
+        });
         w.step("hold-weapon", |w| {
             let doc = clip_doc(w)?;
             let revision = w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.revision();
@@ -814,6 +830,12 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             let pane = "pane-rig-properties";
             let arm = bone()?;
             let turned = local(&w.app, arm)?;
+            // The handles turn about the scene, then about the bone again.
+            for (n, space) in [(1, Space::World), (0, Space::Local)] {
+                on_bar(w, "###rig-about", "###rig-more")?;
+                w.click(&format!("###rig-about-{n}"))?;
+                ensure!(w.app.pose.space == space, "Turn about did not change the handles");
+            }
             // The elbow, by its angle: one step, and Undo puts it back.
             w.reveal(pane, "##rig-bends-field")?;
             drag_number(w, &format!("{pane}>##rig-bends-field"), -20.0)?;
