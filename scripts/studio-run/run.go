@@ -50,6 +50,7 @@ const settling = 6 * time.Second
 
 // Run is the state of one go through the files.
 type Run struct {
+	copies    *Copies // where the run's own tags go at the end
 	o         *Options
 	files     []*File
 	book      *Book
@@ -90,7 +91,8 @@ func newRun(o *Options, files []*File) (*Run, error) {
 	if n := len(filepath.Join(r.dir, "s")); n > 100 {
 		return nil, fmt.Errorf("TMPDIR is too long for a socket: %s", r.dir)
 	}
-	if o.data == "" {
+	own := o.data == ""
+	if own {
 		o.data = filepath.Join(r.dir, "d")
 	}
 	for _, d := range []string{o.data, filepath.Join(r.dir, "c"), filepath.Join(r.dir, "f")} {
@@ -101,12 +103,19 @@ func newRun(o *Options, files []*File) (*Run, error) {
 	if tags := filepath.Join(o.data, "tags"); o.tags != "" {
 		if _, err := os.Stat(tags); err != nil {
 			t := time.Now()
-			if clone(o.tags, tags) != nil {
-				if out, err := exec.Command("cp", "-cR", o.tags, tags).CombinedOutput(); err != nil {
-					return nil, fmt.Errorf("copying the tags: %v: %s", err, out)
-				}
+			copies := &Copies{from: o.tags}
+			n, err := copies.take(tags)
+			if err != nil {
+				return nil, err
 			}
-			fmt.Printf("tags copied in %s\n", seconds(time.Since(t)))
+			if own {
+				r.copies = copies
+			}
+			if n < 0 {
+				fmt.Printf("tags copied in %s\n", seconds(time.Since(t)))
+			} else {
+				fmt.Printf("tags of an earlier run used again, %d mended, in %s\n", n, seconds(time.Since(t)))
+			}
 		}
 	}
 	r.vars["O"], r.vars["DATA"], r.vars["DISC"], r.vars["H2_DISC"] = o.out, o.data, o.disc, o.disc
@@ -878,5 +887,10 @@ func (r *Run) close() error {
 	}
 	fmt.Printf("%d calls in %s, ick started %d times and connected to %d times, %d crashes, %s of it resets\n%s\n",
 		r.calls, seconds(time.Since(r.began)), r.ick.starts, r.ick.dials, r.crashes, seconds(r.resets), filepath.Join(r.o.out, "result.html"))
+	if r.copies != nil {
+		if err := r.copies.give(filepath.Join(r.o.data, "tags")); err != nil {
+			fmt.Fprintln(os.Stderr, "the copy of the tags is not kept:", err)
+		}
+	}
 	return os.RemoveAll(r.dir)
 }

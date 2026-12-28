@@ -1,7 +1,7 @@
 # One long run of ick and the game
 
 Status: Built. The game side (`g` lines) has not been run yet.
-Code: `scripts/studio-run/main.go` (`main`). Tests: `scripts/studio-run/steps_test.go`.
+Code: `scripts/studio-run/main.go` (`main`). Tests: `scripts/studio-run/steps_test.go`, `scripts/studio-run/copies_test.go`.
 Switch: none.
 
 `scripts/studio-run` starts one isolated ick and at most one game, does every
@@ -40,6 +40,7 @@ flowchart TD
 | Steps | `steps.go`, `want.go` | reads the files, finds values in answers, judges a `want` |
 | Connection | `conn.go` | one socket, JSON-RPC lines, a limit for each call |
 | Programs | `program.go` | starts and stops ick and the game, each in a process group of its own |
+| Tags | `copies.go` | takes, mends and keeps the copies of the `--tags` folder |
 | Run | `run.go` | the order, resets, what a feature needs, crashes, pictures |
 | Page | `page.go`, `page.html`, `pictures.go` | totals, failures first, each picture beside its drawing, marks |
 | Check | `catalogue.go`, `book.go` | the methods and params read from the source, the features from the book |
@@ -86,10 +87,16 @@ and `.` (the whole answer). `$O`, `$DATA`, `$DISC`, `$H2_DISC`, `$AREA` and
 | `--all` | the optional features too |
 | `--go-on` | no reset and no skipping after a failure, for writing steps |
 | `--answers` | every whole answer to `answers.jsonl` |
-| `--data DIR`, `--tags DIR` | a data folder to use, a tags tree to copy into it |
+| `--data DIR`, `--tags DIR` | a data folder to use, a tags tree to copy into it (see below) |
 | `--game-args WORDS` | more words for `h2 serve` |
 | `--repo DIR` | the source `--dry` reads the methods from |
 | `--ick-game`, `--outside` | allow the calls held back below |
+
+With `--tags` and no `--data`, the run's copy of the tags is kept in
+`TAGS.copies` when it ends, up to 6 of them. The next run takes one, compares
+it with the folder and copies again only what differs. Deleting a copy instead
+sends macOS an event for each of its files, which keeps `fseventsd` at a whole
+core. The kept copies can be deleted whenever no run is starting.
 
 `--out` holds `result.jsonl` (a line a step, as it goes), `result.html` (written
 every minute and at the end), `pics/`, `drawings/` and `ick.log`. Marks made on
