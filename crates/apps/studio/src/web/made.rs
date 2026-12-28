@@ -13,7 +13,7 @@ use content::manifest::MANIFEST_FILE;
 use hostfs::portable as fs;
 use serde::Deserialize;
 
-use super::files::DATA;
+use super::files::data_file;
 use super::kept::walk;
 
 /// The folder of the packages.
@@ -117,8 +117,7 @@ pub fn own(name: &str, to_build: bool) -> Result<Own, String> {
 /// Puts what a build changed in Studio's files. One that is written is
 /// written whole.
 pub fn put(built: &Built) -> io::Result<()> {
-    let ours = |path: &str| path.strip_prefix(DATA).is_some_and(|rest| rest.starts_with('/')) && !path.split('/').any(|part| part == "..");
-    if let Some(path) = built.files.iter().map(|(path, _)| path).chain(&built.gone).find(|path| !ours(path)) {
+    if let Some(path) = built.files.iter().map(|(path, _)| path).chain(&built.gone).find(|path| !data_file(path)) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{path} is not one of Studio's files")));
     }
     for (path, bytes) in &built.files {
