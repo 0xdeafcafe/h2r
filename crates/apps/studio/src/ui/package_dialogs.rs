@@ -187,8 +187,17 @@ pub(super) fn packages(d: &Body<'_>, app: &App, picker: &mut Picker, from: Optio
         }
         for (i, s) in rows.iter().enumerate() {
             let key = format!("{prefix}-{}", s.id);
-            let count = if s.changes == 0 { "Empty".to_owned() } else { s.line() };
-            let row = Row::new(&key, &s.name).icon(Icon::Package).note(&count).does("Chooses this package");
+            let count = match (s.changes, from) {
+                (0, _) => "Empty".to_owned(),
+                (n, Some(_)) => crate::app::frame::plural(n, "change", "changes"),
+                (_, None) => s.line(),
+            };
+            let tip = if from.is_some() && s.release.is_some() {
+                format!("Chooses this package. {}", s.line())
+            } else {
+                "Chooses this package".to_owned()
+            };
+            let row = Row::new(&key, &s.name).icon(Icon::Package).note(&count).does(&tip);
             if d.pick(row, at == i + 1) {
                 picker.selected = Some(s.id.clone());
                 picker.creating = false;
@@ -222,9 +231,12 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mut want = true;
     let mut answer = None;
     Dialog::new(PICKER).lead("Saves go to the package you pick.").show(ui, &mut want, |d| {
-        d.body(|| layout::column(ui, |column| {
-            column.put(|_| packages(d, app, &mut picker, None));
-            if picker.error.is_none() && picker.creating {
+        d.body(|| {
+            packages(d, app, &mut picker, None);
+            layout::column(ui, |column| {
+                if picker.error.is_some() || !picker.creating {
+                    return;
+                }
                 match new_package(&picker.new_name, &app.known_packages()) {
                     NewPackage::Free(id) => d.note(format!("Package ID {id}")),
                     NewPackage::Taken { id, name, local, free } if picker.checked_name => {
@@ -250,8 +262,8 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                     }
                     NewPackage::Taken { .. } | NewPackage::Empty => {}
                 }
-            }
-        }));
+            });
+        });
         let off = picker.refusal(app);
         match d.action("edit-target", if picker.creating { "Make package" } else { "Use package" }, false, off.as_deref()) {
             Some(true) => {
