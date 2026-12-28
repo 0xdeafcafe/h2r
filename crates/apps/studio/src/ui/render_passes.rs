@@ -4,7 +4,7 @@
 //! `play::render_passes::rows`; the switches are the game's private view
 //! overrides and change no package.
 use crate::ui::kit::words;
-use crate::ui::kit::tips;
+use crate::ui::kit::{bar::action_group, tips};
 use std::time::Instant;
 
 use dear_imgui_rs::{StyleColor, Ui};
@@ -26,12 +26,16 @@ pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
     play.render_passes_poll(Instant::now());
     let held = play.render_passes.overrides();
     if !held.is_empty() {
-        if crate::ui::kit::button::action(ui, "Reset all", "render-passes-reset") {
-            play.render_pass_reset();
-        }
-        ui.same_line();
-        words::muted(ui, crate::app::frame::plural(held.len(), "override", "overrides"));
-        tips::says(ui, held.join(", "));
+        action_group(ui, |row| {
+            if row.action_off("Reset all", "render-passes-reset", None) {
+                play.render_pass_reset();
+            }
+            let count = crate::app::frame::plural(held.len(), "override", "overrides");
+            row.item(ui.calc_text_size(&count)[0], |ui| {
+                words::muted(ui, &count);
+                tips::says(ui, held.join(", "));
+            });
+        });
         ui.separator();
     }
     if let Some(why) = play.render_passes.refusal.clone() {
@@ -67,30 +71,36 @@ fn row(ui: &Ui, r: &Row) -> Option<(String, &'static str)> {
                 Some(eye) => format!("{} (eye {eye})", r.label),
                 None => r.label.clone(),
             };
-            if skipped {
-                let _c = ui.push_style_color(StyleColor::Text, theme::WARN);
-                words::body(ui, &label);
-            } else {
-                words::body(ui, &label);
-            }
-            if let Some(why) = &r.reason {
-                tips::says(ui, why);
-            }
-            if r.mandatory {
-                ui.same_line();
-                words::muted(ui, "mandatory");
-            }
-            if r.settable() {
-                for (mode, text) in [("off", "Off"), ("solo", "Solo")] {
-                    ui.same_line();
-                    let active = r.requested == mode;
-                    // A button of the mode in force releases it.
-                    let label = format!("{}{}##{mode}-{}", text, if active { " *" } else { "" }, r.id);
-                    if tips::told(ui, crate::ui::kit::button::ghost(ui, &label, &label), if mode == "off" { "Leaves this pass out of the game's picture. Press again to draw it" } else { "Draws this pass alone. Press again to draw them all" }) {
-                        pressed = Some((r.id.clone(), if active { "on" } else { mode }));
+            action_group(ui, |row| {
+                row.item(ui.calc_text_size(&label)[0], |ui| {
+                    if skipped {
+                        words::warning(ui, &label);
+                    } else {
+                        words::body(ui, &label);
+                    }
+                    if let Some(why) = &r.reason {
+                        tips::says(ui, why);
+                    }
+                });
+                if r.mandatory {
+                    row.item(ui.calc_text_size("mandatory")[0], |ui| words::muted(ui, "mandatory"));
+                }
+                if r.settable() {
+                    for (mode, text) in [("off", "Off"), ("solo", "Solo")] {
+                        let active = r.requested == mode;
+                        // A button of the mode in force releases it.
+                        let label = format!("{}{}##{mode}-{}", text, if active { " *" } else { "" }, r.id);
+                        let why = if mode == "off" {
+                            "Leaves this pass out of the game's picture. Press again to draw it"
+                        } else {
+                            "Draws this pass alone. Press again to draw them all"
+                        };
+                        if tips::told(ui, row.ghost(&label, &label), why) {
+                            pressed = Some((r.id.clone(), if active { "on" } else { mode }));
+                        }
                     }
                 }
-            }
+            });
         }
     }
     ui.unindent_by(r.depth as f32 * 12.0);

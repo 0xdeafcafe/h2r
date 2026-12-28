@@ -9,11 +9,21 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{finish, mid, touch};
 
-/// A document link with a type glyph and caption.
-pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) -> bool {
-    let h = crate::ui::kit::tokens::size::BADGE;
+/// Measure a document chip for a row of destinations.
+pub(crate) fn chip_width(ui: &Ui, shape: &str, text: &str) -> f32 {
+    chip_measure(ui, shape, text).0
+}
+
+fn chip_measure(ui: &Ui, shape: &str, text: &str) -> (f32, f32) {
     let glyph_width = ui.calc_text_size(shape)[0] + space::icon();
     let width = theme::caption_width(ui, text) + 2.0 * space::word() + glyph_width;
+    (width, glyph_width)
+}
+
+/// A document link with a type glyph and caption.
+pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) -> bool {
+    let h = size::BADGE;
+    let (width, glyph_width) = chip_measure(ui, shape, text);
     let label = format!("   {text}###{id}");
     let name = if text.is_empty() { "Document" } else { text };
     let on = touch(ui, &label, [width, h], &Tip::new(name, "Opens this document"));

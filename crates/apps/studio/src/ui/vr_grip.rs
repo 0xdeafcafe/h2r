@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::app::bench_stage::StageView;
 use crate::app::{Action, App, Doc};
-use crate::ui::kit::adjust::Dial;
+use crate::ui::kit::{adjust::Dial, bar::{self, action_group, action_group_spaced}, tokens::space};
 use crate::ui::kit::tools::Mark;
 use crate::ui::kit::tools::ToolItem;
 use crate::ui::kit::field::TextField;
@@ -110,18 +110,22 @@ fn commands(
     let save = [ToolItem::new(Mark::Font(icon::SAVE), "grip-save", if local { "Save pose" } else { "Save to package" })
         .off(bad.or((!dirty).then_some("Nothing to save")))];
     let preview = [ToolItem::new(Mark::Font(icon::PLAY), "grip-preview", "Preview the contact in the game").off(bad.or(blocked))];
-    match crate::ui::kit::tools::icon_toolbar(ui, &[history.as_slice(), save.as_slice(), preview.as_slice()]) {
-        Some((0, 0)) => actions.push(Action::UndoDoc(doc)),
-        Some((0, _)) => actions.push(Action::RedoDoc(doc)),
-        Some((1, _)) => actions.push(Action::SaveVrGrip(doc)),
-        Some((2, _)) => play.grip_preview(app, draft),
-        _ => {}
-    }
-    if let Some(why) = blocked {
-        ui.same_line();
-        ui.align_text_to_frame_padding();
-        words::muted(ui, why);
-    }
+    action_group(ui, |row| {
+        let toolbar_width = 4.0 * theme::control_h() + 2.0 * bar::strip_rule_width() + space::FIELD;
+        match row.item(toolbar_width, |ui| crate::ui::kit::tools::icon_toolbar(ui, &[history.as_slice(), save.as_slice(), preview.as_slice()])) {
+            Some((0, 0)) => actions.push(Action::UndoDoc(doc)),
+            Some((0, _)) => actions.push(Action::RedoDoc(doc)),
+            Some((1, _)) => actions.push(Action::SaveVrGrip(doc)),
+            Some((2, _)) => play.grip_preview(app, draft),
+            _ => {}
+        }
+        if let Some(why) = blocked {
+            row.item(ui.calc_text_size(why)[0], |ui| {
+                ui.align_text_to_frame_padding();
+                words::muted(ui, why);
+            });
+        }
+    });
 }
 
 /// The support hand: its idle palm and the foregrip's adjustment, how
@@ -162,14 +166,16 @@ fn support(ui: &Ui, draft: &mut VrGripDoc) -> bool {
 fn barrel(ui: &Ui, draft: &mut VrGripDoc) -> bool {
     let mut active = false;
     let (mut yaw, mut pitch) = axis_angles(draft.barrel.axis);
-    if tips::told(ui, crate::ui::kit::adjust::direction_ball(ui, "grip-axis", &mut yaw, &mut pitch, BALL, -90.0), "Barrel: drag to point the gun out of the hand another way") {
-        draft.barrel.axis = angles_axis(yaw, pitch);
-    }
-    active |= ui.is_item_active();
-    ui.same_line();
-    let roll = Dial { label: "Roll", lo: -180.0, hi: 180.0, unit: "\u{b0}", decimals: 0, compass: true };
-    let turned = tips::told(ui, crate::ui::kit::adjust::dial(ui, "grip-roll", &mut draft.barrel.roll_deg, roll), "How far the gun is turned about its barrel");
-    active |= turned || ui.is_item_active();
+    action_group(ui, |row| {
+        let turned = row.item(BALL, |ui| tips::told(ui, crate::ui::kit::adjust::direction_ball(ui, "grip-axis", &mut yaw, &mut pitch, BALL, -90.0), "Barrel: drag to point the gun out of the hand another way"));
+        if turned {
+            draft.barrel.axis = angles_axis(yaw, pitch);
+        }
+        active |= ui.is_item_active();
+        let roll = Dial { label: "Roll", lo: -180.0, hi: 180.0, unit: "\u{b0}", decimals: 0, compass: true };
+        let turned = row.item(roll.width(ui), |ui| tips::told(ui, crate::ui::kit::adjust::dial(ui, "grip-roll", &mut draft.barrel.roll_deg, roll), "How far the gun is turned about its barrel"));
+        active |= turned || ui.is_item_active();
+    });
     let muzzle = draft.barrel.tip.is_some();
     if tips::told(ui, crate::ui::kit::button::switch(ui, "Muzzle position", "grip-muzzle", muzzle), "Sets where shots leave the gun, in place of the model's own muzzle") {
         draft.barrel.tip = (!muzzle).then_some([0.0; 3]);
@@ -202,19 +208,20 @@ fn cm_row(ui: &Ui, id: &str, caption: &str, position: &mut [f32; 3]) -> bool {
     words::coloured(ui, theme::DIM, caption);
     let cm = position.map(|value| value * CM_PER_UNIT);
     let half = cm.iter().map(|v| super::props::window(*v, 25.0)).fold(0.0, f32::max);
-    let width = ((ui.content_region_avail()[0] - 8.0) / 3.0).clamp(48.0, 96.0);
+    let gap = space::icon();
+    let width = ((ui.content_region_avail()[0] - 2.0 * gap) / 3.0).clamp(48.0, 96.0);
     let mut active = false;
-    for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
-        if i > 0 {
-            ui.same_line_with_spacing(0.0, 4.0);
+    action_group_spaced(ui, gap, |row| {
+        for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
+            let mut v = cm[i];
+            let bar = ValueBar { label: axis, lo: -half, hi: half, decimals: 1, unit: "cm" };
+            let changed = row.item(width, |ui| tips::told(ui, crate::ui::kit::number::value_bar(ui, &format!("{id}-{axis}"), &mut v, width, bar), format!("How far along {axis} it sits from the gun's own place")));
+            if changed {
+                position[i] = v / CM_PER_UNIT;
+            }
+            active |= ui.is_item_active();
         }
-        let mut v = cm[i];
-        let bar = ValueBar { label: axis, lo: -half, hi: half, decimals: 1, unit: "cm" };
-        if tips::told(ui, crate::ui::kit::number::value_bar(ui, &format!("{id}-{axis}"), &mut v, width, bar), format!("How far along {axis} it sits from the gun's own place")) {
-            position[i] = v / CM_PER_UNIT;
-        }
-        active |= ui.is_item_active();
-    }
+    });
     active
 }
 

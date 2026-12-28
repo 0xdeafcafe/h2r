@@ -20,7 +20,7 @@ use crate::theme::tool_glyph::ToolGlyph;
 use crate::{theme, ui::kit::number::ValueBar};
 use crate::ui::kit::tools::Mark;
 use crate::ui::kit::tools::ToolItem;
-use crate::ui::kit::tips;
+use crate::ui::kit::{bar::{action_group, action_group_spaced}, tips};
 
 /// One command of the toolbars: a key of the keymap, or a clean-up op.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +161,14 @@ pub(in crate::ui) fn kind_badge(ui: &Ui, kind: GeometryKind) {
     tips::says(ui, kind.about());
 }
 
+fn mode_with_kind(ui: &Ui, mesh: &Mesh, prefix: &str, kind: GeometryKind) -> Option<ToolKey> {
+    action_group(ui, |row| {
+        let picked = row.item(MODES.len() as f32 * theme::control_h(), |ui| mode_switch(ui, mesh, prefix));
+        row.item(crate::ui::kit::tools::mark_badge_width(ui, kind.label()), |ui| kind_badge(ui, kind));
+        picked
+    })
+}
+
 /// `op` on the selected faces, or on every face when none is selected.
 fn on_faces(mesh: &Mesh, op: MeshOp) -> Vec<MeshOp> {
     if mesh.selection().faces().any(|f| mesh.is_face(f)) {
@@ -207,9 +215,7 @@ pub(in crate::ui) fn run(c: Command, params: &ToolParams, mesh: &Mesh, t: Target
 /// The level viewport's strip while a target is in edit mode: the mode
 /// switch, the geometry's kind, and the four tools reached for most.
 pub(super) fn viewport_row(ui: &Ui, mesh: &Mesh, kind: GeometryKind) -> Option<ToolKey> {
-    let mut command = mode_switch(ui, mesh, "viewport-mesh");
-    ui.same_line();
-    kind_badge(ui, kind);
+    let mut command = mode_with_kind(ui, mesh, "viewport-mesh", kind);
     crate::ui::kit::bar::strip_rule(ui);
     let quick = [key(ToolKey::LoopCut), key(ToolKey::Extrude), key(ToolKey::Inset), key(ToolKey::Bevel)];
     let tools = items(&quick, mesh, "viewport-mesh");
@@ -247,11 +253,9 @@ pub(super) fn panel(
     kind: GeometryKind,
     actions: &mut Vec<Action>,
 ) {
-    if let Some(k) = mode_switch(ui, mesh, "mesh-mode") {
+    if let Some(k) = mode_with_kind(ui, mesh, "mesh-mode", kind) {
         run(key(k), &tool.params, mesh, t, actions);
     }
-    ui.same_line();
-    kind_badge(ui, kind);
 
     let (select, reach) = (items(&SELECT, mesh, "mesh-tool"), items(&REACH, mesh, "mesh-tool"));
     if let Some((g, i)) = crate::ui::kit::tools::icon_toolbar(ui, &[select.as_slice(), reach.as_slice()]) {
@@ -265,14 +269,15 @@ pub(super) fn panel(
     }
 
     // The overlays: what is drawn over the mesh.
-    crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Wire), "mesh-overlay-wire", "Wire and points over the mesh", &mut tool.overlays.wire);
-    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-    crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Normals), "mesh-overlay-normals", "Face normals", &mut tool.overlays.normals);
-    if tool.overlays.normals {
-        ui.same_line();
-        let bar = ValueBar { label: "Length", lo: 0.0, hi: extent(mesh) * 0.25, decimals: 2, unit: "wu" };
-        tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-overlay-normal-length", &mut tool.overlays.normal_length, 120.0, bar), "How long the lines that show which way faces point are drawn");
-    }
+    action_group_spaced(ui, theme::SEGMENT_GAP, |row| {
+        let side = theme::control_h();
+        row.item(side, |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Wire), "mesh-overlay-wire", "Wire and points over the mesh", &mut tool.overlays.wire));
+        row.item(side, |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Normals), "mesh-overlay-normals", "Face normals", &mut tool.overlays.normals));
+        if tool.overlays.normals {
+            let bar = ValueBar { label: "Length", lo: 0.0, hi: extent(mesh) * 0.25, decimals: 2, unit: "wu" };
+            row.item(120.0, |ui| tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-overlay-normal-length", &mut tool.overlays.normal_length, 120.0, bar), "How long the lines that show which way faces point are drawn"));
+        }
+    });
 
     let last = tool.last.as_ref().filter(|l| l.target == t && l.rev == rev).cloned();
     if last.is_none() {
@@ -435,11 +440,12 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
             edit.after(ui, changed);
             let reach = bar_reach(*depth, extent * 0.5);
             let bar = ValueBar { label: "Depth", lo: -reach, hi: reach, decimals: 3, unit: "wu" };
-            let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-depth", depth, BAR, bar), "How far the new faces move out. Below 0 they sink in");
-            edit.after(ui, changed);
-            ui.same_line();
-            let changed = crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Each), "mesh-last-individual", "Each face alone", individual);
-            edit.chose(changed);
+            action_group(ui, |row| {
+                let changed = row.item(BAR, |ui| tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-depth", depth, BAR, bar), "How far the new faces move out. Below 0 they sink in"));
+                edit.after(ui, changed);
+                let changed = row.item(theme::control_h(), |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Each), "mesh-last-individual", "Each face alone", individual));
+                edit.chose(changed);
+            });
         }
         MeshOp::Bevel { width } => {
             let bar = length("Width", *width, extent * 0.5);
@@ -495,12 +501,13 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
         }
         MeshOp::Remesh { faces: Some(faces), sharp, .. } => {
             let top = (geometry_edit::mesh_edit::MAX_REMESH_FACES as u32).min(20_000.max(*faces));
-            let changed = tips::told(ui, crate::ui::kit::adjust::count_bar(ui, "mesh-last-retopo-faces", "Faces", faces, 4, top, BAR), "How many faces the new mesh aims for");
-            edit.after(ui, changed);
-            ui.same_line();
-            let d = crate::ui::kit::adjust::Dial { label: "Sharp", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
-            let changed = tips::told(ui, crate::ui::kit::adjust::dial(ui, "mesh-last-retopo-sharp", sharp, d), "Keeps an edge as it is when it bends more than this");
-            edit.after(ui, changed);
+            action_group(ui, |row| {
+                let changed = row.item(BAR, |ui| tips::told(ui, crate::ui::kit::adjust::count_bar(ui, "mesh-last-retopo-faces", "Faces", faces, 4, top, BAR), "How many faces the new mesh aims for"));
+                edit.after(ui, changed);
+                let d = crate::ui::kit::adjust::Dial { label: "Sharp", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
+                let changed = row.item(d.width(ui), |ui| tips::told(ui, crate::ui::kit::adjust::dial(ui, "mesh-last-retopo-sharp", sharp, d), "Keeps an edge as it is when it bends more than this"));
+                edit.after(ui, changed);
+            });
         }
         MeshOp::Simplify { ratio: Some(ratio), .. } => {
             let bar = ValueBar { label: "Keep", lo: 0.01, hi: 1.0, decimals: 2, unit: "" };
@@ -508,13 +515,14 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
             edit.after(ui, changed);
         }
         MeshOp::UvUnwrap { angle, margin } => {
-            let d = crate::ui::kit::adjust::Dial { label: "Chart", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
-            let changed = tips::told(ui, crate::ui::kit::adjust::dial(ui, "mesh-last-unwrap-angle", angle, d), "Starts a new piece of the UV layout where the surface bends more than this");
-            edit.after(ui, changed);
-            ui.same_line();
-            let bar = ValueBar { label: "Margin", lo: 0.0, hi: 0.2, decimals: 3, unit: "" };
-            let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-unwrap-margin", margin, 120.0, bar), "The gap between pieces of the UV layout, as a share of the picture");
-            edit.after(ui, changed);
+            action_group(ui, |row| {
+                let d = crate::ui::kit::adjust::Dial { label: "Chart", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
+                let changed = row.item(d.width(ui), |ui| tips::told(ui, crate::ui::kit::adjust::dial(ui, "mesh-last-unwrap-angle", angle, d), "Starts a new piece of the UV layout where the surface bends more than this"));
+                edit.after(ui, changed);
+                let bar = ValueBar { label: "Margin", lo: 0.0, hi: 0.2, decimals: 3, unit: "" };
+                let changed = row.item(120.0, |ui| tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-unwrap-margin", margin, 120.0, bar), "The gap between pieces of the UV layout, as a share of the picture"));
+                edit.after(ui, changed);
+            });
         }
         _ => {}
     }

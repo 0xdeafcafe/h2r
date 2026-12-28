@@ -229,7 +229,7 @@ pub(crate) fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
 }
 
 /// The width a [`mark_badge`] of `text` takes.
-fn mark_badge_width(ui: &Ui, text: &str) -> f32 {
+pub(crate) fn mark_badge_width(ui: &Ui, text: &str) -> f32 {
     2.0 * crate::ui::kit::tokens::space::BADGE + 16.0 + theme::TIGHT + theme::caption_width(ui, text)
 }
 

@@ -26,7 +26,7 @@ use crate::app::{Action, App};
 use crate::{theme::{self, icon}, ui::kit::number::ValueBar};
 use crate::ui::kit::tools::Mark;
 use crate::ui::kit::tools::ToolItem;
-use crate::ui::kit::tips;
+use crate::ui::kit::{bar::{action_group, action_group_spaced}, tips, tokens::space};
 
 /// The map shown and the tag.
 type Key = (Option<String>, TagId);
@@ -230,43 +230,51 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
     };
     let save = ToolItem::new(Mark::Font(icon::SAVE), "music-save", "Save the remix to the package");
     let alt = ToolItem::new(Mark::Font(icon::SKIP_FORWARD), "music-alt", "Ask for the alternate sequence").on(alternate);
-    match crate::ui::kit::tools::icon_toolbar(ui, &[[play].as_slice(), [save].as_slice(), [alt].as_slice()]) {
-        Some((0, _)) if playing => {
-            app.sound_stop();
-        }
-        Some((0, _)) => match app.lsnd_mix(id, None, Some(0.0)) {
-            Ok(_) => {
-                st.heard = Some(key.clone());
-                st.problem = None;
+    action_group_spaced(ui, space::word(), |row| {
+        let toolbar_width = 3.0 * theme::control_h() + 2.0 * crate::ui::kit::bar::strip_rule_width();
+        let picked = row.item(toolbar_width, |ui| {
+            crate::ui::kit::tools::icon_toolbar(ui, &[[play].as_slice(), [save].as_slice(), [alt].as_slice()])
+        });
+        match picked {
+            Some((0, _)) if playing => {
+                app.sound_stop();
             }
-            Err(e) => st.problem = Some(e),
-        },
-        Some((1, _)) => match app.lsnd_save(id, None) {
-            Ok(saved) => {
-                st.problem = None;
-                st.note = Some(format!(
-                    "saved to {}: {} patches, {} files",
-                    saved.package,
-                    saved.patches.len(),
-                    saved.files.len()
-                ));
+            Some((0, _)) => match app.lsnd_mix(id, None, Some(0.0)) {
+                Ok(_) => {
+                    st.heard = Some(key.clone());
+                    st.problem = None;
+                }
+                Err(e) => st.problem = Some(e),
+            },
+            Some((1, _)) => match app.lsnd_save(id, None) {
+                Ok(saved) => {
+                    st.problem = None;
+                    st.note = Some(format!(
+                        "saved to {}: {} patches, {} files",
+                        saved.package,
+                        saved.patches.len(),
+                        saved.files.len()
+                    ));
+                }
+                Err(e) => st.problem = Some(e),
+            },
+            Some((2, _)) => {
+                plan.alternate_at_ms = (!alternate).then(|| plan.stop_at_ms / 2.0);
+                changed = true;
             }
-            Err(e) => st.problem = Some(e),
-        },
-        Some((2, _)) => {
-            plan.alternate_at_ms = (!alternate).then(|| plan.stop_at_ms / 2.0);
-            changed = true;
+            _ => {}
         }
-        _ => {}
-    }
-    if alternate {
-        ui.same_line_with_spacing(0.0, 12.0);
-        crate::ui::kit::tools::mark_badge(ui, Mark::Font(icon::SKIP_FORWARD), "Alternate", theme::WARN);
-    }
-    if s.sources.values().any(Result::is_err) {
-        ui.same_line_with_spacing(0.0, 6.0);
-        crate::ui::kit::tools::mark_badge(ui, Mark::Font(icon::SOUND), "Not decoded", theme::DIM);
-    }
+        if alternate {
+            let text = "Alternate";
+            let width = crate::ui::kit::tools::mark_badge_width(ui, text);
+            row.item(width, |ui| crate::ui::kit::tools::mark_badge(ui, Mark::Font(icon::SKIP_FORWARD), text, theme::WARN));
+        }
+        if s.sources.values().any(Result::is_err) {
+            let text = "Not decoded";
+            let width = crate::ui::kit::tools::mark_badge_width(ui, text);
+            row.item(width, |ui| crate::ui::kit::tools::mark_badge(ui, Mark::Font(icon::SOUND), text, theme::DIM));
+        }
+    });
     if let Some(n) = &st.note {
         crate::ui::kit::words::muted(ui, n);
     }
@@ -318,6 +326,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
         }
         let mut mute = remix.mute.get(i).copied().unwrap_or(false);
         let mut solo = remix.solo.get(i).copied().unwrap_or(false);
+        // The gutter's hit targets stay aligned to their timeline lane, even when clipped.
         ui.same_line_with_spacing(0.0, 2.0);
         if crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::SOUND), &format!("music-mute-{i}"), &format!("Mute track {i}"), &mut mute) {
             let r = app.lsnd_remix_mut(id);
@@ -528,14 +537,15 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     let mut end = sw.end_ms.map_or(whole, |e| e as f32).min(whole);
     let mut fade = sw.crossfade_ms as f32;
     let mut snap = sw.snap;
-    let mut edit = tips::told(ui, crate::ui::kit::adjust::range_bar(ui, &format!("music-range-{i}-{p}"), &mut start, &mut end, [0.0, whole], 260.0), "Range: the part of your file that plays. Drag either end, in milliseconds");
-    if music::is_loop_piece(p) {
-        ui.same_line();
-        let bar = ValueBar { label: "Crossfade", lo: 0.0, hi: 2000.0, decimals: 0, unit: "ms" };
-        edit |= tips::told(ui, crate::ui::kit::number::value_bar(ui, &format!("music-fade-{i}-{p}"), &mut fade, 160.0, bar), "How long the end of the loop fades into its start");
-    }
-    ui.same_line();
-    edit |= crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::CROSSHAIR), &format!("music-snap-{i}-{p}"), "Snap the ends to the beat", &mut snap);
+    let edit = action_group(ui, |row| {
+        let mut edit = row.item(260.0, |ui| tips::told(ui, crate::ui::kit::adjust::range_bar(ui, &format!("music-range-{i}-{p}"), &mut start, &mut end, [0.0, whole], 260.0), "Range: the part of your file that plays. Drag either end, in milliseconds"));
+        if music::is_loop_piece(p) {
+            let bar = ValueBar { label: "Crossfade", lo: 0.0, hi: 2000.0, decimals: 0, unit: "ms" };
+            edit |= row.item(160.0, |ui| tips::told(ui, crate::ui::kit::number::value_bar(ui, &format!("music-fade-{i}-{p}"), &mut fade, 160.0, bar), "How long the end of the loop fades into its start"));
+        }
+        edit |= row.item(theme::control_h(), |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::CROSSHAIR), &format!("music-snap-{i}-{p}"), "Snap the ends to the beat", &mut snap));
+        edit
+    });
     if edit && end > start {
         sw.start_ms = f64::from(start);
         sw.end_ms = (end < whole).then_some(f64::from(end));

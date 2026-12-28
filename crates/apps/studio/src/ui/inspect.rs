@@ -11,6 +11,7 @@ use crate::app::graph::Address;
 use crate::app::inspect::{self, Explained, Place, hit_address};
 use crate::play::inspect::{Ask, SPEEDS, STEPS};
 use crate::theme;
+use crate::ui::kit::{bar::{ActionGroup, action_group}, button::inline::chip_width, tabs, words};
 
 fn v3(v: [f32; 3]) -> String {
     format!("{:.2} {:.2} {:.2}", v[0], v[1], v[2])
@@ -97,24 +98,20 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
     }
     theme::group_header(ui, "Neighbours");
     for (n, address) in &e.neighbours {
-        crate::ui::kit::words::note(
-            ui,
-            &format!(
-                "edge {}  {}  angle {:.1} degrees  uv gap {:.3}  lightmap gap {:.3}",
-                n.edge,
-                n.shared.name(),
-                n.normal_angle.to_degrees(),
-                n.uv_gap,
-                n.lightmap_gap
-            ),
-            None,
+        let facts = format!(
+            "edge {}  {}  angle {:.1} degrees  uv gap {:.3}  lightmap gap {:.3}",
+            n.edge,
+            n.shared.name(),
+            n.normal_angle.to_degrees(),
+            n.uv_gap,
+            n.lightmap_gap
         );
-        if let Some(a) = address.as_deref().and_then(|a| Address::parse(a).ok()) {
-            ui.same_line();
-            if frame::chip(ui, app, &a, &format!("face-neighbour-{}", n.edge)) {
-                frame::hop(app, a);
+        action_group(ui, |row| {
+            row.item(ui.calc_text_size(&facts)[0], |ui| words::note(ui, &facts, None));
+            if let Some(a) = address.as_deref().and_then(|a| Address::parse(a).ok()) {
+                hop_chip(row, app, a, &format!("face-neighbour-{}", n.edge));
             }
-        }
+        });
     }
     if e.findings.is_empty() {
         crate::ui::kit::words::readout(ui, "No seam on this face", None);
@@ -134,13 +131,17 @@ fn rail(ui: &Ui, app: &mut App) {
         return;
     }
     theme::group_header(ui, "Other hits");
-    for (i, a) in rail.into_iter().enumerate() {
-        if i > 0 {
-            ui.same_line();
+    action_group(ui, |row| {
+        for (i, a) in rail.into_iter().enumerate() {
+            hop_chip(row, app, a, &format!("pick-rail-{i}"));
         }
-        if frame::chip(ui, app, &a, &format!("pick-rail-{i}")) {
-            frame::hop(app, a);
-        }
+    });
+}
+
+fn hop_chip(row: &mut ActionGroup<'_>, app: &mut App, a: Address, id: &str) {
+    let width = chip_width(row.ui(), theme::type_glyph::address(&a).0, &crate::app::frame::short_name(&a));
+    if row.item(width, |ui| frame::chip(ui, app, &a, id)) {
+        frame::hop(app, a);
     }
 }
 
@@ -149,22 +150,28 @@ fn rail(ui: &Ui, app: &mut App) {
 fn strip(ui: &Ui, app: &mut App) {
     theme::group_header(ui, "Time");
     let paired = app.pairing.published.is_some();
-    let labels: Vec<&str> = SPEEDS.iter().map(|s| s.0).collect();
+    let speeds: Vec<String> = SPEEDS.iter().map(|s| s.0.to_owned()).collect();
+    let labels: Vec<&str> = speeds.iter().map(String::as_str).collect();
     let off: Vec<Option<&str>> = labels.iter().map(|_| (!paired).then_some("No game is paired")).collect();
     let speed = app.pairing.inspect.speed;
-    if let Some(i) = crate::ui::kit::tabs::segmented_all(ui, &labels, &["Runs the game at its own speed", "Runs the game at half speed", "Runs the game at a quarter of its speed", "Runs the game at a tenth of its speed"], &off, "inspect-speed", speed)
-        && i != speed
-    {
-        app.pairing.inspect.asks.push(Ask::Speed(i));
-    }
-    ui.same_line();
     let steps: Vec<String> = STEPS.iter().map(|s| s.to_string()).collect();
-    let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
-    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &steps, &["Ticks a step moves the game on by. The game runs 60 a second"], "inspect-step", app.pairing.inspect.step) {
-        app.pairing.inspect.step = i;
-    }
-    ui.same_line();
-    crate::ui::kit::words::readout(ui, "ticks per step", None);
+    let step_labels: Vec<&str> = steps.iter().map(String::as_str).collect();
+    action_group(ui, |row| {
+        let picked = row.item(tabs::segmented_width(ui, &speeds), |ui| {
+            tabs::segmented_all(ui, &labels, &["Runs the game at its own speed", "Runs the game at half speed", "Runs the game at a quarter of its speed", "Runs the game at a tenth of its speed"], &off, "inspect-speed", speed)
+        });
+        if let Some(i) = picked && i != speed {
+            app.pairing.inspect.asks.push(Ask::Speed(i));
+        }
+        let picked = row.item(tabs::segmented_width(ui, &steps), |ui| {
+            tabs::segmented_tips(ui, &step_labels, &["Ticks a step moves the game on by. The game runs 60 a second"], "inspect-step", app.pairing.inspect.step)
+        });
+        if let Some(i) = picked {
+            app.pairing.inspect.step = i;
+        }
+        let unit = "ticks per step";
+        row.item(ui.calc_text_size(unit)[0], |ui| words::readout(ui, unit, None));
+    });
     if let Some(note) = &app.pairing.inspect.note {
         crate::ui::kit::words::readout(ui, &crate::plain::told(note), Some(theme::WARN));
     }

@@ -49,7 +49,7 @@ use crate::app::tag_doc::Access;
 use crate::app::{Action, App};
 #[cfg(feature = "native")]
 use crate::app::Doc;
-use crate::ui::kit::{row::Table, tips::{self, Bound, Tip}, touch, waveform::{self, Band}};
+use crate::ui::kit::{bar::action_group, row::Table, tips::{self, Bound, Tip}, touch, waveform::{self, Band}};
 #[cfg(feature = "native")]
 use tags::repo::TagKey;
 use crate::theme::{self, icon};
@@ -333,26 +333,31 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
             Ok(clip) => {
                 let playing = state.playing && st.held_playing == Some((text.clone(), i));
                 let (glyph, tip) = if playing { (icon::STOP, "Stop") } else { (icon::PLAY, "Play this permutation") };
-                if crate::ui::kit::button::icon_button_sized(ui, glyph, "held-play", tip, playing, crate::theme::control_h()) {
-                    if playing {
-                        app.sound_stop();
-                        st.held_playing = None;
-                    } else {
-                        match app.sound_play_clip(clip) {
-                            Ok(_) => st.held_playing = Some((text.clone(), i)),
-                            Err(e) => st.problem = Some(e.to_string()),
+                action_group(ui, |row| {
+                    let side = theme::control_h();
+                    if row.item(side, |ui| crate::ui::kit::button::icon_button_sized(ui, glyph, "held-play", tip, playing, side)) {
+                        if playing {
+                            app.sound_stop();
+                            st.held_playing = None;
+                        } else {
+                            match app.sound_play_clip(clip) {
+                                Ok(_) => st.held_playing = Some((text.clone(), i)),
+                                Err(e) => st.problem = Some(e.to_string()),
+                            }
                         }
                     }
-                }
-                ui.same_line();
-                ui.align_text_to_frame_padding();
-                words::muted(ui, format!(
-                    "{head}  {}   {} Hz, {} channel{}",
-                    clock(clip.duration_ms()),
-                    clip.rate,
-                    clip.channels,
-                    if clip.channels == 1 { "" } else { "s" }
-                ));
+                    let info = format!(
+                        "{head}  {}   {} Hz, {} channel{}",
+                        clock(clip.duration_ms()),
+                        clip.rate,
+                        clip.channels,
+                        if clip.channels == 1 { "" } else { "s" }
+                    );
+                    row.item(ui.calc_text_size(&info)[0], |ui| {
+                        ui.align_text_to_frame_padding();
+                        words::muted(ui, info);
+                    });
+                });
                 let peaks = st.held_peaks.as_ref().and_then(|(_, _, p)| p.get(i)).map_or(&[][..], Vec::as_slice);
                 Band::Editor.show(ui, peaks, [width, WAVE_HEIGHT]);
             }

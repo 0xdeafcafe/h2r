@@ -76,6 +76,12 @@ pub(crate) struct Dial<'a> {
     pub compass: bool,
 }
 
+impl Dial<'_> {
+    pub(crate) fn width(self, ui: &Ui) -> f32 {
+        size::DIAL.max(theme::caption_width(ui, self.label))
+    }
+}
+
 /// The value a compass dial reads for a pointer at (`dx`, `dy`) from its
 /// centre (screen points, y down): degrees counter-clockwise from +x,
 /// wrapped into `lo`..`lo + 360` and held within `hi`.
@@ -94,9 +100,8 @@ fn knob_angle(frac: f32) -> f32 {
 /// in its middle on hover or drag; a double-click types one. Whether the
 /// value changed.
 pub(crate) fn dial(ui: &Ui, id: &str, v: &mut f32, d: Dial<'_>) -> bool {
-    let label_w = if d.label.is_empty() { 0.0 } else { theme::caption_width(ui, d.label) };
     let caption_h = if d.label.is_empty() { 0.0 } else { theme::CAPTION_SIZE + 4.0 };
-    let w = size::DIAL.max(label_w);
+    let w = d.width(ui);
     let name = if d.label.is_empty() { "Dial" } else { d.label };
     let shown = hint_number(*v, d.decimals, d.unit);
     let tip = Tip::new(name, "Drag or use the arrow keys to turn it").note(&shown).key(Bound::Focused("Return"));

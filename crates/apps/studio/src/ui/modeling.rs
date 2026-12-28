@@ -6,7 +6,7 @@
 //! (`app::mesh_tool::key_ops`). The controls share Modeling and
 //! tag commands with the agent API. Undo and Redo use the map document.
 
-use crate::ui::kit::words;
+use crate::ui::kit::{bar::action_group_spaced, form::Settings, words};
 use dear_imgui_rs::Ui;
 use geometry_edit::{Target, TargetKind};
 use geometry_edit::mesh_edit::{Brush, Falloff};
@@ -65,15 +65,17 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
             |name| format!("{name} ({source})"),
         );
         let source = st.collision_source.filter(|s| sources.contains(s));
-        words::body(ui, "Render section");
-        ui.same_line();
-        if let Some(_combo) = tips::told(ui, crate::ui::kit::field::combo(ui, "##collision-source", &source.map_or_else(|| "Choose an open section".to_owned(), label), 160.0), "Render section: which part of the drawn model the collision is made from") {
-            for candidate in sources.into_iter().filter(|s| s.kind != TargetKind::Coll) {
-                if crate::ui::kit::row::option_row(ui, label(candidate), source == Some(candidate)) {
-                    st.collision_source = Some(candidate);
+        let settings = Settings::new(ui, &["Render section"]);
+        settings.show(ui, "Render section", |width| {
+            let preview = source.map_or_else(|| "Choose an open section".to_owned(), label);
+            if let Some(_combo) = tips::told(ui, crate::ui::kit::field::combo(ui, "##collision-source", &preview, width), "Render section: which part of the drawn model the collision is made from") {
+                for candidate in sources.into_iter().filter(|s| s.kind != TargetKind::Coll) {
+                    if crate::ui::kit::row::option_row(ui, label(candidate), source == Some(candidate)) {
+                        st.collision_source = Some(candidate);
+                    }
                 }
             }
-        }
+        });
         let off = source.is_none().then_some("Choose the open render section to build the collision from");
         if tips::told(ui, crate::ui::kit::button::action_off(ui, "From render", "collision-from-render", off), "Replaces this collision with one made from the section chosen here")
             && let Some(render) = source
@@ -183,27 +185,27 @@ fn collision_box(
     let wrap = mesh.and_then(|m| wrap_box(m.selection().verts().filter(|&v| m.is_vert(v)).map(|v| m.position(v))));
     let off = wrap.is_none().then_some("Select the geometry the collision box should wrap");
     let add = ToolItem::new(Mark::Drawn(ToolGlyph::CollisionBox), "modeling-box-add", "Collision box round the selection").off(off);
-    let mut preview = None;
-    if crate::ui::kit::tools::icon_tool(ui, &add)
-        && let Some((lo, hi)) = wrap
-    {
-        actions.push(Action::Model(ModelAction::AddCollisionBox { structure, lo, hi, material: 0 }));
-    }
-    if ui.is_item_hovered() {
-        preview = wrap;
-    }
-    if let Some(edit) = app.modeling.session.collision_boxes().get(&structure) {
-        ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-        let tip = format!(
-            "Clear all added boxes (Undo restores them). {} surfaces return to {}",
-            edit.added.level.bsp.surfaces.len(),
-            edit.source.level.bsp.surfaces.len()
-        );
-        if crate::ui::kit::tools::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::TRASH), "modeling-box-clear", tip)) {
-            actions.push(Action::Model(ModelAction::ClearCollision { structure }));
+    action_group_spaced(ui, theme::SEGMENT_GAP, |row| {
+        let side = theme::control_h();
+        if row.item(side, |ui| crate::ui::kit::tools::icon_tool(ui, &add))
+            && let Some((lo, hi)) = wrap
+        {
+            actions.push(Action::Model(ModelAction::AddCollisionBox { structure, lo, hi, material: 0 }));
         }
-    }
-    preview
+        let preview = if ui.is_item_hovered() { wrap } else { None };
+        if let Some(edit) = app.modeling.session.collision_boxes().get(&structure) {
+            let tip = format!(
+                "Clear all added boxes (Undo restores them). {} surfaces return to {}",
+                edit.added.level.bsp.surfaces.len(),
+                edit.source.level.bsp.surfaces.len()
+            );
+            let clear = ToolItem::new(Mark::Font(theme::icon::TRASH), "modeling-box-clear", tip);
+            if row.item(side, |ui| crate::ui::kit::tools::icon_tool(ui, &clear)) {
+                actions.push(Action::Model(ModelAction::ClearCollision { structure }));
+            }
+        }
+        preview
+    })
 }
 
 /// How much of a brush's strength reaches `x` of the way from its centre

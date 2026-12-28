@@ -21,6 +21,11 @@ pub(crate) fn dot(dl: &Paint, centre: [f32; 2], radius: f32, ink: [f32; 4], fill
     dl.add_circle(centre, radius, ink).filled(filled).build();
 }
 
+/// The width of a passive badge, including both side insets.
+pub(crate) fn width(ui: &Ui, text: &str) -> f32 {
+    theme::caption_width(ui, text) + 2.0 * space::BADGE
+}
+
 /// A passive badge aligned with the text of the current row.
 pub(crate) fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
     let [x, line_top] = ui.cursor_screen_pos();
@@ -36,7 +41,7 @@ pub(crate) fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
 
 /// The same badge at a screen point, without advancing layout.
 pub(crate) fn at(ui: &Ui, min: [f32; 2], colour: [f32; 4], text: &str) -> f32 {
-    let w = theme::caption_width(ui, text) + 2.0 * space::BADGE;
+    let w = width(ui, text);
     let [x, y] = min;
     let dl = theme::paint();
     face(&dl, min, [x + w, y + size::BADGE], None, Some(theme::ink(theme::RULE_STRONG)));

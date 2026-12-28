@@ -27,7 +27,7 @@ use crate::app::map_pack::Picture;
 use crate::app::reference::{self as bible, Entry, FACTIONS, Notes};
 use crate::app::review::{Kind as ReviewKind, Target};
 use crate::theme::{self, Fonts, icon};
-use crate::ui::kit::tips;
+use crate::ui::kit::{bar::action_group, feedback::badge, tips};
 use crate::viewport::Gpu;
 
 mod article;
@@ -432,11 +432,14 @@ impl CardUi {
         let entry = Entry::of("", card);
         theme::caption(ui, fonts, &subtitle(&entry), None);
         let (_, colour) = state_mark(card.state);
-        crate::ui::kit::feedback::badge::badge(ui, colour, bible::state_name(card.state));
-        if p.stale {
-            ui.same_line();
-            crate::ui::kit::feedback::badge::badge(ui, theme::WARN, "Captured on another disc");
-        }
+        action_group(ui, |row| {
+            let state = bible::state_name(card.state);
+            row.item(badge::width(ui, state), |ui| badge::badge(ui, colour, state));
+            if p.stale {
+                let stale = "Captured on another disc";
+                row.item(badge::width(ui, stale), |ui| badge::badge(ui, theme::WARN, stale));
+            }
+        });
         ui.spacing();
         if let Some(verb) = actions(ui, app, p, &read.pics) {
             match verb {
@@ -529,30 +532,17 @@ fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Pict
             "Leave the card for the owner's verdict",
         ),
     ];
-    let style = ui.clone_style();
-    let pad = 2.0 * style.frame_padding()[0];
-    let gap = style.item_spacing()[0];
     let mut hit = None;
-    let mut used = 0.0;
-    let room = ui.content_region_avail()[0];
-    for (i, (verb, label, id, off, why)) in rows.into_iter().enumerate() {
-        let w = ui.calc_text_size(label)[0] + pad;
-        if i > 0 {
-            if used + gap + w <= room {
-                ui.same_line();
-                used += gap;
-            } else {
-                used = 0.0;
+    action_group(ui, |row| {
+        for (verb, label, id, off, why) in rows {
+            if row.action_off(label, id, off) {
+                hit = Some(verb);
+            }
+            if off.is_none() {
+                tip(ui, why);
             }
         }
-        used += w;
-        if crate::ui::kit::button::action_off(ui, label, id, off) { // tip: given below, where it is not off
-            hit = Some(verb);
-        }
-        if off.is_none() {
-            tip(ui, why);
-        }
-    }
+    });
     hit
 }
 

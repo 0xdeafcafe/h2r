@@ -127,6 +127,7 @@ fn draw_words(ui: &Ui, fonts: &Fonts, words: &[Word], click: &mut Option<String>
         for i in line.clone() {
             let w = &words[i];
             if i > line.start {
+                // The measured article line controls the spacing around punctuation and links.
                 ui.same_line_with_spacing(0.0, if w.glue { 0.0 } else { space });
             }
             let _font = font_of(ui, fonts, w);
