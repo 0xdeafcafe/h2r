@@ -38,8 +38,8 @@ use super::{AnimError, Loaded, PoseAnswer, Raw, id_text};
 use crate::app::App;
 use crate::app::audition::SoundError;
 use crate::app::lips::FaceTrack;
-use crate::app::pose::{IDENTITY, conj, rotate};
 use crate::app::pose_brow::{Brow, brows};
+use crate::app::pose_lid::lids;
 
 /// The overlay the game blends by the mouth curve.
 pub const TALK: &str = "talk";
@@ -159,30 +159,7 @@ impl FaceRig {
             name: piece.node_names.get(i).cloned().flatten(),
             parent: node.parent,
         }).collect();
-        let lids = [true, false].into_iter().filter_map(|left| {
-            let find = |upper| nodes.iter().position(|node| {
-                let Some(name) = &node.name else { return false };
-                let name = name.to_ascii_lowercase();
-                let words: Vec<_> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
-                words.iter().any(|word| matches!(*word, "eyelid" | "lid"))
-                    && words.iter().find_map(|word| crate::app::pose::side_of(word)) == Some(left)
-                    && words.contains(&if upper { "upper" } else { "lower" })
-            });
-            Some((find(true)?, find(false)?))
-        }).collect::<Vec<_>>();
-        let mut moves = Vec::new();
-        if !lids.is_empty() {
-            let local: Vec<_> = rest.iter().map(|r| (r.rotation, r.translation)).collect();
-            let world = crate::app::pose_ik::world(&nodes, &local);
-            for (upper, lower) in lids {
-                let close = std::array::from_fn(|i| world[lower].1[i] - world[upper].1[i]);
-                let parent = super::parent_of(&nodes, upper).map_or(IDENTITY, |i| world[i].0);
-                if close.iter().any(|value| value.abs() > 1e-5) {
-                    moves.push((upper, rotate(conj(parent), close)));
-                }
-            }
-        }
-        Self { brows: brows(&nodes, &rest), lids: moves }
+        Self { brows: brows(&nodes, &rest), lids: lids(&nodes, &rest) }
     }
 
     pub(crate) fn moves(&self, track: FaceTrack) -> bool {

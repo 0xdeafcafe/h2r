@@ -23,6 +23,7 @@ mod animation;
 mod background;
 mod brow;
 mod controls;
+mod curl;
 mod lights;
 mod matching;
 mod thumbnail;
@@ -173,6 +174,8 @@ impl Provider for PoseApi {
             matching::MATCH,
             MOUTH,
             brow::BROW,
+            curl::CURL,
+            curl::BLINK,
             LIPSYNC,
             RENDER,
         ]
@@ -197,6 +200,8 @@ impl Provider for PoseApi {
             m::POSE_MATCH => matching::matching(app, &p),
             m::POSE_MOUTH => mouth(app, &p),
             m::POSE_BROW => brow::brow(app, &p),
+            m::POSE_CURL => curl::curl(app, &p),
+            m::POSE_BLINK => curl::blink(app, &p),
             m::POSE_LIPSYNC => lipsync(app, &p),
             m::POSE_RENDER => self.render(app, &p),
             m::POSE_CHARACTERS => controls::characters(app, &p),

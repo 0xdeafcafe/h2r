@@ -680,6 +680,46 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             ensure!(w.app.pose_serial() == change, "filtering edited the pose");
             Ok(())
         });
+        w.step("hands-and-bend", |w| {
+            let pane = "pane-rig-properties";
+            let arm = bone()?;
+            let turned = local(&w.app, arm)?;
+            // The elbow, by its angle: one step, and Undo puts it back.
+            w.reveal(pane, "##rig-bends-field")?;
+            drag_number(w, &format!("{pane}>##rig-bends-field"), -20.0)?;
+            ensure!(local(&w.app, arm)? != turned, "Bends to did not bend the elbow");
+            w.shortcut(Key::Z, false)?;
+            ensure!(local(&w.app, arm)? == turned, "Undo left the elbow bent");
+            // A hand closes as one.
+            for (field, left) in [("##rig-curl-left-field", true), ("##rig-curl-right-field", false)] {
+                w.reveal(pane, field)?;
+                drag_number(w, &format!("{pane}>{field}"), 30.0)?;
+                let curled = w.app.pose_curl(left).map_err(anyhow::Error::msg)?;
+                ensure!(curled > 0.05, "{field} closed the hand by {curled} only");
+                let other = w.app.pose_curl(!left).map_err(anyhow::Error::msg)?;
+                ensure!(other.abs() < 0.01, "{field} closed the other hand too");
+                w.shortcut(Key::Z, false)?;
+                ensure!(w.app.pose_fingers_rest(), "Undo left the fingers curled");
+            }
+            // The fingers of the game's own clips.
+            w.until("the grips of his clips", |w| w.app.pose_grips().is_ok_and(|grips| !grips.is_empty()))?;
+            w.reveal(pane, "###rig-grips-field")?;
+            w.click(&format!("{pane}>###rig-grips-field"))?;
+            w.click("###rig-grips-field-1")?;
+            w.until("the grip read", |w| !w.app.pose_fingers_rest())?;
+            ensure!(local(&w.app, arm)? == turned, "a grip moved the arm");
+            w.click(&format!("{pane}>###rig-grips-field"))?;
+            w.click("###rig-grips-field-0")?;
+            ensure!(w.app.pose_fingers_rest(), "None left the fingers in the grip");
+            w.shortcut(Key::Z, false)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.pose_fingers_rest(), "Undo left the fingers in the grip");
+            // A size is not a pose's to keep, and says so.
+            w.reveal(pane, "###rig-size-field")?;
+            let (size, _) = w.h.scene.find(&format!("{pane}>###rig-size-field"))?;
+            ensure!(size.disabled, "Size can be changed, and nothing keeps it");
+            rest_pointer(w)
+        });
         w.step("properties-light", |w| {
             let pane = "pane-rig-properties";
             let cold = "###pose-light-cold";

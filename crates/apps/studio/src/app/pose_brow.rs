@@ -125,7 +125,6 @@ impl App {
             return refused("the skeleton has no brow bones (f_l_brow_inner and the like)".into());
         }
         let c = self.pose_character()?;
-        let doc = c.doc;
         let mut moves = Vec::new();
         for &(node, weight) in set {
             if !(-1.0..=1.0).contains(&weight) {
@@ -136,20 +135,13 @@ impl App {
             };
             let (at, rest) = (self.pose_local(node)?.1, c.rest[node].translation);
             let offset = brow.offset(weight - now);
-            let to: [f32; 3] = std::array::from_fn(|k| at[k] + offset[k]);
-            let rests = (0..3).all(|k| (to[k] - rest[k]).abs() < 1e-6);
-            moves.push((node, (!rests).then_some(to)));
+            let [x, y, z]: [f32; 3] = std::array::from_fn(|k| at[k] + offset[k]);
+            let rests = [x, y, z].iter().zip(rest).all(|(to, rest)| (to - rest).abs() < 1e-6);
+            moves.push((node, Kind::Translation, (!rests).then_some([x, y, z, 0.0])));
         }
         let before = self.pose_serial();
         let gesture = self.pose_gesture(gesture)?;
-        let clip = self.anim_doc_mut(doc)?;
-        for (node, to) in moves {
-            match to {
-                Some([x, y, z]) => clip.set_key_during_gesture(node, Kind::Translation, 0, [x, y, z, 0.0], None, Some(gesture)),
-                None => clip.replace_keys(node, Kind::Translation, Vec::new(), Some(gesture)),
-            }
-            .map_err(AnimError::Refused)?;
-        }
+        self.pose_keys(&moves, gesture)?;
         self.pose_title(before, "Set brows");
         Ok(())
     }

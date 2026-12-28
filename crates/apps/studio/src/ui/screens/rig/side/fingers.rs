@@ -1,27 +1,19 @@
-//! Finger chains come from the posed graph's names and parent links.
-//! The tag's base vector and range do not describe a usable curl axis
-//! and endpoints. Edit the same rest-relative rotations as other bones.
+//! The Hands band: each hand to pick, the grips of the game's own clips, a
+//! curl for each hand, then every finger joint's own turn. The chains and
+//! the way they bend are `app::pose_fingers`'.
 
-use anim_edit::{Node, mirror::side_of};
 use dear_imgui_rs::Ui;
 use tags::anim_keys::Kind;
 
-use super::{Hand, Side, limb_of, press, property, stays, tell, words_in};
+use super::{Hand, Side, limb_of, press, property, stays, tell};
 use crate::app::App;
+use crate::app::art_reads::is_reading;
+use crate::app::pose_fingers::{DIGITS, FingerTurn, HandBones, mirror_pairs};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
-use crate::ui::kit::field::Shown;
+use crate::ui::kit::field::{Combo, Shown, Slider};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-
-const DIGITS: [(&str, &str); 6] = [
-    ("thumb", "Thumb"),
-    ("index", "Index"),
-    ("middle", "Middle"),
-    ("ring", "Ring"),
-    ("pinky", "Pinky"),
-    ("finger", "Finger"),
-];
 
 struct SideIds {
     left: bool,
@@ -29,99 +21,14 @@ struct SideIds {
     fingers: &'static str,
     pick: &'static str,
     name: &'static str,
+    curls: &'static str,
+    curl: &'static str,
 }
 
 const SIDES: [SideIds; 2] = [
-    SideIds { left: true, hand: "Left hand", fingers: "Left fingers", pick: "rig-pick-1", name: "rig-left-fingers" },
-    SideIds { left: false, hand: "Right hand", fingers: "Right fingers", pick: "rig-pick-2", name: "rig-right-fingers" },
+    SideIds { left: true, hand: "Left hand", fingers: "Left fingers", pick: "rig-pick-1", name: "rig-left-fingers", curls: "Left curls", curl: "rig-curl-left" },
+    SideIds { left: false, hand: "Right hand", fingers: "Right fingers", pick: "rig-pick-2", name: "rig-right-fingers", curls: "Right curls", curl: "rig-curl-right" },
 ];
-
-struct HandBones {
-    wrist: usize,
-    digits: [Vec<usize>; DIGITS.len()],
-}
-
-impl HandBones {
-    fn read(nodes: &[Node], left: bool) -> Option<Self> {
-        let mut wrists = nodes.iter().enumerate().filter_map(|(i, node)| {
-            let (side, name, _) = sided(node.name.as_deref()?)?;
-            (side == left && name == "hand").then_some(i)
-        });
-        let wrist = wrists.next()?;
-        if wrists.next().is_some() {
-            return None;
-        }
-        let digits = std::array::from_fn(|digit| {
-            let mut chain = Vec::new();
-            let mut parent = wrist;
-            loop {
-                let mut children = nodes.iter().enumerate().filter_map(|(i, node)| {
-                    (usize::try_from(node.parent).ok() == Some(parent)
-                        && node.name.as_deref().and_then(|name| digit_of(name, left)) == Some(digit)).then_some(i)
-                });
-                let Some(joint) = children.next() else { break };
-                // Competing roots or links are ambiguous.
-                if children.next().is_some() {
-                    break;
-                }
-                chain.push(joint);
-                parent = joint;
-            }
-            chain
-        });
-        Some(Self { wrist, digits })
-    }
-
-    fn has_fingers(&self) -> bool {
-        self.digits.iter().any(|chain| !chain.is_empty())
-    }
-
-    fn bones(&self) -> impl Iterator<Item = usize> + '_ {
-        std::iter::once(self.wrist).chain(self.digits.iter().flatten().copied())
-    }
-}
-
-/// Accept the retail separated names (including Bip01) and joined side
-/// prefixes used by imported skeletons. Separate the side from the bone.
-fn sided(name: &str) -> Option<(bool, String, bool)> {
-    let name = name.to_ascii_lowercase();
-    let mut parts = name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|s| !s.is_empty());
-    let prefix = parts.next()?;
-    let bip = prefix == "bip01";
-    let side = if bip || prefix == "frame" { parts.next()? } else { prefix };
-    if let Some(left) = side_of(side) {
-        return Some((left, parts.collect(), bip));
-    }
-    for (prefix, left) in [("left", true), ("right", false)] {
-        if let Some(rest) = side.strip_prefix(prefix) {
-            let body = std::iter::once(rest).chain(parts).collect();
-            return Some((left, body, bip));
-        }
-    }
-    None
-}
-
-fn digit_of(name: &str, left: bool) -> Option<usize> {
-    let (side, body, bip) = sided(name)?;
-    if side != left {
-        return None;
-    }
-    let body = body.strip_prefix("hand").unwrap_or(&body);
-    // Bip01 Finger0/01/02 are the thumb; Finger1/11/12 the index, etc.
-    if bip && let Some(number) = body.strip_prefix("finger")
-        && !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit())
-    {
-        return (number.as_bytes()[0] - b'0' < 5).then(|| usize::from(number.as_bytes()[0] - b'0'));
-    }
-    DIGITS.iter().enumerate().find_map(|(digit, (prefix, _))| {
-        let prefix = *prefix;
-        let suffix = body.strip_prefix(prefix).or_else(|| {
-            (prefix == "pinky").then(|| body.strip_prefix("little")).flatten()
-        })?;
-        (matches!(suffix, "" | "low" | "mid" | "tip")
-            || suffix.bytes().all(|c| c.is_ascii_digit())).then_some(digit)
-    })
-}
 
 pub(super) fn draw(side: &mut Side, ui: &Ui, app: &mut App, hand: &mut Hand) {
     if !side.band(ui, "rig-hands", "Hands", "", true) {
@@ -131,6 +38,10 @@ pub(super) fn draw(side: &mut Side, ui: &Ui, app: &mut App, hand: &mut Hand) {
     let hands = SIDES.each_ref().map(|ids| HandBones::read(nodes, ids.left));
     for (ids, bones) in SIDES.iter().zip(&hands) {
         pick_hand(ui, app, ids, bones.as_ref());
+    }
+    side.grips.draw(ui, app);
+    for ids in &SIDES {
+        curls(ui, app, hand, ids);
     }
     hand_actions(ui, app, &hands);
     for (ids, bones) in SIDES.iter().zip(&hands) {
@@ -148,7 +59,6 @@ pub(super) fn draw(side: &mut Side, ui: &Ui, app: &mut App, hand: &mut Hand) {
         if !side.band(ui, ids.name, ids.fingers, "", false) {
             continue;
         }
-        words_in(ui, "A curl slider needs calibrated bend axes and limits. Turn each joint on its own axes.");
         for ((key, digit), chain) in DIGITS.iter().zip(&bones.digits) {
             for (index, &joint) in chain.iter().enumerate() {
                 let number = index + 1;
@@ -181,6 +91,91 @@ fn pick_hand(ui: &Ui, app: &mut App, ids: &SideIds, bones: Option<&HandBones>) {
             app.pose.selected = wrist;
         }
     });
+}
+
+/// The grip that was last picked, and what is still to read for it.
+#[derive(Default)]
+pub(super) struct Grips {
+    held: Option<(String, Vec<FingerTurn>)>,
+    /// The clip whose first frame is being read, and the pose it was asked
+    /// for on.
+    reading: Option<(String, String, Option<u64>)>,
+}
+
+impl Grips {
+    fn draw(&mut self, ui: &Ui, app: &mut App) {
+        if let Some((name, clip, serial)) = self.reading.take()
+            && serial == app.pose_serial()
+        {
+            self.hold(app, name, clip);
+        }
+        let grips = app.pose_grips();
+        let off = match &grips {
+            Err(why) if is_reading(why) => {
+                crate::perf::keep_drawing("grips");
+                Some("His clips are being read")
+            }
+            Err(why) => Some(why.as_str()),
+            Ok(all) => all.is_empty().then_some("None of his clips shows him holding a weapon"),
+        };
+        let rests = app.pose_fingers_rest();
+        let held = self.held.as_ref().filter(|(_, turns)| !rests && app.pose_grips_as(turns)).map(|(name, _)| name.as_str());
+        let shown = match (&self.reading, held) {
+            (Some(_), _) => "Reading",
+            (_, Some(name)) => name,
+            _ if rests => "None",
+            _ => "By hand",
+        };
+        let all = grips.as_deref().unwrap_or_default();
+        let names: Vec<&str> = std::iter::once("None").chain(all.iter().map(|grip| grip.name.as_str())).collect();
+        let at = names.iter().position(|name| *name == shown).unwrap_or(names.len());
+        let tip = Tip::new("Grips", "The fingers of both hands as the game's own clip has them with this in hand");
+        let mut picked = None;
+        property(ui, "rig-grips", tip, "", off, |w| {
+            picked = Combo::new("rig-grips-field", tip, shown, w).off(off).choose(ui, &names, at);
+        });
+        match picked.map(|n| n.checked_sub(1).map(|n| all[n].clone())) {
+            Some(Some(grip)) => self.hold(app, grip.name, grip.clip),
+            Some(None) => {
+                self.held = None;
+                let done = app.pose_grip(None).map(|_| ());
+                tell(app, done);
+            }
+            None => {}
+        }
+    }
+
+    fn hold(&mut self, app: &mut App, name: String, clip: String) {
+        match app.pose_grip(Some(&clip)) {
+            Ok(turns) => {
+                self.held = Some((name, turns));
+                tell(app, Ok(()));
+            }
+            Err(why) if is_reading(&why) => {
+                self.reading = Some((name, clip, app.pose_serial()));
+                crate::perf::keep_drawing("grip");
+            }
+            Err(why) => tell(app, Err(why)),
+        }
+    }
+}
+
+/// How far a hand's fingers are closed.
+fn curls(ui: &Ui, app: &mut App, hand: &mut Hand, ids: &SideIds) {
+    let curled = app.pose_curl(ids.left);
+    let off = curled.as_ref().err().map(String::as_str);
+    let tip = Tip::new(ids.curls, "Closes the fingers and the thumb together. A joint keeps its turns to the side");
+    let mut to = curled.as_ref().map_or(0.0, |amount| (amount * 100.0).clamp(0.0, 100.0));
+    let id = format!("{}-field", ids.curl);
+    let mut changed = false;
+    property(ui, ids.curl, tip, "", off, |w| {
+        changed = (Slider { id: &id, tip, width: w, ends: [0.0, 100.0], decimals: 0, unit: "%", usual: 0.0, off }).show(ui, &mut to);
+    });
+    if changed {
+        let both = hand.mirrors(ui);
+        let done = hand.step(app, ids.curl).and_then(|step| app.pose_curl_set(ids.left, (to / 100.0).clamp(0.0, 1.0), both, Some(step)));
+        tell(app, done);
+    }
 }
 
 fn hand_actions(ui: &Ui, app: &mut App, hands: &[Option<HandBones>; 2]) {
@@ -221,17 +216,6 @@ fn hand_actions(ui: &Ui, app: &mut App, hands: &[Option<HandBones>; 2]) {
     });
 }
 
-fn mirror_pairs(nodes: &[Node], from: &HandBones, to: &HandBones) -> Vec<(usize, usize)> {
-    use crate::app::pose::opposite;
-    if opposite(nodes, from.wrist) != Some(to.wrist) {
-        return Vec::new();
-    }
-    from.bones().filter_map(|node| {
-        let other = opposite(nodes, node)?;
-        to.bones().any(|n| n == other).then_some((other, node))
-    }).collect()
-}
-
 fn mirror_hand(app: &mut App, pairs: &[(usize, usize)]) -> Result<(), String> {
     let values = {
         let nodes = app.pose_nodes().map_err(|e| e.to_string())?;
@@ -253,52 +237,6 @@ fn mirror_hand(app: &mut App, pairs: &[(usize, usize)]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn nodes(rows: &[(&str, i16)]) -> Vec<Node> {
-        rows.iter().map(|&(name, parent)| Node { name: Some(name.into()), parent }).collect()
-    }
-
-    #[test]
-    fn digits_use_the_actual_chain_and_its_order() {
-        let nodes = nodes(&[
-            ("l_index2", 3), ("l_hand", 6), ("r_hand", 6), ("l_index1", 1),
-            ("l_pinky_low", 1), ("r_index1", 2), ("base", -1),
-            ("l_index3", 2), ("l_ring2", 4), ("r_index2", 5),
-            ("l_thumb_tip", 6), ("l_pinky_decor", 4),
-        ]);
-        let left = HandBones::read(&nodes, true).unwrap();
-        let right = HandBones::read(&nodes, false).unwrap();
-        assert_eq!(left.wrist, 1);
-        assert_eq!(left.bones().collect::<Vec<_>>(), [1, 3, 0, 4]);
-        assert_eq!(right.bones().collect::<Vec<_>>(), [2, 5, 9]);
-        assert_eq!(mirror_pairs(&nodes, &left, &right), [(2, 1), (5, 3), (9, 0)]);
-    }
-
-    #[test]
-    fn first_person_and_bip_names_use_their_own_chains() {
-        let nodes = nodes(&[
-            ("Bip01 L Hand", -1), ("Bip01 L Finger0", 0), ("Bip01 L Finger01", 1),
-            ("Bip01 L Finger1", 0), ("Bip01 L Finger11", 3),
-            ("r_hand", -1), ("r_middle_low", 5), ("r_middle_mid", 6), ("r_middle_tip", 7),
-        ]);
-        let left = HandBones::read(&nodes, true).unwrap();
-        let right = HandBones::read(&nodes, false).unwrap();
-        assert_eq!(left.digits[0], [1, 2]);
-        assert_eq!(left.digits[1], [3, 4]);
-        assert_eq!(right.digits[2], [6, 7, 8]);
-        assert_eq!(digit_of("LeftHandIndex1", true), Some(1));
-        assert_eq!(digit_of("right hand index 1", true), None);
-    }
-
-    #[test]
-    fn missing_or_ambiguous_joints_have_no_controls() {
-        let nodes = nodes(&[
-            ("l_hand", -1), ("collar", 0), ("l_index1", 0), ("l_index_low", 0),
-            ("l_index2", 2), ("r_index1", 0),
-        ]);
-        assert!(!HandBones::read(&nodes, true).unwrap().has_fingers());
-        assert!(HandBones::read(&nodes, false).is_none());
-    }
 
     #[cfg(feature = "native")]
     #[test]
@@ -322,7 +260,7 @@ mod tests {
             probe::want(vec!["##rig-left-fingers-index-2-field-2".into()]);
             probe::begin();
             ui.window("Pose hands test").position([0.0, 0.0], Condition::Always)
-                .size([360.0, 620.0], Condition::Always).build(|| {
+                .size([360.0, 760.0], Condition::Always).build(|| {
                     if let Some(limb) = app.pose.selected.and_then(|n| limb_of(app, n)) {
                         side.holds(ui, app, hand, limb);
                     }
@@ -365,7 +303,7 @@ mod tests {
         let _lock = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let (mut ctx, _fonts) = crate::context(None);
         ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
-        ctx.io_mut().set_display_size([640.0, 660.0]);
+        ctx.io_mut().set_display_size([640.0, 800.0]);
         ctx.io_mut().set_delta_time(1.0 / 60.0);
         let mut side = Side::default();
         let mut hand = Hand::default();

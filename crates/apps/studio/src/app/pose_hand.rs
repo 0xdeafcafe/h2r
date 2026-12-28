@@ -47,6 +47,21 @@ impl App {
         Ok(())
     }
 
+    /// Each of `set` to its value, or back to rest without one, as part of
+    /// `gesture`. The hands and feet that are held are left to the caller.
+    pub(crate) fn pose_keys(&mut self, set: &[(usize, Kind, Option<[f32; 4]>)], gesture: Gesture) -> Result<(), AnimError> {
+        let doc = self.pose_character()?.doc;
+        let clip = self.anim_doc_mut(doc)?;
+        for &(node, kind, value) in set {
+            match value {
+                Some(value) => clip.set_key_during_gesture(node, kind, 0, value, None, Some(gesture)),
+                None => clip.replace_keys(node, kind, Vec::new(), Some(gesture)),
+            }
+            .map_err(AnimError::Refused)?;
+        }
+        Ok(())
+    }
+
     /// The other side of each of `from` stands as it does, as part of
     /// `gesture`. A bone with no other side is left alone.
     pub fn pose_across(&mut self, from: &[usize], gesture: Gesture) -> Result<(), AnimError> {
