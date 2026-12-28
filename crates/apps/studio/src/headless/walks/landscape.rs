@@ -302,7 +302,9 @@ fn erode_a_sculpted_slope() -> Result<()> {
         w.step("raise-slope", |w| {
             ground_view(w, WorldTool::Ground)?;
             // A steep cut guarantees material to settle even when little water reaches it.
-            action(w, GROUND, "###cut_out")?;
+            action(w, GROUND, "##ground-more")?;
+            w.click("###menu-cut_out")?;
+            ensure!(w.app.terrain.tool == ShapeTool::CutOut, "Cut out brush not selected");
             drag(w, BRUSH, DRAG)?;
             action(w, GROUND, "###erode")?;
             ensure!(w.app.terrain.tool == ShapeTool::Erode, "Erode brush not selected");
