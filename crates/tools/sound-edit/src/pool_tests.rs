@@ -204,3 +204,15 @@ fn a_source_that_cannot_be_had_changes_nothing() {
     assert_eq!(why, "a.wav: 99 frames, the project was made over 100");
     assert_eq!(pool.get("a").unwrap().frames(), 100);
 }
+
+#[test]
+fn converting_a_clip_changes_its_channels_and_preserves_playable_length() {
+    let raw: Vec<_> = (0..96).flat_map(|_| [0.5, 0.25]).collect();
+    let audio = Audio::new(2, 44_100, raw).unwrap();
+    let mono = audio.converted_wave(8, 41, 44_100, 1).unwrap();
+    assert_eq!(mono.pcm, [12_288; 41]);
+    let converted = audio.converted_wave(8, 41, 22_050, 1).unwrap();
+    assert_eq!(converted.frames(), 21);
+    assert!(Audio::from_wave(&converted).unwrap().at_rate(44_100).unwrap().frames() >= 41);
+    assert!(audio.converted_wave(88, 41, 22_050, 1).is_err());
+}

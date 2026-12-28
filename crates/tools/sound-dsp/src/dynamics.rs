@@ -1,6 +1,5 @@
-use std::f64::consts::TAU;
-
 use crate::coefficient;
+use crate::filter::Section;
 
 /// A single-frame impulse repair. A large deviation is replaced only if the
 /// two adjacent frames agree. The output is delayed by one frame.
@@ -87,8 +86,7 @@ impl Gate {
 /// A split-band de-esser. The low part of the voice is kept intact.
 #[derive(Clone)]
 pub struct Deesser {
-    low: [[f64; 2]; 2],
-    crossover: f64,
+    low: Section,
     threshold: f64,
     floor: f64,
     gain: f64,
@@ -99,8 +97,7 @@ pub struct Deesser {
 impl Deesser {
     pub fn new(hz: f64, threshold_db: f64, reduction_db: f64, rate: u32) -> Self {
         Self {
-            low: [[0.0; 2]; 2],
-            crossover: 1.0 - (-TAU * hz.min(0.45 * f64::from(rate)) / f64::from(rate)).exp(),
+            low: Section::low_pass(hz, rate),
             threshold: 10.0_f64.powf(threshold_db / 20.0),
             floor: 10.0_f64.powf(-reduction_db / 20.0),
             gain: 1.0,
@@ -110,14 +107,9 @@ impl Deesser {
     }
 
     pub fn tick(&mut self, frame: [f32; 2]) -> [f32; 2] {
-        let mut highs = [0.0_f64; 2];
-        for (side, high) in highs.iter_mut().enumerate() {
-            let input = f64::from(frame[side]);
-            let [first, second] = &mut self.low[side];
-            *first += self.crossover * (input - *first);
-            *second += self.crossover * (*first - *second);
-            *high = input - *second;
-        }
+        let input = frame.map(f64::from);
+        let low = self.low.tick(input);
+        let highs = [input[0] - low[0], input[1] - low[1]];
         let level = highs[0].abs().max(highs[1].abs());
         let target = (self.threshold / level.max(self.threshold)).max(self.floor);
         let k = if target < self.gain {

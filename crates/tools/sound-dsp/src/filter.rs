@@ -29,7 +29,7 @@ impl DcRemoval {
 }
 
 #[derive(Clone)]
-struct Section {
+pub(crate) struct Section {
     b: [f64; 3],
     a: [f64; 2],
     state: [[f64; 2]; 2],
@@ -53,7 +53,21 @@ impl Section {
         }
     }
 
-    fn tick(&mut self, input: [f64; 2]) -> [f64; 2] {
+    pub(crate) fn low_pass(hz: f64, rate: u32) -> Self {
+        let rate = f64::from(rate);
+        let angle = TAU * hz.min(rate * 0.45) / rate;
+        let (sin, cos) = angle.sin_cos();
+        let alpha = sin * std::f64::consts::FRAC_1_SQRT_2;
+        let norm = (1.0 + alpha).recip();
+        let b = (1.0 - cos) * 0.5 * norm;
+        Self {
+            b: [b, 2.0 * b, b],
+            a: [-2.0 * cos * norm, (1.0 - alpha) * norm],
+            state: [[0.0; 2]; 2],
+        }
+    }
+
+    pub(crate) fn tick(&mut self, input: [f64; 2]) -> [f64; 2] {
         std::array::from_fn(|side| {
             let x = input[side];
             let z = &mut self.state[side];
