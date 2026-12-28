@@ -617,34 +617,20 @@ impl Vr {
             asked = Some(Does::View(View::ALL[n]));
         }
         bar::gap(ui);
-        let view = cx.app.vr_desk.view;
-        if matches!(view, View::Weapons | View::Speed) {
-            let more = match view {
-                View::Weapons => hold_tools(cx),
-                View::Speed => frame_tools(cx),
-                _ => None,
-            };
-            bar::gap(ui);
-            let menu = Tool::new("vr-game-tools", Icon::Down, "More", "Start or stream the VR test, or manage measurements").more().show(ui);
-            let mut extra = None;
-            crate::ui::kit::button::fly_out(ui, "vr-game-tools", menu, || {
-                extra = game_tools(cx);
-                if view == View::Speed {
-                    bar::gap(ui);
-                    extra = frame_other_tools(cx).or(extra);
-                }
-            });
-            if let Some(does) = more.or(extra).or(asked) {
-                run(cx, does);
-            }
-            return;
-        }
+        // The game's tools are every view's, so they come before its own.
         asked = game_tools(cx).or(asked);
         bar::gap(ui);
         let more = match cx.app.vr_desk.view {
             View::Look => picture_tools(cx),
             View::Controls => controls::tools(cx),
-            View::Weapons | View::Speed => None,
+            View::Weapons => hold_tools(cx),
+            View::Speed => {
+                let hit = frame_tools(cx);
+                bar::gap(ui);
+                let hit = frame_other_tools(cx).or(hit);
+                frame_words(cx);
+                hit
+            }
         };
         if let Some(does) = more.or(asked) {
             run(cx, does);
@@ -857,17 +843,29 @@ fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
         if Tool::new(id, icon, name, "Picks it, and says why it was late").key(Bound::Own(key)).off(late.is_empty().then_some("No picture came late")).show(ui) {
             asked = Some(Does::Late { back });
         }
-        bar::next(ui);
+        if back {
+            bar::next(ui);
+        }
     }
+    asked
+}
+
+/// What is said of the frames, after every tool: words that come and go
+/// push nothing.
+fn frame_words(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let frames = &mut cx.app.vr_desk.frames;
+    let told = frames.told();
+    let late = &told.judged.late;
     if let Some(n) = late.iter().position(|l| Some(l.n) == frames.picked) {
+        bar::gap(ui);
         bar::said(ui, &format!("Late picture {} of {}", n + 1, late.len()));
     }
     if let Some(left) = frames.left(Instant::now()) {
-        bar::next(ui);
+        bar::gap(ui);
         let which = cx.app.vr_desk.trial.as_ref().map_or("", |t| t.which());
         bar::said(ui, &format!("Measuring{which}, {} s left", left.as_secs()));
     }
-    asked
 }
 
 fn frame_other_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {

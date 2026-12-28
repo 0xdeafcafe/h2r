@@ -341,7 +341,6 @@ impl MusicUi {
         let mut to = None;
         let view = self.views.entry(key(app, id)).or_insert_with(View::new);
         let width = ui.content_region_avail()[0];
-        bar::ground(ui, width, size::PANE_TOOLS);
         bar::pane_tools(ui, width, size::TOOL, |side| match side {
             bar::End::Left => {
                 if Tool::new("music-start", Icon::ToStart, "To the start", "Puts the playhead at the start of the rehearsal").show(ui) {

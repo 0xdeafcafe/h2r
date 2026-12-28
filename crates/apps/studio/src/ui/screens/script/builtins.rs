@@ -255,12 +255,12 @@ impl Builtins {
         #[cfg(not(feature = "native"))]
         cx.app.read_script_names();
         let app = &*cx.app;
-        let Ok(l) = app.scripts_loaded() else { return };
         let tip = Tip::new("Search the functions", "Looks at their names, what they take and what they answer").key(Bound::Own("Up, Down, Return"));
         let mut dock = Dock::new(ui, Area::here(ui, room));
         if dock.search(|area| search(ui, "builtins-find", tip, "Search functions", &mut self.find, area.width())).unwrap_or(false) {
             self.at = None;
         }
+        let Ok(l) = app.scripts_loaded() else { return };
         let of = (l.map.clone(), app.scripts.compiles, app.scripts.doc_path.clone(), app.scripts.names.turn, self.find.clone());
         if self.of.as_ref() != Some(&of) {
             self.lines = lines(l, &self.find);

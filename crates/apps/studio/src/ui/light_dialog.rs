@@ -904,7 +904,7 @@ fn scene_tools(ui: &Ui, app: &mut App, studio: &mut Studio, view: &mut View, map
     let show_summary = !summary.is_empty() && width - names - summary_width >= size::DOC_MIN;
     let right = names + if show_summary { summary_width } else { 0.0 };
     bar::ground(ui, width, size::PANE_TOOLS);
-    bar::document_tools(|| bar::tools(ui, "lq-tools", width - space::icon(), right, |end, room| {
+    bar::document_tools(|| bar::tools(ui, "lq-tools", width, right, |end, room| {
         if matches!(end, bar::End::Right) {
             if show_names {
                 let tip = tips::Tip::new("Room names", "Label the rooms in the level view");

@@ -220,29 +220,30 @@ impl List {
         let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
         interact::panel(ui, interact::Panel::Scripts);
         let app = &*cx.app;
-        let Ok(l) = app.scripts_loaded() else { return };
         interact::find_here(ui, interact::Panel::Scripts);
         let mut dock = Dock::new(ui, Area::here(ui, room));
         let tip = Tip::new("Search the scripts", "Finds names first, then lines of their text").key(Bound::Own("Up, Down, Return"));
         let changed = dock.search(|area| search(ui, "scripts-find", tip, "Search names and text", &mut self.find, area.width())).unwrap_or(false);
         let grouped = self.find.trim().is_empty();
-        if grouped {
-            let current = usize::from(self.by_kind);
-            let mut mode = None;
-            dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "scripts-group-bar", area.width(), 0.0, |end, w| {
-                if end == bar::End::Left {
-                    bar::word(ui, "Group by");
-                    let tip = Tip::new("Group by", "Choose how the script list is grouped");
-                    let width = w.min(size::SCRIPT_GROUP_BY);
-                    Combo::new("scripts-group", tip, GROUPING[current].0, width).list(ui, || {
-                        for (i, (words, help)) in GROUPING.into_iter().enumerate() {
-                            if MenuRow::new(&format!("scripts-group-{i}"), words).does(help).radio(i == current).show(ui) {
-                                mode = Some(i);
-                            }
+        let current = usize::from(self.by_kind);
+        let mut mode = None;
+        let sorted = (!grouped).then_some("A search lists every match. Clear it to group the scripts");
+        dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "scripts-group-bar", area.width(), 0.0, |end, w| {
+            if end == bar::End::Left {
+                bar::word(ui, "Group by");
+                let tip = Tip::new("Group by", "Choose how the script list is grouped");
+                let width = w.min(size::SCRIPT_GROUP_BY);
+                Combo::new("scripts-group", tip, GROUPING[current].0, width).off(sorted).list(ui, || {
+                    for (i, (words, help)) in GROUPING.into_iter().enumerate() {
+                        if MenuRow::new(&format!("scripts-group-{i}"), words).does(help).radio(i == current).show(ui) {
+                            mode = Some(i);
                         }
-                    });
-                }
-            }));
+                    }
+                });
+            }
+        }));
+        let Ok(l) = app.scripts_loaded() else { return };
+        if grouped {
             if let Some(mode) = mode {
                 self.by_kind = mode == 1;
                 self.follow = app.scripts.selected;

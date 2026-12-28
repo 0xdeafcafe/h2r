@@ -119,10 +119,12 @@ impl Objects {
         }
     }
 
-    pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+    /// The tools of the object picked, after the page's own switch. False
+    /// with none picked, when nothing is drawn.
+    pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) -> bool {
         let ui = cx.ui;
         let pick = &cx.app.game_setup.objects;
-        let Some(row) = self.rows.iter().find(|r| Some(r.id) == pick.id) else { return };
+        let Some(row) = self.rows.iter().find(|r| Some(r.id) == pick.id) else { return false };
         let in_level = pick.place.is_some();
         let empty = row.places.is_empty().then_some("There are no placements of this object in the open level");
         let (kind, icon) = kind(row.group);
@@ -133,18 +135,19 @@ impl Objects {
         let tools = tag.natural(ui) + model.natural(ui) + bar::NEXT;
         bar::tools(ui, "content-view-options", cx.room[0], tools, |end, _| match end {
             bar::End::Left => {
+                super::collections(cx, true);
+                bar::gap(ui);
                 let views = [("Model", "Turns the model"), ("In level", "Shows its place in the open level")];
                 let view = crate::ui::kit::tabs::named_choices(ui, "object-preview-view", &["object-view", "object-in-level"], &views, &[None, empty], usize::from(in_level), None);
                 if let Some(view) = view {
                     cx.app.game_setup.objects.place = (view == 1).then_some(0);
                 }
                 bar::gap(ui);
-                if !in_level {
-                    if Tool::new("content-view-reset", Icon::Refresh, "Reset view", "Returns to the original model angle and zoom").show(ui) {
-                        self.preview.reset_view(row.id);
-                    }
-                    bar::next(ui);
+                let still = in_level.then_some("This turns the model. Press Model first");
+                if Tool::new("content-view-reset", Icon::Refresh, "Reset view", "Returns to the original model angle and zoom").off(still).show(ui) {
+                    self.preview.reset_view(row.id);
                 }
+                bar::next(ui);
                 if Tool::new("content-view-fit", Icon::Fit, "Fit", "Shows the whole model from this angle").key(Bound::Panel("Fit the preview")).show(ui) {
                     self.preview.fit(row.id);
                     self.framed = None;
@@ -161,6 +164,7 @@ impl Objects {
                 }
             }
         });
+        true
     }
 
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) {

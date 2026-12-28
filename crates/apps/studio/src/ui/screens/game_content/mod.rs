@@ -130,6 +130,15 @@ fn count(n: usize) -> String {
     if n == 1 { "1 game type".to_owned() } else { format!("{n} game types") }
 }
 
+/// Objects or Game types, first on the bar in both.
+fn collections(cx: &mut Cx<'_, '_>, objects: bool) {
+    if let Some(n) = crate::ui::kit::tabs::switch(cx.ui, "content-collection", &COLLECTIONS, usize::from(!objects)) {
+        cx.app.game_setup.objects.show = Some(n == 0);
+        cx.show_pane("types");
+        cx.show_pane("about");
+    }
+}
+
 impl GameContent {
     /// The commands of a row, for its menu.
     fn commands(cx: &mut Cx<'_, '_>, row: &Row) {
@@ -341,19 +350,14 @@ impl Screen for GameContent {
         let show = objects::showing(cx.app);
         if show {
             self.objects.refresh(cx);
-            if cx.app.shown_map_name().is_some() {
-                self.objects.tools(cx);
+            if cx.app.shown_map_name().is_some() && self.objects.tools(cx) {
                 return;
             }
         }
         let find_width = size::LEFT.1[0];
         bar::ends(ui, cx.room[0], if show { 0.0 } else { find_width }, |end| match end {
             bar::End::Left => {
-                if let Some(i) = crate::ui::kit::tabs::switch(ui, "content-collection", &COLLECTIONS, usize::from(!show)) {
-                    cx.app.game_setup.objects.show = Some(i == 0);
-                    cx.show_pane("types");
-                    cx.show_pane("about");
-                }
+                collections(cx, show);
                 bar::gap(ui);
                 if !show { self.verbs(cx); }
             }

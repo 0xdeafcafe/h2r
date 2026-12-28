@@ -119,15 +119,19 @@ impl SharedPane for Beside {
         let empty = read.as_ref().is_none_or(|r| r["items"].as_array().is_none_or(Vec::is_empty));
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         pane.top(size::PANE_TOOLS, |area| {
-            bar::ground(ui, area.width(), area.height());
-            let none = read.is_none().then_some("Nothing is saved in it yet");
-            if Tool::new("package-beside-page", Icon::Open, "Open its page", "What it changes, before and after, its words and the ways it goes to others").off(none).show(ui) {
-                open_page(cx, &working.id);
-            }
-            bar::next(ui);
-            if Tool::new("package-beside-past", Icon::Clock, "Its history", "Everything that was done to it, and the way to undo each").off(none).show(ui) {
-                cx.app.changes_past(&working.id);
-            }
+            bar::pane_tools(ui, area.width(), 0.0, |end| {
+                if end == bar::End::Right {
+                    return;
+                }
+                let none = read.is_none().then_some("Nothing is saved in it yet");
+                if Tool::new("package-beside-page", Icon::Open, "Open its page", "What it changes, before and after, its words and the ways it goes to others").off(none).show(ui) {
+                    open_page(cx, &working.id);
+                }
+                bar::next(ui);
+                if Tool::new("package-beside-past", Icon::Clock, "Its history", "Everything that was done to it, and the way to undo each").off(none).show(ui) {
+                    cx.app.changes_past(&working.id);
+                }
+            });
         });
         pane.search(|area| {
             let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");

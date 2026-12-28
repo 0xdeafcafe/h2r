@@ -24,6 +24,7 @@ use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::disabled;
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
@@ -223,18 +224,20 @@ fn asks(ui: &Ui, form: &mut Form, from: bool) -> Option<Ask> {
 }
 
 fn clip_rows(ui: &Ui, form: &mut Form, area: Area) {
+    let mut pane = Dock::new(ui, area);
+    let none = (!matches!(form.clips, Some(Ok(_)))).then_some("There are no clips to search yet");
+    pane.search(|bar| {
+        let _off = disabled::off(ui, none);
+        search(ui, "model-port-find", Tip::new("Search its clips", "Shows only the clips with these words"), "Search its clips", &mut form.typed, bar.width());
+    });
     let clips = match &form.clips {
         Some(Ok(clips)) => clips,
         Some(Err(why)) => {
-            feedback::empty(ui, "model-port-bad", Icon::Warning, "Its clips could not be read", why, None, area.size());
+            pane.fill(|rest| feedback::empty(ui, "model-port-bad", Icon::Warning, "Its clips could not be read", why, None, rest.size()));
             return;
         }
         None => return,
     };
-    let mut pane = Dock::new(ui, area);
-    pane.search(|bar| {
-        search(ui, "model-port-find", Tip::new("Search its clips", "Shows only the clips with these words"), "Search its clips", &mut form.typed, bar.width());
-    });
     let typed = form.typed.trim().to_lowercase();
     let found: Vec<&String> = clips.iter().filter(|n| n.to_lowercase().contains(&typed)).collect();
     pane.top(size::ROW, |_| row::group(ui, &format!("{} of {} picked", form.picked.len(), frame::plural(clips.len(), "clip", "clips"))));

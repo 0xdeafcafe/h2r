@@ -77,15 +77,6 @@ impl Cards {
         self.find.clone_from(&cx.app.changes_page.find);
         let items = read["items"].as_array().map_or(&[][..], Vec::as_slice);
         let groups = grouped(items, &self.find);
-        if groups.is_empty() {
-            let (title, hint) = if items.is_empty() {
-                ("No files yet", "Save an edit in this package first")
-            } else {
-                ("No files match", "Try another name or kind")
-            };
-            feedback::empty(ui, "share-empty", Icon::Package, title, hint, None, cx.room);
-            return;
-        }
         let list = &mut self.listing;
         let pictures = list.pictures.unwrap_or_else(|| share::count(check) == 0 && share::export_off(check).is_none());
         let current = groups.iter().position(|(g, _)| Some(*g) == list.group).map_or(0, |n| n + 1);
@@ -110,6 +101,15 @@ impl Cards {
                 }
             }
         }));
+        if groups.is_empty() {
+            let (title, hint) = if items.is_empty() {
+                ("No files yet", "Save an edit in this package first")
+            } else {
+                ("No files match", "Try another name or kind")
+            };
+            pane.fill(|area| feedback::empty(ui, "share-empty", Icon::Package, title, hint, None, area.size()));
+            return;
+        }
         if list.pictures.unwrap_or(pictures) {
             pane.rest().scroll(ui, "##sharing-pictures", |column| column.put(|_| self.draw(cx, read)));
             return;

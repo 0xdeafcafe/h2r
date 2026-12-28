@@ -221,9 +221,6 @@ impl Presets {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if let Some((message, at)) = cx.app.presets_parsed().error.clone() {
-            return script_error(cx, &message, at);
-        }
         let preset = cx.app.preset_selected();
         let sections = lines::sections(cx.app, preset.as_ref());
         let listed = &cx.app.presets_parsed().presets;
@@ -235,6 +232,11 @@ impl Presets {
         if dock.search(|area| search(ui, "preset-option-find", tip, "Search options", &mut self.find_option, area.width())).unwrap_or(false) {
             self.reset_scroll = true;
             self.folds.retain(|id, _| !id.ends_with("-search"));
+        }
+        if let Some((message, at)) = cx.app.presets_parsed().error.clone() {
+            cx.room = dock.rest().size();
+            dock.fill(|_| script_error(cx, &message, at));
+            return;
         }
         if preset.is_none() {
             let new = Button::new("preset-none", "New preset", "Adds a preset with the game type's own values")

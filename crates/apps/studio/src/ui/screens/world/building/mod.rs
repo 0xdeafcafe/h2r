@@ -139,6 +139,8 @@ impl Hand for Building {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        parts::snap(cx);
+        bar::gap(ui);
         let Some(hand) = cx.app.building.hand() else { return };
         self.form.options(ui, hand, &mut cx.app.world);
         let tool = &mut cx.app.building;
@@ -163,8 +165,6 @@ impl Hand for Building {
         if let Some(at) = ghost.filter(|_| turned || typed) {
             tool.set_ghost(Some(structure_pack::Stand { turn: turn.rem_euclid(360.0), ..at }));
         }
-        bar::gap(ui);
-        parts::snap(cx);
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
