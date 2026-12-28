@@ -862,8 +862,14 @@ impl App {
             return;
         }
         self.tags.allow_growth = self.session.allow_growth();
+        self.session.share_steps(self.tags.step_clock());
         self.tags.adopt(tags.read);
         self.tags.for_rev = rev;
+        self.model_view.mesh = None;
+        self.model_view.build = None;
+        // The worker read the disc. What the enabled packages give the map
+        // goes on it here, as `App::sync_tags` puts it.
+        self.apply_saved_baseline();
     }
 
     /// Install a landed read; `Err` with what was logged when it opened

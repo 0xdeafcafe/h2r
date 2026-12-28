@@ -337,6 +337,24 @@ fn a_fresh_open_of_a_patched_field_reads_saved() {
     assert_eq!(app.tags.read_disc(weap_id(), at, 4).unwrap(), 2.5f32.to_le_bytes());
 }
 
+/// A level read on the worker, as the window opens it, has what the packages
+/// give it too: its tags are read beside it and not by `App::sync_tags`.
+#[test]
+fn a_background_open_of_a_patched_field_reads_saved() {
+    let t = Temp::new("edit-background");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    save(&mut app);
+    app.loads.background = true;
+    app.dispatch(Action::OpenSource(t.0.join("example.map")));
+    app.wait_loads();
+    let at = app.tags.tag(weap_id()).unwrap().address;
+    assert_eq!(app.tags.read(weap_id(), at, 4).unwrap(), 4.0f32.to_le_bytes());
+    assert_eq!(app.tags.read_disc(weap_id(), at, 4).unwrap(), 2.5f32.to_le_bytes());
+    assert!(!app.doc_dirty(crate::app::Doc::Map));
+    assert_eq!(unsaved(&mut app), 0);
+}
+
 /// The draft outlives a run that does not end: the next open sets its
 /// recovery file aside, and Restore puts the lines back as the draft.
 #[test]
