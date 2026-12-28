@@ -190,6 +190,10 @@ impl Shelf {
         let (ui, room) = (cx.ui, cx.room);
         let Some(front) = front else {
             if others.is_empty() {
+                if cx.app.menus_huds_reading() {
+                    feedback::quiet(ui, "Reading the HUDs from the disc\u{2026}", room);
+                    return;
+                }
                 if cx.app.loaded_map().is_none() {
                     return Self::open_level(cx, room);
                 }
@@ -473,7 +477,7 @@ impl Shelf {
         let (now, picks) = (cx.ui.time(), cx.app.menus.picks);
         if let Some((at, of, huds)) = &self.huds
             && *of == picks
-            && now - at < if huds.is_empty() { SOON } else { AGAIN }
+            && now - at < if huds.is_empty() || cx.app.menus_huds_reading() { SOON } else { AGAIN }
         {
             return huds.clone();
         }

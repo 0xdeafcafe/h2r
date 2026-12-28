@@ -11,6 +11,12 @@ use crate::ui::shell::Cx;
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, width: f32, shut: &mut BTreeSet<&'static str>) {
     let ui = cx.ui;
+    if cx.app.changes_reading() {
+        if band(ui, shut, "package-sharing-levels-band", "Levels in the package", "") {
+            feedback::explain(ui, Level::Info, "Reading what it changes\u{2026}", width);
+        }
+        return;
+    }
     let view = cx.app.changes_disc();
     let view = match &*view {
         Ok(view) => view,

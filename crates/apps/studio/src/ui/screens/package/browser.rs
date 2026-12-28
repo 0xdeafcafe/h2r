@@ -63,12 +63,12 @@ pub(super) mod share {
 
     /// What there is to say of package `id`. `last` is what the frame before
     /// found: every file of the package is read to know.
-    pub fn shown(app: &mut App, id: &str, last: Option<Check>) -> Check {
+    pub fn shown(app: &mut App, id: &str, last: Option<Check>) -> Option<Check> {
         let revision = app.package_document.revision;
         if let Some(last) = last.filter(|c| c.id == id && c.revision == revision) {
-            return last;
+            return Some(last);
         }
-        Check { id: id.to_owned(), revision, off: app.export_off(id), findings: app.export_file_findings(id), state: app.package_state(id) }
+        Some(Check { id: id.to_owned(), revision, off: app.export_off(id), findings: app.export_file_findings(id), state: app.package_state(id) })
     }
 
     pub fn file_status(check: &Check, item: &Value) -> (&'static str, Option<String>) {

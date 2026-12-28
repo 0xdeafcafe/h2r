@@ -5,12 +5,15 @@ use std::sync::Arc;
 
 use ::workspace::journal::{self, Change};
 use ::workspace::patches::Patch;
+use content::package::Item;
 
 use super::changes_disc::{DiscKey, DiscView};
+use super::changes_read::{Found, past_of};
 use super::changes_history::{DiffRow, Entry, levels};
 use super::changes_rows::{ItemRow, RowKey};
 use super::field_addr::FieldPath;
 use super::graph::Address;
+use super::kept_read::Kept;
 use super::navigation::NavAction;
 use super::past::Filter;
 use super::patch_store::{PatchRow, SCRATCH, SCRATCH_LABEL, block_words, value_words, what_words};
@@ -198,6 +201,26 @@ impl Held {
     }
 }
 
+/// A package's changes and its items ([`past_of`]).
+type Past = Result<(Vec<Change>, Vec<Item>), String>;
+
+/// The package shown as it was read.
+struct Seen {
+    of: DiscKey,
+    held: Arc<Held>,
+    list: Vec<Patch>,
+    disc: Arc<Result<DiscView, String>>,
+}
+
+/// The past of a package that is being read for the first time.
+struct NoPast(Arc<Result<Vec<Entry>, String>>);
+
+impl Default for NoPast {
+    fn default() -> Self {
+        Self(Arc::new(Ok(Vec::new())))
+    }
+}
+
 /// The page's state (module docs).
 #[derive(Default)]
 pub struct ChangesPage {
@@ -218,9 +241,14 @@ pub struct ChangesPage {
     pub entry: Option<String>,
     /// Counts up when something asks for the lead or the entry to be seen.
     pub sought: u64,
-    held: Option<(DiscKey, Arc<Held>)>,
+    /// The package shown as it was read last.
+    seen: Option<Seen>,
+    read: Kept<DiscKey, Found>,
+    /// What is held of a package that is being read for the first time.
+    nothing: Arc<Held>,
     history: Option<(DiscKey, Arc<Result<Vec<Entry>, String>>)>,
-    disc: Option<(DiscKey, Arc<Result<DiscView, String>>)>,
+    past: Kept<DiscKey, Past>,
+    no_past: NoPast,
     diff: Option<(DiscKey, String, Arc<Vec<DiffRow>>)>,
 }
 
@@ -448,27 +476,82 @@ impl App {
         true
     }
 
-    /// Holds the rows of the package as it stands.
-    pub fn changes_held(&mut self) -> Arc<Held> {
+    /// Reads the package shown again where something it is made from is
+    /// another: in the window on a thread, and until that is done what there
+    /// was of it stands.
+    fn changes_follow(&mut self) {
         let pkg = self.changes_package();
         let key = self.against_disc_key(&pkg);
-        if let Some((_, held)) = self.changes_page.held.as_ref().filter(|(k, _)| *k == key) {
-            return Arc::clone(held);
+        if self.changes_page.seen.as_ref().is_some_and(|s| s.of == key) {
+            return;
         }
-        let held = Arc::new(self.read_held(&pkg));
+        if !self.changes_local(&pkg) {
+            self.changes_page.settle(&Held::default());
+            self.changes_page.seen = Some(Seen { of: key, held: Arc::default(), list: Vec::new(), disc: Arc::new(Ok(DiscView::default())) });
+            return;
+        }
+        let mut read = std::mem::take(&mut self.changes_page.read);
+        let found = read.get(&key, self.reads_kept_aside(), || {
+            let reading = self.reading_of(&pkg);
+            move || reading.read()
+        });
+        let found = found.map(|(of, found)| (of.clone(), Arc::clone(found)));
+        let stopped = read.stopped(&key);
+        self.changes_page.read = read;
+        if stopped {
+            let why = "Reading the package stopped. The Log says why".to_owned();
+            let held = Arc::new(Held { error: Some(why.clone()), ..Held::default() });
+            self.changes_page.seen = Some(Seen { of: key, held, list: Vec::new(), disc: Arc::new(Err(why)) });
+            return;
+        }
+        let Some((of, found)) = found else { return };
+        // The last one read, still, or that of a package that was left.
+        if of.package() != pkg || self.changes_page.seen.as_ref().is_some_and(|s| s.of == of) {
+            return;
+        }
+        #[cfg(feature = "native")]
+        if let Some(tree) = &found.tree {
+            self.tree_keep(tree.clone());
+        }
+        if pkg == self.patch_package(None) {
+            self.patch_state.shown = found.list.len();
+        }
+        let held = Arc::new(self.held_of(&pkg, &found));
         self.changes_page.settle(&held);
-        self.changes_page.held = Some((key, Arc::clone(&held)));
-        held
+        self.changes_page.seen = Some(Seen { of, held, list: found.list.clone(), disc: Arc::clone(&found.disc) });
     }
 
-    fn read_held(&mut self, pkg: &str) -> Held {
-        if !self.changes_local(pkg) {
-            return Held::default();
+    /// What is known of the package shown: none while it is first read.
+    fn changes_seen(&mut self) -> Option<&Seen> {
+        self.changes_follow();
+        let pkg = self.changes_package();
+        self.changes_page.seen.as_ref().filter(|s| s.of.package() == pkg)
+    }
+
+    /// Whether the package shown is being read for the first time: there is
+    /// nothing to show of it, and nothing to say about that yet.
+    pub(crate) fn changes_reading(&mut self) -> bool {
+        self.changes_seen().is_none()
+    }
+
+    /// Holds the rows of the package as it stands.
+    pub fn changes_held(&mut self) -> Arc<Held> {
+        match self.changes_seen() {
+            Some(seen) => Arc::clone(&seen.held),
+            None => Arc::clone(&self.changes_page.nothing),
         }
-        let rows = self.package_rows(pkg);
-        let list: BTreeMap<String, Patch> = self.patches_read(pkg).unwrap_or_default().into_iter().map(|p| (p.id.clone(), p)).collect();
+    }
+
+    /// The patches [`Self::changes_held`] is of.
+    pub(super) fn changes_patches(&mut self) -> Vec<Patch> {
+        self.changes_seen().map_or_else(Vec::new, |seen| seen.list.clone())
+    }
+
+    fn held_of(&self, pkg: &str, found: &Found) -> Held {
+        let rows = found.rows.clone();
+        let list: BTreeMap<&str, &Patch> = found.list.iter().map(|p| (p.id.as_str(), p)).collect();
         let mut over: BTreeMap<String, Vec<Over>> = BTreeMap::new();
-        for o in self.stack_overrides() {
+        for o in found.over.iter().cloned() {
             let (wins, mine, other) = match (o.winner.0 == pkg, o.loser.0 == pkg) {
                 (true, _) => (true, o.winner.1, o.loser.0),
                 (_, true) => (false, o.loser.1, o.winner.0),
@@ -478,13 +561,13 @@ impl App {
             over.entry(mine).or_default().push(Over { field, package: self.package_name(&other), wins });
         }
         let mut skipped: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
-        if let Ok(view) = &*self.changes_disc() {
+        if let Ok(view) = &*found.disc {
             for (map, s) in view.maps.iter().flat_map(|m| m.skipped.iter().map(move |s| (&m.map, s))) {
                 skipped.entry(s.patch.clone()).or_default().push((map.clone(), s.why.clone()));
             }
         }
         let mut saved = |row: PatchRow| {
-            let patch = list.get(&row.id);
+            let patch = list.get(row.id.as_str()).copied();
             Saved {
                 levels: patch.map_or_else(|| row.reach.clone(), |p| levels(&p.maps, |map| self.name_of_map(map))),
                 lines: patch.map(lines_of).unwrap_or_default(),
@@ -497,16 +580,39 @@ impl App {
         Held { parts: rows.groups.into_iter().map(part).collect(), items: rows.items, error: rows.error }
     }
 
-    /// The whole journal of the shown package, the newest first.
+    /// The whole journal of the shown package, the newest first: none while
+    /// it is first read.
     pub fn changes_history(&mut self) -> Arc<Result<Vec<Entry>, String>> {
         let pkg = self.changes_package();
         let key = self.against_disc_key(&pkg);
         if let Some((_, all)) = self.changes_page.history.as_ref().filter(|(k, _)| *k == key) {
             return Arc::clone(all);
         }
-        let all = Arc::new(if self.changes_local(&pkg) { self.history_of(&pkg) } else { Ok(Vec::new()) });
-        self.changes_page.history = Some((key, Arc::clone(&all)));
-        all
+        let (data, local, package) = (self.data_root(), self.changes_local(&pkg), pkg.clone());
+        let read = || move || if local { past_of(&data, &package) } else { Ok(Default::default()) };
+        let aside = self.reads_kept_aside();
+        let past = self.changes_page.past.get(&key, aside, read).map(|(of, past)| (of.clone(), Arc::clone(past)));
+        if self.changes_page.past.stopped(&key) {
+            self.changes_page.history = Some((key, Arc::new(Err("Reading its past stopped. The Log says why".to_owned()))));
+        } else if let Some((of, past)) = past
+            && of.package() == pkg
+            && self.changes_page.history.as_ref().is_none_or(|(k, _)| *k != of)
+        {
+            let all = match &*past {
+                Ok((changes, items)) => Ok(self.entries_of(changes.clone(), items)),
+                Err(why) => Err(why.clone()),
+            };
+            self.changes_page.history = Some((of, Arc::new(all)));
+        }
+        let known = self.changes_page.history.as_ref().filter(|(k, _)| k.package() == pkg);
+        known.map_or_else(|| Arc::clone(&self.changes_page.no_past.0), |(_, all)| Arc::clone(all))
+    }
+
+    /// Whether the journal of the package shown is being read for the first
+    /// time.
+    pub(crate) fn changes_past_reading(&mut self) -> bool {
+        let all = self.changes_history();
+        Arc::ptr_eq(&all, &self.changes_page.no_past.0)
     }
 
     /// The entries the page lists, by their place in the history: those of
@@ -540,16 +646,10 @@ impl App {
         rows
     }
 
-    /// The shown package against the game, level by level.
+    /// The shown package against the game, level by level; nothing of it
+    /// while it is first read ([`Self::changes_reading`]).
     pub fn changes_disc(&mut self) -> Arc<Result<DiscView, String>> {
-        let pkg = self.changes_package();
-        let key = self.against_disc_key(&pkg);
-        if let Some((_, view)) = self.changes_page.disc.as_ref().filter(|(k, _)| *k == key) {
-            return Arc::clone(view);
-        }
-        let view = Arc::new(if self.changes_local(&pkg) { self.package_against_disc(&pkg) } else { Ok(DiscView::default()) });
-        self.changes_page.disc = Some((key, Arc::clone(&view)));
-        view
+        self.changes_seen().map_or_else(|| Arc::new(Ok(DiscView { tree: true, ..DiscView::default() })), |seen| Arc::clone(&seen.disc))
     }
 
     /// Whether the running game waits for a reload before it has `key`.

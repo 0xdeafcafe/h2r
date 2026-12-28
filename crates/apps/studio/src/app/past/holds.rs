@@ -290,7 +290,7 @@ impl App {
         if holds.package == package && holds.of.as_ref().is_some_and(|of| Arc::ptr_eq(of, &held)) {
             return;
         }
-        let patches = if self.changes_local(&package) { self.patches_read(&package).unwrap_or_default() } else { Vec::new() };
+        let patches = self.changes_patches();
         let things = things(&package, &held, &patches);
         self.past.holds.turn(&package, held, things);
     }

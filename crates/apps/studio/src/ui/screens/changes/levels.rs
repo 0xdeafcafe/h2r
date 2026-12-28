@@ -160,6 +160,10 @@ impl Levels {
 }
 
 fn nothing(cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<Ask> {
+    if cx.app.changes_reading() {
+        feedback::quiet(cx.ui, super::rows::READING, room);
+        return None;
+    }
     if cx.app.changes_page.find.trim().is_empty() {
         let hint = if pack.changes == 0 { "Nothing is saved in it yet" } else { "Everything in it is off, or for a level that is not here" };
         feedback::empty(cx.ui, "changes-no-level", Icon::Level, "It changes no level", hint, None, room);

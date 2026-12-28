@@ -7,16 +7,15 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use content::package::ALWAYS_ON;
-use timeline::host_clock::Instant;
 
 use super::package_doc;
-use super::package_set::STAMP_EVERY;
 use super::patch_store::{SCRATCH, package_label};
 use super::slug::slug_of;
 use crate::App;
 
-/// The edit target read last: when, of which data root, and what it was.
-pub(crate) type Seen = Mutex<Option<(Instant, PathBuf, Option<String>)>>;
+/// The edit target read last: of which package set (`App::packages_written`)
+/// and data root, and what it was.
+pub(crate) type Seen = Mutex<Option<(u64, PathBuf, Option<String>)>>;
 
 /// The answer to the package picker (the bar's **New package...**).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,27 +120,22 @@ pub fn new_package(name: &str, known: &[(String, String, bool)]) -> NewPackage {
 }
 
 impl App {
-    /// The edit target: a local package. The bar draws it every frame, and
-    /// reading it loads every package's manifest, so it is read at most once
-    /// a second (as the package set is, `package_set::STAMP_EVERY`) and
-    /// again at once after Studio writes packages (`packages_changed`).
+    /// The edit target: a local package. The bar draws it every frame: its
+    /// file is among the packages, so it is read again when they were written.
     pub fn edit_target(&self) -> Option<String> {
         let root = self.data_root();
+        let set = self.package_set();
+        let written = self.packages_written();
         let mut seen = self.edit_target_seen.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((at, of, target)) = seen.as_ref()
+            && *at == written
             && *of == root
-            && at.elapsed() < STAMP_EVERY
         {
             return target.clone();
         }
-        let target = package_doc::target(&root);
-        *seen = Some((Instant::now(), root, target.clone()));
+        let target = package_doc::target_id(&root).filter(|id| set.listed.iter().any(|l| l.id == *id && l.dir.is_some()));
+        *seen = Some((written, root, target.clone()));
         target
-    }
-
-    /// The next [`Self::edit_target`] reads it again.
-    pub(in crate::app) fn forget_edit_target(&self) {
-        *self.edit_target_seen.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// The local packages the picker lists: `(id, name)`.

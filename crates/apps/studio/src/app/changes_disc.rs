@@ -158,14 +158,22 @@ pub struct DiscView {
 pub struct DiscKey {
     root: PathBuf,
     package: String,
-    rev: u64,
+    /// The packages it was read from (`App::packages_written`).
+    written: u64,
     index: Option<usize>,
     /// The open map, which stands in for the tree while it is not read.
     map: Option<String>,
 }
 
+impl DiscKey {
+    /// The package it is of.
+    pub(super) fn package(&self) -> &str {
+        &self.package
+    }
+}
+
 /// The package's `list` and `items` over `world`, map by map.
-fn against_disc(list: &[Patch], items: &[Item], world: &World, tree: bool, guard: &mut Guard<'_>) -> DiscView {
+pub(super) fn against_disc(list: &[Patch], items: &[Item], world: &World, tree: bool, guard: &mut Guard<'_>) -> DiscView {
     let mut maps: BTreeMap<String, MapDiff> = BTreeMap::new();
     let mut sets: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut out = DiscView { tree, ..DiscView::default() };
@@ -332,7 +340,7 @@ impl App {
         DiscKey {
             root: self.data_root(),
             package: pkg.to_owned(),
-            rev: self.package_sets.rev(),
+            written: self.packages_written(),
             index: self.index_now().map(|i| std::sync::Arc::as_ptr(&i) as usize),
             map: self.loaded_map().map(str::to_owned),
         }
@@ -341,12 +349,9 @@ impl App {
     /// Package `pkg` against the disc (module docs).
     pub fn package_against_disc(&mut self, pkg: &str) -> Result<DiscView, String> {
         let list = self.patches_read(pkg)?;
-        let items = super::package_journal::dir_of(&self.data_root(), pkg)?
-            .and_then(|dir| super::changes::read_dir(&dir).1)
-            .map_or_else(Vec::new, |m| m.items);
-        let (world, tree) = self.patch_world(&list);
-        let mut guard = self.guard_for(tree);
-        Ok(against_disc(&list, &items, &world, tree, &mut *guard))
+        let items = super::changes_read::items_of(&self.data_root(), pkg)?;
+        let over = self.patches_over(&list);
+        Ok(against_disc(&list, &items, &over.world, over.tree.is_some(), &mut *over.guard()))
     }
 }
 

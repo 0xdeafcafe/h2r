@@ -147,6 +147,8 @@ other views say the first of them in a line.
 the package saves go to, as a tree, in the groups of **What it is made of**. A
 press on an item opens it where it is edited, and one on the package opens its
 page. **Its history** goes to [History](history.md) with this package alone.
+It is read on a thread when a package is written, and what it had stands until
+then.
 
 On a package's own page the same tab is the list of packages, titled
 **Packages**: yours in load order and those that come with the game.
@@ -268,6 +270,8 @@ open while it is not.
 | State | The page |
 |---|---|
 | Nothing in it | Says that what is saved while working on it goes here |
+| It is read for the first time | The pane and each view say so in one quiet line. The bar works |
+| What is wrong with it is looked for | The page is there, the last findings stand, and the status line says **Checking the package** |
 | Nothing is picked | **Before and after** says to pick a card |
 | It is off | Says so over the cards: the game has none of this |
 | It comes with the game | Every field and every change is off, and says why |

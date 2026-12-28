@@ -161,14 +161,7 @@ impl App {
             .filter(|l| l.on && l.dir.is_some())
             .map(|l| l.id.clone())
             .collect();
-        let stack: Vec<(String, Vec<Patch>)> = on
-            .into_iter()
-            .map(|id| {
-                let list = self.patches_read(&id).unwrap_or_default();
-                (id, list)
-            })
-            .collect();
-        overrides(&stack)
+        overrides(&package_doc::read_patches_of(&self.data_root(), &on))
     }
 
     /// The stack as the API shows it.

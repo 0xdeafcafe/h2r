@@ -58,7 +58,7 @@ fn clicking_show_it_selects_the_blocked_manifest_item_in_files() {
         h.frame(&mut app, 1.0 / 60.0).unwrap();
     }
 
-    let check = app.share_shown("mine");
+    let check = app.share_shown("mine").unwrap();
     let repair = check.said.iter().position(|said| said.stops && said.fix == Some(Fix::Item(0))).unwrap();
     let share = "pane-package-sharing>###package-share";
     assert!(h.scene.find(share).is_ok());

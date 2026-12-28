@@ -4,15 +4,15 @@
 use std::path::Path;
 
 use ::workspace::{
-    Loaded, TagEdit, added_tag, builder, changes_map, check_package, check_set, forbidden_files, lock_findings, parse_edits, read_lock,
+    GameSet, Loaded, TagEdit, added_tag, builder, changes_map, check_package, check_set, forbidden_files, lock_findings, parse_edits, read_lock,
     store_findings,
 };
 use content::disc_mark::{self, Way};
 use content::package::{Item, LOCK_FILE, Set};
 use serde_json::{Value, json};
 
-use super::files::{Known, Res, known, root, set_file};
-use super::load_set::target;
+use super::files::{Known, Res, alone, known, root, set_file};
+use super::load_set::{target, target_id};
 use crate::app::package_set::read_set;
 
 /// `package.list`: the set in order, then the packages that are off, with
@@ -145,6 +145,28 @@ pub fn read(data: &Path, id: &str) -> Res {
 /// [`read`], with the findings over `store` (the tag store's root).
 pub fn read_with(data: &Path, id: &str, store: Option<&Path>) -> Res {
     let k = known(data);
+    let problems = findings(&k, id, store)?;
+    over(&k, &read_set(data), id, problems)
+}
+
+/// [`read_with`] for the window, which has the set: without the findings,
+/// which take a walk of the whole tag store ([`problems`]).
+pub(in crate::app) fn read_unchecked(data: &Path, set: &GameSet, id: &str) -> Res {
+    // The others are asked nothing.
+    let k = match alone(data, id) {
+        Some(k) => k,
+        None => known(data),
+    };
+    over(&k, set, id, Vec::new())
+}
+
+/// The findings of [`read_with`] alone. What kept them from being read is
+/// one too.
+pub(in crate::app) fn problems(data: &Path, id: &str, store: Option<&Path>) -> Vec<Value> {
+    findings(&known(data), id, store).unwrap_or_else(|e| vec![json!({"kind": "read", "message": e.to_string()})])
+}
+
+fn over(k: &Known, set: &GameSet, id: &str, problems: Vec<Value>) -> Res {
     let (loaded, dir) = k.need(id)?;
     let manifest = &loaded.package.manifest;
     let items: Vec<Value> = manifest
@@ -177,11 +199,9 @@ pub fn read_with(data: &Path, id: &str, store: Option<&Path>) -> Res {
         .iter()
         .map(|(f, h)| json!({ "file": f, "sha256": h.to_string() }))
         .collect();
-    let listed = read_set(data);
-    let row = listed.listed.iter().find(|l| l.id == id);
+    let row = set.listed.iter().find(|l| l.id == id);
     let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
     let from_disc = disc_mark::check_package(manifest, files, Way::Export).is_err();
-    let problems = findings(&k, id, store)?;
     Ok(json!({
         "id": id,
         "package_id": loaded.package.id.to_string(),
@@ -190,7 +210,7 @@ pub fn read_with(data: &Path, id: &str, store: Option<&Path>) -> Res {
         "editable": dir.is_some(),
         "on": row.is_some_and(|r| r.on),
         "why": row.and_then(|r| r.why.clone()),
-        "target": target(data).as_deref() == Some(id),
+        "target": dir.is_some() && target_id(&k.data).as_deref() == Some(id),
         "package": manifest.package,
         "from_disc": from_disc,
         "credit": manifest.credit,

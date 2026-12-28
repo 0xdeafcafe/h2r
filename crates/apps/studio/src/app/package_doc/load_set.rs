@@ -16,7 +16,7 @@ pub const TARGET_FILE: &str = "target.txt";
 
 /// The edit target's id as the file holds it, whether or not it is still a
 /// package.
-fn target_id(data: &Path) -> Option<String> {
+pub fn target_id(data: &Path) -> Option<String> {
     let text = fs::read_to_string(root(data).join(TARGET_FILE)).ok()?;
     let id = text.trim();
     (!id.is_empty()).then(|| id.to_owned())

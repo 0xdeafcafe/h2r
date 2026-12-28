@@ -356,7 +356,9 @@ impl App {
     /// read or written as soon as it returns.
     pub(crate) fn inline<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let was = std::mem::replace(&mut self.reads.calling, Calling::Inline);
+        let menus = super::screen_kit::aside(false);
         let r = f(self);
+        super::screen_kit::aside(menus);
         self.reads.calling = was;
         r
     }
@@ -368,7 +370,9 @@ impl App {
         let hold = browse && self.reads.socket && self.reads.calling == Calling::No;
         let calling = if hold { Calling::Held } else { Calling::Inline };
         let was = std::mem::replace(&mut self.reads.calling, calling);
+        let menus = super::screen_kit::aside(self.aside());
         let r = f(self);
+        super::screen_kit::aside(menus);
         self.reads.calling = was;
         r
     }

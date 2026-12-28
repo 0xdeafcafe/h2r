@@ -5,12 +5,21 @@ use std::path::Path;
 use hostfs::{self as fs, PathExt};
 
 use super::files::Refusal::{Failed, Params, Refused};
-use super::files::{Res, commit, known, safe_path};
+use super::files::{Known, Res, commit, known, safe_path};
 
 /// The patches of local package `id` (`patches.yaml`); none when it has no
 /// list yet, and none for `scratch` before it exists.
 pub fn read_patches(data: &Path, id: &str) -> Res<Vec<::workspace::patches::Patch>> {
+    patches_in(&known(data), id)
+}
+
+/// [`read_patches`] of each of `ids`; none for one whose list does not read.
+pub(in crate::app) fn read_patches_of(data: &Path, ids: &[String]) -> Vec<(String, Vec<::workspace::patches::Patch>)> {
     let k = known(data);
+    ids.iter().map(|id| (id.clone(), patches_in(&k, id).unwrap_or_default())).collect()
+}
+
+fn patches_in(k: &Known, id: &str) -> Res<Vec<::workspace::patches::Patch>> {
     let dir = match k.local(id) {
         Ok((_, dir)) => dir,
         Err(Params(_)) if id == "scratch" => return Ok(Vec::new()),

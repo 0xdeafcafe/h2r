@@ -26,6 +26,7 @@ use live_proto::packages::{self, FileState, Holdings, Lock, MODEL_KINDS, Manifes
 use serde_json::{Value, json};
 
 use super::App;
+use super::kept_read::Kept;
 use super::live_account::{Listed, Publish, Published};
 use super::package_doc::{archive, loaded_local};
 use super::patch_store::{SCRATCH, UNSORTED_OFF};
@@ -303,6 +304,7 @@ impl Holdings for Unknown {
 /// when it can. `store` is the tag store, whose files are never shared;
 /// `unsaved` is how many open edits would go to this package.
 pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, unsaved: usize) -> (Check, Option<Publish>) {
+    crate::perf::reads_files("the check before sharing");
     let mut c = Check { id: id.to_owned(), name: id.to_owned(), who: who.map(|w| w.0.to_owned()), ..Check::default() };
     let (mut loaded, dir) = match loaded_local(data, id) {
         Ok(found) => found,
@@ -548,12 +550,12 @@ impl OnLive {
 /// The page's last [`check`], and what it was over.
 #[derive(Default)]
 pub struct Share {
-    seen: Option<(Stamp, Check)>,
+    seen: Kept<Stamp, Check>,
 }
 
-/// What a check depends on: the package, its revision, the account and the
-/// unsaved edits.
-type Stamp = (String, u64, Option<Xuid>, usize);
+/// What a check depends on: the package, its revision, the packages
+/// (`App::packages_written`), the account and the unsaved edits.
+type Stamp = (String, u64, u64, Option<Xuid>, usize);
 
 impl App {
     /// The open edits that would go to package `id`.
@@ -569,19 +571,18 @@ impl App {
         check(&self.data_root(), &self.tags_root(), id, who.as_ref().map(|(g, x)| (g.as_str(), *x)), unsaved)
     }
 
-    /// The open package's check for its page, done again only when
-    /// something it reads has changed.
-    pub(crate) fn share_shown(&mut self, id: &str) -> Check {
-        let who = self.live_account.entry_ref().map(|e| e.xuid);
-        let stamp = (id.to_owned(), self.package_document.revision, who, self.unsaved_for(id));
-        if let Some((at, c)) = &self.package_share.seen
-            && *at == stamp
-        {
-            return c.clone();
-        }
-        let (c, _) = self.share_check(id);
-        self.package_share.seen = Some((stamp, c.clone()));
-        c
+    /// The open package's check for its page, done again on a thread when
+    /// something it reads has changed: until then the last one, or none
+    /// before the package's first.
+    pub(crate) fn share_shown(&mut self, id: &str) -> Option<Check> {
+        let who = self.live_account.entry().map(|e| (e.gamertag.clone(), e.xuid));
+        let unsaved = self.unsaved_for(id);
+        let stamp = (id.to_owned(), self.package_document.revision, self.packages_written(), who.as_ref().map(|w| w.1), unsaved);
+        let (data, store, aside) = (self.data_root(), self.tags_root(), self.reads_kept_aside());
+        let package = id.to_owned();
+        let read = || move || check(&data, &store, &package, who.as_ref().map(|(g, x)| (g.as_str(), *x)), unsaved).0;
+        let (of, seen) = self.package_share.seen.get(&stamp, aside, read)?;
+        (of.0 == id).then(|| Check::clone(seen))
     }
 
     /// `package.share`: waits for Live's answer.

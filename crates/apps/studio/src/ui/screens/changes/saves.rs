@@ -330,6 +330,9 @@ impl Saves {
 
     /// Why nothing is listed.
     fn nothing(&self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+        if cx.app.changes_past_reading() {
+            return feedback::quiet(cx.ui, "Reading its history\u{2026}", room);
+        }
         let page = &cx.app.changes_page;
         let narrowed = !page.find.trim().is_empty() || page.by != By::Anyone;
         let why = self.of.as_ref().and_then(|of| of.0.as_ref().as_ref().err().cloned());
