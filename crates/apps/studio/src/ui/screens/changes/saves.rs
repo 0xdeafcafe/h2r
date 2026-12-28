@@ -346,7 +346,7 @@ impl Saves {
 }
 
 /// A press, a menu or a key on an entry.
-fn press(cx: &mut Cx<'_, '_>, on: &Touch, line: &Line<String>, ring: &mut Ring, pack: &Pack) -> Option<Ask> {
+fn press(cx: &mut Cx<'_, '_>, on: &Touch, line: &Line<String>, ring: &mut Ring, pack: &Pack) -> Option<String> {
     let ui = cx.ui;
     if ring.came(on, &line.id) || on.asks_menu(ui) {
         cx.app.changes_page.entry = Some(line.key.clone());
