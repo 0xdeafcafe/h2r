@@ -188,7 +188,7 @@ mod tests {
         app.live_account = live;
         let served = fake.playlists.lock().unwrap().clone();
         app.dispatch(Action::NewDefaultHopper);
-        app.dispatch(Action::OpenPage("playlists".into()));
+        app.dispatch(Action::Go(crate::app::shell::Dest::Key("playlists".into())));
         app.dispatch(Action::EditPlaylist(PlaylistEdit::Title { playlist: 1, text: "Evening".into() }));
         app.hopper_selected = 0;
         h.frames(&mut app, 4).unwrap();

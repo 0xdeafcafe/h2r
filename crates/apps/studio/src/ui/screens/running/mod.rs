@@ -308,7 +308,7 @@ impl Running {
             Does::Choose => cx.studio.run_fix(cx.ui, cx.app, Fix::PairGame, cx.actions),
             Does::View(page) => {
                 if cx.page != Page::Link(page) {
-                    cx.actions.push(Action::OpenPage(page.key().into()));
+                    cx.actions.push(Action::Go(crate::app::shell::Dest::Key(page.key().into())));
                 }
                 if page == LinkPage::Session {
                     cx.show_pane(SESSION);

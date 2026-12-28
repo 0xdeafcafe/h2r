@@ -276,7 +276,7 @@ impl Campaigns {
                     Some("The level has no location at this number")
                 } else { None };
             if button(ui, Button::new("mission-locate", "Show start in level", "Selects the starting location and centres the level view on it").off(off)) {
-                cx.actions.extend([Action::OpenPage("world".into()), Action::Select(Some((kind, index as usize))), Action::FocusSelected]);
+                cx.actions.extend([Action::Go(crate::app::shell::Dest::Key("world".into())), Action::Select(Some((kind, index as usize))), Action::FocusSelected]);
             }
         }
     }

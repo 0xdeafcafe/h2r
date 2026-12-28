@@ -104,7 +104,7 @@ impl Source {
         match self {
             Source::Disc => crate::ui::states::press_fix(Fix::OpenSource),
             Source::Folder => crate::ui::states::press_fix(Fix::OpenFolder),
-            Source::Games => cx.actions.push(Action::OpenPage(LinkPage::Games.key().into())),
+            Source::Games => cx.actions.push(Action::Go(crate::app::shell::Dest::Key(LinkPage::Games.key().into()))),
         }
     }
 }

@@ -178,6 +178,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     }
     if back {
         cx.app.training.view = if played { View::Playtest } else { View::Train };
-        cx.actions.push(Action::OpenPage(LinkPage::Training.key().into()));
+        cx.actions.push(Action::Go(crate::app::shell::Dest::Key(LinkPage::Training.key().into())));
     }
 }

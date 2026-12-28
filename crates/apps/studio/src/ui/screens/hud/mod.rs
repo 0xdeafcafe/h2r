@@ -156,7 +156,7 @@ struct Desk {
 /// Goes to the HUD of the level that is open, in place of the page's own tab.
 fn to_level(cx: &mut Cx<'_, '_>) {
     #[cfg(feature = "native")]
-    let go = Action::OpenPage("hud".into());
+    let go = Action::Go(crate::app::shell::Dest::Key("hud".into()));
     #[cfg(not(feature = "native"))]
     let go = Action::Go(Dest::Key("hud".into()));
     cx.actions.extend([Action::CloseDoc(Doc::Hud), go]);

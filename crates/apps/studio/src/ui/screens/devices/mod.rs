@@ -83,7 +83,7 @@ pub(in crate::ui) fn open(app: &mut App) {
     if app.pairing.input.captured() && !app.game_window.popped() {
         app.pairing.input.request_release();
     }
-    app.dispatch(Action::OpenPage(LinkPage::Devices.key().into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key(LinkPage::Devices.key().into())));
 }
 
 /// A row of the document.
