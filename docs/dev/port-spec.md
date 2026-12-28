@@ -1,6 +1,6 @@
 # The port spec
 
-Status: Design. The folder tree is proposed and waits for the owner's yes. No generated code is placed until then.
+Status: Design. The owner approved the folder tree on 2026-12-28.
 Code: none yet.
 Switch: none.
 
@@ -47,7 +47,9 @@ crates/
 ```
 
 Each leaf is one crate. A struct and its methods are one file in the crate
-that owns the struct.
+that owns the struct. A package is named after its leaf; where two leaves
+share a name the package is `<domain>-<leaf>` (`objects-vehicle`,
+`physics-vehicle`). Folder paths never carry a prefix.
 
 ## How work is done
 
