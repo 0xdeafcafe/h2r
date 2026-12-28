@@ -197,3 +197,39 @@ fn raster(atlas: &Atlas, floor: &[f32], mesh: &WorldPart, tri: [u32;3], depth: &
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_textured_layer_can_be_a_cache_hit() {
+        let mut bytes = [120, 128, 132, 255].repeat(SIDE*SIDE);
+        assert!(!has_detail(&bytes));
+        for n in 0..24 { bytes[4*n] = n as u8; }
+        assert!(has_detail(&bytes));
+        assert!(!has_detail(&bytes[4..]));
+        for pixel in bytes.chunks_exact_mut(4) { pixel[3] = 0; }
+        assert!(!has_detail(&bytes));
+    }
+
+    #[test]
+    fn local_street_height_cuts_roofs_and_sealing_faces() {
+        let atlas = Atlas { span: SIDE as f32, ..Default::default() };
+        let depth = vec![f32::NEG_INFINITY; SIDE*SIDE];
+        let floor = vec![7.; SIDE*SIDE];
+        let triangle = |wide: f32, z| {
+            let mesh = WorldPart {
+                positions: vec![[-wide,-wide,z], [wide,-wide,z], [0.,wide,z]],
+                ..WorldPart::default()
+            };
+            let mut out = vec![];
+            raster(&atlas, &floor, &mesh, [0,1,2], &depth, &mut out);
+            out.len()
+        };
+        assert!(triangle(10., 7.) > 0);
+        assert_eq!(triangle(10., 8.), 0);
+        assert_eq!(triangle(10., 2.), 0);
+        assert_eq!(triangle(160., 7.), 0);
+    }
+}
