@@ -173,7 +173,7 @@ impl Sheet {
             self.speed_open = false;
             self.reveal_controls = false;
             self.view.pick([]);
-            self.view.fit(false);
+            self.view.fit_words();
         }
     }
 
@@ -219,7 +219,7 @@ impl Sheet {
             if compact && self.view.picked.remove(&SPEED) {
                 self.view.picked.insert(ITSELF);
             }
-            self.view.fit(false);
+            self.view.fit_words();
         }
     }
 

@@ -20,10 +20,13 @@ a firing position of its zone's. The socket and the checks use those names.
 
 ### The tool
 
-Opening Squad selects the previous target or the first visible squad. Picking
+Opening Squad selects the previous target or the first visible squad, with
+nothing armed: a press picks. Picking
 the same row again lets **Follow me** return to its BSP after flying away.
-On levels with several BSPs, the Squads list and Level tree show the BSP
-name and mark the current one. Level’s **Only this BSP** also filters the
+Going to a thing keeps its BSP, and a pick made while the level's collision
+is still being read sets the BSP when it is there.
+On levels with several BSPs, the Squads list has a column with the BSP
+name and marks the current one, and the Level tree says it on hover. Level’s **Only this BSP** also filters the
 squads and areas in the tool. The status count follows the current BSP.
 Use the World bar to change BSP.
 
@@ -86,16 +89,28 @@ With the Squad tool in hand (`viewport/encounters.rs`):
 
 | Element | Drawn as |
 |---|---|
-| Member | The character glyph (people, `#D55E00`) with a line the way it faces; the selected squad's line in white |
-| Firing point | A disc in its area's colour (the marker palette, in turn per area) |
-| Area | The hull of its points, bright when selected |
-| Selected squad's order | Solid lines to primary areas and dashed lines to secondary areas, from the picked start or the centre of the squad |
-| Finding with a place | A ring: error red, warning amber, while the findings describe the map as it is |
+| Member | The character glyph (people, `#D55E00`) with a line the way it faces. The selected squad's have their numbers over them, the picked one in blue, and the others are faint |
+| Firing point | A disc in its area's colour, below |
+| Area | The hull of its points, bright when selected, and filled when it belongs to what is picked |
+| Selected squad's order | Solid lines to primary areas (**Hold**) and dashed lines to secondary areas (**Fall back**), from the picked start or the centre of the squad |
+| Finding with a place | A ring: error red, warning amber, while the findings describe the map as it is, round what the picture has |
 | Live actor | A vermilion disc where it stands (outlined white in the selected squad), its behaviour beside it, an amber line to what it is looking at |
+
+What is picked says which areas there are (`shown_areas`), as a campaign
+level has a hundred:
+
+| Picked | Areas | Colour |
+|---|---|---|
+| Nothing | every one | the marker palette, in turn per area |
+| A squad or a member | its order's. With no order, those of the zone it starts in | primary blue, secondary gold |
+| An order, or a group with one | the order's | the same |
+| A zone | the zone's | the palette |
+| An area or a firing point | the zone's edges, and that area's points | the palette |
 
 | Press | Does |
 |---|---|
-| On a member or a firing point, within 9 px | picks it, members first |
+| On a member or its number, or a firing point that is shown, within 9 px | picks it, members first |
+| A double click inside an area, with nothing armed | picks the area |
 | A drag of one, from 4 points on | moves it over the level, as one undo step. Off the level it stays where it was last. Escape puts it back |
 | Pick a member | The picture shows its squad, member, character, weapon and facing in degrees. Edit **Faces** to turn just this member |
 | On the ground, with **New squad** | a squad with one member there, facing away from the camera, as one undo step. The next press adds to it |
@@ -104,8 +119,8 @@ With the Squad tool in hand (`viewport/encounters.rs`):
 | The second press of a double click | adds nothing |
 | A `char` tag dropped on it | a squad of that character where it is dropped, facing you, and the Squad tool in hand |
 
-What is picked says what the next press adds: a squad or a member, one
-member; an area or a point, one point. With no visible squad the tool starts at **New squad**
+With one of the three armed, what is picked says what the next press adds:
+a squad or a member, one member; an area or a point, one point. With no visible squad the tool starts at **New squad**
 with nothing picked.
 
 A new squad is like the selected one: its character, weapons, team, group

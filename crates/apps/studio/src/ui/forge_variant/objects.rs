@@ -12,6 +12,13 @@ use forge_doc::{BlockKind, Endpoint, Value as FieldValue, games::GameSet};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+/// A sentence of the pane, inside its margins.
+fn said(ui: &Ui, words: &str) {
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::ICON), |inner| {
+        inner.put(|width| feedback::explain(ui, feedback::Level::Info, words, width))
+    }));
+}
+
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut Vec<Action>, turn_degrees: f32) {
     let listed = if app.forge_variants.open.is_some() { app.game_types_by_kind() } else { Vec::new() };
     let Some(open) = &app.forge_variants.open else { return };
@@ -63,7 +70,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mu
             }
             for note in &thing.notes {
                 if note.starts_with("Area ") || note.starts_with("Shown in a match:") {
-                    words::note(ui, note, None);
+                    said(ui, note);
                 }
             }
         }
@@ -188,7 +195,8 @@ fn placements(
         groups.entry(thing.block).or_default().push(thing);
     }
     if groups.is_empty() {
-        words::note(ui, if rows.is_empty() { "This variant places and edits nothing." } else { "No placements match." }, None);
+        let none = if rows.is_empty() { "This variant places and edits nothing." } else { "No placements match." };
+        said(ui, none);
     }
     for (block, group) in groups {
         if !disclosure::fold_count(ui, &format!("{}###forge-placed-kind-{}", group_name(block), block.name()), group.len(), true) {
@@ -447,7 +455,7 @@ fn properties(
         }
         BlockKind::Vehicles => {
             if band(ui, state, "forge-game-types", "Appears in", "from the level", true) {
-                words::note(ui, "Vehicle availability follows the level and the game type.", None);
+                said(ui, "Vehicle availability follows the level and the game type.");
             }
         }
         _ => {}

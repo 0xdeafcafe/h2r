@@ -45,6 +45,8 @@ const ZOOMS: [f32; 12] = [0.25, 0.33, 0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 
 const PINCH: f32 = 0.08;
 /// Under this zoom a node shows its shape and no words.
 const WORDS: f32 = 0.4;
+/// The least zoom a graph opens at when it is to be read.
+const READABLE: f32 = 0.8;
 /// The room a fitted graph keeps round it, and a group round its nodes.
 const EDGE: f32 = 32.0;
 const FRAME: f32 = 12.0;
@@ -275,6 +277,8 @@ pub(crate) struct View {
     pub why: Option<String>,
     /// Bring the picked nodes, or every node, into sight.
     fit: Option<bool>,
+    /// And no farther out than its words can be read.
+    words: bool,
     hand: Hand,
     naming: Option<super::rename::Draft<Naming>>,
     /// The node with the keyboard's ring, to follow it.
@@ -295,6 +299,7 @@ impl Default for View {
             walks: false,
             why: None,
             fit: Some(false),
+            words: false,
             hand: Hand::None,
             naming: None,
             ring: None,
@@ -347,6 +352,13 @@ impl View {
     /// Bring what is picked into sight, or every node.
     pub(crate) fn fit(&mut self, picked: bool) {
         self.fit = Some(picked);
+        self.words = false;
+    }
+
+    /// Every node, as far out as its words can still be read.
+    pub(crate) fn fit_words(&mut self) {
+        self.fit = Some(false);
+        self.words = true;
     }
 
     /// Pick these nodes alone.
@@ -393,6 +405,17 @@ impl View {
         self.zoom = at_zoom(room[0].min(room[1]).min(1.0));
         let z = self.zoom();
         self.at = [0, 1].map(|i| all.at[i] + (all.size[i] - size[i] / z) * 0.5);
+    }
+
+    /// A graph too large to be read whole keeps its words, from its left
+    /// edge and half way down.
+    fn keep_words(&mut self, rects: &[Rect], size: [f32; 2]) {
+        let least = at_zoom(READABLE);
+        let Some(all) = bounds(rects).filter(|_| self.zoom < least) else { return };
+        self.zoom = least;
+        let room = size.map(|s| s / self.zoom());
+        self.at = [0, 1].map(|i| all.at[i] + (all.size[i] - room[i]) * 0.5);
+        self.at[0] = self.at[0].min(all.at[0] - EDGE);
     }
 
     /// Move the sheet by as little as shows `r`.
@@ -538,6 +561,10 @@ impl Canvas<'_> {
         });
         if let Some(picked) = view.fit.take() {
             self.fit(view, size, picked);
+            if std::mem::take(&mut view.words) {
+                let rects: Vec<_> = self.nodes.iter().map(rect).collect();
+                view.keep_words(&rects, size);
+            }
         }
         tight(ui, || {
             still(ui, &format!("##{}-sheet", self.id), size, || {
@@ -2052,7 +2079,14 @@ mod tests {
             let (a, b) = (place.to(r.at), place.to([r.at[0] + r.size[0], r.at[1] + r.size[1]]));
             assert!(a.iter().all(|v| *v >= 0.0) && b[0] <= size[0] && b[1] <= size[1], "{a:?} {b:?}");
         }
+        assert!(v.zoom() < READABLE, "{}", v.zoom());
+        v.keep_words(&rects, size);
+        assert_eq!(v.zoom(), READABLE, "its words are kept");
+        assert_eq!(v.at[0], rects[0].at[0] - EDGE, "from its left edge");
         v.look_at(&rects[..1], size);
+        let whole = v.clone();
+        v.keep_words(&rects[..1], size);
+        assert_eq!(v, whole, "what fits is not moved");
         assert_eq!(v.zoom(), 1.0, "no nearer than full size");
         v.look_at(&[], size);
         assert_eq!(v.sheet([400.0, 300.0]), [0.0, 0.0]);

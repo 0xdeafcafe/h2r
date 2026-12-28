@@ -53,10 +53,10 @@ fn a_squad_picked_in_the_list_shows_its_members_and_the_one_picked_its_rows() {
     let mut h = window(&mut app, WorldTool::Squad);
     assert!(app.desk().encounters_open(), "the picture shows the squads");
     assert_eq!(app.encounters.selected, Some(Target::Squad(0)));
-    assert_eq!(app.encounters.placing, Some(Placing::Start));
+    assert_eq!(app.encounters.placing, None, "a press picks until something is armed");
     click(&mut h, &mut app, "pane-world-squads>###squads-0");
     assert_eq!(app.encounters.selected, Some(Target::Squad(0)));
-    assert_eq!(app.encounters.placing, Some(Placing::Start), "the next press adds to it");
+    assert_eq!(app.encounters.placing, None);
     assert!(h.scene.find("pane-world-squad>###squad-character").is_ok());
     assert!(h.scene.find("pane-world-squad>###start-character").is_err());
     click(&mut h, &mut app, "pane-world-squad>###squad-start-1");
@@ -191,12 +191,12 @@ fn the_squad_count_uses_the_chosen_bsp_even_with_all_rows_visible() {
     };
     app.areas.rendered.current = Some(0);
     assert!(!app.bsp_only());
-    assert_eq!(count(&app), "1 squad");
+    assert_eq!(count(&app), "1 of 2 squads");
     app.areas.rendered.only = true;
     assert!(visible(&app, Target::Squad(0)));
     assert!(!visible(&app, Target::Squad(1)));
     app.areas.rendered.current = Some(1);
-    assert_eq!(count(&app), "0 squads");
+    assert_eq!(count(&app), "0 of 2 squads");
     app.areas.rendered.current = None;
     assert_eq!(count(&app), "2 squads");
 }

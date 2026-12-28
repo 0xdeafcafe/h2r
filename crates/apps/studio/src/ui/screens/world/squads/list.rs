@@ -46,6 +46,8 @@ pub(super) struct List {
     /// What is typed in the last line.
     typed: String,
     pub(super) naming: Option<Draft<Target>>,
+    /// What was picked when its row was last brought into view.
+    seen: Option<(usize, Target)>,
 }
 
 /// What the pane is drawn from.
@@ -135,9 +137,7 @@ impl List {
             all.retain(|entry| entry.target.is_none_or(|t| super::visible(s.app, t)));
             if self.view == SQUADS {
                 for entry in &mut all {
-                    if let Some(name) = entry.target.and_then(|t| super::structure(s.app, t)) {
-                        entry.cells.push(name);
-                    }
+                    entry.cells.push(entry.target.and_then(|t| super::structure(s.app, t)).unwrap_or_default());
                 }
             }
         }
@@ -296,6 +296,11 @@ impl List {
         if let Some((by, down)) = self.sorted {
             sort(&mut all, by, down);
         }
+        // What was picked elsewhere is brought into view once.
+        let here = picked_in(self.view, s.state, s.selected);
+        let now = here.map(|t| (self.view, t));
+        let bring = now != self.seen;
+        self.seen = now;
         let view = if self.view == AREAS { "areas".to_owned() } else { VIEWS[self.view].0.to_lowercase().replace(' ', "-") };
         table.rest().scroll(ui, "##squad-rows", |col| col.put(|w| {
             for entry in &all {
@@ -306,8 +311,11 @@ impl List {
                     continue;
                 }
                 let cells: Vec<&str> = entry.cells.iter().map(String::as_str).collect();
-                let picked = entry.target.is_some() && entry.target == picked_in(self.view, s.selected);
+                let picked = entry.target.is_some() && entry.target == here;
                 let on = row::TableRow::Dense.show_with(ui, &id, Some(entry.icon), columns, &cells, picked, s.focused, None);
+                if picked && bring && !ui.is_item_visible() {
+                    ui.set_scroll_here_y(0.5);
+                }
                 let Some(target) = entry.target else {
                     #[cfg(feature = "native")]
                     if self.view == GAME
@@ -390,9 +398,12 @@ fn take_row(s: &mut Shown<'_>, view: usize, n: usize) {
 
 /// The row of `view` that stands for what is picked: a member's is its
 /// squad, a firing point's its area.
-fn picked_in(view: usize, selected: Option<Target>) -> Option<Target> {
+fn picked_in(view: usize, state: &EncounterState, selected: Option<Target>) -> Option<Target> {
     match selected {
         Some(Target::Start(s, _)) if view != PROBLEMS => Some(Target::Squad(s)),
+        Some(Target::Position(z, _)) if view == AREAS => {
+            Some(crate::viewport::encounters::area_of(state, selected).map_or(Target::Zone(z), |(z, a)| Target::Area(z, a)))
+        }
         other => other,
     }
 }
@@ -571,6 +582,8 @@ mod tests {
         for view in 0..VIEWS.len() {
             assert!(columns(view).len() > 1, "{}", VIEWS[view].0);
         }
-        assert_eq!(picked_in(SQUADS, Some(Target::Start(3, 1))), Some(Target::Squad(3)));
+        let state = EncounterState::default();
+        assert_eq!(picked_in(SQUADS, &state, Some(Target::Start(3, 1))), Some(Target::Squad(3)));
+        assert_eq!(picked_in(AREAS, &state, Some(Target::Position(2, 1))), Some(Target::Zone(2)), "a point in no area");
     }
 }

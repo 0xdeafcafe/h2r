@@ -122,8 +122,9 @@ with unsaved edits is asked about first.
 
 ### On the picture
 
-With the Event tool in hand (`viewport/event_tool.rs`) every area shows, and
-what is pressed goes into the event as what the options bar says:
+With the Event tool in hand (`viewport/event_tool.rs`) the area the picked
+event happens in shows alone, in gold. For an event with none every area
+shows. What is pressed goes into the event as what the options bar says:
 
 | Press | Does |
 |---|---|

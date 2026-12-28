@@ -54,7 +54,7 @@ const METHODS: &[MethodDef] = &[
     },
     MethodDef {
         name: m::TOOL_PLACE,
-        summary: "Place a new entry of `block` as a click on the level would, with the tool options applied (gravity, snap to markers, snap to normal, random turns): `ray` ({origin, dir}) is where the cursor meets the level, or `at` is that point itself (the surface's normal is taken from below it). `like` copies an entry. A Library tag instead of block takes the size range, optional turn in degrees and keep_height, in a single undo step. Answers the entry, where it went and its yaw, pitch, roll in degrees",
+        summary: "Place a new entry of `block` as a click on the level would, with the tool options applied (gravity, snap to markers, snap to normal, random turns): `ray` ({origin, dir}) is where the cursor meets the level, or `at` is that point itself (the surface's normal is taken from below it). `like` copies an entry. REFUSED for a kind of object with none to choose from in the level (`tag` brings one in). A Library tag instead of block takes the size range, optional turn in degrees and keep_height, in a single undo step. Answers the entry, where it went and its yaw, pitch, roll in degrees",
         params: r#"{"block?":"string","tag?":"tag:group:path","keep_height?":"boolean","turn?":"degrees","ray?":"{origin:[x,y,z],dir:[x,y,z]}","at?":"[x,y,z]","like?":"integer"}"#,
         result: r#"{"block":"string","index":"integer","position":"[x,y,z]","ypr":"[yaw,pitch,roll] degrees","turned":"boolean","scale?":"number"}"#,
         example: r#"{"block":"starting_locations","at":[0,0,3]}"#,
@@ -300,7 +300,13 @@ fn place(app: &mut App, p: &P) -> Reply {
         if keep.is_some() || turn.is_some() {
             return Err(err(code::INVALID_PARAMS, "turn and keep_height require a Library tag"));
         }
-        p.block()?
+        let kind = p.block()?;
+        if like.is_none()
+            && let Some(why) = app.blank_refusal(kind)
+        {
+            return Err(err(code::REFUSED, why));
+        }
+        kind
     };
     let world = app.session.world().0;
     let hit = match (p.get("ray"), p.opt_vec3("at")?) {

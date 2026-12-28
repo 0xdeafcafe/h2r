@@ -27,6 +27,8 @@ pub(crate) struct EventInput {
     pub(crate) on: bool,
     /// What it puts in: a door is picked, and no press draws one.
     pub(crate) put: Put,
+    /// The trigger volume the picked event happens in.
+    pub(crate) area: Option<usize>,
     press: Option<Held>,
 }
 
@@ -54,6 +56,11 @@ impl EventInput {
     pub(super) fn world(&self, desk: &Desk<'_>, marks: &mut Marks) {
         if self.on && self.put == Put::Squad {
             encounters::members(desk, marks);
+        }
+        if let Some(corners) = self.area.filter(|_| self.on)
+            .and_then(|i| desk.session.volumes()?.triggers.get(i)?.frame.corners())
+        {
+            marks.wire_box(corners, theme::WARN, MARK_WIDTH);
         }
         if let Some(corners) = self.press.and_then(|p| p.area).and_then(|f| f.corners()) {
             marks.wire_box(corners, theme::WARN, MARK_WIDTH);

@@ -291,7 +291,7 @@ fn list(app: &mut App, p: &P) -> Reply {
         "placing".into(),
         json!(app.encounters.placing.map(crate::app::encounters::Placing::name)),
     );
-    out.insert("unsaved".into(), json!(state.is_modified()));
+    out.insert("unsaved".into(), json!(app.session.is_dirty()));
     Ok(Value::Object(out))
 }
 
@@ -339,7 +339,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
         "add" => match p.str("kind")? {
             "character" => {
                 let index = app.session.add_encounter_character(p.str("tag")?, None).map_err(|e| refusal(e.into()))?;
-                return Ok(json!({"target": null, "character": index, "unsaved": state(app)?.is_modified()}));
+                return Ok(json!({"target": null, "character": index, "unsaved": app.session.is_dirty()}));
             }
             "start" => EncounterAction::AddStart {
                 squad: p.usize("squad")?,
@@ -422,7 +422,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
                 "bound": r.bound,
                 "kept": r.kept,
                 "missed": r.missed.iter().map(|&(z, p)| target_json(Target::Position(z, p))).collect::<Vec<_>>(),
-                "unsaved": state(app)?.is_modified(),
+                "unsaved": app.session.is_dirty(),
             }));
         }
         op => return Err(err(code::INVALID_PARAMS, format!("op: no op {op:?} (set, add, remove, fill, bind, order)"))),
@@ -434,7 +434,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
     let made = app.encounter_apply(action).map_err(refusal)?;
     let mut out = json!({
         "target": made.map_or(Value::Null, target_json),
-        "unsaved": state(app)?.is_modified(),
+        "unsaved": app.session.is_dirty(),
     });
     if let (Some(n), Some(Target::Position(z, _))) = (before, made) {
         let run = state(app)?.now.zones[z].area_positions(p.usize("area").unwrap_or_default());

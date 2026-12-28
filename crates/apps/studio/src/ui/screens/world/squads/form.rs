@@ -20,7 +20,6 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::layout::Area;
-use crate::ui::kit::words;
 use crate::ui::screens::parts::button;
 use crate::ui::screens::world::parts::lines;
 use crate::viewport::encounters::area_of;
@@ -434,7 +433,7 @@ impl Form {
 fn order_sharing(ui: &Ui, encounters: &Encounters, order: usize) {
     let squads = encounters.squads.iter().filter(|squad| usize::try_from(squad.order()).ok() == Some(order)).count();
     if squads > 1 {
-        words::note(ui, &format!("Shared by {squads} squads. Area edits affect all of them."), Some(t::WARN));
+        lines(ui, Icon::Link, t::LABEL, &format!("Shared by {squads} squads. Area edits affect all of them."));
     }
 }
 

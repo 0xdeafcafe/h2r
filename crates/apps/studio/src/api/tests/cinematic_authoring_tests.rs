@@ -318,6 +318,21 @@ fn a_saved_cinematic_is_package_source_a_fresh_window_lists() {
     call(&mut api3, &mut third, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
     let l = call(&mut api3, &mut third, m::CINEMATIC_LIST, json!({}));
     assert_eq!((&l["authored"][0]["name"], &l["authored"][0]["package"]), (&json!("the_arrival"), &json!("scratch")), "{l}");
+
+    // Saving to another package hides none of them.
+    call(&mut api3, &mut third, m::PACKAGE_NEW, json!({"id": "cine-other", "name": "Other"}));
+    call(&mut api3, &mut third, m::PACKAGE_TARGET, json!({"id": "cine-other"}));
+    call(&mut api3, &mut third, m::CINE_NEW, json!({"title": "The return", "template": "two-shot"}));
+    call(&mut api3, &mut third, m::CINE_SAVE, json!({"name": "the_return"}));
+    call(&mut api3, &mut third, m::PACKAGE_TARGET, json!({"clear": true}));
+    let mut fourth = App::new();
+    fourth.set_data_root(t.path("data"));
+    let mut api4 = Api::new();
+    call(&mut api4, &mut fourth, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    let l = call(&mut api4, &mut fourth, m::CINEMATIC_LIST, json!({}));
+    let mut held: Vec<_> = l["authored"].as_array().unwrap().iter().map(|a| (a["name"].clone(), a["package"].clone())).collect();
+    held.sort_by_key(|(name, _)| name.to_string());
+    assert_eq!(held, [(json!("the_arrival"), json!("scratch")), (json!("the_return"), json!("cine-other"))], "{l}");
 }
 
 #[test]

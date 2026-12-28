@@ -159,6 +159,7 @@ the screen beneath it (`ui.check` has them) and tag memory with room left
 (`model.check`). Nor is what a level of the disc has as it shipped: its squads,
 firing positions and player starts are listed once an edit makes them wrong
 (`App::new_encounter_findings`), and `encounters.check` still says all of it.
+A weapon the disc gives no first-person model is listed once its tag is edited.
 
 ### Tag browser
 
