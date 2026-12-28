@@ -30,7 +30,7 @@ use super::job::{Progress, Say, Shown};
 use super::{CARD, Kept, Names, picture};
 use crate::app::App;
 use crate::app::structure::StructureError::{self, Failed, Invalid, NoDocument, Refused};
-use crate::app::world_tool::BuildingView;
+use crate::app::world_tool::{BuildingView, WorldTool};
 
 mod model;
 #[cfg(feature = "native")]
@@ -40,7 +40,7 @@ mod read;
 #[path = "../browser/building_rooms.rs"]
 mod read;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// What a frame gives the search for what fits.
 const SLICE: Duration = Duration::from_millis(5);
@@ -508,6 +508,13 @@ impl App {
         self.rooms_changed(building, &hand)?;
         self.rooms_look(None);
         Ok(())
+    }
+
+    /// Whether Delete is for a piece of the building, and not for what is
+    /// selected in the level.
+    pub(crate) fn rooms_have_delete(&self) -> bool {
+        let is_piece = matches!(self.building.rooms.picked, Some(Picked::Piece(_)));
+        is_piece && self.building.rooms().is_some() && self.world_tool() == WorldTool::Building
     }
 
     /// Changes the building's shape or one of its rooms. One undo step.

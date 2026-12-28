@@ -15,13 +15,17 @@ fn pieces() -> Arc<Pieces> {
 /// An app with a building of one empty room in hand, no disc read.
 fn begun() -> App {
     let mut app = App::new();
+    with_a_room(&mut app);
+    app
+}
+
+pub(crate) fn with_a_room(app: &mut App) {
     let pieces = pieces();
     let style: Style = pieces.library.style.clone();
     app.building.rooms.pieces = Some((app.halo2_sources(), pieces));
     app.building.rooms.style = Some(style.clone());
     let names = Names { name: "invented-1".into(), ..Names::default() };
     app.rooms_open(style.clone(), Building::new(&style.key), names, false).unwrap();
-    app
 }
 
 fn count(app: &App) -> usize {
