@@ -425,7 +425,7 @@ fn elsewhere(games: &[&Tab<'_>], shown: usize, query: &str) -> Vec<(usize, usize
         return Vec::new();
     }
     let found = |t: &Tab<'_>| {
-        let levels = t.groups.iter().flat_map(|g| g.entries.iter().map(|e| Choice::level(e, &g.label)));
+        let levels = t.groups.iter().flat_map(|g| g.entries.iter().map(move |e| Choice::level(e, &g.label)));
         levels.filter(|r| !matches!(r.action, Some(Pick::Import(_))) && r.says(query)).count()
     };
     games.iter().enumerate().filter(|(i, _)| *i != shown).map(|(i, t)| (i, found(t))).filter(|(_, n)| *n > 0).collect()
