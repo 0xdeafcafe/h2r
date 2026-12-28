@@ -7,8 +7,9 @@ use super::export_host;
 use super::kit::card;
 use super::kit::dialog::Body;
 use super::kit::feedback::{self, Level};
+use super::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use super::kit::row::Table;
-use super::kit::tokens::{self as t, size, space};
+use super::kit::tokens::{self as t, density, size, space};
 use super::kit::{form, tabs, tips, words};
 use super::map_list::MapListUi;
 use super::states;
@@ -45,20 +46,31 @@ fn stopped(check: &Check) -> Option<&'static str> {
 fn verdict(ui: &Ui, status: Level, message: &str, file: &str, width: f32) {
     let gap = space::edge();
     let text = size::ICON + space::icon() + ui.calc_text_size(message)[0].ceil();
-    let room = width - text - gap;
+    let row = [width, size::row()];
+    let parts = Area::here(ui, row).columns(&[Len::Is(text), Len::REST], gap);
+    let room = parts[1].width();
     if room < ui.calc_text_size("level_xbox.map")[0] {
-        feedback::explain(ui, status, message, width);
-        words::muted(ui, words::fit_middle(ui, file, width));
+        layout::column_wide(ui, width, |column| {
+            column.put(|width| feedback::explain(ui, status, message, width));
+            column.put(|width| {
+                words::muted(ui, words::fit_middle(ui, file, width));
+                tips::says(ui, file);
+            });
+        });
     } else {
         let name = words::fit_middle(ui, file, room);
         let right = ui.calc_text_size(&name)[0].ceil();
-        let left = width - right - gap;
-        super::kit::bar::action_group_spaced(ui, gap, |row| {
-            row.item(left, |ui| feedback::message(ui, status, message, left));
-            row.item(right, |ui| words::muted(ui, name));
+        layout::across(ui, row, &[Len::REST, Len::Is(right)], gap, |n, cell| {
+            if n == 0 {
+                feedback::message(ui, status, message, cell.width());
+            } else {
+                cell.stick(Stick::Left, [cell.width(), ui.text_line_height()]).draw(ui, |_| {
+                    words::muted(ui, &name);
+                    tips::says(ui, file);
+                });
+            }
         });
     }
-    tips::says(ui, file);
 }
 
 // Subtract bytes before rounding. Rounding each endpoint can hide an overrun.
@@ -81,26 +93,27 @@ fn gauges(ui: &Ui, check: &Check, width: f32) {
         return;
     }
     let label = available.iter().map(|g| ui.calc_text_size(&*g.what)[0]).fold(0.0, f32::max).ceil();
-    let needed = label + ui.calc_text_size("100.0 of 100.0 MB")[0] + space::edge() * 4.0;
-    let columns = if width < 2.0 * needed { 1 } else { available.len() };
-    let Some(table) = Table::plain(ui, "xbox-room", columns * 2, [width, 0.0]) else { return };
-    for i in 0..columns {
-        table.column(format!("Limit {i}"), Some(TableColumnWidth::fixed(label)));
-        table.column(format!("Used {i}"), Some(TableColumnWidth::stretch(1.0)));
-    }
-    for (i, gauge) in available.into_iter().enumerate() {
-        if i % columns == 0 {
-            table.row(size::row());
-        }
-        let cell = (i % columns) * 2;
-        table.cell(cell);
-        words::muted(ui, &*gauge.what);
-        table.cell(cell + 1);
-        let fraction = gauge.used as f32 / gauge.most.max(1) as f32;
-        let colour = if gauge.over() { t::DIALOG_DANGER } else { t::VALUE };
-        feedback::progress_labelled(ui, [ui.content_region_avail()[0], size::row()], Some(fraction), colour, &gauge.told());
-        tips::says(ui, format!("{} of {} bytes", gauge.used, gauge.most));
-    }
+    let [beside, over] = density::space().cell_padding;
+    let needed = label + ui.calc_text_size("100.0 of 100.0 MB")[0] + beside * 4.0;
+    let row = size::row();
+    let tall = row + 2.0 * over;
+    layout::tiles(ui, width, [needed, tall], 0.0, available.len(), |n, tile| {
+        let gauge = available[n];
+        tile.pad(Pad::sides(beside, over)).draw(ui, |area| {
+            layout::across(ui, area.size(), &[Len::Is(label), Len::REST], 2.0 * beside, |n, cell| {
+                if n == 0 {
+                    cell.stick(Stick::Left, [cell.width(), ui.text_line_height()]).draw(ui, |line| {
+                        words::muted(ui, words::fit(ui, &gauge.what, line.width()));
+                    });
+                } else {
+                    let fraction = gauge.used as f32 / gauge.most.max(1) as f32;
+                    let colour = if gauge.over() { t::DIALOG_DANGER } else { t::VALUE };
+                    feedback::progress_labelled(ui, cell.size(), Some(fraction), colour, &gauge.told());
+                    tips::says(ui, format!("{} of {} bytes", gauge.used, gauge.most));
+                }
+            });
+        });
+    });
 }
 
 impl ExportUi {
@@ -158,31 +171,28 @@ impl ExportUi {
     fn target(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32) {
         let this = app.xbox.this_game;
         let (map, art, caption) = export_host::level(app);
-        let [x, y] = ui.cursor_screen_pos();
-        let mut left = x;
         let line = size::dialog_row();
         let height = line * 3.0;
         let image_w = (height * 16.0 / 9.0).round();
         let controls = tabs::segmented_width(ui, &TARGETS.map(str::to_owned));
-        if width >= image_w + space::edge() + controls && let Some(pic) = art
-            && let Some(tex) = pictures.picture(gpu, "export-level", &pic)
-        {
-            card::cover(ui, (tex, [pic.width, pic.height]), [x, y], [x + image_w, y + height], [0.5; 2]);
-            left += image_w + space::edge();
-        }
-        let room = (width - (left - x)).max(1.0);
-        ui.set_cursor_screen_pos([left, y]);
-        {
-            let _title = words::push_bold(ui);
-            words::body(ui, words::fit_middle(ui, &app.name_of_map(map), room));
-        }
-        ui.set_cursor_screen_pos([left, y + line]);
-        words::muted(ui, words::fit_middle(ui, &caption, room));
-        tips::says(ui, &caption);
-        ui.set_cursor_screen_pos([left, y + height - size::TOOL]);
-        let off = [(!app.session.is_open()).then_some("Open a level first"), app.xbox_export_off()];
-        let change = tabs::segmented_all(ui, &TARGETS, &TIPS, &off, "export-target", usize::from(!this));
-        super::kit::touch::end_at(ui, [x, (y + height).max(ui.item_rect_max()[1]) + space::edge()]);
+        let change = layout::column_wide(ui, width, |column| {
+            let change = column.band(height, |area| {
+                let mut header = Dock::new(ui, area);
+                if area.width() >= image_w + space::edge() + controls
+                    && let Some(pic) = art
+                    && let Some(tex) = pictures.picture(gpu, "export-level", &pic)
+                {
+                    header.gap(space::edge());
+                    let image = header.cut(Edge::Left, Len::Is(image_w));
+                    let (a, b) = image.corners();
+                    card::cover(ui, (tex, [pic.width, pic.height]), a, b, [0.5; 2]);
+                }
+                let off = [(!app.session.is_open()).then_some("Open a level first"), app.xbox_export_off()];
+                header.fill(|area| target_switch(ui, area, &app.name_of_map(map), &caption, &off, usize::from(!this))).flatten()
+            }).flatten();
+            column.space(space::edge());
+            change
+        });
         if change.is_some_and(|n| n != usize::from(!this)) {
             *self = Self::default();
             if this { app.ask_xbox_export() } else { app.ask_game_export() }
@@ -203,6 +213,20 @@ impl ExportUi {
         let file = app.xbox_save_name();
         self.xbox_rows(ui, d, app, &file).map(str::to_owned)
     }
+}
+
+fn target_switch(ui: &Ui, area: Area, name: &str, caption: &str, off: &[Option<&str>], selected: usize) -> Option<usize> {
+    let mut details = Dock::new(ui, area);
+    let switch = details.cut(Edge::Bottom, Len::Is(size::TOOL));
+    details.top(size::dialog_row(), |title| {
+        let _title = words::push_bold(ui);
+        words::body(ui, words::fit_middle(ui, name, title.width()));
+    });
+    details.fill(|place| {
+        words::muted(ui, words::fit_middle(ui, caption, place.width()));
+        tips::says(ui, caption);
+    });
+    switch.draw(ui, |_| tabs::segmented_all(ui, &TARGETS, &TIPS, off, "export-target", selected)).flatten()
 }
 
 fn sentence(s: &str) -> String {
