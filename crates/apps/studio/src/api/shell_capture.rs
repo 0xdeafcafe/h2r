@@ -121,7 +121,7 @@ fn readiness(h: &Headless, app: &App, frame_start: Instant, picker: bool) -> Rea
                 state.pending.push("World picture".into());
             }
             if picker && bsp.cached().is_some_and(|list| {
-                list.iter().any(|b| bsp.picture_state(b.index) != ("ready", "ready"))
+                list.iter().any(|b| bsp.picture_state(b.index) != "ready")
             }) {
                 state.pending.push("BSP picker pictures".into());
             }

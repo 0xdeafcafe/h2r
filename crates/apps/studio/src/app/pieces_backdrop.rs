@@ -38,7 +38,7 @@ pub(super) struct Ground {
     source: Option<Arc<Picture>>,
     fitted: Option<Picture>,
     drawn: Option<(Drawing, Arc<Picture>)>,
-    sheet: Option<(Arc<super::shapes::Sheet>, Arc<Picture>)>,
+    sheet: Option<(Arc<crate::app::shapes::Sheet>, Arc<Picture>)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -219,7 +219,7 @@ impl App {
 
     /// Apply the same still to every player cell of a HUD shape sheet.
     pub(crate) fn hud_sheet_on_still(
-        &mut self, sheet: &Arc<super::shapes::Sheet>, source: Arc<Picture>,
+        &mut self, sheet: &Arc<crate::app::shapes::Sheet>, source: Arc<Picture>,
     ) -> Option<Arc<Picture>> {
         self.board.ground.use_source(&source);
         if let Some((was, ready)) = &self.board.ground.sheet && Arc::ptr_eq(was, sheet) {
