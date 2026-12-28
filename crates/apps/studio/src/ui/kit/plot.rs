@@ -29,6 +29,8 @@ const APART: f32 = 14.0;
 const TRACE_INSET: f32 = 8.0;
 const TRACE_WEIGHT: f32 = 1.5;
 const TRACE_FILL: f32 = 0.18;
+const STEP_GUIDE: usize = 4;
+const STEP_DOT: f32 = 3.0;
 
 /// Compact filled traces with the scale described in the surrounding UI.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,8 +81,8 @@ pub(crate) struct Legend<'a> {
 impl Legend<'_> {
     fn entries(&self) -> impl Iterator<Item = (&str, [f32; 4])> {
         [
-            Some((self.line, t::ACCENT)),
-            self.band.map(|name| (name, theme::faded(t::ACCENT, 0.4))),
+            Some((self.line, t::INFO)),
+            self.band.map(|name| (name, t::VALUE)),
             self.others.map(|name| (name, t::DIM)),
         ]
         .into_iter()
@@ -88,7 +90,8 @@ impl Legend<'_> {
     }
 
     pub(crate) fn width(&self, ui: &Ui) -> f32 {
-        self.entries().map(|(name, _)| size::ICON + ui.calc_text_size(name)[0].ceil() + space::word()).sum()
+        self.entries().map(|(name, _)| space::WORD + space::icon() + ui.calc_text_size(name)[0].ceil())
+            .reduce(|total, width| total + space::icon() + width).unwrap_or_default()
     }
 
     pub(crate) fn show(&self, ui: &Ui) {
@@ -97,13 +100,13 @@ impl Legend<'_> {
         let mut x = start;
         let mid = y + size::TOOL * 0.5;
         for (name, colour) in self.entries() {
-            fill(&dl, [x + DOT, mid - DOT], [x + 3.0 * DOT, mid + DOT], colour);
-            x += size::ICON;
+            fill(&dl, [x, mid - DOT], [x + space::WORD, mid + DOT], colour);
+            x += space::WORD + space::icon();
             let w = ui.calc_text_size(name)[0].ceil();
             text(ui, &dl, x, y, size::TOOL, w + 1.0, t::LABEL, name);
-            x += w + space::word();
+            x += w + space::icon();
         }
-        ui.dummy([x - start, size::TOOL]);
+        ui.dummy([x - start - space::icon(), size::TOOL]);
     }
 }
 
@@ -288,10 +291,17 @@ impl Plot<'_> {
     fn draw(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>, steps: bool, trace: Option<Trace>) -> PlotHit {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + size[0], y + size[1]]);
-        let [lo, hi] = trace.map_or(
-            [[x + VALUES, y + AIR], [b[0] - AIR, (b[1] - FOOT).max(y + AIR + 1.0)]],
-            |trace| trace.bounds(a, size[0]),
-        );
+        let [lo, hi] = if let Some(trace) = trace {
+            trace.bounds(a, size[0])
+        } else if steps {
+            let [left, top, right, foot] = size::STEP_PLOT_INSETS;
+            let inset = space::edge();
+            let left = x + (left + inset).min(size[0] * 0.5);
+            let right = (b[0] - right - inset).max(left);
+            [[left, y + top], [right, (b[1] - foot).max(y + top + 1.0)]]
+        } else {
+            [[x + VALUES, y + AIR], [b[0] - AIR, (b[1] - FOOT).max(y + AIR + 1.0)]]
+        };
         let scale = Scale::new(self, lo, hi);
         let under = scale.nearest(self.points, ui.io().mouse_pos()[0]);
         let said = under.map(|i| (self.said)(i)).unwrap_or_default();
@@ -313,7 +323,7 @@ impl Plot<'_> {
         if let Some(trace) = trace {
             self.paint_trace(ui, &scale, a, b[0], trace, [under, selected]);
         } else {
-            self.paint(ui, &scale, a, b, selected, under, label.as_deref());
+            self.paint(ui, &scale, a, b, selected, under, label.as_deref(), steps);
         }
         on.ring(ui, &theme::paint(), false);
         hit
@@ -364,56 +374,90 @@ impl Plot<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint(&self, ui: &Ui, scale: &Scale, a: [f32; 2], b: [f32; 2], picked: Option<usize>, under: Option<usize>, label: Option<&str>) {
+    fn paint(&self, ui: &Ui, scale: &Scale, a: [f32; 2], b: [f32; 2], picked: Option<usize>, under: Option<usize>, label: Option<&str>, steps: bool) {
         let dl = theme::paint();
         fill(&dl, a, b, t::WELL);
         let (left, right, top, foot) = (scale.a[0], scale.b[0], scale.a[1], scale.b[1]);
+        let (axis_left, axis_right) = if steps { (left - space::edge(), right + space::edge()) } else { (left, right) };
+        let series = if steps { t::INFO } else { t::ACCENT };
+        let dot = if steps { STEP_DOT } else { DOT };
         for v in scale.lines() {
+            if steps && self.level.is_some_and(|level| (level.at - v).abs() < 1e-6) {
+                continue;
+            }
             let at = scale.at(scale.x[0], v)[1].round();
-            fill(&dl, [left, at], [right, at + 1.0], theme::faded(t::LINE, 0.6));
-            text(ui, &dl, a[0] + space::edge(), at - WORDS * 0.5, WORDS, VALUES - space::edge(), t::DIM, &(self.value)(v));
+            fill(&dl, [axis_left, at], [axis_right, at + 1.0], theme::faded(t::LINE, 0.6));
+            let words = (self.value)(v);
+            if steps {
+                axis_label(ui, &dl, a[0], axis_left, at, &words);
+            } else {
+                text(ui, &dl, a[0] + space::edge(), at - WORDS * 0.5, WORDS, VALUES - space::edge(), t::DIM, &words);
+            }
         }
         if let Some(level) = self.level {
             let at = scale.at(scale.x[0], level.at)[1].round();
-            fill(&dl, [left, at], [right, at + 1.0], theme::faded(t::TEXT, 0.45));
-            text(ui, &dl, left + space::edge(), at - WORDS, WORDS, 200.0, t::LABEL, level.name);
+            if steps {
+                let dash = space::icon();
+                let mut x = axis_left;
+                while x < axis_right {
+                    fill(&dl, [x, at], [(x + dash).min(axis_right), at + 1.0], t::DIM);
+                    x += 2.0 * dash;
+                }
+                axis_label(ui, &dl, a[0], axis_left, at, level.name);
+            } else {
+                fill(&dl, [left, at], [right, at + 1.0], theme::faded(t::TEXT, 0.45));
+                text(ui, &dl, left + space::edge(), at - WORDS, WORDS, 200.0, t::LABEL, level.name);
+            }
         }
         let ats: Vec<[f32; 2]> = self.points.iter().map(|p| scale.at(p.x, p.y)).collect();
+        let numbered = steps && ats.windows(2).all(|pair| pair[1][0] - pair[0][0] >= size::TOOL);
+        if numbered {
+            for (_, at) in self.points.iter().zip(&ats).filter(|(p, _)| (p.x as usize).is_multiple_of(STEP_GUIDE)) {
+                let x = at[0].round();
+                fill(&dl, [x, top], [x + 1.0, foot], theme::faded(t::LINE, 0.6));
+            }
+        }
+        let band_alpha = if steps { 54.0 / 255.0 } else { 0.18 };
         for pair in self.points.windows(2) {
             let [p, q] = pair else { continue };
             let (Some(one), Some(two)) = (p.within, q.within) else { continue };
             let up = [scale.at(p.x, p.y + one), scale.at(q.x, q.y + two)];
             let down = [scale.at(p.x, p.y - one), scale.at(q.x, q.y - two)];
-            dl.add_poly(&[up[0], up[1], down[1], down[0]], theme::faded(theme::look_colour(t::ACCENT), 0.18));
+            dl.add_poly(&[up[0], up[1], down[1], down[0]], theme::faded(theme::look_colour(series), band_alpha));
         }
         // A band has no width at a point that stands alone.
         if let ([p], [at]) = (self.points, ats.as_slice())
             && let Some(within) = p.within
         {
             let (up, down) = (scale.at(p.x, p.y + within)[1], scale.at(p.x, p.y - within)[1]);
-            fill(&dl, [at[0] - 1.0, up], [at[0] + 1.0, down], theme::faded(t::ACCENT, 0.5));
+            fill(&dl, [at[0] - 1.0, up], [at[0] + 1.0, down], theme::faded(series, 0.5));
         }
         for o in self.others {
             dl.add_circle(scale.at(o[0], o[1]), SMALL, theme::faded(theme::look_colour(t::DIM), 0.8)).filled(true).build();
         }
-        Stroke::Segments.draw(&dl, &ats, t::ACCENT, THICK);
+        Stroke::Segments.draw(&dl, &ats, series, THICK);
         let roomy = ats.len() < 2 || (right - left) / (ats.len() - 1) as f32 >= APART;
         for (i, at) in ats.iter().enumerate() {
             let point = &self.points[i];
             let last = i + 1 == ats.len();
             if roomy || point.marked || last {
                 // A ring of the ground keeps it apart from the line.
-                dl.add_circle(*at, DOT + 1.0, theme::look_colour(t::WELL)).filled(true).build();
-                dl.add_circle(*at, DOT, theme::look_colour(if point.marked { t::GOLD } else { t::ACCENT })).filled(true).build();
+                dl.add_circle(*at, dot + 1.0, theme::look_colour(t::WELL)).filled(true).build();
+                dl.add_circle(*at, dot, theme::look_colour(if point.marked { t::GOLD } else { series })).filled(true).build();
             }
         }
         for (i, ink) in [(under, theme::faded(t::TEXT, 0.35)), (picked, t::TEXT)] {
             let Some(at) = i.and_then(|i| ats.get(i)) else { continue };
             fill(&dl, [at[0].round(), top], [at[0].round() + 1.0, foot], ink);
-            dl.add_circle(*at, DOT + 2.0, theme::look_colour(ink)).thickness(1.5).build();
+            let ring = dot + 2.0;
+            if steps && ink == t::TEXT {
+                dl.add_circle(*at, ring, theme::look_colour(ink)).filled(true).build();
+                dl.add_circle(*at, ring, theme::look_colour(series)).build();
+            } else {
+                dl.add_circle(*at, ring, theme::look_colour(ink)).thickness(1.5).build();
+            }
         }
         let y = foot + (b[1] - foot - WORDS) * 0.5;
-        let numbered = label.is_some() && ats.windows(2).all(|pair| pair[1][0] - pair[0][0] >= size::TOOL);
         if numbered {
             for (i, at) in ats.iter().enumerate() {
                 let words = self.points[i].x.to_string();
@@ -430,12 +474,23 @@ impl Plot<'_> {
             let w = ui.calc_text_size(label)[0].ceil() + 2.0 * space::word();
             let x = if at[0] + AIR + w <= right { at[0] + AIR } else { at[0] - AIR - w };
             if !label.is_empty() && x >= left && top + size::row() <= foot {
-                fill(&dl, [x, top], [x + w, top + size::row()], t::SELECTED);
-                text(ui, &dl, x + space::word(), top, size::row(), w - space::word(), t::ON_SELECTED, label);
+                let corner = [x, top];
+                let end = [x + w, top + size::row()];
+                fill(&dl, corner, end, t::VALUE);
+                line(&dl, corner, end, series);
+                text(ui, &dl, x + space::word(), top, size::row(), w - space::word(), t::TEXT, label);
             }
         }
-        line(&dl, a, b, t::LINE);
+        if !steps {
+            line(&dl, a, b, t::LINE);
+        }
     }
+}
+
+fn axis_label(ui: &Ui, dl: &Paint, left: f32, axis: f32, y: f32, words: &str) {
+    let right = axis - AIR;
+    let width = ui.calc_text_size(words)[0].ceil().min((right - left).max(0.0));
+    text(ui, dl, right - width, y - WORDS * 0.5, WORDS, width, t::DIM, words);
 }
 
 #[cfg(test)]

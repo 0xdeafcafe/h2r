@@ -82,13 +82,13 @@ impl Runs {
             if let Some((card, picture)) = cards.find_map(|card| Some((card, card.picture.as_ref()?)))
                 && let Some(texture) = cx.studio.map_list.picture(cx.gpu, "training-level", picture)
             {
-                let area = Area::here(ui, [ui.content_region_avail()[0], size::SCREEN_THUMB[1] + 2.0 * space::EDGE]);
+                let area = Area::here(ui, [ui.content_region_avail()[0], size::TRAINING_LEVEL[1] + 2.0 * space::EDGE]);
                 area.draw(ui, |area| {
-                    let picture_area = area.pad(Pad::all(space::EDGE)).stick(Stick::TopLeft, [size::SCREEN_STRIP[1], size::SCREEN_THUMB[1]]);
+                    let picture_area = area.pad(Pad::all(space::EDGE)).stick(Stick::TopLeft, size::TRAINING_LEVEL);
                     picture_area.draw(ui, |area| {
                         let tip = Tip::new(&card.name, &card.description);
                         let on = touch::aside(ui, || touch::touch(ui, "##training-map-picture", area.size(), &tip));
-                        card::cover(ui, (texture, [picture.width, picture.height]), on.min, on.max, [0.5; 2]);
+                        card::cover(ui, (texture, [picture.width, picture.height]), on.min, on.max, [0.5, 0.44]);
                     });
                 });
             }

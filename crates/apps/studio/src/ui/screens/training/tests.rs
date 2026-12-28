@@ -94,6 +94,9 @@ fn the_comparison_sits_under_the_plot_and_leaves_numbers_full_height() {
         let plot = rect("screen-training>##training-plot");
         let compare = rect("win:pane-training-compare");
         let numbers = rect("win:pane-training-values");
+        assert_eq!(plot[3] - plot[1], size::TRAINING_PLOT);
+        assert_eq!(compare[3] - compare[1], size::TRAINING_MATCH);
+        assert_eq!(numbers[2] - numbers[0], size::TRAINING_NUMBERS);
         assert!(plot[3] <= compare[1] && plot[0] >= compare[0] && plot[2] <= compare[2]);
         assert!(compare[2] <= numbers[0] && compare[1] < numbers[3]);
         assert!(rect("###training-did")[3] <= rect("###training-measures-won")[1]);

@@ -51,8 +51,6 @@ use crate::ui::kit::{bar, form, live, menu, row, tabs, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const NO_HOLD: &str = "No weapon has a grip yet";
-const GRIP_H: f32 = size::EMPTY_WIDTH;
-const LATE_H: f32 = size::SCREEN_STRIP[1];
 const AGAINST_W: f32 = size::LIST_SIDE_MIN;
 
 const VIEWS: [(&str, &str); 4] = [
@@ -486,7 +484,7 @@ fn note(ui: &Ui, words: &str) {
 
 /// A name and what it is, on a line.
 fn fact(ui: &Ui, id: &str, name: &str, value: &str, does: &str) {
-    row::Row::new(&format!("vr-fact-{id}"), name).list().note(value).does(does).show(ui);
+    row::Row::new(&format!("vr-fact-{id}"), name).list().pitch(size::PROPERTY).note(value).does(does).show(ui);
 }
 
 /// A number of a pane: its name, its field and the mark that says it was
@@ -913,24 +911,25 @@ impl Screen for Vr {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
+        let inspector = |id, words, icon| Pane::new(id, words, icon, Place::Right).size(size::VR_INSPECTOR);
         let mut panes = vec![
             Pane::new("headset", "Headset", Icon::Headset, Place::Left),
             Pane::new("motion", "Motion", Icon::Record, Place::Left),
             Pane::new("kept", "Measurements", Icon::Measure, Place::Left),
             Pane::new("weapons", "Weapons", Icon::Weapon, Place::Left),
-            Pane::new("comfort", "Comfort", Icon::Settings, Place::Right),
-            Pane::new("placed", "Menu and HUD", Icon::Layers, Place::Right),
-            Pane::new("controls", "Controls", Icon::Controller, Place::Right),
-            Pane::new("view", "Picture", Icon::Picture, Place::Right),
-            Pane::new("hold", "Hold", Icon::Weapon, Place::Right),
+            inspector("comfort", "Comfort", Icon::Settings),
+            inspector("placed", "Menu and HUD", Icon::Layers),
+            inspector("controls", "Controls", Icon::Controller),
+            inspector("view", "Picture", Icon::Picture),
+            inspector("hold", "Hold", Icon::Weapon),
         ];
         if app.vr_desk.view == View::Speed {
-            panes.push(Pane::new("late", "Late pictures", Icon::Warning, Place::Foot).size(LATE_H));
+            panes.push(Pane::new("late", "Late pictures", Icon::Warning, Place::Foot).size(size::VR_LATE));
         } else {
-            panes.push(Pane::new("stream", "Stream", Icon::Link, Place::Right));
+            panes.push(inspector("stream", "Stream", Icon::Link));
         }
         if app.vr_desk.view == View::Weapons {
-            panes.push(Pane::new("grip", "Grip", Icon::Weapon, Place::Foot).size(GRIP_H));
+            panes.push(Pane::new("grip", "Grip", Icon::Weapon, Place::Foot).size(size::VR_GRIP));
         }
         panes
     }
@@ -956,6 +955,18 @@ impl Screen for Vr {
             "stream" => changed(desk.pacing_dirty()),
             _ => None,
         }
+    }
+
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        if id != "grip" {
+            return None;
+        }
+        let (weapon, open) = app.vr_desk.hold.front()?;
+        let mut title = hold::weapon_name(weapon);
+        if open.dirty() {
+            title.push('*');
+        }
+        Some(title)
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

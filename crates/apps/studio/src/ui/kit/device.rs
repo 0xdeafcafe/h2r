@@ -40,7 +40,7 @@ pub(crate) struct Model<'a> {
 /// The code of the first Xbox, which says none itself.
 pub(crate) const ORIGINAL_XBOX: &str = "Original Xbox";
 
-const ROW_HEIGHT: f32 = 64.0;
+pub(crate) const ROW_HEIGHT: f32 = 64.0;
 const ROW_PLATE: f32 = 52.0;
 const ROW_PROGRESS: f32 = 2.0;
 const PLATE_INSET: f32 = 2.0;
@@ -56,6 +56,13 @@ pub(crate) struct DeviceRow<'a> {
     pub progress: Option<f32>,
 }
 
+pub(crate) struct DeviceRowDetails<'a> {
+    pub width: f32,
+    /// The displayed model can differ from the code used to find its picture.
+    pub model: Option<&'a str>,
+    pub status_ink: Option<[f32; 4]>,
+}
+
 thread_local! {
     // Tooltip textures are populated only by the desktop upload, for that frame.
     static PREVIEWS: RefCell<HashMap<String, TextureId>> = RefCell::default();
@@ -63,7 +70,13 @@ thread_local! {
 
 impl DeviceRow<'_> {
     pub(crate) fn show(&self, ui: &Ui, fonts: &Fonts, focused: bool) -> Touch {
-        let w = ui.content_region_avail()[0].max(1.0);
+        self.show_in(ui, fonts, focused, DeviceRowDetails {
+            width: ui.content_region_avail()[0], model: None, status_ink: None,
+        })
+    }
+
+    pub(crate) fn show_in(&self, ui: &Ui, fonts: &Fonts, focused: bool, details: DeviceRowDetails<'_>) -> Touch {
+        let w = details.width.max(1.0);
         let h = ROW_HEIGHT;
         let preview = self.picture.and_then(|m| PREVIEWS.with_borrow(|pictures| pictures.get(m.code).copied()));
         let tip = if self.tip.key == Bound::None { self.tip.key(Bound::Focused("Return")) } else { self.tip };
@@ -101,9 +114,10 @@ impl DeviceRow<'_> {
             }
         }
 
-        let model = self.picture.map_or("", |model| model.code);
-        let model = (!model.is_empty() && model != tip.name).then_some(model);
-        let status = (!self.status.is_empty()).then_some(self.status);
+        let model = details.model.unwrap_or_else(|| self.picture.map_or("", |model| model.code));
+        let model = (!model.is_empty() && model != tip.name).then_some((model, muted));
+        let status_ink = details.status_ink.filter(|_| !lit).unwrap_or(muted);
+        let status = (!self.status.is_empty()).then_some((self.status, status_ink));
         let line = size::BODY_LINE;
         let rows = 1 + usize::from(model.is_some()) + usize::from(status.is_some());
         let y = mid(on.min[1], h, rows as f32 * line);
@@ -111,8 +125,8 @@ impl DeviceRow<'_> {
             let _bold = super::words::push_bold(ui);
             text(ui, &dl, x, y, line, room, ink, tip.name);
         }
-        for (n, words) in model.into_iter().chain(status).enumerate() {
-            text(ui, &dl, x, y + (n + 1) as f32 * line, line, room, muted, words);
+        for (n, (words, ink)) in model.into_iter().chain(status).enumerate() {
+            text(ui, &dl, x, y + (n + 1) as f32 * line, line, room, ink, words);
         }
         if let Some(done) = self.progress {
             let top = [on.min[0], on.max[1] - ROW_PROGRESS];

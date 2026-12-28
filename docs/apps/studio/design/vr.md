@@ -111,8 +111,9 @@ pose reported by the game. A test pose counts too. Eye reads requested by this d
 it leaves the screen. A stream requested independently through the API
 keeps its own lifetime.
 
-Search the grouped list by weapon name. Grip draws the first-person model
-from the open level, with its own camera. A weapon has a grip in
+Search the grouped list by weapon name. The Grip pane carries the selected
+weapon's name and marks unsaved grip or sight edits. It draws the first-person
+model from the open level, with its own camera. A weapon has a grip in
 `content/vr/grips`, and may have a scope in `content/vr/sights`.
 
 | Seen from | Is |
@@ -183,8 +184,10 @@ to change (`Told::verdict`). It takes twenty pictures to say. It calls a stream
 smooth when at most one refresh in a hundred showed an old picture. That line is
 ick's own: nobody measured it, and no maker of a headset gives it.
 
-Beneath it, a bar has the time from each picture to the next, red when a refresh
-went by with the old one. Press a bar for the frame's own time by who had it:
+Beneath it, the chart labels the game's frame numbers and marks the refresh
+and late thresholds with dashed lines. A bar has the time from each picture to
+the next, red when a refresh went by with the old one. Press a bar for the
+frame's own time by who had it:
 
 | Who | Parts |
 |---|---|
