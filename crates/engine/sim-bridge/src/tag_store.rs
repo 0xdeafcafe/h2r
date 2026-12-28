@@ -163,9 +163,8 @@ pub fn install_formats(table: sim_tags::formats::FormatTable) {
 
 /// Starts the match on the loaded map's sandbox words (`halo1`, `halo2`,
 /// `halo3`; empty or unknown is Halo 2's, the unknown one said): `rules` for
-/// shields, damage and weapons, `physics` for everything that moves, as the
-/// whole set of its game or the native one
-/// (`sim_objects::steps::MovementSteps::whole`). Rules may override the
+/// shields, damage and weapons, `physics` for everything that moves, as
+/// `sim_objects::steps::MovementSteps::whole` answers it. Rules may override the
 /// physics before the first tick (`sim_objects::movement`,
 /// docs/games/h1/physics.md, "Which objects").
 /// Call after [`install_formats`]. Returns the physics the match runs, with
@@ -297,6 +296,29 @@ mod tests {
     /// A Halo 3 behaviour, as `h3-sim` registers: it claims Halo 3's format.
     struct Halo3;
 
+    /// Halo 3's step, as `h3-sim`'s: it moves bipeds and no vehicle.
+    struct Bipeds;
+
+    impl sim_objects::steps::MovementStep for Bipeds {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo3
+        }
+        fn serves(&self, kind: sim_objects::movement::Kind) -> bool {
+            kind == sim_objects::movement::Kind::Biped
+        }
+        fn claims(&self, format: TagFormat) -> bool {
+            format == TagFormat::Halo3
+        }
+        fn step(
+            &self,
+            _: sim_objects::movement::Kind,
+            _: u32,
+            _: &mut dyn sim_objects::steps::StepHost,
+        ) -> sim_objects::steps::Step {
+            sim_objects::steps::Step::Ran
+        }
+    }
+
     impl VehicleBehaviour for Halo3 {
         fn model(&self) -> MovementModel {
             MovementModel::Halo3
@@ -319,13 +341,25 @@ mod tests {
         all.register(Arc::new(Halo3));
         let mut steps = MovementSteps::default();
         steps.register(Arc::new(sim_objects::vehicle::Halo2Step));
+        steps.register(Arc::new(Bipeds));
         let physics = steps.whole(super::movement_model(word));
         (physics, all.for_vehicle(physics, format).map(|b| b.model()))
     }
 
+    /// Under Halo 3's physics a Halo 3 vehicle, the Hornet or the Chopper,
+    /// has its behaviours on top of Halo 2's update; no other has.
+    #[test]
+    fn halo_3s_physics_runs_its_behaviours_on_its_vehicles_only() {
+        let h3 = MovementModel::Halo3;
+        assert_eq!(pick("halo3", TagFormat::Halo3), (h3, Some(h3)));
+        for format in [TagFormat::Halo1, TagFormat::Halo2] {
+            assert_eq!(pick("halo3", format), (h3, None), "{format:?}");
+        }
+    }
+
     #[test]
     fn a_vehicle_of_any_game_runs_no_behaviour_of_another_physics() {
-        for word in ["halo2", "", "halo3", "nonsense"] {
+        for word in ["halo2", "", "nonsense"] {
             for format in TagFormat::ALL {
                 assert_eq!(pick(word, format), (MovementModel::Halo2, None), "{word:?} {format:?}");
             }

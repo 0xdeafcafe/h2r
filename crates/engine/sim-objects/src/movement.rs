@@ -14,10 +14,12 @@
 //! capability may replace it before the first tick ([`rules_override`]);
 //! the first dispatch seals it.
 //!
-//! A game's physics is whole when it moves both players and vehicles. One
-//! whose step moves only bipeds (Halo 3) is never half used: a match that
-//! asks for it runs the native set, Halo 2's, for both
-//! ([`crate::steps::MovementSteps::whole`]).
+//! One place turns the game asked for into the physics that runs
+//! ([`crate::steps::MovementSteps::whole`]). Halo 1's and Halo 2's move
+//! players and vehicles by one game's steps. Halo 3's step moves only
+//! bipeds, so Halo 2's vehicle step stands in for its vehicles, with Halo
+//! 3's behaviours on top ([`crate::vehicle_behaviour`]), until `h3-sim`
+//! registers one that serves them.
 //!
 //! Each object then asks [`route`] with the physics and the data its
 //! definition has. Every game plugs its step in through [`crate::steps`],
@@ -30,7 +32,7 @@
 //! |---|---|---|
 //! | serves the kind, the definition has its data | that step ([`Route::Registered`]); a native step runs the engine's own update in place ([`Route::Native`]) | the same |
 //! | serves the kind, the definition lacks its data | that step on the record the level build gave the unit, or on the match's numbers when the globals carry the game's table ([`Data::globals`]); else a named gap and it does not move | a named gap |
-//! | does not serve the kind | Halo 2's update, no gap | a named gap |
+//! | does not serve the kind | Halo 2's update, no gap | the native step, Halo 2's; a named gap with none, or when the physics needs its own records |
 //! | none registered | a named gap, then Halo 2's update | a named gap, then Halo 2's update |
 //!
 //! A level build gives every unit what its physics needs: Halo 1's record
@@ -165,9 +167,7 @@ pub fn route(model: MovementModel, kind: Kind, data: Data) -> Route {
         Claim::Has if data.native => Route::Native(model),
         Claim::Has => Route::Registered(model),
         Claim::Lacks if data.globals && kind == Kind::Biped => Route::Registered(model),
-        // The native set's bipeds run the engine's own update, no gap. A
-        // match never runs the physics of a game that moves only bipeds
-        // ([`crate::steps::MovementSteps::whole`]).
+        // The native set's bipeds run the engine's own update, no gap.
         Claim::NotServed if kind == Kind::Biped => Route::Halo2,
         Claim::NotServed | Claim::Lacks | Claim::NoStep => Route::Gap(model),
     }
@@ -238,13 +238,14 @@ pub struct Match {
 }
 
 impl Match {
-    /// A match on `model`'s rules and the whole set `physics`.
+    /// A match on `model`'s rules and `physics`, as
+    /// [`crate::steps::MovementSteps::whole`] gave it.
     pub fn start(model: MovementModel, physics: MovementModel) -> Self {
         Match { model, physics, ..Self::default() }
     }
 
-    /// A rules capability replaces the physics of everything at once (a
-    /// whole set); refused after the first tick.
+    /// A rules capability replaces the physics of everything at once;
+    /// refused after the first tick.
     pub fn rules_override(&mut self, physics: MovementModel) -> Result<(), Sealed> {
         if self.sealed {
             return Err(Sealed);
@@ -311,7 +312,7 @@ fn mirrored(word: &AtomicU8) -> MovementModel {
     }
 }
 
-/// Game start: the match runs `model`'s rules and `physics`' whole set
+/// Game start: the match runs `model`'s rules and `physics`
 /// ([`crate::steps::MovementSteps::whole`]) for everything that moves, and
 /// the gap list is emptied. Returns the physics it runs.
 pub fn start(model: MovementModel, physics: MovementModel, table: Option<(TagFormat, crate::steps::MovementTable)>) -> MovementModel {
@@ -487,20 +488,22 @@ mod tests {
     }
 
     /// Players, actors and vehicles of every game run the match's one
-    /// physics: Halo 1's own, and Halo 2's for Halo 2 and for Halo 3, whose
-    /// step moves bipeds only.
+    /// physics: Halo 1's own, Halo 2's, and Halo 3's, whose step moves
+    /// bipeds only and whose vehicles Halo 2's step drives.
     #[test]
     fn bipeds_and_vehicles_of_every_game_run_the_same_physics() {
         let steps = all();
-        for (asked, runs) in [(MODELS[0], MODELS[0]), (MODELS[1], MODELS[1]), (MODELS[2], MODELS[1])] {
-            assert_eq!(steps.whole(asked), runs);
+        let [h1, h2, h3] = MODELS;
+        let runs = [
+            (h1, Route::Registered(h1), Route::Registered(h1)),
+            (h2, Route::Halo2, Route::Native(h2)),
+            (h3, Route::Registered(h3), Route::Native(h2)),
+        ];
+        for (asked, biped, vehicle) in runs {
+            assert_eq!(steps.whole(asked), asked);
             for format in TagFormat::ALL {
-                let (biped, vehicle) = (biped_route(&steps, asked, format, true), vehicle_route(&steps, asked, true));
-                if runs == MovementModel::Halo2 {
-                    assert_eq!((biped, vehicle), (Route::Halo2, Route::Native(runs)), "{asked} {format:?}");
-                } else {
-                    assert_eq!((biped, vehicle), (Route::Registered(runs), Route::Registered(runs)), "{asked} {format:?}");
-                }
+                let got = (biped_route(&steps, asked, format, true), vehicle_route(&steps, asked, true));
+                assert_eq!(got, (biped, vehicle), "{asked} {format:?}");
             }
         }
     }

@@ -781,19 +781,33 @@ impl MovementSteps {
     }
 
     /// What the match's physics `game` says about the vehicle definition
-    /// `definition` (its full datum), whatever game the vehicle came from.
-    /// With no step for `game`, or one that moves no vehicles (which a match
-    /// never runs, [`Self::whole`]), the claim names the gap
-    /// ([`Claim::NoStep`], [`Claim::NotServed`]).
+    /// `definition` (its full datum), whatever game the vehicle came from,
+    /// and the game whose step drives it ([`Self::vehicle_step`]). With no
+    /// step for `game`, or none that moves its vehicles, the claim names the
+    /// gap ([`Claim::NoStep`], [`Claim::NotServed`]).
     pub fn vehicle_claim(&self, game: MovementModel, definition: u32, host: &mut dyn StepHost) -> (MovementModel, Data) {
         let gap = |claim| (game, Data { claim, ..Data::default() });
-        let step = match self.for_model(game) {
-            None => return gap(Claim::NoStep),
-            Some(s) if !s.serves(Kind::Vehicle) => return gap(Claim::NotServed),
-            Some(s) => s,
-        };
+        if self.for_model(game).is_none() {
+            return gap(Claim::NoStep);
+        }
+        let Some(step) = self.vehicle_step(game) else { return gap(Claim::NotServed) };
         let claim = if step.claims_vehicle(definition, host) { Claim::Has } else { Claim::Lacks };
         (step.model(), Data { claim, globals: false, native: step.native() })
+    }
+
+    /// The step that drives every vehicle under `game`'s physics: `game`'s
+    /// own when it moves vehicles, else the native one standing in for it
+    /// (Halo 3's, until `h3-sim` moves vehicles). A physics that needs its
+    /// own records ([`MovementStep::requires_records`]) has no stand-in.
+    fn vehicle_step(&self, game: MovementModel) -> Option<&dyn MovementStep> {
+        let own = self.for_model(game)?;
+        if own.serves(Kind::Vehicle) {
+            return Some(own);
+        }
+        if own.requires_records() {
+            return None;
+        }
+        self.0.iter().find(|s| s.native() && s.serves(Kind::Vehicle)).map(|s| &**s)
     }
 
     /// The game other than `model` whose registered step finds its own
@@ -807,13 +821,14 @@ impl MovementSteps {
             .map(|s| s.model())
     }
 
-    /// The whole set a match that asks for `model`'s physics runs, for
-    /// players and vehicles alike: `model`'s own when its step moves both or
-    /// is the native one, else the native set ([`MovementStep::native`]). A
-    /// game that moves only one kind, or none here, is never half used.
+    /// The one physics a match that asks for `model`'s runs: `model`'s own
+    /// when its step is the native one, or moves bipeds and has a step for
+    /// its vehicles ([`Self::vehicle_step`]); else the native set. Every
+    /// mover reads this one word, so nothing is chosen apart: which step
+    /// drives the vehicles follows from it.
     pub fn whole(&self, model: MovementModel) -> MovementModel {
-        let whole = |s: &dyn MovementStep| s.native() || (s.serves(Kind::Biped) && s.serves(Kind::Vehicle));
-        if self.for_model(model).is_some_and(whole) {
+        let own = self.for_model(model);
+        if own.is_some_and(|s| s.native() || (s.serves(Kind::Biped) && self.vehicle_step(model).is_some())) {
             return model;
         }
         self.0.iter().find(|s| s.native()).map_or(model, |s| s.model())
@@ -1230,19 +1245,44 @@ mod tests {
         }
     }
 
+    /// A step that moves bipeds only and moves nothing without its record.
+    struct Strict(MovementModel);
+
+    impl MovementStep for Strict {
+        fn model(&self) -> MovementModel {
+            self.0
+        }
+        fn serves(&self, kind: Kind) -> bool {
+            kind == Kind::Biped
+        }
+        fn claims(&self, _: TagFormat) -> bool {
+            true
+        }
+        fn requires_records(&self) -> bool {
+            true
+        }
+        fn step(&self, _: Kind, _: u32, _: &mut dyn StepHost) -> Step {
+            Step::Ran
+        }
+    }
+
     #[test]
-    fn a_physics_that_moves_only_one_kind_is_the_native_set_for_both() {
+    fn a_physics_that_moves_bipeds_only_keeps_its_word_and_the_native_step_stands_in_for_its_vehicles() {
         let (h1, h2, h3) = (MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3);
         let mut steps = MovementSteps::default();
         assert_eq!(steps.whole(h3), h3, "nothing to run it with: each object names the gap");
         steps.register(Arc::new(Native));
-        steps.register(Arc::new(Fake(h3, Step::Ran)));
-        assert_eq!([h1, h2, h3].map(|m| steps.whole(m)), [h2; 3], "bipeds only, and none registered");
+        assert_eq!([h1, h2, h3].map(|m| steps.whole(m)), [h2; 3], "none registered");
+        steps.register(Arc::new(Strict(h1)));
+        assert_eq!(steps.whole(h1), h2, "one that needs its records is never half used");
         steps.register(Arc::new(VehicleOwner(h1)));
-        assert_eq!([h1, h2, h3].map(|m| steps.whole(m)), [h1, h2, h2]);
-        // The day its step moves vehicles too, it is whole.
+        steps.register(Arc::new(Fake(h3, Step::Ran)));
+        assert_eq!([h1, h2, h3].map(|m| steps.whole(m)), [h1, h2, h3]);
+        let driver = |steps: &MovementSteps, m| steps.vehicle_claim(m, RECORD, &mut NoHost).0;
+        assert_eq!([h1, h2, h3].map(|m| driver(&steps, m)), [h1, h2, h2], "Halo 2's step for Halo 3's vehicles");
+        // The day its step moves vehicles too, the stand-in is gone.
         steps.register(Arc::new(VehicleOwner(h3)));
-        assert_eq!(steps.whole(h3), h3);
+        assert_eq!((steps.whole(h3), driver(&steps, h3)), (h3, h3));
     }
 
     #[test]
