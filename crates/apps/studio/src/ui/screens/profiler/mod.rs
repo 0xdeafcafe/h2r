@@ -1,4 +1,4 @@
-//! Game > Inspect > Profiler (docs/apps/studio/design/profiler.md): the
+//! Game > Profiler (docs/apps/studio/design/profiler.md): the
 //! running game's frames as they come, what took the time in one, and the
 //! recordings kept of them. The document is one of three views: the frames
 //! ([`frames`]), one frame's drawing and what the game holds
