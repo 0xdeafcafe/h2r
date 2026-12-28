@@ -31,6 +31,7 @@ use crate::app::dock;
 use crate::ui::interact;
 use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::tokens::size;
 use crate::ui::screens::world::day::{Day, TALL, Whose};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
@@ -264,7 +265,9 @@ impl Screen for Skybox {
         let _ = env::ensure(cx.app);
         #[cfg(feature = "native")]
         {
-            let ([x, y], [w, h]) = (ui.cursor_screen_pos(), cx.room);
+            let area = Area::here(ui, cx.room);
+            let ([x, y], _) = area.corners();
+            let [w, h] = area.size();
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
         }
         self.keys(cx);
@@ -282,11 +285,11 @@ impl Screen for Skybox {
             _ => "Picked",
         };
         vec![
-            Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(260.0),
+            Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left),
             Pane::new(PICKED, picked, Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
-            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL + 92.0),
-            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(156.0),
+            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL + size::LEVEL_PICTURE),
+            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(size::SCREEN_STRIP[0]),
         ]
     }
 

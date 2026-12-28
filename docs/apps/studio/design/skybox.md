@@ -49,10 +49,10 @@ and its hour are the same ones: a layer added there is in the list here.
 
 | Size | Points |
 |---|---|
-| Left pane | 260 |
+| Left pane | 240 |
 | Right pane | the window's usual |
-| Foot: the day, the pieces | 260, 156 |
-| The other picture, in the corner | 248 by 180. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
+| Foot: the day, the pieces | 252, 164 |
+| The other picture, in the corner | 252 by 168. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
 
 Picked pieces have a square preview beside their source and actions. **Paint**
 opens the picture and definition fields. The preview's menu holds keying,

@@ -18,10 +18,10 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Number, Shown};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, across, column};
 use crate::ui::kit::{menu, words};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::world::land;
 use crate::ui::screens::world::sky::dials::Dials;
 use crate::ui::screens::world::sky::layers::{self, List};
@@ -31,7 +31,7 @@ use crate::ui::shell::Cx;
 
 const DEGREES: &str = "\u{b0}";
 /// The most units off a piece is dragged to by its number.
-const AWAY: f32 = 100_000.0;
+const AWAY: f32 = 1e5;
 
 const PLACE: &str = "Place";
 const SIZE: &str = "Size";
@@ -131,9 +131,9 @@ impl Side {
     /// All of the sky at once.
     pub(super) fn sky(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##skybox-sky", room, || {
-            self.whole.draw(cx);
-            links(cx);
+        Area::here(ui, room).scroll(ui, "##skybox-sky", |body| {
+            body.put(|_| self.whole.draw(cx));
+            body.put(|_| links(cx));
         });
     }
 
@@ -149,13 +149,13 @@ impl Side {
             (Some(sky), Some(layer), _) => {
                 let runs = cx.app.pairing.environment.playing();
                 let dials = Dials::new(sky, cx.app.sky_hour(), runs);
-                scroll(ui, "##skybox-picked", room, || self.layer(cx, &dials, &layer, library));
+                Area::here(ui, room).scroll(ui, "##skybox-picked", |body| body.put(|_| self.layer(cx, &dials, &layer, library)));
             }
-            (_, _, Some(Item::Volume)) => scroll(ui, "##skybox-volume", room, || self.clouds(cx)),
+            (_, _, Some(Item::Volume)) => Area::here(ui, room).scroll(ui, "##skybox-volume", |body| body.put(|_| self.clouds(cx))),
             (Some(sky), _, _) if cx.app.pairing.environment.picked == Some(env::SkyPick::Sun) => {
                 let hour = cx.app.sky_hour();
                 let runs = cx.app.pairing.environment.playing();
-                scroll(ui, "##skybox-sun", room, || self.sun(cx, &Dials::new(sky, hour, runs)));
+                Area::here(ui, room).scroll(ui, "##skybox-sun", |body| body.put(|_| self.sun(cx, &Dials::new(sky, hour, runs))));
             }
             _ => {
                 let hint = match sky {
@@ -295,16 +295,17 @@ impl Side {
         let piece = matches!(layer.kind, Kind::Piece(_));
         let swaps = library.swaps() == Some(&*layer.id);
         let side = crate::ui::kit::card::SMALL_PICTURE[0];
-        let hit = bar::action_group_spaced(ui, space::WORD, |row| {
-            let hit = row.item(side, |ui| {
-                Card { id: &id, tip: tip.note(&note), note: &note, picture: face, icon: layers::icon(&layer.kind), selected: false, off: None }
-                    .plain(ui, [side; 2])
-            });
-            row.item((w - side - space::WORD).max(1.0), |ui| {
-                ui.group(|| {
-                    ui.text(&name);
-                    words::muted(ui, &note);
-                    bar::action_group_spaced(ui, space::FIELD, |buttons| {
+        let mut hit = None;
+        across(ui, [w, side], &[Len::Is(side), Len::REST], space::WORD, |n, cell| {
+            if n == 0 {
+                hit = Some(Card { id: &id, tip: tip.note(&note), note: &note, picture: face, icon: layers::icon(&layer.kind), selected: false, off: None }
+                    .plain(ui, cell.size()));
+            } else {
+                column(ui, |head| {
+                    head.gap(space::FIELD);
+                    head.put(|_| ui.text(words::fit(ui, &name, cell.width())));
+                    head.put(|_| words::muted(ui, words::fit(ui, &note, cell.width())));
+                    head.put(|_| bar::action_group_spaced(ui, space::FIELD, |buttons| {
                         let off = (!piece).then_some("A piece of the game's skies can be swapped");
                         let does = "Keeps where it is, how large it is and its keys, and takes another piece in its place";
                         let words = if swaps { "Pick the other" } else { "Swap" };
@@ -319,11 +320,11 @@ impl Side {
                         if buttons.show(Button::new("skybox-paint", "Paint", "Shows the picture and settings of this piece").icon(Icon::Colour)) {
                             self.details = !self.details;
                         }
-                    });
+                    }));
                 });
-            });
-            hit
+            }
         });
+        let Some(hit) = hit else { return };
         if hit.clicked {
             let done = cx.app.sky_look_at_picked();
             told(cx.app, done);
@@ -469,7 +470,6 @@ fn lights(cx: &mut Cx<'_, '_>, layer: &Layer) {
 /// The tools of the sky that are not here.
 fn links(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
     let (mut to_clouds, mut to_fog) = (false, false);
     land::acts(ui, |w| {
         let half = land::half(w);
@@ -478,7 +478,6 @@ fn links(cx: &mut Cx<'_, '_>) {
             to_fog = row.show(Button::new("skybox-fog", "Fog", "Opens the level's fog in the World").width(half));
         });
     });
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
     if to_clouds {
         let done = clouds::open_editor(cx.app);
         told(cx.app, done);

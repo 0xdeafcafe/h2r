@@ -16,10 +16,10 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::colour::{Stop, Upright};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick, column};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::field;
 use crate::ui::screens::world::land;
 use crate::ui::screens::world::sky::dials::Dials;
@@ -27,7 +27,6 @@ use crate::ui::screens::world::sky::layers::{self, List};
 use crate::ui::shell::Cx;
 
 /// How high the bar of colours is, and how many of them it has.
-const HIGH: f32 = 172.0;
 const COLOURS: usize = 46;
 
 /// A colour of the way up.
@@ -79,13 +78,33 @@ impl Left {
         let Some(sky) = cx.app.level_sky().cloned() else {
             return made_with(cx, open);
         };
-        let (ui, [w, h]) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
-        bar::pane_tools(ui, w, size::TOOL, |end| match end {
+        let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::PANE_TOOLS, |area| self.tools(cx, open, &sky, area.width()));
+        dock.top(size::SEARCH, |area| {
+            if std::mem::take(&mut self.find) {
+                ui.set_keyboard_focus_here();
+            }
+            let find = Tip::new("Search this sky", "Shows only what has this in its name").key(Bound::Shell(Command::Find));
+            field::search(ui, "skybox-find", find, "Search this sky", &mut self.typed, area.width());
+        });
+        dock.rest().scroll(ui, "##skybox-left", |body| {
+            let hour = cx.app.sky_hour();
+            let (ops, done) = body.put(|_| self.list.rows(cx, hour, &self.typed));
+            told(cx.app, done);
+            edit(cx.app, &ops);
+            let runs = cx.app.pairing.environment.playing();
+            body.put(|_| self.behind(cx, &Dials::new(&sky, hour, runs)));
+        });
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, open: &mut Open, sky: &Sky, width: f32) {
+        let ui = cx.ui;
+        bar::pane_tools(ui, width, size::TOOL, |end| match end {
             End::Left => {
                 let add = Tool::new("skybox-add", Icon::Add, "Add to the sky", "Adds a layer to this sky").show(ui);
                 crate::ui::kit::button::fly_out(ui, "skybox-add", add, || {
-                    if let Some(op) = layers::add_rows(ui, cx.app, &sky) {
+                    if let Some(op) = layers::add_rows(ui, cx.app, sky) {
                         edit(cx.app, &[op]);
                     }
                 });
@@ -99,22 +118,6 @@ impl Left {
                 }
             }
         });
-        if std::mem::take(&mut self.find) {
-            ui.set_keyboard_focus_here();
-        }
-        let find = Tip::new("Search this sky", "Shows only what has this in its name").key(Bound::Shell(Command::Find));
-        field::search(ui, "skybox-find", find, "Search this sky", &mut self.typed, w);
-        let top = ui.cursor_screen_pos()[1];
-        let room = [w, (y + h - top).max(1.0)];
-        scroll(ui, "##skybox-left", room, || {
-            let hour = cx.app.sky_hour();
-            let (ops, done) = self.list.rows(cx, hour, &self.typed);
-            told(cx.app, done);
-            edit(cx.app, &ops);
-            let runs = cx.app.pairing.environment.playing();
-            self.behind(cx, &Dials::new(&sky, hour, runs));
-        });
-        end_at(ui, [x, y + h]);
     }
 
     /// The colours behind everything.
@@ -158,12 +161,10 @@ impl Left {
             })
             .collect();
         let colours: Vec<[f32; 3]> = (0..COLOURS).map(|n| gradient.colour(90.0 - n as f32 * 90.0 / (COLOURS - 1) as f32, hour)).collect();
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
         let picked = marks.iter().position(|m| *m == self.mark).unwrap_or(0);
-        let hit = Upright { id: "skybox-colours", stops: &stops, colours: &colours, ends: [90.0, 0.0], high: HIGH, picked }.show(ui, w);
-        end_at(ui, [x, y + HIGH + 2.0 * space::ICON]);
+        let hit = column(ui, |body| body.inset(Pad::sides(space::EDGE, space::GROUP), |strip| {
+            strip.put(|width| Upright { id: "skybox-colours", stops: &stops, colours: &colours, ends: [90.0, 0.0], high: size::LEVEL_CARD, picked }.show(ui, width))
+        }));
         self.focused = hit.focused.then(|| ui.frame_count());
         if let Some(n) = hit.picked {
             self.mark = marks[n];
@@ -228,7 +229,6 @@ fn tools(ui: &Ui, app: &mut App) {
 /// it is the author's.
 fn made_with(cx: &mut Cx<'_, '_>, open: &mut Open) {
     let (ui, room) = (cx.ui, cx.room);
-    let [x, y] = ui.cursor_screen_pos();
     let map = cx.app.session.is_open();
     let (words, hint) = if map {
         ("The sky it was made with", "Make it yours to have each part of it here")
@@ -245,12 +245,14 @@ fn made_with(cx: &mut Cx<'_, '_>, open: &mut Open) {
         return;
     }
     let act_words = ("Change this sky", "Takes the sky the level was made with apart, each part of it a piece");
-    if feedback::empty(ui, "skybox-take", Icon::Sky, words, hint, Some(act_words), [room[0], (room[1] - 2.0 * size::BUTTON).max(1.0)]) {
+    let button = Button::new("skybox-open-first", "Open one of the game's skies", "Any level's sky of the disc, in place of this one").tone(Tone::Link);
+    let mut dock = Dock::new(ui, Area::here(ui, room));
+    let foot = dock.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS));
+    let took = dock.fill(|area| feedback::empty(ui, "skybox-take", Icon::Sky, words, hint, Some(act_words), area.size()));
+    if took == Some(true) {
         act(cx.app, &SkyAction::Take { map: None, path: None });
     }
-    let button = Button::new("skybox-open-first", "Open one of the game's skies", "Any level's sky of the disc, in place of this one").tone(Tone::Link);
-    ui.set_cursor_screen_pos([x + ((room[0] - button.natural(ui)) * 0.5).max(0.0).floor(), y + room[1] - 1.5 * size::BUTTON]);
-    if button.show(ui) {
+    if foot.stick(Stick::Centre, [button.natural(ui), size::BUTTON]).draw(ui, |_| button.show(ui)) == Some(true) {
         open.ask();
     }
 }

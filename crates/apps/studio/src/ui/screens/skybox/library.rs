@@ -21,10 +21,10 @@ use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, tiles};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{bar, field, tabs};
 use crate::ui::shell::Cx;
 
@@ -45,7 +45,6 @@ const MINE: usize = 8;
 /// Why no mesh is brought in, in the page.
 const NO_IMPORT: Option<&str> =
     if cfg!(feature = "native") { None } else { Some("Not in the browser: h2studio checks a mesh as it brings it in. One that is in the package is here") };
-const FIND_W: f32 = 150.0;
 
 #[derive(Default)]
 pub(super) struct Library {
@@ -99,15 +98,46 @@ impl Library {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
+        let ui = cx.ui;
         let there = |id: &String| matches!(cx.app.level_sky().and_then(|s| s.layer(id)).map(|l| &l.kind), Some(Kind::Piece(_)));
         if self.swaps.as_ref().is_some_and(|id| !there(id)) {
             self.swaps = None;
         }
         // It begins to read when it is first looked at.
         let none = cx.app.sky_shelve().err();
-        bar::pane_tools(ui, w, FIND_W, |end| match end {
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::PANE_TOOLS, |area| self.head(cx, area.width()));
+        let rest = dock.rest();
+        let mut asked = None;
+        if let Some(why) = none.filter(|_| self.kind != MINE) {
+            rest.draw(ui, |area| feedback::empty(ui, "sky-library-none", Icon::Mesh, "The pieces of the game's skies", &why, None, area.size()));
+        } else {
+            rest.scroll(ui, "##sky-library", |body| {
+                body.inset(Pad::all(space::WORD), |cards| {
+                    asked = cards.put(|width| if self.kind == MINE { self.mine(cx, width) } else { self.cards(cx, width) });
+                });
+            });
+        }
+        match asked {
+            None => {}
+            Some(Ask::Pick(key)) => self.picked = Some(key),
+            Some(Ask::Add(new)) => self.add(cx.app, new, &Goes::default()),
+            Some(Ask::Look(map)) => cx.app.sky_shelf.open = Some(map),
+            Some(Ask::Swap(n)) => {
+                let cut = cx.app.sky_shelf.pieces.get(n).map(|p| p.entry.cut.clone());
+                let picked = cx.app.sky_picked().lead().and_then(Item::layer).map(str::to_owned);
+                if let (Some(id), Some(cut)) = (self.swaps.take().or(picked), cut) {
+                    let done = cx.app.sky_do(Deed::Swap { id, cut });
+                    told(cx.app, done);
+                }
+            }
+        }
+    }
+
+    fn head(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
+        let ui = cx.ui;
+        let search = size::LIST_SIDE_MIN.min(width / 3.0);
+        bar::pane_tools(ui, width, search, |end| match end {
             bar::End::Left => bar::action_group_spaced(ui, space::WORD, |row| {
                 if let Some(kind) = row.item(tabs::switch_width(ui, &KINDS), |ui| tabs::switch(ui, "sky-library-kind", &KINDS, self.kind)) {
                     self.kind = kind;
@@ -129,38 +159,12 @@ impl Library {
                 let count = cx.app.sky_shelf.pieces.len();
                 let hint = format!("Search {count} pieces");
                 let tip = Tip::new("Search the pieces", "Shows only what has this in its name or its level's");
-                field::search(ui, "sky-library-find", tip, &hint, &mut self.typed, FIND_W);
+                field::search(ui, "sky-library-find", tip, &hint, &mut self.typed, search);
             }
         });
-        let top = ui.cursor_screen_pos()[1];
-        let room = [w, (y + h - top).max(1.0)];
-        if let Some(why) = none.filter(|_| self.kind != MINE) {
-            feedback::empty(ui, "sky-library-none", Icon::Mesh, "The pieces of the game's skies", &why, None, room);
-            end_at(ui, [x, y + h]);
-            return;
-        }
-        let mut asked = None;
-        scroll(ui, "##sky-library", room, || {
-            asked = if self.kind == MINE { self.mine(cx) } else { self.cards(cx, room) };
-        });
-        end_at(ui, [x, y + h]);
-        match asked {
-            None => {}
-            Some(Ask::Pick(key)) => self.picked = Some(key),
-            Some(Ask::Add(new)) => self.add(cx.app, new, &Goes::default()),
-            Some(Ask::Look(map)) => cx.app.sky_shelf.open = Some(map),
-            Some(Ask::Swap(n)) => {
-                let cut = cx.app.sky_shelf.pieces.get(n).map(|p| p.entry.cut.clone());
-                let picked = cx.app.sky_picked().lead().and_then(Item::layer).map(str::to_owned);
-                if let (Some(id), Some(cut)) = (self.swaps.take().or(picked), cut) {
-                    let done = cx.app.sky_do(Deed::Swap { id, cut });
-                    told(cx.app, done);
-                }
-            }
-        }
     }
 
-    fn cards(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Option<Ask> {
+    fn cards(&mut self, cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
         let ui = cx.ui;
         let found: Vec<(usize, String)> = (cx.app.sky_shelf.pieces.iter().enumerate())
             .map(|(n, piece)| (n, cx.app.name_of_map(&piece.entry.cut.map)))
@@ -172,21 +176,19 @@ impl Library {
             } else {
                 ("No piece is like that", "Take a letter out of the search, or look at another kind")
             };
-            feedback::empty(ui, "sky-library-empty", Icon::Mesh, words, hint, None, room);
+            feedback::empty(ui, "sky-library-empty", Icon::Mesh, words, hint, None, [width, ui.content_region_avail()[1]]);
             return None;
         }
         // One that takes another's place has to have one to take.
         let place = cx.app.sky_picked().lead().and_then(Item::layer);
         let place = place.is_some_and(|id| matches!(cx.app.level_sky().and_then(|s| s.layer(id)).map(|l| &l.kind), Some(Kind::Piece(_))));
-        let [x, y] = ui.cursor_screen_pos();
-        let (across, wide) = cards_in(room[0]);
         let mut asked = None;
-        let view = ui.window_pos()[1];
-        for (at, (n, map)) in found.iter().enumerate() {
-            let [left, top] = slot([x, y], at, across, wide);
-            if top > view + room[1] || top + SMALL[1] < view {
-                continue;
+        tiles(ui, width, SMALL, space::WORD, found.len(), |at, tile| {
+            let (a, b) = tile.corners();
+            if !ui.is_rect_visible_min_max(a, b) {
+                return;
             }
+            let (n, map) = &found[at];
             let piece = cx.app.sky_shelf.pieces[*n].clone();
             let picture = piece.tile.as_ref().and_then(|tile| cx.studio.map_list.picture(cx.gpu, &format!("sky-tile-{n}#"), tile));
             let name = piece_name(&piece.entry);
@@ -197,11 +199,10 @@ impl Library {
                 if faces == 1 { "triangle" } else { "triangles" },
                 if self.swaps.is_some() { "A press puts it in the place of the one that is picked" } else { "Drag it into the picture, or double click to put it where it stands in its own sky" }
             );
-            ui.set_cursor_screen_pos([left, top]);
             let id = format!("sky-piece-{n}");
             let key = n.to_string();
             let tip = Tip::new(&name, &does).picture(picture);
-            let on = Card { id: &id, tip, note: map, picture, icon: Icon::Mesh, selected: self.picked.as_ref() == Some(&key), off: None }.small(ui, wide, "");
+            let on = Card { id: &id, tip, note: map, picture, icon: Icon::Mesh, selected: self.picked.as_ref() == Some(&key), off: None }.small(ui, tile.width(), "");
             drag::carry(ui, &on, || Carried { what: Cargo::Entry { of: SHELF.into(), key: key.clone() }, name: name.clone(), icon: Icon::Mesh, picture, count: 1 });
             let new = || New::Game(piece.entry.cut.clone());
             if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && self.swaps.is_none() {
@@ -223,36 +224,29 @@ impl Library {
                     asked = Some(Ask::Look(piece.entry.cut.map.clone()));
                 }
             }
-        }
-        end_at(ui, [x, slot([x, y], found.len().div_ceil(across) * across, across, wide)[1]]);
+        });
         asked
     }
 
     /// The meshes of the package, and the way to another one.
-    fn mine(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
+    fn mine(&mut self, cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let mut asked = None;
-        let (across, wide) = cards_in(ui.content_region_avail()[0]);
-        let does = "Brings in a model of your own as a .glb file. It goes in the package, and is a piece like any other";
         let no_sky = cx.app.level_sky().is_none().then_some("Make the level's sky yours first");
-        ui.set_cursor_screen_pos(slot([x, y], 0, across, wide));
-        let add = Card { id: "sky-add-mesh", tip: Tip::new("Add a mesh", does), note: ".glb", picture: None, icon: Icon::Add, selected: false, off: NO_IMPORT.or(no_sky) };
-        let pressed = add.small(ui, wide, "").clicked;
-        #[cfg(feature = "native")]
-        if pressed && let Some(file) = FileDialog::new().set_title("A mesh for the sky").add_filter("glTF", &["glb"]).pick_file() {
-            match cx.app.sky_add_mesh(&file) {
-                Ok(name) => asked = Some(Ask::Add(New::Own(name))),
-                Err(why) => cx.app.error(why),
-            }
-        }
-        // The page's card is off, so it is never pressed.
-        #[cfg(not(feature = "native"))]
-        let _ = pressed;
         let typed = self.typed.trim().to_lowercase();
         let names: Vec<String> = cx.app.sky_own_meshes().into_iter().filter(|n| n.to_lowercase().contains(&typed)).collect();
-        for (at, name) in names.iter().enumerate() {
-            ui.set_cursor_screen_pos(slot([x, y], at + 1, across, wide));
+        if names.is_empty() {
+            let mut row = Dock::new(ui, Area::here(ui, [width, SMALL[1]]));
+            row.gap(space::WORD).left(Len::Is(SMALL_PICTURE[0]), |area| asked = Self::import(cx, area.width(), no_sky));
+            row.fill(|area| feedback::message(ui, Level::Info, "The package has no mesh for a sky yet", area.width()));
+            return asked;
+        }
+        tiles(ui, width, SMALL, space::WORD, names.len() + 1, |at, tile| {
+            let wide = tile.width();
+            let Some(name) = at.checked_sub(1).map(|n| &names[n]) else {
+                asked = Self::import(cx, wide, no_sky);
+                return;
+            };
             let (id, words) = (format!("sky-mesh-{name}"), pools::words(name));
             let tip = Tip::new(&words, "A mesh of your own. Drag it into the picture, or double click to put it straight ahead").key(Bound::None);
             let on = Card { id: &id, tip, note: "Yours", picture: None, icon: Icon::Mesh, selected: self.picked.as_ref() == Some(name), off: no_sky }.small(ui, wide, "");
@@ -262,27 +256,25 @@ impl Library {
             } else if on.clicked {
                 asked = asked.or_else(|| Some(Ask::Pick(name.clone())));
             }
-        }
-        end_at(ui, [x, slot([x, y], (names.len() + 1).div_ceil(across) * across, across, wide)[1]]);
-        if names.is_empty() {
-            ui.set_cursor_screen_pos([x + 2.0 * space::WORD + wide, y + space::ICON]);
-            feedback::message(ui, Level::Info, "The package has no mesh for a sky yet", (ui.content_region_avail()[0] - space::ICON).max(1.0));
-        }
+        });
         asked
     }
-}
 
-fn cards_in(room: f32) -> (usize, f32) {
-    let room = room - 2.0 * space::WORD - size::MARKER;
-    let across = (((room + space::WORD) / (SMALL_PICTURE[0] + space::WORD)).floor() as usize).max(1);
-    let wide = ((room + space::WORD) / across as f32 - space::WORD).floor().max(1.0);
-    (across, wide)
-}
-
-/// The top left of the card `at`, `across` of them in a row.
-fn slot([x, y]: [f32; 2], at: usize, across: usize, wide: f32) -> [f32; 2] {
-    let [column, row] = [at % across, at / across].map(|n| n as f32);
-    [x + space::WORD + column * (wide + space::WORD), y + row * (SMALL[1] + space::WORD)]
+    fn import(cx: &mut Cx<'_, '_>, wide: f32, no_sky: Option<&str>) -> Option<Ask> {
+        let does = "Brings in a model of your own as a .glb file. It goes in the package, and is a piece like any other";
+        let add = Card { id: "sky-add-mesh", tip: Tip::new("Add a mesh", does), note: ".glb", picture: None, icon: Icon::Add, selected: false, off: NO_IMPORT.or(no_sky) };
+        let pressed = add.small(cx.ui, wide, "").clicked;
+        #[cfg(feature = "native")]
+        if pressed && let Some(file) = FileDialog::new().set_title("A mesh for the sky").add_filter("glTF", &["glb"]).pick_file() {
+            match cx.app.sky_add_mesh(&file) {
+                Ok(name) => return Some(Ask::Add(New::Own(name))),
+                Err(why) => cx.app.error(why),
+            }
+        }
+        #[cfg(not(feature = "native"))]
+        let _ = pressed;
+        None
+    }
 }
 
 #[cfg(test)]
@@ -311,11 +303,4 @@ mod tests {
         assert_eq!(KINDS[MINE].0, "Mine");
     }
 
-    #[test]
-    fn the_cards_stand_in_rows() {
-        let (across, wide) = cards_in(876.0);
-        assert_eq!(across, 8);
-        assert_eq!(cards_in(10.0), (1, 1.0));
-        assert_eq!(slot([0.0, 0.0], 9, across, wide), slot([0.0, SMALL[1] + space::WORD], 1, across, wide));
-    }
 }
