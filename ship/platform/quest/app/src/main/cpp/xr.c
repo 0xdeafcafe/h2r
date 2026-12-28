@@ -809,7 +809,6 @@ void draw_laser(const int32_t viewport[4], const float eye_pos[3],
     m[15] = 1.0f;
     static const float laser[4] = {0.45f, 0.85f, 1.0f, 0.9f};
     gl_draw_solid(viewport, eye_pos, eye_quat, fov, 0.05f, 100.0f, m, laser, false);
-
 }
 
 /// Destroys the instance (its session, spaces, swapchain, actions and
@@ -1217,7 +1216,8 @@ int xr_run(void) {
             if (view == VIEW_FLOATING && !panel_on)
                 scr_h = scr_w / view_screen_aspect(rec.rect[0], pw, ph, warp[0].scale, warp[1].scale);
             int dominant = panel.data[11] > 0.5f ? 1 : 0;
-            bool pointer_active = panel.interactive && cfg.generation && tracked[dominant] &&
+            bool pointer_active = panel.interactive && cfg.generation &&
+                rec.pose_id >= cfg.first_pose && tracked[dominant] &&
                 head_ok && !was_open && !ui_open() && g_state == XR_SESSION_STATE_FOCUSED &&
                 sr == XR_SUCCESS;
             if (pointer_live && (!pointer_active || cursor.generation != cfg.generation))

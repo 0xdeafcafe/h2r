@@ -659,6 +659,9 @@ static void *pose_loop(void *unused) {
                     pthread_mutex_lock(&g_queue_lock);
                     answer_apply(&g_answer, accepted, imm_got, response.panel_valid,
                                  response.panel, response.rumble, view_now_ms());
+                    // The answer can precede the new menu's first picture.
+                    response.cursor.first_pose = response.cursor.generation == g_cursor_settings.generation
+                        ? g_cursor_settings.first_pose : imm.id;
                     g_cursor_settings = response.cursor;
                     pthread_mutex_unlock(&g_queue_lock);
                     sent = accepted; // rejected requests keep their edges for retry
@@ -737,6 +740,7 @@ int stream_start(void) {
     // rumble or an "answered" left over would show the old menu (the 2D
     // screen) on a return to the app.
     memset(&g_answer, 0, sizeof g_answer);
+    g_cursor_settings = (struct cursor_settings){0};
     pthread_mutex_unlock(&g_queue_lock);
     g_running = true;
     if (pthread_create(&g_thread, NULL, eyes_loop, NULL) == 0)
@@ -757,6 +761,7 @@ void stream_stop(void) {
     g_running = false;
     pthread_mutex_lock(&g_queue_lock);
     memset(&g_answer, 0, sizeof g_answer);
+    g_cursor_settings = (struct cursor_settings){0};
     pthread_mutex_unlock(&g_queue_lock);
     if (g_thread_created) {
         pthread_join(g_thread, NULL);

@@ -1342,6 +1342,23 @@ pub mod tests {
     }
 
     #[test]
+    fn quest_posts_both_the_held_point_and_the_original_press_id() {
+        let mut body: serde_json::Value = serde_json::from_str(&body_with_hands()).unwrap();
+        assert_eq!(parse_motion_test(&body).unwrap().cursor, None);
+        body["cursor"] = 17.into();
+        body["press_id"] = 6.into();
+        body["pointers"] = serde_json::json!([
+            {"pos":null,"down":false,"pressed":false},
+            {"pos":[0.5,0.41667],"down":false,"pressed":true}
+        ]);
+        let post = parse_motion_test(&body).unwrap();
+        assert_eq!(post.cursor, Some(17));
+        assert_eq!(post.press_id, 6);
+        assert!(post.pointers[1].pressed);
+        assert_eq!(post.pointers[1].pos, Some([0.5, 0.41667]));
+    }
+
+    #[test]
     fn invalid_motion_history_does_not_discard_the_current_pose() {
         let mut body: serde_json::Value = serde_json::from_str(&body_with_hands()).unwrap();
         let hands = body["hands"].clone();

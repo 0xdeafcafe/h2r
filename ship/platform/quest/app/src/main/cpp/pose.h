@@ -104,6 +104,7 @@ void pose_slot_failed(struct pose_slot *slot, const struct h2_immersive *lost);
 /// Settings from the same answer as the displayed panel.
 struct cursor_settings {
     uint32_t generation;
+    uint64_t first_pose; // first pose whose answer names this generation
     bool covenant;
     float size_deg, smooth_ms, fast_dps, hold_ms, press, release, resume_deg, stick;
 };
