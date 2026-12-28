@@ -116,7 +116,7 @@ A right pane can set `Pane::top_height` to reserve its initial height above a lo
 | Tick box | 14, and the whole row takes the click |
 | Key plate | 16 high with a 1 edge and 4 padding each side. ⌘K spans 27.5. Binding cells use 14 high and a minimum width of 32 |
 | Keyboard | Six rows of 44 high keys, 4 gaps, 12 above, 16 at the sides and below. Short windows use 20 high keys |
-| Tooltip | 8 inside |
+| Tooltip | 6 by 3 inside a 1 edge |
 | Tag form | label 208 less 8 for each rail, value 440 |
 | Property pane | label 100, value to the edge, 8 for its mark |
 | Preview settings | 22 high, label measured across the group, field to the shared right edge |
@@ -196,7 +196,9 @@ in local storage. System uses dark if the host reports no preference.
 | Selected, selected elsewhere | `2a76c9 3f3f45` | `006cba cddff1` |
 | Focus and links, value fill | `55aaff 1f4a6b` | `005596 c9e5fa` |
 | Changed, warning, good, bad | `4ea6ea e8c15a 7cc36e e8685c` | `005995 795300 206329 a32920` |
-| Playing, nothing open | `c45000 66206f` | `aa4200 66206f` |
+| Playing, nothing open | `ca5100 68217a` | `b14400 68217a` |
+| Pane tab in front, its words | `0097fb` | `005fa8` |
+| Tooltip, its edge | `424245 4d4d50` | `f7f7f9 cccedb` |
 | Form rails | `3f7fb5 5c9a50 b98a3a 8a6fc0` | `236595 397030 83580c 674398` |
 
 `theme/palette.rs` pairs each built swatch with its light colour and
@@ -210,10 +212,12 @@ Pose thumbnails include the resolved backing, bone and joint colours in
 their cache key. Use the stage guide colours for marks over dark previews
 and the document colours for captions outside them.
 
-The frame, active tab, section, button and status ramps use the stops below.
-Floating cards and picture overlays use translucent fills and an inset light
-edge. Popups cast a soft shadow. Controls, caption badges and status plates
-have square corners. A status dot retains its circular mark.
+Every face is one flat colour, as in Visual Studio 2012: no gradient, no light
+top line, no shadow under a bar, a button, a node or a tooltip, and no coloured
+bar down the side of a card. Menus, drop-downs and dialogs alone cast a soft
+shadow. A gradient shows values (the colour picker, a colour ramp, the sky
+through a day) and is drawn nowhere else. Controls, caption badges and status
+plates have square corners. A status dot retains its circular mark.
 
 ## Live values
 
@@ -262,7 +266,7 @@ strip, Voice tiles, picture grids and the rows of tag dialogs.
 Those screens own whole layouts around the measurements. The kit's
 fixed card text, timeline and picture overlays, and positioned
 comparison specimens keep their authored geometry. Font and icon sizes,
-pane-tool heights, independent gradient stops, colours already mixed
+pane-tool heights, colours already mixed
 before the shared paint call, and drawing paths that bypass it also
 keep their built values. Release and browser builds compile out the
 file worker, lookups, editor and methods.
@@ -290,12 +294,12 @@ separate hover, press, focus or disabled face.
 | `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Selawik Semibold, 11 on 14, fit to measured width | `touch.rs:279` |
 | `body` | Baseline in a centred row | 12 on 16, line top 2, 3, 4 in 20, 22, 24 | Text top 4, 5, 6 for a 12 point ImGui line. Baseline adds the active font ascent. Snap glyph positions to device pixels after adding fractional advances | `../../theme/typography.rs` |
 | `.big` `.st1` `.code` | Face and line | Semibold 16/20, Light 28/36, Mono 12/18 | Selawik Semibold 16, Selawik Semilight 28, JetBrains Mono 12, lines 20, 36, 18 on the sheet | `page/sheet.rs:71` |
-| `.title` `.lights` | Height, padding, window controls | 28, left 12 right 4, gap 8, 12 circles 8 apart, dim, 37373b to 323236 | 28, host reserves its control area, 8 before the mark elsewhere, 4 at right, dim, same ramp | `../shell/chrome.rs:84` |
-| `.menu` | Bar, headings | 24, 4 inset, 323236 to 2f2f33, 20 high words with 8 each side and .01 em tracking | 24, 4, same ramp, 20, 8, .12 per letter | `menu.rs:528` |
+| `.title` `.lights` | Height, padding, window controls | 28, left 12 right 4, gap 8, 12 circles 8 apart, dim, 2d2d30 | 28, host reserves its control area, 8 before the mark elsewhere, 4 at right, dim, same face | `../shell/chrome.rs:84` |
+| `.menu` | Bar, headings | 24, 4 inset, 2d2d30, 20 high words with 8 each side and .01 em tracking | 24, 4, same face, 20, 8, .12 per letter | `menu.rs:528` |
 | `.menu.alt` `.menu .o` | Underline and open heading | Underline offset 2 with Alt, popup and 1 line | Alt or Option and keyboard navigation reveal marked letters. Open face 1b1b1c with 3f3f46 rule | `menu.rs:528` |
-| `.bar` `.body` | Row and pane spacing | 28, side 4, gap 2, 2f2f33 to 2d2d30. Body gap 4 and inset 4 except foot | Same bar, body starts 4 below tools, inset 4 left and right, dock gaps 4 | `bar.rs:44`, `../shell/docks.rs:359` |
+| `.bar` `.body` | Row and pane spacing | 28, side 4, gap 2, 2d2d30. Body gap 4 and inset 4 except foot | Same bar, body starts 4 below tools, inset 4 left and right, dock gaps 4 | `bar.rs:44`, `../shell/docks.rs:359` |
 | `.auto` `.auto .o` | Folded panes | 24, sides 8, gap 12, 4 underline changes line to accent | 20 label above 4 rule, gap 12, link and accent when open | `tabs.rs:289` |
-| `.status` `.play` `.none` | Height, gaps, ramps | 24, sides 8, gap 24, white. 0a80d0 to 0074c4, d45b08 to c45000, 74297f to 66206f | 24, 8, 12 each side between labels, same three ramps. Short widths drop low priority facts | `bar.rs:199`, `tokens.rs:145` |
+| `.status` `.play` `.none` | Height, gaps, faces | 24, sides 8, gap 24, white. 007acc, ca5100, 68217a | 24, 8, 12 each side between labels, same three faces. Short widths drop low priority facts | `bar.rs:199`, `tokens.rs:145` |
 
 ### Artwork and buttons
 
@@ -317,8 +321,8 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.sepv` `.seph` `.grip` | Rails | 1 × 16 or 16 × 1 in 46464a, margin 4. Grip 5 × 16 dotted 5f5f64, pitch 4, sides 2 | Same separator dimensions plus the bar gap. Grip occupies 9 | `bar.rs:100`, `bar.rs:112`, `bar.rs:145` |
 | `.strip` | Tool column | 32, 4 inset, no gap, right rule | 32 with 24 tools, 1 line | `bar.rs:69` |
 | `.b` `.b.big` | Height, padding and type | 20, sides 8, gap 4. Large 24, sides 12, minimum 80, regular 12/16 | 20 or 24. Natural widths add 18 or 26 including border, plus 14 and 4 for an icon | `button.rs:99` |
-| `.b.h` `.b.p` `.b.fo` `.b.x` | Face and edge | 46464d to 3d3d44 with 555558. Hover 4a4a52 with 6a6a70. Press 007acc. Focus double link. Off window, line, off text | Same stops and states, outer focus rule extends 1 | `button.rs:157` |
-| `.b.prim` `.b.bad` `.lk` | Action colours | 1a8ad8 to 0074c4 with 2a95e0, hover 1c97ea, press 0061a3. Red a5382e with c9584c. Link 55aaff | Same colours, white action text. Link underlines on hover and turns white when held | `button.rs:145`, `tokens.rs:150` |
+| `.b.h` `.b.p` `.b.fo` `.b.x` | Face and edge | 404046 with 555558. Hover 4a4a52 with 6a6a70. Press 007acc. Focus double link. Off window, line, off text | Same faces and states, outer focus rule extends 1 | `button.rs:157` |
+| `.b.prim` `.b.bad` `.lk` | Action colours | 007acc, hover 1c97ea, press 0061a3. Red a5382e with c9584c. Link 55aaff | Same colours, white action text. Link underlines on hover and turns white when held | `button.rs:145`, `tokens.rs:150` |
 | `.seg` `.seg.w` `.seg .o` | Choices | Height 20, field and 1 field line, sides 8 or equal widths with 4, selected pane, white, inset link | 20 face and target, shared 1 separators, selected pane with link edge. Natural width with 8 sides or equal widths with 4 | `tabs.rs:205` |
 | `.t.tg` `.b.tg` | Latched | 252526 with link edge | Tool switch uses 252526 and 55aaff. Word choices use the segmented switch | `button.rs:263`, `tabs.rs:205` |
 
@@ -326,15 +330,15 @@ box belongs to the drawing. A larger target does not stretch the art.
 
 | Component | Property | Drawing | Real | File and line |
 |---|---|---|---|---|
-| `.pn` `.pt` `.pt.o` | Title | 24, inset 8 and 2, 333337 to 2d2d30, focus 1488d8 to 0074c4 with white words | 24, same insets and ramps. Controls 20 square | `pane.rs:81` |
+| `.pn` `.pt` `.pt.o` | Title | 24, inset 8 and 2, 2d2d30, focus 007acc with white words | 24, same insets and faces. Controls 20 square | `pane.rs:81` |
 | `.pt u` | Dots | 5 high, 6 margins, 4 pitch, 46464a or 59a8de | 5 high, 6 margins, pitch 4, focus lightens dots | `pane.rs:145` |
 | `.pb` `.pl` | Body and tools | Pane, 1 line, clipped below tools. Tools 28, sides 2, gap 0, dim label margins 8 and 4 | Dock frame starts under title. Bars and search occupy the start of the scroll child. Tools 28, 2, 0. Word padding 4 either side | `../shell/docks.rs:562`, `bar.rs:431` |
-| `.ft` `.ft .o` | Pane choices | 24, sides 8, line 22, selected pane, link, 1 line except top | 24, 8, 22, three selected edges, keyboard steps | `tabs.rs:251` |
-| `.tabs` `.tab` `.tab.o` `.tab.idle` `.tab.h` | Documents | 22 over 2 accent, gap 4, sides 8, active right 4. Active blue ramp, idle line, hover 1c97ea | 22 plus 2, 4 gap, 14 icons. Every tab has room for its pin and close, seen in front and on hover. Focus ramp, idle grey, hover grey so one tab looks picked | `tabs.rs:91`, `tabs.rs:164` |
+| `.ft` `.ft .o` | Pane choices | 24, sides 8, line 22, selected pane, link, 1 line except top | 24, 8, 22, selected 252526 with 0097fb words and no edges, hover 3e3e40, keyboard steps | `tabs.rs:251` |
+| `.tabs` `.tab` `.tab.o` `.tab.idle` `.tab.h` | Documents | 22 over 2 accent, gap 4, sides 8, active right 4. Active 007acc, idle line, hover 1c97ea | 22 plus 2, 4 gap, 14 icons. Every tab has room for its pin and close, seen in front and on hover. The tab in front and the line under the strip are one colour: accent in the group with the keyboard, 3f3f46 in another. Hover 1c97ea. No size depends on the state | `tabs.rs:91`, `tabs.rs:164` |
 | `.db` `.db label` | Document tools | 28, sides and gap 4, 1 bottom line, dim, left 4 | 28, 4 inset, bottom line. Document groups use 4 between tools, labels have 4 padding | `bar.rs:26`, `bar.rs:338` |
 | `.pop` | Edge and elevation | 1b1b1c, 1 square 3f3f46, black 60% shadow at 0,4 blur 12 | 1 horizontal and 5 vertical inset including edge. The first and last rows' hit box and highlight take the 4 inside the edge, sampled shadow around window, modal edge 4a4a50 | `menu.rs:140`, `../../theme.rs:2006`, `../../theme.rs:5218` |
 | `.mi` `.mi .ic` `.mi .n` | Row | 28, left 4, icon column 20, gap 8, right 8, dim key with 24 extra left | 28, a drop-down's 26. Icon at 6 and centred, text x 32, key gap at least 32. Submenu arrow box 12 | `menu.rs:287` |
-| `.mi.h` `.mi.x` | Pointer, keyboard, disabled | Hover 444449, disabled 7a7a7a and icon 35% | Focus and hover 444449 (cbd4e2 in light) from edge to edge, drag or press accent with white. Disabled has no highlight and no action | `menu.rs:309` |
+| `.mi.h` `.mi.x` | Pointer, keyboard, disabled | Hover 3e3e40, disabled 7a7a7a and icon 35% | Focus and hover 3e3e40 (cbd4e2 in light) from edge to edge, drag or press accent with white. Disabled has no highlight and no action | `menu.rs:309` |
 | `.ms` | Divider | 1 in 3a3a3e, margins 5 vertically, left 28, right 0 | 11 total, x 28 to inner right edge | `menu.rs:510` |
 | `.v` `.v .fill` `.v .u` `.v .in` | Value | 20, field and 1 field line, 4 padding and gap, fill 1f4a6b, dim unit at end, inner height 18 | Text at 5, 18 inside edge, range fill behind text, unit reserved on right | `field.rs:214`, `field.rs:737` |
 | `.v.ax` `.v .ar` | Ends | 2 axis line, arrow at right | Axis colour at left, 14 arrow or action in 18 pitch | `field.rs:126`, `field.rs:334`, `field.rs:836` |
@@ -351,7 +355,7 @@ bar can open the same rows from its **Preview settings** button.
 
 | Component | Property | Drawing | Real | File and line |
 |---|---|---|---|---|
-| `.sec` `.sec .n` | Section | 24, 4 inset and gap, 3e3e43 to 38383c, 1 top 4a4a4f, semibold title and regular dim count | 24 band, 4, same ramp and rule, hover 47474d, keyboard fold | `form.rs:241`, `form.rs:285` |
+| `.sec` `.sec .n` | Section | 24, 4 inset and gap, 2d2d30 with 1 edge 333338, semibold title and regular dim count | 24 band, 4, same face and edge, hover 3e3e40, keyboard fold | `form.rs:241`, `form.rs:285` |
 | `.fs` `.f` `.f>.l` `.f.L` `.f>span.r` | Inspector | Vertical inset 4, 22 row, 100 right label or left with L, 8 gap, stretching value, 4 right | Container supplies inset. Right label in 100, field at 108 with 1 above and below, left names in forms. Tall controls extend the row | `form.rs:107`, `form.rs:154` |
 | `.f>.mk` `.mk.y` `.mk.g` | Change | 8 square, 77777c edge, text or gold fill, 4 from value | 8 visible, 12 hit area, 16 reserved beside field including margins, text or gold | `form.rs:178` |
 | `.form` `.fm` `.fm>.l` `.fm>.w` `.fm>.k` | Tag layout | Outer 4,8,8,0. Minimum 22, vertical 1, line 20, label 208 less depth, value 440, dim note after 8 | Form starts at caller cursor. Field y + 1, 208 less 8 per rail, up to 440, note gap 8. A narrow sheet can stack | `form.rs:209`, `form/sheet.rs` |
@@ -372,17 +376,17 @@ bar can open the same rows from its **Preview settings** button.
 | Component | Property | Drawing | Real | File and line |
 |---|---|---|---|---|
 | `.view` `.ov` `.ov .o` | Viewport | Clipped cover, 141416, full overlay, constant selection strokes | Stage clips to allocated picture, 141416 ground. Tools project marks into screen space | `stage.rs:115`, `../../theme.rs:507` |
-| `.glass` | Surface | 3c3c42c8 to 28282cc0, blur 12, 1 white at 15%, inset 8%, shadow 0,2 blur 8 at 40% | Translucent ramp, border, highlight and sampled shadow. No backdrop blur | `bar.rs:296`, `tokens.rs:168` |
-| `.chip` | Picture facts | 24, sides 8, gap 12 | 24 glass, 8 sides and 12 between facts in the sample | `page/sheet.rs:302` |
-| `.tip` | Tooltip | Padding 8, 424248 to 2c2c30, 1 edge 5a5a60, shadow 0,4 blur 12 at 53% | Same stops, padding and edge, sampled shadow, optional 104 × 66 image | `tips.rs:456`, `../../theme.rs:5218` |
-| `.kc` `.kh` | Shortcut plate and hint | 11/14, 4 sides. Plate popup with 555558 edge. Hint semibold document ink on text, shadow 0,1 blur 3 | Plate inset 5 including 1 edge. Hint 14 high, padding 4, after 300 ms, soft shadow | `tips.rs:518`, `keys.rs:307` |
+| `.glass` | Plate over a picture | 2d2d30 with 1 line | `bar::plate`, `touch::plate`: same face and edge | `bar.rs:296`, `tokens.rs:168` |
+| `.chip` | Picture facts | 24, sides 8, gap 12 | 24 plate, 8 sides and 12 between facts in the sample | `page/sheet.rs:302` |
+| `.tip` | Tooltip | Padding 6 by 3, 424245, words f1f1f1, 1 edge 4d4d50 | Same face, padding and edge, optional 104 × 66 image | `tips.rs:456`, `../../theme.rs:5218` |
+| `.kc` `.kh` | Shortcut plate and hint | 11/14, 4 sides. Plate popup with 555558 edge. Hint semibold document ink on text | Plate inset 5 including 1 edge. Hint 14 high, padding 4, after 300 ms | `tips.rs:518`, `keys.rs:307` |
 | `.th` `.card.o` | Picture and caption | 1a1a1c cover, line, selected 1f3b57 with link border and outer 1 | Cover preserves aspect. 1 frame, double selection edge, caption 34 including 16 and 14 lines | `card.rs:43`, `card.rs:101`, `card.rs:150` |
 | `.note` `.lkk` | Notes and links | Label with 8 inset. Link 24, gap 8, link ink | Pane inset 8. Start link 22 or 44 with second line | `pane.rs:170`, `start.rs:115` |
 | `.lay` `.lay.o` `.lay.on` | Layer | 44, gap and padding 8, bottom 303033. Idle 3f3f46, selected 1f3b57 | 44 with 32 image, 8 spacing, 1 bottom line and two selection strengths | `tile.rs:217`, `tile.rs:253` |
 | `.q` `.bt` `.bt.o` `.bt.h` | Tool grid | Four equal columns, 4 gaps and 4 by 8 padding. Tiles 52, selected 1f3b57 with link border, hover field hover | Caller chooses column count. 52 with 20 icon, 4 gap, 14 caption, same spacing and state colours | `tile.rs:16`, `tile.rs:55` |
 | `.cl` `.cl.o` `.cl.x` | Clip | 11/14, sides 4, black 47% rule. Picked white then 50% white inset. Faint 45% | 18 inside 20 track, 4 padding, same edges and opacity. Keys 9, ruler 20 | `timeline.rs:33`, `timeline.rs:1439` |
-| `.nd` `.nd.o` `.nd.e` | Node | Window with 46464c line, 4 foot, black shadow 0,2 blur 6 at 47%. Selected double link, error bad | 16 grid, same face, sampled shadow, link outline and error priority. Faint at 45% | `graph.rs:1054` |
-| `.nh` `.nr` `.nv` | Node contents | 24 header, 3a3a3f to 333337, 1 bottom, 4 inset and gap, semibold. Rows 20, sides 8, gap 4. Values dim, 4 before | 24 and 20 at unit zoom, 16 title icon, 4 and 8 insets, dim value. Small zoom hides text | `graph.rs:1054`, `graph.rs:1108` |
+| `.nd` `.nd.o` `.nd.e` | Node | Window with 46464c line, 4 foot. Selected double link, error bad | 16 grid, same face, link outline and error priority. Faint at 45% | `graph.rs:1054` |
+| `.nh` `.nr` `.nv` | Node contents | 24 header, 333337, 1 bottom, 4 inset and gap, semibold. Rows 20, sides 8, gap 4. Values dim, 4 before | 24 and 20 at unit zoom, 16 title icon, 4 and 8 insets, dim value. Small zoom hides text | `graph.rs:1054`, `graph.rs:1108` |
 | `.np` | Port | Circle 10 at y + 5, rim 2, document centre | 10 visible, rim 2, 20 hit box, wire 1.5 at rest | `graph.rs:25`, `graph.rs:1002` |
 
 ### Comparison sheet
@@ -399,7 +403,7 @@ bar can open the same rows from its **Preview settings** button.
 | Thing | Time |
 |---|---|
 | Hover on, off | 0, 80 ms |
-| Tooltip | after 400 ms, whole at once |
+| Tooltip | after 500 ms, whole at once |
 | Menu, popup, drop-down, and the highlight in them | 0 |
 | Section folds | 100 ms |
 | Pane docks | 120 ms |
@@ -419,7 +423,7 @@ Disabled commands keep their explanation and cannot take the highlight.
 
 | Gesture | Does |
 |---|---|
-| Hover | Shows the hover face at once and the tooltip after 400 ms. The next tooltip in the same group shows at once. A row of a menu or a list has its sentence in the status bar at once, and no tooltip |
+| Hover | Shows the hover face at once and the tooltip after 500 ms. The next tooltip in the same group shows at once. A row of a menu or a list has its sentence in the status bar at once, and no tooltip |
 | Click | Selects, and gives that pane the keyboard |
 | Double click | Opens the thing: a tag in a tab, a name for renaming, a group for editing inside it |
 | Right click | Selects what is under the pointer if it was not selected, then opens its menu |
@@ -560,11 +564,19 @@ painted rows, allowing for the depth of the arrow, icon and name.
 
 ## Tooltips
 
-| Line | Holds |
+A tooltip is one plain line in one weight and one ink, as in Visual Studio 2012
+(`tips::said`): no title, no key plate, no gradient and no shadow.
+
+| Part | Its tooltip |
 |---|---|
-| 1 | The name, in semibold |
-| 2 | What it does, in one plain sentence |
-| 3 | Its shortcut, its limits and unit, or why it is off |
+| On, with a key | `Save the level (⌘S)`: what it does, or its name, then its keys as the system writes them |
+| Off | `Building: open a level first`: its name, then why |
+| With more to say | The same line, and its limits, unit or longer explanation wrapped under it in the same ink |
+| With its words on it in full, no key, no limits and on | None. The status bar says what it does (`Tip::written`) |
+
+Buttons with words, segments and every kind of tab say that their words are on
+them. Words cut short with a … are not in full (`tips::cut_short`), so the
+tooltip has them.
 
 A row of a menu, a drop-down or a list has no tooltip, which would lie over
 its neighbours. The status bar says what it does, or why it is off, while it is
@@ -573,8 +585,8 @@ name, which the list may have cut. A menu row's shortcut is at the right of the
 row and nowhere else. In a dialog, which lies over the status bar, and for a row
 with a picture, the tooltip stands beside the row.
 
-A tooltip is opaque and stands 4 clear of its part: under it, else over it, else
-at its side (`tips::place`). In a popup it stands beside the whole popup. Only a
+A tooltip is opaque and stands at the pointer's lower right, 4 clear of its part:
+under it, else over it, else at its side (`tips::place`). In a popup it stands beside the whole popup. Only a
 part 240 or more both ways, a picture or a page, has it by the pointer.
 
 A tag reference's tooltip adds a picture and the full path. `tips::last` adds context to the last item,
@@ -590,7 +602,7 @@ context, `tips::told`, `tips::told_key` and `tips::says` add it to the item.
 `view_head::page_header_told` gives each header command its explanation
 and shortcut.
 
-The words on the control are the tooltip's name. A control that shows only an
+The words on the control are the tip's name. A control that shows only an
 icon or a value starts `does` with a name and a colon: `Search: shows only the
 maps with these letters`. A value bar adds its range, and a control that is off
 adds why.
@@ -754,7 +766,7 @@ the Devices page and the VR page.
 
 | Part | Takes | Draws |
 |---|---|---|
-| `Model::new(kind, code).plate(ui, fonts, at, [w, h], bright)` | The kind of device and its exact model code | Its picture whole, in its own proportions, on a soft lighter plate; `bright` under 1 for one that is away |
+| `Model::new(kind, code).plate(ui, fonts, at, [w, h], bright)` | The kind of device and its exact model code | Its picture whole, in its own proportions, on a flat lighter plate; `bright` under 1 for one that is away |
 | With no picture of that very model | | The maker's mark on the same plate. Never another model's picture, and never a drawing |
 | `stages::line(ui, id, stops, width)` | A name, a time and a `Mark` for each stage | Something under way as a line of ticks. In a narrow place only the stage that matters has its words |
 | `Button::big()` | | The one large button of a page |
@@ -783,7 +795,7 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `said` | A line about what is picked, after an icon, in a chip at the foot on the left |
 | `divide`, `level`, `scale`, `title` | Two pictures of one thing with a line between them, 3 wide and 14 to hit: upright with the name of each at its top, or level with the name of the lower one on it. `on_line` and `on_level` say whether the pointer takes it, `along` and `down` where to. On an easel the lower picture is `easel::Mark::Under`. What a picture's colours go from and to, in a chip at the foot on the left. What it is a picture of, at the top on the left |
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
-| `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
+| `hint`, `facts`, `count` | Flat chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
 ## A run
 
@@ -1343,7 +1355,7 @@ renders the kit at 2× and writes `studio-frame-shots/system-2x.png` under
 the system temporary directory. Four strips meet at section boundaries.
 Compare at native size with `system.png`. Both images are 2880 × 9080.
 The fixture uses the kit’s fallback icons for missing photographs and a
-sample ground behind the glass. The timeline and graph use live controls.
+sample ground behind the plates. The timeline and graph use live controls.
 
 `studio_kit_layout_matches_drawing_at_both_scales` reads ImGui item rectangles
 and the image quads in the window draw list at 1× and 2×. It checks button
@@ -1366,6 +1378,9 @@ The other 2× fixtures use the same directory and keep the 1× files.
 - `ui/kit/raw.rs` counts raw strokes, words, progress bars, same-line
   placement and next-item widths. Each line in `ui/kit/raw_counts.txt`
   gives the file's remaining count and its reason. The count may only fall.
+- `only_a_ramp_of_values_is_drawn_as_one` in the same file names the files that
+  may draw one colour running into another, and `no_face_has_two_colours`
+  refuses a pair of colours for a face in `tokens.rs` and `theme.rs`.
 - `the_kit_and_screens_share_one_palette` checks the kit too. It rejects
   literal colour arrays, constructors and direct ImGui colour calls.
   `ui/kit/raw_colour_counts.txt` records the remaining data arrays and

@@ -50,7 +50,7 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 | Focus | A 2 pt inset accent outline follows the control’s radius |
 | Baseline | Plain text beside a control sits on the control's text line: a painted control up to 28 pt high gives its line the baseline a framed widget gives (`kit::touch::touch`), and a row that starts with plain text calls `align_text_to_frame_padding`. A link beside a heading is centred on the heading's line |
 | Radius | Tag data wells and their focus rings have square corners. For the other controls, see [Surfaces and controls](frame-content.md#surfaces-and-controls) |
-| Floating surfaces | A menu and a drop-down list have rows that reach the 1 pt border on every side, so no strip inside it belongs to no row. A tooltip has 8 pt inside |
+| Floating surfaces | A menu and a drop-down list have rows that reach the 1 pt border on every side, so no strip inside it belongs to no row. A tooltip has 6 by 3 pt inside |
 
 ## Menus
 
@@ -242,7 +242,7 @@ has no picture (`theme/welcome.rs`), never a lone glyph. [Home](design/start.md)
 | Part | Rule | Tokens |
 |---|---|---|
 | Card | A square card with a 16:9 picture on top (`welcome::cover`; at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill for its note | `CARD_*` |
-| Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. The tone is its game and mode: Halo 2 blue and bronze, Halo 1 teal and olive, Halo 3 violet and rose, slate for anything else. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
+| Poster | One flat tone, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20. The tone is its game and mode: Halo 2 blue and bronze, Halo 1 teal and olive, Halo 3 violet and rose, slate for anything else. White on it keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
 | Heading | Tracked faint capitals in caption, then a hairline to the column's edge, or to a caption link in the accent at its end | `TRACKING` |
 
 ## Who has the keys
@@ -361,7 +361,7 @@ The timings are the constants `theme::ANIM_*`, in seconds.
 | A switch's thumb and track | slides and cross-fades | 0.12 (`ANIM_SWITCH`) |
 | A fold's chevron | turns; the body appears at once | 0.10 (`ANIM_FOLD`) |
 | A popup, a menu | opens and closes at once, at full strength; its highlight does not fade | 0 |
-| A tooltip | opens whole 0.4 s into a hover; a neighbour's within 0.3 s swaps in at once | 0.4 (`TOOLTIP_DELAY`, `TOOLTIP_SWAP`) |
+| A tooltip | opens whole 0.5 s into a hover; a neighbour's within 0.3 s swaps in at once | 0.5 (`TOOLTIP_DELAY`, `TOOLTIP_SWAP`) |
 | A preview's picture or waveform | fades in over its skeleton, same rectangle | 0.12 (`ANIM_PREVIEW`) |
 | A load's spinner (`states::loading`) | shows only once the load has run 0.15 s: a short load never flashes it | 0.15 (`states::LOADING_SHOW`) |
 | A keyboard focus ring | fades in | 0.08 (`ANIM_FOCUS`) |
@@ -395,7 +395,7 @@ The shared controls draw through it:
 
 | Control | What eases |
 |---|---|
-| `paint_face` (buttons of every kind, icon, toggle and rail buttons, chips, field buttons, map cards) | fill and border, rest to hover to press; the drop edge goes as it is pressed |
+| `paint_face` (buttons of every kind, icon, toggle and rail buttons, chips, field buttons, map cards) | fill and border, rest to hover to press |
 | button, icon, tool, search and menu-button labels | ink, `DIM` to `TEXT` |
 | `tree_row`, `tree_node`, folds, the drawer's `Row` | row fill, hover and press |
 | tabs (`tab_face`, the drawer's strip) | hover fill and ink; the underline slides (`slid_span`) |

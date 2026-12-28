@@ -100,7 +100,7 @@ clears a brush mix. Paint pieces opens Paint.
 | Right click | Open, go to it, play from here, copy, duplicate, delete, drop to the ground, group, swap for, find what uses it |
 | Middle drag, wheel | Pans, zooms on the pointer |
 | F, Home | Goes to the selection, to the whole level |
-| Hover | A thin outline and its name after 400 ms |
+| Hover | A thin outline and its name after 500 ms |
 | Z | Lights off and on |
 | End | Drops the selection to the surface under it |
 | Escape | The drag, then the selection, then the outlines of a tag's uses, then back to Select. With the pointer over the level it is the tool's, even while a pane has the keyboard |
