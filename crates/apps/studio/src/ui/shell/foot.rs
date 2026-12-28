@@ -166,19 +166,21 @@ impl Studio {
             }
         }
         let view = self.play.play.displayed_link(app);
-        let mut state = view.in_short(self.play.play.rest(app), |map| app.name_of_map(map));
-        if let Some(more) = view.issue_summary() {
-            state = format!("{state}, {more}");
-        }
+        let state = view.in_short(self.play.play.rest(app), |map| app.name_of_map(map));
         let link_width = if compact { size::FACT_LABEL[1] + space::WORD } else { WORDS_MAX };
         let does = "The running game: pause it, step it, follow its aim, send it your edits";
+        let mut tip = view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned());
+        if let Some(summary) = view.issue_summary() {
+            tip.push('\n');
+            tip.push_str(&summary);
+        }
         cells.push(Cell {
             icon: match view.tone {
                 LinkTone::Warn => Some(Icon::Warning),
                 LinkTone::Error => Some(Icon::Error),
                 _ => None,
             },
-            ..Cell::new(Does::Game, "link-pill", crate::ui::kit::words::fit(ui, &one_line(&state), link_width), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
+            ..Cell::new(Does::Game, "link-pill", crate::ui::kit::words::fit(ui, &one_line(&state), link_width), tip)
         });
         // Every information line is already in the log. Connection details
         // belong there, with the short connection state in the game cell.
