@@ -218,3 +218,26 @@ fn a_documents_count_is_the_list_narrowed_to_its_asset() {
     // The slash form names the same asset.
     assert_eq!(app.asset_problems(&asset.replace('\\', "/")).len(), 1);
 }
+
+/// What the running game says has a count, a time and a place in
+/// `problems.list`, and a note of the program's does not raise the badge.
+#[test]
+fn a_row_of_the_running_game_says_how_often_and_where() {
+    use super::problems::{Problem, Problems, Seen};
+    let row = |code: &str, severity| Problem {
+        source: super::game_says::AREA, area: super::game_says::AREA.into(), code: code.into(), severity,
+        message: "It has no material".into(), target: "warthog".into(), path: None,
+        asset: Some("tag:vehi:x\\warthog".into()), tool: None, field: None, at: None,
+    };
+    let mut problems = Problems::default();
+    problems.replace_rows(super::game_says::AREA, vec![row("game.1", Severity::Warning), row("game.2", Severity::Note)]);
+    problems.seen.insert("game.1".into(), Seen {
+        times: 24, first: Some(3.5), kind: "model", position: Some([1.0, 2.0, 3.0]), said: "raw".into(), line: None,
+    });
+    let json = problems.json(Some("game"));
+    let first = &json["problems"][0];
+    assert_eq!((&first["times"], &first["first_seen"], &first["position"][2]), (&24.into(), &3.5.into(), &3.0.into()));
+    assert!(first.get("script").is_none(), "an unknown is left out, not made up");
+    assert!(json["problems"][1].get("times").is_none());
+    assert_eq!((problems.badge(), json["counts"]["by_source"]["game"].clone()), ((1, Severity::Warning), 2.into()));
+}
