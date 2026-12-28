@@ -21,15 +21,15 @@ Switch: none.
 | Camera | The last cut at or before the frame takes effect. Suggested shots fit the cast in the requested aspect. Follow uses the person's current position. Manual motion and shake use cinematic camera conventions. |
 | Lettering and fades | The subtitle switch can be set for a film or line. The frame carries active words independently of subtitling. Explicit fades interpolate between two opacities. A transition through black peaks at its cut. |
 
-The window gives the export's first and last times. Shots, actions and cues
-use timeline seconds. Word and mouth times start at their line. Authored
-spans include their start. At the end, the next span can begin without overlap.
+The export window, shots, actions and cues use timeline seconds. Word and
+mouth times use seconds from their line's start. An authored span includes
+its start and leaves its end to the next span.
 
 ## Interfaces
 
 | Entry point | Contract |
 |---|---|
-| `starting_film` | New cast entries, placed in stage space. Walk and dance use the chosen person's existing clip. |
+| `starting_film` | New cast entries, placed in stage space. One person walks to a mark while the others wait, or the whole cast dances using their chosen clips. |
 | `dance_to_music` | Add selected local music and time each dancer's cycle to its beat using the Sound editor's tempo. The beat and each cast member's cycle length come from the selected assets. |
 | `suggested_shots` | Eight candidates at a time. Each keeps its framing rule when lens, focus, shake or movement are edited. |
 | `cut_for_me` | A camera per line in the export window, aimed at the speaker. Consecutive lines use alternating framings. |
