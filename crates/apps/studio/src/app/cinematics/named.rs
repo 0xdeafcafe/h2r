@@ -25,7 +25,10 @@ const PERSON: i16 = 0;
 /// The `unic` tag the cutscene titles have their words in.
 const TITLE_WORDS: usize = 0x200;
 /// As much of the scenario as this reads.
-const NEED: usize = TITLE_WORDS + 8;
+fn need() -> usize {
+    let lists = blocks().flat_map(|b| [b.rows.0, b.palette.0]);
+    lists.chain([NAMES.0, level::TITLES.0, TITLE_WORDS]).max().unwrap_or_default() + 8
+}
 
 /// Where the placements of a type are in the scenario, and their palette.
 #[derive(Clone, Copy, Debug)]
@@ -111,11 +114,12 @@ fn blocks() -> impl Iterator<Item = Block> {
 /// The start of the scenario tag, as much as this needs of it.
 fn header<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<u8>, String> {
     let at = map.scenario().ok_or("the map has no scenario")?.location.ok_or("the scenario has no tag data")?;
-    if (at.size as usize) < NEED {
+    let need = need();
+    if (at.size as usize) < need {
         return Err("the scenario header is truncated".to_owned());
     }
     let offset = at.file_offset().map_err(|e| e.to_string())?;
-    map.read_file_range(offset, NEED as u64).map_err(|e| e.to_string())
+    map.read_file_range(offset, need as u64).map_err(|e| e.to_string())
 }
 
 /// Every named object of the level that is placed.
@@ -164,6 +168,14 @@ pub fn titles<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<TitleWords>, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enough_of_the_level_is_read_for_every_list_that_is_looked_in() {
+        for block in blocks() {
+            assert!(block.rows.0 + 8 <= need() && block.palette.0 + 8 <= need(), "type {}", block.object_type);
+        }
+        assert!(TITLE_WORDS + 8 <= need());
+    }
 
     #[test]
     fn a_name_leads_to_its_placement_and_what_it_is() {

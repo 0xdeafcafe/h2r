@@ -235,7 +235,7 @@ fn persist(
         if !same_target(&old, authored) {
             return Err(conflict());
         }
-    } else if path_metadata(&file)?.is_some() {
+    } else if path_metadata(&file)?.is_some() && !left_behind(&file, authored)? {
         return Err(Refused(format!("{} already exists", file.display())));
     }
 
@@ -287,6 +287,13 @@ fn persist(
         ));
     }
     Ok(index)
+}
+
+/// Whether `file`, which no item of the package names, is this clip as it was
+/// before it was taken out of the package: the item goes, its file stays.
+fn left_behind(file: &Path, authored: &Source) -> Result<bool, CopyRefusal> {
+    let old = read_optional(file)?;
+    Ok(old.is_some_and(|old| Source::parse(&old).is_ok_and(|old| same_target(&old, authored))))
 }
 
 fn same_target(old: &Source, new: &Source) -> bool {

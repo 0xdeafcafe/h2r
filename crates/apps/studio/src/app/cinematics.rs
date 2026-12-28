@@ -912,8 +912,11 @@ fn elements<R: std::io::Read + std::io::Seek>(
     header: &[u8],
     field: (usize, usize),
 ) -> Result<(u32, Vec<Vec<u8>>), String> {
-    let word = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().expect("four bytes"));
-    let (count, address) = (word(field.0) as usize, word(field.0 + 4));
+    let word = |at: usize| {
+        let bytes = header.get(at..at + 4).and_then(|b| b.try_into().ok());
+        bytes.map(u32::from_le_bytes).ok_or_else(|| format!("the scenario's header ends before its block at +{:#x}", field.0))
+    };
+    let (count, address) = (word(field.0)? as usize, word(field.0 + 4)?);
     if count == 0 {
         return Ok((0, Vec::new()));
     }

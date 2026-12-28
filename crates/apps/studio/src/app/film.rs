@@ -369,8 +369,12 @@ impl App {
     fn film_of(&self, draft: &Draft) -> Result<Film, String> {
         let found = &self.film.found;
         let cast: Vec<Person> = draft.who.iter().filter_map(|model| found.person(model)).map(|b| b.cast().person(0, short_film::Place::default())).collect();
+        // Whoever is missing may be in a level still to be read.
+        if found.reading() && !draft.chosen && cast.len() < 2 && draft.what != Starter::Nothing {
+            return Err("Reading who is on the disc".to_owned());
+        }
         if cast.is_empty() && draft.what != Starter::Nothing {
-            return Err(if found.reading() { "Reading who is on the disc" } else { "Pick someone to be in it" }.to_owned());
+            return Err("Pick someone to be in it".to_owned());
         }
         let name = if draft.name.trim().is_empty() { "film" } else { draft.name.trim() };
         short_film::starting_film(draft.what, name, draft.seconds, draft.backdrop.clone(), cast)
