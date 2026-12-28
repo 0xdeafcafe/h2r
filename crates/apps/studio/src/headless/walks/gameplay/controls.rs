@@ -40,11 +40,16 @@ fn cursor_hot_spot() -> Result<()> {
         let mut mouse = start;
         let mut keys = start;
         w.step("mouse", |w| {
-            w.click(CURSOR)?;
+            // The stock cursor is baked around (8, 8). Keep both the click
+            // and the subsequent Right nudge within its unclipped range.
+            let [l, t, r, b] = w.gameplay_rect(CURSOR)?;
+            let x = (r - l) * 12.5 / 128.0;
+            let y = (b - t) * 13.5 / 128.0;
+            w.click(&format!("{CURSOR}@{x},{y}"))?;
             mouse = w.app.controls.cursor_set().hot;
             ensure!(
-                mouse[0] != start[0] && mouse[0] == mouse[1],
-                "the linked hot spots did not move together"
+                mouse == [[12, 13]; 2] && mouse != start,
+                "The linked hot spots did not move to (12, 13): {mouse:?}"
             );
             w.gameplay_park()
         });
