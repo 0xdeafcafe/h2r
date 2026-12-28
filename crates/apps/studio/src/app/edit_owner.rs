@@ -235,7 +235,7 @@ impl App {
                     if self.blockout.takes_undo() {
                         return (self.blockout.can_undo(), self.blockout.can_redo());
                     }
-                    if self.modeling.session.active.is_some() {
+                    if self.geometry_takes_undo() {
                         let g = &self.modeling.session;
                         return (g.can_undo(), g.can_redo());
                     }
