@@ -20,12 +20,13 @@ use crate::app::model_view::SetupEdit;
 use crate::app::modeling::ModelAction;
 use crate::app::rig::bones::BoneEdit;
 use crate::app::{Action, App, tag_api};
-use crate::ui::kit::button::{Button, Tone, check};
+use crate::ui::kit::button::{Button, Tone, Tool, check};
 use crate::ui::kit::field::{Change, Combo, Vector};
-use crate::ui::kit::form::band;
+use crate::ui::kit::form::{Property, band, band_with, layout};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::{menu, popup_anchor};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 
 /// What is typed or dragged in Place is one step of Undo.
@@ -64,6 +65,22 @@ impl State {
         open
     }
 
+    fn menu_band(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, popup: &str) -> bool {
+        let mut open = self.open.get(id).copied().unwrap_or(true);
+        if band_with(ui, id, words, note, &mut open, size::TOOL, || {
+            if Tool::new(popup, Icon::More, "More", "Shows the other controls for this group").show(ui) {
+                menu::open_below(ui, popup, false);
+            }
+        }) {
+            self.open.insert(id, open);
+        }
+        if ui.is_popup_open(popup) {
+            let width = size::RIGHT.0.min(ui.io().display_size()[0]);
+            popup_anchor::next_popup_size([width, 0.0], [width, f32::MAX]);
+        }
+        open
+    }
+
     fn read(&mut self, app: &App, mode: TagId) -> Rc<Read> {
         let key = (app.shown_tags().rev(), mode);
         if let Some((at, read)) = &self.read
@@ -93,14 +110,6 @@ fn material(mesh: &Mesh) -> Option<Option<u16>> {
     let faces: Vec<FaceId> = mesh.selection().faces().filter(|&f| mesh.is_face(f)).collect();
     let first = mesh.face_material(*faces.first()?);
     Some(faces.iter().all(|f| mesh.face_material(*f) == first).then_some(first))
-}
-
-/// A row of buttons at the pane's edge.
-fn buttons(ui: &Ui, draw: impl FnOnce()) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    draw();
-    end_at(ui, [x, (y + size::button() + space::icon()).max(ui.item_rect_max()[1]) + space::word()]);
 }
 
 impl Shape {
@@ -133,14 +142,29 @@ impl Shape {
         self.place(cx, &now);
         let op = self.op;
         let done = self.again(cx.app, now.target).is_some_and(|(done, _)| done == op);
-        if self.side.band(ui, "shape-op", op.words(), if done { "done" } else { "" }, true) {
+        let note = if done { "done" } else { "" };
+        if self.side.menu_band(ui, "shape-op", op.words(), note, "shape-operations") {
             self.operation(cx, &now, op);
+        }
+        if let Some(_popup) = menu::popup(ui, "shape-operations") {
+            let words = Op::ALL.map(Op::words);
+            let on = Op::ALL.iter().position(|o| *o == op).unwrap_or_default();
+            let tip = Tip::new("Do", "What is done to what is picked");
+            property(ui, "shape-do", tip, "", None, |w| {
+                if let Some(n) = Combo::new("shape-do-field", tip, op.words(), w).choose(ui, &words, on) {
+                    self.op = Op::ALL[n];
+                    ui.close_current_popup();
+                }
+            });
         }
         let read = self.side.read(cx.app, now.target.tag);
         self.material(cx, &now, &read);
-        if self.side.band(ui, "shape-part", "This part", &now.part, true) {
+        if self.side.menu_band(ui, "shape-part", "This part", "", "shape-lods") {
             self.which(cx, f, desk, Some(&now));
             self.part_of(cx, &now, &read);
+        }
+        if let Some(_popup) = menu::popup(ui, "shape-lods") {
+            self.lower_lods(cx, &now);
         }
         self.smooth(cx, &now);
         self.checks(cx, &now);
@@ -149,26 +173,43 @@ impl Shape {
     /// Where what is picked is.
     fn place(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
         let ui = cx.ui;
-        if !self.side.band(ui, "shape-place", "Place", "", true) {
-            return;
-        }
+        let open = self.side.menu_band(ui, "shape-place", "Place", "", "shape-place-more");
         let mesh = &now.mesh;
         let (Some(at), Some(pivot)) = (mesh_tool::selection_centre(mesh), self.stands(mesh)) else {
-            return words_in(ui, "Pick points, edges or faces in the picture to move them.");
+            if let Some(_popup) = menu::popup(ui, "shape-place-more") {
+                words_in(ui, "Pick points, edges or faces in the picture to size them.");
+            }
+            if open {
+                words_in(ui, "Pick points, edges or faces in the picture to move them.");
+            }
+            return;
         };
+        if let Some(_popup) = menu::popup(ui, "shape-place-more") {
+            let mut sized = None;
+            let tip = Tip::new("Size", "Makes what is picked this much of its size. It is 100% again after");
+            property(ui, "shape-sized", tip, "", None, |w| {
+                sized = self.draft.number(ui, "shape-sized-field", tip, 100.0, w, |n| n.step(0.5, 1).unit("%").ends([1.0, 1000.0]));
+            });
+            if let Some(v) = sized {
+                step(cx, now.target, self.mapped(mesh, Affine::scale([v / 100.0; 3]), pivot));
+            }
+        }
+        if !open {
+            return;
+        }
         let vector = |id, tip, w, speed, decimals, unit| Vector { id, tip, width: w, speed, decimals, unit, steers: false, change: Change::None, off: None };
         let mut asked = Vec::new();
         let mut to = at;
         let tip = Tip::new("Move", "Where the middle of what is picked is, in units");
         property(ui, "shape-at", tip, "", None, |w| {
-            if vector("shape-at-field", tip, w, 0.002, 3, "").show(ui, &mut to).changed {
+            if vector("shape-at-field", tip, w, 0.002, 2, "").show(ui, &mut to).changed {
                 asked = self.mapped(mesh, Affine::translate(math::sub(to, at)), [0.0; 3]);
             }
         });
         let mut turned = self.side.turned;
         let tip = Tip::new("Turn", "Turns what is picked by this much, round each axis");
         property(ui, "shape-turned", tip, "", None, |w| {
-            if vector("shape-turned-field", tip, w, 0.5, 1, "\u{b0}").show(ui, &mut turned).changed
+            if vector("shape-turned-field", tip, w, 0.5, 1, "").show(ui, &mut turned).changed
                 && let Some(k) = (0..3).find(|&k| turned[k] != self.side.turned[k])
             {
                 let mut axis = [0.0; 3];
@@ -184,36 +225,16 @@ impl Shape {
             (self.side.placing, self.side.turned) = (false, [0.0; 3]);
             cx.actions.push(Action::Model(ModelAction::Seal));
         }
-        let mut sized = None;
-        let tip = Tip::new("Size", "Makes what is picked this much of its size. It is 100% again after");
-        property(ui, "shape-sized", tip, "", None, |w| {
-            sized = self.draft.number(ui, "shape-sized-field", tip, 100.0, w, |n| n.step(0.5, 1).unit("%").ends([1.0, 1000.0]));
-        });
-        if let Some(v) = sized {
-            step(cx, now.target, self.mapped(mesh, Affine::scale([v / 100.0; 3]), pivot));
-        }
     }
 
     /// Which operation, its numbers, and the button that does it.
     fn operation(&mut self, cx: &mut Cx<'_, '_>, now: &Now, op: Op) {
         let ui = cx.ui;
-        let words = Op::ALL.map(Op::words);
-        let on = Op::ALL.iter().position(|o| *o == op).unwrap_or_default();
-        let mut other = None;
-        let tip = Tip::new("Do", "What is done to what is picked");
-        property(ui, "shape-do", tip, "", None, |w| other = Combo::new("shape-do-field", tip, op.words(), w).choose(ui, &words, on));
-        if let Some(n) = other {
-            self.op = Op::ALL[n];
-            return;
-        }
         self.numbers_of(cx, now, op);
         let off = op.off(&now.mesh, None);
-        let mut pressed = false;
-        buttons(ui, || {
-            let button = Button::new("shape-do-it", op.words(), op.does()).tone(Tone::Primary).off(off);
-            pressed = op.key().map_or(button, |k| button.key(Bound::Own(k))).show(ui);
-        });
-        if pressed {
+        let button = Button::new("shape-do-it", op.words(), op.does()).tone(Tone::Primary).off(off);
+        let button = op.key().map_or(button, |k| button.key(Bound::Own(k)));
+        if layout::action_row(ui, size::LABEL_W + space::tab(), |row| row.show(button)) {
             self.near = None;
             self.run(cx, now, op);
         }
@@ -233,7 +254,7 @@ impl Shape {
             property(ui, &id, tip, "", None, |w| {
                 let draft = &mut self.draft;
                 let v = match f.look {
-                    Look::Length { back } => draft.number(ui, &field, tip, v, w, |n| n.step(length, 3).unit("units").ends([if back { -100.0 } else { 0.0 }, 100.0])),
+                    Look::Length { back } => draft.number(ui, &field, tip, v, w, |n| n.step(length, if op == Op::Pull { 2 } else { 3 }).unit("units").ends([if back { -100.0 } else { 0.0 }, 100.0])),
                     Look::Percent(ends) => draft.number(ui, &field, tip, v * 100.0, w, |n| n.step(0.5, 0).unit("%").ends(ends)).map(|v| v / 100.0),
                     Look::Count(ends) => draft.number(ui, &field, tip, v, w, |n| n.step(0.1, 0).ends(ends)).map(f32::round),
                     Look::Degrees(ends) => draft.number(ui, &field, tip, v, w, |n| n.step(0.5, 0).unit("\u{b0}").ends(ends)),
@@ -269,13 +290,16 @@ impl Shape {
         let shown = names.get(on).copied().unwrap_or(if of.is_some() { "Several" } else { "None" });
         let mut to = None;
         let tip = Tip::new("Made of", "The faces picked get this. The model's own materials are offered; Looks changes what each of them is");
-        property(ui, "shape-made-of", tip, "", off, |w| to = Combo::new("shape-made-of-field", tip, shown, w).off(off).choose(ui, &names, on));
+        property(ui, "shape-made-of", Tip::new("", tip.does), "", off, |w| {
+            to = Combo::new("shape-made-of-field", tip, shown, w).icon(Icon::Material).off(off).choose(ui, &names, on);
+        });
         if let Some(material) = to.and_then(|n| u16::try_from(n).ok()) {
             step(cx, now.target, vec![MeshOp::SetMaterial { material }]);
         }
         let (mut again, mut open) = (false, false);
-        buttons(ui, || {
-            crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+        let tip = Tip::new("Wrap", "How the picture sits on the faces");
+        Property { id: "shape-wrap-actions", tip, fixed: true, ..Property::default() }.show(ui, |_, _| {
+            crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
                 again = row.show(Button::new("shape-unwrap", "Unwrap", Op::Unwrap.does()).off(off));
                 open = row.show(Button::new("shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4"));
             });
@@ -334,6 +358,10 @@ impl Shape {
         }
         let tip = Tip::new("Seen from", "The level draws a plainer copy from further away. This is the one you change");
         property(ui, "shape-seen-from", tip, "", None, |w| self.seen_from(cx, "shape-seen-row", w));
+    }
+
+    fn lower_lods(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
+        let ui = cx.ui;
         let further = now.sections.len() > now.copy + 1;
         let off = (!further).then_some("There is no copy for further away");
         let tip = Tip::new("Further away", "This one is drawn from further away too, in place of the plainer copies");
@@ -343,9 +371,7 @@ impl Shape {
                 cx.actions.push(Action::Model(ModelAction::UseForLowerLods { target: now.target, on }));
             }
         });
-        let mut make = false;
-        buttons(ui, || make = act(ui, "shape-make-lower", "Make the plainer copies", "Fills every copy for further away with this one, each with half the faces of the one before", off));
-        if make {
+        if act(ui, "shape-make-lower", "Make the plainer copies", "Fills every copy for further away with this one, each with half the faces of the one before", off) {
             cx.actions.push(Action::Model(ModelAction::AutoLowerLods { target: now.target, ratios: DEFAULT_LOD_RATIOS.to_vec() }));
         }
     }
@@ -360,9 +386,7 @@ impl Shape {
         }
         self.numbers_of(cx, now, Op::Smooth);
         let off = Op::Smooth.off(&now.mesh, None);
-        let mut pressed = false;
-        buttons(ui, || pressed = act(ui, "shape-smooth-it", "Smooth", Op::Smooth.does(), off));
-        if pressed {
+        if layout::action_row(ui, size::LABEL_W + space::tab(), |row| row.show(Button::new("shape-smooth-it", "Smooth", Op::Smooth.does()).off(off))) {
             self.run(cx, now, Op::Smooth);
         }
     }

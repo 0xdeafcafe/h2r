@@ -41,7 +41,7 @@ use crate::ui::shell::{Cell, Cx};
 
 pub(super) use self::hand::{ARM, Eye};
 
-const ABOUT_W: f32 = 104.0;
+const ABOUT_W: f32 = 88.0;
 const BRUSH_W: f32 = 64.0;
 
 /// What a press on the picture does.
@@ -424,6 +424,9 @@ impl Shape {
         if Tool::new("shape-both", Icon::Mirror, "Both sides", does).switch(self.both).off(off).show(ui) {
             self.both = !self.both;
         }
+        bar::next(ui);
+        bar::word(ui, "Seen from");
+        bar::centred(ui, size::FIELD, || self.seen_from(cx, "shape-seen", ABOUT_W));
     }
 
     /// Which copy, by distance, is in hand.
