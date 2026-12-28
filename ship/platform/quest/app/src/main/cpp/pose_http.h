@@ -25,6 +25,7 @@ struct pose_http_response {
     bool panel_valid;
     float panel[12];
     struct cursor_settings cursor;
+    struct cursor_art art; // caller frees art.png after a successful read
     char error[256];
 };
 
@@ -66,6 +67,17 @@ static inline bool pose_http_read_response(pose_http_line_fn read_line,
                 out->rumble[0] = left > 65535 ? 65535 : (uint16_t)left;
                 out->rumble[1] = right > 65535 ? 65535 : (uint16_t)right;
             }
+        } else if (strncasecmp(line, "x-h2-cursor-art:", 16) == 0) {
+            unsigned mode, r, g, b, split;
+            char extra;
+            if (out->art.changed ||
+                sscanf(line + 16, " %1u,%3u,%3u,%3u,%5u %c",
+                       &mode, &r, &g, &b, &split, &extra) != 5 ||
+                mode > CURSOR_PICTURE || r > 255 || g > 255 || b > 255)
+                return false;
+            out->art = (struct cursor_art){
+                .changed = true, .mode = (enum cursor_mode)mode,
+                .rgb = {(uint8_t)r, (uint8_t)g, (uint8_t)b}, .rest = split};
         } else if (strncasecmp(line, "x-h2-cursor:", 12) == 0) {
             struct cursor_settings c = {0};
             unsigned species;
@@ -88,6 +100,26 @@ static inline bool pose_http_read_response(pose_http_line_fn read_line,
                 out->panel_valid = true;
             }
         }
+    }
+
+    if (out->art.changed) {
+        if (out->art.mode != CURSOR_PICTURE)
+            return out->status == 204 && !body_len && !out->art.rest;
+        // Check both lengths before allocating. A broken response closes
+        // the connection, so a reconnect requests both pictures afresh.
+        const size_t limit = 96 * 1024;
+        size_t length = (size_t)body_len;
+        if (out->status != 200 || out->art.rest == 0 || out->art.rest > limit ||
+            length <= out->art.rest || length - out->art.rest > limit)
+            return false;
+        uint8_t *png = malloc(length);
+        if (!png || read_bytes(ctx, png, length) != (ssize_t)length) {
+            free(png);
+            return false;
+        }
+        out->art.png = png;
+        out->art.pressed = length - out->art.rest;
+        return true;
     }
 
     long remaining = body_len;
