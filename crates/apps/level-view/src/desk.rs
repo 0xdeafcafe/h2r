@@ -37,7 +37,8 @@ pub struct Progress {
     pub shown: Option<u64>,
 }
 
-/// A renderer of a level. None of these waits for a reader, a program or
+/// A renderer of a level. None but [`Drawing::bsp_frame`], which makes
+/// a renderer of its own at its first call, waits for a reader, a program or
 /// the GPU.
 pub trait Drawing: Send {
     /// Takes in what is wanted and what was read of it. True when the picture
@@ -52,11 +53,6 @@ pub trait Drawing: Send {
     /// Lets go of what only a reader needs, by now or at once. Returns when
     /// to ask again.
     fn let_go(&mut self, now: Instant, at_once: bool) -> Option<Instant>;
-
-    /// Whether [`Drawing::bsp_frame`] has what it draws with.
-    fn can_draw_bsp(&mut self) -> bool {
-        true
-    }
 
     /// One structure by itself, in a texture the next one is drawn over.
     fn bsp_frame(&mut self, _: &Wanted, _: &BspPicture) -> Result<(wgpu::Texture, (u32, u32)), String> {
@@ -195,11 +191,6 @@ impl Desk {
     /// How long drawing the last frame held its caller.
     pub fn took(&self) -> Duration {
         self.took
-    }
-
-    /// Whether a picture of one structure can be drawn by now.
-    pub fn can_draw_bsp(&mut self) -> bool {
-        self.drawing.can_draw_bsp()
     }
 
     /// Draws one structure by itself. Its pixels are read before the next one

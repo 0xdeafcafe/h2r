@@ -619,8 +619,6 @@ pub struct Level {
     easel: Option<Easel>,
     /// Draws the pictures of single structures, once one was asked for.
     postcard: Option<LevelPicture>,
-    /// `backstage` makes `postcard`.
-    making_postcard: bool,
     ground: SharedGround,
     bodies: SharedBodies,
     /// How many of `bodies` were drawn and which were not, as last told.
@@ -668,7 +666,6 @@ impl Level {
             backstage,
             easel: None,
             postcard: None,
-            making_postcard: false,
             ground,
             bodies,
             ran: Default::default(),
@@ -751,10 +748,6 @@ impl Level {
     /// on show.
     fn hear(&mut self, word: Word) -> bool {
         match word {
-            Word::Postcard(picture) => {
-                self.postcard = Some(picture);
-                false
-            }
             // As if this thread had drawn it: whoever minds this one minds
             // that one too.
             Word::Broke(panic) => std::panic::resume_unwind(panic),
@@ -1039,15 +1032,6 @@ impl Level {
         lock(&self.ground).is_reading()
     }
 
-    /// Whether [`Level::bsp_frame`] has its renderer, which is made behind
-    /// the frame on show from the first time this is asked.
-    pub fn can_draw_bsp(&mut self) -> bool {
-        if self.postcard.is_none() && !std::mem::replace(&mut self.making_postcard, true) {
-            self.backstage.make_postcard();
-        }
-        self.postcard.is_some()
-    }
-
     /// One off-screen view of a single structure, and its size. Never publish
     /// this lens or its render targets to the viewport or the headset. The
     /// next one is drawn over it.
@@ -1163,10 +1147,6 @@ impl Drawing for Level {
 
     fn let_go(&mut self, now: Instant, at_once: bool) -> Option<Instant> {
         Level::let_go(self, now, at_once)
-    }
-
-    fn can_draw_bsp(&mut self) -> bool {
-        Level::can_draw_bsp(self)
     }
 
     fn bsp_frame(

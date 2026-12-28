@@ -1,4 +1,4 @@
-//! Where a level is drawn before anyone sees it: a thread of its own, so
+slot.end || slot.rest//! Where a level is drawn before anyone sees it: a thread of its own, so
 //! that what a first frame costs (the renderer, the sun's shadow maps, the
 //! programs that compile as they are met) is never paid by the frame on show
 //! (docs/apps/studio/level-view.md, "The order of the pictures").
@@ -63,8 +63,6 @@ struct Job {
 pub(super) enum Word {
     /// World `token` can go on show, on the easel it was drawn on.
     Ready { token: u64, drawn: Loaded, easel: Easel, took: Duration },
-    /// The renderer of the single structures' pictures.
-    Postcard(LevelPicture),
     /// Drawing panicked, with this.
     Broke(Box<dyn Any + Send>),
 }
@@ -80,7 +78,6 @@ struct Slot {
     back: Vec<(Option<Easel>, Loaded)>,
     /// No other world is on its way: a second easel is only memory.
     rest: bool,
-    postcard: bool,
     end: bool,
 }
 
@@ -149,11 +146,6 @@ impl Backstage {
         self.put(|s| s.rest = true);
     }
 
-    /// Asks for [`Word::Postcard`].
-    pub fn make_postcard(&self) {
-        self.put(|s| s.postcard = true);
-    }
-
     pub fn word(&self) -> Option<Word> {
         self.words.try_recv().ok()
     }
@@ -174,7 +166,7 @@ fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, shelf: &Shelf, say: &mpsc::S
     let mut hand: Option<(Job, Warming)> = None;
     let mut wanted: Option<Wanted> = None;
     loop {
-        let (back, new, rest, postcard) = {
+        let (back, new, rest) = {
             let mut slot = lock(&shelf.0);
             if hand.is_some() {
                 slot = shelf.1.wait_timeout(slot, BETWEEN).unwrap_or_else(|e| e.into_inner()).0;
@@ -182,7 +174,7 @@ fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, shelf: &Shelf, say: &mpsc::S
             while hand.is_none()
                 && slot.job.is_none()
                 && slot.back.is_empty()
-                && !(slot.end || slot.postcard || slot.rest && spare.is_some())
+                && !(slot.end || slot.rest && spare.is_some())
             {
                 slot = shelf.1.wait(slot).unwrap_or_else(|e| e.into_inner());
             }
@@ -195,12 +187,7 @@ fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, shelf: &Shelf, say: &mpsc::S
             if let Some(newer) = slot.wanted.take() {
                 wanted = Some(Wanted { ground: None, bodies: None, ..newer });
             }
-            (
-                std::mem::take(&mut slot.back),
-                slot.job.take(),
-                slot.rest,
-                std::mem::take(&mut slot.postcard),
-            )
+            (std::mem::take(&mut slot.back), slot.job.take(), slot.rest)
         };
         for (easel, loaded) in back {
             drop(loaded);
@@ -208,12 +195,6 @@ fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, shelf: &Shelf, say: &mpsc::S
                 easel.pictures.iter_mut().for_each(LevelPicture::level_changed);
                 spare = Some(easel);
             }
-        }
-        if postcard {
-            let mut picture = LevelPicture::default();
-            picture.prepare(ctx, [192, 108]);
-            let _ = say.send(Word::Postcard(picture));
-            shared.poke();
         }
         if let Some(mut job) = new {
             let mut warming = Warming::default();
