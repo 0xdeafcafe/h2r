@@ -15,7 +15,7 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
     let columns = section_column(ui, &[("Mount point", ""), ("Directory", ""), ("Package", "B")]);
     fact_row(ui, "Mount point", "", &view.mount_point, columns, None);
     ui.separator();
-    theme::group_header(ui, &format!("Container package tree · {} directories", view.directories.len()));
+    crate::ui::kit::words::group_header(ui, &format!("Container package tree · {} directories", view.directories.len()));
     for (index, (directory, files)) in view.directories.iter().enumerate() {
         let label = if directory.is_empty() { "/" } else { directory };
         let shown = crate::ui::kit::overlay::fit_text(ui, label, ui.content_region_avail()[0].max(40.0));
@@ -30,12 +30,12 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
         }
     }
     ui.separator();
-    theme::group_header(ui, "Unreal levels");
+    crate::ui::kit::words::group_header(ui, "Unreal levels");
     words::body(ui, format!(
         "{} .umap  ·  {} .uasset  ·  {} .ubulk",
         view.unreal.umap, view.unreal.uasset, view.unreal.ubulk
     ));
-    theme::group_header(ui, &format!("Tag sources ({})", view.tags.len()));
+    crate::ui::kit::words::group_header(ui, &format!("Tag sources ({})", view.tags.len()));
     for tag in &view.tags {
         let columns = section_column(ui, &[("Source", ""), ("Class", ""), ("Asset", "B"), ("Bulk", "B"), ("Group", "")]);
         fact_row(ui, "Source", "", &tag.name, columns, None);
@@ -54,7 +54,7 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
         }
     }
     if let Some(scenario) = &view.scenario {
-        theme::group_header(ui, "Decoded scenario");
+        crate::ui::kit::words::group_header(ui, "Decoded scenario");
         words::muted(ui, format!("{} BSPs · {} player starts · {} trigger volumes", scenario.bsps.len(), scenario.player_starts.len(), scenario.trigger_volumes));
         if let Some(_tree) = crate::ui::kit::disclosure::tree_node_with_glyph(ui, "evolved-player-starts", "Player starts", TreeNodeFlags::empty(), None) {
             let column = section_column(ui, &[("Start", ""), ("Position", "world units")]);

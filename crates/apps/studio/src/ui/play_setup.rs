@@ -148,7 +148,7 @@ fn body(ui: &Ui, app: &mut App, map: String) {
         return;
     }
     app.dialogs.show("play-setup", true);
-    let _dense = theme::density(ui, theme::Density::Compact);
+    let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
     let held = DRAFT.with(|d| d.borrow_mut().take());
     let mut draft = match held {
         Some(d) if !ui.is_window_appearing() => {
@@ -200,7 +200,7 @@ fn row(ui: &Ui, label: &str, selected: bool) -> bool {
 
 /// The staged setup. False closes the popup.
 fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
-    theme::section(ui, "Sandbox");
+    crate::ui::kit::words::section(ui, "Sandbox");
     for sandbox in Sandbox::ALL {
         if row(
             ui,
@@ -212,7 +212,7 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
         }
     }
     if draft.multiplayer {
-        theme::section(ui, "Starting loadout");
+        crate::ui::kit::words::section(ui, "Starting loadout");
         let column = crate::ui::kit::form::layout::field_column(ui, &FIELDS.map(|(_, label)| (label, "")));
         for (i, (field, label)) in FIELDS.iter().enumerate() {
             crate::ui::kit::form::layout::field_row(ui, label, "", column, |width| {
@@ -268,7 +268,7 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
 /// One loadout field's list, in place of the form.
 fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) {
     let back = tips::told(ui, crate::ui::kit::button::ghost(ui, "Back", "play-setup-back"), "Goes back to the setup without choosing");
-    theme::section(ui, FIELDS[field].1);
+    crate::ui::kit::words::section(ui, FIELDS[field].1);
     if choices.len() > SEARCH_OVER {
         crate::ui::kit::field::TextField::new("play-setup-search", crate::ui::kit::tips::Tip::new("Search", "Shows only the choices with these letters in their name"), "Search", ui.content_region_avail()[0]).show(ui, &mut draft.query);
     }
@@ -281,9 +281,9 @@ fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) 
     if found.is_empty() {
         crate::ui::kit::words::readout(ui, "Nothing matches", Some(theme::FAINT));
     } else {
-        let line = theme::row_h();
+        let line = crate::ui::kit::tokens::density::row_h();
         let list = format!("##play-choices-{field}");
-        theme::bounded_list(ui, &list, ui.content_region_avail()[0], line, found.len(), ROWS, || {
+        crate::ui::kit::pane::window::bounded(ui, &list, ui.content_region_avail()[0], line, found.len(), ROWS, || {
             for (id, label) in found {
                 let active = current.as_ref() == Some(id);
                 if row(ui, &format!("{label}###play-setup-choice-{id}"), active) {

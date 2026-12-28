@@ -137,7 +137,7 @@ impl Text {
     pub(super) fn draw(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e): (&Loaded, &Entry), d: &mut Draft, height: f32) -> Said {
         let key = DraftKey::of(&l.map, e);
         let mut said = Said::default();
-        theme::code_pane(ui, "##script-body", height, || said = self.editor(ui, app, fonts, (l, e, &key), d));
+        crate::ui::kit::pane::window::code(ui, "##script-body", height, || said = self.editor(ui, app, fonts, (l, e, &key), d));
         said
     }
 
@@ -276,7 +276,7 @@ impl Text {
                     }
                     doc_blocks(ui, fonts, &blocks, width);
                     if let Some(link) = &link {
-                        crate::ui::kit::words::muted(ui, format!("{} {link}", theme::key_glyphs("Cmd+click")));
+                        crate::ui::kit::words::muted(ui, format!("{} {link}", host_shell::words::keys("Cmd+click")));
                     }
                 });
             }

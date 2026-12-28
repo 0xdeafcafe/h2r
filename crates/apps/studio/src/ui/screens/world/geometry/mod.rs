@@ -17,7 +17,7 @@ use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::{SelectTool, WholeAction, WholeStatus, WholeTools};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
-use crate::theme::thousands;
+use crate::ui::kit::words::thousands;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::icon::Icon;

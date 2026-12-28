@@ -291,8 +291,8 @@ fn linked(rest: &str) -> Option<(String, String, usize)> {
 
 fn width_of(ui: &Ui, face: &Face, words: &str) -> f32 {
     let _font = match face {
-        Face::Bold => theme::push_bold(ui),
-        Face::Code => theme::push_code(ui),
+        Face::Bold => crate::ui::kit::words::push_bold(ui),
+        Face::Code => crate::ui::kit::words::push_code(ui),
         Face::Plain | Face::Link(_) => None,
     };
     ui.calc_text_size(words)[0]
@@ -375,12 +375,12 @@ fn draw(ui: &Ui, dl: &Paint, id: &str, [x, y]: [f32; 2], w: f32, ink: [f32; 4], 
     match &piece.face {
         Face::Plain => _ = text(ui, dl, x, y, LINE, w + 1.0, ink, words),
         Face::Bold => {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             text(ui, dl, x, y, LINE, w + 1.0, t::TEXT, words);
         }
         Face::Code => {
             fill(dl, [x - 1.0, y + 1.0], [x + w + 1.0, y + LINE - 1.0], t::WELL);
-            let _code = theme::push_code(ui);
+            let _code = crate::ui::kit::words::push_code(ui);
             text(ui, dl, x, y, LINE, w + 1.0, t::LABEL, words);
         }
         Face::Link(url) => {
@@ -414,7 +414,7 @@ fn code_rows(line: &str, across: usize) -> Vec<&str> {
 /// whether that was pressed.
 fn coded(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, lang: &str, said: &str) -> (f32, bool) {
     let letter = {
-        let _code = theme::push_code(ui);
+        let _code = crate::ui::kit::words::push_code(ui);
         ui.calc_text_size("M")[0].max(1.0)
     };
     let across = ((width - 2.0 * PAD) / letter) as usize;
@@ -427,7 +427,7 @@ fn coded(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, la
     text(ui, dl, x + PAD, y, size::ROW, width - size::ROW - 2.0 * PAD, t::DIM, word);
     ui.set_cursor_screen_pos([x + width - size::ROW - 1.0, y + 1.0]);
     let pressed = Tool::new(id, Icon::Copy, "Copy the code", "Puts it on the clipboard").side(size::ROW).show(ui);
-    let _code = theme::push_code(ui);
+    let _code = crate::ui::kit::words::push_code(ui);
     for (n, row) in rows.iter().enumerate() {
         text(ui, dl, x + PAD, y + size::ROW + n as f32 * CODE_LINE, CODE_LINE, width - 2.0 * PAD + 1.0, t::LABEL, row);
     }

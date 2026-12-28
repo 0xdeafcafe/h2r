@@ -498,7 +498,7 @@ fn gradient(ui: &Ui, g: &KeptGradient, wide: f32, off: Option<&'static str>) -> 
         return false;
     }
     let clicked = {
-        let _off = theme::off(ui, off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, off);
         let tip = Tip::new(&g.name, "Click uses it here, a drag puts it on any gradient").beside();
         let on = tight(ui, || touch(ui, &format!("##colour-gradient-{}", g.key), [wide, ROW], &tip));
         let dl = theme::paint();
@@ -541,7 +541,7 @@ pub(crate) fn colour_chip(ui: &Ui, id: &str, colour: [f32; 3], selected: bool, w
     let [r, g, b] = colour;
     let colour = super::Kept::Screen.read([r, g, b, 1.0]);
     let tip = Tip::new(words, "Use this colour");
-    let on = touch(ui, &format!("##{id}"), [theme::control_h(); 2], &tip);
+    let on = touch(ui, &format!("##{id}"), [crate::ui::kit::tokens::density::control_h(); 2], &tip);
     paint_chip(ui, &on, colour, selected);
     on.clicked
 }

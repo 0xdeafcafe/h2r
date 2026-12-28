@@ -133,7 +133,7 @@ pub(super) fn tools(ui: &Ui, app: &App) {
     let on = Shows::ALL.iter().position(|s| *s == many::shows()).unwrap_or(1);
     let off = app.colours_no_picture();
     {
-        let _off = theme::off(ui, off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, off);
         if let Some(n) = switch(ui, "world-colours-shows", &SHOWS, on).filter(|_| off.is_none()) {
             many::show(Shows::ALL[n]);
         }

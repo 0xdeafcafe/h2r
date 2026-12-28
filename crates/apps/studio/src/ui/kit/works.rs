@@ -116,20 +116,20 @@ impl Card<'_> {
         for (c, column) in self.columns.iter().enumerate() {
             let x = x + space::EDGE + c as f32 * COLUMN;
             for (n, line) in column.iter().enumerate() {
-                let top = theme::text_top(ui, y + space::EDGE + n as f32 * size::ROW, size::ROW);
+                let top = crate::ui::kit::words::text_top(ui, y + space::EDGE + n as f32 * size::ROW, size::ROW);
                 let room = COLUMN - space::EDGE;
                 match line {
                     Line::Head(place) => {
-                        let _bold = theme::push_bold(ui);
-                        dl.add_text([x, top], t::TEXT, theme::fit(ui, place, room));
+                        let _bold = crate::ui::kit::words::push_bold(ui);
+                        dl.add_text([x, top], t::TEXT, crate::ui::kit::words::fit(ui, place, room));
                     }
                     Line::Key(keys, does) => {
                         let w = KEYS_W.max(ui.calc_text_size(keys)[0] + space::WORD);
                         dl.add_text([x, top], t::TEXT, keys);
-                        dl.add_text([x + w, top], t::LABEL, theme::fit(ui, does, room - w));
+                        dl.add_text([x + w, top], t::LABEL, crate::ui::kit::words::fit(ui, does, room - w));
                     }
                     Line::Rest => {
-                        dl.add_text([x, top], t::DIM, theme::fit(ui, REST, room));
+                        dl.add_text([x, top], t::DIM, crate::ui::kit::words::fit(ui, REST, room));
                     }
                 }
             }

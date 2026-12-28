@@ -330,7 +330,7 @@ impl Fonts {
         let Some(Err(why)) = &cx.app.font_edit.status else { return 0.0 };
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let shown = theme::fit(ui, why, (cx.room[0] - 140.0).max(80.0)).to_string();
+        let shown = crate::ui::kit::words::fit(ui, why, (cx.room[0] - 140.0).max(80.0)).to_string();
         let act = if shown == *why { "" } else { "Read all" };
         ui.set_cursor_screen_pos([x + space::ICON, y + 2.0]);
         let hit = feedback::toast(ui, "fonts-trouble", Level::Error, &shown, act, why);

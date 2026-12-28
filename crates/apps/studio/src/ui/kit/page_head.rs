@@ -103,7 +103,7 @@ fn page_head_with_body_padding<'ui>(
     let mut drawn = Drawn { title: title.to_owned(), top, centre, parts: Vec::new(), baselines: Vec::new() };
     // The title face: the glyph and the title, their line box centred.
     let (baseline, mut x) = {
-        let _title = theme::push_title(ui);
+        let _title = crate::ui::kit::words::push_title(ui);
         let line = ui.text_line_height();
         let ascent = ui.current_baked_font().ascent();
         let y = (centre - line * 0.5).round();

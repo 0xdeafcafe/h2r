@@ -261,6 +261,12 @@ pub(crate) fn tag(group: map::FourCC) -> Icon {
     Icon::named(theme::type_glyph::tag_design(group)).expect("the tag's design has SVG art")
 }
 
+/// Push the icons-only face at `size` points. Before the atlas is loaded,
+/// the token scales the current font.
+pub(crate) fn font_size(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
+    ui.push_font_with_size(theme::ICON_FONT.get(), size)
+}
+
 /// Draw on a caller's draw list. Alpha is multiplied by the style alpha.
 /// The source SVG supplies all RGB values.
 pub(crate) fn draw_on(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, alpha: f32) {
@@ -289,6 +295,24 @@ pub(super) fn draw_tool_at(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: 
 /// Draw an icon at its own 16 pt size.
 pub(crate) fn draw(ui: &Ui, icon: Icon, at: [f32; 2]) {
     draw_at(ui, icon, at, VIEW, 1.0);
+}
+
+/// A stroked chevron: an open line of three points, 1.5 thick, `size`
+/// across, centred on `centre` (snapped to half points). It is every
+/// mark of a menu, combo, tree node and breadcrumb; no filled triangle.
+pub fn chevron(dl: &dear_imgui_rs::DrawListMut<'_>, centre: [f32; 2], dir: crate::theme::Chevron, size: f32, colour: [f32; 4]) {
+    dl.add_polyline(crate::theme::chevron_points(centre, dir, size), crate::theme::ink(colour)).thickness(1.5).build();
+}
+
+/// [`chevron`] on the window's [`crate::theme::Paint`].
+pub(crate) fn chevron_on(p: &crate::theme::Paint, centre: [f32; 2], dir: crate::theme::Chevron, size: f32, colour: [f32; 4]) {
+    p.add_polyline(crate::theme::chevron_points(centre, dir, size), crate::theme::ink(colour)).thickness(1.5).build();
+}
+
+/// A leading glyph for a text heading or path.
+pub fn lead(ui: &Ui, (shape, colour): crate::theme::type_glyph::Glyph) {
+    crate::ui::kit::words::coloured(ui, colour, shape);
+    ui.same_line_with_spacing(0.0, super::tokens::space::icon());
 }
 
 #[cfg(test)]

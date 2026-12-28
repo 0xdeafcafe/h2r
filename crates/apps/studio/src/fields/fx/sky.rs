@@ -91,7 +91,7 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
     colour_row(ui, doc, tag, &[], 0xa0, "Clear", actions);
     colour_row(ui, doc, tag, &[], 0x34, "Fallback (objects)", actions);
     colour_row(ui, doc, tag, &[], 0x24, "Indoor ambient", actions);
-    let _off = theme::off_if(ui, locked, "Read only: see the note above");
+    let _off = crate::ui::kit::touch::disabled::off_if(ui, locked, "Read only: see the note above");
     for f in &s.fogs {
         let name = if f.field == 0x48 { "Fog" } else { "Second fog" };
         let element = [(f.field, 0)];

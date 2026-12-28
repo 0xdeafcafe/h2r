@@ -180,7 +180,7 @@ impl Assistant {
         };
         let right = 2.0 * size::TOOL + bar::NEXT + space::ICON;
         let room = (cx.room[0] - right - size::TOOL - 4.0 * space::ICON).max(1.0);
-        let words = crate::theme::fit(ui, &name, room);
+        let words = crate::ui::kit::words::fit(ui, &name, room);
         bar::pane_tools(ui, cx.room[0], right, |end| match end {
             End::Left => {
                 let back = cx.app.assistant.connect || shown.is_some();

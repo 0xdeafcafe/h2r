@@ -365,7 +365,7 @@ fn row(ui: &Ui, name: &str, r: Rect, body: impl FnOnce()) {
     let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
     pinned(ui.window(name), r, FLAGS | WindowFlags::NO_FOCUS_ON_APPEARING).build(|| {
         // What opens from the row has its own inset.
-        let _popups = theme::popup_padding(ui);
+        let _popups = crate::ui::kit::popup_anchor::padding(ui);
         body();
     });
 }

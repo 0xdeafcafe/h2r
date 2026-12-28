@@ -91,7 +91,7 @@ pub(crate) fn owns(ui: &Ui, id: sys::ImGuiID) -> bool {
 
 /// Record the last item as a row, in drawing order within its list window.
 pub(crate) fn row(ui: &Ui) {
-    if crate::theme::posed().is_some() {
+    if crate::ui::kit::touch::posed().is_some() {
         return;
     }
     // SAFETY: copies the last item's navigation data inside its current window.
@@ -219,6 +219,107 @@ fn give(place: Place, ring: bool, input: bool) {
         }
     }
     crate::perf::keep_drawing("keyboard focus");
+}
+
+/// Draw the focus stroke inside the hit area so it fits tight rows.
+pub(crate) fn focus_ring(ui: &Ui) {
+    focus_ring_ink(ui, crate::theme::ACCENT_BRIGHT);
+}
+
+/// [`focus_ring`] in `colour`: a primary button's is [`crate::theme::TEXT`], as the
+/// accent on itself would vanish.
+pub(crate) fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
+    crate::theme::paint().outline(ui.item_rect_min(), ui.item_rect_max(), crate::theme::ink(colour));
+}
+
+/// A primary button needs the same contrast for page keys and native navigation.
+pub(crate) fn primary_key_ring(ui: &Ui) {
+    focus_ring_ink(ui, crate::theme::TEXT);
+}
+
+/// Let go of the text box that has the keyboard, so the keys that follow
+/// are the page's, not the box's.
+pub(crate) fn leave_text() {
+    // SAFETY: on the UI thread; lets go of the active item this frame.
+    unsafe { dear_imgui_rs::sys::igClearActiveID() };
+}
+
+/// A dialog's Enter target: the focus stroke on the button Enter runs
+/// (`crate::ui::kit::popup_anchor::enter_pressed`), so the key's target is seen before it
+/// is pressed.
+pub(crate) fn enter_ring(ui: &Ui) {
+    focus_ring(ui);
+}
+
+/// Keyboard navigation shows the same stroke on the focused control.
+pub(crate) fn nav_ring(ui: &Ui) {
+    if keyboard_focus(ui) {
+        focus_ring(ui);
+    }
+}
+
+/// A card focused by the page's own keys, as on Games.
+pub(crate) fn card_key_ring(ui: &Ui) {
+    focus_ring_ink(ui, crate::theme::ACCENT);
+}
+
+pub(crate) fn card_nav_ring(ui: &Ui) {
+    if keyboard_focus(ui) {
+        card_key_ring(ui);
+    }
+}
+
+pub(crate) fn keyboard_focus(ui: &Ui) -> bool {
+    // SAFETY: reads the current context's IO on the UI thread.
+    let nav = unsafe { (*dear_imgui_rs::sys::igGetIO_Nil()).NavVisible };
+    match super::touch::posed() {
+        None => nav && ui.is_item_focused(),
+        Some(p) => p == super::touch::Pose::Focused,
+    }
+}
+
+/// The focus stroke of the text field being typed in, in whichever window
+/// holds it: every `input_text` gets the search box's outline
+/// ([`focus_ring`]) for as long as it has the keys, steady between the
+/// caret's blinks and painted inside its frame, so focus moves neither its
+/// width nor its text. Call once after the frame's last window has ended
+/// (`ui::Studio::frame`), as [`super::popup_anchor::paint_edges`].
+pub(crate) fn active_field_ring() {
+    use dear_imgui_rs::sys;
+    // SAFETY: as `float_edges`: reads the UI thread's context after every
+    // window of the frame has ended and appends to the live draw list of
+    // the active field's window before the frame is rendered; the clip
+    // push is popped in turn.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() {
+            return;
+        }
+        let g = &*ctx;
+        let w = g.ActiveIdWindow;
+        // A text field has the keys: the active item is the one the text
+        // state edits, and activating it made it the nav item, whose rect
+        // (kept each frame) is its frame.
+        if g.ActiveId == 0 || g.InputTextState.ID != g.ActiveId || g.NavId != g.ActiveId {
+            return;
+        }
+        if w.is_null() || !(*w).Active || (*w).Hidden || (*w).DrawList.is_null() {
+            return;
+        }
+        let layer = g.NavLayer.clamp(0, 1) as usize;
+        let (r, off) = ((*w).NavRectRel[layer], (*w).DC.CursorStartPos);
+        let a = [r.Min.x + off.x, r.Min.y + off.y];
+        let b = [r.Max.x + off.x, r.Max.y + off.y];
+        if b[0] <= a[0] || b[1] <= a[1] {
+            return;
+        }
+        // The menu bar's layer lies outside the inner clip.
+        let clip = if layer == 0 { (*w).InnerClipRect } else { (*w).OuterRectClipped };
+        let dl = crate::theme::Paint((*w).DrawList);
+        sys::ImDrawList_PushClipRect(dl.0, clip.Min, clip.Max, false);
+        dl.outline(a, b, crate::theme::look_colour(crate::theme::ACCENT_BRIGHT));
+        sys::ImDrawList_PopClipRect(dl.0);
+    }
 }
 
 #[cfg(all(test, feature = "native"))]

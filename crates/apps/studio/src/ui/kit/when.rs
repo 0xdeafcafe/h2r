@@ -159,7 +159,7 @@ impl When<'_> {
             }
             let tick = (self.tick)(n);
             if !tick.day.is_empty() && edge >= words_end {
-                let _small = theme::push_caption(ui);
+                let _small = crate::ui::kit::words::push_caption(ui);
                 let w = ui.calc_text_size(tick.day)[0];
                 if edge + w + space::WORD < scale.now {
                     fill(&dl, [edge, y + 5.0], [edge + 1.0, ground], t::LINE);
@@ -187,7 +187,7 @@ impl When<'_> {
         let ink = if now { t::LINK } else { t::GOLD };
         fill(&dl, [at - 1.0, y + 4.0], [at + 1.0, on.max[1] - 4.0], ink);
         dl.add_poly(&[[at - HEAD, y + 1.0], [at + HEAD, y + 1.0], [at, y + 1.0 + HEAD * 1.4]], theme::ink(ink));
-        let _bold = now.then(|| theme::push_bold(ui));
+        let _bold = now.then(|| crate::ui::kit::words::push_bold(ui));
         text(ui, &dl, scale.now + space::WORD, y, WHEN, NOW - space::WORD, if now { t::TEXT } else { t::LABEL }, "Now");
         on.ring(ui, &dl, false);
     }

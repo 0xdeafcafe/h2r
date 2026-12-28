@@ -30,7 +30,7 @@ const TREE_ROWS: f32 = 5.0;
 /// the six Properties rows have five gaps below the head and its rule.
 #[inline(always)]
 fn props_min() -> f32 {
-    let space = theme::space();
+    let space = crate::ui::kit::tokens::density::space();
     theme::PANE_HEAD_H + 1.0 + space.section_gap + 6.0 * space.row_h + 5.0 * space.item_spacing[1]
 }
 
@@ -38,7 +38,7 @@ const GRIP: f32 = size::PANE_GAP;
 
 /// Keep the usual five rows until they would crowd out the six field rows.
 fn split_height(avail: f32, share: f32) -> f32 {
-    let tree = (avail - props_min()).clamp(3.0 * theme::row_h(), TREE_ROWS * theme::row_h());
+    let tree = (avail - props_min()).clamp(3.0 * crate::ui::kit::tokens::density::row_h(), TREE_ROWS * crate::ui::kit::tokens::density::row_h());
     let most = (avail - PROPS_PREFERRED).max(tree);
     (avail * share).clamp(tree, most).round()
 }
@@ -46,8 +46,8 @@ fn split_height(avail: f32, share: f32) -> f32 {
 impl super::Studio {
     /// The Outliner keeps the same scene selection and field transactions as the viewport.
     pub(super) fn scenario_panel(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
-        let _compact = theme::density(ui, theme::Density::Compact);
-        let gap = theme::space().section_gap;
+        let _compact = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
+        let gap = crate::ui::kit::tokens::density::space().section_gap;
         let selected = app.halo1_view().is_some() && app.session.selected().is_some();
         let mut folded = false;
         if app.halo1_view().is_none() {
@@ -55,32 +55,32 @@ impl super::Studio {
                 super::compare_banner(ui, c);
             }
             if app.session.scenario().is_some() {
-                let full = THUMB_H_MAX + gap + theme::control_h() + gap + GRIP
-                    + TREE_ROWS * theme::row_h() + props_min();
+                let full = THUMB_H_MAX + gap + crate::ui::kit::tokens::density::control_h() + gap + GRIP
+                    + TREE_ROWS * crate::ui::kit::tokens::density::row_h() + props_min();
                 folded = selected && ui.content_region_avail()[1] < full;
                 if !folded {
                     self.level_card(ui, app, gpu);
-                    theme::gap_after_item(ui, gap);
+                    crate::ui::kit::words::gap_after_item(ui, gap);
                 }
             }
             if !super::states::panel(ui, app, Panel::Scene) {
                 return;
             }
             super::placement_filter(ui, app);
-            theme::gap_after_item(ui, gap);
+            crate::ui::kit::words::gap_after_item(ui, gap);
         }
         let avail = ui.content_region_avail()[1];
         let tree_h = if selected {
             split_height(avail - GRIP, self.outline[1].split.unwrap_or(TREE_SHARE))
         } else {
-            avail.max(theme::row_h())
+            avail.max(crate::ui::kit::tokens::density::row_h())
         };
         // The parent owns the inset. Keep its child windows flush with
         // the grip, restoring normal item spacing inside each pane.
         let _flush = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
-        theme::fixed_pane(ui, "##placement-hierarchy", [0.0, tree_h], || {
-            let _spacing = ui.push_style_var(StyleVar::ItemSpacing(theme::space().item_spacing));
-            let _face = theme::panel_face(ui);
+        crate::ui::kit::pane::window::fixed(ui, "##placement-hierarchy", [0.0, tree_h], || {
+            let _spacing = ui.push_style_var(StyleVar::ItemSpacing(crate::ui::kit::tokens::density::space().item_spacing));
+            let _face = crate::ui::kit::pane::window::face(ui);
             super::interact::panel(ui, super::interact::Panel::Outliner);
             if app.halo1_view().is_none() && app.session.scenario().is_some() {
                 self.level_details_fold(ui, app, gpu, folded);
@@ -92,9 +92,9 @@ impl super::Studio {
         }
         split_grip(ui, &mut self.outline[1], avail - GRIP);
         let height = ui.content_region_avail()[1].max(1.0);
-        theme::fixed_pane(ui, "##outliner-properties", [0.0, height], || {
-            let _spacing = ui.push_style_var(StyleVar::ItemSpacing(theme::space().item_spacing));
-            let _face = theme::panel_face(ui);
+        crate::ui::kit::pane::window::fixed(ui, "##outliner-properties", [0.0, height], || {
+            let _spacing = ui.push_style_var(StyleVar::ItemSpacing(crate::ui::kit::tokens::density::space().item_spacing));
+            let _face = crate::ui::kit::pane::window::face(ui);
             super::interact::panel(ui, super::interact::Panel::TagData);
             drawer::head(ui, "Properties");
             if let Some(view) = app.halo1_view() {
@@ -204,20 +204,20 @@ impl super::Studio {
                 let room = ui.content_region_avail()[0].max(1.0);
                 {
                     let _bold = ui.push_font(self.fonts.bold);
-                    let shown = theme::fit_key(ui, &name, room);
+                    let shown = crate::ui::kit::words::fit_key(ui, &name, room);
                     words::body(ui, &shown);
                     if shown != name {
                         tips::says(ui, &name);
                     }
                 }
-                theme::caption_label(ui, &crate::ui::kit::overlay::fit_text(ui, &summary, room));
+                crate::ui::kit::words::caption_label(ui, &crate::ui::kit::overlay::fit_text(ui, &summary, room));
                 if !description.is_empty() {
                     let lines = crate::ui::kit::form::layout::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
                     let (lines, more) = clip_lines(lines, CARD_LINES);
                     cut = more;
                     let last = lines.len().saturating_sub(1);
                     for (i, line) in lines.iter().enumerate() {
-                        let line = if more && i == last { theme::fit(ui, &format!("{line}{}", theme::ELLIPSIS), room) } else { line.clone() };
+                        let line = if more && i == last { crate::ui::kit::words::fit(ui, &format!("{line}{}", theme::ELLIPSIS), room) } else { line.clone() };
                         words::coloured(ui, theme::DIM, &line);
                     }
                 }
@@ -236,7 +236,7 @@ impl super::Studio {
         let Some(map) = app.loaded_map().map(str::to_owned) else { return };
         let open = self.outline_details;
         let hit = {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([theme::space().item_spacing[0], 0.0]));
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([crate::ui::kit::tokens::density::space().item_spacing[0], 0.0]));
             drawer::Row::new("Level details###outliner-level-details", "Level details")
                 .glyph(icon::MAP, theme::DIM)
                 .fold(open)
@@ -252,7 +252,7 @@ impl super::Studio {
         if folded {
             self.level_card(ui, app, gpu);
         }
-        let indent = theme::space().indent_spacing;
+        let indent = crate::ui::kit::tokens::density::space().indent_spacing;
         ui.indent_by(indent);
         let card = app.level_card().map(|c| (c.description.clone(), c.picture.clone()));
         let (description, picture) = card.unwrap_or_default();
@@ -281,7 +281,7 @@ impl super::Studio {
             ("Size", with_unit(header(facts.map(|f| f.megabytes())), "MB")),
             ("Dimensions", with_unit(counts.size.map(|_| counts.size_words()).ok_or_else(|| counts.size_words()), "wu")),
             ("BSPs", Ok(counts.bsps.to_string())),
-            ("Faces", Ok(theme::thousands(counts.faces))),
+            ("Faces", Ok(crate::ui::kit::words::thousands(counts.faces))),
             ("Scripts", counts.scripts.map(|_| counts.scripts_words()).ok_or_else(|| counts.scripts_words())),
             ("Cinematics", counts.cinematics.map(|_| counts.cinematics_words()).ok_or_else(|| counts.cinematics_words())),
         ];
@@ -310,7 +310,7 @@ impl super::Studio {
         // Which BSP the game draws, read back from it, and the switch.
         super::areas::level_details_row(ui, app);
         ui.unindent_by(indent);
-        theme::gap_after_item(ui, theme::space().section_gap);
+        crate::ui::kit::words::gap_after_item(ui, crate::ui::kit::tokens::density::space().section_gap);
     }
 }
 
@@ -357,20 +357,20 @@ mod tests {
         ctx.io_mut().set_delta_time(1.0 / 60.0);
         let ui = ctx.frame();
         ui.window("Outliner").size([300.0, 200.0], dear_imgui_rs::Condition::Always).build(|| {
-            // The meta of a tree row is cut by `theme::fit_key`: two tags
+            // The meta of a tree row is cut by `crate::ui::kit::words::fit_key`: two tags
             // that differ only at their end still differ when cut.
             let (a, b) = ("cov_fleet_ships_rest_delta_a", "cov_fleet_ships_rest_delta_b");
             let room = ui.calc_text_size(a)[0] * 0.6;
-            let (ca, cb) = (theme::fit_key(ui, a, room), theme::fit_key(ui, b, room));
+            let (ca, cb) = (crate::ui::kit::words::fit_key(ui, a, room), crate::ui::kit::words::fit_key(ui, b, room));
             assert!(ca.contains(theme::ELLIPSIS), "{ca}");
             assert!(ca.ends_with("_a") && cb.ends_with("_b"), "{ca} {cb}");
             assert!(ui.calc_text_size(&ca)[0] <= room);
             // The plain cut loses the end, which is why rows do not use it.
-            assert_eq!(theme::fit(ui, a, room), theme::fit(ui, b, room));
-            assert_eq!(theme::fit_key(ui, "bubbles", 400.0), "bubbles");
+            assert_eq!(crate::ui::kit::words::fit(ui, a, room), crate::ui::kit::words::fit(ui, b, room));
+            assert_eq!(crate::ui::kit::words::fit_key(ui, "bubbles", 400.0), "bubbles");
             for suffix in ["_lower", "_upper"] {
                 let name = format!("plasma_screen{suffix}");
-                let shown = theme::fit_key(ui, &name, 72.0);
+                let shown = crate::ui::kit::words::fit_key(ui, &name, 72.0);
                 assert!(shown.contains(theme::ELLIPSIS) && shown.ends_with(suffix), "{shown}");
                 assert!(ui.calc_text_size(&shown)[0] <= 72.0);
             }
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn properties_keep_a_readable_height_and_the_tree_its_rows() {
-        let tree_min = 3.0 * theme::row_h();
+        let tree_min = 3.0 * crate::ui::kit::tokens::density::row_h();
         assert_eq!((tree_min, props_min()), (60.0, 205.0));
         // The default share, with room for both.
         assert_eq!(split_height(1000.0, 0.38), 380.0);

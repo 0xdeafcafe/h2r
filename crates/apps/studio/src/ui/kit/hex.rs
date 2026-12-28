@@ -143,7 +143,7 @@ struct Geom {
 
 impl Geom {
     fn of(ui: &Ui, bytes: u32, cols: u32) -> Self {
-        let _code = theme::push_code(ui);
+        let _code = crate::ui::kit::words::push_code(ui);
         Self { cw: ui.calc_text_size("0")[0], digits: digits(bytes), cols }
     }
 
@@ -235,7 +235,7 @@ impl HexGrid<'_> {
         scroll(ui, &format!("##{}-rows", self.id), body, || {
             hit = self.rows(ui, caret, geom, body[1], &mut pointed, menu);
         });
-        let _code = theme::push_code(ui);
+        let _code = crate::ui::kit::words::push_code(ui);
         let dl = theme::paint();
         for k in 0..self.cols {
             let ink = if pointed.is_some_and(|p| p % self.cols == k) { t::TEXT } else { t::DIM };
@@ -259,7 +259,7 @@ impl HexGrid<'_> {
         }
         let mouse = ui.io().mouse_pos();
         let row = ((mouse[1] - top) / size::row()).floor();
-        let inside = theme::posed().is_none() && ui.is_window_hovered() && row >= 0.0;
+        let inside = crate::ui::kit::touch::posed().is_none() && ui.is_window_hovered() && row >= 0.0;
         *pointed = geom.under(mouse[0] - x).filter(|_| inside).map(|k| row as u32 * self.cols + k).filter(|b| *b < self.bytes);
 
         let (name, does) = (self.names)(*pointed);
@@ -315,7 +315,7 @@ impl HexGrid<'_> {
     fn keyed(&self, ui: &Ui, caret: &mut Caret, on: &Touch, h: f32) -> Option<HexHit> {
         let io = ui.io();
         let mine = on.focused || (caret.keys && !keys::steering());
-        if !mine || io.want_text_input() || theme::posed().is_some() || popup_open(ui) || self.bytes == 0 {
+        if !mine || io.want_text_input() || crate::ui::kit::touch::posed().is_some() || popup_open(ui) || self.bytes == 0 {
             return None;
         }
         let key = |k: Key| if on.focused { on.key(ui, k) } else { ui.is_key_pressed(k) };
@@ -383,9 +383,9 @@ impl HexGrid<'_> {
             return;
         }
         let bytes = (self.read)(from, ((last - first) * self.cols).min(self.bytes - from));
-        let _code = theme::push_code(ui);
+        let _code = crate::ui::kit::words::push_code(ui);
         let dl = theme::paint();
-        let down = theme::text_top(ui, 0.0, size::row());
+        let down = crate::ui::kit::words::text_top(ui, 0.0, size::row());
         let mut words = String::new();
         for (n, row) in bytes.chunks(self.cols as usize).enumerate() {
             let start = from + n as u32 * self.cols;

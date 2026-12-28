@@ -163,7 +163,7 @@ impl Open {
         if on.hovered || on.held {
             ui.set_mouse_cursor(Some(MouseCursor::Hand));
         }
-        let live = theme::posed().is_none();
+        let live = crate::ui::kit::touch::posed().is_none();
         let pointer = ui.io().mouse_pos();
         let here = wheel::of([pointer[0] - centre[0], pointer[1] - centre[1]], r, 0.0);
         if live && on.pressed {
@@ -325,7 +325,7 @@ impl Open {
         end_at(ui, [x, y + size::BAND]);
         if on.clicked {
             self.wear_ready(n);
-        } else if on.hovered && theme::posed().is_none() && !ui.is_mouse_down(dear_imgui_rs::MouseButton::Left) {
+        } else if on.hovered && crate::ui::kit::touch::posed().is_none() && !ui.is_mouse_down(dear_imgui_rs::MouseButton::Left) {
             self.trying = Some(n);
         }
     }

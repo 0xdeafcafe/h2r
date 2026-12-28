@@ -12,7 +12,7 @@ use crate::ui::interact;
 pub(crate) fn pressed(ui: &Ui) -> bool {
     let io = ui.io();
     !io.key_shift() && !io.key_alt() && !io.key_ctrl() && !io.key_super()
-        && crate::theme::posed().is_none()
+        && crate::ui::kit::touch::posed().is_none()
         && ui.is_key_pressed_with_repeat(Key::F2, false)
 }
 

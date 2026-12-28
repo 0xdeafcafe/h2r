@@ -227,7 +227,7 @@ impl Visual {
     }
 
     /// The held picture fitted and centred in `a`..`b` at `alpha` (a
-    /// [`theme::preview_slot`]'s fill); a failed one says why there.
+    /// [`crate::ui::kit::card::picture::preview_slot`]'s fill); a failed one says why there.
     fn paint_into(&self, ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, a: [f32; 2], b: [f32; 2], alpha: f32) {
         let room = [b[0] - a[0], b[1] - a[1]];
         let tint = theme::faded(theme::IMAGE, alpha);
@@ -581,7 +581,7 @@ impl Card {
         words(ui, app, &offer);
         // The picture's or waveform's place is laid out from the first
         // frame at its final size, a skeleton in it until it is read, so the
-        // card never changes shape when it arrives (`theme::preview_slot`).
+        // card never changes shape when it arrives (`crate::ui::kit::card::picture::preview_slot`).
         let ready = held >= PEEK_DELAY;
         if !ready && kind != PeekKind::Info {
             crate::perf::keep_drawing("tag hover delay");
@@ -658,7 +658,7 @@ impl Card {
             self.visual.light(app, &picture, gpu, true);
         }
         let visual = &self.visual;
-        theme::preview_slot(ui, "##peek-picture", CARD_SLOT, theme::type_glyph::tag(picture.group), shown, |a, b, alpha| {
+        crate::ui::kit::card::picture::preview_slot(ui, "##peek-picture", CARD_SLOT, theme::type_glyph::tag(picture.group), shown, |a, b, alpha| {
             visual.paint_into(ui, gpu, pictures, "tag-peek-card", a, b, alpha);
         });
     }

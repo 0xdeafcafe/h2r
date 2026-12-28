@@ -17,7 +17,7 @@ use super::super::{
     tokens::{self as t, size, space},
     touch::{end_at, fill, line, passed_by, still, text, tight, wash},
 };
-use crate::theme::{self, Fonts, Pose};
+use crate::{theme::{self, Fonts}, ui::kit::touch::Pose};
 
 const GAP: f32 = 32.0;
 const FRAME: f32 = 5.0;
@@ -28,7 +28,7 @@ const PANE_HEIGHT: f32 = 328.0;
 pub(super) fn panes(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
     let _regular = ui.push_font(fonts.regular);
     let _still = passed_by(ui);
-    let _pose = theme::pose(Some(Pose::Rest));
+    let _pose = crate::ui::kit::touch::pose(Some(Pose::Rest));
     let frame_width = PANE_WIDTH + 2.0 * FRAME;
     let frame_height = PANE_HEIGHT + 2.0 * FRAME;
     surface(at, [frame_width, frame_height], t::WINDOW, t::LINE);
@@ -182,11 +182,11 @@ fn tooltips(ui: &Ui, [x, y]: [f32; 2]) {
     for (top, tip, ink) in [(y, drop, t::LABEL), (y + 76.0, bake, t::GOLD)] {
         tooltip_face([x, top], WIDTH, 54.0);
         let title_width = {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             text(ui, &dl, x + INSET, top + INSET, LINE, WIDTH - 2.0 * INSET, t::TEXT, tip.name)
         };
         if !matches!(tip.key, Bound::None) {
-            let key_y = top + INSET - (theme::control_h() - LINE) * 0.5;
+            let key_y = top + INSET - (crate::ui::kit::tokens::density::control_h() - LINE) * 0.5;
             ui.set_cursor_screen_pos([x + INSET + title_width + space::word(), key_y]);
             crate::ui::kit::feedback::badge::key_hint(ui, &tip.key.chord(), "");
         }
@@ -201,7 +201,7 @@ fn tooltips(ui: &Ui, [x, y]: [f32; 2]) {
     let facts_x = x + INSET + 104.0 + space::word();
     let facts_width = WIDTH - (facts_x - x) - INSET;
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         text(ui, &dl, facts_x, top + INSET, LINE, facts_width, t::TEXT, model.name);
     }
     for (n, fact) in [model.does, "3 variants, 4 damage states", "Used by 9"].into_iter().enumerate() {
@@ -230,14 +230,14 @@ fn prose(ui: &Ui, [x, mut y]: [f32; 2], width: f32, paragraphs: &[(&str, &str)])
         let indent = if lead.is_empty() {
             0.0
         } else {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             text(ui, &dl, x, y, LINE, width, t::LABEL, lead) + ui.calc_text_size(" ")[0]
         };
-        let first = theme::wrap_lines(ui, words, width - indent).into_iter().next().unwrap_or_default();
+        let first = crate::ui::kit::words::wrap_lines(ui, words, width - indent).into_iter().next().unwrap_or_default();
         text(ui, &dl, x + indent, y, LINE, width - indent, t::LABEL, &first);
         y += LINE;
         if let Some(rest) = words.strip_prefix(&first).map(str::trim_start).filter(|rest| !rest.is_empty()) {
-            for row in theme::wrap_lines(ui, rest, width) {
+            for row in crate::ui::kit::words::wrap_lines(ui, rest, width) {
                 text(ui, &dl, x, y, LINE, width, t::LABEL, &row);
                 y += LINE;
             }
@@ -284,7 +284,7 @@ fn dialog_height() -> f32 {
 pub(super) fn popups(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
     let _regular = ui.push_font(fonts.regular);
     let _still = passed_by(ui);
-    let _pose = theme::pose(Some(Pose::Rest));
+    let _pose = crate::ui::kit::touch::pose(Some(Pose::Rest));
     sample_menu(ui, at);
     let picker_x = at[0] + MENU_WIDTH + GAP;
     sample_picker(ui, [picker_x, at[1]]);
@@ -314,7 +314,7 @@ fn sample_menu(ui: &Ui, [x, y]: [f32; 2]) {
     flush(ui, "sheet-menu", [MENU_WIDTH - 2.0, MENU_HEIGHT - 6.0], || {
         MenuRow::new("sheet-open", "Open warthog.vehicle").icon(Icon::Open).note("Return").show(ui);
         {
-            let _hover = theme::pose(Some(Pose::Hovered));
+            let _hover = crate::ui::kit::touch::pose(Some(Pose::Hovered));
             MenuRow::new("sheet-play", "Play from here").icon(Icon::Play).note("⌘F5").show(ui);
         }
         menu::rule(ui);
@@ -332,7 +332,7 @@ fn sample_picker(ui: &Ui, [x, y]: [f32; 2]) {
     let hint = "Search 41 kinds";
     ui.set_cursor_screen_pos([x + 1.0, y + 1.0]);
     {
-        let _focused = theme::pose(Some(Pose::Focused));
+        let _focused = crate::ui::kit::touch::pose(Some(Pose::Focused));
         field::search(ui, "sheet-kinds-search", Tip::new(hint, "Narrows the kinds below"), "", &mut String::new(), width);
     }
     text(ui, &theme::paint(), x + 1.0 + space::edge(), y + 1.0, size::SEARCH, width - size::SEARCH, t::TEXT, hint);

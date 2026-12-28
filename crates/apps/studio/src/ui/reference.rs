@@ -213,7 +213,7 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
     let mut toggle = None;
     let mut picked: Option<String> = None;
     let mut open = None;
-    theme::panel_list_above(ui, &format!("##library-bible-{id}"), footer, theme::row_h(), || {
+    crate::ui::kit::pane::window::list_above(ui, &format!("##library-bible-{id}"), footer, crate::ui::kit::tokens::density::row_h(), || {
         for line in &rows {
             match line {
                 Line::Group { key, label, count, open: is_open, depth } => {
@@ -297,7 +297,7 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                         },
                     );
                     if ui.is_item_hovered() && !url.is_empty() {
-                        tips::says(ui, theme::fit(ui, url, 520.0));
+                        tips::says(ui, crate::ui::kit::words::fit(ui, url, 520.0));
                     }
                 }
                 Line::Retro(note) => {
@@ -428,9 +428,9 @@ impl CardUi {
         };
         let card = &p.card;
         let name = if card.title.is_empty() { card.id.as_str() } else { card.title.as_str() };
-        theme::title(ui, fonts, name);
+        crate::ui::kit::words::title(ui, fonts, name);
         let entry = Entry::of("", card);
-        theme::caption(ui, fonts, &subtitle(&entry), None);
+        crate::ui::kit::words::caption(ui, fonts, &subtitle(&entry), None);
         let (_, colour) = state_mark(card.state);
         action_group(ui, |row| {
             let state = bible::state_name(card.state);
@@ -588,7 +588,7 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
             crate::ui::kit::row::facts::kv(ui, &c.id, if c.png.is_some() { "does not read" } else { "not captured on this disc" });
             continue;
         };
-        theme::caption_label(ui, &c.id);
+        crate::ui::kit::words::caption_label(ui, &c.id);
         if let Some(tex) = pictures.picture(gpu, &format!("reference/{id}/{}", c.id), pic) {
             let scale = (ui.content_region_avail()[0].max(1.0) / pic.width as f32).min(PICTURE_HEIGHT / pic.height as f32).min(1.0);
             crate::ui::kit::tile::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
@@ -621,12 +621,12 @@ fn rules(ui: &Ui, p: &Page) {
     if !p.card.feels.is_empty() {
         words::muted(ui, &p.card.feels);
     }
-    theme::caption_label(ui, "Do");
+    crate::ui::kit::words::caption_label(ui, "Do");
     for rule in &p.resolved.rules {
         ui.bullet_text(rule);
     }
     if !p.card.avoid.is_empty() {
-        theme::caption_label(ui, "Avoid");
+        crate::ui::kit::words::caption_label(ui, "Avoid");
         for a in &p.card.avoid {
             ui.bullet_text(a);
         }
@@ -654,7 +654,7 @@ fn sources(ui: &Ui, p: &Page) {
         let by = [author.as_str(), section.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ");
         crate::ui::kit::row::facts::kv(ui, title, &by);
         if ui.is_item_hovered() && !url.is_empty() {
-            tips::says(ui, theme::fit(ui, url, 520.0));
+            tips::says(ui, crate::ui::kit::words::fit(ui, url, 520.0));
         }
         if !observation.is_empty() {
             words::muted(ui, observation);

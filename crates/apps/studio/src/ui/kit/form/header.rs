@@ -28,7 +28,7 @@ pub(crate) fn band(at: [f32; 2], width: f32, height: f32) {
 pub(crate) fn kind_tile(ui: &Ui, id: &str, at: [f32; 2], glyph: &str, ink: [f32; 4], tip: &Tip<'_>) {
     fill(&theme::paint(), at, [at[0] + TILE, at[1] + TILE], kind_fill(ink));
     {
-        let _icon = theme::icon_size(ui, TILE_GLYPH);
+        let _icon = crate::ui::kit::icon::font_size(ui, TILE_GLYPH);
         let [w, h] = ui.calc_text_size(glyph);
         ui.set_cursor_screen_pos([mid(at[0], TILE, w).round(), mid(at[1], TILE, h).round()]);
         ui.text_colored(ink, glyph);
@@ -71,7 +71,7 @@ impl Chip<'_> {
     }
 
     pub(crate) fn width(&self, ui: &Ui) -> f32 {
-        (self.decoration_width(ui) + theme::caption_width(ui, self.text)).ceil()
+        (self.decoration_width(ui) + crate::ui::kit::words::caption_width(ui, self.text)).ceil()
     }
 
     pub(crate) fn draw(&self, ui: &Ui, id: &str, at: [f32; 2], width: f32, tip: &Tip<'_>) -> bool {
@@ -98,10 +98,10 @@ impl Chip<'_> {
             left += w + space::ICON;
         }
         let end = x + width - space::WORD - if self.chevron { space::ICON + CHEVRON } else { 0.0 };
-        let shown = theme::caption_fit_middle(ui, self.text, (end - left).max(0.0) + 0.5);
-        theme::caption_text(ui, &dl, [left, (centre - theme::CAPTION_SIZE * 0.5).round() - 1.0], t::TEXT, &shown);
+        let shown = crate::ui::kit::words::caption_fit_middle(ui, self.text, (end - left).max(0.0) + 0.5);
+        crate::ui::kit::words::caption_text(ui, &dl, [left, (centre - theme::CAPTION_SIZE * 0.5).round() - 1.0], t::TEXT, &shown);
         if self.chevron {
-            theme::chevron_on(&dl, [x + width - space::WORD - CHEVRON * 0.5, centre], theme::Chevron::Down, 3.5, t::DIM);
+            crate::ui::kit::icon::chevron_on(&dl, [x + width - space::WORD - CHEVRON * 0.5, centre], theme::Chevron::Down, 3.5, t::DIM);
         }
         on.ring(ui, &dl, false);
         on.clicked
@@ -110,13 +110,13 @@ impl Chip<'_> {
 
 /// Width of the whole path, in the caption face used to draw it.
 pub(crate) fn path_width(ui: &Ui, path: &str) -> f32 {
-    theme::caption_width(ui, &path.replace('\\', CRUMB_SEP))
+    crate::ui::kit::words::caption_width(ui, &path.replace('\\', CRUMB_SEP))
 }
 
 /// The path's caption around `centre`, with its uncut text as the tooltip.
 /// Returns the drawn width so Copy can sit just after it.
 pub(crate) fn path(ui: &Ui, id: &str, [start, centre]: [f32; 2], path: &str, room: f32, short: bool) -> f32 {
-    let _font = theme::push_caption(ui);
+    let _font = crate::ui::kit::words::push_caption(ui);
     let measure = |s: &str| ui.calc_text_size(s)[0];
     let list = crumbs(path, room, short, measure);
     let y = (centre - ui.text_line_height() * 0.5).round();

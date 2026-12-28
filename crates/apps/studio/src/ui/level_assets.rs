@@ -40,7 +40,7 @@ impl Studio {
             .filter(|t| t.group.0 == *b"sbsp" && !groups.iter().any(|g| g.tag == t.id))
         {
             let _id = ui.push_id(entry.name.as_str());
-            theme::type_glyph::lead(ui, theme::type_glyph::tag(entry.group));
+            crate::ui::kit::icon::lead(ui, theme::type_glyph::tag(entry.group));
             words::wrapped(ui, &entry.name);
             if tips::told(ui, crate::ui::kit::button::action(ui, "Open full editor", "open-bsp-fields"), "Opens the level's structure tag with every field it has") {
                 open = Some(TagKey::new(entry.group, &entry.name));
@@ -69,13 +69,13 @@ impl Studio {
             (true, _) => avail * 0.5,
             _ => avail * 0.9,
         };
-        theme::fixed_pane(ui, "level-bsp-areas", [0.0, height.max(90.0)], || {
+        crate::ui::kit::pane::window::fixed(ui, "level-bsp-areas", [0.0, height.max(90.0)], || {
             super::areas::picker(ui, app, "level-dock", actions);
         });
         // The whole level is the Geometry tool's own pane
         // (`screens/world/geometry`): this is one area opened by itself.
         if let Some(row) = area.filter(|_| editing) {
-            theme::group_header(ui, &row.label);
+            crate::ui::kit::words::group_header(ui, &row.label);
             modeling::edit_body(ui, app, &mut self.modeling, row.target, gpu, &mut self.map_list, actions);
         }
     }

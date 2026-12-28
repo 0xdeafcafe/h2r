@@ -365,7 +365,7 @@ impl Canvas<'_> {
     /// The canvas, `size` in points.
     pub(crate) fn show(&self, ui: &Ui, size: [f32; 2], view: &mut View) -> Vec<Hit> {
         let mut hits = Vec::new();
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         view.why = None;
         let known: BTreeSet<u32> = self.nodes.iter().map(|n| n.id).collect();
         view.picked.retain(|n| known.contains(n));
@@ -478,7 +478,7 @@ impl Canvas<'_> {
 
     fn sheet(&self, ui: &Ui, size: [f32; 2], view: &mut View, hits: &mut Vec<Hit>) {
         let corner = ui.window_pos();
-        let live = theme::posed().is_none() && theme::off_now().is_none();
+        let live = crate::ui::kit::touch::posed().is_none() && crate::ui::kit::touch::disabled::off_now().is_none();
         let mouse = ui.io().mouse_pos();
         let from_corner = [mouse[0] - corner[0], mouse[1] - corner[1]];
         if live && matches!(&view.hand, Hand::Box(sweep) if sweep.active()) && ui.is_mouse_down(MouseButton::Left) {
@@ -562,7 +562,7 @@ impl Canvas<'_> {
                         continue;
                     }
                     let (left, right, _) = row_text(ui, n, end.row, a[0], b[0], z);
-                    let name = theme::fit(ui, dot.name, right - left);
+                    let name = crate::ui::kit::words::fit(ui, dot.name, right - left);
                     let x = left + ui.calc_text_size(&name)[0] + VALUE_GAP * z;
                     let width = (right - x).min(44.0 * z);
                     if width <= 0.0 {
@@ -1109,7 +1109,7 @@ impl Canvas<'_> {
             let y = head[1] + (canvas::TITLE * z - side) * 0.5;
             icon::draw_at(ui, n.icon, [x, y], side, faint);
             let name = x + side + t::space::icon() * z;
-            let _title = theme::push_title_at(ui, theme::FONT_SIZE * z);
+            let _title = crate::ui::kit::words::push_title_at(ui, theme::FONT_SIZE * z);
             text(ui, dl, name, head[1], canvas::TITLE * z, title[0] - name - t::space::icon() * z, ink(t::TEXT), n.name);
         }
         if let Some(picture) = n.picture {
@@ -1150,7 +1150,7 @@ impl Canvas<'_> {
             let (left, right, output) = row_text(ui, n, end.row, a[0], b[0], z);
             if end.gives {
                 let edge = b[0] - port_inset() * z;
-                let mark = theme::fit(ui, dot.name, output);
+                let mark = crate::ui::kit::words::fit(ui, dot.name, output);
                 let wide = ui.calc_text_size(&mark)[0];
                 text(ui, dl, edge - wide, top, row, wide + 1.0, name, &mark);
                 continue;

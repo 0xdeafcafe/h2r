@@ -29,7 +29,7 @@ pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> boo
     let hovered = ui.is_item_hovered();
     tips::says_key(ui, "Tool options: nudge steps, gravity, snaps and random turns", Bound::Shell(Command::Tool("options")));
     let popup = {
-        let _style = theme::popup_style(ui);
+        let _style = crate::ui::kit::popup_anchor::style(ui);
         crate::ui::kit::popup_anchor::begin_popup_below(ui, "tool-options")
     };
     if let Some(_popup) = popup {
@@ -100,7 +100,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
         ),
     ];
     let width = rich_width(ui, &placing).max(rich_width(ui, &snapping)).max(rich_width(ui, &display));
-    let _density = theme::density(ui, theme::Density::Compact);
+    let _density = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
     let col = ui.cursor_pos()[0] + space::word() + crate::ui::kit::tokens::rich_menu::MENU_ICON_COL;
 
     crate::ui::kit::menu::rich::menu_group(ui, "Nudge", width);

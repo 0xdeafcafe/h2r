@@ -441,7 +441,7 @@ pub(crate) fn title(ui: &Ui, icon: Icon, words: &str) {
     let dl = theme::paint();
     fill(&dl, [x, y], [x + w, y + HEAD_H], t::WINDOW);
     icon::draw(ui, icon, [x + 10.0, y + 10.0]);
-    let _bold = theme::push_bold(ui);
+    let _bold = crate::ui::kit::words::push_bold(ui);
     text(ui, &dl, x + 34.0, y, HEAD_H, w - 44.0, t::TEXT, words);
     end_at(ui, [x, y + HEAD_H]);
 }
@@ -496,7 +496,7 @@ impl CommandPane {
         let b = [x + room[0], y + room[1]];
         let dl = theme::paint();
         fill(&dl, [x, y], b, t::PANE);
-        let live = theme::posed().is_none();
+        let live = crate::ui::kit::touch::posed().is_none();
         let before = self.typed.clone();
         let typing = self.head(ui, room[0], found);
         self.kinds(ui, [x + space::WORD, y + HEAD_H]);
@@ -581,9 +581,9 @@ impl CommandPane {
         fill(&dl, [x, y], [x + wide, y + HEAD_H], t::WINDOW);
         let words = match found.iter().filter(|f| f.kind != Kind::Agent).count() {
             0 if self.none.is_some() => String::new(),
-            n if self.cut => format!("The best {}", theme::thousands(n)),
+            n if self.cut => format!("The best {}", crate::ui::kit::words::thousands(n)),
             1 => "1 match".to_owned(),
-            n => format!("{} matches", theme::thousands(n)),
+            n => format!("{} matches", crate::ui::kit::words::thousands(n)),
         };
         let mut left = x + space::edge();
         let mut hint = "Search everything, or ask the agent".to_owned();
@@ -594,7 +594,7 @@ impl CommandPane {
         }
         ui.set_cursor_screen_pos([left, mid(y, HEAD_H, size::SEARCH)]);
         let tip = Tip::new("Search everything", "Finds anything with a name and goes there or runs it").key(Bound::Own("Cmd+K"));
-        let live = theme::posed().is_none() && !self.shown_only;
+        let live = crate::ui::kit::touch::posed().is_none() && !self.shown_only;
         if live && ui.is_window_appearing() {
             self.type_on();
         }
@@ -695,7 +695,7 @@ impl CommandPane {
         };
         text(ui, &dl, x + space::WORD, y, size::BAND, w, t::LABEL, &title);
         // The agent's row is one thing to do, not a count of results.
-        let count = if kind == Kind::Agent { String::new() } else { theme::thousands(count) };
+        let count = if kind == Kind::Agent { String::new() } else { crate::ui::kit::words::thousands(count) };
         let cw = ui.calc_text_size(&count)[0];
         text(ui, &dl, x + w - cw - space::WORD, y, size::BAND, cw + 1.0, t::DIM, &count);
     }
@@ -703,8 +703,8 @@ impl CommandPane {
     /// The row that shows the rest of a group. One press is enough.
     fn more(&mut self, ui: &Ui, kind: Kind, count: usize, w: f32) -> bool {
         let words = match kind {
-            Kind::Method => format!("Show {} API methods", theme::thousands(count)),
-            _ => format!("{} more", theme::thousands(count)),
+            Kind::Method => format!("Show {} API methods", crate::ui::kit::words::thousands(count)),
+            _ => format!("{} more", crate::ui::kit::words::thousands(count)),
         };
         let id = format!("command-pane-more-{}", kind as usize);
         let lit = self.on == On::More(kind);
@@ -724,7 +724,7 @@ impl CommandPane {
     /// A result: a click picks it, and a double click or Return goes to
     /// it. One that is off can be picked, and says why.
     fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32) -> bool {
-        let keys = theme::key_glyphs(&f.keys);
+        let keys = host_shell::words::keys(&f.keys);
         let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or(&f.note)).note(&keys);
         let lit = self.on == On::Result(n);
         let on = stop(ui, lit, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, size::row()], &tip));
@@ -748,7 +748,7 @@ impl CommandPane {
         x += marked(ui, &dl, [x, y], size::row(), room, ink, &f.words, &matched(&f.words, typed)) + space::WORD;
         text(ui, &dl, x, y, size::row(), right - x - space::WORD, dim, &f.note);
         on.ring(ui, &dl, lit);
-        let double = theme::posed().is_none() && lit && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+        let double = crate::ui::kit::touch::posed().is_none() && lit && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
         if on.focused || on.clicked {
             self.on = On::Result(n);
         }
@@ -782,7 +782,7 @@ impl CommandPane {
                 }
             };
             {
-                let _bold = theme::push_bold(ui);
+                let _bold = crate::ui::kit::words::push_bold(ui);
                 say(&f.words, t::TEXT);
             }
             say(&f.note, t::DIM);
@@ -793,7 +793,7 @@ impl CommandPane {
             ui.dummy([1.0, space::edge()]);
             for (n, how) in Go::ALL.into_iter().enumerate() {
                 let Some(words) = how.words(f) else { continue };
-                let _off = theme::off(ui, how.off(f));
+                let _off = crate::ui::kit::touch::disabled::off(ui, how.off(f));
                 let chord = Bound::Own(how.keys()).chord();
                 let tip = Tip::new(&words, "What the keys beside it do too").note(&chord);
                 let on = tight(ui, || touch(ui, &label(&words, &format!("command-pane-go-{n}")), [w - 1.0, size::BLOCK], &tip));
@@ -847,9 +847,9 @@ pub(super) fn marked(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], height: f32, room: f
     let mut from = 0;
     for part in parts {
         at += text(ui, dl, x + at, y, height, room - at, ink, &words[from..part.start]);
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         let w = text(ui, dl, x + at, y, height, room - at, ink, &words[part.clone()]);
-        let foot = theme::text_top(ui, y, height) + ui.text_line_height();
+        let foot = crate::ui::kit::words::text_top(ui, y, height) + ui.text_line_height();
         fill(dl, [x + at, foot - 1.0], [x + at + w, foot], ink);
         at += w;
         from = part.end;

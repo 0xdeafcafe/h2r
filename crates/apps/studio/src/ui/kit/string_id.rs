@@ -217,7 +217,7 @@ impl StringField<'_> {
         let can_open = !self.value.is_empty();
         let tools_w = (1 + usize::from(can_open)) as f32 * action_pitch() + action_end();
         let tools = max[0] - tools_w;
-        let disabled = self.off.is_some() || theme::off_now().is_some();
+        let disabled = self.off.is_some() || crate::ui::kit::touch::disabled::off_now().is_some();
         let input = format!("##{}", self.id);
         let me = item(&input);
         let mine = typing.of == Some(me);

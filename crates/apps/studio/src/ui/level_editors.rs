@@ -24,7 +24,7 @@ pub(super) fn reference_tags(ui: &Ui, app: &App, label: &str, groups: &[&[u8; 4]
         .editor_tags
         .iter()
         .filter(|(group, _)| groups.contains(&group));
-    theme::group_header(ui, &format!("{label} ({})", rows.clone().count()));
+    crate::ui::kit::words::group_header(ui, &format!("{label} ({})", rows.clone().count()));
     for (group, name) in rows {
         crate::ui::kit::row::facts::kv(ui, std::str::from_utf8(group).unwrap_or_default(), name);
     }
@@ -48,7 +48,7 @@ impl Studio {
     /// Halo 1 map's camera tracks under it as read-only references. A Halo 2
     /// level has the Cinematic (`screens::cinematic`).
     pub(super) fn cinematics_document(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, rect: Rect, actions: &mut Vec<Action>) {
-        let _dense = theme::density(ui, theme::Density::Compact);
+        let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
         let [x, y] = rect.pos;
         let [w, h] = rect.size;
         let stage_h = (h * 0.42).round();

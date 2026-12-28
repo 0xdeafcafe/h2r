@@ -256,7 +256,7 @@ impl History {
         }
         let pen = if mine { size::TOOL + space::ICON } else { 0.0 };
         let used = {
-            let _title = theme::push_title(ui);
+            let _title = crate::ui::kit::words::push_title(ui);
             text(ui, &theme::paint(), x, y, TITLE, room - pen, t::TEXT, &entry.words)
         };
         if !mine {

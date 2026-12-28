@@ -316,7 +316,7 @@ impl Headless {
 
     /// Render only the native kit. No app commands, live link or document
     /// state participate in this capture.
-    pub(crate) fn components(&mut self, density: crate::theme::Density, frames: usize, path: &Path) -> Result<()> {
+    pub(crate) fn components(&mut self, density: crate::ui::kit::tokens::density::Density, frames: usize, path: &Path) -> Result<()> {
         for _ in 0..frames {
             self.draw(|ui| crate::ui::kit::page::catalogue::draw(ui, density))?;
         }
@@ -1490,9 +1490,7 @@ mod tests {
 
     /// No `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`: a child
     /// window is the kit's (`kit::touch::scroll`, or `still` for a sheet that
-    /// moves in its own way), which Tab goes in and out of, or on a screen
-    /// not yet drawn from the kit `theme`'s (`panel_body`, `bounded_list`,
-    /// `placed_pane`, `fixed_pane`, `scroll_region`).
+    /// moves in its own way), or a child pane from `kit::pane::window`.
     #[test]
     fn child_windows_come_from_the_panel_helpers() {
         fn check(file: &Path, found: &mut Vec<String>) {
@@ -1506,7 +1504,7 @@ mod tests {
                 return;
             }
             // The helper itself.
-            if file.ends_with("ui/kit/touch.rs") {
+            if file.ends_with("ui/kit/touch.rs") || file.ends_with("ui/kit/pane/window.rs") {
                 return;
             }
             for (n, line) in crate::source_scan::code(&std::fs::read_to_string(file).unwrap()).lines().enumerate() {
@@ -1522,7 +1520,7 @@ mod tests {
             check(&src.join(part), &mut found);
         }
         found.sort();
-        assert!(found.is_empty(), "these call child_window; use kit::touch::scroll or kit::touch::still:\n{}", found.join("\n"));
+        assert!(found.is_empty(), "these call child_window; use kit::touch or kit::pane::window:\n{}", found.join("\n"));
     }
 
     /// At 1000 by 420 every tool, and every document tab in front, draws
@@ -1546,7 +1544,7 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(dir.join("data"));
         app.dispatch(Action::OpenSource(map));
-        // The ids of `theme::panel_body` and `theme::bounded_list` callers
+        // The ids of `crate::ui::kit::pane::window::body` and `crate::ui::kit::pane::window::bounded` callers
         // (and the empty card).
         const ALLOWED: &[&str] = &[
             "viewport-placement-picker",
@@ -2820,7 +2818,7 @@ mod tests {
         h.frames(app, 2).unwrap();
         assert!(crate::ui::kit::keys::drawn().is_empty(), "letting go takes them away");
         let rows = shortcuts::here(at, shortcuts::Typing::No, |_, _| true).into_iter().flat_map(|(_, rows)| rows);
-        (at, rows.map(|(keys, _)| crate::theme::key_glyphs(&keys)).filter(|k| !drawn.contains(k)).collect())
+        (at, rows.map(|(keys, _)| host_shell::words::keys(&keys)).filter(|k| !drawn.contains(k)).collect())
     }
 
     /// Option held shows every key that works where the keyboard is: on the

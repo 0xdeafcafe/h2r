@@ -110,7 +110,7 @@ impl Results {
         let keyboard = next != self.selected;
         let pitch = size::ROW;
         let height = (ui.content_region_avail()[1] * 0.55).max(pitch * 2.0);
-        crate::theme::fixed_pane(ui, "##matches", [0., height], || {
+        crate::ui::kit::pane::window::fixed(ui, "##matches", [0., height], || {
             if keyboard {
                 ui.set_scroll_y((next as f32 * pitch - height * 0.45).max(0.0));
             }
@@ -147,7 +147,7 @@ impl Results {
         let Some(Ok(found)) = &self.found else { return };
         let hit = &found.hits[next];
         let tag = ::workspace::edits::key_text(&hit.key);
-        crate::theme::inset_pane(ui, "##detail", [0., 0.], || {
+        crate::ui::kit::pane::window::inset(ui, "##detail", [0., 0.], || {
             action_group(ui, |row| {
                 if row.ghost("Copy", "path") {
                     crate::ui::console::copy_text(ui, &tag);

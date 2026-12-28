@@ -36,7 +36,7 @@ pub(super) fn narrowed(ui: &Ui, words: &str) -> bool {
     let room = (width - link - 2.0 * space::ICON - space::WORD).max(0.0);
     let mut hit = false;
     bar::pane_tools(ui, width, link, |end| match end {
-        bar::End::Left => bar::said(ui, &theme::fit(ui, words, room)),
+        bar::End::Left => bar::said(ui, &crate::ui::kit::words::fit(ui, words, room)),
         bar::End::Right => hit = bar::centred(ui, size::FIELD, || all.show(ui)),
     });
     hit

@@ -26,13 +26,13 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, view: View) {
     if view == View::Grips {
         return grips(cx, t);
     }
-    let _dense = theme::density(ui, theme::Density::Compact);
+    let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
     let _round = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
     let (room, address) = (cx.room, front(cx.app).map(|(link, _)| link.address.clone()));
     let (app, studio, gpu, actions) = (&mut *cx.app, &mut *cx.studio, &mut *cx.gpu, &mut *cx.actions);
     // Its keys are not the form's.
     studio.tags.data_active = false;
-    theme::inset_pane(ui, &format!("##tag-{}", view.id()), room, || match view {
+    crate::ui::kit::pane::window::inset(ui, &format!("##tag-{}", view.id()), room, || match view {
         View::Form | View::Bytes | View::Grips => {}
         View::Kind => {
             interact::panel(ui, interact::Panel::TagData);

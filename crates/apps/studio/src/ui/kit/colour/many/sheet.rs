@@ -94,7 +94,7 @@ impl Open {
     fn scopes(&mut self, ui: &Ui) {
         let words: Vec<(&str, &str)> = self.scopes.iter().map(|s| (s.words, s.off.as_deref().unwrap_or(s.does))).collect();
         let off = self.changed().then_some("Keep the changes, or put them back, first");
-        let _off = theme::off(ui, off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, off);
         let [x, y] = ui.cursor_screen_pos();
         let picked = switch(ui, "colour-many-scope", &words, self.scope);
         end_at(ui, [x + switch_width(ui, &words), y]);

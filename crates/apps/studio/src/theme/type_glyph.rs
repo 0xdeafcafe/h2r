@@ -1,7 +1,6 @@
 //! Tag and placement glyphs share the marker palette. The shape and adjacent
 //! type name carry the same information when the colour cannot be seen.
 use super::{DIM, icon};
-use dear_imgui_rs::Ui;
 use map::FourCC;
 use scenario_edit::{BlockKind, gameplay_view::family_of_block, marker_view::game_markers::look};
 
@@ -186,11 +185,6 @@ fn destination(kind: &str, rest: &str) -> &'static str {
     }
 }
 
-/// A leading glyph for a text heading or path.
-pub fn lead(ui: &Ui, (shape, colour): Glyph) {
-    crate::ui::kit::words::coloured(ui, colour, shape);
-    ui.same_line_with_spacing(0.0, 4.0);
-}
 
 #[cfg(all(test, feature = "native"))]
 mod tests {

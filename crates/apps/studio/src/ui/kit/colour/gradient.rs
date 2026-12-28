@@ -63,7 +63,7 @@ impl<'a> Gradient<'a> {
     /// Draws it in the colours `look` gives at each place, for a value that
     /// goes on past its ends in a way of its own, as a day does.
     pub(crate) fn show_as<V: Value>(&self, ui: &Ui, value: &mut Keyed<V>, look: impl Fn(&Keyed<V>, f64) -> V) -> Hit {
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let mut next = stops::out_of(value);
         let past = Past::of(&next, &self.along, |at| raw(&look(value, at)));
         let changed = self.draw(ui, V::PARTS > 3, &mut next, past);
@@ -101,7 +101,7 @@ impl<'a> Gradient<'a> {
         let next = picker::passes(ui, on.id);
         let mut changed = picker::follow_stops(ui, &of, laid, k, past.clone());
         let list = format!("##{}-picker", self.id);
-        let live = self.off.is_none() && theme::posed().is_none();
+        let live = self.off.is_none() && crate::ui::kit::touch::posed().is_none();
         if live && (on.clicked || next) {
             // The stop under the pointer is the one in hand.
             let x = if on.clicked && !on.focused { ui.io().mouse_pos()[0] } else { on.min[0] };

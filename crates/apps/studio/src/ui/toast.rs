@@ -55,7 +55,7 @@ pub fn draw(ui: &Ui) {
     let _radius = ui.push_style_var(dear_imgui_rs::StyleVar::WindowRounding(theme::CONTAINER_R));
     crate::ui::kit::anchored::toast_window(ui, "##studio-toast", flags)
         .build(|| {
-            let _face = theme::panel_face(ui);
+            let _face = crate::ui::kit::pane::window::face(ui);
             crate::ui::kit::words::body(ui, &text);
         });
 }

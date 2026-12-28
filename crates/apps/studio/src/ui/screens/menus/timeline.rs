@@ -163,7 +163,7 @@ impl Moving {
                 return;
             }
             let words = |words: &str| {
-                let shown = theme::fit(ui, words, width - 2.0 * size::TOOL);
+                let shown = crate::ui::kit::words::fit(ui, words, width - 2.0 * size::TOOL);
                 bar::said(ui, &shown);
             };
             if let Some(why) = &motion.fixed {

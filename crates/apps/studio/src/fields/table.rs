@@ -427,7 +427,7 @@ impl Cx<'_, '_> {
                     crate::ui::kit::words::muted(ui, count);
                 });
             }
-            let jump_w = ui.calc_text_size("Go to #")[0] + 2.0 * theme::space().bar_control_pad + space::edge();
+            let jump_w = ui.calc_text_size("Go to #")[0] + 2.0 * crate::ui::kit::tokens::density::space().bar_control_pad + space::edge();
             let entered = row.item(jump_w, |ui| sheet::entry(ui, "##table-jump", &mut view.jump, "Go to #", jump_w));
             let jumped = jump(&view.jump, n);
             if ui.is_item_hovered() {
@@ -486,8 +486,8 @@ impl Cx<'_, '_> {
 
         // The rows.
         let cols: Vec<Field> = columns(child, view.columns.as_deref()).into_iter().cloned().collect();
-        let h = theme::control_h();
-        let cell = theme::space().cell_padding;
+        let h = crate::ui::kit::tokens::density::control_h();
+        let cell = crate::ui::kit::tokens::density::space().cell_padding;
         let row_h = h + 2.0 * cell[1];
         let shown_rows = if view.whole {
             ((ui.content_region_avail()[1] / row_h) as u32).max(ROWS)
@@ -503,7 +503,7 @@ impl Cx<'_, '_> {
         let titled = !name_column(child, &cols);
         let ncols = 3 + usize::from(titled) + cols.len();
         let grip_w = sheet::HELP;
-        let pad = theme::space().bar_control_pad;
+        let pad = crate::ui::kit::tokens::density::space().bar_control_pad;
         let index_w = ui.calc_text_size(n.saturating_sub(1).to_string())[0].max(ui.calc_text_size("# \u{2191}")[0]) + 2.0 * pad;
         let mut clicked: Option<(u32, Option<Pick>)> = None;
         let mut sorted: Option<SortBy> = None;
@@ -621,7 +621,7 @@ impl Cx<'_, '_> {
                 }
                 table.next_cell();
                 // Level with the row's wells: a selectable alone would sit under them.
-                theme::level_with_cell(ui);
+                crate::ui::kit::row::level_with_cell(ui);
                 let mut selected = crate::ui::kit::row::list_row(ui, &format!("{i}##row{i}"), on);
                 let begin_sweep = || {
                     if selection::pressed(ui, [ui.item_rect_min(), ui.item_rect_max()]) {
@@ -642,7 +642,7 @@ impl Cx<'_, '_> {
                     table.next_cell();
                     let title = titles::title(&titles, i).map(str::to_owned).unwrap_or_else(|| i.to_string());
                     // Level with the row's wells: a selectable alone would sit under them.
-                    theme::level_with_cell(ui);
+                    crate::ui::kit::row::level_with_cell(ui);
                     selected |= crate::ui::kit::row::list_row(ui, &format!("{title}##title{i}"), on);
                     sweep = begin_sweep().or(sweep);
                     if ui.is_item_hovered() {
@@ -681,7 +681,7 @@ impl Cx<'_, '_> {
                         let ink = if value.is_null() || text.is_empty() { theme::DIM } else { theme::TEXT };
                         let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::look_colour(ink));
                         // Level with the row's wells: a selectable alone would sit under them.
-                        theme::level_with_cell(ui);
+                        crate::ui::kit::row::level_with_cell(ui);
                         selected |= crate::ui::kit::row::list_row(ui, &format!("{text}##read{i}-{}", f.offset), on);
                     }
                 }

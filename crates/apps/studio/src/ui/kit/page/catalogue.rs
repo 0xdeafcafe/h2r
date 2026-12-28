@@ -12,10 +12,10 @@ use crate::ui::kit::row::list_row;
 use crate::ui::kit::tabs::segmented;
 use crate::ui::kit::view_head::{HeadAction, PageHead, ViewState, WriteChip, page_header, page_section, view_state};
 use crate::ui::kit::words::note;
-use crate::{theme::{self, Density}, ui::kit::button::ButtonKind, ui::kit::number::ValueBar};
+use crate::{theme, ui::kit::{button::ButtonKind, number::ValueBar, tokens::density::Density}};
 
 pub(crate) fn draw(ui: &Ui, density: Density) {
-    let _density = theme::density(ui, density);
+    let _density = crate::ui::kit::tokens::density::density(ui, density);
     let space = density.space();
     let size = ui.io().display_size();
     let canvas = theme::Around::default().colour(StyleColor::WindowBg, theme::BG);
@@ -23,7 +23,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
         .size(size, Condition::Always)
         .build(|| {
             drop(canvas);
-            theme::section(ui, "ick controls");
+            crate::ui::kit::words::section(ui, "ick controls");
             note(ui, &format!(
                 "{density:?}   ·   {:.0} pt controls   ·   {:.0} × {:.0} pt pane inset   ·   {:.0} pt section gap",
                 space.control_h, space.window_padding[0], space.window_padding[1], space.section_gap,
@@ -34,13 +34,13 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
             let column = if across { ((width - space.item_spacing[0]) * 0.5).floor() } else { width };
             let _panel = theme::Around::default().colour(StyleColor::ChildBg, theme::CANVAS);
             kit_pane(ui, "##choices", column, || {
-                theme::group_header(ui, "Selection");
+                crate::ui::kit::words::group_header(ui, "Selection");
                 let _ = segmented(ui, &["Path", "Related", "Similar"], "catalogue-tabs", 0);
                 crate::ui::kit::field::Search::new("catalogue-search", "Search tags", ui.content_region_avail()[0]).show(ui, &mut String::new(), &mut false).0;
                 for (i, name) in ["Environment", "Lighting", "Sky", "Water"].iter().enumerate() {
                     list_row(ui, name, i == 1);
                 }
-                theme::group_header(ui, "Settings");
+                crate::ui::kit::words::group_header(ui, "Settings");
                 flip_setting(ui, "Show preview", "catalogue-preview", &mut true);
                 flip_setting(ui, "Only changed fields", "catalogue-changed", &mut false);
             });
@@ -48,7 +48,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
                 ui.same_line();
             }
             kit_pane(ui, "##commands", 0.0, || {
-                theme::group_header(ui, "Inspector");
+                crate::ui::kit::words::group_header(ui, "Inspector");
                 let labels = [("Exposure", "EV"), ("Transition", "s")];
                 let column = field_column(ui, &labels);
                 for ((label, unit), mut number) in labels.into_iter().zip([0.5, 2.0]) {
@@ -56,7 +56,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
                         crate::ui::kit::number::number_f32(ui, &format!("##{label}"), &mut number, width, 0.01, 2);
                     });
                 }
-                theme::group_header(ui, "Actions");
+                crate::ui::kit::words::group_header(ui, "Actions");
                 action_group(ui, |row| {
                     row.button("Apply", ButtonKind::Primary);
                     row.button("Reset", ButtonKind::Secondary);
@@ -65,7 +65,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
                 });
                 action_off(ui, "Send to game", "catalogue-pair", Some("Start a playtest first"));
                 note(ui, "Start a playtest to send edits to the game.", None);
-                theme::group_header(ui, "Status");
+                crate::ui::kit::words::group_header(ui, "Status");
                 for (label, colour) in [
                     ("Connected", theme::OK), ("Checking", theme::INFO),
                     ("Unsaved changes", theme::WARN), ("Failed", theme::ERROR),
@@ -87,7 +87,7 @@ fn panels(ui: &Ui, column: f32) {
     use crate::ui::kit::timeline::scrub::{Scrub, Transport, scrub_bar, transport};
     let wave: Vec<f32> = (0..96).map(|i| ((i as f32 * 0.4).sin() * 0.5 + 0.5) * 0.8 + 0.1).collect();
     kit_pane(ui, "##panels", column, || {
-        theme::group_header(ui, "Panels");
+        crate::ui::kit::words::group_header(ui, "Panels");
         card(ui, "##catalogue-card", CardHead::new("Bone").count(3), || {
             let column = field_column(ui, &[("Parent", "")]);
             fact_row(ui, "Parent", "", "l_upperarm", column, None);
@@ -101,7 +101,7 @@ fn panels(ui: &Ui, column: f32) {
             selected: false,
         };
         thumb_row(ui, "catalogue-thumb", row);
-        theme::group_header(ui, "Playback");
+        crate::ui::kit::words::group_header(ui, "Playback");
         let t = Transport { playing: false, looping: true, readout: "0:01.2 / 0:03.4", speed: 1.0, speeds: &[0.5, 1.0, 2.0] };
         let _ = transport(ui, "catalogue-transport", t, Scrub { length: 3.4, position: 1.2, wave: Some(&wave), ..Default::default() });
         let _ = scrub_bar(ui, "catalogue-frames", Scrub { length: 30.0, position: 12.0, ticks: Some(1.0), ..Default::default() }, ui.content_region_avail()[0]);
@@ -113,9 +113,9 @@ fn panels(ui: &Ui, column: f32) {
 fn kit_pane(ui: &Ui, id: &str, width: f32, body: impl FnOnce()) {
     let _pad = theme::Around::default().pair(
         dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding,
-        theme::space().window_padding,
+        crate::ui::kit::tokens::density::space().window_padding,
     );
-    crate::theme::scroll_region(ui, id, [width, 0.0], dear_imgui_rs::WindowFlags::empty(), ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING, "a specimen's pane", body);
+    crate::ui::kit::pane::window::scroll(ui, id, [width, 0.0], dear_imgui_rs::WindowFlags::empty(), ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING, "a specimen's pane", body);
 }
 
 /// The widths every data-view specimen is drawn at.
@@ -124,8 +124,8 @@ const WIDTHS: [(&str, f32); 3] = [("narrow", 260.0), ("intermediate", 440.0), ("
 /// The data-view kit (docs/apps/studio/design-standards.md, "Data
 /// views"): one page and its states at three widths, with long names, a
 /// huge number and an invalid value, then what the kit replaces.
-fn data_views(ui: &Ui, space: theme::Space) {
-    theme::section(ui, "Data views");
+fn data_views(ui: &Ui, space: crate::ui::kit::tokens::density::Space) {
+    crate::ui::kit::words::section(ui, "Data views");
     note(ui, "One page and its states at three widths: long names, a huge number, an invalid value.", None);
     let gap = space.item_spacing[0];
     for (row, body) in [("page", page_specimen as fn(&Ui, usize)), ("states", states_specimen)] {
@@ -170,7 +170,7 @@ fn flow(ui: &Ui, x: &mut f32, width: f32, gap: f32) {
 /// A specimen's caption: **Do** in the good tone or **Don't** in the
 /// error tone, then what it shows.
 fn verdict(ui: &Ui, good: bool, what: &str) {
-    let _caption = theme::push_caption(ui);
+    let _caption = crate::ui::kit::words::push_caption(ui);
     let (word, colour) = if good { ("Do", theme::OK) } else { ("Don't", theme::ERROR) };
     ui.text_colored(colour, word);
     ui.same_line_with_spacing(0.0, 4.0);
@@ -275,7 +275,7 @@ fn bad_cut_value(ui: &Ui) {
     ui.align_text_to_frame_padding();
     ui.text_colored(theme::DIM, "Source");
     ui.same_line();
-    ui.text(theme::fit(ui, LONG_PATH, ui.content_region_avail()[0]));
+    ui.text(crate::ui::kit::words::fit(ui, LONG_PATH, ui.content_region_avail()[0]));
 }
 
 fn bad_error(ui: &Ui) {

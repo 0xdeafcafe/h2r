@@ -222,7 +222,7 @@ impl Easel<'_> {
         let size = self.size.map(|s| s as f32);
         view.settle(size, room);
         let on = touch(ui, &label("", self.id), room, &self.tip);
-        let live = theme::posed().is_none() && theme::off_now().is_none();
+        let live = crate::ui::kit::touch::posed().is_none() && crate::ui::kit::touch::disabled::off_now().is_none();
         let moving = live && self.steer(ui, &on, view, room);
         view.settle(size, room);
         let lies = lies(view, on.min, room);

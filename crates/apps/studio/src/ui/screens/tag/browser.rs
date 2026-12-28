@@ -31,7 +31,7 @@ pub(super) fn wave(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     cx.studio.tags.data_active = false;
     let _edge = ui.push_style_var(StyleVar::WindowPadding([grid::EDGE; 2]));
     let flags = ChildFlags::NAV_FLATTENED | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-    theme::scroll_region(ui, "##sound-wave-page", room, WindowFlags::empty(), flags, "the sound's page, which scrolls", || {
+    crate::ui::kit::pane::window::scroll(ui, "##sound-wave-page", room, WindowFlags::empty(), flags, "the sound's page, which scrolls", || {
         crate::ui::sound::page(ui, cx.app, &mut cx.studio.sound, t.id);
     });
 }

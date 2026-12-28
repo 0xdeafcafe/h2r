@@ -100,7 +100,7 @@ pub(super) fn key(ui: &Ui, on: &Touch, press: Key) -> bool {
     if on.key(ui, press) {
         return true;
     }
-    let mine = HAND.get() == on.id && !steer::steering() && theme::posed().is_none();
+    let mine = HAND.get() == on.id && !steer::steering() && crate::ui::kit::touch::posed().is_none();
     if !mine || !ui.is_window_focused() || ui.io().want_text_input() || dropper::on() {
         return false;
     }
@@ -116,14 +116,14 @@ fn arrows(ui: &Ui, on: &Touch, more: Key, less: Key) -> f32 {
 }
 
 fn acts() -> bool {
-    theme::off_now().is_none() && theme::posed().is_none()
+    crate::ui::kit::touch::disabled::off_now().is_none() && crate::ui::kit::touch::posed().is_none()
 }
 
 /// The keys of the whole window, while it has the keyboard and nothing is
 /// typed in.
 pub(super) fn keys(ui: &Ui, o: &mut Open, docked: bool) -> Option<End> {
     let mine = ui.is_window_focused_with_flags(FocusedFlags::ROOT_AND_CHILD_WINDOWS) && !ui.io().want_text_input() && !dropper::on();
-    if !mine || theme::posed().is_some() {
+    if !mine || crate::ui::kit::touch::posed().is_some() {
         return None;
     }
     let hit = |key| ui.is_key_pressed_with_repeat(key, false);

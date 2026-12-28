@@ -168,7 +168,7 @@ pub(crate) fn picture_notice(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, notic
         PictureNotice::Busy => space::dialog_inset(),
     };
     let inset = if matches!(notice, PictureNotice::Busy) { 2.0 * space::edge() } else { 0.0 };
-    let words = theme::fit(ui, words, (w - 2.0 * pad[0] - inset).max(1.0));
+    let words = crate::ui::kit::words::fit(ui, words, (w - 2.0 * pad[0] - inset).max(1.0));
     let measured = ui.calc_text_size(&words);
     let text_h = if matches!(notice, PictureNotice::Waiting) { ui.text_line_height() } else { measured[1] };
     let size = [measured[0] + 2.0 * pad[0], text_h + 2.0 * pad[1]];
@@ -213,7 +213,7 @@ pub(crate) fn picture_toasts<'a>(
             break;
         }
         let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-        let words = theme::wrap_lines(ui, &words, width_of_text).join("\n");
+        let words = crate::ui::kit::words::wrap_lines(ui, &words, width_of_text).join("\n");
         let [tw, th] = ui.calc_text_size(&words);
         let left = right - tw.min(width_of_text) - 2.0 * px;
         let bottom = top + th + 2.0 * py;
@@ -307,11 +307,11 @@ pub(crate) fn empty_overlay(ui: &Ui, glyph: &str, title: &str, hint: &str) {
     dl.add_text([centre(glyph), at], theme::look_colour(t::DIM), glyph);
     at += line + 6.0;
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         dl.add_text([centre(title), at], theme::look_colour(t::TEXT), title);
     }
     at += line + 2.0;
-    let hint = theme::fit(ui, hint, (w - 2.0 * space::dialog_inset()[0]).max(0.0));
+    let hint = crate::ui::kit::words::fit(ui, hint, (w - 2.0 * space::dialog_inset()[0]).max(0.0));
     dl.add_text([centre(hint.as_str()), at], theme::look_colour(t::DIM), &hint);
 }
 
@@ -329,7 +329,7 @@ pub(crate) fn empty_card(
         (button, Some(label(cmd.label, cmd.id)))
     });
     let draw_icon = |dl: &theme::Paint, [x, y]: [f32; 2], side: f32| {
-        let _icon = theme::icon_size(ui, side);
+        let _icon = crate::ui::kit::icon::font_size(ui, side);
         let width = ui.calc_text_size(glyph)[0];
         let left = (x + (side - width) * 0.5).round();
         dl.add_text([left, y], theme::ink(t::LINK), glyph);
@@ -358,7 +358,7 @@ fn empty_contents(
     let caption_h = ui.text_line_height();
     let max_lines = ((text_room - size::row() - space::icon()) / caption_h).floor() as usize;
     let (lines, cut) = empty_lines(ui, &hint, width, max_lines.min(3));
-    let title = theme::fit(ui, &words, width);
+    let title = crate::ui::kit::words::fit(ui, &words, width);
     let cut = cut || title != words.as_ref();
     let title_h = if text_room >= size::row() { size::row() } else { 0.0 };
     let rows_h = if lines.is_empty() { 0.0 } else { space::icon() + lines.len() as f32 * caption_h };
@@ -386,7 +386,7 @@ fn empty_contents(
         let left = mid_x(size[0]);
         text(ui, &dl, left, y, height, size[0], ink, words);
         if card {
-            super::overlay::record_overlay(words, [left, theme::text_top(ui, y, height)], size);
+            super::overlay::record_overlay(words, [left, crate::ui::kit::words::text_top(ui, y, height)], size);
         }
     };
     if title_h > 0.0 {
@@ -425,11 +425,11 @@ fn empty_lines(ui: &Ui, hint: &str, width: f32, max: usize) -> (Vec<String>, boo
         }
         if rows.len() == max {
             if let Some(last) = rows.last_mut() {
-                *last = theme::fit(ui, &format!("{last}…"), width);
+                *last = crate::ui::kit::words::fit(ui, &format!("{last}…"), width);
             }
             return (rows, true);
         }
-        let fitted = theme::fit(ui, word, width);
+        let fitted = crate::ui::kit::words::fit(ui, word, width);
         cut |= fitted != word;
         rows.push(fitted);
     }

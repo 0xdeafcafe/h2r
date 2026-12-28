@@ -134,7 +134,7 @@ impl Cx<'_, '_> {
             Entry { facts: facts(&name, cells), name }
         };
         let change = self.change(r);
-        let mut note = crate::theme::thousands(n as usize);
+        let mut note = crate::ui::kit::words::thousands(n as usize);
         if change != Change::None {
             let disc = !r.edited || self.st.settings.compare == super::Compare::Disc;
             let was = row::baseline(doc, tag, at, r.field, disc).filter(|w| *w != format!("{n} elements"));

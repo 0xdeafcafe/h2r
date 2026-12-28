@@ -236,7 +236,7 @@ fn view_width(ui: &Ui) -> f32 {
 /// BSP label. Below that threshold both pickers move into More together.
 pub(super) fn picker_budget(ui: &Ui, room: f32) -> Option<f32> {
     let spacing = ui.clone_style().item_spacing()[0];
-    let icons = (TRANSFORM.len() + PLACEMENT.len()) as f32 * (theme::control_h() + spacing);
+    let icons = (TRANSFORM.len() + PLACEMENT.len()) as f32 * (crate::ui::kit::tokens::density::control_h() + spacing);
     let pickers = crate::ui::kit::bar::strip_rule_width()
         + crate::ui::kit::button::button_width(ui, "Find placements…")
         + crate::ui::kit::menu::rich::menu_width(ui, "BSPs");
@@ -262,7 +262,7 @@ pub(super) fn draw(
     let spacing = ui.clone_style().item_spacing()[0];
     let more = crate::ui::kit::menu::rich::menu_width(ui, "More") - spacing;
     let left = ui.cursor_screen_pos()[0];
-    let pitch = theme::control_h() + spacing;
+    let pitch = crate::ui::kit::tokens::density::control_h() + spacing;
     let (mode, mode_width): (&'static [Tool], f32) = if app.forge_mode_on() {
         (FORGE, crate::ui::kit::button::button_width(ui, "Forge"))
     } else if app.blockout.on {
@@ -294,7 +294,7 @@ pub(super) fn draw(
                 let width = match tool {
                     Tool::Forge => crate::ui::kit::button::button_width(ui, "Forge"),
                     Tool::BlockoutBrush => crate::ui::kit::menu::rich::menu_width(ui, &capitalised(&app.blockout.tool)) - spacing,
-                    _ => theme::control_h(),
+                    _ => crate::ui::kit::tokens::density::control_h(),
                 };
                 row.item(width, |ui| draw_tool(ui, app, viewport, actions, hint, tool));
             }
@@ -382,7 +382,7 @@ fn sub_popup(tool: Tool) -> Option<&'static str> {
 
 /// A list a row opened, in the popups' look.
 fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
-    let _style = theme::popup_style(ui);
+    let _style = crate::ui::kit::popup_anchor::style(ui);
     crate::ui::kit::popup_anchor::begin_popup_below(ui, id)
 }
 
@@ -470,7 +470,7 @@ fn tool_off(app: &App, tool: Tool) -> Option<&'static str> {
     })
 }
 
-/// The reason a tool is off, as the status hint (the tooltip is `theme::off`'s).
+/// The reason a tool is off, as the status hint (the tooltip is `crate::ui::kit::touch::disabled::off`'s).
 fn disabled_hint(ui: &Ui, hint: &mut Option<String>, why: Option<&str>) {
     let Some(why) = why else { return };
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
@@ -749,7 +749,7 @@ fn draw_tool(
     tool: Tool,
 ) {
     let why = tool_off(app, tool);
-    let guard = theme::off(ui, why);
+    let guard = crate::ui::kit::touch::disabled::off(ui, why);
     draw_tool_base(ui, app, viewport, actions, hint, tool);
     drop(guard);
     disabled_hint(ui, hint, why);
@@ -840,7 +840,7 @@ fn draw_tool_base(
             let refusal = app
                 .session
                 .volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger);
-            let off = theme::off(ui, refusal.as_deref());
+            let off = crate::ui::kit::touch::disabled::off(ui, refusal.as_deref());
             let name = "Draw trigger volume";
             if button(ui, hint, tool, icon::BOX, name, name, viewport.drawing_volume) {
                 if viewport.drawing_volume {
@@ -852,7 +852,7 @@ fn draw_tool_base(
             drop(off);
         }
         Tool::Path => {
-            let off = theme::off(ui, app.desk().path_off());
+            let off = crate::ui::kit::touch::disabled::off(ui, app.desk().path_off());
             let tip = "Path: repeats pieces along a curve";
             if button(ui, hint, tool, icon::BOXES, "#path-tool", tip, app.path_tool.on) {
                 run_tool(app, viewport, actions, tool);
@@ -862,7 +862,7 @@ fn draw_tool_base(
         Tool::Delete => {
             let any =
                 !app.session.selection().is_empty() || app.session.selected_volume().is_some() || app.session.selected_stood().is_some();
-            let off = theme::off_if(ui, !any, "Select an object or volume first");
+            let off = crate::ui::kit::touch::disabled::off_if(ui, !any, "Select an object or volume first");
             // "Delete (Del)" is its script target.
             if button(ui, hint, tool, icon::TRASH, "Delete (Del)", "Delete: takes the selection out of the level", false) {
                 actions.push(Action::Delete);
@@ -871,7 +871,7 @@ fn draw_tool_base(
         }
         Tool::Duplicate => {
             let none = app.session.selection().is_empty() && app.session.selected_stood().is_none();
-            let off = theme::off_if(ui, none, "Select an object first");
+            let off = crate::ui::kit::touch::disabled::off_if(ui, none, "Select an object first");
             if button(ui, hint, tool, icon::COPY, "Duplicate (Ctrl+D)", "Duplicate: copies the selection in place", false) {
                 actions.push(Action::Duplicate);
             }
@@ -1150,7 +1150,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let mode = app.pairing.view.mode();
         let options: Vec<&str> = Mode::PLAY.iter().map(|m| m.label()).collect();
         let at = Mode::PLAY.iter().position(|m| *m == mode).unwrap_or(1);
-        let off = theme::off_if(ui, app.pairing.input.captured(), "The game has the mouse and keys: release them first");
+        let off = crate::ui::kit::touch::disabled::off_if(ui, app.pairing.input.captured(), "The game has the mouse and keys: release them first");
         if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &options, &Mode::PLAY.map(Mode::does), "camera-play", at) {
             app.pairing.view.choose(Mode::PLAY[i], None);
         }

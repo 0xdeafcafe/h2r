@@ -188,7 +188,7 @@ impl Turns {
 /// Called once for each picture drawn. While it is in use its buttons are
 /// shown in the picture's corner.
 pub(crate) fn fly(ui: &Ui, id: &str, [min, max]: [[f32; 2]; 2], does: Does) -> Fly {
-    if theme::posed().is_some() {
+    if crate::ui::kit::touch::posed().is_some() {
         return Fly::default();
     }
     let focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);

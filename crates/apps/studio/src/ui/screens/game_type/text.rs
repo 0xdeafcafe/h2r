@@ -28,7 +28,7 @@ pub(in crate::ui) fn text_alone(ui: &Ui, app: &mut App, fonts: &Fonts, height: f
 pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) -> Option<LensAction> {
     sync_tags(app);
     let mut said = (Vec::new(), None);
-    theme::code_pane(ui, "##rules-body", height, || said = editor(ui, &mut app.rules, fonts));
+    crate::ui::kit::pane::window::code(ui, "##rules-body", height, || said = editor(ui, &mut app.rules, fonts));
     for note in said.0 {
         app.info(note);
     }

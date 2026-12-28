@@ -498,8 +498,8 @@ mod tests {
 
         assert_eq!(size::form_row(), 30.0);
         assert_eq!(size::form_field(), 4.0);
-        assert_eq!(theme::control_h(), 22.0);
-        assert_eq!(theme::row_h(), 24.0);
+        assert_eq!(crate::ui::kit::tokens::density::control_h(), 22.0);
+        assert_eq!(crate::ui::kit::tokens::density::row_h(), 24.0);
         assert_eq!(size::toolbar(), 36.0);
         assert_eq!(theme::strip_inset_y(), 7.0);
         assert_eq!([space::edge(), space::icon(), space::tab()], [10.0, 6.0, 12.0]);

@@ -211,7 +211,7 @@ impl Compare<'_> {
 
     /// The wheel, a pinch, `+`, `-`, `0`, and a drag.
     fn steer(&self, ui: &Ui, on: &Touch, lies: &Lies, room: [f32; 2], sight: &mut Sight) {
-        if theme::posed().is_some() || theme::off_now().is_some() {
+        if crate::ui::kit::touch::posed().is_some() || crate::ui::kit::touch::disabled::off_now().is_some() {
             return;
         }
         let io = ui.io();
@@ -255,7 +255,7 @@ impl Compare<'_> {
     /// Whether the second is up. It changes by itself, or by a press where
     /// things are to keep still.
     fn second(&self, ui: &Ui, on: &Touch, sight: &mut Sight) -> bool {
-        if motion::reduced() || theme::posed().is_some() {
+        if motion::reduced() || crate::ui::kit::touch::posed().is_some() {
             sight.turned ^= on.clicked;
             return !sight.turned;
         }

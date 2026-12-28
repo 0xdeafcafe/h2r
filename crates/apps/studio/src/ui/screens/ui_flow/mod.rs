@@ -277,7 +277,7 @@ impl FlowView {
     pub(crate) fn draw(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures) {
         let ui = cx.ui;
         self.follow(cx.app);
-        self.lay(&|words| theme::fit(ui, words, sheet::WORDS_W));
+        self.lay(&|words| crate::ui::kit::words::fit(ui, words, sheet::WORDS_W));
         let (corner, room) = (ui.cursor_screen_pos(), cx.room);
         let hits = self.canvas(cx, pictures);
         for hit in hits {
@@ -530,7 +530,7 @@ impl FlowView {
         }
         if let Some(_list) = menu::popup(ui, OUT) {
             if MenuRow::new("menu-flow-svg", "As a picture\u{2026}").icon(Icon::Picture).does("What is unfolded now, as an SVG: names and lines, without the game's pictures").show(ui) {
-                self.lay(&|words| theme::fit(ui, words, sheet::WORDS_W));
+                self.lay(&|words| crate::ui::kit::words::fit(ui, words, sheet::WORDS_W));
                 write(cx.app, "menu-flow.svg", "SVG picture", export::svg(&self.sheet));
             }
             if MenuRow::new("menu-flow-json", "As JSON\u{2026}").icon(Icon::Script).does("Every screen and every link, with where each was read").show(ui) {

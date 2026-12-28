@@ -225,7 +225,7 @@ impl Volume {
             if card.plain(ui, [w, h]).held && n == 0 {
                 look = Some(*layer);
             }
-            let _small = theme::push_caption(ui);
+            let _small = crate::ui::kit::words::push_caption(ui);
             text(ui, &theme::paint(), left, y + space::ICON + h, size::ROW, w, t::DIM, name);
         }
         end_at(ui, [x, y + 2.0 * space::ICON + h + size::ROW]);
@@ -281,7 +281,7 @@ impl Volume {
     }
 
     fn lines(&mut self, cx: &mut Cx<'_, '_>, band: &'static Band, seen: &Seen, done: &mut Result<(), String>) {
-        let _off = theme::off(cx.ui, seen.stays);
+        let _off = crate::ui::kit::touch::disabled::off(cx.ui, seen.stays);
         for line in band.lines {
             let result = match line {
                 Line::Dial(dial) if dial.there(&seen.now) => self.dial(cx, dial, seen),

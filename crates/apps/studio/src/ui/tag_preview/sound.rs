@@ -166,7 +166,7 @@ impl Sound {
         };
         let length = seconds(audio.duration);
         crate::ui::kit::bar::action_group(ui, |row| {
-            let edge = crate::theme::control_h();
+            let edge = crate::ui::kit::tokens::density::control_h();
             let pressed = row.item(edge, |ui| crate::ui::kit::button::icon_button_sized(ui, glyph, "sound-toggle", tip, playing, edge));
             if pressed {
                 if playing {
@@ -190,7 +190,7 @@ impl Sound {
     pub(super) fn still(&self, ui: &Ui, id: TagId, app: &App, width: f32, playing: bool, glyph: (&str, [f32; 4])) {
         let read = !self.is_cold(app, id);
         let current = self.current.as_ref().map(|(_, value)| value).filter(|_| read);
-        theme::preview_slot(ui, "##peek-wave", [width, WAVE_H], glyph, current.is_some(), |a, b, alpha| match current {
+        crate::ui::kit::card::picture::preview_slot(ui, "##peek-wave", [width, WAVE_H], glyph, current.is_some(), |a, b, alpha| match current {
             Some(Ok(audio)) => Band::Preview.paint(ui, &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
             Some(Err(message)) => Band::unavailable(ui, a, b, alpha, message),
             None => {}

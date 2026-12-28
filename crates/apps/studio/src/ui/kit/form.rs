@@ -94,9 +94,9 @@ impl Property<'_> {
         };
         match was {
             Some((words, does)) if room > 24.0 && !self.was.is_empty() => {
-                let shown = theme::fit(ui, &words, room);
+                let shown = crate::ui::kit::words::fit(ui, &words, room);
                 let w = ui.calc_text_size(&shown)[0].ceil();
-                let off = theme::off(ui, self.off);
+                let off = crate::ui::kit::touch::disabled::off(ui, self.off);
                 let on = touch(ui, &label(&words, &format!("{}-was", self.id)), [w, size::field()], &Tip::new(&words, does));
                 text(ui, &dl, x, y, size::field(), w + 1.0, on.ease(t::DIM, t::LINK, t::ACCENT_PRESS), &shown);
                 on.ring(ui, &dl, false);
@@ -117,14 +117,14 @@ impl Property<'_> {
             fill(&dl, on.min, on.max, t::SELECTED_IDLE);
         }
         let room = if right { (w - space::tab()).max(0.0) } else { w };
-        let shown = theme::fit(ui, self.tip.name, room);
+        let shown = crate::ui::kit::words::fit(ui, self.tip.name, room);
         cut_to(self.tip.name, &shown);
         let at = if right { x + room - ui.calc_text_size(&shown)[0] } else { x };
         let ink = if self.off.is_some() { t::DISABLED } else { t::LABEL };
         text(ui, &dl, at.round(), on.min[1], h, room, ink, &shown);
         on.ring(ui, &dl, false);
         hit.selected = on.clicked;
-        let double = theme::posed().is_none() && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+        let double = crate::ui::kit::touch::posed().is_none() && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
         hit.edit = self.off.is_none() && (on.key(ui, Key::Enter) || on.key(ui, Key::KeypadEnter) || double);
         on
     }
@@ -195,7 +195,7 @@ impl Property<'_> {
             _ => Tip::new("Changed", "Press to put it back, or drag it to another row to copy the value")
                 .note(if self.was.is_empty() { "" } else { &as_was }),
         };
-        let off = theme::off(ui, self.off);
+        let off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let on = touch(ui, &format!("##{}-mark", self.id), [side, side], &tip);
         let dl = theme::paint();
         let (a, b) = (on.min.map(|v| v + MARK_HIT_PAD), on.max.map(|v| v - MARK_HIT_PAD));
@@ -294,7 +294,7 @@ impl Settings {
         let name_width = self.name_width.min((field_right - self.left - tab - size::TOOL).max(0.0));
         let field_left = self.left + name_width + tab;
         let field_width = (field_right - field_left).max(1.0);
-        let shown = theme::fit(ui, name, name_width);
+        let shown = crate::ui::kit::words::fit(ui, name, name_width);
         ui.set_cursor_screen_pos([self.left, mid(y, row, ui.text_line_height())]);
         ui.text_colored(theme::look_colour(t::LABEL), shown);
         ui.set_cursor_screen_pos([field_left, y + (row - size::field()) * 0.5]);
@@ -371,9 +371,9 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
 /// the name ends.
 fn fold_head(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], right: f32, h: f32, words: &str, open: bool) -> f32 {
     let at = x + size::ICON + 2.0 * space::icon();
-    let _font = theme::push_bold(ui);
+    let _font = crate::ui::kit::words::push_bold(ui);
     // Its whole name is in its tip.
-    cut_to(words, &theme::fit(ui, words, right - at));
+    cut_to(words, &crate::ui::kit::words::fit(ui, words, right - at));
     let arrow = if open { Icon::Opened } else { Icon::Closed };
     icon::draw(ui, arrow, [x + space::icon(), mid(y, h, size::ICON)]);
     at + text(ui, dl, at, y, h, right - at, t::TEXT, words)

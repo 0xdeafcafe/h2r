@@ -150,7 +150,7 @@ pub(super) fn command(ui: &Ui, dl: &Paint, a: [f32; 2], text: &str, selected: bo
     let b = [a[0] + w, a[1] + CONTROL];
     let hovered = enabled && inside(mouse, a, b);
     let held = hovered && ui.is_mouse_down(MouseButton::Left);
-    theme::paint_face(dl, a, b, Face::Bare, Press { selected, hovered, held });
+    crate::ui::kit::touch::paint_face(dl, a, b, Face::Bare, Press { selected, hovered, held });
     let ink = if enabled { theme::TEXT } else { theme::faded(theme::TEXT, 0.45) };
     dl.add_text([a[0] + 6.0, a[1] + (CONTROL - ui.text_line_height()) * 0.5], ink, text);
     if hovered {

@@ -23,7 +23,7 @@ pub(crate) fn tab_focus(ui: &Ui, group: &str, index: usize) {
 pub(crate) fn tab_step(
     ui: &Ui, group: &str, focused: bool, at: usize, count: usize, enabled: impl Fn(usize) -> bool,
 ) -> Option<usize> {
-    if !focused || crate::theme::posed().is_some() || super::text_active(ui)
+    if !focused || crate::ui::kit::touch::posed().is_some() || super::text_active(ui)
         || ui.io().key_ctrl() || ui.io().key_super() || ui.io().key_alt()
     {
         return None;

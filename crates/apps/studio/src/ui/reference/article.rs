@@ -234,8 +234,8 @@ impl ArticleUi {
         let a = &v.article;
         let mut open: Option<String> = None;
         let mut card: Option<String> = None;
-        theme::title(ui, fonts, a.name());
-        theme::caption(ui, fonts, &subtitle(a), None);
+        crate::ui::kit::words::title(ui, fonts, a.name());
+        crate::ui::kit::words::caption(ui, fonts, &subtitle(a), None);
         if !a.summary.is_empty() {
             let _wrap = ui.push_text_wrap_pos(0.0);
             words::muted(ui, &a.summary);
@@ -274,11 +274,11 @@ fn draw_blocks(
                     continue;
                 }
                 match level {
-                    1 => theme::title(ui, fonts, &text),
-                    2 => theme::section(ui, &text),
+                    1 => crate::ui::kit::words::title(ui, fonts, &text),
+                    2 => crate::ui::kit::words::section(ui, &text),
                     _ => {
                         ui.spacing();
-                        theme::bold_text(ui, fonts, &text);
+                        crate::ui::kit::words::bold_text(ui, fonts, &text);
                     }
                 }
             }
@@ -394,7 +394,7 @@ fn sources(ui: &Ui, a: &Article) {
         let by = [s.author.as_str(), s.date.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
         crate::ui::kit::row::facts::kv(ui, &s.title, &by);
         if ui.is_item_hovered() && !s.url.is_empty() {
-            tips::says(ui, theme::fit(ui, &s.url, 520.0));
+            tips::says(ui, crate::ui::kit::words::fit(ui, &s.url, 520.0));
         }
     }
 }

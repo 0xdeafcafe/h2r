@@ -74,7 +74,7 @@ fn facts(cx: &Cx<'_, '_>, id: u32, across: Option<Vec3>) {
     };
     shown(ui, "structure-from", Tip::new("From", "The level of your disc it is cut from"), &is.from);
     shown(ui, "structure-size", Tip::new("Size", "Its width, its depth and its height"), &structures::size(is.size));
-    shown(ui, "structure-faces", Tip::new("Triangles", "What it adds to the level's shape"), &theme::thousands(is.triangles));
+    shown(ui, "structure-faces", Tip::new("Triangles", "What it adds to the level's shape"), &crate::ui::kit::words::thousands(is.triangles));
 }
 
 /// Its place and its turn, when either was changed.

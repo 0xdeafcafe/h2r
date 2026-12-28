@@ -153,9 +153,9 @@ impl PlayUi {
         }
         form::band(ui, "waiting-game", "The game", "", &mut self.game_open);
         if self.game_open {
-            let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
+            let _pad = ui.push_style_var(StyleVar::WindowPadding(crate::ui::kit::tokens::density::space().window_padding));
             let flags = ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::NAV_FLATTENED;
-            theme::flagged_pane(ui, "##waiting-game", flags, || self.game_details(ui, app, &view));
+            crate::ui::kit::pane::window::flagged(ui, "##waiting-game", flags, || self.game_details(ui, app, &view));
         }
     }
 }

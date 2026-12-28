@@ -20,7 +20,7 @@ use crate::theme;
 fn picker_width() -> f32 {
     use crate::ui::kit::tokens::{size, space};
     4.0 * size::LEVEL_CARD + 3.0 * space::LEVEL_CARD_GAP
-        + 2.0 * theme::space().window_padding[0] + theme::look_number("theme.SCROLLBAR_W", theme::SCROLLBAR_W) + 4.0
+        + 2.0 * crate::ui::kit::tokens::density::space().window_padding[0] + theme::look_number("theme.SCROLLBAR_W", theme::SCROLLBAR_W) + 4.0
 }
 
 /// The list the toolbar's Open tool opens (`shell::toolbar`).
@@ -153,7 +153,7 @@ fn popup_at(ui: &Ui, id: &str, at: [f32; 2], body: impl FnOnce() -> Option<Pick>
     let width = picker_width();
     crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, h.max(240.0)]);
     crate::ui::kit::popup_anchor::next_popup_at(at, ui);
-    let style = theme::popup_style(ui);
+    let style = crate::ui::kit::popup_anchor::style(ui);
     let popup = crate::ui::kit::popup_anchor::begin_placed(ui, id);
     drop(style);
     let _popup = popup?;
@@ -457,7 +457,7 @@ fn entry_pick(e: &Entry<'_>, scene: bool) -> Option<Pick> {
 
 /// One card of the grid, in tab `game` (its game key); what a click on it
 /// asks for. A level with no picture draws its poster, the placeholder
-/// every surface shares (`theme::welcome::poster_of`).
+/// every surface shares (`crate::ui::kit::card::poster::poster_of`).
 fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
     let picture = e.picture.and_then(|pic| {
         let texture = pictures.picture(gpu, &format!("level-picker-{}", e.id), pic)?;
@@ -469,12 +469,12 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
         What::Unsupported(why) => Some(*why),
         _ => None,
     };
-    let _off = theme::off(ui, why);
+    let _off = crate::ui::kit::touch::disabled::off(ui, why);
     // A source card (import it, or why not) keeps its glyph.
     let level = !matches!(e.what, What::Import { .. } | What::Unsupported(_));
     let look = crate::ui::kit::card::level::MapCardLook {
         picture: picture.map(|(t, (uv0, uv1))| (t, uv0, uv1)),
-        poster: level.then(|| theme::welcome::poster_of(game, e.mode)),
+        poster: level.then(|| crate::ui::kit::card::poster::poster_of(game, e.mode)),
         glyph: (glyph, tint),
         title: &e.title,
         line: &e.line,
@@ -544,7 +544,7 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
     };
     crate::ui::kit::anchored::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {
-            theme::type_glyph::lead(ui, theme::type_glyph::address(&address));
+            crate::ui::kit::icon::lead(ui, theme::type_glyph::address(&address));
             words::body(ui, frame::peek_title(&peek));
             if let Some(path) = peek["path"].as_str() {
                 words::muted(ui, path);

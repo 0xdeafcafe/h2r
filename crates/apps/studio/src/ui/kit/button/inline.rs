@@ -16,7 +16,7 @@ pub(crate) fn chip_width(ui: &Ui, shape: &str, text: &str) -> f32 {
 
 fn chip_measure(ui: &Ui, shape: &str, text: &str) -> (f32, f32) {
     let glyph_width = ui.calc_text_size(shape)[0] + space::icon();
-    let width = theme::caption_width(ui, text) + 2.0 * space::word() + glyph_width;
+    let width = crate::ui::kit::words::caption_width(ui, text) + 2.0 * space::word() + glyph_width;
     (width, glyph_width)
 }
 
@@ -33,11 +33,11 @@ pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) ->
     let [x, y] = on.min;
     let dl = theme::paint();
     let press = Press { selected: false, hovered: on.hovered, held: on.held };
-    crate::theme::paint_face(&dl, on.min, on.max, Face::Well, press);
-    dl.add_text([x + space::word(), theme::text_top(ui, y, h)], theme::ink(colour), shape);
-    theme::caption_text(ui, &dl, [x + space::word() + glyph_width, y + (h - theme::CAPTION_SIZE) * 0.5], theme::ink(t::TEXT), text);
+    crate::ui::kit::touch::paint_face(&dl, on.min, on.max, Face::Well, press);
+    dl.add_text([x + space::word(), crate::ui::kit::words::text_top(ui, y, h)], theme::ink(colour), shape);
+    crate::ui::kit::words::caption_text(ui, &dl, [x + space::word() + glyph_width, y + (h - theme::CAPTION_SIZE) * 0.5], theme::ink(t::TEXT), text);
     if on.focused {
-        theme::focus_ring_ink(ui, t::ACCENT);
+        crate::ui::kit::focus::focus_ring_ink(ui, t::ACCENT);
     }
     finish(ui, &dl, on.min, on.max, false, false);
     on.clicked
@@ -48,7 +48,7 @@ pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) ->
 pub fn checkbox(ui: &Ui, label: &str, value: &mut bool) -> bool {
     let words = label.split("##").next().unwrap_or(label);
     let name = if words.is_empty() { "Setting" } else { words };
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let lead = size::CHECK + space::tab();
     let width = if words.is_empty() { h } else { lead + ui.calc_text_size(words)[0] };
     let on = touch(ui, label, [width, h], &Tip::new(name, "Turns this setting on or off"));
@@ -62,7 +62,7 @@ pub fn checkbox(ui: &Ui, label: &str, value: &mut bool) -> bool {
     let edge = if on.hovered || on.held { t::TEXT } else { t::DIM };
     box_face(&dl, [left, mid(y, h, size::CHECK)], Mark::Tick, *value, false, edge);
     if !words.is_empty() {
-        dl.add_text([x + lead, theme::text_top(ui, y, h)], theme::ink(t::TEXT), words);
+        dl.add_text([x + lead, crate::ui::kit::words::text_top(ui, y, h)], theme::ink(t::TEXT), words);
     }
     on.ring(ui, &dl, false);
     on.clicked
@@ -77,21 +77,21 @@ pub fn chevron_button(ui: &Ui, id: &str, tip: &str, dir: Chevron) -> bool {
         Chevron::Down => "Down",
     };
     let label = theme::hidden(id);
-    Tool::new(id, Icon::Down, name, tip).side(theme::control_h()).answer_with(
+    Tool::new(id, Icon::Down, name, tip).side(crate::ui::kit::tokens::density::control_h()).answer_with(
         ui,
         &label,
         |dl, at, side, off| {
             let colour = if off {
                 t::DISABLED
             } else {
-                let (hovered, held) = match theme::posed() {
-                    Some(pose) => (matches!(pose, theme::Pose::Hovered | theme::Pose::Pressed), pose == theme::Pose::Pressed),
+                let (hovered, held) = match crate::ui::kit::touch::posed() {
+                    Some(pose) => (matches!(pose, crate::ui::kit::touch::Pose::Hovered | crate::ui::kit::touch::Pose::Pressed), pose == crate::ui::kit::touch::Pose::Pressed),
                     None => (ui.is_item_hovered(), ui.is_item_active()),
                 };
                 theme::eased_ink(t::DIM, t::TEXT, hovered, held)
             };
             let centre = at.map(|p| p + side * 0.5);
-            theme::chevron_on(dl, centre, dir, space::CHEVRON_MARK, colour);
+            crate::ui::kit::icon::chevron_on(dl, centre, dir, space::CHEVRON_MARK, colour);
         },
     ) == Some(ToolHit::Run)
 }

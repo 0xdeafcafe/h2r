@@ -62,8 +62,8 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
             let no_floor = !b.sweep.floor_shown;
             crate::ui::kit::form::layout::field_row(ui, "Floor", "", column, |_| {
                 action_group_spaced(ui, space::word(), |row| {
-                    row.item(theme::control_h(), |ui| {
-                        let _off = theme::off_if(ui, no_floor, NO_FLOOR);
+                    row.item(crate::ui::kit::tokens::density::control_h(), |ui| {
+                        let _off = crate::ui::kit::touch::disabled::off_if(ui, no_floor, NO_FLOOR);
                         crate::ui::kit::colour::field::swatch(ui, "pose-background-floor", &mut b.sweep.floor, "The floor's colour: click to pick");
                     });
                     row.item(switch_width(ui, "Show floor"), |ui| {
@@ -73,7 +73,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
                 });
             });
             crate::ui::kit::form::layout::field_row(ui, "Shadow", "", column, |w| {
-                let _off = theme::off_if(ui, no_floor, NO_FLOOR);
+                let _off = crate::ui::kit::touch::disabled::off_if(ui, no_floor, NO_FLOOR);
                 let bar = ValueBar { label: "Strength", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
                 crate::ui::kit::number::value_bar(ui, "pose-background-shadow", &mut b.sweep.shadow, w, bar);
                 tips::says(ui, "How dark the shadow under the feet is (0 is none), darkest under each sole");
@@ -87,7 +87,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
             crate::ui::kit::form::layout::field_row(ui, "Presets", "", column, |_| {
                 action_group_spaced(ui, space::icon(), |row| {
                     for (name, label, colour) in CHIPS {
-                        if row.item(theme::control_h(), |ui| crate::ui::kit::colour::swatches::colour_chip(ui, &format!("pose-background-chip-{name}"), colour, b.colour == colour, label)) {
+                        if row.item(crate::ui::kit::tokens::density::control_h(), |ui| crate::ui::kit::colour::swatches::colour_chip(ui, &format!("pose-background-chip-{name}"), colour, b.colour == colour, label)) {
                             b.colour = colour;
                         }
                     }
@@ -95,7 +95,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
             });
             crate::ui::kit::form::layout::field_row(ui, "Custom", "", column, |_| {
                 action_group_spaced(ui, space::word(), |row| {
-                    row.item(theme::control_h(), |ui| crate::ui::kit::colour::field::swatch(ui, "pose-background-colour", &mut b.colour, "Any colour: click to pick"));
+                    row.item(crate::ui::kit::tokens::density::control_h(), |ui| crate::ui::kit::colour::field::swatch(ui, "pose-background-colour", &mut b.colour, "Any colour: click to pick"));
                     let custom = b.chip().is_none();
                     let text = if custom { "In use" } else { "Pick any colour" };
                     row.item(ui.calc_text_size(text)[0], |ui| crate::ui::kit::words::readout(ui, text, Some(if custom { theme::TEXT } else { theme::DIM })));

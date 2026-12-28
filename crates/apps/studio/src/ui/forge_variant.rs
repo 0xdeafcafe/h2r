@@ -655,7 +655,7 @@ pub(super) fn window(
                 if visible.is_empty() {
                     words::muted(ui, if rows.is_empty() { "This variant places and edits nothing." } else { "No placements match." });
                 }
-                theme::bounded_list(ui, "##forge-placement-list", width, theme::row_h(), visible.len(), 6, || {
+                crate::ui::kit::pane::window::bounded(ui, "##forge-placement-list", width, crate::ui::kit::tokens::density::row_h(), visible.len(), 6, || {
                     for thing in &visible {
                         let target = target_text(thing.target);
                         let focused = open.selected.as_deref() == Some(target.as_str());
@@ -673,7 +673,7 @@ pub(super) fn window(
                 });
                 if let Some(thing) = rows.iter().find(|thing| open.selected.as_deref() == Some(target_text(thing.target).as_str())) {
                     let target = target_text(thing.target);
-                    theme::section(ui, "Selected placement");
+                    crate::ui::kit::words::section(ui, "Selected placement");
                     dim_line(ui, &row_label(thing));
                     if let Some(piece) = &thing.piece {
                         tips::says(ui, crate::ui::kit::tips::tooltip(piece));

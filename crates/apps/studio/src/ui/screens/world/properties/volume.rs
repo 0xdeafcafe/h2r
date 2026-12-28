@@ -162,7 +162,7 @@ fn area(ui: &dear_imgui_rs::Ui, frame: &Frame, off: Option<&str>) -> Option<Fram
         land::say(ui, Level::Warning, "Its box in the file is flat, so it holds no one");
         return None;
     };
-    let _off = theme::off(ui, off);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let vector = |id: &str, tip: Tip<'_>, v: &mut [f32; 3]| {
         let mut changed = false;
         land::property(ui, id, tip, None, |width| {

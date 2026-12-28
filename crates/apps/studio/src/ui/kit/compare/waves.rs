@@ -49,7 +49,7 @@ pub(crate) fn waves(ui: &Ui, id: &str, lanes: &[Lane<'_>; 2], playing: Option<(u
         let at = top + n as f32 * (tall + space::EDGE);
         let middle = mid(at, tall, 2.0 * size::ROW + size::TOOL);
         {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             text(ui, &dl, x, middle, size::ROW, NAMES - space::WORD, t::TEXT, lane.name);
         }
         let sounds = !lane.peaks.is_empty();
@@ -118,7 +118,7 @@ fn wave(at: [f32; 2], [w, h]: [f32; 2], peaks: &[[f32; 2]], now: Option<f32>, in
 /// The seconds under both.
 fn ruler(ui: &Ui, [x, y]: [f32; 2], wide: f32, seconds: f32) {
     let dl = theme::paint();
-    let _small = theme::push_caption(ui);
+    let _small = crate::ui::kit::words::push_caption(ui);
     let step = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0].into_iter().find(|s| wide * s / seconds >= 56.0).unwrap_or(120.0);
     for n in 0..=(seconds / step + 0.001) as usize {
         let at = n as f32 * step;

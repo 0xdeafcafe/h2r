@@ -55,7 +55,7 @@ impl Studio {
         let one_line = |text: &str| lines::short_paths(text).replace(['\n', '\r', '\t'], " ");
         let reading = app.start.reading.as_ref().map(|name| format!("Reading {name}"));
         let error = app.unseen_error().map(plain::said);
-        let short = error.as_deref().map(|e| theme::fit(ui, &one_line(e), WORDS_MAX));
+        let short = error.as_deref().map(|e| crate::ui::kit::words::fit(ui, &one_line(e), WORDS_MAX));
         let mut cells: Vec<(Does, bar::Status<'_>)> = Vec::new();
         if let Some(words) = &reading {
             let cell = bar::Status { id: "status-work", words, does: "Its bytes come from your disc, on this computer", acts: false, icon: None, work: Some(None) };

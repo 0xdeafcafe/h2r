@@ -95,7 +95,7 @@ impl super::PlayUi {
     pub(super) fn game_pairing(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         const WIDTH: f32 = 200.0;
         if view.paired {
-            theme::group_header(ui, if view.over_lab { "Paired over lab" } else { "Connected game" });
+            crate::ui::kit::words::group_header(ui, if view.over_lab { "Paired over lab" } else { "Connected game" });
             if let Some(address) = self.play.endpoint() {
                 words::wrapped(ui, address.to_string());
             }
@@ -114,7 +114,7 @@ impl super::PlayUi {
             return;
         }
         self.local_games(ui);
-        theme::group_header(ui, "Pair over lab");
+        crate::ui::kit::words::group_header(ui, "Pair over lab");
         let lab = &mut self.lab;
         use crate::ui::kit::{field::TextField, tips::Tip};
         TextField::new("lab-host", Tip::new("Lab host", "The paired Mac the game runs on"), "Lab host", WIDTH)
@@ -157,10 +157,10 @@ impl super::PlayUi {
 
         let finder = &mut self.play.finder;
         let rescan = Button::new("local-rescan", "Rescan", "Looks for games running on this Mac again").tone(Tone::Ghost);
-        theme::section_gap(ui);
+        crate::ui::kit::words::section_gap(ui);
         bar::ends(ui, ui.content_region_avail()[0], rescan.natural(ui), |end| match end {
             End::Left => {
-                let _medium = theme::push_medium(ui);
+                let _medium = crate::ui::kit::words::push_medium(ui);
                 bar::said(ui, "Local games");
             }
             End::Right => {

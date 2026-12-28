@@ -125,7 +125,7 @@ impl Columns {
     /// is little room, then what is in them and the state together.
     pub(crate) fn of(ui: &Ui, rows: &[Thing<'_>], width: f32) -> Self {
         let place = {
-            let _small = theme::push_caption(ui);
+            let _small = crate::ui::kit::words::push_caption(ui);
             widest(ui, rows.iter().map(|r| r.place))
         };
         let name = widest(ui, rows.iter().map(|r| r.tip.name)).max(place) + size::ICON + space::WORD;
@@ -198,7 +198,7 @@ pub(crate) fn group(ui: &Ui, words: &str, note: &str, width: f32) {
     fill(&dl, [x, y], [x + width, y + size::BAND], t::BAND);
     let mut at = x + INSET;
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         at += text(ui, &dl, at, y, size::BAND, width - 2.0 * INSET, t::TEXT, words) + INSET;
     }
     if at + ui.calc_text_size(note)[0] <= x + width - INSET {
@@ -236,7 +236,7 @@ impl Thing<'_> {
             self.dot.say(ui, &dl, [left, top + LINE], LINE, end - left, dim, &words);
         } else {
             {
-                let _small = theme::push_caption(ui);
+                let _small = crate::ui::kit::words::push_caption(ui);
                 text(ui, &dl, left, top + LINE, LINE - 1.0, end - left, dim, self.place);
             }
             text(ui, &dl, x + has, y, THING, columns.has + 1.0, soft, self.has);
@@ -249,7 +249,7 @@ impl Thing<'_> {
         on.ring(ui, &dl, false);
         let mut hit = ThingHit { on, act: false };
         if let Some((words, does)) = self.act {
-            let _off = theme::off(ui, self.off);
+            let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let w = ui.calc_text_size(words)[0].ceil();
             ui.set_cursor_screen_pos([x + width - INSET - w, y]);
             let go = tight(ui, || touch(ui, &label(words, &format!("{}-act", self.id)), [w, THING], &Tip::new(words, does).note(self.tip.name)));
@@ -294,12 +294,12 @@ impl Banner<'_> {
         let lead = if self.bar.is_some() { 0.0 } else { size::ICON + space::WORD };
         let amount_w = ui.calc_text_size(self.amount)[0].ceil();
         let title = {
-            let _bold = theme::push_bold(ui);
-            theme::wrap_lines(ui, self.words, (room - lead - amount_w - space::WORD).max(40.0))
+            let _bold = crate::ui::kit::words::push_bold(ui);
+            crate::ui::kit::words::wrap_lines(ui, self.words, (room - lead - amount_w - space::WORD).max(40.0))
         };
         let about = lines(ui, self.about, room);
         let note = {
-            let _small = theme::push_caption(ui);
+            let _small = crate::ui::kit::words::push_caption(ui);
             lines(ui, self.note, room)
         };
         let least = size::DIALOG_BUTTON[0];
@@ -333,7 +333,7 @@ impl Banner<'_> {
         }
         text(ui, &dl, left + room - amount_w, at, LINE, amount_w + 1.0, t::LABEL, self.amount);
         {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             for words in &title {
                 text(ui, &dl, left + lead, at, LINE, room - lead + 1.0, t::TEXT, words);
                 at += LINE;
@@ -360,7 +360,7 @@ impl Banner<'_> {
             }
         }
         at += acts_h;
-        let _small = theme::push_caption(ui);
+        let _small = crate::ui::kit::words::push_caption(ui);
         for words in &note {
             text(ui, &dl, left, at, LINE, room + 1.0, t::DIM, words);
             at += LINE;
@@ -371,7 +371,7 @@ impl Banner<'_> {
 }
 
 fn lines(ui: &Ui, words: &str, room: f32) -> Vec<String> {
-    if words.is_empty() { Vec::new() } else { theme::wrap_lines(ui, words, room) }
+    if words.is_empty() { Vec::new() } else { crate::ui::kit::words::wrap_lines(ui, words, room) }
 }
 
 /// A level of a game, by its picture.
@@ -403,7 +403,7 @@ impl Grid {
     pub(crate) fn of<'a>(ui: &Ui, names: impl Iterator<Item = &'a str>, width: f32) -> Self {
         let mut grid = Self::across(width);
         let room = grid.width - 2.0 * space::ICON;
-        grid.lines = names.map(|n| theme::wrap_lines(ui, n, room).len()).max().unwrap_or(1).clamp(1, 2);
+        grid.lines = names.map(|n| crate::ui::kit::words::wrap_lines(ui, n, room).len()).max().unwrap_or(1).clamp(1, 2);
         grid
     }
 
@@ -454,14 +454,14 @@ impl Level<'_> {
         }
         let room = w - 2.0 * space::ICON;
         let mut at = y + PICTURE + space::ICON;
-        let lines = theme::wrap_lines(ui, self.tip.name, room);
+        let lines = crate::ui::kit::words::wrap_lines(ui, self.tip.name, room);
         let (first, rest) = lines.split_first().map_or((String::new(), String::new()), |(a, b)| (a.clone(), b.join(" ")));
         for words in [first, rest].iter().filter(|w| !w.is_empty()) {
             text(ui, &dl, x + space::ICON, at, LINE, room, t::TEXT, words);
             at += LINE;
         }
         {
-            let _small = theme::push_caption(ui);
+            let _small = crate::ui::kit::words::push_caption(ui);
             self.dot.say(ui, &dl, [x + space::ICON, at], LINE, room, t::DIM, self.state);
         }
         line(&dl, on.min, on.max, if selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });

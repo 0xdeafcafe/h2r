@@ -2,7 +2,7 @@
 
 use dear_imgui_rs::Ui;
 
-use crate::theme::{self, Pose};
+use crate::{theme, ui::kit::touch::Pose};
 use crate::ui::kit::graph::{Canvas, Dot, End, Node, View, Wire};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::timeline::{Clip, Clock, Item, Key, Span, Switch, Timeline, Track};
@@ -18,7 +18,7 @@ const TIMELINE_HEIGHT: f32 = 2.0 + size::RULER + 4.0 * size::TRACK;
 const GRAPH_HEIGHT: f32 = 104.0;
 
 pub(super) fn draw(ui: &Ui, at: [f32; 2]) {
-    let _pose = theme::pose(Some(Pose::Rest));
+    let _pose = crate::ui::kit::touch::pose(Some(Pose::Rest));
     let graph_at = [at[0] + WIDTH + GAP, at[1]];
     let time_room = panel(ui, at, TIMELINE_HEIGHT);
     timeline(ui, time_room);

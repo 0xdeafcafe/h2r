@@ -33,7 +33,7 @@ impl Default for Shortcuts {
     fn default() -> Self {
         let lines = shortcuts::cheat_sheet()
             .into_iter()
-            .flat_map(|(place, lines)| lines.into_iter().map(move |(keys, does)| Line { does, keys: crate::theme::key_glyphs(&keys), place }))
+            .flat_map(|(place, lines)| lines.into_iter().map(move |(keys, does)| Line { does, keys: host_shell::words::keys(&keys), place }))
             .collect();
         Self { lines, find: String::new(), place: None, picked: None, sorted: None }
     }

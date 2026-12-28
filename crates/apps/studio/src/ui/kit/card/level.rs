@@ -2,7 +2,8 @@
 
 use dear_imgui_rs::{DrawFlags, TextureId, Ui};
 
-use crate::theme::{self, Face, Press, welcome};
+use super::poster;
+use crate::theme::{self, Face, Press};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{finish, touch};
@@ -11,7 +12,7 @@ use crate::ui::kit::touch::{finish, touch};
 pub(crate) struct MapCardLook<'a> {
     pub picture: Option<(TextureId, [f32; 2], [f32; 2])>,
     /// A level with no picture has a poster. A source has only a glyph.
-    pub poster: Option<welcome::Poster>,
+    pub poster: Option<poster::Poster>,
     pub glyph: (&'a str, [f32; 4]),
     pub title: &'a str,
     pub line: &'a str,
@@ -20,7 +21,7 @@ pub(crate) struct MapCardLook<'a> {
 
 fn height(ui: &Ui) -> f32 {
     let body = ui.text_line_height();
-    let _font = theme::push_caption(ui);
+    let _font = crate::ui::kit::words::push_caption(ui);
     size::LEVEL_PICTURE + 2.0 * space::word() + body + space::FIELD + ui.text_line_height()
 }
 
@@ -37,15 +38,15 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     let [x, y] = on.min;
     let dl = theme::paint();
     let press = Press { selected: card.current, hovered: on.hovered, held: on.held };
-    theme::paint_card_face(&dl, on.min, on.max, Face::Well, press);
+    crate::ui::kit::touch::paint_card_face(&dl, on.min, on.max, Face::Well, press);
     let (a, b) = ([x + space::FIELD, y + space::FIELD], [on.max[0] - space::FIELD, y + size::LEVEL_PICTURE]);
     // The picture can arrive while the card is on screen. Keep the same
     // rectangle and fade it in over the poster or glyph.
-    let alpha = theme::preview_alpha(ui, theme::motion::salted(on.id, 4), card.picture.is_some());
+    let alpha = crate::ui::kit::card::picture::preview_alpha(ui, theme::motion::salted(on.id, 4), card.picture.is_some());
     if card.picture.is_none() || alpha < 1.0 {
         match card.poster {
-            Some(poster) => welcome::poster(ui, &dl, a, b, poster, card.glyph.0, theme::CONTAINER_R),
-            None => theme::preview_skeleton(ui, &dl, a, b, card.glyph, false),
+            Some(poster) => poster::poster(ui, &dl, a, b, poster, card.glyph.0, theme::CONTAINER_R),
+            None => crate::ui::kit::card::picture::preview_skeleton(ui, &dl, a, b, card.glyph, false),
         }
     }
     if let Some((texture, uv0, uv1)) = card.picture {
@@ -60,15 +61,15 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     let left = x + space::LEVEL_CARD_INSET;
     let room = w - 2.0 * space::LEVEL_CARD_INSET;
     let top = y + size::LEVEL_PICTURE + space::word();
-    dl.add_text([left, top], theme::ink(t::TEXT), theme::fit(ui, card.title, room));
-    theme::caption_text(
+    dl.add_text([left, top], theme::ink(t::TEXT), crate::ui::kit::words::fit(ui, card.title, room));
+    crate::ui::kit::words::caption_text(
         ui,
         &dl,
         [left, top + ui.text_line_height() + space::FIELD],
         theme::ink(theme::on_select(card.current, t::DIM)),
-        &theme::fit_caption(ui, card.line, room),
+        &crate::ui::kit::words::fit_caption(ui, card.line, room),
     );
-    theme::card_nav_ring(ui);
+    crate::ui::kit::focus::card_nav_ring(ui);
     finish(ui, &dl, on.min, on.max, false, false);
     on.clicked
 }

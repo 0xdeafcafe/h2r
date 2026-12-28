@@ -197,7 +197,7 @@ fn shelf_rows(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, game: Game, s
         for n in rows.iter().take(if whole { rows.len() } else { FEW }) {
             thing_row(cx, game, &shelf.things[*n], &mut taken);
         }
-        let all = format!("Show all {}", theme::thousands(rows.len()));
+        let all = format!("Show all {}", crate::ui::kit::words::thousands(rows.len()));
         if !whole && Row::new(&format!("{}-all", kind.key()), &all).tree(1, None).dim(true).does("Shows the rest of them here").show(cx.ui).clicked {
             state.whole.insert(kind.key());
         }
@@ -346,7 +346,7 @@ pub(in crate::ui) fn elsewhere(cx: &mut Cx<'_, '_>, find: &str, not: Option<Game
         if count == 0 {
             continue;
         }
-        let words = format!("{} has {} by that name", game.label(), theme::thousands(count));
+        let words = format!("{} has {} by that name", game.label(), crate::ui::kit::words::thousands(count));
         let id = format!("other-in-{}", game.dir());
         let row = Row::new(&id, &words).icon(Icon::Forward).does("Lists that game's");
         if row.show(cx.ui).clicked {

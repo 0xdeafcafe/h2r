@@ -14,7 +14,7 @@ use super::super::{
     tokens::{self as t, size},
     touch::{fill, line, mid, passed_by, still, text, touch},
 };
-use crate::theme::{self, Fonts, Pose};
+use crate::{theme::{self, Fonts}, ui::kit::touch::Pose};
 
 const WIDTH: f32 = 1360.0;
 const NAME_WIDTH: f32 = 120.0;
@@ -85,7 +85,7 @@ impl Table<'_> {
         }
         for (n, (state, _)) in COLUMNS.into_iter().enumerate() {
             let _column = ui.push_id(n);
-            let _pose = theme::pose(Some(state.pose()));
+            let _pose = crate::ui::kit::touch::pose(Some(state.pose()));
             let at = [self.column(n), sample_y];
             ui.set_cursor_screen_pos(at);
             draw(state, at);
@@ -121,7 +121,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
     });
     table.row("Tool", 24.0, |state, _| {
         if state != Wrong {
-            let _pose = theme::pose(Some(if state == Edit { Pose::Rest } else { state.pose() }));
+            let _pose = crate::ui::kit::touch::pose(Some(if state == Edit { Pose::Rest } else { state.pose() }));
             Tool::new("ground", Icon::Ground, "Ground", "Shapes the ground")
                 .more()
                 .on(state == Edit)
@@ -149,7 +149,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
     table.row("Pick from a list", 20.0, |state, [x, y]| {
         let options = ["Human jeep"];
         let tip = Tip::new("Type", "How the vehicle drives");
-        let _pose = theme::pose(Some(if state == Edit { Pose::Focused } else { state.pose() }));
+        let _pose = crate::ui::kit::touch::pose(Some(if state == Edit { Pose::Focused } else { state.pose() }));
         Combo::new("type", tip, if state == Wrong { "Not a type" } else { options[0] }, SAMPLE)
             .off(state.off("The vehicle's type is fixed here."))
             .choose(ui, &options, 0);
@@ -227,9 +227,9 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
     });
     table.row("Section", 24.0, |state, _| {
         if state != Wrong {
-            let _pose = theme::pose(Some(if state == Edit { Pose::Rest } else { state.pose() }));
+            let _pose = crate::ui::kit::touch::pose(Some(if state == Edit { Pose::Rest } else { state.pose() }));
             still(ui, "section", [SAMPLE, size::BAND], || {
-                let _off = theme::off(ui, state.off("There are no seats."));
+                let _off = crate::ui::kit::touch::disabled::off(ui, state.off("There are no seats."));
                 form::band_with(ui, "seats", "Seats", if state == Off { "none" } else { "3" }, &mut !matches!(state, Edit | Off), 0.0, || {});
             });
         }
@@ -241,7 +241,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             return;
         }
         let words = "Show all 123";
-        let _pose = theme::pose(Some(if state == Focus { Pose::Rest } else { state.pose() }));
+        let _pose = crate::ui::kit::touch::pose(Some(if state == Focus { Pose::Rest } else { state.pose() }));
         ui.set_cursor_screen_pos([x, y - 2.0]);
         Button::new("all", words, "Shows all 123 matches").tone(Tone::Link).off(state.off("There are no matches to show.")).show(ui);
         if state == Focus {
@@ -260,7 +260,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
 
 fn segments(ui: &Ui, [x, y]: [f32; 2], state: State) {
     let _alpha = ui.push_style_var(StyleVar::DisabledAlpha(0.45));
-    let _off = theme::off(ui, state.off("Pick a ground tool first."));
+    let _off = crate::ui::kit::touch::disabled::off(ui, state.off("Pick a ground tool first."));
     ui.set_cursor_screen_pos([x, y - 2.0]);
     let options = [("Sheet", "Make a sheet"), ("Fill", "Fill the area"), ("Stream", "Lay a stream")];
     super::super::tabs::switch(ui, "water", &options, usize::from(state == Edit));
@@ -274,7 +274,7 @@ fn well<'a>(ui: &Ui, state: State, mut face: Boxed<'a>, id: &str, words: &'a str
         face.tip = Tip::new(words, "Shows the field's value");
     }
     let h = size::FIELD;
-    let _pose = theme::pose(Some(if state == Edit { Pose::Focused } else { state.pose() }));
+    let _pose = crate::ui::kit::touch::pose(Some(if state == Edit { Pose::Focused } else { state.pose() }));
     let _off = field::field_off(ui, state.off("This field cannot be edited here."));
     face.show(ui, |w| {
         let [left, top] = ui.cursor_screen_pos();
@@ -325,7 +325,7 @@ fn tick(ui: &Ui, [x, y]: [f32; 2], state: State) {
     let w = size::CHECK + 8.0 + ui.calc_text_size(words)[0];
     let dl = theme::paint();
     {
-        let _off = theme::off(ui, state.off("The camera is fixed here."));
+        let _off = crate::ui::kit::touch::disabled::off(ui, state.off("The camera is fixed here."));
         touch(ui, "camera", [w, 16.0], &Tip::new(words, "Shows the player from behind"));
     }
     field::tick_face(&dl, [x, y + 1.0], mark, matches!(state, Hover | Edit), state == Off);
@@ -345,7 +345,7 @@ fn search(ui: &Ui, state: State) {
         _ => ("", ""),
     };
     let [x, y] = ui.cursor_screen_pos();
-    let _pose = theme::pose(Some(if matches!(state, Edit | Wrong) { Pose::Rest } else { state.pose() }));
+    let _pose = crate::ui::kit::touch::pose(Some(if matches!(state, Edit | Wrong) { Pose::Rest } else { state.pose() }));
     let search = Search { id: "search", tip: Tip::new("Search tags", "Narrows the tags by name"), hint: "Search tags", width: SAMPLE, count };
     search.show(ui, &mut typed.to_owned(), &mut false);
     if matches!(state, Edit | Wrong) {
@@ -354,7 +354,7 @@ fn search(ui: &Ui, state: State) {
 }
 
 fn tree_row(ui: &Ui, [x, y]: [f32; 2], state: State, idle: bool) {
-    let _pose = theme::pose(Some(if matches!(state, Edit | Focus) { Pose::Rest } else { state.pose() }));
+    let _pose = crate::ui::kit::touch::pose(Some(if matches!(state, Edit | Focus) { Pose::Rest } else { state.pose() }));
     ui.set_cursor_screen_pos([x, y]);
     let dl = theme::paint();
     fill(&dl, [x, y], [x + SAMPLE, y + size::ROW], t::PANE);
@@ -387,7 +387,7 @@ fn document(ui: &Ui, [x, y]: [f32; 2], state: State) {
         moves: false,
         tip: "The warthog vehicle tag",
     };
-    let _pose = theme::pose(Some(if matches!(state, Edit | Focus) { Pose::Rest } else { state.pose() }));
+    let _pose = crate::ui::kit::touch::pose(Some(if matches!(state, Edit | Focus) { Pose::Rest } else { state.pose() }));
     let width = DocTab { on: true, ..tab }.width(ui);
     tab.show(ui, width);
     if state == Rest {
@@ -409,7 +409,7 @@ fn menu_item(ui: &Ui, [x, y]: [f32; 2], state: State) {
     fill(&dl, [x, y], b, t::POPUP);
     line(&dl, [x, y], b, t::LINE);
     ui.set_cursor_screen_pos([x + 1.0, y + 1.0]);
-    let _pose = theme::pose(Some(if state == Focus { Pose::Hovered } else { state.pose() }));
+    let _pose = crate::ui::kit::touch::pose(Some(if state == Focus { Pose::Hovered } else { state.pose() }));
     still(ui, "popup", [SAMPLE - 2.0, size::MENU_ROW], || {
         MenuRow::new("drop", "Drop to ground").icon(Icon::Drop).key(Bound::Own("End")).off(state.off("Pick a thing to drop.")).show(ui);
     });

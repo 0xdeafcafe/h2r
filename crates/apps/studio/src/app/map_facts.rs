@@ -291,7 +291,7 @@ impl MapFacts {
 fn count_words(n: Option<usize>, noun: &str) -> String {
     match n {
         Some(1) => format!("1 {noun}"),
-        Some(n) => format!("{} {noun}s", crate::theme::thousands(n)),
+        Some(n) => format!("{} {noun}s", crate::ui::kit::words::thousands(n)),
         None => format!("{}s not read yet", capital(noun)),
     }
 }

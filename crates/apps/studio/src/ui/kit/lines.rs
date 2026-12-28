@@ -124,7 +124,7 @@ fn command(ui: &Ui) -> bool {
 /// in sight while it was.
 pub(crate) fn list(ui: &Ui, id: &str, size: [f32; 2], count: usize, grown: bool, show: Option<usize>, mut draw: impl FnMut(usize)) {
     scroll(ui, id, size, || {
-        let _mono = theme::push_code(ui);
+        let _mono = crate::ui::kit::words::push_code(ui);
         let end = (show.is_none() && grown && ui.scroll_y() >= ui.scroll_max_y() - 1.0).then(|| count.checked_sub(1)).flatten();
         let to = show.filter(|&n| n < count).or(end);
         tight(ui, || {

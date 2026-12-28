@@ -15,7 +15,7 @@ use crate::ui::kit::tips;
 pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &Fonts) {
     bar::action_group(ui, |row| {
         let save = {
-            let _disabled = theme::off_if(ui, !app.rules_view.model_ready(), "The script model is not ready yet");
+            let _disabled = crate::ui::kit::touch::disabled::off_if(ui, !app.rules_view.model_ready(), "The script model is not ready yet");
             row.show(Button::from_label("Save", ButtonKind::Primary))
         };
         if save {

@@ -194,7 +194,7 @@ impl Plot<'_> {
         let said = under.map(|i| (self.said)(i)).unwrap_or_default();
         let on = touch(ui, &format!("##{}", self.id), size, &Tip::new(self.name, self.does).note(&said).key(Bound::Focused("Left, Right")));
         let mut hit = PlotHit { at: on, ..PlotHit::default() };
-        if theme::posed().is_none() {
+        if crate::ui::kit::touch::posed().is_none() {
             if on.held && ui.is_mouse_down(MouseButton::Left) {
                 hit.picked = under.filter(|i| Some(*i) != picked);
             }

@@ -186,7 +186,7 @@ fn collision_box(
     let off = wrap.is_none().then_some("Select the geometry the collision box should wrap");
     let add = ToolItem::new(Mark::Drawn(ToolGlyph::CollisionBox), "modeling-box-add", "Collision box round the selection").off(off);
     action_group_spaced(ui, theme::SEGMENT_GAP, |row| {
-        let side = theme::control_h();
+        let side = crate::ui::kit::tokens::density::control_h();
         if row.item(side, |ui| crate::ui::kit::tools::icon_tool(ui, &add))
             && let Some((lo, hi)) = wrap
         {
@@ -237,9 +237,9 @@ const BRUSH_DOES: [&str; 5] = [
 /// Its options show only while it is on: the brush as segments, the
 /// radius, strength and detail as bars, the falloff as tiles of its curve.
 fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
-    theme::section_gap(ui);
+    crate::ui::kit::words::section_gap(ui);
     if kind != TargetKind::Cluster {
-        let _off = theme::off(ui, Some("Select a structure cluster to sculpt"));
+        let _off = crate::ui::kit::touch::disabled::off(ui, Some("Select a structure cluster to sculpt"));
         tips::told(ui, crate::ui::kit::button::flip_setting(ui, "Sculpt brush", "sculpt-on", &mut false), "Turns a left drag in the view into a stroke that shapes the ground");
         drop(_off);
         crate::ui::kit::words::note(ui, "Select a structure cluster to sculpt in the viewport.", None);

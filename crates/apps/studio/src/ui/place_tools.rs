@@ -115,7 +115,7 @@ fn flow(ui: &Ui, width: f32) {
 }
 
 fn scatter_section(ui: &Ui, app: &mut App) {
-    let _density = theme::density(ui, theme::Density::Compact);
+    let _density = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
     let mut tool = app.place_tools.scatter.clone();
 
     // The strip: show, the area's kind, random yaw.
@@ -215,7 +215,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
             Some(i) => format!("Each point copies entry #{i} of the block"),
             None => "Copy the selected entry: each point copies it (spawns need one)".to_owned(),
         };
-        if row.item(theme::control_h(), |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::COPY), "scatter-copy", &tip, &mut copy)) {
+        if row.item(crate::ui::kit::tokens::density::control_h(), |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::COPY), "scatter-copy", &tip, &mut copy)) {
             tool.item.like = if copy { selected.map(|(_, i)| i) } else { None };
             tool.item.tag = None;
         }
@@ -323,7 +323,7 @@ fn scatter_block_label(block: BlockKind) -> String {
 /// A read-only fact as a badge, after the last one when it fits.
 fn fact(ui: &Ui, first: &mut bool, mark: Mark, text: &str, colour: [f32; 4], tip: &str) {
     if !*first {
-        let w = 6.0 + 16.0 + 3.0 + theme::caption_width(ui, text) + 7.0;
+        let w = 6.0 + 16.0 + 3.0 + crate::ui::kit::words::caption_width(ui, text) + 7.0;
         crate::ui::kit::bar::same_line_with_room(ui, w + 4.0);
     }
     *first = false;
@@ -334,7 +334,7 @@ fn fact(ui: &Ui, first: &mut bool, mark: Mark, text: &str, colour: [f32; 4], tip
 }
 
 fn launcher_section(ui: &Ui, app: &mut App) {
-    let _density = theme::density(ui, theme::Density::Compact);
+    let _density = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
     let Some((block, index)) = app.session.selected() else {
         crate::ui::states::empty(ui, "Select a lift or jump pad to aim it");
         return;
@@ -347,7 +347,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
         }
     };
     let name = app.session.scenario().map_or_else(String::new, |s| s.label(block, index));
-    let name = theme::fit(ui, &name, (ui.content_region_avail()[0] - 40.0).max(60.0));
+    let name = crate::ui::kit::words::fit(ui, &name, (ui.content_region_avail()[0] - 40.0).max(60.0));
     crate::ui::kit::tools::mark_badge(ui, block_mark(block), &name, theme::DIM);
     tips::says(ui, format!("{} {index}", scatter_block_label(block)));
 

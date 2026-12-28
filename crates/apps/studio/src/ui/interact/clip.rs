@@ -26,7 +26,7 @@ pub(crate) fn copy_cursor_row(ui: &Ui, cells: &[&str], cursor: Option<bool>) {
         || !cursor.filter(|_| !crate::ui::kit::keys::steering()).unwrap_or_else(|| ui.is_item_focused())
         || !ui.is_window_focused() || super::text_active(ui)
         || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
-        || crate::theme::posed().is_some() || crate::theme::off_now().is_some()
+        || crate::ui::kit::touch::posed().is_some() || crate::ui::kit::touch::disabled::off_now().is_some()
         || !crate::app::shortcuts::row_can_copy(super::context())
         || cells.iter().all(|cell| cell.is_empty())
     {
@@ -231,7 +231,7 @@ fn refuse_clip(command: Command, why: &str) -> Option<Action> {
 /// gesture and text gating before asking for the same action.
 pub(crate) fn editor_key(ui: &Ui, app: &App) -> Option<Action> {
     if matches!(app.front_page(), crate::app::shell::Page::Doc(crate::app::Doc::Sound(_)))
-        || super::text_active(ui) || ui.is_any_item_active() || crate::theme::posed().is_some()
+        || super::text_active(ui) || ui.is_any_item_active() || crate::ui::kit::touch::posed().is_some()
     {
         return None;
     }

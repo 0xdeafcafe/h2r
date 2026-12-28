@@ -90,7 +90,7 @@ fn picture(cx: &mut Cx<'_, '_>, slot: &str, picture: Option<&Arc<Picture>>) -> O
 
 /// How large it is and what it costs.
 fn facts(j: &Judged) -> String {
-    format!("{}, {} triangles", size(j.size), theme::thousands(j.faces))
+    format!("{}, {} triangles", size(j.size), crate::ui::kit::words::thousands(j.faces))
 }
 
 fn hint(app: &App) -> &'static str {

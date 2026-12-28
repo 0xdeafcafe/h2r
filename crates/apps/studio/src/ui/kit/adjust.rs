@@ -19,7 +19,7 @@ fn exact(ui: &Ui, on: &Touch, id: &str, value: &mut f32, ends: [f32; 2]) -> bool
     let popup = format!("##{id}-exact");
     let double = on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
     let enter = on.key(ui, Key::Enter) || on.key(ui, Key::KeypadEnter);
-    if theme::off_now().is_none() && (double || enter) {
+    if crate::ui::kit::touch::disabled::off_now().is_none() && (double || enter) {
         menu::open_below(ui, &popup, false);
     }
     let Some(_open) = menu::popup(ui, &popup) else { return false };
@@ -78,7 +78,7 @@ pub(crate) struct Dial<'a> {
 
 impl Dial<'_> {
     pub(crate) fn width(self, ui: &Ui) -> f32 {
-        size::DIAL.max(theme::caption_width(ui, self.label))
+        size::DIAL.max(crate::ui::kit::words::caption_width(ui, self.label))
     }
 }
 
@@ -114,7 +114,7 @@ pub(crate) fn dial(ui: &Ui, id: &str, v: &mut f32, d: Dial<'_>) -> bool {
     let r = size::DIAL * 0.5 - 3.0;
     let span = (d.hi - d.lo).max(f32::EPSILON);
     let mut changed = false;
-    if active && ui.is_mouse_down(MouseButton::Left) && theme::posed().is_none() && theme::off_now().is_none() {
+    if active && ui.is_mouse_down(MouseButton::Left) && crate::ui::kit::touch::posed().is_none() && crate::ui::kit::touch::disabled::off_now().is_none() {
         let next = if d.compass {
             let m = ui.io().mouse_pos();
             let (dx, dy) = (m[0] - c[0], m[1] - c[1]);
@@ -128,7 +128,7 @@ pub(crate) fn dial(ui: &Ui, id: &str, v: &mut f32, d: Dial<'_>) -> bool {
             changed = true;
         }
     }
-    if theme::off_now().is_none() {
+    if crate::ui::kit::touch::disabled::off_now().is_none() {
         let step = if ui.io().key_shift() { span / 10.0 } else { span / 100.0 };
         let direction = arrow(ui, &on);
         let next = if on.key(ui, Key::Home) {
@@ -169,16 +169,16 @@ pub(crate) fn dial(ui: &Ui, id: &str, v: &mut f32, d: Dial<'_>) -> bool {
     }
     if hovered || active {
         let number = hint_number(*v, d.decimals, "");
-        let nw = theme::caption_width(ui, &number);
+        let nw = crate::ui::kit::words::caption_width(ui, &number);
         let at = [(c[0] - nw * 0.5).round(), (c[1] - theme::CAPTION_SIZE * 0.5).round()];
-        theme::caption_text(ui, &dl, at, theme::ink(if active { t::TEXT } else { t::DIM }), &number);
+        crate::ui::kit::words::caption_text(ui, &dl, at, theme::ink(if active { t::TEXT } else { t::DIM }), &number);
     }
     if !d.label.is_empty() {
         let at = [(x + (w - label_w) * 0.5).round(), y + size::DIAL + 2.0];
-        theme::caption_text(ui, &dl, at, theme::ink(if hovered || active { t::TEXT } else { t::DIM }), d.label);
+        crate::ui::kit::words::caption_text(ui, &dl, at, theme::ink(if hovered || active { t::TEXT } else { t::DIM }), d.label);
     }
     on.ring(ui, &dl, false);
-    if active && theme::posed().is_none() {
+    if active && crate::ui::kit::touch::posed().is_none() {
         ui.tooltip_text(hint_number(*v, d.decimals, d.unit));
     }
     exact(ui, &on, id, v, [d.lo, d.hi]) || changed
@@ -217,7 +217,7 @@ pub(crate) fn direction_ball(ui: &Ui, id: &str, yaw: &mut f32, pitch: &mut f32, 
     let c = [x + size * 0.5, y + size * 0.5];
     let r = (size * 0.5 - space::icon() - 1.0).max(1.0);
     let mut changed = false;
-    if active && ui.is_mouse_down(MouseButton::Left) && theme::posed().is_none() && theme::off_now().is_none() {
+    if active && ui.is_mouse_down(MouseButton::Left) && crate::ui::kit::touch::posed().is_none() && crate::ui::kit::touch::disabled::off_now().is_none() {
         let m = ui.io().mouse_pos();
         let (ny, np) = ball_direction([(m[0] - c[0]) / r, (m[1] - c[1]) / r], pitch_min);
         if (ny - *yaw).abs() > 1e-3 || (np - *pitch).abs() > 1e-3 {
@@ -226,7 +226,7 @@ pub(crate) fn direction_ball(ui: &Ui, id: &str, yaw: &mut f32, pitch: &mut f32, 
             changed = true;
         }
     }
-    if theme::off_now().is_none() {
+    if crate::ui::kit::touch::disabled::off_now().is_none() {
         let step = if ui.io().key_shift() { 10.0 } else { 1.0 };
         let yaw_step = key_step(ui, &on, Key::RightArrow, Key::LeftArrow);
         let pitch_step = key_step(ui, &on, Key::DownArrow, Key::UpArrow);
@@ -262,7 +262,7 @@ pub(crate) fn direction_ball(ui: &Ui, id: &str, yaw: &mut f32, pitch: &mut f32, 
         dl.add_circle(at, if hovered || active { 5.5 } else { 4.5 }, theme::ink(light)).build();
     }
     on.ring(ui, &dl, false);
-    if active && theme::posed().is_none() {
+    if active && crate::ui::kit::touch::posed().is_none() {
         ui.tooltip_text(format!("{:.0}° round · {:.0}° up", *yaw, *pitch));
     }
     changed
@@ -295,7 +295,7 @@ pub(crate) fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [
     let to_x = |v: f32| x0 + (x1 - x0) * bar_fraction(v, bounds[0], bounds[1]);
     let was = (*lo, *hi);
     let mut upper = RANGE_HANDLE.get().is_some_and(|(id, upper)| id == on.id && upper);
-    if theme::off_now().is_none() && theme::posed().is_none() {
+    if crate::ui::kit::touch::disabled::off_now().is_none() && crate::ui::kit::touch::posed().is_none() {
         let mut next = None;
         if active && ui.is_mouse_down(MouseButton::Left) {
             let m = ui.io().mouse_pos()[0];
@@ -337,7 +337,7 @@ pub(crate) fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [
     on.ring(ui, &dl, false);
     if hovered || active {
         ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
-        if active && theme::posed().is_none() {
+        if active && crate::ui::kit::touch::posed().is_none() {
             ui.tooltip_text(format!("{lo:.2} to {hi:.2}"));
         }
     }

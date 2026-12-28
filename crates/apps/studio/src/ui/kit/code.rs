@@ -446,7 +446,7 @@ pub(crate) fn caret_menu(
             if let Some(title) = title {
                 ui.text_disabled(title);
             }
-            theme::bounded_list(ui, &format!("{id}-rows"), width, row, rows.len(), MENU_ROWS, || {
+            crate::ui::kit::pane::window::bounded(ui, &format!("{id}-rows"), width, row, rows.len(), MENU_ROWS, || {
                 for (i, (label, detail)) in rows.iter().enumerate() {
                     if ui
                         .selectable_config(format!("{label}##choice{i}"))

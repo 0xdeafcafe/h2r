@@ -70,7 +70,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         return false;
     };
     let v = p.json();
-    theme::section(ui, "Look");
+    crate::ui::kit::words::section(ui, "Look");
     words::muted(ui, format!("{} · set {} · {}", p.map, p.set, p.state()));
     words::muted(ui, "Painting · before · after, from the key's pinned camera");
     action_group(ui, |row| {
@@ -78,7 +78,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         st.show(row, gpu, &format!("look/{id}/before"), &p.before, HEIGHT);
         st.show(row, gpu, &format!("look/{id}/after"), &p.after, HEIGHT);
     });
-    theme::section(ui, "Patch");
+    crate::ui::kit::words::section(ui, "Patch");
     let rows = v["patch"].as_array().cloned().unwrap_or_default();
     if rows.is_empty() {
         words::muted(ui, "No change: the look writes only its file and receipt.");
@@ -103,7 +103,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
             format!("Kept {}: {}", c["address"].as_str().unwrap_or_default(), c["why"].as_str().unwrap_or_default()),
         );
     }
-    theme::section(ui, "Repaints");
+    crate::ui::kit::words::section(ui, "Repaints");
     for i in v["impacts"].as_array().into_iter().flatten() {
         words::muted(ui, format!(
             "{} {}: {} to {} · {} face(s), {} hidden",
@@ -117,7 +117,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
     }
     let skipped = v["skipped"].as_array().cloned().unwrap_or_default();
     if !skipped.is_empty() {
-        theme::section(ui, "Skipped regions");
+        crate::ui::kit::words::section(ui, "Skipped regions");
         for s in &skipped {
             words::wrapped(ui, format!(
                 "{} {}: {}",
@@ -127,7 +127,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
             ));
         }
     }
-    theme::section(ui, "Outlines");
+    crate::ui::kit::words::section(ui, "Outlines");
     words::wrapped(ui, "Green outline pixels match the painting, red do not. Confirm each outline sits on the surface it names.");
     let open = p.receipt.is_none() && !p.discarded;
     for slot in &p.confirm {
@@ -138,7 +138,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
             None => words::muted(ui, "A manual swatch: its polygon was drawn on the painting."),
         }
         let mut on = p.confirmed.contains(slot);
-        let d = theme::off_if(ui, !open, "This proposal is already accepted or discarded");
+        let d = crate::ui::kit::touch::disabled::off_if(ui, !open, "This proposal is already accepted or discarded");
         if tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, &format!("Confirm outline##look-confirm-{slot}"), &mut on), "Says the outline sits on the surface it names, which Accept needs") {
             actions.push(Action::Look(LookAction::Confirm { proposal: id.to_owned(), slot: slot.clone(), on }));
         }

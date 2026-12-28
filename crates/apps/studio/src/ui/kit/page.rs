@@ -33,7 +33,7 @@ use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
 use super::words::{Words, paragraph};
 use crate::app::shortcuts::Command;
-use crate::theme::{self, Fonts, Pose};
+use crate::{theme::{self, Fonts}, ui::kit::touch::Pose};
 use crate::ui::kit::popup_anchor;
 
 mod boards;
@@ -336,7 +336,7 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
             // Only the first can be tried: the rest are not on Tab's way.
             let held = state != State::Live;
             let _still = held.then(|| passed_by(ui));
-            let _pose = theme::pose(state.pose());
+            let _pose = crate::ui::kit::touch::pose(state.pose());
             let _busy = busy(ui, (state == State::Busy).then_some("Reading the tag"));
             draw(state);
         }
@@ -345,7 +345,7 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
 
 fn heading(ui: &Ui, words: &str) {
     ui.dummy([1.0, space::edge()]);
-    let _bold = theme::push_bold(ui);
+    let _bold = crate::ui::kit::words::push_bold(ui);
     ui.text_colored(t::TEXT, words);
 }
 
@@ -490,7 +490,7 @@ fn fields(ui: &Ui, s: &mut Sample) {
         row("Multiline text", &mut |state| {
             let mut other = "A line of text.\nA second line.".to_owned();
             let value = if state == State::Live { &mut s.area } else { &mut other };
-            let _off = theme::off(ui, state.off());
+            let _off = crate::ui::kit::touch::disabled::off(ui, state.off());
             field::area(ui, "multiline", Tip::new("Notes", "Type or copy several lines of text"), value, [W, size::field() * 3.0]);
         });
         row("Search", &mut |state| {
@@ -1082,7 +1082,7 @@ fn floats(ui: &Ui) {
         let _still = passed_by(ui);
         menu::popup_face(ui, || {
             let row = |pose, row: MenuRow<'_>| {
-                let _pose = theme::pose(Some(pose));
+                let _pose = crate::ui::kit::touch::pose(Some(pose));
                 row.show(ui);
             };
             menu::group(ui, "Vehicle");

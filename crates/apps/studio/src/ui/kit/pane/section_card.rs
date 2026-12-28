@@ -74,7 +74,7 @@ fn draw(
     fills: bool,
     body: impl FnOnce(),
 ) -> Option<usize> {
-    theme::section_gap(ui);
+    crate::ui::kit::words::section_gap(ui);
     let band = size::BAND;
     let [x, y] = ui.cursor_screen_pos();
     let [w, room] = ui.content_region_avail();
@@ -174,7 +174,7 @@ fn band_parts(
             space::ICON
         };
     let title_w = {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         text(
             ui,
             &dl,
@@ -195,7 +195,7 @@ fn band_parts(
     }
     let mut pressed = None;
     let mut at = acts_x.round();
-    let control_y = mid(y, band, theme::control_h());
+    let control_y = mid(y, band, crate::ui::kit::tokens::density::control_h());
     for (i, act) in head.acts.iter().enumerate() {
         ui.set_cursor_screen_pos([at, control_y]);
         if act.draw(ui) {

@@ -369,7 +369,7 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
     }
     if let Ok(look) = &look {
         let name = setup.variant.filter(|_| !setup.variants.is_empty()).map_or_else(|| "The model".to_owned(), |n| variant_name(&setup, n));
-        let facts = look.said.clone().unwrap_or_else(|| format!("{} triangles", theme::thousands(look.triangles)));
+        let facts = look.said.clone().unwrap_or_else(|| format!("{} triangles", crate::ui::kit::words::thousands(look.triangles)));
         bar::facts(ui, [x + space::WORD, y + room[1] - space::WORD], w - 2.0 * space::WORD, &name, &facts);
     }
     end_at(ui, [x, y + room[1]]);

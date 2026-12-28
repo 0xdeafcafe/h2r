@@ -951,7 +951,7 @@ fn the_world_draws_through_a_load_in_flight() {
     drop(turn);
 }
 
-/// [`crate::theme::settle_cursor`] ends a window whose last call set the
+/// [`crate::ui::kit::touch::settle_cursor`] ends a window whose last call set the
 /// cursor past its content on a zero-size item, and adds nothing after an
 /// item.
 #[test]
@@ -971,11 +971,11 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
                 .build(|| {
                     ui.button("Strip");
                     ui.set_cursor_pos([0.0, 120.0]);
-                    let set = crate::theme::cursor_set_last(ui);
-                    crate::theme::settle_cursor(ui);
-                    seen.push((set, crate::theme::cursor_set_last(ui)));
+                    let set = crate::ui::kit::touch::cursor_set_last(ui);
+                    crate::ui::kit::touch::settle_cursor(ui);
+                    seen.push((set, crate::ui::kit::touch::cursor_set_last(ui)));
                     let before = ui.cursor_pos();
-                    crate::theme::settle_cursor(ui);
+                    crate::ui::kit::touch::settle_cursor(ui);
                     assert_eq!(ui.cursor_pos(), before, "after an item it adds nothing");
                 });
         })

@@ -238,7 +238,7 @@ impl Shape {
             Some(Handles::Rings(rings)) if touch.hovered => over.ring_at(rings, mouse),
             _ => None,
         };
-        if theme::posed().is_none() {
+        if crate::ui::kit::touch::posed().is_none() {
             self.input(cx, &now, desk, eye, touch, under, at.zip(hot));
             if idle && self.drag.is_none() {
                 self.menu(cx, &now, touch);

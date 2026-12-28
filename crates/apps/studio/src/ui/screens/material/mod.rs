@@ -75,8 +75,8 @@ fn front(app: &App, page: Page) -> Option<Front> {
 fn inset(cx: &mut Cx<'_, '_>, id: &str, draw: impl FnOnce(&mut Cx<'_, '_>)) {
     let ui = cx.ui;
     let room = cx.room;
-    let _dense = theme::density(ui, theme::Density::Compact);
-    theme::inset_pane(ui, &format!("##material-{id}"), room, || draw(cx));
+    let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
+    crate::ui::kit::pane::window::inset(ui, &format!("##material-{id}"), room, || draw(cx));
 }
 
 pub(in crate::ui) struct Material {

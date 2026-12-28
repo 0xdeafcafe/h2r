@@ -3,6 +3,7 @@
 //! and fills the width it is given.
 
 pub(crate) mod launcher;
+pub(crate) mod state;
 
 use std::cell::Cell;
 
@@ -16,7 +17,7 @@ use super::menu::{self, MenuRow};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
-use crate::theme::{self, Paint, Pose};
+use crate::{theme::{self, Paint}, ui::kit::touch::Pose};
 
 /// How a value stands against what the game shipped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,9 +66,9 @@ const TRAIL_ICON: f32 = 14.0;
 const HOVER_EDGE: [f32; 4] = [106.0 / 255.0, 106.0 / 255.0, 112.0 / 255.0, 1.0];
 
 /// Fields name their disabled colours, including the fill and border.
-pub(super) fn field_off<'ui>(ui: &'ui Ui, why: Option<&str>) -> theme::Off<'ui> {
+pub(super) fn field_off<'ui>(ui: &'ui Ui, why: Option<&str>) -> crate::ui::kit::touch::disabled::Off<'ui> {
     let _alpha = ui.push_style_var(StyleVar::DisabledAlpha(1.0));
-    theme::off(ui, why)
+    crate::ui::kit::touch::disabled::off(ui, why)
 }
 
 #[derive(Clone, Copy)]
@@ -85,7 +86,7 @@ enum FieldBorder {
 
 impl Well {
     fn at(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> Self {
-        Self { hover: over(ui, a, b), disabled: theme::off_now().is_some() }
+        Self { hover: over(ui, a, b), disabled: crate::ui::kit::touch::disabled::off_now().is_some() }
     }
 
     fn face(self) -> [f32; 4] {
@@ -142,7 +143,7 @@ pub(super) fn field_action(ui: &Ui, id: &str, icon: Icon, tip: Tip<'_>, height: 
     let _off = field_off(ui, why);
     let at = touch(ui, &format!("##{id}"), [action_pitch(), height], &tip);
     let dl = theme::paint();
-    let disabled = theme::off_now().is_some();
+    let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
     if !disabled && (at.hovered || at.held) {
         fill(&dl, [at.min[0], at.min[1] + BORDER], [at.max[0], at.max[1] - BORDER], if at.held { t::ACCENT_PRESS } else { t::FIELD_HOVER });
     }
@@ -194,7 +195,7 @@ pub(crate) fn tick_face(dl: &Paint, a: [f32; 2], state: Tick, hovered: bool, dis
 
 /// Dear ImGui's own frame drawn clear: the box under it is the kit's.
 pub(super) fn bare<T>(draw: impl FnOnce() -> T) -> T {
-    let _boxed = theme::boxed();
+    let _boxed = crate::ui::kit::field::state::boxed();
     const FRAME: [StyleColor; 4] = [StyleColor::FrameBg, StyleColor::FrameBgHovered, StyleColor::FrameBgActive, StyleColor::Border];
     for c in FRAME {
         theme::push_colour(c, theme::FLAT_BUTTON);
@@ -252,7 +253,7 @@ impl Boxed<'_> {
 /// The text of a [`Boxed`], `width` wide. Whether Return stored it: the
 /// page reads the item for every other way out.
 pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32) -> bool {
-    let disabled = theme::off_now().is_some();
+    let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
     let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(if disabled { t::DISABLED } else { t::TEXT }));
     let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if disabled { t::DISABLED } else { t::DIM }));
     let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::field())]));
@@ -267,9 +268,9 @@ fn frame_pad(ui: &Ui, height: f32) -> f32 {
 
 /// Whether the item just drawn has the keyboard: typed in, or ringed.
 pub(super) fn item_focused(ui: &Ui) -> bool {
-    match theme::posed() {
+    match crate::ui::kit::touch::posed() {
         Some(p) => p == Pose::Focused,
-        None => ui.is_item_active() || theme::keyboard_focus(ui),
+        None => ui.is_item_active() || crate::ui::kit::focus::keyboard_focus(ui),
     }
 }
 
@@ -362,7 +363,7 @@ impl<'a> Combo<'a> {
         let part = || touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &self.tip);
         let on = if self.bar { super::bar::centred(ui, h, part) } else { part() };
         let dl = theme::paint();
-        let well = Well { hover: on.hovered, disabled: theme::off_now().is_some() };
+        let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let open = ui.is_popup_open(&format!("##{}-list", self.id));
         if self.cell {
             fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
@@ -439,7 +440,7 @@ impl<'a> Combo<'a> {
         let step = i32::from(at.key(ui, Key::DownArrow)) - i32::from(at.key(ui, Key::UpArrow));
         let stepped = on.saturating_add_signed(step as isize).min(options.len().saturating_sub(1));
         let mut picked = (step != 0 && stepped != on && stepped < options.len()).then_some(stepped);
-        if at.focused && theme::posed().is_none() && !ui.is_popup_open(&list) {
+        if at.focused && crate::ui::kit::touch::posed().is_none() && !ui.is_popup_open(&list) {
             picked = picked.or_else(|| super::keys::jump(ui, options.iter().copied(), Some(on)));
         }
         if long {
@@ -751,7 +752,7 @@ impl<'a> Search<'a> {
             ui.set_keyboard_focus_here();
         }
         let id = theme::hidden(self.id).into_owned();
-        let typing = requested || theme::editing_input(ui, &id) || theme::posed() == Some(Pose::Focused);
+        let typing = requested || crate::ui::kit::field::state::editing_input(ui, &id) || crate::ui::kit::touch::posed() == Some(Pose::Focused);
         let ink = if well.disabled { t::DISABLED } else if typing { t::TEXT } else { t::DIM };
         let mut changed = {
             let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(ink));
@@ -897,8 +898,8 @@ impl<'a> Number<'a> {
         let unit_x = number_unit(self.unit, x + pad, right, width, unit_w);
         let suffix = inline_unit(self.unit);
         let (moved, invalid) = {
-            let _size = theme::density(ui, theme::Density::Compact);
-            let inner = theme::control_h();
+            let _size = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
+            let inner = crate::ui::kit::tokens::density::control_h();
             ui.set_cursor_screen_pos([x, mid(y, size::field(), inner)]);
             let _padding = ui.push_style_var(StyleVar::FramePadding([pad, frame_pad(ui, inner)]));
             let _words = ui.push_style_color(StyleColor::Text, theme::look_colour(well.input_ink()));
@@ -1010,7 +1011,7 @@ impl Vector<'_> {
 
     /// A drag along the vector's label moves every axis alike.
     pub(crate) fn drag_all(&self, ui: &Ui, on: &Touch, value: &mut [f32]) -> bool {
-        if !on.held || self.off.is_some() || theme::posed().is_some() {
+        if !on.held || self.off.is_some() || crate::ui::kit::touch::posed().is_some() {
             return false;
         }
         ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
@@ -1064,13 +1065,13 @@ impl Slider<'_> {
         let [lo, hi] = self.ends;
         let _off = field_off(ui, self.off);
         let on = touch(ui, &format!("##{}", self.id), [self.width, size::field()], &self.tip);
-        let well = Well { hover: on.hovered, disabled: theme::off_now().is_some() };
+        let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let was = *value;
         let words = |v: f32| format!("{v:.*}{}", self.decimals, self.unit);
         let number_w = ui.calc_text_size(words(lo))[0].max(ui.calc_text_size(words(hi))[0]).ceil() + VALUE_PAD;
         let left = on.min[0] + VALUE_PAD;
         let right = (on.max[0] - number_w - 7.0).max(left);
-        if theme::posed().is_none() && !well.disabled {
+        if crate::ui::kit::touch::posed().is_none() && !well.disabled {
             if on.pressed {
                 let double = on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
                 SLIDER_RESET.set(double.then_some(on.id));
@@ -1171,7 +1172,7 @@ impl TagField<'_> {
         }
         // A long path keeps its end, the tag's own name.
         let room = tools - name_x - space::icon() * 0.5;
-        let path = theme::fit_middle(ui, shown, room.max(0.0));
+        let path = crate::ui::kit::words::fit_middle(ui, shown, room.max(0.0));
         let ink = if well.disabled { t::DISABLED } else if self.missing { t::ERROR } else if none { t::DIM } else { t::TEXT };
         text(ui, &dl, name_x, y, size::field(), room, ink, &path);
         drop(off);
@@ -1263,7 +1264,7 @@ impl<'a> Shown<'a> {
         let _off = field_off(ui, self.off);
         let on = touch(ui, &label(self.words, self.id), [self.width, size::field()], &self.tip);
         let dl = theme::paint();
-        let well = Well { hover: on.hovered, disabled: theme::off_now().is_some() };
+        let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let mut x = on.min[0] + self.lead;
         if self.pressed {
             fill(&dl, on.min, on.max, well.face());
@@ -1307,8 +1308,8 @@ impl Limit<'_> {
     }
 
     pub(crate) fn show(&self, ui: &Ui) {
-        let now = theme::thousands(self.now);
-        let most = format!("of {}", theme::thousands(self.most));
+        let now = crate::ui::kit::words::thousands(self.now);
+        let most = format!("of {}", crate::ui::kit::words::thousands(self.most));
         let on = touch(ui, &label(&now, self.id), [self.width, size::field()], &self.tip);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, t::FIELD);

@@ -347,7 +347,7 @@ impl Sheet<'_> {
         let note = if differ && bits(f) { DIFFER } else { "" };
         let row = Property { id: &id, tip, change, was: was.as_deref().unwrap_or_default(), note, value: &words, off, ..Property::default() };
         let hit = row.show(ui, |w, _| {
-            let _off = theme::off(ui, off);
+            let _off = crate::ui::kit::touch::disabled::off(ui, off);
             self.field(f, first, &values, &Look { id: &id, tip, words: &words, differ, change, w });
         });
         if hit.reset {

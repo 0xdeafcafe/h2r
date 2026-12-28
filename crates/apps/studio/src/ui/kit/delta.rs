@@ -75,7 +75,7 @@ impl Delta<'_> {
         let (was, is) = (nothing(self.was), nothing(self.is));
         let arrow = ui.calc_text_size(ARROW)[0].ceil() + 2.0 * space::WORD;
         let is_w = {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             ui.calc_text_size(is)[0].ceil()
         };
         // What it is comes first where there is no room for both.
@@ -83,7 +83,7 @@ impl Delta<'_> {
         let mut at = x + text(ui, &dl, x, y, DELTA, was_room, t::DIM, was);
         text(ui, &dl, at + space::WORD, y, DELTA, arrow, t::DIM, ARROW);
         at += arrow;
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         text(ui, &dl, at, y, DELTA, x + room - at, if self.undone { t::DIM } else { t::TEXT }, is);
     }
 }

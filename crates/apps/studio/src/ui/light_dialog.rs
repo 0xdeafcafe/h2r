@@ -59,7 +59,7 @@ fn form(ui: &Ui, app: &mut App, sweep: &mut MapSweep) -> bool {
     let queued = app.light_bake.queue.active();
     let d = &mut app.light_bake.dialog;
 
-    theme::section(ui, "Maps");
+    crate::ui::kit::words::section(ui, "Maps");
     if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &SCOPE_LABELS, &["Bakes the level that is open", "Bakes the maps you pick below", "Bakes every map made here"], "lq-scope", d.scope as usize) {
         d.scope = [Scope::Current, Scope::Maps, Scope::All][i];
     }
@@ -78,7 +78,7 @@ fn form(ui: &Ui, app: &mut App, sweep: &mut MapSweep) -> bool {
         }
     }
 
-    theme::section(ui, "Tier");
+    crate::ui::kit::words::section(ui, "Tier");
     if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &TIER_LABELS, &TIER_DOES, "lq-tier", d.tier) {
         d.tier = i;
     }
@@ -88,7 +88,7 @@ fn form(ui: &Ui, app: &mut App, sweep: &mut MapSweep) -> bool {
     tips::says(ui,
         "On keeps BSPs already baked at this tier or higher; off bakes this tier again",
     );
-    theme::section(ui, "Memory");
+    crate::ui::kit::words::section(ui, "Memory");
     if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &MEMORY_LABELS, &MEMORY_DOES, "lq-memory", d.memory) {
         d.memory = i;
     }
@@ -171,10 +171,10 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep)
         return;
     }
     let spacing = ui.clone_style().item_spacing()[1];
-    let row = theme::control_h() + spacing;
+    let row = crate::ui::kit::tokens::density::control_h() + spacing;
     let rows: usize = sections.iter().map(|s| s.maps.len() + 1).sum();
     let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
-    theme::bounded_list(ui, "##lq-maps", width, row, rows, 12, || {
+    crate::ui::kit::pane::window::bounded(ui, "##lq-maps", width, row, rows, 12, || {
         let origin = ui.cursor_screen_pos();
         let view = selection::window(ui);
         let drag = sweep.take().map(|mut drag| {
@@ -268,7 +268,7 @@ fn queue_view(ui: &Ui, app: &mut App) -> bool {
     bar(ui, f32::from(q.percent()) / 100.0, width, 14.0, theme::ACCENT, Some(format!("{}%", q.percent())));
     ui.spacing();
     let row = ui.text_line_height_with_spacing() + 12.0;
-    theme::bounded_list(ui, "##lq-queue", width, row, q.items.len(), 12, || {
+    crate::ui::kit::pane::window::bounded(ui, "##lq-queue", width, row, q.items.len(), 12, || {
         for item in &q.items {
             item_row(ui, item);
         }

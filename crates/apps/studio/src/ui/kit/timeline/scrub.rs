@@ -94,7 +94,7 @@ pub fn scrub_bar(ui: &Ui, id: &str, s: Scrub<'_>, width: f32) -> Option<f32> {
     p.add_line([hx, y0 + 2.0], [hx, y0 + SCRUB_H - 2.0], theme::TEXT).build();
     p.add_circle([hx, y0 + 2.0 + GRAB * 0.5], GRAB * 0.5, theme::TEXT).filled(true).build();
     hit.ring(ui, &p, false);
-    if s.length <= 0.0 || theme::off_now().is_some() {
+    if s.length <= 0.0 || crate::ui::kit::touch::disabled::off_now().is_some() {
         return None;
     }
     if held {
@@ -134,10 +134,10 @@ pub enum TransportHit {
 pub fn transport(ui: &Ui, id: &str, t: Transport<'_>, scrub: Scrub<'_>) -> Option<TransportHit> {
     let mut hit = None;
     let top = ui.cursor_screen_pos()[1];
-    let lift = ((SCRUB_H - theme::control_h()) * 0.5).round();
+    let lift = ((SCRUB_H - crate::ui::kit::tokens::density::control_h()) * 0.5).round();
     ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], top + lift]);
     let (glyph, tip) = if t.playing { (icon::STOP, "Stop (Space)") } else { (icon::PLAY, "Play (Space)") };
-    if crate::ui::kit::button::icon_button_sized(ui, glyph, &format!("{id}-play"), tip, t.playing, crate::theme::control_h()) {
+    if crate::ui::kit::button::icon_button_sized(ui, glyph, &format!("{id}-play"), tip, t.playing, crate::ui::kit::tokens::density::control_h()) {
         hit = Some(TransportHit::Play);
     }
     ui.same_line();

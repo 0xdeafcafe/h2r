@@ -59,7 +59,7 @@ impl Terminal {
             // SAFETY: sets only the next window on the UI thread's context.
             unsafe { dear_imgui_rs::sys::igSetNextWindowFocus() };
         }
-        theme::panel_pane(ui, "Shell##studio-pty", 0.0, flags, || {
+        crate::ui::kit::pane::window::beside(ui, "Shell##studio-pty", 0.0, flags, || {
                 if let Some(error) = &self.error {
                     let failure = crate::app::panel_state::Failure::new("The shell stopped", error);
                     if crate::ui::states::error_action(ui, &failure, "Restart shell", "Starts it again in this panel, with an empty screen") {

@@ -190,7 +190,7 @@ fn made_by(source: &str) -> &str {
 
 pub(super) fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
     land::property(ui, id, tip, None, |w| {
-        let visible = theme::fit(ui, words, w - space::FIELD);
+        let visible = crate::ui::kit::words::fit(ui, words, w - space::FIELD);
         if visible == words {
             Shown::new(id, tip, words, w).show(ui);
         } else {

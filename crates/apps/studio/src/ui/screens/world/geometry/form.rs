@@ -28,7 +28,7 @@ use crate::app::modeling::InGame;
 #[cfg(feature = "native")]
 use crate::app::textures::BitmapAction;
 use crate::app::{Action, App};
-use crate::theme::thousands;
+use crate::ui::kit::words::thousands;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::feedback::{self, Level};

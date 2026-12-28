@@ -279,7 +279,7 @@ fn tag_facts(app: &mut App, row: &Value) -> Vec<String> {
         out.extend(match index.users(&key) {
             0 => None,
             1 => Some("Used by 1 tag".to_owned()),
-            n => Some(format!("Used by {} tags", crate::theme::thousands(n))),
+            n => Some(format!("Used by {} tags", crate::ui::kit::words::thousands(n))),
         });
     }
     out

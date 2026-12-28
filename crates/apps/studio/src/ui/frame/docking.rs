@@ -222,10 +222,10 @@ impl Studio {
         let Some(tab) = tool.tool() else { return };
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##side-head"), head, flags).build(|| {
-            let _face = theme::panel_face(ui);
+            let _face = crate::ui::kit::pane::window::face(ui);
             let height = crate::ui::tags::grid::HEAD_H;
             ui.set_cursor_pos([ui.cursor_pos()[0], ((height - ui.text_line_height()) * 0.5).round()]);
-            theme::type_glyph::lead(ui, theme::type_glyph::level_tab(tab));
+            crate::ui::kit::icon::lead(ui, theme::type_glyph::level_tab(tab));
             let _bold = ui.push_font(self.fonts.bold);
             crate::ui::kit::words::coloured(ui, theme::TEXT, tab.label());
         });
@@ -249,7 +249,7 @@ impl Studio {
         let _surface = ui.push_style_color(StyleColor::WindowBg, theme::RAIL_BG);
         let (mut out, scroll) = pinned(ui.window("##side-rail"), list, flags)
             .build(|| {
-                let _face = theme::panel_face(ui);
+                let _face = crate::ui::kit::pane::window::face(ui);
                 let x = ((ui.window_size()[0] - RAIL_ICON) * 0.5).round();
                 let mut out = None;
                 for (n, panel) in tools.iter().enumerate() {
@@ -286,12 +286,12 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##side-rail-more"), r, flags)
             .build(|| {
-                let _face = theme::panel_face(ui);
+                let _face = crate::ui::kit::pane::window::face(ui);
                 if hidden.is_empty() {
                     return None;
                 }
                 let names: Vec<&str> = hidden.iter().filter_map(|p| p.tool()).map(|t| t.label()).collect();
-                ui.set_cursor_pos([2.0, ((r.size[1] - theme::control_h()) * 0.5).max(0.0).round()]);
+                ui.set_cursor_pos([2.0, ((r.size[1] - crate::ui::kit::tokens::density::control_h()) * 0.5).max(0.0).round()]);
                 if crate::ui::kit::button::ghost(ui, &format!("+{}", hidden.len()), "side-rail-more") {
                     crate::ui::kit::popup_anchor::open_popup_below(ui, RAIL_MORE_LIST);
                 }
@@ -344,7 +344,7 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE | WindowFlags::NO_FOCUS_ON_APPEARING;
         pinned(ui.window(&name), r, flags).build(|| {
             drop(look);
-            let _popups = theme::popup_padding(ui);
+            let _popups = crate::ui::kit::popup_anchor::padding(ui);
             let on = crate::ui::kit::pane::dock_divider(ui, r.size, locked);
             let p = d.parent;
             if on.hovered && !locked && ui.is_mouse_double_clicked(MouseButton::Left) {

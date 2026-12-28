@@ -234,7 +234,7 @@ impl Words {
                     let (x, w) = (x + space::EDGE, (w - 2.0 * space::EDGE).max(0.0));
                     row_ink = ink;
                     match n {
-                        0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &theme::fit_key(ui, &of.name, w)),
+                        0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &crate::ui::kit::words::fit_key(ui, &of.name, w)),
                         1 => at = [x, y, w],
                         _ => _ = text(ui, &theme::paint(), x, y, size::ROW, w, ink, &of.piece),
                     }

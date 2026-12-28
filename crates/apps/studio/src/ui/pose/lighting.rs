@@ -72,7 +72,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
     }
     crate::ui::kit::form::layout::field_row(ui, "Ambient", "", column, |w| {
         let gap = space::icon();
-        let swatch = theme::control_h();
+        let swatch = crate::ui::kit::tokens::density::control_h();
         let room = (w - 2.0 * (swatch + gap)).max(1.0);
         action_group_spaced(ui, gap, |row| {
             row.item(swatch, |ui| {
@@ -104,7 +104,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
 /// A lamp's swatch (a click opens its colour picker) and its strength
 /// bar, on one row `w` wide, as the Lighting tool's colour and intensity.
 fn lamp(ui: &Ui, id: &str, name: &str, l: &mut Lamp, hi: f32, w: f32) {
-    let swatch = theme::control_h();
+    let swatch = crate::ui::kit::tokens::density::control_h();
     let gap = space::icon();
     let room = (w - swatch - gap).max(1.0);
     action_group_spaced(ui, gap, |row| {

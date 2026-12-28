@@ -64,13 +64,13 @@ impl CurveField<'_> {
             hit.opened = on.clicked;
             let menu = on.asks_menu(ui);
             ui.set_cursor_screen_pos([x + line_w, y]);
-            let _off = theme::off(ui, self.off);
+            let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let tip = Tip::new("All of it", "Drag to scale the whole curve. Shift is finer").key(Bound::Focused("Up, Down"));
             let number = touch(ui, &format!("##{}-all", self.id), [(self.width - line_w).max(1.0), CURVE], &tip);
             if menu || number.asks_menu(ui) {
                 hit.menu = Some(crate::ui::kit::popup_anchor::Rect { min: [x, y], max: end });
             }
-            if self.scales && self.off.is_none() && theme::posed().is_none() {
+            if self.scales && self.off.is_none() && crate::ui::kit::touch::posed().is_none() {
                 if number.hovered || number.held {
                     ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
                 }
@@ -120,7 +120,7 @@ impl CurveField<'_> {
             Stroke::Joined.draw(&dl, &points, theme::ink(t::LINK), 1.5);
         }
         let room = end[0] - line_end[0] - space::FIELD;
-        let words = theme::fit(ui, self.shown, room);
+        let words = crate::ui::kit::words::fit(ui, self.shown, room);
         let w = ui.calc_text_size(&words)[0].ceil();
         let ink = if self.off.is_some() { t::DISABLED } else { t::TEXT };
         text(ui, &dl, end[0] - space::FIELD - w, a[1], CURVE, w + 1.0, ink, &words);

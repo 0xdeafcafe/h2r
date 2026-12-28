@@ -174,7 +174,7 @@ pub(super) fn group(cx: &Cx<'_, '_>, state: &mut Pieces, key: &'static str, word
         return false;
     }
     let open = count > 0 && (finding || state.open.contains(key));
-    let note = if count == 0 { "none".to_owned() } else { theme::thousands(count) };
+    let note = if count == 0 { "none".to_owned() } else { crate::ui::kit::words::thousands(count) };
     let hit = Row::new(key, words).icon(icon).note(&note).tree(0, (count > 0).then_some(open)).dim(count == 0).show(cx.ui);
     if count > 0 && !finding && (hit.clicked || hit.fold.is_some()) {
         if hit.fold.unwrap_or(!open) {
@@ -246,7 +246,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
         for n in found.iter().take(if whole { found.len() } else { FEW }) {
             row(cx, &entries[*n], &catalogue.from(&entries[*n]), palette.key(), did);
         }
-        let all = format!("Show all {}", theme::thousands(found.len()));
+        let all = format!("Show all {}", crate::ui::kit::words::thousands(found.len()));
         if !whole && Row::new(&format!("{}-all", palette.key()), &all).tree(1, None).dim(true).does("Shows the rest of them here").show(cx.ui).clicked {
             state.whole.insert(palette.key());
         }

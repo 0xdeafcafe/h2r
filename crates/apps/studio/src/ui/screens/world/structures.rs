@@ -83,7 +83,7 @@ fn card(cx: &mut Cx<'_, '_>, pack: &Pack, structure: &Structure, off: Option<&st
     let w = ui.content_region_avail()[0];
     let shown = ui.is_rect_visible([w, PICTURE_ROW]);
     let picture = if shown { picture(cx, pack, &recipe.key, read) } else { None };
-    let does = format!("{} triangles, from {}. Drag it onto the level to stand it there", crate::theme::thousands(is.triangles), is.from);
+    let does = format!("{} triangles, from {}. Drag it onto the level to stand it there", crate::ui::kit::words::thousands(is.triangles), is.from);
     let note = size(is.size);
     let id = format!("{KEY}-{}", recipe.key);
     let card = Card { id: &id, tip: Tip::new(&recipe.name, &does), note: &note, picture, icon: Icon::Building, selected: false, off };

@@ -97,7 +97,7 @@ pub fn check_overlay(texts: &[OverlayText], bounds: Option<[f32; 4]>) -> Vec<Str
 /// cut; whole when it already fits. Show the whole text as the tooltip of
 /// what draws it.
 pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
-    let out = theme::fit(ui, text, max);
+    let out = crate::ui::kit::words::fit(ui, text, max);
     if out != text {
         CUTS.with(|c| {
             if let Some(v) = c.borrow_mut().as_mut() {

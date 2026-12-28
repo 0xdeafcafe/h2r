@@ -365,7 +365,7 @@ pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Actio
     };
     open.opening = false;
     let _id = ui.push_id("curve-panel");
-    theme::group_header(ui, &open.title);
+    crate::ui::kit::words::group_header(ui, &open.title);
     if editor(ui, doc, &mut open, actions, true) {
         return;
     }
@@ -487,7 +487,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         }
         tips::last(ui, &Tip::new("Type", "Lists the kinds of curve there are").note(type_does(f.kind)));
     });
-    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
+    let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
     let mut ranged = f.is_ranged();
     let tip = Tip::new("Ranged", "Has two sets of numbers, and a second input goes from one to the other");
     if button::check(ui, "curve-ranged", &tip, &mut ranged, false, None) {
@@ -617,7 +617,7 @@ fn handle(
     put: &dyn Fn(&mut Set, f32),
 ) {
     let mut x = v;
-    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
+    let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
     if crate::ui::kit::number::number_f32(ui, id, &mut x, width, 0.01, 4)
     {
         let mut next = f.clone();
@@ -650,7 +650,7 @@ fn header(
     put: impl Fn(&mut Function, f32),
 ) {
     let mut x = v;
-    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
+    let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
     if crate::ui::kit::number::number_f32(ui, id, &mut x, width, 0.01, 3)
     {
         let mut next = f.clone();
@@ -872,7 +872,7 @@ fn selector(
 ) {
     let rows = Settings::new(ui, &[label]);
     rows.show(ui, label, |width| {
-        let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
+        let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
         let text = format!("{}##{label}-{set}", name(f.sub_types[set]));
         if Button::from_label(&text, crate::ui::kit::button::ButtonKind::Secondary).width(width.min(150.0)).show(ui) {
             open.pick = Some(Pick::Selector { set });

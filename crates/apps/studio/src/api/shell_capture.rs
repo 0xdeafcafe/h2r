@@ -105,8 +105,8 @@ pub(super) fn call(
         None => None,
         Some(_) if window => return Err(err(code::REFUSED, "components requires a serve capture")),
         Some(_) if p.has("menu") => return Err(err(code::INVALID_PARAMS, "choose components or menu")),
-        Some("compact") => Some(crate::theme::Density::Compact),
-        Some("comfortable") => Some(crate::theme::Density::Comfortable),
+        Some("compact") => Some(crate::ui::kit::tokens::density::Density::Compact),
+        Some("comfortable") => Some(crate::ui::kit::tokens::density::Density::Comfortable),
         Some(_) => return Err(err(code::INVALID_PARAMS, "components must be compact or comfortable")),
     };
     let menu = match p.opt_str("menu")? {
@@ -134,9 +134,9 @@ pub(super) fn call(
         None => studio_proto::output_dir().join("shell").join(format!(
             "{}_{}x{}@{}x.png",
             match components {
-                Some(crate::theme::Density::Compact) => "components-compact",
-                Some(crate::theme::Density::Form) => "components-form",
-                Some(crate::theme::Density::Comfortable) => "components-comfortable",
+                Some(crate::ui::kit::tokens::density::Density::Compact) => "components-compact",
+                Some(crate::ui::kit::tokens::density::Density::Form) => "components-form",
+                Some(crate::ui::kit::tokens::density::Density::Comfortable) => "components-comfortable",
                 None => super::tool_name(app.tool),
             },
             size[0],

@@ -12,7 +12,7 @@ use crate::app::piece_models::Model;
 use crate::app::place_piece::InHand;
 use crate::app::place_tools::AreaKind;
 use crate::app::world_tool;
-use crate::theme::thousands;
+use crate::ui::kit::words::thousands;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::feedback::{self, Level};

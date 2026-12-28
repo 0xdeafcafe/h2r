@@ -289,7 +289,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     if let Some(grid) = grid {
         let popup = {
-            let _style = theme::popup_style(ui);
+            let _style = crate::ui::kit::popup_anchor::style(ui);
             crate::ui::kit::popup_anchor::begin_popup_below(ui, "##view-grid")
         };
         if let Some(_popup) = popup {

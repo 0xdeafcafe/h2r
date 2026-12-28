@@ -86,7 +86,7 @@ pub(crate) fn lines(ui: &Ui, id: &str, names: [&str; 2], pairs: &[Pair<'_>], bes
         let [x, y] = ui.cursor_screen_pos();
         let wide = ui.content_region_avail()[0];
         let seen = [ui.window_pos()[1] - LINE, ui.window_pos()[1] + ui.window_size()[1]];
-        let _mono = theme::push_code(ui);
+        let _mono = crate::ui::kit::words::push_code(ui);
         let mut at = y;
         for row in rows(pairs, open) {
             let sight = (seen[0]..=seen[1]).contains(&at);
@@ -155,7 +155,7 @@ fn fold(ui: &Ui, id: &str, from: usize, count: usize, wide: f32) -> bool {
     let on = tight(ui, || touch(ui, &label(&words, &format!("{id}-fold-{from}")), [wide, LINE], &Tip::new(&words, "Shows them").key(Bound::Focused("Return"))));
     let dl = theme::paint();
     fill(&dl, on.min, on.max, on.ease(t::WINDOW, t::BUTTON, t::BUTTON_PRESS));
-    let _small = theme::push_caption(ui);
+    let _small = crate::ui::kit::words::push_caption(ui);
     text(ui, &dl, on.min[0] + NUMBER + MARK, on.min[1], LINE, wide, on.ease(t::DIM, t::ACCENT_HOVER, t::LINK), &words);
     on.ring(ui, &dl, false);
     on.clicked

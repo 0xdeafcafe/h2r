@@ -247,7 +247,7 @@ pub(crate) const fn strip_rule_width() -> f32 {
 
 /// A divider in a row whose height follows the current density.
 pub(crate) fn strip_rule(ui: &Ui) {
-    divide(ui, RULE_MARGIN, theme::control_h());
+    divide(ui, RULE_MARGIN, crate::ui::kit::tokens::density::control_h());
 }
 
 fn divide(ui: &Ui, margin: f32, height: f32) {
@@ -379,7 +379,7 @@ pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, ope
     let chord = tip.key.chord();
     let mut end = glass - space::icon();
     if !chord.is_empty() && width > 140.0 {
-        let _small = theme::push_caption(ui);
+        let _small = crate::ui::kit::words::push_caption(ui);
         let inset = 1.0 + space::icon();
         let w = (ui.calc_text_size(&chord)[0] + 2.0 * inset).ceil();
         let top = mid(on.min[1], HEIGHT, CAP_H);

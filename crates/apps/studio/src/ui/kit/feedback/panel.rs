@@ -124,17 +124,17 @@ fn empty_block(
     let wrap = (width - 2.0 * space::dialog_inset()[0]).clamp(40.0, EMPTY_WRAP);
     let line = ui.text_line_height();
     let title_lines = {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         if title.is_empty() {
             Vec::new()
         } else {
-            theme::wrap_lines(ui, title, wrap)
+            crate::ui::kit::words::wrap_lines(ui, title, wrap)
         }
     };
     let hint_lines = if hint.is_empty() {
         Vec::new()
     } else {
-        theme::wrap_lines(ui, hint, wrap)
+        crate::ui::kit::words::wrap_lines(ui, hint, wrap)
     };
     let glyph_h = if icon.is_empty() {
         0.0
@@ -151,7 +151,7 @@ fn empty_block(
     let below_h = if buttons.is_empty() && contents.is_none() {
         0.0
     } else {
-        action_gap + theme::control_h()
+        action_gap + crate::ui::kit::tokens::density::control_h()
     };
     let total = glyph_h + title_h + hint_h + below_h;
     let mut at = y + centre_height.map_or(space::edge(), |h| ((h - total) * 0.5).max(0.0).round());
@@ -167,7 +167,7 @@ fn empty_block(
         at += glyph_h;
     }
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         for words in &title_lines {
             paint(words, at, t::TEXT);
             at += line;
@@ -342,7 +342,7 @@ pub(crate) fn status_card<R>(
     let back = ui.cursor_screen_pos();
     let mut result = None;
     let flags = WindowFlags::NO_BACKGROUND | WindowFlags::NO_SAVED_SETTINGS;
-    theme::placed_pane(
+    crate::ui::kit::pane::window::placed(
         ui,
         id,
         [x, y],
@@ -364,7 +364,7 @@ pub(crate) fn status_card<R>(
             let flags = ChildFlags::BORDERS
                 | ChildFlags::AUTO_RESIZE_Y
                 | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-            theme::scroll_region(
+            crate::ui::kit::pane::window::scroll(
                 ui,
                 card,
                 [width, 0.0],
@@ -373,7 +373,7 @@ pub(crate) fn status_card<R>(
                 "the floating status card",
                 || {
                     drop(face);
-                    let _panel = theme::panel_face(ui);
+                    let _panel = crate::ui::kit::pane::window::face(ui);
                     result = Some(draw(compact, (width - 2.0 * pad[0]).max(1.0)));
                     // The child's rect is from the last frame. Its rows tell us the
                     // height it will actually ask for when it lays out again.

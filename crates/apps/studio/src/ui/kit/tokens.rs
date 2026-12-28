@@ -5,6 +5,8 @@
 //! Sizes stand on 4 points; a form has 6 between two of its boxes
 //! (docs/apps/studio/component-kit.md, "Sizes").
 
+pub(crate) mod density;
+
 use crate::theme::rgb;
 
 pub(crate) use crate::theme::{
@@ -336,7 +338,7 @@ pub(crate) mod space {
     /// The inset of a dialog body.
     #[inline(always)]
     pub(crate) fn dialog_inset() -> [f32; 2] {
-        crate::theme::space().window_padding
+        crate::ui::kit::tokens::density::space().window_padding
     }
 
     draw_number!("space", word, WORD);
@@ -353,7 +355,7 @@ mod built_tests {
     const BUTTON_AND_INSET: f32 = size::BUTTON + space::WORD;
     const ROWS: [u8; size::ROW as usize] = [0; size::ROW as usize];
     const ACCENT: [f32; 4] = super::ACCENT;
-    const DENSITY: crate::theme::Space = crate::theme::Density::Comfortable.space();
+    const DENSITY: crate::ui::kit::tokens::density::Space = crate::ui::kit::tokens::density::Density::Comfortable.space();
 
     #[test]
     fn draw_values_match_the_compiled_tokens() {
@@ -367,6 +369,6 @@ mod built_tests {
         assert_eq!([space::edge(), space::icon(), space::tab()], [space::EDGE, space::ICON, space::TAB]);
         assert_eq!(ROWS.len(), size::ROW as usize);
         assert_eq!(crate::theme::look_colour(ACCENT), ACCENT);
-        assert_eq!(crate::theme::space(), DENSITY);
+        assert_eq!(crate::ui::kit::tokens::density::space(), DENSITY);
     }
 }

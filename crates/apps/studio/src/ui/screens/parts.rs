@@ -258,9 +258,9 @@ impl Held {
 /// Controls of the old panels, in a pane of `room` with the inset and the
 /// density they were laid out for.
 pub(super) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
-    let _dense = theme::density(ui, theme::Density::Compact);
-    theme::inset_pane(ui, id, room, || {
-        let _face = theme::panel_face(ui);
+    let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
+    crate::ui::kit::pane::window::inset(ui, id, room, || {
+        let _face = crate::ui::kit::pane::window::face(ui);
         body();
     });
 }

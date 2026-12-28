@@ -223,7 +223,7 @@ impl PlayUi {
             + if line.details { detail_width + gap } else { 0.0 }
             + line.share.map_or(0.0, |_| BAR[0] + gap);
         let top = ui.cursor_screen_pos()[1];
-        let text = theme::fit(ui, &line.text, (ui.content_region_avail()[0] - kept).max(1.0));
+        let text = crate::ui::kit::words::fit(ui, &line.text, (ui.content_region_avail()[0] - kept).max(1.0));
         crate::ui::kit::bar::action_group(ui, |row| {
             row.item(ui.calc_text_size(&text)[0], |ui| {
                 if button.is_some() || line.details {

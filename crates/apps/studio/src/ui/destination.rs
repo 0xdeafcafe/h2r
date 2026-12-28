@@ -51,13 +51,13 @@ impl PackageDraft {
     pub(in crate::ui) fn draw(&mut self, ui: &Ui, app: &App, width: f32, selected: &mut String) {
         let locals = app.local_packages();
         self.sync(selected, &locals, app.edit_target().as_deref());
-        theme::section(ui, "Destination");
-        let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
+        crate::ui::kit::words::section(ui, "Destination");
+        let _pad = ui.push_style_var(StyleVar::WindowPadding(crate::ui::kit::tokens::density::space().window_padding));
         let flags = ChildFlags::BORDERS
             | ChildFlags::AUTO_RESIZE_Y
             | ChildFlags::ALWAYS_AUTO_RESIZE
             | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-        theme::placed_pane(
+        crate::ui::kit::pane::window::placed(
             ui,
             "##asset-destination",
             ui.cursor_screen_pos(),
@@ -111,11 +111,11 @@ impl PackageDraft {
         if rows.is_empty() {
             crate::ui::kit::words::note(ui, "No matching packages", None);
         } else {
-            theme::bounded_list(
+            crate::ui::kit::pane::window::bounded(
                 ui,
                 "##destinations",
                 width,
-                theme::row_h(),
+                crate::ui::kit::tokens::density::row_h(),
                 rows.len(),
                 5,
                 || {

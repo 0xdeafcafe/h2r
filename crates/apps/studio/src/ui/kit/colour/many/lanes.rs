@@ -215,7 +215,7 @@ impl Open {
         for (i, (n, tones)) in rows.iter().enumerate() {
             let y = y + i as f32 * ROW;
             self.lane_row(ui, *n, tones, [left, y], long);
-            if ui.is_mouse_clicked(MouseButton::Left) && over(ui, [left, y], [left + wide, y + ROW]) && theme::posed().is_none() {
+            if ui.is_mouse_clicked(MouseButton::Left) && over(ui, [left, y], [left + wide, y + ROW]) && crate::ui::kit::touch::posed().is_none() {
                 self.lane = *n;
             }
         }

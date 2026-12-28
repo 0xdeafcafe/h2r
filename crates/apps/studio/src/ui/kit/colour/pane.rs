@@ -47,7 +47,7 @@ pub(super) fn face<T>(ui: &Ui, id: &'static str, words: &str, pin: Pin, at: [f32
     let tools = if pin == Pin::None { 2.0 } else { 3.0 } * size::field();
     let hit = title.show(ui, wide);
     let bar = [x + wide - tools, y + size::PANE_TITLE];
-    if theme::posed().is_none() && ui.is_window_hovered() && ui.is_mouse_clicked(MouseButton::Left) && ui.is_mouse_hovering_rect([x, y], bar) {
+    if crate::ui::kit::touch::posed().is_none() && ui.is_window_hovered() && ui.is_mouse_clicked(MouseButton::Left) && ui.is_mouse_hovering_rect([x, y], bar) {
         MOVE.set(Some((id, [pointer[0] - at[0], pointer[1] - at[1]])));
     }
     ui.set_cursor_screen_pos([x + space::edge(), y + size::PANE_TITLE + space::edge()]);
@@ -66,7 +66,7 @@ pub(super) fn floating<T>(ui: &Ui, id: &'static str, words: &str, at: &mut [f32;
     // It grows as it is used: its title alone is kept on the screen.
     *at = inside(*at, [width + 2.0 * space::edge(), 0.0], ui.io().display_size());
     let (mut out, mut shut) = (None, false);
-    let style = theme::popup_style(ui);
+    let style = crate::ui::kit::popup_anchor::style(ui);
     let bare = (ui.push_style_var(StyleVar::WindowPadding([0.0; 2])), ui.push_style_var(StyleVar::WindowBorderSize(0.0)));
     let flags = WindowFlags::NO_DECORATION | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_MOVE;
     ui.window(format!("{words}###{id}-pane")).flags(flags).position(*at, Condition::Always).build(|| {

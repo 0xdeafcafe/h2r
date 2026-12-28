@@ -199,7 +199,7 @@ fn controller(ui: &Ui, id: &str, pads: &[Pad<'_>], left: bool, [w, high]: [f32; 
             fill(&dl, on.min, [on.min[0] + 3.0, on.max[1]], t::TEXT);
         }
         let room = words_w - 2.0 * space::WORD;
-        text(ui, &dl, on.min[0] + space::WORD, on.min[1], size::ROW, room, if lit { t::TEXT } else { t::LABEL }, &theme::fit(ui, pad.words, room));
+        text(ui, &dl, on.min[0] + space::WORD, on.min[1], size::ROW, room, if lit { t::TEXT } else { t::LABEL }, &crate::ui::kit::words::fit(ui, pad.words, room));
         on.ring(ui, &dl, false);
         // The line goes from the words to the button's near side.
         let from = [if left { on.max[0] } else { on.min[0] }, (on.min[1] + on.max[1]) * 0.5];

@@ -99,7 +99,7 @@ pub(crate) fn labels(ui: &Ui, all: &[Label<'_>], width: f32) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let (mut left, mut top) = (x, y);
     let mut hit = None;
-    let _small = theme::push_caption(ui);
+    let _small = crate::ui::kit::words::push_caption(ui);
     for (n, one) in all.iter().enumerate() {
         let sides = size::ICON * 2.0 + space::ICON * 3.0;
         let w = (ui.calc_text_size(one.words)[0].ceil() + sides).min(width).min(180.0);

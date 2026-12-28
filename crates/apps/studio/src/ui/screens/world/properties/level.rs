@@ -188,7 +188,7 @@ fn picture(cx: &mut Cx<'_, '_>) {
     let off = cx.app.picture_off();
     let tip = Tip::new("Set its picture", "The picture the game lists the level by. A press frames another in the world").picture(texture);
     let pressed = {
-        let _off = theme::off(ui, off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, off);
         thumbnail(ui, "level-picture", &tip, texture, shape, [wide, tall])
     };
     end_at(ui, [x, y + tall + 2.0 * space::ICON]);
@@ -290,10 +290,10 @@ fn holds(cx: &mut Cx<'_, '_>) {
         cx,
         "level-drawn-faces",
         Tip::new("Drawn faces", "The triangles of its ground, walls and built-in pieces as they are drawn"),
-        Ok(theme::thousands(counts.faces)),
+        Ok(crate::ui::kit::words::thousands(counts.faces)),
     );
-    fact(cx, "level-scripts", Tip::new("Scripts", "What the level does by itself"), counts.scripts.map(theme::thousands).ok_or(NO_SCRIPTS));
-    fact(cx, "level-cinematics", Tip::new("Cinematics", "The scenes its scripts play"), counts.cinematics.map(theme::thousands).ok_or(NO_SCENES));
+    fact(cx, "level-scripts", Tip::new("Scripts", "What the level does by itself"), counts.scripts.map(crate::ui::kit::words::thousands).ok_or(NO_SCRIPTS));
+    fact(cx, "level-cinematics", Tip::new("Cinematics", "The scenes its scripts play"), counts.cinematics.map(crate::ui::kit::words::thousands).ok_or(NO_SCENES));
 }
 
 fn file(cx: &mut Cx<'_, '_>, facts: Option<&MapFacts>) {

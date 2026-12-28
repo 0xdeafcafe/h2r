@@ -149,7 +149,7 @@ static PLACES: LazyLock<Vec<(Context, Keys)>> = LazyLock::new(|| shortcuts::chea
 fn together(lines: Vec<(String, String)>) -> Keys {
     let mut rows: Keys = Vec::new();
     for (key, does) in lines {
-        let key = crate::theme::key_glyphs(&key);
+        let key = host_shell::words::keys(&key);
         match rows.iter_mut().find(|(_, said)| *said == does) {
             Some((keys, _)) => keys.push(key),
             None => rows.push((vec![key], does)),

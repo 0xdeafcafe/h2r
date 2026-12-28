@@ -153,7 +153,7 @@ fn place(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, 
 
 fn add_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
     let popup = {
-        let _style = theme::popup_style(ui);
+        let _style = crate::ui::kit::popup_anchor::style(ui);
         crate::ui::kit::popup_anchor::begin_popup_below(ui, ADD)
     };
     let Some(_popup) = popup else { return };
@@ -171,9 +171,9 @@ fn add_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     if rows.is_empty() {
         crate::ui::kit::words::readout(ui, "Nothing matches", Some(theme::FAINT));
     } else {
-        let row = theme::control_h() * 1.8;
+        let row = crate::ui::kit::tokens::density::control_h() * 1.8;
         let count = rows.len();
-        theme::bounded_list(ui, "##viewport-add-list", width, row, count, ADD_ROWS, || {
+        crate::ui::kit::pane::window::bounded(ui, "##viewport-add-list", width, row, count, ADD_ROWS, || {
             if let Some(key) = crate::ui::kit::menu::rich::rich_rows(ui, &rows, true) {
                 pick = Some(key);
             }
@@ -224,7 +224,7 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
         );
     }
     let popup = {
-        let _style = theme::popup_style(ui);
+        let _style = crate::ui::kit::popup_anchor::style(ui);
         crate::ui::kit::popup_anchor::begin_popup_below(ui, PIE)
     };
     let Some(_popup) = popup else { return };
@@ -232,7 +232,7 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
         return ui.close_current_popup();
     }
     let widest = SLOTS.iter().map(|s| crate::ui::kit::button::button_width(ui, s.label)).fold(0.0f32, f32::max);
-    let size = [2.0 * PIE_R[0] + widest, 2.0 * PIE_R[1] + theme::control_h()];
+    let size = [2.0 * PIE_R[0] + widest, 2.0 * PIE_R[1] + crate::ui::kit::tokens::density::control_h()];
     let origin = ui.cursor_screen_pos();
     let centre = [origin[0] + size[0] * 0.5, origin[1] + size[1] * 0.5];
     let nothing = app.session.selection().is_empty();
@@ -242,10 +242,10 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
         let width = crate::ui::kit::button::button_width(ui, slot.label);
         let place = [
             centre[0] + PIE_R[0] * angle.cos() - width * 0.5,
-            centre[1] + PIE_R[1] * angle.sin() - theme::control_h() * 0.5,
+            centre[1] + PIE_R[1] * angle.sin() - crate::ui::kit::tokens::density::control_h() * 0.5,
         ];
         ui.set_cursor_screen_pos(place);
-        let off = theme::off_if(ui, slot.selected && nothing, "Select an object first");
+        let off = crate::ui::kit::touch::disabled::off_if(ui, slot.selected && nothing, "Select an object first");
         if crate::ui::kit::button::named_tool(ui, slot.label, slot.id, false) {
             picked = Some(i);
         }
@@ -274,7 +274,7 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
 
 fn tool_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
     let popup = {
-        let _style = theme::popup_style(ui);
+        let _style = crate::ui::kit::popup_anchor::style(ui);
         crate::ui::kit::popup_anchor::begin_popup_below(ui, TOOL)
     };
     let Some(_popup) = popup else { return };

@@ -203,7 +203,7 @@ impl LibraryUi {
     /// Draw the art bible's list, `height` high.
     #[cfg(feature = "native")]
     pub(super) fn art_bible(&mut self, ui: &Ui, app: &mut App, height: f32) {
-        theme::inset_pane(ui, "##tag-bible", [0.0, height], || {
+        crate::ui::kit::pane::window::inset(ui, "##tag-bible", [0.0, height], || {
             super::reference::library(ui, app, &mut self.bible_state, &mut self.text, "here", false);
         });
     }
@@ -793,7 +793,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
     #[cfg(feature = "native")]
     if let Some(game) = converted::game(&st.text) {
         st.read = None;
-        theme::inset_pane(ui, "##tag-converted", [0.0, tag_explorer::list_height(ui)], || {
+        crate::ui::kit::pane::window::inset(ui, "##tag-converted", [0.0, tag_explorer::list_height(ui)], || {
             st.converted.draw(ui, app, &st.text, game);
         });
         return;
@@ -1132,7 +1132,7 @@ fn end_of(ui: &Ui, path: &str, room: f32) -> String {
             return cut;
         }
     }
-    theme::fit(ui, rest, room)
+    crate::ui::kit::words::fit(ui, rest, room)
 }
 
 /// The tags in their folders.

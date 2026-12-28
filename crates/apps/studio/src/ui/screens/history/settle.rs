@@ -34,7 +34,7 @@ impl History {
         let [mine, theirs] = if waits { ["All yours", "All the assistant's"] } else { ["All as they are", "All as they were"] };
         let puts = if waits { "Takes the assistant's for every one of these" } else { "Puts every one of these back as it was" };
         let used = {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             text(ui, &theme::paint(), x, y, HEAD, room[0], t::TEXT, &words)
         };
         ui.set_cursor_screen_pos([x + used + 2.0 * space::EDGE, mid(y, HEAD, size::BUTTON)]);

@@ -393,7 +393,7 @@ impl Film {
         let mode = camera_of(cx.app);
         let on = CAMERAS.iter().position(|c| c.0 == mode).unwrap_or(1);
         {
-            let _off = theme::off(ui, (!live).then_some(NOT_PLAYING));
+            let _off = crate::ui::kit::touch::disabled::off(ui, (!live).then_some(NOT_PLAYING));
             if let Some(n) = tabs::switch(ui, "captures-camera", &CAMERAS.map(|c| (c.1, c.2)), on) {
                 self.camera(cx.app, f, CAMERAS[n].0, None);
             }

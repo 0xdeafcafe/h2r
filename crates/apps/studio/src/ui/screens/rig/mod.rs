@@ -486,9 +486,9 @@ impl Rig {
 
     /// The light and the background, in the cards they have.
     fn setting(&mut self, cx: &mut Cx<'_, '_>) {
-        let _dense = theme::density(cx.ui, theme::Density::Compact);
+        let _dense = crate::ui::kit::tokens::density::density(cx.ui, crate::ui::kit::tokens::density::Density::Compact);
         let studio = &mut *cx.studio;
-        theme::inset_pane(cx.ui, "##rig-setting", cx.room, || pose::setting(cx.ui, cx.app, cx.gpu, &mut studio.pose));
+        crate::ui::kit::pane::window::inset(cx.ui, "##rig-setting", cx.room, || pose::setting(cx.ui, cx.app, cx.gpu, &mut studio.pose));
     }
 
     /// The picture, and at its right the clip's bones and his.
@@ -647,7 +647,7 @@ impl Screen for Rig {
             Who::Coming => {
                 feedback::empty(ui, "rig-comes", Icon::Players, "He is on his way", "He is read from the disc", None, room);
             }
-            Who::Nobody => theme::inset_pane(ui, "##rig-choose", room, || pose::choose(ui, cx.app, cx.gpu, &mut studio.map_list, &mut studio.pose)),
+            Who::Nobody => crate::ui::kit::pane::window::inset(ui, "##rig-choose", room, || pose::choose(ui, cx.app, cx.gpu, &mut studio.map_list, &mut studio.pose)),
             Who::Away(c, why) => {
                 let words = format!("{} is not here", short_name(&c.name));
                 let show = c.map.as_ref().map(|m| (format!("Show {m}"), m));

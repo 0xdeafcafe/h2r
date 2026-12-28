@@ -708,7 +708,7 @@ fn studio_list_states_2x() {
 }
 
 fn card_states_at(scale: f32, suffix: &str) {
-    use crate::{theme::{self, Density}, ui::kit::button::ButtonKind};
+    use crate::{theme, ui::kit::{button::ButtonKind, tokens::density::Density}};
     use crate::ui::kit::pane::section_card::CardHead;
     use crate::ui::kit::drawer::Act;
     let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -721,7 +721,7 @@ fn card_states_at(scale: f32, suffix: &str) {
     let mut folded = false;
     let mut pressed = None;
     let column = |ui: &dear_imgui_rs::Ui, id: &str, x: f32, density: Density, folded: &mut bool, pressed: &mut Option<usize>| {
-        let _density = theme::density(ui, density);
+        let _density = crate::ui::kit::tokens::density::density(ui, density);
         let _bg = ui.push_style_color(dear_imgui_rs::StyleColor::WindowBg, theme::SIDEBAR);
         ui.window(id)
             .position([x, 0.0], dear_imgui_rs::Condition::Always)

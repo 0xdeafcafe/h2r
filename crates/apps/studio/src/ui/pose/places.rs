@@ -37,7 +37,7 @@ pub(super) fn sky_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background) 
                 tips::says(ui, "Turns the sky about the character, the camera staying where it is");
             });
             row.item(reset, |ui| {
-                let _off = theme::off_if(ui, b.sky_turn.is_none(), "The turn is the sky's own: the way that sees most of it");
+                let _off = crate::ui::kit::touch::disabled::off_if(ui, b.sky_turn.is_none(), "The turn is the sky's own: the way that sees most of it");
                 if tips::told(ui, crate::ui::kit::button::ghost(ui, "Auto", "pose-background-sky-turn-auto"), "Turns the sky back to the way that shows most of it") {
                     b.sky_turn = None;
                 }
@@ -137,7 +137,7 @@ pub(super) fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background
             ("Saved", saved.iter().collect()),
         ];
         let rows: usize = 1 + groups.iter().filter(|g| !g.1.is_empty()).map(|g| g.1.len() + 1).sum::<usize>();
-        theme::bounded_list(ui, "##pose-spot-list", w, 38.0, rows, 6, || {
+        crate::ui::kit::pane::window::bounded(ui, "##pose-spot-list", w, 38.0, rows, 6, || {
             let inner = ui.content_region_avail()[0];
             let world = crate::ui::kit::menu::rich::MenuItem::new((), "pose-spot-world".to_owned(), icon::MAP, "From the World view", "The World view's target")
                 .current(on.as_ref().is_some_and(|s| s.kind == SpotKind::World));
@@ -182,7 +182,7 @@ pub(super) fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background
                 tips::says(ui, "The way the character faces in the level, the camera turning with it");
             });
             row.item(reset, |ui| {
-                let _off = theme::off_if(ui, b.level_facing.is_none(), "The facing is the spot's own");
+                let _off = crate::ui::kit::touch::disabled::off_if(ui, b.level_facing.is_none(), "The facing is the spot's own");
                 if tips::told(ui, crate::ui::kit::button::ghost(ui, "Spot's", "pose-background-level-facing-auto"), "Turns the character back to the way this spot faces") {
                     b.level_facing = None;
                 }
@@ -202,7 +202,7 @@ pub(super) fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background
                 crate::ui::kit::field::TextField::new("pose-spot-name", crate::ui::kit::tips::Tip::new("Spot name", "What this place in the level is called in the list"), "Name this spot", field).show(ui, &mut app.pose.spot_name);
             });
             row.item(button, |ui| {
-                let _off = theme::off_if(ui, on.is_none() || app.pose.spot_name.trim().is_empty(), "Name the spot first");
+                let _off = crate::ui::kit::touch::disabled::off_if(ui, on.is_none() || app.pose.spot_name.trim().is_empty(), "Name the spot first");
                 if crate::ui::kit::button::ghost(ui, "Save this spot", "pose-background-spot-save") {
                     if let Some(spot) = &on {
                         let spot = Spot { facing: b.level_facing.unwrap_or(spot.facing), ..spot.clone() };
