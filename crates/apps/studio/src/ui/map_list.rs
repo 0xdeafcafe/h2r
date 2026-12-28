@@ -26,7 +26,7 @@ pub struct MapListUi {
 
 impl MapListUi {
     /// Share the same row pictures between the World, Problems and Squads.
-    /// Only recompose the map while open, or for an explicit capture.
+    /// Upload each layer once. Pan and zoom change only its screen rectangle.
     pub(super) fn bsp_pictures(&mut self, gpu: &mut Gpu<'_>, app: &mut crate::app::App) {
         let world = app.session.world_rev();
         if self.bsp_world != Some(world) {
@@ -40,14 +40,12 @@ impl MapListUi {
         {
             return;
         }
-        app.prepare_bsp_map();
+        if !r.pictures.pending { app.prepare_bsp_map(); }
         let r = &mut app.areas.rendered;
-        r.pictures.upload_rows(|i, pic| self.picture(gpu, &format!("bsp/{i}"), pic));
-        if !r.pictures.open { r.hover = None; }
-        if (std::mem::take(&mut r.pictures.open) || r.open_menu == Some(true))
-            && let Some(pic) = app.bsp_map_picture()
-        {
-            app.areas.rendered.pictures.texture = self.picture(gpu, "bsp/map", &pic);
+        r.pictures.upload(|i, kind, pic| self.picture(gpu, &format!("bsp/{i}/{kind}"), pic));
+        if !std::mem::take(&mut r.pictures.open) {
+            r.hover = None;
+            r.pictures.reset();
         }
     }
 

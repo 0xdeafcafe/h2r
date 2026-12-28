@@ -1484,17 +1484,25 @@ impl App {
             self.bsp_cache = Default::default();
             return;
         }
-        self.prepare_bsp_map();
-        let r = &self.areas.rendered;
-        let Some(atlas) = &r.pictures.atlas else { return };
-        let events = self.bsp_cache.step(&mut self.session, atlas, r.current);
+        let r = &mut self.areas.rendered;
+        let events = self.bsp_cache.step(&mut self.session, r.pictures.atlas.clone(), r.current);
+        r.pictures.pending = self.bsp_cache.drawing() && r.pictures.atlas.is_none();
         if !events.is_empty() || (self.bsp_cache.drawing() && r.pictures.open) {
             crate::perf::keep_drawing("BSP pictures");
         }
         for event in events {
             use bsp_cache::Event;
             match event {
-                Event::Ready(i, rgba) => self.areas.rendered.pictures.receive(i, rgba),
+                Event::Plan(atlas, layers) => {
+                    let pictures = &mut self.areas.rendered.pictures;
+                    pictures.install(atlas, layers);
+                    if let Some((index, eye)) = pictures.entry.take()
+                        && self.bsp_now() == Some(index) && self.session.camera().eye() == eye
+                    {
+                        self.frame_bsp(index);
+                    }
+                }
+                Event::Ready(i, data) => self.areas.rendered.pictures.receive(i, data),
                 Event::Failed(index, reason) => {
                     let reason = match index.and_then(|i| self.scenario_bsps().get(i).map(|b| b.plain())) {
                         Some(name) => format!("{name}: {reason}"),

@@ -67,7 +67,7 @@ impl Provider for Areas {
                 m::AREA_MAP,
                 "Write the structure picker's map with its camera marker, including any current preview.",
                 r#"{"out":"PNG path outside Git"}"#,
-                r#"{"out":"string","width":360,"height":360,"picture_error":"string|null"}"#,
+                r#"{"out":"string","width":720,"height":720,"picture_error":"string|null"}"#,
                 r#"{"out":"$OUT/bsp.png"}"#,
             ),
             def(
@@ -323,6 +323,7 @@ fn render(app: &mut App, p: &P) -> Reply {
             let names: Vec<&str> = list.iter().map(|b| b.name.as_str()).collect();
             return Err(err(code::REFUSED, format!("bsp: {want} is not one of the level's structure BSPs ({})", names.join(", "))));
         };
+        if menu == Some(true) { app.refresh_bsp_pictures(); }
         let before = app.session.camera().target;
         app.perform(Action::Area(AreaAction::Render(index)), false).map_err(refused)?;
         queued = app.areas.rendered.switch.is_some_and(|s| s.to() == index);

@@ -382,6 +382,47 @@ fn shell_capture_draws_the_state_and_answers_its_geometry() {
     assert_eq!(bad.code, code::INVALID_PARAMS);
 }
 
+#[test]
+fn bsp_picker_survives_captures_of_the_current_and_another_structure() {
+    let t = Temp::new("shell-bsp-picker");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // Two entries sharing the invented floor keep the starting view the
+    // same for both picks. Opening the menu cannot depend on a camera move.
+    let mut bytes = fixture::fixture_with_textured_bsp();
+    let entry = fixture::sfile(fixture::BSPS_AT);
+    bytes.copy_within(entry..entry + 0x44, entry + 0x44);
+    fixture::block(&mut bytes, 0x210, 2, fixture::BSPS_AT);
+    let map = t.path("two.map");
+    std::fs::write(&map, bytes).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map}));
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
+    assert_eq!(call(&mut api, &mut app, m::AREA_RENDERED, json!({}))["current"], 0);
+
+    for (request, index, visible) in [
+        (Some(json!({"bsp": 0, "menu": true})), 0, true),
+        (None, 0, true), // A fresh capture after a status read.
+        (Some(json!({"bsp": 1, "menu": true})), 1, true),
+        (Some(json!({"menu": false})), 1, false),
+    ] {
+        if let Some(params) = request {
+            call(&mut api, &mut app, m::AREA_RENDER, params);
+        }
+        let state = call(&mut api, &mut app, m::AREA_RENDERED, json!({}));
+        assert_eq!(state["current"], index);
+        let params = json!({"out": t.path("picker.png"), "size": [1024, 700]});
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, params) {
+            Ok(got) => got,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        let shown = got["items"].as_array().unwrap().iter().any(|item| {
+            item["label"].as_str().is_some_and(|s| s.ends_with("###bsp-plan"))
+        });
+        assert_eq!(shown, visible, "BSP {index}, windows: {}", got["windows"]);
+    }
+}
+
 /// A fresh capture creates the docks and the popup in the same UI context.
 /// A queued request alone does not prove that the popup made it on screen.
 #[test]

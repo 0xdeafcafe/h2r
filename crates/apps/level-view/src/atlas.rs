@@ -9,6 +9,10 @@ use scenario_edit::nav_view::{ON_SECTOR, inside_xy, ring_normal};
 use scenario_edit::{BlockKind, Session};
 
 pub const SIDE: usize = 360;
+/// A structure fills its own backing texture at two pixels per panel point.
+pub const PIXELS: usize = SIDE * 2;
+mod frame;
+pub use frame::Frame;
 const PAD: f32 = 12.0;
 const EYE_HEIGHT: f32 = 0.6;
 
@@ -16,6 +20,12 @@ const EYE_HEIGHT: f32 = 0.6;
 pub struct Part {
     /// One byte per pixel, 255 on a floor. Row zero is north (+Y).
     pub mask: Vec<u8>,
+    pub frame: Frame,
+    /// View including floors in direct contact, computed once on the worker.
+    pub neighbours: Frame,
+    /// Preserve the source polygons for the worker's independent, finer cut.
+    pub rings: Vec<Vec<Vec3>>,
+    pub deck: f32,
     /// World Z of the street or room at each covered pixel, NaN elsewhere.
     pub floor: Vec<f32>,
     /// Coverage of visible walls crossing the cut at walking height.
@@ -56,8 +66,15 @@ impl<'a> Wall<'a> {
     }
 }
 
-impl Atlas {
-    pub fn new(session: &Session) -> Self {
+/// The worker owns just the polygons it will slice, never the editor.
+pub struct Survey {
+    floors: Vec<Vec<Vec<Vec3>>>,
+    walls: Vec<Vec<(Vec<Vec3>, [f32; 4])>>,
+    starts: Vec<Option<Vec3>>,
+}
+
+impl Survey {
+    pub fn read(session: &Session) -> Self {
         let n = session.scenario().and_then(|s| s.structure_bsps().ok()).map_or(0, |ids| ids.len());
         let mut floors: Vec<Vec<Ring<'_>>> = vec![vec![]; n];
         let mut walls = vec![Vec::new(); n];
@@ -131,12 +148,32 @@ impl Atlas {
         for (rings, &start) in floors.iter_mut().zip(&starts) {
             remove_roofs(rings, start);
         }
-        let mut atlas = Self::fit(&floors);
+        Self {
+            floors: floors.into_iter().map(|rings| rings.into_iter().map(<[_]>::to_vec).collect()).collect(),
+            walls: walls.into_iter().map(|faces| faces.into_iter().map(|s| (s.ring.to_vec(), s.plane)).collect()).collect(),
+            starts,
+        }
+    }
+
+    pub fn build(self) -> Atlas {
+        let floors: Vec<Vec<_>> = self.floors.iter().map(|rings| rings.iter().map(Vec::as_slice).collect()).collect();
+        let mut atlas = Atlas::fit(&floors);
         for (i, rings) in floors.iter().enumerate() {
-            let part = atlas.draw(rings, &walls[i], starts[i]);
+            let walls: Vec<_> = self.walls[i].iter().map(|(ring, plane)| Wall { ring, plane: *plane }).collect();
+            let part = atlas.draw(rings, &walls, self.starts[i]);
             atlas.parts.push(part);
         }
+        for (part, rings) in atlas.parts.iter_mut().zip(self.floors) { part.rings = rings; }
+        for i in 0..atlas.parts.len() {
+            atlas.parts[i].neighbours = atlas.neighbour_frame(i);
+        }
         atlas
+    }
+}
+
+impl Atlas {
+    pub fn new(session: &Session) -> Self {
+        Survey::read(session).build()
     }
 
     fn fit(parts: &[Vec<Ring<'_>>]) -> Self {
@@ -204,8 +241,9 @@ impl Atlas {
             heights.get(heights.len().saturating_sub(1) / 2).map_or(0., |&(z, _)| z)
         });
         for &ring in floors {
-            self.fill(&mut mask, &mut floor, ring, deck);
+            self.fill(&mut floor, ring, deck, Frame::default(), SIDE);
         }
+        for (m, z) in mask.iter_mut().zip(&floor) { if z.is_finite() { *m = 255; } }
         // A whole island narrower than a pixel still owns the pixel
         // containing its standing point, even when it misses the centre.
         if largest > 0. && !mask.contains(&255) && let Some(i) = pixel(self.project(feet)) {
@@ -215,29 +253,32 @@ impl Atlas {
         let walls = self.slice(&nearby_floor(&floor), surfaces);
         let eye = add(start.unwrap_or(feet), [0., 0., EYE_HEIGHT]);
         let forward = self.long_view(eye, surfaces, &mask);
-        Part { mask, floor, walls, eye, forward, cut: cut + EYE_HEIGHT * 1.5 }
+        let frame = Frame::fit(floors.iter().flat_map(|r| r.iter().map(|&p| self.project(p))));
+        Part { mask, floor, walls, eye, forward, cut: cut + EYE_HEIGHT * 1.5, frame, neighbours: Frame::default(), deck, rings: Vec::new() }
     }
 
     // Test pixel centres against the original ring, including any concavity.
-    fn fill(&self, mask: &mut [u8], floor: &mut [f32], ring: Ring<'_>, deck: f32) {
+    fn fill(&self, floor: &mut [f32], ring: Ring<'_>, deck: f32, frame: Frame, side: usize) {
         let n = ring_normal(ring);
         if n[2].abs() < 1e-5 { return; }
         let p = ring[0];
         let mut bounds = Bounds::EMPTY;
         for &p in ring { bounds.add(p); }
-        let [left, bottom] = self.project(bounds.min);
-        let [right, top] = self.project(bounds.max);
-        let step = self.span / SIDE as f32;
-        let world = |i: usize| (i as f32 + 0.5 - SIDE as f32 * 0.5) * step;
-        for y in top as usize..(bottom.ceil() as usize).min(SIDE) {
-            let wy = self.centre[1] - world(y);
-            for x in left as usize..(right.ceil() as usize).min(SIDE) {
-                let index = y * SIDE + x;
-                let wx = self.centre[0] + world(x);
+        let project = |point| frame.uv(self.project(point)).map(|u| u * side as f32);
+        let [left, bottom] = project(bounds.min);
+        let [right, top] = project(bounds.max);
+        let unit = self.span / SIDE as f32;
+        let world = |i: usize, k: usize| {
+            (frame.min[k] + (i as f32 + 0.5) * frame.span / side as f32 - SIDE as f32 * 0.5) * unit
+        };
+        for y in top as usize..(bottom.ceil() as usize).min(side) {
+            let wy = self.centre[1] - world(y, 1);
+            for x in left as usize..(right.ceil() as usize).min(side) {
+                let index = y * side + x;
+                let wx = self.centre[0] + world(x, 0);
                 if !inside_xy(ring, wx, wy) { continue; }
                 let z = p[2] - ((wx - p[0]) * n[0] + (wy - p[1]) * n[1]) / n[2];
-                if mask[index] == 0 || (z - deck).abs() < (floor[index] - deck).abs() {
-                    mask[index] = 255;
+                if !floor[index].is_finite() || (z - deck).abs() < (floor[index] - deck).abs() {
                     floor[index] = z;
                 }
             }
@@ -318,15 +359,27 @@ impl Atlas {
 /// Paths stop short of kerbs, door frames and the bases of walls. Use
 /// the closest local floor within two pixels for both cuts, preserving
 /// the original polygon mask for clicks. Never propagate across a gap.
-pub(crate) fn nearby_floor(floor: &[f32]) -> Vec<f32> {
+impl Part {
+    pub fn heights(&self, atlas: &Atlas) -> Vec<f32> {
+        let mut floor = vec![f32::NAN; PIXELS * PIXELS];
+        for ring in &self.rings {
+            atlas.fill(&mut floor, ring, self.deck, self.frame, PIXELS);
+        }
+        extend_floor(&floor, PIXELS)
+    }
+}
+
+fn nearby_floor(floor: &[f32]) -> Vec<f32> { extend_floor(floor, SIDE) }
+
+fn extend_floor(floor: &[f32], side: usize) -> Vec<f32> {
     let mut out = floor.to_vec();
     let mut distance = vec![u8::MAX; floor.len()];
     for (i, &z) in floor.iter().enumerate() {
         if !z.is_finite() { continue; }
-        let (x, y) = (i % SIDE, i / SIDE);
-        for row in y.saturating_sub(2)..=(y + 2).min(SIDE - 1) {
-            for col in x.saturating_sub(2)..=(x + 2).min(SIDE - 1) {
-                let j = row * SIDE + col;
+        let (x, y) = (i % side, i / side);
+        for row in y.saturating_sub(2)..=(y + 2).min(side - 1) {
+            for col in x.saturating_sub(2)..=(x + 2).min(side - 1) {
+                let j = row * side + col;
                 if floor[j].is_finite() { continue; }
                 let d = (row.abs_diff(y).pow(2) + col.abs_diff(x).pow(2)) as u8;
                 if d <= 4 && d < distance[j] {
