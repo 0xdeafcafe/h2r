@@ -1155,10 +1155,21 @@ pub fn delete(app: &mut App, i: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Brings the World's camera round to the light.
+impl App {
+    /// The camera on a sphere, with no wall of the level in between.
+    pub(super) fn framed_clear(&self, centre: [f32; 3], radius: f32) -> scenario_edit::geometry::Camera {
+        use scenario_edit::geometry::{Ray, dot, sub};
+        crate::camera::frame_sphere_clear(self.session.camera(), centre, radius, |dir| {
+            let away = sub(self.session.surface_hit(&Ray { origin: centre, dir })?, centre);
+            Some(dot(away, away).sqrt())
+        })
+    }
+}
+
+/// Brings the World's camera round to the light, where no wall is in the way.
 pub fn frame(app: &mut App, row: &Row) -> Result<(), String> {
     let (centre, radius) = row.frame_sphere().ok_or("it has no place in the level to frame")?;
-    let to = crate::camera::frame_sphere(app.session.camera(), centre, radius);
+    let to = app.framed_clear(centre, radius);
     let camera = app.session.camera_mut();
     *camera = to;
     camera.exact = None;

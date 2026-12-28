@@ -305,7 +305,13 @@ impl App {
         }
         match self.session.selection_sphere() {
             Some((center, radius)) => {
-                let to = crate::camera::frame_sphere(self.session.camera(), center, radius);
+                // A lamp hangs by a wall or a ceiling.
+                let light = self.session.selected().is_some_and(|(block, _)| block == BlockKind::LightFixtures);
+                let to = if light {
+                    self.framed_clear(center, radius)
+                } else {
+                    crate::camera::frame_sphere(self.session.camera(), center, radius)
+                };
                 *self.session.camera_mut() = to;
             }
             None => self.session.focus_selected(),
