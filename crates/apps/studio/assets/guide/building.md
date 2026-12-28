@@ -1,7 +1,7 @@
 # Building
 Make whole buildings out of pieces from the game, change one and stand it in a level. Nothing on your disc is changed.
 
-opens: *New > Building*; *Level > Building*; `H` while a level is open
+opens: *New > Building*; *Level > Land > Building*; `H` while a level is open
 keys: scene
 next: geometry = change a wall; level = add weapons; playing = walk in
 

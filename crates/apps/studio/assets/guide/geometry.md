@@ -1,7 +1,7 @@
 # Geometry
 Change the shape of the level itself: its walls, floors and openings. Work on it in the same picture as the rest of the level. Your disc is never written to, and `Cmd+Z` takes a change back.
 
-opens: *Level > Geometry*; `Tab` while a level is open
+opens: *Level > Land > Geometry*; `Tab` while a level is open
 keys: scene, mesh-edit
 next: level = place things on it; ground = the land; wrong = when a map will not build
 

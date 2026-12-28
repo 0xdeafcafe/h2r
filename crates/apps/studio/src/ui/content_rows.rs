@@ -54,7 +54,7 @@ pub enum Row {
     All,
     /// Scenario tags: the open level's tags.
     MapTags,
-    /// Level > Geometry, Characters or Camera tracks on a Halo 1 reference.
+    /// Level > Land > Geometry, Characters or Camera tracks on a Halo 1 reference.
     Reference(Reference),
     /// Game > Physics: the World's physics pane.
     EnginePhysics,
