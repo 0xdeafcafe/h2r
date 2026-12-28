@@ -53,6 +53,8 @@ mod rounds;
 mod juggernaut;
 /// The match seed: the same game start draws the same values.
 mod seed;
+/// `rules.watch`: a script's lines and values, while somebody asks.
+mod watch;
 
 const GAME_GLOBALS: u32 = 0x1000_0000;
 const GAME_TIME: u32 = 0x1000_2000;

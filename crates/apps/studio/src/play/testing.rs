@@ -388,6 +388,7 @@ pub(crate) mod fake {
         calls: Arc<Mutex<Vec<(String, Value)>>>,
         /// The map load the game says it is inside ([`Game::loading`]).
         load: Arc<Mutex<Option<agent_proto::LoadState>>>,
+        reloads: Arc<Mutex<Result<Value, String>>>,
     }
 
     impl Game {
@@ -406,9 +407,12 @@ pub(crate) mod fake {
                 }
             };
             let reload = rec(agent_proto::rules::method::RELOAD);
+            let in_place = json!({"mode":"in_place","hash":"invented","reasons":[],"tick":20});
+            let reloads = Arc::new(Mutex::new(Ok(in_place)));
+            let answers = Arc::clone(&reloads);
             agent.add_game_method(agent_proto::rules::method::RELOAD, Access::Act, move |params, _| {
                 reload(params);
-                Ok(json!({"mode":"in_place","hash":"invented","reasons":[],"tick":20}))
+                answers.lock().unwrap().clone().map_err(|why| RpcError::new(code::INVALID_REQUEST, why))
             });
             // The game's sim gate (`game_core::sim_mount`): mounted until
             // told otherwise, the agent told each change.
@@ -690,7 +694,14 @@ pub(crate) mod fake {
                 query,
                 calls,
                 load,
+                reloads,
             }
+        }
+
+        /// What the game answers the next `rules.reload`s with: its result,
+        /// or why it refuses. It takes each in place until told otherwise.
+        pub(crate) fn reloads(&self, answer: Result<Value, &str>) {
+            *self.reloads.lock().unwrap() = answer.map_err(str::to_owned);
         }
 
         /// Let `world.query` answer, with no objects: for a page that reads the

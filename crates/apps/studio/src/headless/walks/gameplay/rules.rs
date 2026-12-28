@@ -124,3 +124,129 @@ fn rules_script_edit() -> Result<()> {
         Ok(())
     })
 }
+
+/// A script with an option that a kill's handler reads, cut off in the middle
+/// of the option's name.
+const OPTION: &str = "rules \"Walk Live\" 1\ntype slayer\noption bounty: int 1..5 = 1 \"Bounty\"\non kill(victim, killer) {\n    let twice = bounty * 2\n    score(killer, bou";
+
+/// What the paired stand-in answers `rules.watch` with: every place asked
+/// for held 2 in the script `text`, and Blue leads.
+fn watched(text: &str, marks: usize) -> Result<serde_json::Value> {
+    use agent_proto::rules::{Held, Side, Watched};
+    let ir = rules::compile(text).map_err(|why| anyhow::anyhow!("{why:?}"))?;
+    Ok(serde_json::to_value(Watched {
+        tick: 100,
+        hash: Some(ir.id().to_string()),
+        values: vec![Some(Held { tick: 100, value: 2 }); marks],
+        sides: vec![Side { team: 0, score: 1 }, Side { team: 1, score: 4 }],
+        ..Default::default()
+    })?)
+}
+
+/// The open script goes into a paired game on a save: once in place, once
+/// with a restart, and once the game refuses it.
+#[test]
+#[ignore = "needs the Halo 2 disc and a graphics adapter"]
+fn rules_script_live() -> Result<()> {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use agent_proto::rules::method::{RELOAD, WATCH};
+    use agent_proto::{Endpoint, sim::SessionKind};
+
+    use crate::app::rules_edit::ReloadState;
+
+    const LIMIT: Duration = Duration::from_secs(8);
+    super::super::walk("rules-script-live", |run| {
+        let mut w = run.open()?;
+        w.step("complete-an-option", |w| {
+            w.gameplay_command("Rules script")?;
+            w.click("##rules-source")?;
+            w.click("###menu-rules-new")?;
+            w.click("###rules-new-dialog>###rules-new-blank")?;
+            w.click("###rules-new-dialog>###rules-new-ok")?;
+            w.click(TEXT)?;
+            w.gameplay_replace(OPTION)?;
+            w.key(Key::Tab)?;
+            ensure!(w.app.rules.text.ends_with("score(killer, bounty"), "Tab did not complete the option: {:?}", w.app.rules.text);
+            w.gameplay_text(")\n}\n")?;
+            w.input(crate::script::Step::Wait(3))?;
+            ensure!(w.app.rules.analysis.check.as_ref().is_some_and(|c| c.ok), "the script does not build: {:?}", w.app.rules.analysis.diagnostics);
+            Ok(())
+        });
+
+        let game = crate::play::testing::fake::Game::start("rules-live", "example", SessionKind::Local);
+        let playing = Arc::new(Mutex::new(w.app.rules.text.clone()));
+        let plays = Arc::clone(&playing);
+        game.agent.add_method(WATCH, agent::Access::Read, move |p| {
+            let marks = p["marks"].as_array().map_or(0, Vec::len);
+            watched(&plays.lock().unwrap(), marks)
+                .map_err(|why| agent_proto::RpcError::new(agent_proto::code::INVALID_REQUEST, why.to_string()))
+        });
+        w.h.studio.play.play.pair(&mut w.app, Endpoint::Unix(game.path.clone()));
+        fn done(w: &Walk<'_>) -> bool {
+            matches!(w.app.rules.reload, ReloadState::Done(_))
+        }
+
+        w.step("into-the-match", |w| {
+            w.until_for(LIMIT, "the paired game", |w| w.app.game_paired())?;
+            w.click("##rules-reload")?;
+            w.until_for(LIMIT, "the first update", done)?;
+            w.until_for(LIMIT, "the match's score", |w| !w.app.rules.watch.sides().is_empty())?;
+            let sides = w.app.rules.watch.sides();
+            ensure!(sides.iter().any(|s| s.score == 4), "the score is {sides:?}");
+            let lines = w.app.rules.watched_lines();
+            ensure!(lines.iter().any(|l| l.line == 4 && l.value.contains('2')), "the let line has no value: {lines:?}");
+            Ok(())
+        });
+        let saved = |w: &mut Walk<'_>, points: u32| -> Result<()> {
+            let sent = game.calls(RELOAD).len();
+            let next = w.app.rules.text.split_inclusive('\n')
+                .map(|l| if l.contains("let twice") { format!("    let twice = bounty * {points}\n") } else { l.to_owned() })
+                .collect::<String>();
+            w.click(TEXT)?;
+            w.gameplay_replace(&next)?;
+            next.clone_into(&mut playing.lock().unwrap());
+            ensure!(game.calls(RELOAD).len() == sent, "what was typed went in before the save");
+            w.gameplay_text_shortcut(Key::S, false)?;
+            ensure!(!w.app.rules.dirty(), "Save left the script changed: {:?}", w.app.status());
+            w.until_for(LIMIT, "the save in the game", |w| {
+                game.calls(RELOAD).len() == sent + 1 && !matches!(w.app.rules.reload, ReloadState::Sending(_))
+            })
+        };
+        w.step("saved-in-place", |w| {
+            saved(w, 3)?;
+            let (did, why) = w.app.rules.went_words().context("nothing is said of the update")?;
+            ensure!(did == "Updated in place" && why.contains("kill"), "the page says {did:?}, {why:?}");
+            Ok(())
+        });
+        w.step("saved-restarts", |w| {
+            game.reloads(Ok(json!({"mode": "restarted", "hash": "invented", "reasons": ["option bounty changed"], "tick": 30})));
+            saved(w, 4)?;
+            let (did, why) = w.app.rules.went_words().context("nothing is said of the update")?;
+            ensure!(did == "The match started again" && why.contains("option bounty"), "the page says {did:?}, {why:?}");
+            Ok(())
+        });
+        w.step("saved-refused", |w| {
+            game.reloads(Err("not in place: option bounty changed"));
+            saved(w, 5)?;
+            ensure!(matches!(&w.app.rules.reload, ReloadState::Refused(why) if why.contains("option bounty changed")),
+                "the refusal is not kept: {:?}", w.app.rules.reload);
+            w.words("pane-game-type-game", "Not updated");
+            Ok(())
+        });
+        w.step("as-i-type", |w| {
+            game.reloads(Ok(json!({"mode": "in_place", "hash": "invented", "reasons": [], "tick": 40})));
+            w.app.rules.live.as_typed = true;
+            let sent = game.calls(RELOAD).len();
+            let next = w.app.rules.text.replace("bounty * 5", "bounty * 6");
+            w.click(TEXT)?;
+            w.gameplay_replace(&next)?;
+            w.until_for(LIMIT, "the typed script in the game", |w| game.calls(RELOAD).len() == sent + 1 && done(w))?;
+            ensure!(w.app.rules.dirty(), "typing saved the script");
+            Ok(())
+        });
+        w.h.studio.play.play.unpair(&mut w.app);
+        Ok(())
+    })
+}

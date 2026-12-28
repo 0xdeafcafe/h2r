@@ -206,6 +206,9 @@ before it is applied to the draft.
   `why`, `runs` (the match has this script or an earlier text of it),
   `waits` (why what is typed is not in yet) and `lit`: the lines the match's
   handlers left off at in the last ten seconds, while it has this very text.
+  `lines` is what the match did with each line of that text: `line`, `ran`,
+  the `value` of a `let` or a loop, and what the line `did` in the game.
+  `sides` is the score: a row a team, or a row a player without teams.
   While it runs, `rules.option.set` changes the option in the match at once.
   `rules.get`'s `game` is what the game says of the script it plays:
   `state`, its own `rules.state` as it last answered, and `why` when it

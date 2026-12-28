@@ -1,5 +1,5 @@
 //! What a running script last did, line by line, for whoever watches it
-//! (docs/formats/rules/rules-engine.md, "Watching a script"): the tick each
+//! (docs/formats/rules/rules-engine-host.md, "Watching a script"): the tick each
 //! op last ran at, the value of a `let` and the turns of a `for each`, and
 //! the last thing each line did in the game.
 //!
