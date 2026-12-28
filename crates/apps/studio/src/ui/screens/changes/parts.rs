@@ -7,8 +7,9 @@ use dear_imgui_rs::{Key as K, MouseButton, Ui};
 use super::command::{self, Ask};
 use crate::app::App;
 use crate::app::changes_rows::RowKey;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at};
+use crate::ui::kit::layout::Area;
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::Touch;
 use crate::ui::shell::Cx;
 
 pub(super) use crate::ui::screens::parts::facts::{band, counted, fact};
@@ -89,23 +90,30 @@ impl Sight {
     /// takes its room; the next one each way is drawn, for the keyboard to
     /// go on to.
     pub(in crate::ui::screens) fn has(&self, ui: &Ui, high: f32) -> bool {
-        let [x, y] = ui.cursor_screen_pos();
-        let [top, foot] = self.0;
-        let near = y + 2.0 * high >= top && y - high <= foot;
+        let area = Area::here(ui, [ui.content_region_avail()[0], high]);
+        let near = self.sees(area);
         if !near {
-            end_at(ui, [x, y + high]);
+            area.draw(ui, |_| {});
         }
         near
     }
 
+    /// Also leaves the next row at either edge available to the keyboard.
+    pub(super) fn sees(&self, area: Area) -> bool {
+        let ([_, y], [_, end]) = area.corners();
+        let [top, foot] = self.0;
+        end + area.height() >= top && y - area.height() <= foot
+    }
+
     /// Scroll until the part `high` at the cursor is in sight.
     pub(in crate::ui::screens) fn bring(&self, ui: &Ui, high: f32) {
-        let y = ui.cursor_screen_pos()[1];
+        let area = Area::here(ui, [ui.content_region_avail()[0], high]);
+        let ([_, y], [_, end]) = area.corners();
         let [top, foot] = self.0;
         if y - size::BAND < top {
             ui.set_scroll_y((ui.scroll_y() + y - size::BAND - top).max(0.0));
-        } else if y + high > foot {
-            ui.set_scroll_y(ui.scroll_y() + y + high - foot);
+        } else if end > foot {
+            ui.set_scroll_y(ui.scroll_y() + end - foot);
         }
     }
 }
@@ -163,12 +171,6 @@ pub(super) fn act(cx: &mut Cx<'_, '_>, on: &Touch, id: &str, key: &RowKey, all: 
         ask = Some(Ask::TakeOut(command::Picked::of(cx).keys));
     }
     ask
-}
-
-/// Room before the next thing in a pane.
-pub(super) fn below(ui: &Ui) {
-    let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::edge()]);
 }
 
 #[cfg(test)]

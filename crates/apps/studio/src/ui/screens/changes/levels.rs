@@ -11,15 +11,16 @@ use crate::app::changes_rows::RowKey;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Column;
+use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
 const COLUMNS: [Column<'static>; 4] = [
     Column { title: "Change", width: 0.0, right: false },
-    Column { title: "Game", width: 110.0, right: false },
-    Column { title: "Package", width: 110.0, right: false },
-    Column { title: "Skipped because", width: 200.0, right: false },
+    Column { title: "Game", width: size::DIALOG_LABEL, right: false },
+    Column { title: "Package", width: size::DIALOG_LABEL, right: false },
+    Column { title: "Skipped because", width: size::FORM_LABEL_W, right: false },
 ];
-const FITS: [(f32, &[usize]); 2] = [(620.0, &[0, 1, 2, 3]), (0.0, &[0, 2, 3])];
+const FITS: [(f32, &[usize]); 2] = [(size::DIALOG_CREATION, &[0, 1, 2, 3]), (0.0, &[0, 2, 3])];
 
 type Of = (Arc<Result<DiscView, String>>, String, Sort);
 

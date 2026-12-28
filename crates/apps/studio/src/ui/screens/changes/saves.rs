@@ -15,10 +15,10 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, TextField, search};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::touch::end_at;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::{self, Pick};
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Column;
@@ -28,25 +28,21 @@ use crate::ui::shell::Cx;
 
 const COLUMNS: [Column<'static>; 5] = [
     Column { title: "Change", width: 0.0, right: false },
-    Column { title: "Made by", width: 90.0, right: false },
-    Column { title: "Time", width: 56.0, right: false },
-    Column { title: "Rows", width: 52.0, right: true },
-    Column { title: "Levels", width: 150.0, right: false },
+    Column { title: "Made by", width: size::COMBO_MIN, right: false },
+    Column { title: "Time", width: size::VALUE_ROW_INLINE, right: false },
+    Column { title: "Rows", width: size::VALUE_ROW_INLINE, right: true },
+    Column { title: "Levels", width: size::LIST_SIDE_MIN, right: false },
 ];
-const FITS: [(f32, &[usize]); 3] = [(640.0, &[0, 1, 2, 3, 4]), (420.0, &[0, 1, 2, 3]), (0.0, &[0, 2])];
-/// The Time column's width when it says the day too.
-const DATE_W: f32 = 136.0;
+const FITS: [(f32, &[usize]); 3] = [(size::DIALOG_CREATION, &[0, 1, 2, 3, 4]), (size::FORM_W, &[0, 1, 2, 3]), (0.0, &[0, 2])];
 
 const DID_COLUMNS: [Column<'static>; 5] = [
     Column { title: "Thing", width: 0.0, right: false },
     Column { title: "Field", width: 0.0, right: false },
-    Column { title: "Game", width: 100.0, right: false },
-    Column { title: "Before", width: 120.0, right: false },
-    Column { title: "After", width: 120.0, right: false },
+    Column { title: "Game", width: size::LABEL_W, right: false },
+    Column { title: "Before", width: size::SCREEN_THUMB[1], right: false },
+    Column { title: "After", width: size::SCREEN_THUMB[1], right: false },
 ];
-const DID_FITS: [(f32, &[usize]); 2] = [(640.0, &[0, 1, 2, 3, 4]), (0.0, &[1, 3, 4])];
-/// How much of the foot pane the text of a file has.
-const TEXT_W: f32 = 0.45;
+const DID_FITS: [(f32, &[usize]); 2] = [(size::DIALOG_CREATION, &[0, 1, 2, 3, 4]), (0.0, &[1, 3, 4])];
 
 /// What the list is made from: the journal, what it is narrowed to, its
 /// order and today.
@@ -156,38 +152,11 @@ impl Saves {
         }
         let pack = Pack::all(cx.app).into_iter().find(|pack| pack.id == id).unwrap_or_default();
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
-        let mut ask = None;
-        let mut finding = false;
-        bar::tools(ui, "history-saves-tools", w, 180.0, |end, _| match end {
-            bar::End::Left => {
-                let on = By::ALL.iter().position(|by| *by == cx.app.changes_page.by).unwrap_or(0);
-                let choices = ["Anyone", "You", "Agents"];
-                let tip = Tip::new("Made by", "Whose saves are listed");
-                if let Some(n) = Combo::new("changes-by", tip, choices[on], 100.0).bar().choose(ui, &choices, on) {
-                    cx.app.changes_page.by = By::ALL[n];
-                }
-                bar::gap(ui);
-                let entry = cx.app.changes_page.entry.clone();
-                let off = pack.why_fixed().or(entry.is_none().then_some("Pick a save first"));
-                if Tool::new("changes-undo-it", Icon::Undo, UNDO, UNDOES).off(off).show(ui) {
-                    ask = entry;
-                }
-            }
-            bar::End::Right => bar::centred(ui, size::SEARCH, || {
-                let tip = Tip::new("Find a save", "Finds a save by name, author, level or changed field");
-                search(ui, "history-saves-find", tip, "Find a save", &mut cx.app.changes_page.find, 180.0);
-                finding = ui.is_item_active();
-                if (finding || ui.is_item_deactivated()) && ui.is_key_pressed_with_repeat(K::Escape, false) {
-                    interact::consume_escape();
-                }
-            }),
-        });
-        ui.set_cursor_screen_pos([x, y + size::toolbar()]);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        let (ask, finding) = dock.top(size::toolbar(), |area| Self::tools(cx, &pack, area.width())).unwrap_or_default();
         self.read(cx);
-        let list_h = (h * 0.39).max(100.0);
-        let (hit, list_focused) = self.draw(cx, &pack, [w, list_h]);
+        let list = dock.gap(space::edge()).cut(Edge::Top, Len::Part { share: 0.39, least: size::COMBO_MIN, most: f32::INFINITY });
+        let (hit, list_focused) = list.draw(ui, |area| self.draw(cx, &pack, area.size())).unwrap_or_default();
         let list_keys = list_focused && !interact::text_active(ui) && !ui.is_any_item_active()
             && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
         if finding || (list_keys && !crate::ui::kit::keys::steering()) {
@@ -211,10 +180,42 @@ impl Saves {
             }
         }
         let Some(entry) = cx.app.changes_entry() else { return };
-        ui.set_cursor_screen_pos([x, y + size::toolbar() + list_h + space::edge()]);
-        self.selected(cx, &id, &entry, list_keys && rename::pressed(ui));
-        cx.room = ui.content_region_avail();
-        self.did(cx);
+        dock.fill(|_| {
+            self.selected(cx, &id, &entry, list_keys && rename::pressed(ui));
+            cx.room = ui.content_region_avail();
+            self.did(cx);
+        });
+    }
+
+    fn tools(cx: &mut Cx<'_, '_>, pack: &Pack, width: f32) -> (Option<String>, bool) {
+        let ui = cx.ui;
+        let mut ask = None;
+        let mut finding = false;
+        bar::tools(ui, "history-saves-tools", width, size::LEVEL_CARD, |end, room| match end {
+            bar::End::Left => {
+                let on = By::ALL.iter().position(|by| *by == cx.app.changes_page.by).unwrap_or(0);
+                let choices = ["Anyone", "You", "Agents"];
+                let tip = Tip::new("Made by", "Whose saves are listed");
+                if let Some(n) = Combo::new("changes-by", tip, choices[on], size::COMBO_MIN).bar().choose(ui, &choices, on) {
+                    cx.app.changes_page.by = By::ALL[n];
+                }
+                bar::gap(ui);
+                let entry = cx.app.changes_page.entry.clone();
+                let off = pack.why_fixed().or(entry.is_none().then_some("Pick a save first"));
+                if Tool::new("changes-undo-it", Icon::Undo, UNDO, UNDOES).off(off).show(ui) {
+                    ask = entry;
+                }
+            }
+            bar::End::Right => bar::centred(ui, size::SEARCH, || {
+                let tip = Tip::new("Find a save", "Finds a save by name, author, level or changed field");
+                search(ui, "history-saves-find", tip, "Find a save", &mut cx.app.changes_page.find, room);
+                finding = ui.is_item_active();
+                if (finding || ui.is_item_deactivated()) && ui.is_key_pressed_with_repeat(K::Escape, false) {
+                    interact::consume_escape();
+                }
+            }),
+        });
+        (ask, finding)
     }
 
     fn selected(&mut self, cx: &mut Cx<'_, '_>, package: &str, entry: &Entry, rename_from_list: bool) {
@@ -257,8 +258,7 @@ impl Saves {
         if let Some((_, why)) = self.refused.as_ref().filter(|(id, _)| id == &c.id) {
             feedback::explain(ui, Level::Error, why, ui.content_region_avail()[0]);
         }
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::icon()]);
+        layout::column(ui, |column| column.space(space::icon()));
     }
 
     /// Make the list again when the journal, the search or the day did. The
@@ -298,8 +298,8 @@ impl Saves {
         }
         let cells = fits(&FITS, room[0]);
         let mut columns: Vec<Column<'_>> = cells.iter().map(|c| COLUMNS[*c]).collect();
-        if self.sort.is_some() {
-            columns.iter_mut().filter(|c| c.title == "Time").for_each(|c| c.width = DATE_W);
+        if self.sort.is_some() && let Some(time) = columns.iter_mut().find(|c| c.title == "Time") {
+            time.width = size::SCREEN_THUMB[1];
         }
         let sorted = self.sort.and_then(|(by, down)| cells.iter().position(|c| *c == by).map(|n| (n, down)));
         let look = Look { actions: false, id: "changes-history", size: room, columns: &columns, cells, sorted };
@@ -394,32 +394,24 @@ impl Did {
             self.row = rows.iter().position(|r| r.text.is_some()).unwrap_or(0);
             self.pick.clear();
         }
-        let [x, y] = ui.cursor_screen_pos();
         let text = rows.get(self.row).and_then(|r| r.text.as_ref());
-        let text_w = if text.is_some() { (room[0] * TEXT_W).floor() } else { 0.0 };
-        let wide = room[0] - text_w - if text.is_some() { size::PANE_GAP } else { 0.0 };
-        let cells = fits(&DID_FITS, wide);
-        let columns: Vec<Column<'_>> = cells.iter().map(|c| DID_COLUMNS[*c]).collect();
-        let look = Look { actions: false, id: "changes-rows", size: [wide, room[1]], columns: &columns, cells, sorted: None };
         let row = self.row;
         let mut to = row;
-        self.table.draw(
-            cx,
-            &look,
-            &self.rows,
-            Some(&row),
-            |_| None,
-            |_, n| *n == row,
-            |_, on, line, ring| {
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        let diff = text.map(|_| dock.gap(size::PANE_GAP).cut(Edge::Right, Len::Part { share: 0.45, least: 0.0, most: f32::INFINITY }));
+        dock.fill(|area| {
+            let cells = fits(&DID_FITS, area.width());
+            let columns: Vec<Column<'_>> = cells.iter().map(|c| DID_COLUMNS[*c]).collect();
+            let look = Look { actions: false, id: "changes-rows", size: area.size(), columns: &columns, cells, sorted: None };
+            self.table.draw(cx, &look, &self.rows, Some(&row), |_| None, |_, n| *n == row, |_, on, line, ring| {
                 if ring.came(on, &line.id) {
                     to = line.key;
                 }
                 None
-            },
-        );
-        if let Some(text) = text {
-            ui.set_cursor_screen_pos([x + room[0] - text_w, y]);
-            text_of(cx, text, &mut self.pick, [text_w, room[1]]);
+            });
+        });
+        if let Some((text, area)) = text.zip(diff) {
+            area.draw(ui, |area| text_of(cx, text, &mut self.pick, area.size()));
         }
         if to != self.row {
             self.row = to;
@@ -434,9 +426,10 @@ fn text_of(cx: &Cx<'_, '_>, text: &Result<Vec<String>, String>, pick: &mut Pick,
     let all = match text {
         Ok(lines) => lines,
         Err(why) => {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
-            return feedback::explain(ui, Level::Error, why, room[0] - 2.0 * space::edge());
+            Area::here(ui, room).pad(Pad::all(space::edge())).draw(ui, |area| {
+                feedback::explain(ui, Level::Error, why, area.width());
+            });
+            return;
         }
     };
     lines::diff(ui, "##changes-text", "changes-text", room, all, pick, |line| {
