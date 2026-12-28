@@ -42,11 +42,12 @@ pub enum WorldTool {
     Decal,
     Camera,
     Measure,
+    Inspect,
 }
 
 impl WorldTool {
     /// The strip's order.
-    pub const ALL: [WorldTool; 22] = [
+    pub const ALL: [WorldTool; 23] = [
         WorldTool::Select,
         WorldTool::Move,
         WorldTool::Rotate,
@@ -69,6 +70,7 @@ impl WorldTool {
         WorldTool::Decal,
         WorldTool::Camera,
         WorldTool::Measure,
+        WorldTool::Inspect,
     ];
 
     /// What the socket and the tests call it.
@@ -96,6 +98,7 @@ impl WorldTool {
             WorldTool::Decal => "decal",
             WorldTool::Camera => "camera",
             WorldTool::Measure => "measure",
+            WorldTool::Inspect => "inspect",
         }
     }
 
@@ -116,7 +119,7 @@ impl WorldTool {
             | WorldTool::Sound
             | WorldTool::Decal
             | WorldTool::Camera
-            | WorldTool::Measure => 4,
+            | WorldTool::Measure | WorldTool::Inspect => 4,
         }
     }
 
@@ -262,6 +265,7 @@ impl App {
         if creatures || self.creatures.on {
             self.creatures_in_hand(creatures);
         }
+        self.pairing.inspect.on = tool == WorldTool::Inspect;
         self.world.hand = tool;
         self.world.structure &= tool.arranges();
         // The picked light has its arrows while Light is in hand.
@@ -314,6 +318,7 @@ impl App {
 
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
+            WorldTool::Inspect => Some("Inspect needs a game paired with the desktop editor".into()),
             tool if tool.arranges() => None,
             WorldTool::Water => self.water_off(),
             WorldTool::Path => self.desk().path_off().map(str::to_owned),

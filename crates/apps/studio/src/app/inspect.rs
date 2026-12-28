@@ -394,10 +394,23 @@ impl App {
         let landed = landing(answer, at, shift);
         let state = &mut self.pairing.inspect;
         state.rail = landed.rail;
-        state.hits.extend(landed.hits);
+        // A second click on the same triangle can have different barycentrics.
+        // Expire the pick-dependent cache, including old pixel addresses.
+        for key in state.hits.keys().chain(landed.hits.keys()) {
+            self.inspect_cache.faces.remove(key);
+        }
+        state.hits = landed.hits;
+        state.sample = Some(answer.clone());
+        state.point = Some(at);
+        state.focus_face = None;
+        state.lens = usize::from(shift || !matches!(&landed.hop, Address::Other { rest, .. } if rest.starts_with("face/")));
         state.landed = Some(landed.hop.clone());
         state.note = None;
-        self.hop_to(landed.hop, "primary");
+        // A tool pick stays beside the running picture. Direct address
+        // navigation and picks outside World keep their chain behaviour.
+        if self.world_tool() != crate::app::world_tool::WorldTool::Inspect {
+            self.hop_to(landed.hop, "primary");
+        }
     }
 
     /// The soup of BSP `bsp`'s clusters, or of the definition a placement
@@ -470,6 +483,26 @@ impl App {
             self.inspect_cache.faces.insert(key, done.clone());
         }
         done
+    }
+
+    /// Keep the rest of the Problems drawer intact, even when the read fails.
+    pub(crate) fn check_face_seams(&mut self) -> Result<usize, String> {
+        use crate::api::checks::Severity;
+        let findings = self.level_seams(None, None)?;
+        let count = findings.len();
+        let rows = findings.into_iter().map(|(f, at)| super::problems::Problem {
+            source: "check",
+            area: "geometry.seams".into(),
+            code: format!("geometry.seams.{}", f.kind.name()),
+            severity: if severity(f.kind) == "warning" { Severity::Warning } else { Severity::Note },
+            message: crate::plain::told(&f.why),
+            target: at.unwrap_or_default(),
+            asset: None, path: None, field: None, at: None, tool: None,
+        }).collect();
+        self.problems.replace_rows("geometry.seams", rows);
+        self.problems.checked = true;
+        self.frame.drawer = Some(super::frame::Drawer::Problems);
+        Ok(count)
     }
 
     /// Every seam finding of the open level's BSPs (one by `bsp`), as rows:

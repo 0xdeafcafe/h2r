@@ -86,7 +86,7 @@ use crate::viewport::GizmoOp;
 use crate::viewport::action::queued;
 #[cfg(not(feature = "native"))]
 use crate::viewport::edit_picture::Land;
-use hand::Hand;
+pub(in crate::ui) use hand::Hand;
 use properties::Properties;
 
 pub(super) use level::Level;

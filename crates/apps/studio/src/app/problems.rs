@@ -567,6 +567,11 @@ impl App {
         let Some(p) = self.problems.rows.get(index).cloned() else {
             return self.error(format!("no problem {index} in the list"));
         };
+        if p.area == "geometry.seams" && let Ok(face) = super::graph::Address::parse(&p.target) {
+            self.pairing.inspect.lens = 0;
+            self.hop_to(face, "primary");
+            return;
+        }
         if p.area == "jobs"
             && let Some((job, line)) = p.code.strip_prefix("job.").and_then(|s| s.split_once('.'))
             && let (Ok(id), Ok(seq)) = (job.parse(), line.parse())

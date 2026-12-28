@@ -105,6 +105,18 @@ fn a_face_is_explained_from_the_level_with_no_game() {
     assert_eq!(shared.iter().filter(|s| **s == "none").count(), 2, "{shared:?}");
     assert_eq!(v["missing"], json!(["shader", "lightmap.page", "texels_per_unit"]));
 
+    let shown = call(&mut api, &mut app, m::INSPECT_FACE, json!({"address":v["address"],"show":true}));
+    assert_eq!(shown, v);
+    assert_eq!(app.world_tool(), crate::app::world_tool::WorldTool::Inspect);
+    assert_eq!(app.pairing.inspect.landed.as_ref().unwrap().to_string(), "game:face/0/c0/0/1");
+    assert!(app.pairing.inspect.on);
+    app.land_pick(&canned_pick(), [0.5, 0.25], true);
+    assert_eq!(app.pairing.inspect.lens, 1);
+    assert_eq!(app.pairing.inspect.sample.as_ref().unwrap()["frame"], 9);
+    assert_eq!(app.explain_face("face/0/c0/0/1").unwrap().bary, Some([0.25, 0.25, 0.5]));
+    app.take_world_tool(crate::app::world_tool::WorldTool::Select).unwrap();
+    assert!(!app.pairing.inspect.on);
+
     // Refusals by name.
     assert_eq!(code_of(api.call(&mut app, m::INSPECT_FACE, json!({"address": "game:face/0/c0/0/99"}))), code::FAILED);
     assert_eq!(code_of(api.call(&mut app, m::INSPECT_FACE, json!({"address": "game:face/9/c0/0/0"}))), code::FAILED);

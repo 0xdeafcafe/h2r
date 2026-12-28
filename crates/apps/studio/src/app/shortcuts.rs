@@ -599,7 +599,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift("V"), X::Scene, C::Tool("volume"), "Draw a trigger volume"),
     shell(alt("V"), X::Scene, C::Tool("view"), "World: Show"),
     shell(alt("C"), X::Scene, C::Tool("camera"), "World: Perspective"),
-    shell(key("I"), X::Scene, C::Tool("inspect"), "Inspect mode"),
+    shell(key("I"), X::Scene, C::Take(T::Inspect), "Inspect a face or object in the game"),
     shell(alt("G"), X::Scene, C::Tool("ground"), "Build AI ground"),
     shell(alt("L"), X::Scene, C::Tool("path"), "Path tool: repeat pieces along a curve"),
     shell(shift("L"), X::Scene, C::Tool("bsps"), "BSPs list (narrow strip)"),

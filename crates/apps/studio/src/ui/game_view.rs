@@ -658,10 +658,17 @@ fn sample(ui: &Ui) -> Frame {
 pub(super) fn play_input(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], size: [f32; 2]) -> bool {
     // The Inspect tool: a click picks what is under it, in any camera.
     if app.pairing.inspect.on && !app.pairing.input.captured() {
+        if let Some(point) = app.pairing.inspect.point {
+            let rect = crate::play::pane_size::pick_rect(app);
+            let uv = [0, 1].map(|i| (point[i] - rect[i]) / (rect[i + 2] - rect[i]).max(f32::EPSILON));
+            crate::ui::kit::face_pair::crosshair(origin, size, uv);
+        }
         if hovered && ui.is_mouse_clicked(MouseButton::Left) {
             let m = ui.io().mouse_pos();
             let uv = [(m[0] - origin[0]) / size[0].max(1.0), (m[1] - origin[1]) / size[1].max(1.0)];
             super::inspect::click(app, uv, ui.io().key_shift());
+        } else if hovered && ui.is_window_focused() && !ui.is_any_item_active() {
+            super::inspect::keys(ui, app);
         }
         return true;
     }

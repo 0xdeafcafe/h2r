@@ -24,6 +24,7 @@ pub(crate) mod drag;
 pub(crate) mod drawer;
 pub(crate) mod easel;
 pub(crate) mod either;
+pub(crate) mod face_pair;
 pub(crate) mod feedback;
 pub(crate) mod field;
 pub(crate) mod find;

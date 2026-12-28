@@ -612,6 +612,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("sound-tool", M::Level, "Add", Some(Icon::Sound), "Sound", "Puts a sound where you click: a stream, a fire, the wind", R::Tool(WorldTool::Sound)).key(K::Take(WorldTool::Sound)),
     def("decal-tool", M::Level, "Add", Some(Icon::Decal), "Decal", "Puts a mark on the wall or the ground you click", R::Tool(WorldTool::Decal)).key(K::Take(WorldTool::Decal)),
     def("camera-tool", M::Level, "Add", Some(Icon::Camera), "Camera", "Looks through the level's own cameras, and moves them", R::Tool(WorldTool::Camera)).key(K::Take(WorldTool::Camera)),
+    def("inspect-tool", M::Level, "Add", Some(Icon::Search), "Inspect", "Pick a face or object in the running level", R::Tool(WorldTool::Inspect)).key(K::Take(WorldTool::Inspect)),
     def("measure-tool", M::Level, "Add", Some(Icon::Measure), "Measure", "Click two places to see how far apart they are", R::Tool(WorldTool::Measure)).key(K::Take(WorldTool::Measure)),
     def("ground-tool", M::Level, "Land", Some(Icon::Ground), "Ground", "Shapes the land: hills, cliffs, ramps and water", R::Tool(WorldTool::Ground)).key(K::Take(WorldTool::Ground)),
     def("paint-tool", M::Level, "Land", Some(Icon::Paint), "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),

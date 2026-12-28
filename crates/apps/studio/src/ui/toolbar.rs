@@ -174,7 +174,7 @@ impl Route {
             Show => request_view(app, world::request_show),
             Camera => request_view(app, world::request_camera),
             BuildGround => actions.push(Action::BuildGround),
-            Inspect => app.pairing.inspect.on = !app.pairing.inspect.on,
+            Inspect => take(app, view, if app.pairing.inspect.on { Select } else { WorldTool::Inspect }),
             Find => asked.find = true,
             Bsps => asked.bsps = true,
             MapText if app.session.is_open() && app.loaded_halo1().is_none() => view.arm_map_text(app),

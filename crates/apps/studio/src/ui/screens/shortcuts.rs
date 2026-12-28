@@ -31,6 +31,10 @@ pub(super) struct Shortcuts {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Shift + click", "Inspect · Sample lights and transparent surfaces"),
+    ("Arrows", "Inspect · Move the sample by one pixel"),
+    ("Space / Return", "Inspect · Select an edge or open its neighbour"),
+    ("Return", "Inspect · Choose the view, speed, step, pass or table, copy a value or check faces"),
     ("G / R", "Pose · Move or turn the selected bone"),
     ("X / Y / Z", "Pose · Constrain the handle to an axis"),
     ("P / M", "Pose · Pin a limb or mirror the selected bone"),

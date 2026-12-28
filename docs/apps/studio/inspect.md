@@ -71,11 +71,7 @@ placement 3 of the instanced geometry, explained in its definition's own space.
 | `game:body/<entity>` | the Sim lens, an object's Contacts | Contacts | Live |
 | `game:script/<slot>` | the Sim lens | Thread | the script's source (`script:`) |
 
-One click answers all of it at once: `render.pick` names the structure
-hit and the objects under the point, nearest first. The hop goes to the
-nearest hit's own address (an actor's unit hops to `game:actor/`), and the
-others are rows of the rail, each a chip. Shift-click always hops to the
-pixel.
+`render.pick` names the structure hit and objects under the point, nearest first. Outside the World tool, the address chain opens the nearest hit or the pixel for a Shift-click.
 
 ### The one shape, for an inspection
 
@@ -149,6 +145,28 @@ last 30 s of `render.picture` frames with their ticks, and the stage shows
 a past frame marked `picture only`. Nothing can be picked in it.
 
 ## Pick anything
+
+### Available in World
+
+Press **I** to take Inspect. A click in the released game picture keeps the
+nearest hit beside the game. Other hits are links. Shift-click asks for a
+pixel, including dynamic light readings and transparent surfaces. Arrow
+keys over the focused picture move the crosshair one game pixel. Why
+labels the last sample with its frame. Resuming a paused game clears
+that sample. An object's hit is a sphere intersection.
+
+Face compares an edge and its neighbour in a local projection and in
+lightmap UV space. Select a row below the picture to change edges.
+Return opens the neighbour. Vertices shows the three corners. A gap
+suggests where to look for a seam. Check all faces sends geometry
+findings to Problems. Instances still use definition space.
+
+Layers controls pass groups through the game's pass overrides. Values
+shows numeric settings from Studio's renderer for copying. It cannot
+infer a writable tag field from a number. The browser has no paired game
+and disables Inspect. The following designs describe the remaining probes
+and the planned displays that use them.
+
 
 ### A pixel
 
