@@ -42,13 +42,14 @@ fn problem(ui: &Ui, issue: &Issue, resolution: &mut Option<Apply>) {
         && let Some(at) = issue.at
     {
         let _id = ui.push_id(at as usize);
-        if Button::new("take", "Take the game's value", "Puts what the game holds in this field").show(ui) {
-            *resolution = Some(Apply::Take(at));
-        }
-        ui.same_line();
-        if Button::new("overwrite", "Overwrite", "Sends this field's value to the game again").show(ui) {
-            *resolution = Some(Apply::Overwrite(at));
-        }
+        crate::ui::kit::bar::action_group(ui, |row| {
+            if row.show(Button::new("take", "Take the game's value", "Puts what the game holds in this field")) {
+                *resolution = Some(Apply::Take(at));
+            }
+            if row.show(Button::new("overwrite", "Overwrite", "Sends this field's value to the game again")) {
+                *resolution = Some(Apply::Overwrite(at));
+            }
+        });
     }
 }
 

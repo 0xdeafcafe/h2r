@@ -183,7 +183,7 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ReviewUi, open: Option<&Item>, w: f32) {
     let [keeps, drops] = open.map_or(["", ""], verdicts);
     let accept = Button::new("review-accept", "Accept", keeps).icon(Icon::Done).off(off.as_deref());
     let discard = Button::new("review-discard", "Discard", drops).tone(Tone::Danger).off(shut);
-    bar::pane_tools(ui, w, accept.natural(ui) + space::ICON + discard.natural(ui), |end| match end {
+    bar::pane_tools(ui, w, accept.natural(ui) + space::icon() + discard.natural(ui), |end| match end {
         End::Left => {
             let states: Vec<Option<State>> = std::iter::once(None).chain(State::ALL.map(Some)).collect();
             let words: Vec<String> = states
@@ -202,13 +202,14 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ReviewUi, open: Option<&Item>, w: f32) {
         }
         End::Right => {
             let Some(item) = open else { return };
-            if bar::centred(ui, size::BUTTON, || accept.show(ui)) {
-                cx.actions.push(resolve(item.id, State::Accepted, None));
-            }
-            ui.same_line_with_spacing(0.0, space::ICON);
-            if bar::centred(ui, size::BUTTON, || discard.show(ui)) {
-                cx.actions.push(resolve(item.id, State::Discarded, None));
-            }
+            bar::action_group_spaced(ui, space::icon(), |row| {
+                if row.item(accept.natural(ui), |ui| bar::centred(ui, size::button(), || accept.show(ui))) {
+                    cx.actions.push(resolve(item.id, State::Accepted, None));
+                }
+                if row.item(discard.natural(ui), |ui| bar::centred(ui, size::button(), || discard.show(ui))) {
+                    cx.actions.push(resolve(item.id, State::Discarded, None));
+                }
+            });
         }
     });
 }
@@ -391,14 +392,12 @@ fn pictures(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, bitmap: &str
         return true;
     }
     let made = candidate(ui, app, st, item, gpu, w);
-    if let Some((tex, size)) = now {
-        crate::ui::kit::tile::media_image(ui, tex, size);
-        if made.is_some_and(|(_, next)| size[0] + space::WORD + next[0] <= w) {
-            ui.same_line();
+    bar::action_group(ui, |row| {
+        for (tex, size) in now.into_iter().chain(made) {
+            row.item(size[0], |ui| crate::ui::kit::tile::media_image(ui, tex, size));
         }
-    }
-    if let Some((tex, size)) = made {
-        crate::ui::kit::tile::media_image(ui, tex, size);
+    });
+    if made.is_some() {
         let words = if item.state == State::Accepted { "The slot holds the new picture" } else { "What the slot holds, then the new picture fitted to it" };
         paragraph(ui, words, t::DIM, w);
     }

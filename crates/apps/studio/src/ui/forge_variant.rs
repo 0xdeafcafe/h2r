@@ -243,12 +243,14 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             |t| format!("{} things, {} changed", t.len(), state.changed()),
         );
         let room = ui.content_region_avail()[0] - 32.0;
-        words::muted(ui, crate::ui::kit::overlay::fit_text(ui, &format!("Own game in Forge: {listed}"), room));
-        ui.same_line();
-        if crate::ui::kit::button::ghost(ui, icon::ROTATE, "forge-live-refresh") {
-            actions.push(Action::Forge(ForgeAction::Refresh));
-        }
-        tips::says(ui, "Read the game's things again");
+        let status = crate::ui::kit::overlay::fit_text(ui, &format!("Own game in Forge: {listed}"), room);
+        crate::ui::kit::bar::action_group(ui, |row| {
+            row.item(ui.calc_text_size(&status)[0], |ui| words::muted(ui, status));
+            if row.ghost(icon::ROTATE, "forge-live-refresh") {
+                actions.push(Action::Forge(ForgeAction::Refresh));
+            }
+            tips::says(ui, "Read the game's things again");
+        });
     } else if tips::told(ui, crate::ui::kit::button::ghost(ui, &format!("{} Start in Forge", icon::MAP), "forge-live-start"), "Runs the map in the game's Forge, where edits here show at once") {
         actions.push(Action::Forge(ForgeAction::Play));
     }

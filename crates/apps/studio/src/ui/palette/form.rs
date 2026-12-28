@@ -45,11 +45,11 @@ pub(super) fn foot(ui: &Ui, buttons: [Button<'_>; 2]) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let room = ui.content_region_avail()[0] - space::edge();
     ui.set_cursor_screen_pos([x + (room - wide[0] - wide[1] - space::edge()).max(0.0), y]);
-    let mut hit = buttons[0].show(ui).then_some(0);
-    ui.same_line_with_spacing(0.0, space::edge());
-    if buttons[1].show(ui) {
-        hit = Some(1);
-    }
+    let hit = crate::ui::kit::bar::action_group_spaced(ui, space::edge(), |row| {
+        let first = row.show(buttons[0]);
+        let second = row.show(buttons[1]);
+        if second { Some(1) } else { first.then_some(0) }
+    });
     end_at(ui, [x, y + size::dialog_button_height() + space::edge()]);
     hit
 }

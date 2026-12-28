@@ -56,7 +56,7 @@ pub(in crate::ui) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<
             let kind = app.desk().geometry_kind(t);
             crate::ui::kit::tools::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
             tips::says(ui, kind.about());
-            ui.same_line();
+            crate::ui::kit::bar::same_line_with_room(ui, ui.calc_text_size(&chip)[0]);
             words::muted(ui, chip);
         }
         None => words::muted(ui, "Click an area here or in the World"),

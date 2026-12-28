@@ -232,19 +232,14 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
     // Lighting and the bake are the Light tool's alone.
     crate::ui::kit::menu::rich::menu_group(ui, "Presets", width);
-    let left = ui.cursor_screen_pos()[0];
-    for (i, preset) in Preset::ALL.into_iter().enumerate() {
-        if i > 0 {
-            let room = left + width - ui.item_rect_max()[0];
-            if room >= crate::ui::kit::button::button_width(ui, preset.label()) {
-                ui.same_line();
+    crate::ui::kit::bar::action_group(ui, |row| {
+        for preset in Preset::ALL {
+            if tips::told(ui, row.action_off(preset.label(), &format!("preset-{}", preset.id()), None), preset_does(preset)) {
+                layers.apply(preset);
+                changed = true;
             }
         }
-        if tips::told(ui, crate::ui::kit::button::action(ui, preset.label(), &format!("preset-{}", preset.id())), preset_does(preset)) {
-            layers.apply(preset);
-            changed = true;
-        }
-    }
+    });
 
     let spacing = ui.clone_style().item_spacing()[0];
     let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 0.0]));

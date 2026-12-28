@@ -15,7 +15,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     if tips::told(ui, crate::ui::kit::button::action(ui, "New draft", "create-cinematic-draft"), "Starts an empty cutscene script, kept here until it goes into a map") {
         app.new_cinematic_draft();
     }
-    ui.same_line();
+    crate::ui::kit::bar::same_line_if_fits(ui, "Open draft");
     let mut open = None;
     if let Some(_menu) = crate::ui::kit::menu::rich::menu(
         ui,

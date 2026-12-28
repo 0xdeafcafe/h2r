@@ -58,7 +58,7 @@ use crate::{theme::{self, Fonts}, ui::kit::button::ButtonKind};
 use crate::ui::kit::card::captioned::Captioned;
 #[cfg(test)]
 use crate::ui::kit::card::cover_uv;
-use crate::ui::kit::tips::{self, Tip};
+use crate::ui::kit::tips::Tip;
 use crate::viewport::Gpu;
 
 /// The popup's title and id.
@@ -229,13 +229,19 @@ pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
     crate::ui::kit::dialog::dialog(ui, POPUP, &mut want, size, size, || {
         ABOUT_WANTED.with(|w| w.set(true));
-        crate::theme::scroll_region(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
-        ui.same_line_with_spacing(0.0, GAP);
-        // The words take a scrollbar rather than cut when they outgrow it.
-        crate::theme::scroll_region(ui, "##about-words", [MIDDLE_W, COLUMN_H], dear_imgui_rs::WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
-        ui.same_line_with_spacing(0.0, GAP);
-        crate::theme::scroll_region(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
-            photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
+        crate::ui::kit::bar::action_group_spaced(ui, GAP, |row| {
+            row.item(LEFT_W, |ui| {
+                theme::scroll_region(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
+            });
+            // The words take a scrollbar rather than cut when they outgrow it.
+            row.item(MIDDLE_W, |ui| {
+                theme::scroll_region(ui, "##about-words", [MIDDLE_W, COLUMN_H], WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
+            });
+            row.item(FRAME_W, |ui| {
+                theme::scroll_region(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
+                    photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
+                });
+            });
         });
         footer_row(ui, content[0])
     });
@@ -249,12 +255,16 @@ fn footer_row(ui: &Ui, width: f32) -> bool {
     let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
     let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
     let copy_w = crate::ui::kit::bar::action_width(ui, "Copy version info", ButtonKind::Secondary);
-    if tips::told(ui, crate::ui::kit::button::Button::from_label(label.as_ref(), ButtonKind::Secondary).width(copy_w).show(ui), "Copies the version, the commit and this Mac's details, to paste in a report") {
-        interact::set_system_text(ui, &version_text());
-        COPIED_AT.with(|t| t.set(ui.time()));
-    }
-    ui.same_line_with_spacing(0.0, (width - copy_w - OK_W).max(theme::space().item_spacing[0]));
-    let ok = tips::told(ui, crate::ui::kit::button::Button::from_label("OK###about-ok", ButtonKind::Primary).width(OK_W).show(ui), "Closes this window");
+    let gap = (width - copy_w - OK_W).max(theme::space().item_spacing[0]);
+    let ok = crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
+        let copy = crate::ui::kit::button::Button::from_label(label, ButtonKind::Secondary).width(copy_w)
+            .does("Copies the version, the commit and this Mac's details, to paste in a report");
+        if row.show(copy) {
+            interact::set_system_text(ui, &version_text());
+            COPIED_AT.with(|t| t.set(ui.time()));
+        }
+        row.show(crate::ui::kit::button::Button::from_label("OK###about-ok", ButtonKind::Primary).width(OK_W).does("Closes this window"))
+    });
     theme::enter_ring(ui);
     ok || crate::ui::kit::popup_anchor::enter_pressed(ui)
 }
@@ -284,13 +294,13 @@ fn words(ui: &Ui, fonts: &Fonts) {
 
     theme::group_header(ui, "Credits");
     crate::ui::kit::words::note(ui, "Made by the h2recomp contributors.", Some(theme::DIM));
-    ui.text_link_open_url("github.com/0xdeafcafe/h2r", SOURCE_URL);
+    crate::ui::kit::button::web_link(ui, "github.com/0xdeafcafe/h2r", "github.com/0xdeafcafe/h2r", SOURCE_URL);
     crate::ui::kit::words::note(
         ui,
         "Photographs of devices: Quest 3 by Kyu3a (CC BY-SA 4.0, cut out), Xbox Series X by Der. Bellemer (CC BY 4.0), the first Xbox by Evan-Amos.",
         Some(theme::DIM),
     );
-    ui.text_link_open_url("Sources, licences and what was changed", CREDITS_URL);
+    crate::ui::kit::button::web_link(ui, "Sources, licences and what was changed", "Sources, licences and what was changed", CREDITS_URL);
     let _caption = ui.push_font(fonts.caption);
     crate::ui::kit::words::note(
         ui,

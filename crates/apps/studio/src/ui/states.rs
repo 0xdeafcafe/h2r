@@ -113,24 +113,6 @@ pub fn tooltip(text: &str, shortcut: Option<&str>) -> String {
     }
 }
 
-/// How wide a **?** popover's text runs before it wraps.
-const HELP_WIDTH: f32 = 360.0;
-
-/// A **?** beside the last item: the help too long for a tooltip, in a
-/// popover that opens on a click.
-pub fn help(ui: &Ui, id: &str, text: &str) {
-    ui.same_line();
-    let popup = format!("##help-{id}");
-    let label = format!("?##help-button-{id}");
-    if Button::from_label(&label, ButtonKind::Ghost).does("More about this").show(ui) {
-        crate::ui::kit::popup_anchor::open_popup_below(ui, &popup);
-    }
-    if let Some(_popup) = crate::ui::kit::popup_anchor::begin_popup_below(ui, &popup) {
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + HELP_WIDTH);
-        crate::ui::kit::words::body(ui, text);
-    }
-}
-
 /// Work in progress: a bar when the share done is known, else a spinner,
 /// then the step. Whether **Cancel** was pressed (drawn only for work
 /// that can stop). A [quiet](Loading::quiet) state draws nothing.

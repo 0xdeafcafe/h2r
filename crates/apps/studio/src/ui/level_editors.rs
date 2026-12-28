@@ -26,9 +26,7 @@ pub(super) fn reference_tags(ui: &Ui, app: &App, label: &str, groups: &[&[u8; 4]
         .filter(|(group, _)| groups.contains(&group));
     theme::group_header(ui, &format!("{label} ({})", rows.clone().count()));
     for (group, name) in rows {
-        crate::ui::kit::words::muted(ui, std::str::from_utf8(group).unwrap_or_default());
-        ui.same_line();
-        crate::ui::kit::words::body(ui, name);
+        crate::ui::kit::row::facts::kv(ui, std::str::from_utf8(group).unwrap_or_default(), name);
     }
     tips::told(ui, crate::ui::kit::button::action_off(
         ui,

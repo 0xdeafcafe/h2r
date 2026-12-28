@@ -344,22 +344,24 @@ fn body(ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, change: &mut Optio
     let merge = Button::new("string-ids-merge", "Merge\u{2026}", "Makes every field that uses one of the picked strings use the same one")
         .off((many < 2).then_some(pick_more.as_ref()));
     let across = [&new, &rename, &merge].map(|b| b.natural(ui));
-    ui.set_cursor_screen_pos([x + w - across.iter().sum::<f32>() - 2.0 * space::WORD, at]);
-    if new.show(ui) {
-        list.new = list.find.trim().to_owned();
-        menu::open_below(ui, "##string-ids-new-name", false);
-    }
-    // Return and the arrows are the box's while it is open.
-    let boxed = ui.is_popup_open("##string-ids-new-name");
-    new_name(ui, app, list);
-    ui.same_line_with_spacing(0.0, space::WORD);
-    if rename.show(ui) {
-        *change = Some(Change::new(vec![list.on.clone()], list.on.clone()));
-    }
-    ui.same_line_with_spacing(0.0, space::WORD);
-    if merge.show(ui) {
-        *change = to_join(list);
-    }
+    let gap = space::word();
+    ui.set_cursor_screen_pos([x + w - across.iter().sum::<f32>() - 2.0 * gap, at]);
+    let boxed = crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
+        if row.show(new) {
+            list.new = list.find.trim().to_owned();
+            menu::open_below(ui, "##string-ids-new-name", false);
+        }
+        // Return and the arrows are the box's while it is open.
+        let boxed = ui.is_popup_open("##string-ids-new-name");
+        crate::ui::kit::popup_anchor::keep_last_item(|| new_name(ui, app, list));
+        if row.show(rename) {
+            *change = Some(Change::new(vec![list.on.clone()], list.on.clone()));
+        }
+        if row.show(merge) {
+            *change = to_join(list);
+        }
+        boxed
+    });
 
     // The list, and the one picked beside it.
     let top = y + size::SEARCH + space::ICON;

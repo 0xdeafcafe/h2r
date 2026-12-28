@@ -78,24 +78,27 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
             let saves = edit.saves_here();
             let buttons = theme::caption_width(ui, "Review") + if saves { save_w } else { 0.0 };
             let room = width - buttons - 32.0;
-            ui.align_text_to_frame_padding();
-            words::body(ui, crate::ui::kit::overlay::fit_text(ui, label, room.max(40.0)));
-            if ui.is_item_hovered() {
-                ui.tooltip_text(label);
-            }
-            ui.same_line_with_pos((width - buttons - 24.0).max(0.0));
-            if saves {
-                if tips::told(ui, crate::ui::kit::button::ghost(ui, "Save", &format!("pending-save-{i}")), "Writes this edit to its file in the package") {
-                    pick = Some(RowPick::Save(edit.clone()));
+            use crate::ui::kit::bar::{self, End};
+            bar::ends(ui, width, buttons + 16.0, |end| match end {
+                End::Left => {
+                    ui.align_text_to_frame_padding();
+                    words::body(ui, crate::ui::kit::overlay::fit_text(ui, label, room.max(40.0)));
+                    if ui.is_item_hovered() {
+                        ui.tooltip_text(label);
+                    }
                 }
-                ui.same_line();
-            }
-            if crate::ui::kit::button::ghost(ui, "Review", &format!("pending-review-{i}")) {
-                pick = Some(RowPick::Review(edit.clone()));
-            }
-            if !saves {
-                tips::says(ui, edit.saved_by().unwrap_or("Saved in its own editor: Review opens it"));
-            }
+                End::Right => bar::action_group(ui, |row| {
+                    if saves && tips::told(ui, row.ghost("Save", &format!("pending-save-{i}")), "Writes this edit to its file in the package") {
+                        pick = Some(RowPick::Save(edit.clone()));
+                    }
+                    if row.ghost("Review", &format!("pending-review-{i}")) {
+                        pick = Some(RowPick::Review(edit.clone()));
+                    }
+                    if !saves {
+                        tips::says(ui, edit.saved_by().unwrap_or("Saved in its own editor: Review opens it"));
+                    }
+                }),
+            });
             if let Some(why) = list.failure(edit) {
                 crate::ui::kit::words::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
             }

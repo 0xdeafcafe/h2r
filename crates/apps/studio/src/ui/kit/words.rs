@@ -2,6 +2,7 @@
 
 use dear_imgui_rs::Ui;
 
+use super::button::{Button, ButtonKind};
 use super::tokens as t;
 use crate::theme;
 
@@ -90,6 +91,22 @@ pub(crate) fn muted(ui: &Ui, text: impl AsRef<str>) {
 /// Body text wrapped at the active wrap width or at the pane edge.
 pub(crate) fn wrapped(ui: &Ui, text: impl AsRef<str>) {
     ui.text_wrapped(text);
+}
+
+/// A help button beside the last item. Its popover holds a full explanation.
+pub(crate) fn help(ui: &Ui, id: &str, text: &str) {
+    const WIDTH: f32 = 360.0;
+    let popup = format!("##help-{id}");
+    let label = format!("?##help-button-{id}");
+    let button = Button::from_label(&label, ButtonKind::Ghost).does("More about this");
+    super::bar::same_line_with_room(ui, button.natural(ui));
+    if button.show(ui) {
+        super::popup_anchor::open_popup_below(ui, &popup);
+    }
+    if let Some(_popup) = super::popup_anchor::begin_popup_below(ui, &popup) {
+        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + WIDTH);
+        body(ui, text);
+    }
 }
 
 /// A line whose status or content supplies its ink.

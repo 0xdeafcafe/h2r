@@ -1457,17 +1457,20 @@ impl Studio {
             ),
             None => (Some("Select a placement"), Some("Select a placement")),
         };
-        if tips::told_key(ui, crate::ui::kit::button::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it", Bound::Shell(shortcuts::Command::Duplicate)) {
-            actions.push(Action::Duplicate);
-        }
-        ui.same_line();
-        if tips::told_key(ui, crate::ui::kit::button::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map", Bound::Shell(shortcuts::Command::Delete)) {
-            actions.push(Action::Delete);
-        }
-        if many {
-            ui.same_line();
-            words::muted(ui, format!("{} selected", app.session.selection().len()));
-        }
+        kit::bar::action_group(ui, |row| {
+            let duplicate = row.action_off(&format!("{} Duplicate", icon::COPY), "outline-duplicate", add);
+            if tips::told_key(ui, duplicate, "Adds a copy of each selected placement beside it", Bound::Shell(shortcuts::Command::Duplicate)) {
+                actions.push(Action::Duplicate);
+            }
+            let delete = row.action_off(&format!("{} Delete", icon::TRASH), "outline-delete", remove);
+            if tips::told_key(ui, delete, "Takes the selected placements out of the map", Bound::Shell(shortcuts::Command::Delete)) {
+                actions.push(Action::Delete);
+            }
+            if many {
+                let selected = format!("{} selected", app.session.selection().len());
+                row.item(ui.calc_text_size(&selected)[0], |ui| words::muted(ui, selected));
+            }
+        });
         ui.separator();
         areas::picker(ui, app, "outliner", actions);
         tips::told(ui, crate::ui::kit::button::flip_setting(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty), "Lists the kinds of placement that this map has none of");
@@ -2444,9 +2447,7 @@ impl Studio {
         words::muted(ui, format!("{} #{}", p.kind.label(), p.index));
         ui.separator();
         for (name, value) in &p.fields {
-            words::muted(ui, *name);
-            ui.same_line_with_pos(130.0);
-            words::body(ui, value);
+            kit::row::facts::kv(ui, name, value);
         }
     }
 }

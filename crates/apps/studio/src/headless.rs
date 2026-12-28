@@ -3607,7 +3607,7 @@ mod tests {
     /// Tooltips in `ui.rs`, `ui/`, `fields.rs` and `fields/` are one line
     /// in plain words: no line break in the text, no full stop at its
     /// end, and short enough to read at a glance. Help that needs more is
-    /// behind a **?** (`ui::states::help`). Data, one value a line (a path,
+    /// behind a **?** (`ui::kit::words::help`). Data, one value a line (a path,
     /// then what it holds), goes through `crate::ui::kit::tips::tooltip_data`, which this
     /// leaves alone.
     #[test]

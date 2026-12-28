@@ -37,8 +37,9 @@ pub fn draw(ui: &Ui, app: &mut App) {
                 asks.push(Ask::Set { id: t.id.clone(), mode: mode.to_owned() });
             }
             if !t.scheduled {
-                ui.same_line();
-                words::muted(ui, "not scheduled");
+                let status = "not scheduled";
+                crate::ui::kit::bar::same_line_with_room(ui, ui.calc_text_size(status)[0]);
+                words::muted(ui, status);
             }
         }
         app.pairing.engine.asks.extend(asks);

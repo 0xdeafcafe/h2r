@@ -38,7 +38,7 @@ pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, ac
     let many = app.scenario_bsps().len() > 1;
     let label = if many { app.areas.rendered.label() } else { "BSP areas".to_owned() };
     let fitted = crate::ui::kit::overlay::fit_text(ui, &label, label_width);
-    ui.same_line();
+    crate::ui::kit::bar::same_line_if_fits(ui, &fitted);
     let tip = if fitted != label {
         label.clone()
     } else if many {

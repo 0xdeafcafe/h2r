@@ -108,16 +108,15 @@ fn form(ui: &Ui, app: &mut App, sweep: &mut MapSweep) -> bool {
         Err(why) => Some(why.as_str()),
         Ok(_) => None,
     };
-    let generate = tips::told(ui, crate::ui::kit::button::primary_action_off(ui, "Generate", "lq-generate", off), "Adds these maps to the queue and starts baking");
-    ui.same_line();
-    let cancel = tips::told(ui, crate::ui::kit::button::ghost(ui, "Cancel", "lq-cancel"), "Closes this without baking anything");
     let has_queue = !app.light_bake.queue.items.is_empty();
-    if has_queue {
-        ui.same_line();
-        if tips::told(ui, crate::ui::kit::button::ghost(ui, "Show queue", "lq-show-queue"), "Goes back to the maps that are baking or waiting") {
+    let (generate, cancel) = crate::ui::kit::bar::action_group(ui, |row| {
+        let generate = tips::told(ui, row.primary_action_off("Generate", "lq-generate", off), "Adds these maps to the queue and starts baking");
+        let cancel = tips::told(ui, row.ghost("Cancel", "lq-cancel"), "Closes this without baking anything");
+        if has_queue && tips::told(ui, row.ghost("Show queue", "lq-show-queue"), "Goes back to the maps that are baking or waiting") {
             app.light_bake.dialog.setup = false;
         }
-    }
+        (generate, cancel)
+    });
     if generate && let Ok(plan) = plan {
         match app.light_queue_start(plan) {
             Ok(_) => {
@@ -136,24 +135,36 @@ fn current_map(ui: &Ui, d: &mut Dialog, current: Option<&str>) {
         Some(map) => crate::ui::kit::words::readout(ui, &format!("Map: {map}"), None),
         None => crate::ui::kit::words::readout(ui, "No level is open: pick maps, or all maps", Some(theme::WARN)),
     }
-    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &BSP_LABELS, &["Bakes every part of the level", "Bakes the one part whose number you give"], "lq-bsps", usize::from(!d.all_bsps)) {
-        d.all_bsps = i == 0;
-    }
-    if !d.all_bsps {
-        ui.same_line();
-        let tip = crate::ui::kit::tips::Tip::new("BSP", "Which part of the level to bake, by its number from 0");
-        if crate::ui::kit::field::input_i32(ui, "BSP###lq-bsp", tip, &mut d.bsp, 90.0) {
-            d.bsp = d.bsp.clamp(0, i32::from(u16::MAX));
+    let choices = [
+        (BSP_LABELS[0], "Bakes every part of the level"),
+        (BSP_LABELS[1], "Bakes the one part whose number you give"),
+    ];
+    crate::ui::kit::bar::action_group(ui, |row| {
+        let selected = row.item(crate::ui::kit::tabs::switch_width(ui, &choices), |ui| {
+            crate::ui::kit::tabs::segmented_tips(
+                ui, &BSP_LABELS, &choices.map(|(_, does)| does), "lq-bsps", usize::from(!d.all_bsps),
+            )
+        });
+        if let Some(i) = selected {
+            d.all_bsps = i == 0;
         }
-    }
+        if !d.all_bsps {
+            let tip = crate::ui::kit::tips::Tip::new("BSP", "Which part of the level to bake, by its number from 0");
+            if row.item(90.0, |ui| crate::ui::kit::field::input_i32(ui, "BSP###lq-bsp", tip, &mut d.bsp, 90.0)) {
+                d.bsp = d.bsp.clamp(0, i32::from(u16::MAX));
+            }
+        }
+    });
 }
 
 /// The searchable multi-select of maps, grouped as the level picker
 /// groups them, each group with a select all.
 fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep) {
-    crate::ui::kit::field::Search::new("lq-search", "Search maps", 260.0).show(ui, &mut d.query, &mut false).0;
-    ui.same_line();
-    crate::ui::kit::words::readout(ui, &format!("{} ticked", d.picked.len()), None);
+    crate::ui::kit::bar::action_group(ui, |row| {
+        row.item(260.0, |ui| crate::ui::kit::field::Search::new("lq-search", "Search maps", 260.0).show(ui, &mut d.query, &mut false));
+        let ticked = format!("{} ticked", d.picked.len());
+        row.item(ui.calc_text_size(&ticked)[0], |ui| words::readout(ui, &ticked, None));
+    });
     if sections.is_empty() {
         *sweep = None;
         crate::ui::kit::words::readout(ui, "No map matches", Some(theme::FAINT));
@@ -184,9 +195,15 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep)
         let mut hits = Vec::new();
         for (n, section) in sections.iter().enumerate() {
             let all_on = section.maps.iter().all(|(stem, _)| d.picked.contains(stem));
-            crate::ui::kit::words::readout(ui, &section.label.to_uppercase(), Some(theme::FAINT));
-            ui.same_line_with_pos(width - 110.0);
-            if tips::told(ui, crate::ui::kit::button::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}")), "Picks every map of this group, or none of them") && !swept {
+            let mut toggle = false;
+            crate::ui::kit::bar::ends(ui, width, 110.0, |end| match end {
+                crate::ui::kit::bar::End::Left => words::readout(ui, &section.label.to_uppercase(), Some(theme::FAINT)),
+                crate::ui::kit::bar::End::Right => {
+                    let pressed = crate::ui::kit::button::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}"));
+                    toggle = tips::told(ui, pressed, "Picks every map of this group, or none of them");
+                }
+            });
+            if toggle && !swept {
                 for (stem, _) in &section.maps {
                     if all_on {
                         d.picked.remove(stem);
@@ -260,19 +277,16 @@ fn queue_view(ui: &Ui, app: &mut App) -> bool {
     if active {
         words::muted(ui, "The queue keeps running after you close this window. Follow it in Jobs.");
     }
-    let mut close = false;
-    if active {
-        if tips::told(ui, crate::ui::kit::button::action(ui, "Cancel queue", "lq-cancel-queue"), "Stops the bake that is running and drops those that wait") {
-            app.light_bake.dialog.note = app.light_queue_cancel().err();
+    let close = crate::ui::kit::bar::action_group(ui, |row| {
+        if active {
+            if tips::told(ui, row.action_off("Cancel queue", "lq-cancel-queue", None), "Stops the bake that is running and drops those that wait") {
+                app.light_bake.dialog.note = app.light_queue_cancel().err();
+            }
+        } else if tips::told(ui, row.action_off("New bake", "lq-new", None), "Chooses maps and a tier for another bake") {
+            app.light_bake.dialog.setup = true;
         }
-        ui.same_line();
-    } else if tips::told(ui, crate::ui::kit::button::action(ui, "New bake", "lq-new"), "Chooses maps and a tier for another bake") {
-        app.light_bake.dialog.setup = true;
-        ui.same_line();
-    }
-    if tips::told(ui, crate::ui::kit::button::ghost(ui, "Close", "lq-close"), "Closes this. Bakes that are running carry on") {
-        close = true;
-    }
+        tips::told(ui, row.ghost("Close", "lq-close"), "Closes this. Bakes that are running carry on")
+    });
     if let Some(note) = &app.light_bake.dialog.note {
         crate::ui::kit::words::readout(ui, note, Some(theme::WARN));
     }
@@ -290,12 +304,15 @@ fn item_row(ui: &Ui, item: &Item) {
         ItemState::Cancelled => ("cancelled".to_owned(), theme::WARN),
     };
     let width = ui.content_region_avail()[0];
-    words::body(ui, crate::ui::kit::overlay::fit_text(ui, &item.map, width - 118.0));
-    ui.same_line_with_pos(width - 110.0);
-    words::coloured(ui, colour, &word);
-    if let ItemState::Failed(why) = &item.state {
-        tips::says(ui, why);
-    }
+    crate::ui::kit::bar::ends(ui, width, 110.0, |end| match end {
+        crate::ui::kit::bar::End::Left => words::body(ui, crate::ui::kit::overlay::fit_text(ui, &item.map, width - 126.0)),
+        crate::ui::kit::bar::End::Right => {
+            words::coloured(ui, colour, &word);
+            if let ItemState::Failed(why) = &item.state {
+                tips::says(ui, why);
+            }
+        }
+    });
     bar(ui, f32::from(item.percent) / 100.0, width, 6.0, colour, None);
 }
 
