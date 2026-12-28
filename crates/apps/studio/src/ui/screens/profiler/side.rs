@@ -15,6 +15,7 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -119,8 +120,8 @@ fn strip_hitches(ui: &Ui, app: &mut App, open: &mut bool, focused: bool) {
     let note = format!("{} {label}", told.hitches.len());
     part(ui, "frame-hitches", "Hitches", &note, open, || {
         let columns = [
-            row::Column { title: "Frame", width: 84.0, right: false },
-            row::Column { title: "Time", width: 88.0, right: false },
+            row::Column { title: "Frame", width: size::FACT_LABEL[0], right: false },
+            row::Column { title: "Time", width: size::DIALOG_MIN_BUTTON, right: false },
             row::Column { title: "Tick", width: 0.0, right: false },
         ];
         let _ = row::table_head(ui, "profiler-hitches-head", &columns, None);
@@ -165,6 +166,44 @@ fn call_actions(ui: &Ui, app: &mut App, calls: &[Part]) {
     });
 }
 
+fn recording_tools(cx: &mut Cx<'_, '_>, bar: Area, shown: Option<&str>) -> Option<String> {
+    let ui = cx.ui;
+    let external = shown.and_then(|id| cx.app.profiler.files.entry(id)).is_some_and(Entry::elsewhere);
+    let (remove, reason) = if external {
+        ("Remove from list", "Leaves the original file in its folder")
+    } else {
+        ("Delete", "Deletes the recording shown")
+    };
+    let none = shown.is_none().then_some("Pick a recording first").or_else(|| shown.and_then(|id| cx.app.profiler.remove_off(id)));
+    let io = ui.io();
+    let mut undo = cx.focused && super::free(ui) && !io.key_super() && !io.key_ctrl() && !io.key_alt() && ui.is_key_pressed_with_repeat(Key::Y, false);
+    let mut delete = None;
+    bar::pane_tools(ui, bar.width(), size::TOOL, |end| match end {
+        bar::End::Left => {
+            if Tool::new("recordings-open", Icon::Open, "Open a recording", "A recording, a bench's table of frames, or a trace").key(Bound::Own("O")).show(ui) {
+                run(cx.app, Does::Open);
+            }
+            bar::next(ui);
+            if Tool::new("recordings-bench", Icon::FolderOpen, "Open a bench", "The folder a lab bench left").show(ui) {
+                open(&mut cx.app.profiler, true);
+            }
+            bar::next(ui);
+            let no_undo = (!cx.app.profiler.can_undo_recording()).then_some("No recording edit to undo");
+            undo |= Tool::new("recordings-undo", Icon::Undo, "Undo", "Restores the last name, removal, reference or cleared history")
+                .off(no_undo).key(Bound::Own("Y")).show(ui);
+        }
+        bar::End::Right => {
+            if Tool::new("recordings-delete", Icon::Delete, remove, reason).key(Bound::Own("Delete")).off(none).show(ui) {
+                delete = shown.map(str::to_owned);
+            }
+        }
+    });
+    if undo && let Err(why) = cx.app.profiler.undo_recording() {
+        cx.app.info(why);
+    }
+    delete
+}
+
 impl Side {
     pub(super) fn draw(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
@@ -174,17 +213,17 @@ impl Side {
                 let p = &cx.app.profiler;
                 match p.picked.and_then(|n| p.showing()?.frame(n)).cloned() {
                     Some(f) => {
-                        let room = cx.room;
+                        let room = Area::here(cx.ui, cx.room);
                         self.frame(cx, &f, room, true);
                     }
                     None if !cx.app.profiler.told().hitches.is_empty() => {
-                        touch::scroll(cx.ui, "##profiler-frame", cx.room, || {
+                        Area::here(cx.ui, cx.room).scroll(cx.ui, "##profiler-frame", |column| column.put(|_| {
                             strip_hitches(cx.ui, cx.app, &mut self.show_hitches, cx.focused);
-                        });
+                        }));
                     }
                     None if cx.app.profiler.showing().is_none_or(|r| r.frames.is_empty()) => {
                         let ui = cx.ui;
-                        touch::scroll(ui, "##profiler-targets", cx.room, || {
+                        Area::here(ui, cx.room).scroll(ui, "##profiler-targets", |column| column.put(|_| {
                             part(ui, "frame-targets", "Frame time limits", "", &mut self.targets, || {
                                 for line in Line::ALL {
                                     let name = format!("{} fps", line.fps());
@@ -197,7 +236,7 @@ impl Side {
                                     }
                                 }
                             });
-                        });
+                        }));
                     }
                     None => {
                         feedback::empty(cx.ui, "profiler-no-frame", Icon::Clock, "Choose a frame", "Select a bar to see its calls and timings.", None, cx.room);
@@ -210,76 +249,61 @@ impl Side {
     // ---- recordings ------------------------------------------------------
 
     fn left(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
-        let top = size::PANE_TOOLS + size::BAND + size::row();
-        if cx.app.profiler.beside.is_empty() || h < top + size::PANE_GAP + size::BAND {
-            return self.recordings(cx, h);
+        let ui = cx.ui;
+        let area = Area::here(ui, cx.room);
+        let mut minimum = Dock::new(ui, area);
+        minimum.gap(size::PANE_GAP).cut(Edge::Top, Len::Is(size::PANE_TOOLS + size::BAND + size::row()));
+        let limit = minimum.rest().height();
+        if cx.app.profiler.beside.is_empty() || limit < size::BAND {
+            return self.recordings(cx, area);
         }
-        let limit = h - top - size::PANE_GAP;
-        let usual = (h - 488.0 - size::PANE_GAP).max(size::BAND + size::row()).min(limit);
-        let mut height = self.beside_height.unwrap_or(usual).min(limit);
+        let mut default = Dock::new(ui, area);
+        default.gap(size::PANE_GAP).cut(Edge::Top, Len::Is(size::LEFT.1[1]));
+        let least = (size::BAND + size::row()).min(limit);
+        let usual = default.rest().height().clamp(least, limit);
+        let mut height = self.beside_height.unwrap_or(usual).clamp(least, limit);
         let below = if self.beside { height } else { size::BAND };
-        let above = h - below - size::PANE_GAP;
-        self.recordings(cx, above);
-        ui.set_cursor_screen_pos([x, y + above]);
+        let mut dock = Dock::new(ui, area);
+        let beside = dock.cut(Edge::Bottom, Len::Is(below));
+        let gap = dock.cut(Edge::Bottom, Len::Is(size::PANE_GAP));
+        self.recordings(cx, dock.rest());
         if self.beside {
-            let split = pane::Splitter {
-                id: "profiler-process-size", upright: false, length: w, after: true,
-                usual: &[usual], ends: [(size::BAND + size::row()).min(limit), limit],
-            };
-            if split.show(ui, &mut height) {
+            let resized = gap.draw(ui, |gap| pane::Splitter {
+                id: "profiler-process-size", upright: false, length: gap.width(), after: true,
+                usual: &[usual], ends: [least, limit],
+            }.show(ui, &mut height)).unwrap_or(false);
+            if resized {
                 self.beside_height = Some(height);
             }
         }
-        ui.set_cursor_screen_pos([x, y + h - below]);
-        form::band(ui, "profiler-beside", "Beside Studio", "", &mut self.beside);
-        if self.beside && below > size::BAND {
-            self.beside(cx, [w, below - size::BAND]);
+        let mut dock = Dock::new(ui, beside);
+        dock.top(size::BAND, |_| form::band(ui, "profiler-beside", "Beside Studio", "", &mut self.beside));
+        let body = dock.rest();
+        if self.beside && !body.is_empty() {
+            self.beside(cx, body);
         }
     }
 
-    fn recordings(&mut self, cx: &mut Cx<'_, '_>, h: f32) {
-        let (ui, w) = (cx.ui, cx.room[0]);
+    fn recordings(&mut self, cx: &mut Cx<'_, '_>, room: Area) {
+        let ui = cx.ui;
+        let mut dock = Dock::new(ui, room);
         let shown = match &cx.app.profiler.shown {
             Shown::Kept(id) => Some(id.clone()),
             Shown::Live => None,
         };
-        let external = shown.as_deref().and_then(|id| cx.app.profiler.files.entry(id)).is_some_and(Entry::elsewhere);
-        let (remove, reason) = if external {
-            ("Remove from list", "Leaves the original file in its folder")
-        } else {
-            ("Delete", "Deletes the recording shown")
-        };
-        let none = shown.is_none().then_some("Pick a recording first").or_else(|| shown.as_deref().and_then(|id| cx.app.profiler.remove_off(id)));
-        let io = ui.io();
-        let mut undo = cx.focused && super::free(ui) && !io.key_super() && !io.key_ctrl() && !io.key_alt() && ui.is_key_pressed_with_repeat(Key::Y, false);
-        let mut delete = None;
-        bar::pane_tools(ui, w, size::TOOL, |end| match end {
-            bar::End::Left => {
-                if Tool::new("recordings-open", Icon::Open, "Open a recording", "A recording, a bench's table of frames, or a trace").key(Bound::Own("O")).show(ui) {
-                    run(cx.app, Does::Open);
-                }
-                bar::next(ui);
-                if Tool::new("recordings-bench", Icon::FolderOpen, "Open a bench", "The folder a lab bench left").show(ui) {
-                    open(&mut cx.app.profiler, true);
-                }
-                bar::next(ui);
-                let no_undo = (!cx.app.profiler.can_undo_recording()).then_some("No recording edit to undo");
-                undo |= Tool::new("recordings-undo", Icon::Undo, "Undo", "Restores the last name, removal, reference or cleared history")
-                    .off(no_undo).key(Bound::Own("Y")).show(ui);
-            }
-            bar::End::Right => {
-                if Tool::new("recordings-delete", Icon::Delete, remove, reason).key(Bound::Own("Delete")).off(none).show(ui) {
-                    delete.clone_from(&shown);
-                }
-            }
-        });
-        if undo && let Err(why) = cx.app.profiler.undo_recording() {
+        let mut delete = dock.top(size::PANE_TOOLS, |bar| recording_tools(cx, bar, shown.as_deref())).flatten();
+        self.recording_list(cx, dock.rest(), shown.as_deref(), &mut delete);
+        if let Some(id) = delete
+            && let Err(why) = cx.app.profiler.remove_recording(&id)
+        {
             cx.app.info(why);
         }
+    }
+
+    fn recording_list(&mut self, cx: &mut Cx<'_, '_>, body: Area, shown: Option<&str>, delete: &mut Option<String>) {
+        let ui = cx.ui;
         let list: Vec<Entry> = cx.app.profiler.files.list().to_vec();
-        touch::scroll(ui, "##profiler-recordings", [w, (h - size::PANE_TOOLS).max(1.0)], || {
+        body.scroll(ui, "##profiler-recordings", |column| column.put(|_| {
             part(ui, "recording-source", "Live", "", &mut self.live, || {
                 let p = &mut cx.app.profiler;
                 let label = if p.paired() { "The running game" } else if p.live().frames.is_empty() { "Game" } else { "Last game" };
@@ -303,7 +327,7 @@ impl Side {
                 let mut open = !self.folded.contains(&key);
                 part(ui, &key, &name, &entries.len().to_string(), &mut open, || {
                     for e in entries {
-                        self.recording(cx, e, shown.as_deref() == Some(e.id.as_str()), &mut delete);
+                        self.recording(cx, e, shown == Some(e.id.as_str()), delete);
                     }
                 });
                 if open {
@@ -348,12 +372,7 @@ impl Side {
                     }
                 }
             }
-        });
-        if let Some(id) = delete
-            && let Err(why) = cx.app.profiler.remove_recording(&id)
-        {
-            cx.app.info(why);
-        }
+        }));
     }
 
     fn recording(&mut self, cx: &mut Cx<'_, '_>, e: &Entry, on: bool, delete: &mut Option<String>) {
@@ -403,12 +422,11 @@ impl Side {
     fn named(&mut self, cx: &mut Cx<'_, '_>, e: &Entry) -> bool {
         let ui = cx.ui;
         let Some(draft) = self.rename.as_mut().filter(|draft| draft.of == e.id) else { return false };
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let field = TextField::new("recording-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE);
-        let finished = draft.show_checked(ui, field, |name| cx.app.profiler.rename_recording(&e.id, name));
-        touch::end_at(ui, [x, y + size::ROW]);
+        let row = Area::here(ui, [ui.content_region_avail()[0], size::row()]);
+        let finished = row.draw(ui, |row| row.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |area| {
+            let field = TextField::new("recording-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", area.width());
+            draft.show_checked(ui, field, |name| cx.app.profiler.rename_recording(&e.id, name))
+        }).flatten()).flatten();
         if finished.is_some() {
             self.rename = None;
         }
@@ -417,11 +435,11 @@ impl Side {
 
     // ---- a frame ---------------------------------------------------------
 
-    fn frame(&mut self, cx: &mut Cx<'_, '_>, f: &Frame, room: [f32; 2], strip: bool) {
+    fn frame(&mut self, cx: &mut Cx<'_, '_>, f: &Frame, room: Area, strip: bool) {
         let ui = cx.ui;
         let app = &mut *cx.app;
         let [time, tick, calls, counts] = &mut self.open;
-        touch::scroll(ui, "##profiler-frame", room, || {
+        room.scroll(ui, "##profiler-frame", |column| column.put(|_| {
             part(ui, "frame-time", &format!("Frame {}", f.number), &format!("{} ms", ms(f.ms)), time, || {
                 if let Some(map) = &f.map {
                     fact(ui, "map", "Level", &app.name_of_map(map), "The level it was drawn in");
@@ -478,20 +496,21 @@ impl Side {
             if strip {
                 strip_hitches(ui, app, &mut self.show_hitches, cx.focused);
             }
-        });
+        }));
     }
 
     // ---- hitches ---------------------------------------------------------
 
     fn hitches(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
+        let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let all: Vec<_> = cx.app.profiler.live_hitches().rev().cloned().collect();
         if all.is_empty() {
             let hint = "One is a frame twice as long as those before it, and 8 ms longer";
-            feedback::empty(ui, "profiler-no-hitches", Icon::Done, "No hitch", hint, None, [w, h]);
+            dock.fill(|area| feedback::empty(ui, "profiler-no-hitches", Icon::Done, "No hitch", hint, None, area.size()));
             return;
         }
-        bar::pane_tools(ui, w, size::TOOL, |end| match end {
+        dock.top(size::PANE_TOOLS, |area| bar::pane_tools(ui, area.width(), size::TOOL, |end| match end {
             bar::End::Left => bar::said(ui, "Live history"),
             bar::End::Right => {
                 if Tool::new("hitch-clear", Icon::Delete, "Clear history", "Clears the live list. Kept recordings stay intact").show(ui) {
@@ -499,12 +518,13 @@ impl Side {
                     self.hitch = None;
                 }
             }
-        });
+        }));
         let key = |h: &Hitch| (h.at, h.frame.number);
         let picked = all.iter().find(|h| self.hitch == Some(key(h))).cloned();
-        let left = (h - size::PANE_TOOLS).max(1.0);
-        let list = if picked.is_some() { (left * 0.45).round() } else { left };
-        touch::scroll(ui, "##profiler-hitches", [w, list], || {
+        let body = dock.rest();
+        let mut dock = Dock::new(ui, body);
+        let list = if picked.is_some() { dock.cut(Edge::Top, Len::Part { share: 0.45, least: 0.0, most: f32::MAX }) } else { body };
+        list.scroll(ui, "##profiler-hitches", |column| column.put(|_| {
             for hitch in &all {
                 let id = format!("hitch-{}-{}", hitch.at, hitch.frame.number);
                 let words = format!("{} ms", ms(hitch.frame.ms));
@@ -522,26 +542,26 @@ impl Side {
                     }
                 }
             }
-        });
+        }));
         if let Some(hitch) = picked {
-            self.frame(cx, &hitch.frame, [w, left - list], false);
+            self.frame(cx, &hitch.frame, dock.rest(), false);
         }
     }
 
     // ---- beside ----------------------------------------------------------
 
-    fn beside(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+    fn beside(&mut self, cx: &mut Cx<'_, '_>, room: Area) {
         let ui = cx.ui;
         let processes = &cx.app.profiler.beside;
         if !processes.iter().any(|p| Some(p.name) == self.selected_process) {
             self.selected_process = processes.first().map(|p| p.name);
         }
-        touch::scroll(ui, "##profiler-beside", room, || {
+        room.scroll(ui, "##profiler-beside", |column| column.put(|_| {
             let label = if cx.app.profiler.wants(Instant::now()) { "Live" } else { "Last reading" };
             if let Some(table) = row::Table::data(ui, "##profiler-processes", 3, [0.0; 2]) {
                 table.column(label, Some(dear_imgui_rs::TableColumnWidth::Stretch(1.0)));
                 table.column("Core", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_INLINE)));
-                table.column("Memory", Some(dear_imgui_rs::TableColumnWidth::Fixed(76.0)));
+                table.column("Memory", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_NUMBER)));
                 table.head(&[1, 2]);
                 for p in processes {
                     table.row(size::row());
@@ -577,7 +597,7 @@ impl Side {
                     fact(ui, "beside-frame", "Frame time", &format!("{} ms", ms(frame)), p.does);
                 }
             }
-        });
+        }));
     }
 }
 

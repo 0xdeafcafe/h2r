@@ -29,10 +29,10 @@ costs the game a little of what it measures.
 
 | Size | Points |
 |---|---|
-| The frames | 144 with a selection, 49% of the document without |
+| The frames | 35% of the document, capped at 160 with a selection. 49% without a selection |
 | The GPU's frames | Up to 84 |
-| The threads of a picked frame | Up to 136, scrolls |
-| What took the time | Resizable lower pane, initially 264 |
+| The threads of a picked frame | Up to 124, scrolls |
+| What took the time | Resizable lower pane, initially 252 |
 
 ## Frames
 

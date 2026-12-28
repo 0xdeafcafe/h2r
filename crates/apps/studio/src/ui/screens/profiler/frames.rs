@@ -8,22 +8,19 @@ use perf_recording::bars::Laid;
 use perf_recording::costs::{Beside, Kind, Lane};
 use perf_recording::Recording;
 
-use super::{ms, words_row};
+use super::{ms, paint_words, words_row};
 use crate::app::profiler::{Jump, Shown, Told, View};
 use crate::app::{Action, App};
 use crate::ui::interact;
 use crate::ui::kit::chart::{self, Bar, Chart, Rule};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Timeline, Track};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, ink, size, space};
-use crate::ui::kit::{bar, feedback, row, tabs, touch};
+use crate::ui::kit::{bar, feedback, row, tabs};
 use crate::ui::shell::Cx;
-
-const STRIP_H: f32 = 144.0;
-const GPU_H: f32 = 84.0;
-const THREADS_H: f32 = 136.0;
 
 const KINDS: [(&str, &str); 6] = [
     ("Threads", "The parts of the frame, by the thread that runs them"),
@@ -77,6 +74,25 @@ fn facts(told: &Told, name: &str) -> String {
     let Some(s) = &told.spread else { return String::new() };
     let change = told.was.as_ref().map(|before| format!("    {:+.2} ms", s.mean - before.mean)).unwrap_or_default();
     format!("{name}    {:.0} fps    Mean {:.2} ms{change}", s.fps(), s.mean)
+}
+
+fn summary(ui: &Ui, area: Area, told: &Told, name: &str) {
+    let text = facts(told, name);
+    let over = format!("Over {} ms", ms(told.key.line.ms()));
+    let labels = [("Game", t::LINK), (over.as_str(), t::GOLD), ("Hitch", t::ERROR)];
+    let widths = labels.map(|(label, _)| ui.calc_text_size(label)[0].ceil());
+    let key_width = widths.iter().sum::<f32>() + (labels.len() - 1) as f32 * space::EDGE;
+    let inner = area.pad(Pad::sides(space::EDGE, 0.0));
+    if inner.width() < ui.calc_text_size(&text)[0] + key_width + space::EDGE {
+        return paint_words(ui, inner, &text, t::TEXT);
+    }
+    let mut dock = Dock::new(ui, inner);
+    dock.gap(space::EDGE);
+    let key = dock.cut(Edge::Right, Len::Is(key_width));
+    paint_words(ui, dock.rest(), &text, t::TEXT);
+    for (cell, (label, colour)) in key.columns(&widths.map(Len::Is), space::EDGE).into_iter().zip(labels) {
+        paint_words(ui, cell, label, colour);
+    }
 }
 
 /// The picked frame's bars as the timeline draws them. Times go to it in
@@ -155,38 +171,22 @@ impl Frames {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
+        let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let told = cx.app.profiler.told();
         self.make(cx.app, &told);
         let name = match &cx.app.profiler.shown {
             Shown::Kept(id) => cx.app.profiler.files.entry(id).map_or("Recording", |e| e.head.name.as_str()),
             Shown::Live => "The running game",
         };
-        let summary = facts(&told, name);
-        let over = format!("Over {} ms", ms(told.key.line.ms()));
-        let labels = [("Game", t::LINK), (over.as_str(), t::GOLD), ("Hitch", t::ERROR)];
-        let mut right = x + w - space::EDGE;
-        let widths = labels.map(|(label, _)| ui.calc_text_size(label)[0].ceil());
-        let key = widths.iter().sum::<f32>() + labels.len() as f32 * space::EDGE;
-        if w >= ui.calc_text_size(&summary)[0] + key + 2.0 * space::EDGE {
-            for ((label, colour), width) in labels.into_iter().zip(widths).rev() {
-                right -= width;
-                touch::text(ui, &crate::theme::paint(), right, y, size::BAND, width, colour, label);
-                right -= space::EDGE;
-            }
-        }
-        words_row(ui, &summary, t::TEXT, w);
-        self.strips(cx, &told, w, h);
+        dock.top(size::BAND, |bar| summary(ui, bar, &told, name));
+        self.strips(cx, &told, &mut dock);
         let laid = self.picked.as_ref().and_then(|p| p.laid.as_ref()).is_some();
         if laid {
-            let left = y + h - ui.cursor_screen_pos()[1];
-            self.threads(cx, w, left);
+            self.threads(cx, dock.rest());
+        } else if cx.app.profiler.picked.is_none() {
+            dock.top(size::BAND, |band| words_row(ui, band, "Pick a frame to see where its time went.", t::DIM));
         }
-        if !laid && cx.app.profiler.picked.is_none() {
-            words_row(ui, "Pick a frame to see where its time went.", t::DIM, w);
-        }
-        touch::end_at(ui, [x, y + h]);
     }
 
     /// Make what is drawn of the recording, if it is not of `told` already.
@@ -220,10 +220,8 @@ impl Frames {
         }
     }
 
-    fn strips(&mut self, cx: &mut Cx<'_, '_>, told: &Told, w: f32, height: f32) {
+    fn strips(&mut self, cx: &mut Cx<'_, '_>, told: &Told, dock: &mut Dock<'_>) {
         let has_pick = cx.app.profiler.picked.is_some();
-        let strip_h = if has_pick { STRIP_H.min(height * 0.35) } else { height * 0.49 }.max(size::BAND);
-        let gpu_h = GPU_H.min(height * 0.20).max(size::BAND);
         let ui = cx.ui;
         let Some(strip) = &self.strip else { return };
         let (line, other) = (told.key.line, if told.key.line.fps() == 120 { 60 } else { 120 });
@@ -242,17 +240,24 @@ impl Frames {
             colour: t::LINK,
             picks: true,
         };
-        let hit = chart.show(ui, [w, strip_h], cx.app.profiler.picked);
-        chart.picked_time(ui, &hit, cx.app.profiler.picked);
-        if let Some(n) = hit.picked.filter(|_| ui.is_mouse_down(MouseButton::Left)) {
-            cx.app.profiler.pick(Some(n));
-        }
+        let strip_size = if has_pick {
+            Len::Part { share: 0.35, least: size::BAND, most: size::LIST_SIDE_MIN }
+        } else {
+            Len::Part { share: 0.49, least: size::BAND, most: f32::MAX }
+        };
+        dock.cut(Edge::Top, strip_size).draw(ui, |area| {
+            let hit = chart.show(ui, area.size(), cx.app.profiler.picked);
+            chart.picked_time(ui, &hit, cx.app.profiler.picked);
+            if let Some(n) = hit.picked.filter(|_| ui.is_mouse_down(MouseButton::Left)) {
+                cx.app.profiler.pick(Some(n));
+            }
+        });
         let words = match (&told.gpu, cx.app.profiler.showing().and_then(|r| r.no_gpu.as_deref())) {
             (Some(s), _) => format!("GPU · {} frames, counted separately    Mean {} ms    Longest {} ms", s.frames, ms(s.mean), ms(s.max)),
             (None, Some(why)) => format!("No GPU times: {}", crate::plain::told(why)),
             (None, None) => "No frame has been timed on the GPU yet".to_owned(),
         };
-        words_row(ui, &words, t::LABEL, w);
+        dock.top(size::BAND, |bar| words_row(ui, bar, &words, t::LABEL));
         if strip.gpu.is_empty() {
             return;
         }
@@ -266,12 +271,14 @@ impl Frames {
             colour: t::OK,
             picks: false,
         };
-        chart.show(ui, [w, gpu_h], None);
+        dock.cut(Edge::Top, Len::Part { share: 0.20, least: size::BAND, most: size::LEVEL_PICTURE })
+            .draw(ui, |area| chart.show(ui, area.size(), None));
     }
 
     /// The picked frame, by thread.
-    fn threads(&mut self, cx: &mut Cx<'_, '_>, w: f32, left: f32) {
+    fn threads(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
+        let mut dock = Dock::new(ui, area);
         let Some((number, laid)) = self.picked.as_ref().and_then(|p| Some((p.number, p.laid.as_ref()?))) else { return };
         let how = if laid.placed { "Each bar is where it ran" } else { "Durations laid end to end within each row" };
         let picked = self.span.picked.iter().find_map(|item| match item {
@@ -280,9 +287,8 @@ impl Frames {
         });
         let duration = cx.app.profiler.showing().and_then(|r| r.frame(number)).map(|f| format!(" · {} ms", ms(f.ms))).unwrap_or_default();
         let heading = picked.map_or_else(|| format!("Frame {number}{duration}    {how}"), |clip| format!("{} · {:.2} ms    {how}", clip.name, clip.ms));
-        words_row(ui, &heading, t::LABEL, w);
+        dock.top(size::BAND, |bar| words_row(ui, bar, &heading, t::LABEL));
         let tracks = tracks(laid);
-        let room = [w, THREADS_H.min(left - size::BAND).max(size::RULER + size::TRACK)];
         let timeline = Timeline {
             id: "profiler-threads",
             length: (laid.length / 1000.0) as f32,
@@ -295,46 +301,51 @@ impl Frames {
             takes: None,
             off: None,
         };
-        let [x, y] = ui.cursor_screen_pos();
-        let mut to = None;
-        for hit in timeline.show(ui, room, &mut self.span) {
-            // Nothing in it moves: a picked bar is said in the Frame pane,
-            // and one opened goes to what it was given.
-            if let Hit::Open(Item::Clip(id)) = hit {
-                to = bar_of(laid, id).and_then(|b| b.given.iter().find(|(k, w)| crate::app::profiler::object_argument(k, w))).map(|(_, word)| word.clone());
+        dock.top(size::FACT_LABEL[1], |area| {
+            if area.height() < size::RULER + size::TRACK {
+                return;
             }
-        }
-        if let Some(object) = to {
-            cx.app.profiler.jump = Some(Jump { object, tag: false });
-        }
-        touch::end_at(ui, [x, y + room[1]]);
+            let mut to = None;
+            for hit in timeline.show(ui, area.size(), &mut self.span) {
+                // Nothing in it moves: a picked bar is said in the Frame pane,
+                // and one opened goes to what it was given.
+                if let Hit::Open(Item::Clip(id)) = hit {
+                    to = bar_of(laid, id).and_then(|b| b.given.iter().find(|(k, w)| crate::app::profiler::object_argument(k, w))).map(|(_, word)| word.clone());
+                }
+            }
+            if let Some(object) = to {
+                cx.app.profiler.jump = Some(Jump { object, tag: false });
+            }
+        });
     }
 
     pub(super) fn costs(&mut self, cx: &mut Cx<'_, '_>) {
-        let [w, h] = cx.room;
         let told = cx.app.profiler.told();
         let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let kind = cx.app.profiler.list();
         let on = Kind::ALL.iter().position(|k| *k == kind).unwrap_or(0);
         let reference = told.key.against.as_deref().and_then(|id| cx.app.profiler.files.entry(id))
             .map(|entry| entry.head.name.clone());
         let against = reference.as_ref().map(|name| format!("Compared with {name}")).unwrap_or_default();
         let right_w = ui.calc_text_size(&against)[0].ceil();
-        let show_ref = !against.is_empty() && w >= tabs::switch_width(ui, &KINDS) + right_w + 2.0 * space::EDGE;
-        bar::pane_tools(ui, w, if show_ref { right_w } else { 0.0 }, |end| match end {
-            bar::End::Left => {
-                if let Some(n) = tabs::switch(ui, "profiler-kind", &KINDS, on) {
-                    cx.app.profiler.kind = Some(Kind::ALL[n]);
-                    self.cost = None;
+        dock.top(size::PANE_TOOLS, |tools| {
+            let inner = tools.pad(Pad::sides(space::EDGE, 0.0));
+            let show_ref = !against.is_empty() && inner.width() >= tabs::switch_width(ui, &KINDS) + right_w;
+            bar::pane_tools(ui, tools.width(), if show_ref { right_w } else { 0.0 }, |end| match end {
+                bar::End::Left => {
+                    if let Some(n) = tabs::switch(ui, "profiler-kind", &KINDS, on) {
+                        cx.app.profiler.kind = Some(Kind::ALL[n]);
+                        self.cost = None;
+                    }
                 }
-            }
-            bar::End::Right if show_ref => bar::said(ui, &against),
-            bar::End::Right => {}
+                bar::End::Right if show_ref => bar::said(ui, &against),
+                bar::End::Right => {}
+            });
         });
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
         if told.costs.is_empty() {
             let why = told.lacks.as_deref().unwrap_or("Nothing here took any time");
-            feedback::empty(ui, "profiler-no-costs", Icon::Profile, "Nothing to list", why, None, room);
+            dock.fill(|area| feedback::empty(ui, "profiler-no-costs", Icon::Profile, "Nothing to list", why, None, area.size()));
             return;
         }
         let label = match kind {
@@ -346,25 +357,26 @@ impl Frames {
         };
         let reference = reference.as_deref().unwrap_or("Reference");
         let comparing = told.key.against.is_some();
+        let all = [(label, 0.0), ("Of", 0.0), ("Mean, ms", size::LABEL_W), ("Longest, ms", size::DIALOG_LABEL), (reference, size::LABEL_W), ("Change", size::LABEL_W), ("Difference in ms", size::LEVEL_CARD)];
+        let wide = all[2..].iter().map(|(_, width)| width).sum::<f32>() + size::FORM_VALUE_MIN;
         let visible = [0, 2, 4, 5, 6, 3].into_iter()
-            .filter(|&n| n <= 3 || (comparing && (n != 6 || w >= 680.0))).collect::<Vec<_>>();
-        let all = [(label, 0.0), ("Of", 0.0), ("Mean, ms", 108.0), ("Longest, ms", 112.0), (reference, 108.0), ("Change", 104.0), ("Difference in ms", 172.0)];
+            .filter(|&n| n <= 3 || (comparing && (n != 6 || cx.room[0] >= wide))).collect::<Vec<_>>();
         let columns = visible.iter().map(|&n| {
             let (title, width) = all[n];
             row::Column { title, width, right: n != 0 && n != 6 }
         }).collect::<Vec<_>>();
         let sorted = self.sorted.and_then(|(by, down)| visible.iter().position(|&n| by == n).map(|i| (i, down)));
-        if let Some(by) = row::table_head(ui, "profiler-costs", &columns, sorted) {
+        if let Some(by) = dock.top(size::BAND, |_| row::table_head(ui, "profiler-costs", &columns, sorted)).flatten() {
             row::sort_by(&mut self.sorted, visible[by]);
         }
         let mut rows: Vec<&Beside> = told.costs.iter().collect();
         let maximum = rows.iter().filter_map(|b| b.change()).map(f64::abs).fold(0.0, f64::max);
         order(&mut rows, self.sorted.filter(|(n, _)| *n == 1 || visible.contains(n)));
-        touch::scroll(ui, "##profiler-cost-rows", [w, (room[1] - size::BAND).max(1.0)], || {
+        dock.rest().scroll(ui, "##profiler-cost-rows", |column| column.put(|_| {
             for b in rows {
                 self.cost_row(cx, b, &columns, &visible, maximum);
             }
-        });
+        }));
     }
 
     fn cost_row(&mut self, cx: &mut Cx<'_, '_>, b: &Beside, columns: &[row::Column<'_>], visible: &[usize], maximum: f64) {
