@@ -10,6 +10,7 @@ use super::{Button, Step, Walk, walk, world::point};
 use crate::app::{App, Doc, bsp_build::{BuildOp, Way}, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
 use crate::app::bsp_edit::properties::{self, Palette};
 
+mod inspect;
 mod ops;
 mod wall;
 use wall::Wall;

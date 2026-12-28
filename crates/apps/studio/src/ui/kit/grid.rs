@@ -91,6 +91,9 @@ pub(crate) struct Cell {
     pub takes: Takes,
     /// Its number, which is its note, or its words when it has no note.
     pub slides: Option<Slide>,
+    /// It can be dragged by its words onto another cell of its row that has
+    /// this too ([`GridHit::Carried`]).
+    pub carries: bool,
     /// It has no number yet and takes one: typing it is answered as in a
     /// cell with one.
     pub numbers: bool,
@@ -132,6 +135,8 @@ pub(crate) enum GridHit {
     Chose(usize),
     /// A number was dragged to this, and let go.
     Slid(f32),
+    /// The cursor's cell was dragged onto this one of its row.
+    Carried(Spot),
     /// A heading was pressed.
     Head(usize),
     Renamed(usize, String),
@@ -151,6 +156,8 @@ struct Press {
     opens: bool,
     /// It took hold of the cell's number.
     slides: Option<([f32; 2], f32, f32)>,
+    /// It took hold of a cell that goes to another.
+    carries: bool,
     moved: bool,
 }
 
@@ -204,6 +211,8 @@ pub(crate) struct Cells {
     go: bool,
     press: Option<Press>,
     sweep: Option<Drag<GridPick>>,
+    /// The cell a dragged one would go to.
+    lands: Option<Spot>,
     /// The number of the drag under way.
     now: Option<f32>,
     typing: Option<Typing>,
@@ -939,6 +948,7 @@ impl Grid<'_> {
         let (paint, mut hit) = self.sweep(ui, state, view, [x, y], lefts, held);
         let (cursor, across) = ((!state.head).then_some(state.at), state.across);
         let far = cursor.map(|c| c.row).filter(|r| !(first..last).contains(r));
+        state.lands = None;
         let dl = theme::paint();
         for row in (first..last).chain(far) {
             let at = [x, y + row as f32 * row_h];
@@ -952,7 +962,7 @@ impl Grid<'_> {
                     .or(hit.take());
             });
         }
-        if let Some(before) = before && !state.press.is_some_and(|p| p.slides.is_some()) && state.sweep.is_none() {
+        if let Some(before) = before && !state.press.is_some_and(|p| p.slides.is_some() || p.carries) && state.sweep.is_none() {
             let point = grid_point(ui.io().mouse_pos(), [x, y], held, across);
             state.sweep = Some(Drag::new(ui, point, before));
         }
@@ -1120,6 +1130,17 @@ impl Grid<'_> {
         }
         part.ring(ui, &dl, lit);
 
+        if let Some(press) = state.press.filter(|p| p.carries && p.moved && p.spot.row == spot.row && !disabled) {
+            let [mx, my] = ui.io().mouse_pos();
+            if press.spot == spot {
+                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::Hand));
+            } else if cell.carries && (x..b[0]).contains(&mx) && (y..b[1]).contains(&my) {
+                fill(&dl, [x, y], b, theme::faded(t::LINK, 0.4));
+                line(&dl, [x, y], b, t::GOLD);
+                state.lands = Some(spot);
+            }
+        }
+
         if is {
             *on = Some(part);
         }
@@ -1141,6 +1162,7 @@ impl Grid<'_> {
                     && state.list.is_none()
                     && ((is && state.alone()) || (arrow && from >= b[0] - space::edge() - MARK)),
                 slides: slides.map(|s| (s.ends, s.value, s.step)),
+                carries: slides.is_none() && cell.carries && !disabled && mode == Mode::Replace,
                 moved: false,
             });
             if mode == Mode::Toggle && state.press.is_some_and(|p| p.slides.is_none()) {
@@ -1309,6 +1331,9 @@ impl Grid<'_> {
                 .slides
                 .filter(|(_, from, _)| *from != now)
                 .map(|_| GridHit::Slid(now));
+        }
+        if press.carries && press.moved {
+            return state.lands.take().map(GridHit::Carried);
         }
         if press.opens && !press.moved && state.at == press.spot {
             self.open(state, None);

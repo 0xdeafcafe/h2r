@@ -20,7 +20,7 @@ const SAME_AT: f32 = 8192.0;
 /// Squares of [`checker`] along the shorter side of the picture.
 const SQUARES: u32 = 16;
 /// A stretch of this much, or of one over it, has the strongest colour.
-const MOST_STRETCH: f32 = 4.0;
+pub(crate) const MOST_STRETCH: f32 = 4.0;
 
 /// What the caller calls a face.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]

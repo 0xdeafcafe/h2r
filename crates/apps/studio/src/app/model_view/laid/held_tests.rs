@@ -62,15 +62,18 @@ fn pieces_are_made_as_sharp_as_each_other() {
     }
     let laid = Laid::new(&piece, 0, Tile::default(), [128, 128]);
     let wide = |to: &[(super::held::Held, Map)]| -> Vec<f32> { to.iter().map(|(h, map)| h.size()[0] * map.0[0][0]).collect() };
-    let all = wide(&laid.evened(&[]).unwrap());
+    let all = wide(&laid.evened(&[], 1.0).unwrap());
     assert!((all[0] - all[1]).abs() < 0.5, "{all:?}");
     let small = (0..4).find(|n| laid.survey().row(laid.piece_of(*n).unwrap()).unwrap().1.sharp < 1.0).unwrap();
-    let one = wide(&laid.evened(&[small]).unwrap());
+    let one = wide(&laid.evened(&[small], 1.0).unwrap());
     let (least, most) = (one[0].min(one[1]), one[0].max(one[1]));
     assert!(most / least < 4.0 && most / least > 1.05, "one alone comes to the usual: {one:?}");
+    let half = wide(&laid.evened(&[small], 0.5).unwrap());
+    let less = half[0].max(half[1]) / half[0].min(half[1]);
+    assert!((less / (most / least) - 2.0).abs() < 0.1, "asked for half the usual, it is half as wide: {half:?}");
     let packed = wide(&laid.packed().unwrap());
     assert!((packed[0] / packed[1] - 4.0).abs() < 0.05 || (packed[1] / packed[0] - 4.0).abs() < 0.05, "{packed:?}");
-    assert!(Laid::new(&super::tests::piece(), 0, Tile::default(), [64, 32]).evened(&[]).is_err(), "one piece is as sharp as itself");
+    assert!(Laid::new(&super::tests::piece(), 0, Tile::default(), [64, 32]).evened(&[], 1.0).is_err(), "one piece is as sharp as itself");
 }
 
 #[test]

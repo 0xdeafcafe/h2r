@@ -4,6 +4,7 @@
 use map::{FourCC, TagId};
 use serde_json::json;
 
+use super::drives::same_list;
 use super::{Setup, named, set};
 #[cfg(feature = "native")]
 use crate::app::forge_mode::HIDDEN;
@@ -134,6 +135,24 @@ impl App {
             None => tag_structure::list(doc, tag, "seats").ok().filter(|l| l.count > 0).map(|l| l.count.to_string()),
         };
         wants(group).iter().map(|what| Need { what: *what, has: has(*what) }).collect()
+    }
+
+    /// The thing `tag` was made from, where it still has `need` as that
+    /// does: the same tag, or the same seats. A vehicle with nothing to move
+    /// by yet has how another drives.
+    pub(crate) fn need_from(&self, tag: TagId, need: &Need) -> Option<TagId> {
+        let doc = self.shown_tags();
+        let from = doc.copied(tag).map(|c| c.like).filter(|id| *id != tag && doc.tag(*id).is_some());
+        let Some((path, _)) = need.what.field() else {
+            let from = from.filter(|_| need.has.is_some())?;
+            return same_list(doc, tag, from, "seats").then_some(from);
+        };
+        if need.has.is_none() {
+            return (need.what == What::Moves).then(|| self.drives_like(tag)).flatten();
+        }
+        let of = |id: TagId| named(doc, self.model_of(id)?, path);
+        // A copied model names the same tags, or copies of them.
+        from.filter(|from| of(tag).zip(of(*from)).is_some_and(|(mine, theirs)| mine == theirs || doc.root_like(mine) == theirs))
     }
 
     /// Why nothing of a model can be changed: it is not the open level's, or

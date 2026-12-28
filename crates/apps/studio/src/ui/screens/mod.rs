@@ -75,7 +75,7 @@ mod profiler;
 mod rig;
 /// The browser build has no game of its own to look into.
 #[cfg(feature = "native")]
-mod running;
+pub(in crate::ui) mod running;
 mod script;
 mod settings;
 pub(in crate::ui) mod setup;

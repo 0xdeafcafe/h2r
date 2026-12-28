@@ -41,6 +41,7 @@ mod inspect {
     use crate::ui::kit::icon::Icon;
     use crate::ui::shell::Status;
 
+    #[derive(Default)]
     pub(crate) struct Tool;
     impl super::screens::world::Hand for Tool {
         fn tool(&self) -> WorldTool { WorldTool::Inspect }

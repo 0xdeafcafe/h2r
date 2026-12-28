@@ -11,6 +11,7 @@ use super::tag_fields::resolve;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::edit_lines::tag_ref;
+use crate::app::tag_api::lookup;
 use crate::app::frame::plural;
 use crate::app::model_view::laid::{Laid, Made, Sheet, others};
 use crate::app::model_view::laid::points::project::Seen;
@@ -36,8 +37,8 @@ const READ: MethodDef = def(
 
 const SET: MethodDef = def(
     m::MODEL_WRAP_SET,
-    "Changes how the pictures of one of a model's materials lie on it, as one step of Undo with what it paints, which doc.undo {\"doc\":\"model\"} takes back. material and picture are as in model.wrap.read, and faces its numbers for them; whole takes every piece one of them is in. corners instead moves, turns or sizes points alone, each as [face, corner from 0 to 2]: every face of the piece that has the point there stretches after it. op: move by [across,down] pixels; turn by degrees, clockwise, and size by [across,down] times, about the middle of them; mirror, left to right; straighten, the least turn that lines their longest side up; flat, laid out again from the model as sharp as the rest; own, to room nothing lies on; pack, every piece of the material beside the others and beside what the model's other materials show on the same picture, at the size they are (it takes no faces). When that has no room it is refused, saying how wide they would be there and on a picture of the material's own (op picture, then pack); smaller true packs them all the same; even, the same with the pieces faces are of made as sharp as usual there, or all of them with no faces; cut, along the sides that go from corners to the next corner of their faces, so what is cut off is a piece of its own though nothing moves yet; join, the smaller piece laid along the larger at those sides, where both are one edge of the model. pin, corners stay where they are, or may move again when all of them are pinned: flat brings what it lays out to them; ahead, sides and round lay faces out as they are seen: from where they look to, each from the side it looks to, or all round. picture, with nothing but material: a copy of each picture that lies on it once and that other models or other materials of this one show, as it is painted, that it alone shows; refused while its material is on another model or the level, but for the other of a weapon's two models, which shows the copy too. match, with nothing but tag: the other of a weapon's two models (model.wrap.read's two) is laid as the one that shows is, where that was moved since the level was opened, and the pictures stay. A cut nothing was moved at, and pins, are kept while the level is open. Every picture of the material lies the same way. paint (default true) takes what is painted along: what the faces showed is painted where they go, on every picture they share, in the same step, with room rings of pixels round it (0 to 16, default 2), and what other faces of the model show is not painted over; false, and they show what is painted where they go. faces are what they are called after it, and said what there is to know of the pictures: one that repeats is not painted, and pixels others show are left. Refused when a picture can't be painted and paint is not false. Refused for a shape in a file every level shares, and with no level open to edit",
-    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","faces?":"[integer]","whole?":"bool","corners?":"[[integer,integer]]","op":"move|turn|size|mirror|straighten|flat|own|pack|even|cut|join|pin|ahead|sides|round|picture|match","by?":"number or [number,number]","smaller?":"bool","paint?":"bool","room?":"integer"}"#,
+    "Changes how the pictures of one of a model's materials lie on it, as one step of Undo with what it paints, which doc.undo {\"doc\":\"model\"} takes back. material and picture are as in model.wrap.read, and faces its numbers for them; whole takes every piece one of them is in. corners instead moves, turns or sizes points alone, each as [face, corner from 0 to 2]: every face of the piece that has the point there stretches after it. op: move by [across,down] pixels; turn by degrees, clockwise, and size by [across,down] times, about the middle of them; mirror, left to right; straighten, the least turn that lines their longest side up; flat, laid out again from the model as sharp as the rest; own, to room nothing lies on; pack, every piece of the material beside the others and beside what the model's other materials show on the same picture, at the size they are (it takes no faces). When that has no room it is refused, saying how wide they would be there and on a picture of the material's own (op picture, then pack); smaller true packs them all the same; even, the same with the pieces faces are of made as sharp as usual there, or by times that (0.1 to 4), or all of them with no faces; cut, along the sides that go from corners to the next corner of their faces, so what is cut off is a piece of its own though nothing moves yet; join, the smaller piece laid along the larger at those sides, where both are one edge of the model. pin, corners stay where they are, or may move again when all of them are pinned: flat brings what it lays out to them; ahead, sides and round lay faces out as they are seen: from where they look to, each from the side it looks to, or all round. picture, with nothing but material: a copy of each picture that lies on it once and that other models or other materials of this one show, as it is painted, that it alone shows; refused while its material is on another model or the level, but for the other of a weapon's two models, which shows the copy too. wear, with material, picture and bitmap: the material shows that bitmap where it shows picture, and so does all that has the material. match, with nothing but tag: the other of a weapon's two models (model.wrap.read's two) is laid as the one that shows is, where that was moved since the level was opened, and the pictures stay. A cut nothing was moved at, and pins, are kept while the level is open. Every picture of the material lies the same way. paint (default true) takes what is painted along: what the faces showed is painted where they go, on every picture they share, in the same step, with room rings of pixels round it (0 to 16, default 2), and what other faces of the model show is not painted over; false, and they show what is painted where they go. faces are what they are called after it, and said what there is to know of the pictures: one that repeats is not painted, and pixels others show are left. Refused when a picture can't be painted and paint is not false. Refused for a shape in a file every level shares, and with no level open to edit",
+    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","faces?":"[integer]","whole?":"bool","corners?":"[[integer,integer]]","op":"move|turn|size|mirror|straighten|flat|own|pack|even|cut|join|pin|ahead|sides|round|picture|wear|match","bitmap?":"string (bitm)","by?":"number or [number,number]","smaller?":"bool","paint?":"bool","room?":"integer"}"#,
     r#"{"faces":"[integer]","said":"[string]"}"#,
     r#"{"tag":"bipd:invented\\stickman","faces":[0],"op":"flat"}"#,
 );
@@ -77,14 +78,20 @@ fn op(p: &P, wearing: crate::app::model_view::bench::Wearing) -> Result<WrapOp, 
         "flat" => wearing.flat(),
         "own" => WrapOp::Own,
         "pack" => WrapOp::Pack,
-        "even" => WrapOp::Even,
+        "even" => {
+            let sharp = one().unwrap_or(1.0);
+            if !(0.1..=4.0).contains(&sharp) {
+                return Err(invalid("by: how sharp beside the usual, 0.1 to 4"));
+            }
+            WrapOp::Even(sharp)
+        }
         "cut" => WrapOp::Cut,
         "join" => WrapOp::Join,
         "pin" => WrapOp::Pin,
         "ahead" => WrapOp::Lay(Seen::Ahead),
         "sides" => WrapOp::Lay(Seen::Sides),
         "round" => WrapOp::Lay(Seen::Round),
-        _ => return Err(invalid("op: move, turn, size, mirror, straighten, flat, own, pack, even, cut, join, pin, ahead, sides, round, picture or match")),
+        _ => return Err(invalid("op: move, turn, size, mirror, straighten, flat, own, pack, even, cut, join, pin, ahead, sides, round, picture, wear or match")),
     })
 }
 
@@ -120,6 +127,21 @@ fn own_picture(app: &mut App, p: &P) -> Reply {
     Ok(json!({ "faces": [], "said": [format!("It has {} of its own", plural(many, "picture", "pictures"))] }))
 }
 
+/// Has one of the materials show another bitmap.
+fn wear(app: &mut App, p: &P) -> Reply {
+    if let Some(name) = ["faces", "whole", "corners", "by", "smaller", "paint", "room"].into_iter().find(|name| p.get(name).is_some()) {
+        return Err(err(code::INVALID_PARAMS, format!("{name}: wear is about the whole material")));
+    }
+    let want = json!(p.str("bitmap")?);
+    let bitmap = lookup(app.shown_tags(), &want).map_err(|e| err(code::INVALID_PARAMS, format!("bitmap: {e}")))?;
+    let Of { materials, laid, picture, .. } = one_of(app, p)?;
+    let made = laid.and_then(|laid| materials.iter().find(|m| m.material == laid.material));
+    let sheet = made.and_then(|m| Some((m, m.sheets.iter().find(|s| Some(&s.name) == picture.as_ref())?)));
+    let (made, sheet) = sheet.ok_or_else(|| err(code::REFUSED, "the material wears no picture there"))?;
+    app.wear_picture(made, sheet, bitmap).map_err(|why| err(code::REFUSED, why))?;
+    Ok(json!({ "faces": [], "said": ["All with the material wear it"] }))
+}
+
 /// Lays the other model of a weapon as the one that shows is laid.
 fn match_other(app: &mut App, p: &P) -> Reply {
     if let Some(name) = ["material", "picture", "faces", "whole", "corners", "by", "smaller", "paint", "room"].into_iter().find(|name| p.get(name).is_some()) {
@@ -141,6 +163,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     match p.str("op")? {
         "picture" => return own_picture(app, p),
         "match" => return match_other(app, p),
+        "wear" => return wear(app, p),
         _ => {}
     }
     let (op, paint) = (op(p, app.model_view.wearing)?, paint(p)?);

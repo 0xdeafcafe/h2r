@@ -120,6 +120,6 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(super::marks::Marks::decal()));
     all.push(Box::new(super::camera::Camera::default()));
     all.push(Box::new(super::measure::Measure::default()));
-    all.push(Box::new(crate::ui::inspect::Tool));
+    all.push(Box::new(crate::ui::inspect::Tool::default()));
     all
 }

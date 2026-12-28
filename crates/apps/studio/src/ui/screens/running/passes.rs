@@ -19,10 +19,10 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::live;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::{self, Column};
+use crate::ui::kit::row::{self, ChoiceRow, Column};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::bar;
+use crate::ui::kit::{bar, tabs};
 use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::{button, fact, words_in};
 use crate::ui::shell::Cx;
@@ -93,8 +93,15 @@ fn set(cx: &mut Cx<'_, '_>, id: &str, mode: &str) {
     }
 }
 
+/// A pass beside a pick: how it ran and the choice of what is drawn.
+const SHOWS: [(&str, &str, &str); 3] = [
+    ("On", "on", "Draws the pass as the game does"),
+    ("Off", "off", "Leaves the pass out of the game's picture"),
+    ("Solo", "solo", "Draws the pass alone"),
+];
+
 #[derive(Default)]
-pub(super) struct Passes {
+pub(in crate::ui) struct Passes {
     rows: Vec<Row>,
     session: Option<u64>,
     read_at: Option<Instant>,
@@ -114,7 +121,7 @@ impl Passes {
     }
 
     /// How many are not as the game draws them itself.
-    pub(super) fn turned(&self) -> usize {
+    pub(in crate::ui) fn turned(&self) -> usize {
         self.held.len()
     }
 
@@ -140,7 +147,7 @@ impl Passes {
         }
     }
 
-    pub(super) fn reset(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(in crate::ui) fn reset(&mut self, cx: &mut Cx<'_, '_>) {
         if !self.current(cx) || self.held.is_empty() {
             return;
         }
@@ -182,13 +189,84 @@ impl Passes {
                 Some(why) => cx.app.info(why),
                 None => {
                     let id = r.id.clone();
-                    let previous = self.held.get(&id).map_or("on", String::as_str);
-                    let mode = if previous == mode { "on" } else { mode };
-                    self.undo.push(Switches::from([(id.clone(), previous.to_owned())]));
-                    set(cx, &id, mode);
-                    self.remember(id, mode);
+                    let mode = if self.mode(&id) == mode { "on" } else { mode };
+                    self.put(cx, id, mode);
                 }
             },
+        }
+    }
+
+    /// What `id` itself was asked, whatever its group was.
+    fn mode(&self, id: &str) -> &str {
+        self.held.get(id).map_or("on", String::as_str)
+    }
+
+    fn put(&mut self, cx: &mut Cx<'_, '_>, id: String, mode: &str) {
+        self.undo.push(Switches::from([(id.clone(), self.mode(&id).to_owned())]));
+        set(cx, &id, mode);
+        self.remember(id, mode);
+    }
+
+    /// Beside a pick in Inspect: every pass group of the last frame, each
+    /// On, Off or Solo. `area` is what is left below the pane's own tools.
+    pub(in crate::ui) fn layers(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
+        let ui = cx.ui;
+        if cx.app.pairing.engine_live.session_key().is_none() {
+            self.forget();
+            area.draw(ui, |body| feedback::empty(ui, "inspect-no-passes", Icon::Layers, "No game is running",
+                "Play the level to turn its passes off or draw one alone.", None, body.size()));
+            return;
+        }
+        let said: Vec<_> = self.refresh(cx).into_iter().filter(|(level, _)| *level == Level::Warning).collect();
+        let mut dock = Dock::new(ui, area);
+        if !said.is_empty() {
+            dock.top(live::NOTE, |_| live::note(ui, "inspect-passes-said", &said));
+        }
+        if !self.rows.iter().any(|r| r.kind == RowKind::Group) {
+            let words = if cx.studio.play.play.render_passes_offered() {
+                "Waiting for a frame"
+            } else {
+                "This game does not report passes"
+            };
+            dock.fill(|body| feedback::empty(ui, "inspect-no-groups", Icon::Layers, words, "", None, body.size()));
+            return;
+        }
+        let names = SHOWS.map(|(name, _, _)| name);
+        let tips = SHOWS.map(|(_, _, does)| does);
+        let wide = tabs::switch_width(ui, &names.map(|name| (name, "")));
+        let columns = [
+            Column { title: "Pass", width: 0.0, right: false },
+            Column { title: "Last frame", width: size::FORM_INLINE_MIN, right: false },
+            Column { title: "Show", width: wide, right: false },
+        ];
+        dock.top(size::BAND, |_| row::table_head(ui, "inspect-passes", &columns, None));
+        let mut asked = None;
+        dock.rest().scroll(ui, "##inspect-passes", |column| column.put(|_| {
+            for r in self.rows.iter().filter(|r| r.kind == RowKind::Group) {
+                let id = format!("inspect-pass-{}", r.id);
+                let line = ChoiceRow {
+                    icon: Icon::Layers,
+                    columns: &columns,
+                    cells: &[&*r.label, result(r), ""],
+                    at: 2,
+                    asks: false,
+                    selected: self.picked.as_ref() == Some(&r.id),
+                    focused: cx.focused,
+                };
+                let was = SHOWS.iter().position(|(_, mode, _)| *mode == self.mode(&r.id)).unwrap_or_default();
+                let on = line.show(ui, &id, |_, _| {
+                    let off = [fixed(r); SHOWS.len()];
+                    if let Some(n) = tabs::segmented_all(ui, &names, &tips, &off, &format!("{id}-show"), was).filter(|&n| n != was) {
+                        asked = Some((r.id.clone(), SHOWS[n].1));
+                    }
+                });
+                if on.clicked {
+                    self.picked = Some(r.id.clone());
+                }
+            }
+        }));
+        if let Some((id, mode)) = asked {
+            self.put(cx, id, mode);
         }
     }
 

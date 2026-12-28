@@ -36,7 +36,7 @@ use crate::app::{Action, App, Doc};
 
 pub(super) const PART_W: f32 = size::LOOKS_PART;
 pub(super) const HEALTH_W: f32 = size::MODEL_OPTION;
-const LOOK_W: f32 = size::FORM_INLINE_MIN;
+pub(super) const LOOK_W: f32 = size::FORM_INLINE_MIN;
 const LOOK_ENDS: [f32; 2] = [size::DIALOG_BUTTON[0], size::LEFT.0];
 const COMPARE_W: f32 = size::LABEL_W;
 /// The columns before the looks.
@@ -606,9 +606,8 @@ fn holds(f: &Facts, lines: &[Line], s: Spot) -> Held {
     }
 }
 
-/// Puts each of `spots` on its cell: what looks wear in one step, what they
-/// carry and what parts hold in one each. A part that has not got the
-/// version keeps its own.
+/// Puts each of `spots` on its cell: all of it in one step, or none of it.
+/// A part that has not got the version keeps its own.
 fn put(cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lines: &[Line], spots: Vec<(Spot, Held)>) {
     let mut garments = Vec::new();
     let mut fits = Vec::new();
@@ -629,15 +628,27 @@ fn put(cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lines: &[Line], spots: V
             _ => {}
         }
     }
-    let nothing = garments.is_empty() && fits.is_empty() && shares.is_empty();
-    if !garments.is_empty() {
-        desk.edit(cx.app, f, SetupEdit::Dress(garments));
-    }
-    for fit in fits {
-        desk.edit(cx.app, f, fit);
-    }
-    if !shares.is_empty() {
-        desk.damage(cx.app, f, false, &shares);
+    let count = garments.len() + fits.len() + shares.len();
+    let nothing = count == 0;
+    if !nothing {
+        let done = cx.app.tag_step(format!("change {}", crate::app::frame::plural(count, "cell", "cells")), |app| {
+            if !garments.is_empty() {
+                app.model_setup_edit(f.tag, SetupEdit::Dress(garments))?;
+            }
+            for fit in fits {
+                app.model_setup_edit(f.tag, fit)?;
+            }
+            if !shares.is_empty() {
+                app.model_damage_edit(f.tag, None, false, &shares)?;
+            }
+            Ok(())
+        });
+        desk.fresh = None;
+        if let Err(why) = done {
+            desk.said(cx.app, &why);
+            return;
+        }
+        desk.refused = None;
     }
     lacks.dedup();
     if let Some(first) = lacks.first() {

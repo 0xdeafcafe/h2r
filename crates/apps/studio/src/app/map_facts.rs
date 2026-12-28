@@ -213,7 +213,7 @@ pub struct LevelCounts {
 impl App {
     /// With several structures, never report the first one's numbers while
     /// the editor is still finding the current one. Groups are keyed by tag.
-    fn inspected_structure(&mut self) -> Option<(u16, map::TagId)> {
+    pub(crate) fn inspected_structure(&mut self) -> Option<(u16, map::TagId)> {
         let bsps = self.scenario_bsps();
         let bsp = match bsps.as_slice() {
             [only] => only,

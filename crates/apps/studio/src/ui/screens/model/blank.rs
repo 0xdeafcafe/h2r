@@ -7,6 +7,8 @@ use dear_imgui_rs::{Key, Ui};
 use map::{FourCC, TagId};
 
 use super::parts::{find, property, short, words_in};
+use crate::app::edit_lines::tag_ref;
+use crate::ui::tags::class;
 use super::side::names_tag;
 use super::{Desk, bring, build, free};
 use crate::app::model_view::blank::{Need, What};
@@ -14,14 +16,15 @@ use crate::app::{Action, App, kinds};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::card::{CHOICE, Card};
-use crate::ui::kit::field::Shown;
+use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::band;
+use crate::ui::kit::grid::{Cell, Cells, Grid, Heading};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
-use crate::ui::kit::row::{Column as Heading, Row, table_head};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::{touch, words};
+use crate::ui::kit::words;
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
@@ -31,6 +34,11 @@ const LIST: &str = "##model-start-list";
 /// What the status bar says meanwhile.
 pub(super) const HINT: &str = "Return brings in a model. Tab to choose another way to start.";
 pub(super) const CELL: &str = "Nothing to draw yet";
+/// What a model that is brought in or built here gets with its shape.
+const MADE: &str = "Made from the shape in one go";
+/// Why its name and its kind stay.
+const NAME_OFF: &str = "The level and the package know it by this name. New from this, on its tab, makes a copy with another";
+const KIND_OFF: &str = "What it is was chosen when it was made. To make another kind of thing, start from one of that kind";
 
 #[derive(Default)]
 pub(super) struct Blank {
@@ -38,6 +46,8 @@ pub(super) struct Blank {
     build: build::Build,
     folded: bool,
     typed: String,
+    /// The headings of the empty Looks table.
+    heads: Cells,
 }
 
 /// A tag's last name as words: `supply cart`.
@@ -57,13 +67,21 @@ fn words_of(what: What) -> (Icon, &'static str, &'static str) {
     }
 }
 
-/// What is said of something it has.
-fn has_words(need: &Need) -> String {
-    match (&need.has, need.what) {
+/// What is said of something it has. `from` is the thing it was taken from
+/// and still has as that does.
+fn has_words(need: &Need, from: Option<&str>) -> String {
+    let words = match (&need.has, need.what) {
         (Some(n), What::Seats) if n == "1" => "1 seat".to_owned(),
         (Some(n), What::Seats) => format!("{n} seats"),
+        (Some(_), _) if from.is_some() => String::new(),
         (Some(tag), _) => format!("Uses {}", short(tag)),
-        (None, what) => words_of(what).2.to_owned(),
+        (None, What::Moves) if from.is_some() => return format!("Drives like the {}", from.unwrap_or_default()),
+        (None, what) => return words_of(what).2.to_owned(),
+    };
+    match from {
+        Some(from) if words.is_empty() => format!("Taken from the {from}"),
+        Some(from) => format!("Taken from the {from}, {words}"),
+        None => words,
     }
 }
 
@@ -82,9 +100,9 @@ impl Blank {
         let no_build = no_file.as_deref().or(build::REFUSAL);
         let missing = crate::app::model_view::blank::NO_MODEL_MAKER;
         let starts = [
-            ("model-start-file", Icon::Download, "Bring in a model", "Drop a GLB, glTF or OBJ here, or pick a file", "Shows its size and any changes before it is taken", no_file.as_deref()),
+            ("model-start-file", Icon::Download, "Bring in a model", "GLB, GLTF or OBJ, or drop it here", "Shows its size and any changes before it is taken", no_file.as_deref()),
             ("model-start-game", Icon::Vehicle, "Start from one in the game", "Copies its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
-            ("model-start-build", Icon::Crate, "Build it here", "Put pieces or outlines together", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
+            ("model-start-build", Icon::Crate, "Build it here", "Starts with a box, 1 unit across", "Puts boxes, outlines you draw and pull up, and parts of the game's own models together, then goes to Shape", no_build),
             ("model-start-words", Icon::Star, "Have one made", "From words, or from a picture of your own", missing, Some(missing)),
         ];
         let gap = space::word();
@@ -153,18 +171,43 @@ impl Blank {
         let ui = cx.ui;
         let Some((name, group)) = cx.app.shown_tags().tag(tag).map(|t| (t.name.clone(), t.group)) else { return };
         let tip = Tip::new("Name", &name);
-        property(ui, "blank-identity", tip, "", None, |w| {
-            Shown::new("blank-name", tip, short(&name), w).show(ui);
+        property(ui, "blank-identity", tip, "", Some(NAME_OFF), |w| {
+            TextField::new("blank-name", tip, "", w).off(Some(NAME_OFF)).show(ui, &mut short(&name).to_owned());
         });
         let kind = kinds::group_label(group);
         let tip = Tip::new("Kind", "The kind of thing that uses the model");
-        property(ui, "blank-kind", tip, "", None, |w| {
-            Shown::new("blank-kind-field", tip, &kind, w).show(ui);
+        property(ui, "blank-kind", tip, "", Some(KIND_OFF), |w| {
+            Combo::new("blank-kind-field", tip, &kind, w).icon(class::icon(group)).off(Some(KIND_OFF)).choose(ui, &[], 0);
         });
+        if group.0 == *b"vehi" {
+            self.drives(cx, desk, tag);
+        }
         if build::shows(cx.app, tag) {
             return self.build.side(cx, desk);
         }
         self.needs(cx, desk, tag);
+    }
+
+    /// The vehicle whose speeds, turning, gears and grip it has.
+    fn drives(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
+        let off = cx.app.model_locked();
+        let now = cx.app.drives_like(tag).and_then(|id| tag_ref(cx.app.shown_tags(), id));
+        let tip = Tip::new("Drives like", "Takes its speeds, turning, gears and grip from another vehicle of the level. Empty when it drives like none of them");
+        match names_tag(cx, desk, "blank-drives", tip, &["vehi"], now.as_deref(), off.as_deref()) {
+            Some(Some(path)) => {
+                let from = find(cx.app.shown_tags(), &path).map(|t| t.id);
+                let done = from.ok_or_else(|| format!("{} is not on the level", short(&path))).and_then(|from| cx.app.drive_like(tag, from));
+                match done {
+                    Ok(()) => {
+                        desk.refused = None;
+                        cx.app.info(format!("It drives like the {}", short(&path).replace('_', " ")));
+                    }
+                    Err(why) => desk.said(cx.app, &why),
+                }
+            }
+            Some(None) => desk.said(cx.app, "A vehicle always drives some way. Pick the one it should drive like"),
+            None => {}
+        }
     }
 
     /// The list of what it needs: what it has is ticked, and the rest takes
@@ -188,16 +231,19 @@ impl Blank {
                 let (icon, words, _) = words_of(need.what);
                 let words = if vehicle && need.what == What::Moves { "A weight and wheels" } else { words };
                 let id = format!("need-{}", need.what.word());
-                let note = has_words(need);
+                let from = cx.app.need_from(tag, need);
+                let named = from.map(|from| called(cx.app, from));
+                let note = if !model && need.what == What::Shots { MADE.to_owned() } else { has_words(need, named.as_deref()) };
                 let source = need.has.as_deref().filter(|_| need.what == What::Moves)
-                    .and_then(|path| find(cx.app.shown_tags(), path)).map(|t| t.id);
+                    .and_then(|path| find(cx.app.shown_tags(), path)).map(|t| t.id)
+                    .or(from.filter(|_| need.what == What::Moves));
                 let icon = if need.has.is_some() { Icon::Done } else { icon };
                 let row = Row::new(&id, words).icon(icon).subtitle(&note).does("What a whole one has. It is ticked when this one has it");
                 let action_id = format!("{id}-action");
                 let button = if !model && need.what == What::Shape {
                     Some(Button::new(&action_id, "Pick", "Choose a file for the model").off(no_file.as_deref()))
                 } else {
-                    source.map(|_| Button::new(&action_id, "See", "Open the physics model"))
+                    source.map(|_| Button::new(&action_id, "See", "Opens what it moves by"))
                 };
                 let pressed = column.band(size::TWO_LINE_ROW, |row_area| {
                     let pressed = if let Some(button) = button {
@@ -265,35 +311,41 @@ impl Blank {
     }
 }
 
-/// The Looks table before there are parts or looks to edit.
-pub(super) fn looks(ui: &Ui, width: f32, words: &str) {
-    let off = Some(CELL);
-    layout::column_wide(ui, width, |column| {
-        column.put(|width| {
-            bar::pane_tools(ui, width, 0.0, |end| {
-                if end == bar::End::Left {
-                    Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").off(off).show(ui);
-                    bar::next(ui);
-                    Tool::new("looks-duplicate", Icon::Duplicate, "Duplicate", "A copy of the look the picture wears, with every chance it has").off(off).show(ui);
-                    bar::next(ui);
-                    Tool::new("looks-delete", Icon::Delete, "Delete the look", "Takes the look the picture wears out of the model").off(off).show(ui);
-                }
+impl Blank {
+    /// The Looks table before there are parts or looks to edit.
+    pub(super) fn looks(&mut self, ui: &Ui, width: f32, words: &str) {
+        let off = Some(CELL);
+        let still = |words: &str, does: &str, icon, width| Heading { words: words.into(), does: does.into(), icon, width, ends: [width; 2], ..Heading::default() };
+        let heads = [
+            still("Part", "The parts of the model, once there is one", None, super::looks::PART_W),
+            still("Health", "How much of the health each part holds", None, super::looks::HEALTH_W),
+            still("default", "The star: the usual look, the one a new model starts with", Some(Icon::Star), super::looks::LOOK_W),
+        ];
+        layout::column_wide(ui, width, |column| {
+            column.put(|width| {
+                bar::pane_tools(ui, width, 0.0, |end| {
+                    if end == bar::End::Left {
+                        Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").off(off).show(ui);
+                        bar::next(ui);
+                        Tool::new("looks-duplicate", Icon::Duplicate, "Duplicate", "A copy of the look the picture wears, with every chance it has").off(off).show(ui);
+                        bar::next(ui);
+                        Tool::new("looks-delete", Icon::Delete, "Delete the look", "Takes the look the picture wears out of the model").off(off).show(ui);
+                    }
+                });
+            });
+            // A grid keeps room for a row under its headings.
+            column.band(size::BAND + size::row(), |head| {
+                let grid = Grid {
+                    id: "model-blank-looks", rows: 0, heads: &heads, cell: &|_| Cell::default(), choices: &|_| Vec::new(), held: 0, menu: None,
+                    add: Some(("New look", "Makes a look of what the picture shows, and waits for its name", off)),
+                };
+                grid.show(ui, &mut self.heads, head.size());
+            });
+            column.inset(Pad { bottom: space::edge(), ..Pad::sides(space::edge(), 0.0) }, |body| {
+                body.put(|width| words::paragraph(ui, words, t::DIM, width));
             });
         });
-        column.put(|_| {
-            let columns = [
-                Heading { title: "Part", width: super::looks::PART_W, right: false },
-                Heading { title: "Health", width: super::looks::HEALTH_W, right: false },
-            ];
-            {
-                let _off = touch::disabled::off(ui, off);
-                table_head(ui, "model-blank-looks", &columns, None);
-            }
-        });
-        column.inset(Pad::all(space::edge()), |body| {
-            body.put(|width| words::paragraph(ui, words, t::DIM, width));
-        });
-    });
+    }
 }
 
 /// What a table at the foot says until there is one.
@@ -313,7 +365,12 @@ mod tests {
 
     #[test]
     fn each_need_says_what_it_is_with_and_without() {
-        let need = |what, has: Option<&str>| has_words(&Need { what, has: has.map(str::to_owned) });
+        let need = |what, has: Option<&str>| has_words(&Need { what, has: has.map(str::to_owned) }, None);
+        let taken = |what, has: Option<&str>| has_words(&Need { what, has: has.map(str::to_owned) }, Some("warthog"));
+        assert_eq!(taken(What::Seats, Some("4")), "Taken from the warthog, 4 seats");
+        assert_eq!(taken(What::Moves, Some(r"phmo:objects\vehicles\warthog\warthog")), "Taken from the warthog");
+        assert_eq!(taken(What::Moves, None), "Drives like the warthog");
+        assert_eq!(taken(What::Shape, None), "Nothing to draw yet");
         assert_eq!(need(What::Seats, Some("1")), "1 seat");
         assert_eq!(need(What::Seats, Some("4")), "4 seats");
         assert_eq!(need(What::Moves, Some(r"phmo:objects\vehicles\warthog\warthog")), "Uses warthog");

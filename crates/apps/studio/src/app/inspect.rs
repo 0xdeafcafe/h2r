@@ -421,7 +421,10 @@ impl App {
         state.sample = Some(answer.clone());
         state.point = Some(at);
         state.focus_face = None;
-        state.lens = usize::from(shift || !matches!(&landed.hop, Address::Other { rest, .. } if rest.starts_with("face/")));
+        // The passes stay beside a plain click. A pixel is asked about in Why.
+        if state.lens != 2 || shift {
+            state.lens = usize::from(shift || !matches!(&landed.hop, Address::Other { rest, .. } if rest.starts_with("face/")));
+        }
         state.landed = Some(landed.hop.clone());
         state.note = None;
         // A tool pick stays beside the running picture. Direct address

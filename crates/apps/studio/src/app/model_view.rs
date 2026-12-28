@@ -59,6 +59,7 @@ pub(crate) mod blank;
 pub mod bright;
 pub(crate) mod bumps;
 pub mod depth;
+mod drives;
 pub mod fitted;
 pub(crate) mod framing;
 pub(crate) mod laid;

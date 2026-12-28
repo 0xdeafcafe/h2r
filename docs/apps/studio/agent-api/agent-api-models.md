@@ -566,14 +566,14 @@ Code: `api/anim/player.rs`.
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?, two}` |
-| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, smaller?, paint?, room?}` | `{faces, said}` |
+| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, bitmap?, smaller?, paint?, room?}` | `{faces, said}` |
 | `model.view` | `{tag, bench?, wrap?, each?, bends?, gap?, brighter?, shows?, selection?: {part?, damage_step?}, shape_tool?}` | `{tag, bench, benches, wrap, each, bends, gap, brighter, shows}` |
 
 `model.view` sets the bend angle (`bends`, 1 to 180 degrees) and requested
 spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
 `flat` operation.
-| `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
-| `model.start` | `{tag, from}` | `{hlmt, copied}` |
+| `model.needs` | `{tag}` | `{blank, needs: [{what, has}], drives, off}` |
+| `model.start` | `{tag, from, drives?}` | `{hlmt, copied}`. `drives: true` takes only how `from` drives, and `hlmt` is null where there is no model |
 | `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |
 | `model.file.take` | `{tag, file, up?, metres?, mass?, bones?}` | `{hlmt, changes}` |
 | `model.build.parts` | `{from}` | `{parts: [{name, triangles}], of_the_disc}` |
@@ -615,7 +615,7 @@ spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
   With no room for that it is refused, and says how wide each would be, there
   and on a picture of the material's own: `picture` and then `pack` is what
   keeps them sharp, and `smaller: true` packs them where they are. `even` takes the pieces `faces` are of, or all
-  of them with none. `cut` and `join` take the sides from each of
+  of them with none, and makes them as sharp as usual, or `by` times that. `cut` and `join` take the sides from each of
   `corners` to the next corner of its face. `pin` keeps `corners` where they
   are, or frees them when all are pinned; no other `op` moves one that is, and
   those that take whole pieces refuse. `ahead`, `sides` and `round` lay `faces`
@@ -626,7 +626,9 @@ spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
   is on another model or on the level. The other of a weapon's two models is
   no such model: it shows the copy too. `match` takes only `tag`: the other of a weapon's two models is laid
   as the one that shows is, where that was moved since the level was opened,
-  and the pictures stay.
+  and the pictures stay. `wear` takes `material`, `picture` and `bitmap`: the
+  material shows that bitmap where it shows `picture`, and so does all that
+  has the material.
   Every picture of the material lies the same way. `paint` (default
   `true`) paints what the faces showed where they go, on every picture they
   share, in the same step, with `room` rings of pixels round it (0 to 16,

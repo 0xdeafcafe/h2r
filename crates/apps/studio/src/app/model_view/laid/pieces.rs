@@ -3,7 +3,7 @@
 //! and the faces something is wrong with
 //! (docs/apps/studio/design/model.md, "Wrap").
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bitmap_edit::unwrap::Line;
 
@@ -75,7 +75,14 @@ pub struct Survey {
     /// The faces of the pieces that go past it far enough to be meant to:
     /// the picture goes round there.
     pub outside: Vec<u32>,
+    /// The places that the left of the model and the right of it share: one
+    /// half is painted and both show it.
+    pub sides: BTreeSet<u32>,
 }
+
+/// How far the middle of what is on both sides of a model can be from its
+/// middle, beside how wide it is.
+const OFF_MIDDLE: f32 = 0.02;
 
 /// How far a piece whose corners lie in the box `ends` goes past the edge of
 /// the copy of the picture it is on, as a share of it each way; under 0 for
@@ -264,8 +271,28 @@ impl Laid {
                 there: there[&places[n]],
             })
             .collect();
+        out.sides = self.sides(&out.rows, &places);
         out.rows.sort_by(|a, b| b.covers.total_cmp(&a.covers).then(a.piece.cmp(&b.piece)));
         out
+    }
+
+    /// The places that two alike lie on, one as far left of the middle of
+    /// the model as the other is right of it. A model looks along its first
+    /// way, so its second goes from side to side.
+    fn sides(&self, rows: &[Row], places: &[usize]) -> BTreeSet<u32> {
+        let mut times: HashMap<u32, u32> = HashMap::new();
+        rows.iter().for_each(|r| *times.entry(r.place).or_default() += r.round);
+        times.retain(|_, n| *n == 2);
+        let mut across: HashMap<u32, [f32; 2]> = HashMap::new();
+        for (n, f) in self.unwrap.faces().iter().enumerate() {
+            let Some(place) = self.unwrap.piece_of(n).map(|p| places[p as usize] as u32).filter(|p| times.contains_key(p)) else { continue };
+            let [lo, hi] = across.entry(place).or_insert([f32::MAX, f32::MIN]);
+            for at in f.at {
+                (*lo, *hi) = (lo.min(at[1]), hi.max(at[1]));
+            }
+        }
+        let both = |[lo, hi]: [f32; 2]| lo < 0.0 && hi > 0.0 && (lo + hi).abs() * 0.5 < (hi - lo) * OFF_MIDDLE;
+        across.into_iter().filter(|(_, ends)| both(*ends)).map(|(place, _)| place).collect()
     }
 
     /// The piece `face` is in.

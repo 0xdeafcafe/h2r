@@ -65,6 +65,12 @@ const ID: &str = crate::fields::model_view::ID;
 const WRAP_PAGE: &str = "model-wrap";
 const PREVIEW_CONTROL: f32 = size::MODEL_PREVIEW_CONTROL;
 
+/// Whether what a model is lit by has room on the bar of the Wrap bench.
+/// It is in Preview settings as well.
+fn wrap_light(room: f32) -> bool {
+    room >= 10.0 * PREVIEW_CONTROL
+}
+
 /// Show, the divider, the light switch and selector, and Run when it has a clock.
 fn preview_tools_width(run: bool) -> f32 {
     let gap = bar::next_width();
@@ -618,6 +624,10 @@ impl Model {
             if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
                 tag::bar::whole(cx, &link, Some(f.tag));
             }
+            if wrap_light(cx.room[0]) {
+                bar::next(ui);
+                lit_by::lit_from(cx, "model-lit-from-bar", PREVIEW_CONTROL, Bound::Own("L"), true);
+            }
         } else {
             let key = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
             lit_by::lit_from(cx, "model-lit-from", PREVIEW_CONTROL, key, true);
@@ -671,8 +681,8 @@ impl Model {
                 drop(disabled);
                 bar::gap(ui);
                 bar::word(ui, "Look");
-                let tip = Tip::new("Look", "What the picture wears");
-                Combo::new("model-look", tip, "None", size::FORM_INLINE_MIN).bar().off(off).choose(ui, &[], 0);
+                let tip = Tip::new("Look", "What the picture wears. Until another is made it is the usual one, default");
+                Combo::new("model-look", tip, "default", size::FORM_INLINE_MIN).bar().off(off).choose(ui, &[], 0);
                 bar::next(ui);
                 bar::centred(ui, size::BUTTON, || {
                     Button::new("model-new-look", "New from this", "Makes a look of what the picture shows")
@@ -725,6 +735,9 @@ impl Screen for Model {
         if bench != Bench::Wrap {
             panes.extend([foot("clips", "Clips", Icon::Film), foot("port", "Bring clips", Icon::Download)]);
         }
+        if whole && bench == Bench::Damage && blank_tag(app).is_none() {
+            panes.push(foot("problems", "Problems", Icon::Warning));
+        }
         panes.push(Pane::new("properties", "Properties", Icon::Settings, Place::Right));
         if let Some((_, key)) = tag::front(app) {
             // The model is the document: it needs no preview.
@@ -745,7 +758,7 @@ impl Screen for Model {
         let f = self.last().filter(|f| Some(f.tag) == tag::entry(app).map(|t| t.id))?;
         let n = match id {
             "looks" => f.setup.variants.len(),
-            "damage" => self.damage.warnings().len(),
+            "problems" => self.damage.warnings().len(),
             _ => return self.beside.note(id),
         };
         (n > 0).then(|| n.to_string())
@@ -782,7 +795,7 @@ impl Screen for Model {
             let Some(tag) = blank_tag(cx.app) else { return };
             return match (id, blank::foot(id)) {
                 ("model", _) => self.blank.tree(cx.ui, cx.room[0]),
-                ("looks", Some(words)) => blank::looks(cx.ui, cx.room[0], words),
+                ("looks", Some(words)) => self.blank.looks(cx.ui, cx.room[0], words),
                 (_, Some(words)) => parts::words_in(cx.ui, words),
                 _ => self.blank.side(cx, &mut self.desk, tag),
             };
@@ -792,6 +805,7 @@ impl Screen for Model {
             "model" => self.tree.draw(cx, f, &mut self.desk, &mut self.view),
             "looks" => self.looks.draw(cx, f, &mut self.desk),
             "damage" => self.damage.draw(cx, f, &mut self.desk),
+            "problems" => self.damage.problems(cx, f, &mut self.desk),
             "bumps" => {
                 // Its table can stay open over another bench.
                 if self.bench(cx.app) != Bench::Bumps {
@@ -806,7 +820,7 @@ impl Screen for Model {
                 match bench {
                     Bench::Shape => return self.shape.side(cx, f, &mut self.desk),
                     Bench::Bumps => return self.bumps.side(cx, &mut self.desk),
-                    Bench::Wrap => return self.lay.side(cx, f, &mut self.side),
+                    Bench::Wrap => return self.lay.side(cx, f, &mut self.side, &mut self.desk),
                     _ => {}
                 }
                 // What was just started, or is a copy of yours, says what it lacks.
@@ -886,7 +900,8 @@ impl Screen for Model {
         if bench == Bench::Wrap {
             bar::document_tools(|| {
                 let tools = 3.0 + f32::from(u8::from(run));
-                let right = lay::Lay::ends_width() + tools * size::TOOL + (tools - 1.0) * bar::next_width();
+                let light = if wrap_light(room) { bar::next_width() + PREVIEW_CONTROL } else { 0.0 };
+                let right = lay::Lay::ends_width() + tools * size::TOOL + (tools - 1.0) * bar::next_width() + light;
                 bar::ends(ui, room, right, draw);
             });
         } else {

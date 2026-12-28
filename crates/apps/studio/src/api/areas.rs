@@ -37,9 +37,9 @@ impl Provider for Areas {
         vec![
             def(
                 m::AREA_LIST,
-                "The open map's BSP areas as the Outliner's and the Inspector's picker lists them: each structure BSP (tag, name, `label` like `BSP foundation_a`, faces) with its clusters and instanced geometry (`target`, `name` like `Cluster 12`, `label` like `Cluster 12 · 340 faces`, faces, whether selected or hovered), the click mode, and the selected and hovered area with its one-line chip",
+                "The open map's BSP areas as the Outliner's and the Inspector's picker lists them: each structure BSP (tag, name, `label` like `BSP foundation_a`, faces) with its clusters and instanced geometry (`target`, `name` like `Cluster 12`, `label` like `Cluster 12 · 340 faces`, faces, whether selected or hovered), the click mode, and the selected and hovered area with its one-line chip. `structure` is what the Level pane's Structure rows show of the structure in hand (the only one, or the one the camera is in): its rooms, how many openings join them and its materials",
                 "{}",
-                r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null","geometry":"render|collision|both|null (the selected area's kind)","hover_geometry":"render|collision|both|null","collision_view":"off|over|alone","chip":"string|null (the hovered area's, else the selected one's)","bsps":"[{tag,name,label,faces,clusters:[{target,name,label,faces,geometry,selected,hover}],instances:[same]}]"}"#,
+                r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null","geometry":"render|collision|both|null (the selected area's kind)","hover_geometry":"render|collision|both|null","collision_view":"off|over|alone","chip":"string|null (the hovered area's, else the selected one's)","bsps":"[{tag,name,label,faces,clusters:[{target,name,label,faces,geometry,selected,hover}],instances:[same]}]","structure":"{tag,rooms:[{name,target,faces}],openings:number|null,materials:[{name,shader|null}]|null}|null (several parts and the camera is in none)"}"#,
                 "{}",
             ),
             def(
@@ -158,6 +158,16 @@ fn list(app: &mut App) -> Value {
         .collect();
     let chip = hover.or(selected).map(|t| app.area_chip(t));
     let mut out = state(app);
+    out["structure"] = app.structure_parts().map_or(Value::Null, |parts| {
+        json!({
+            "tag": parts.tag.map(|t| format!("{:#010x}", t.0)),
+            "rooms": parts.rooms.iter().map(|r| json!({"name": r.name, "target": r.target.id(), "faces": r.faces})).collect::<Vec<_>>(),
+            "openings": parts.openings,
+            "materials": parts.materials.as_ref().map(|all| {
+                all.iter().map(|m| json!({"name": m.name, "shader": m.shader.as_ref().map(|(_, path)| path)})).collect::<Vec<_>>()
+            }),
+        })
+    });
     out["chip"] = json!(chip);
     out["bsps"] = json!(bsps);
     out

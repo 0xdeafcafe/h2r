@@ -46,7 +46,7 @@ pub(super) const FACET: &str = "vehicle.drive";
 /// what is not drive (the flip prompt, training type, size, fixed weapon,
 /// crouch, seat accelerations, blur): copied whole from one donor, so no
 /// field of it (the control word) is left at the definition's default.
-pub(super) const DRIVE_SPAN: &[&str] = &[
+pub const DRIVE_SPAN: &[&str] = &[
     "vehicle_type",
     "control",
     "maximum_forward_speed",
@@ -79,7 +79,7 @@ pub(super) const DRIVE_SPAN: &[&str] = &[
 
 /// The ground laws, `vehi +0x2ac..+0x2e8` (docs/games/h3/vehicles.md,
 /// `GROUND_FIELDS`).
-pub(super) const GROUND_SPAN: &[&str] = &[
+pub const GROUND_SPAN: &[&str] = &[
     "vehicle_physics_flags",
     "ground_friction",
     "ground_depth",

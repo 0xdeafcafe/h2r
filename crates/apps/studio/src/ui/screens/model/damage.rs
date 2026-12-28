@@ -24,8 +24,9 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback;
 use crate::ui::kit::grid::{Cell, Cells, Grid, GridHit, Heading, Place, Slide, Spot, Takes};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -152,6 +153,17 @@ pub(super) fn comes_with_all(plan: &Plan, part: &str, state: State) -> Vec<Edit>
     removed(plan, Some(part), state).into_iter().chain([Edit::Step(made)]).collect()
 }
 
+/// The edits that have two steps of a part come when the other does now.
+/// None when either comes with something else, whose number is not its own.
+fn traded(plan: &Plan, part: &str, a: State, b: State) -> Vec<Edit> {
+    let own = plan.section(Some(part)).map(|s| s.index);
+    let left = |state| plan.step(Some(part), state).filter(|s| Some(s.section) == own).map(|s| s.left);
+    let (Some(first), Some(second)) = (left(a), left(b)) else { return Vec::new() };
+    let mut out = comes_at(plan, Some(part), a, second);
+    out.extend(comes_at(plan, Some(part), b, first));
+    out
+}
+
 /// The edits that give health and steps to a thing that has none.
 fn started(plan: &Plan) -> Vec<Edit> {
     let share = (1000.0 / plan.parts.len().max(1) as f32).floor() / 1000.0;
@@ -222,8 +234,11 @@ fn at(f: &Facts, plan: &Plan, warnings: &[Warning], part: Option<&str>, state: S
         (None, _) => "at once".into(),
     };
     let own = Some(step.section) == plan.section(part).map(|s| s.index);
+    // A step is dragged to its place in a part that looks worse too soon.
+    let carries = own && part.is_some_and(|p| !plan.out_of_order(p).is_empty());
     Cell {
         words,
+        carries,
         note: plan.when(part, step),
         mark: (step.plays.is_some() || version.is_some_and(|v| v.keeps_playing.is_some())).then_some(Icon::Effect),
         warn,
@@ -334,6 +349,17 @@ impl Table {
                 desk.damage(cx.app, f, false, &edits);
             }
             Some(GridHit::Slid(v)) => self.left(cx, f, desk, &plan, v / 100.0),
+            Some(GridHit::Carried(to)) => {
+                let edits = match (part_of(&plan, at.row), state_of(at.col), state_of(to.col)) {
+                    (Some(part), Some(a), Some(b)) => traded(&plan, part, a, b),
+                    _ => Vec::new(),
+                };
+                if edits.is_empty() {
+                    desk.said(cx.app, "Drag it to another step of the same part");
+                } else {
+                    desk.damage(cx.app, f, false, &edits);
+                }
+            }
             Some(GridHit::Copy) => asked = Some(Ask::Copy),
             Some(GridHit::Paste) => asked = Some(Ask::Paste),
             Some(GridHit::Clear) => asked = Some(Ask::Remove),
@@ -341,6 +367,53 @@ impl Table {
         }
         if let Some(ask) = asked {
             self.answer(cx, f, desk, &plan, ask);
+        }
+    }
+
+    /// What is wrong with the damage, each with what puts it right.
+    pub(super) fn problems(&self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
+        let ui = cx.ui;
+        let warnings = self.warnings();
+        if warnings.is_empty() {
+            return super::parts::words_in(ui, "Nothing is wrong with its damage.");
+        }
+        let (mut go, mut mend) = (None, None);
+        layout::column(ui, |column| {
+            for (n, warning) in warnings.iter().enumerate() {
+                let id = format!("damage-problem-{n}");
+                let fix_id = format!("{id}-fix");
+                let row = Row::new(&id, &warning.words).icon(Icon::Warning).list().does("Shows it in the table");
+                let fix = warning.offer.as_ref().map(|(words, _)| Button::new(&fix_id, words, "Puts it right, as one step of Undo").off(f.off()));
+                column.band(size::MESSAGE_ROW, |area| {
+                    let Some(fix) = fix else {
+                        if row.show_width(ui, area.width()).clicked {
+                            go = Some(n);
+                        }
+                        return;
+                    };
+                    let wide = fix.natural(ui);
+                    let cells = area.pad(Pad { right: space::edge(), ..Pad::default() }).columns(&[Len::REST, Len::Is(wide)], space::word());
+                    if cells[0].draw(ui, |cell| row.show_width(ui, cell.width()).clicked) == Some(true) {
+                        go = Some(n);
+                    }
+                    if cells[1].stick(Stick::Right, [wide, size::button()]).draw(ui, |cell| fix.width(cell.width()).show(ui)) == Some(true) {
+                        mend = Some(n);
+                    }
+                });
+            }
+        });
+        let picked = go.or(mend).and_then(|n| warnings.get(n));
+        if let Some(warning) = picked {
+            desk.part.clone_from(&warning.part);
+            desk.point = None;
+            desk.state = warning.states.last().copied().unwrap_or(desk.state);
+            desk.go = true;
+        }
+        if let Some((_, edits)) = mend.and_then(|n| warnings.get(n)).and_then(|w| w.offer.clone()) {
+            desk.damage(cx.app, f, true, &edits);
+        }
+        if go.is_some() {
+            cx.show_pane("damage");
         }
     }
 

@@ -112,6 +112,8 @@ the part is down to so much.
 | See it | Click a part in the picture to hit it. **Hit with** and **Left** on the bar set the hit and the object's health. ⇧ click mends a part |
 | Change a part's health | Type in its row. The others keep theirs |
 | Change when | Drag the number in a cell |
+| Put steps in order | Drag a cell by its words onto another step of its part. The two trade when they come, in one undo step. Only steps out of order can be dragged |
+| See what is wrong | **Problems**, beside **Damage** at the foot, has a line for each warning. The line goes to its cell, and **Fix it** puts it right where the program can |
 | Change what shows | Click the cell and pick |
 | Change what else happens | Pick the cell. The right pane has the effect, where, the hurt it does, what breaks off, who is thrown out and what stops |
 | Keep the wreck | **Keep what you see as a look** |
@@ -187,7 +189,9 @@ with them.
 | Go through what is wrong | `N`, or a row of **Check**, which lights and picks its faces |
 | See another of its pictures | **Sheet** or `V`. **Compare** or `Shift+V` shows two with a line to drag. Both are in **Preview settings** when the bar is too narrow |
 | See a dark one | **Brighter**, on screen alone |
-| Change the picture | **Open the picture**, `Cmd+Down` |
+| Paint on the picture | **Open the picture**, `Cmd+Down` |
+| Wear another picture | Drop one on the model, where the material under the pointer takes it, or pick or drop one in **Picture** in Properties. One step of Undo. All with that material wear it (`App::wear_picture`) |
+| Read a sharpness | In **Stretch**, point at a face for its dots to a unit, at a piece on the picture for what is wrong with it, or at the colours for what a shade means |
 
 | To change how it lies | Do |
 |---|---|
@@ -201,7 +205,7 @@ with them.
 | **From ahead**, **From six sides**, **Round it** | The picked faces as one, seen from where they look to; each from the side it looks to; or as a label goes round a tin, cut open once. As sharp as the rest, and where there is room |
 | **Pin**, `Shift+P` | What is picked stays where it lies: a move goes without it and the faces round it stretch, and **Lay flat** brings what it lays out to it. Again unpins it, and with nothing picked all of them |
 | **Pack**, `P` | Every piece beside the others, and beside what the model's other materials show on the same picture, with 4 pixels between, at the size they are. When they don't fit so, the pane says what can be done. Those that share a place still do |
-| **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness that is usual here, and packs them again. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
+| **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness **Make it** says, 1 being the usual here, and packs them again. The pane says when that needs more room than is free. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
 - Points, edges and faces go alone, and the faces beside them stretch after
@@ -314,7 +318,7 @@ with them.
 | Stretched far off | A face's pixels are over twice as wide or as narrow as usual. Usual is the mean of the doublings, each face by its size |
 | Faces with no place | They lie on a line or a point of the picture |
 | Over the edge by N dots | A piece crosses the edge by half a pixel to a sixteenth of the picture, and the picture does not repeat |
-| Pieces that share a place | A note: each covers most of the other, or they lie corner on corner |
+| Faces on the same spot | A note: each covers most of the other, or they lie corner on corner. **both sides** when all that do are the left and the right of the model |
 | Pieces that go round the picture | A note: they go past the edge farther than that, or the picture repeats |
 
 - The page has panes of its own. What the model is made of starts put away,
@@ -477,6 +481,13 @@ step of Undo.
 `make.kinds` reports no model generator. The right pane checks the actual model links,
 including shots, movement, clips and seats where the object needs them.
 
+The Properties of a vehicle with no model say how it drives. **Drives like**
+names the level's vehicle that has the same speeds, turning, gears and grip,
+and takes another: those are copied from it in one step of Undo, and its
+seats, size and look stay. Each need says where what it has came from
+(`app/model_view/blank.rs`, `drives.rs`). **Name** and **Kind** are off: both
+are fixed when the thing is made.
+
 **Bring in a model** asks for a `.glb`, `.gltf` or `.obj` and shows it where
 the starting points were (`ui/screens/model/bring.rs`). Nothing changes until
 **Bring it in**, which is one step of Undo.
@@ -503,6 +514,7 @@ card says why it is disabled. Extract reads the pieces in `h2studio`.
 |---|---|
 | **Pieces** | Those there are. A click picks one, the cross takes it out |
 | **Take a piece** | Lists the level's models. **Parts of** the one picked are under it: a part, or **All of it** as one piece |
+| **Add a box** | A box one unit across, in the middle. The page starts with one |
 | **Draw one** | A click on the ground is a corner, on a square of the ground. Return or a click on the first corner closes it. Backspace takes the last corner out, Escape leaves it |
 | The one picked | **Place**, **Turn**, **Size**, **Tall** for one that is drawn. **Another like it**, **Take it out** |
 | **Build it** | Makes the model and goes to [Shape](#shape), as one step of Undo |

@@ -58,9 +58,9 @@ pub(crate) enum WrapOp {
     Pack,
     /// The same, made smaller when they must be.
     PackSmall,
-    /// The same, with the pieces that are picked, or all of them, as sharp as
-    /// usual.
-    Even,
+    /// The same, with the pieces that are picked, or all of them, this many
+    /// times as sharp as usual.
+    Even(f32),
     /// Along sides of it ([`App::wrap_cut`], [`App::wrap_join`]).
     Cut,
     Join,
@@ -350,12 +350,12 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
         let each = held.parts.iter().map(|p| (p.faces.clone(), vec![MeshOp::UvTransform { matrix: laid.of_corners(&map, p) }]));
         Ok::<Vec<Doing>, String>(each.collect())
     };
-    if matches!(op, WrapOp::Pack | WrapOp::PackSmall | WrapOp::Even) {
+    if matches!(op, WrapOp::Pack | WrapOp::PackSmall | WrapOp::Even(_)) {
         if !laid.pins.is_empty() {
             return Err("Some pieces have pinned points, which stay where they are. Unpin them first".to_owned());
         }
         let mut out = Vec::new();
-        let all = if op == WrapOp::Even { laid.evened(faces) } else { laid.packed() };
+        let all = if let WrapOp::Even(to) = op { laid.evened(faces, to) } else { laid.packed() };
         for (held, map) in all? {
             out.extend(moved(&held, map)?);
         }
@@ -533,7 +533,7 @@ impl App {
     pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp, paint: Paint) -> Result<Done, String> {
         // These look for room on the picture.
         let flat = matches!(op, WrapOp::Flat { .. });
-        let finds = flat || matches!(op, WrapOp::Pack | WrapOp::PackSmall | WrapOp::Even | WrapOp::Own);
+        let finds = flat || matches!(op, WrapOp::Pack | WrapOp::PackSmall | WrapOp::Even(_) | WrapOp::Own);
         let wider = if finds { self.laid_by_hidden(tag, laid)? } else { None };
         let laid = wider.as_ref().unwrap_or(laid);
         // Pinned points stay, and the rest of it stretches after what moves.

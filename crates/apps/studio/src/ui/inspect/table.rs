@@ -4,7 +4,7 @@ use geometry_edit::mesh_edit::seams::{Finding, Kind, Shared, Tolerances};
 
 use crate::app::App;
 use crate::app::graph::Address;
-use crate::app::inspect::{Area, Explained, FaceAddr};
+use crate::app::inspect::{Explained, FaceAddr};
 use crate::ui::frame;
 use crate::ui::kit::{
     icon::{self, Icon},
@@ -140,10 +140,7 @@ fn neighbour_table(ui: &Ui, e: &Explained, edge: &mut usize, room: [f32; 2]) -> 
         };
         let details = match (other, n.triangle) {
             (Some(face), _) => {
-                let area = match face.area {
-                    Area::Cluster(n) => format!("cluster {n}"),
-                    Area::Instance(n) => format!("placement {n}"),
-                };
+                let area = super::place_words(face.area);
                 let join = match n.shared {
                     Shared::Welded => "The faces share both vertices.",
                     Shared::Coincident => "The vertices meet at the same positions.",

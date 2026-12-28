@@ -175,7 +175,10 @@ The view keeps the way it looks.
 | Weapons and vehicles | Respawning items appear once, vehicles first, grouped by collection. **Show all** gives the total number of placements. Vehicles, Weapons and Equipment list only things placed directly |
 | Item names | Level, Properties and the picture share one name. An unnamed item takes its collection name and the nearer flag base, or a number when the side is unclear. **Name** changes its display name for the open level. Clear it to restore the automatic name. Multiplayer spawns have no script-name field in the level file |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
-| A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
+| Structure > Rooms | How many the part of the level the camera is in has, each with its faces: goes to it. The first three show until all are asked for (`app/level_structure.rs`) |
+| Structure > Openings | How many gaps join one room to the next |
+| Structure > Materials | What its faces wear, by the shader's name: opens it |
+| A row under Structure > Built pieces | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
 | Structure > Textures | Its count once they are read. Opens the level's pictures, to [recolour together](colour.md#change-many) |
 
 ## The tools' panes

@@ -109,6 +109,13 @@ pub(super) fn triangles(piece: &Piece) -> Vec<(u32, [u32; 3], u16)> {
     out
 }
 
+/// How many triangles `piece` draws with each material.
+pub fn faces_of(piece: &Piece) -> HashMap<u16, usize> {
+    let mut out = HashMap::new();
+    triangles(piece).into_iter().for_each(|(.., material)| *out.entry(material).or_default() += 1);
+    out
+}
+
 /// The materials `piece` draws with, in the render model's order.
 pub fn materials(piece: &Piece) -> Vec<u16> {
     let model = &piece.model.model;
@@ -171,6 +178,8 @@ pub struct Laid {
     /// usual.
     pub spread: [f32; 2],
     colours: HashMap<u32, [u8; 3]>,
+    /// How wide the pixels on each face are, 1 being usual.
+    wide: HashMap<u32, f32>,
     points: OnceLock<points::Points>,
     pub cuts: Cuts,
     /// The corners that are pinned, in the same way.
@@ -203,16 +212,17 @@ impl Laid {
         let unwrap = Unwrap::cut(of.filter_map(face).collect(), &along);
         let round = |lines| unwrap::in_pixels(&unwrap.outline(OURS, lines, Lay::OnPicture), size);
         let (faces_round, pieces_round) = (round(Lines::Faces), round(Lines::Pieces));
-        let (mut spread, mut stretched, mut colours) = ([1.0f32; 2], Vec::new(), HashMap::new());
+        let (mut spread, mut stretched, mut colours, mut wide) = ([1.0f32; 2], Vec::new(), HashMap::new(), HashMap::new());
         for (n, stretch) in unwrap.stretches(OURS, size) {
             let colour = unwrap::stretch_colour(stretch);
             spread = [spread[0].min(stretch), spread[1].max(stretch)];
             colours.insert(unwrap.faces()[n].name.face, colour);
+            wide.insert(unwrap.faces()[n].name.face, stretch);
             if let Some(uv) = unwrap.on_picture(n) {
                 stretched.push((uv.map(|p| [p[0] * size[0] as f32, p[1] * size[1] as f32]), colour));
             }
         }
-        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours, points: OnceLock::new(), cuts, pins: Cuts::default(), others: Arc::default() }
+        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours, wide, points: OnceLock::new(), cuts, pins: Cuts::default(), others: Arc::default() }
     }
 
     /// The same with `pins`.
@@ -262,6 +272,13 @@ impl Laid {
         self.index(face).is_some()
     }
 
+
+    /// The pixels to a world unit on `face`, and how wide they are beside
+    /// the usual here.
+    pub fn density(&self, face: u32) -> Option<(f32, f32)> {
+        let to = bitmap_edit::density::to_a_unit(&self.unwrap.faces()[self.index(face)?], self.size)?;
+        Some((to, *self.wide.get(&face)?))
+    }
 
     /// The first `most` faces that lie at `uv` of the picture, 0 to 1.
     pub fn all_at(&self, uv: [f32; 2], most: usize) -> Vec<u32> {

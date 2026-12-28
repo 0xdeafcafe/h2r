@@ -130,7 +130,7 @@ impl Table {
                 self.looks.push(("new".into(), of));
                 self.cells.name(self.looks.len() + 1, "new");
             }
-            GridHit::Moved => {}
+            GridHit::Moved | GridHit::Carried(_) => {}
         }
     }
 }

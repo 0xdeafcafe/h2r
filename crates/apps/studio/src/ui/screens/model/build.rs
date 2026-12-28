@@ -97,13 +97,13 @@ fn close(cx: &mut Cx<'_, '_>, desk: &mut Desk, body: &mut Body) {
 
 impl Build {
     /// Shows the pieces put together for `tag`: those that were left, or
-    /// none yet.
+    /// a box, one unit across.
     pub(super) fn begin(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
         desk.refused = None;
         match &mut cx.app.model_view.build {
             Some((on, body)) if *on == tag => body.open = true,
             other => {
-                *other = Some((tag, Body::default()));
+                *other = Some((tag, Body::boxed()));
                 self.from = None;
             }
         }
@@ -348,9 +348,13 @@ impl Build {
         actions(ui, space::ICON, [
             Button::new("build-take", "Take a piece", "Lists the models of the level, to take parts of one").icon(Icon::Search).tone(first),
             outline,
+            Button::new("build-box", "Add a box", "Puts a box one unit across in the middle").icon(Icon::Crate),
         ], |n| {
             if n == 0 {
                 self.pick.open(ui, LIST);
+            } else if n == 2 {
+                body.drawing = None;
+                body.add_box();
             } else if body.drawing.is_some() {
                 close(cx, desk, body);
             } else {

@@ -9,6 +9,7 @@ use super::frame;
 use crate::app::App;
 use crate::app::graph::Address;
 use crate::app::inspect::{self, Explained, Place, hit_address};
+use crate::app::level_structure::room_words;
 use crate::play::inspect::{Ask, SPEEDS, STEPS};
 use crate::play::pair::Request;
 use crate::theme;
@@ -27,14 +28,19 @@ mod picture;
 pub(crate) use picture::{click_edge, overlay};
 
 use crate::app::world_tool::WorldTool;
+use crate::ui::screens::running::Passes;
 use crate::ui::shell::{Cell, Cx, Pane, Place as DockSide, Status};
 use crate::ui::kit::button::{Button, Tool as ToolButton};
 
 const FACE_PANE: &str = "inspect-face";
 const VERTEX_PANE: &str = "inspect-vertices";
 const HIT_PANE: &str = "inspect-hits";
+const PASS_PANE: &str = "inspect-passes";
 
-pub(crate) struct Tool;
+#[derive(Default)]
+pub(crate) struct Tool {
+    passes: Passes,
+}
 
 impl crate::ui::screens::world::Hand for Tool {
     fn tool(&self) -> WorldTool { WorldTool::Inspect }
@@ -60,7 +66,11 @@ impl crate::ui::screens::world::Hand for Tool {
             bar::gap(ui);
             width -= title + bar::gap_width();
         }
+        let was = cx.app.pairing.inspect.lens;
         bar::centred(ui, size::field(), || views::choose(ui, cx.app, width));
+        if was != 2 && cx.app.pairing.inspect.lens == 2 {
+            cx.show_pane(PASS_PANE);
+        }
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
@@ -72,7 +82,10 @@ impl crate::ui::screens::world::Hand for Tool {
             panes.push(Pane::new(FACE_PANE, "Neighbours", Icon::Graph, DockSide::Foot).size(height));
             panes.push(Pane::new(VERTEX_PANE, "Vertices", Icon::Mesh, DockSide::Foot).size(height));
         } else if app.pairing.inspect.lens == 1 && app.pairing.inspect.sample.is_some() {
+            panes.push(Pane::new(PASS_PANE, "Passes", Icon::Layers, DockSide::Foot).size(height));
             panes.push(Pane::new(HIT_PANE, "Other hits", Icon::Target, DockSide::Foot).size(height));
+        } else if app.pairing.inspect.lens == 2 {
+            panes.push(Pane::new(PASS_PANE, "Passes", Icon::Layers, DockSide::Foot).size(height));
         }
         panes
     }
@@ -80,6 +93,10 @@ impl crate::ui::screens::world::Hand for Tool {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, app) = (cx.ui, &mut *cx.app);
         let rest = current(app);
+        if id == PASS_PANE {
+            self.layers(cx);
+            return;
+        }
         if id == HIT_PANE {
             foot(cx, None, false);
             return;
@@ -115,6 +132,19 @@ impl crate::ui::screens::world::Hand for Tool {
             acts: false,
         }).into_iter().collect();
         Status { hint: hint.into(), cells }
+    }
+}
+
+impl Tool {
+    /// The game's passes beside the pick, below the same transport.
+    fn layers(&mut self, cx: &mut Cx<'_, '_>) {
+        let mut dock = Dock::new(cx.ui, Area::here(cx.ui, cx.room));
+        let reset = Button::new("inspect-passes-reset", "Reset all", "Draws every pass as the game does")
+            .off((self.passes.turned() == 0).then_some("Every pass is drawn"));
+        if foot_bar(cx, &mut dock, Some(&reset)) {
+            self.passes.reset(cx);
+        }
+        self.passes.layers(cx, dock.rest());
     }
 }
 
@@ -157,6 +187,21 @@ fn face_of(app: &App, rest: &str) -> Result<String, String> {
     }
 }
 
+/// Where a face is, by the name the Level pane gives it.
+fn place_words(area: inspect::Area) -> String {
+    match area {
+        inspect::Area::Cluster(n) => room_words(n.into()),
+        inspect::Area::Instance(n) => format!("Placement {n}"),
+    }
+}
+
+fn place_name(area: inspect::Area) -> &'static str {
+    match area {
+        inspect::Area::Cluster(_) => "Room",
+        inspect::Area::Instance(_) => "Built in",
+    }
+}
+
 fn title(rest: &str) -> String {
     match inspect::place_of(rest) {
         Place::Face(f) => format!("Face {} · Part {}", f.triangle, f.part),
@@ -183,7 +228,8 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
         let lens = app.pairing.inspect.lens;
         let mut foot_shown = !show_comparison && match lens {
             0 => [FACE_PANE, VERTEX_PANE].iter().any(|id| app.frame.panes.rect(id).is_some()),
-            1 => app.frame.panes.rect(HIT_PANE).is_some(),
+            1 => [PASS_PANE, HIT_PANE].iter().any(|id| app.frame.panes.rect(id).is_some()),
+            2 => app.frame.panes.rect(PASS_PANE).is_some(),
             _ => false,
         };
 
@@ -208,6 +254,7 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
         match lens {
             1 => column.put(|_| views::why(ui, app, picked, source.as_deref())),
             2 => column.put(|_| {
+                words::wrapped(ui, "Turn a pass off or draw it alone under Passes, and watch the picture.");
                 if Button::new("inspect-rendering", "Open Rendering", "Shows the running game's passes and timing").show(ui) {
                     app.open_tool_page(crate::app::shell::LinkPage::Rendering);
                 }
@@ -398,14 +445,12 @@ fn face_properties(
         return;
     }
     let f = &e.face;
-    let place = match at.area {
-        inspect::Area::Cluster(n) => format!("cluster {n}"),
-        inspect::Area::Instance(n) => format!("placement {n}"),
-    };
-    let structure = format!("{}, {place}, part {}", at.bsp, at.part);
+    let place = place_words(at.area);
+    let structure = format!("{}, part {}", at.bsp, at.part);
     let area = format!("{:.3} square units", f.area);
     let normal = f.face_normal.map(|n| format!("{n:.2}")).join(", ");
     for (id, name, value, note) in [
+        ("room", place_name(at.area), place.as_str(), "Where in the level the face is"),
         ("structure", "Structure", structure.as_str(), e.address.as_str()),
         ("material", "Material", material, "The material index in the level structure"),
         ("area", "Area", area.as_str(), "The surface area of the face"),
@@ -497,11 +542,31 @@ fn foot(cx: &mut Cx<'_, '_>, face: Option<&Explained>, vertices: bool) {
     }
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     let seams = face.map(|_| seam_button(app));
+    if foot_bar(cx, &mut dock, seams.as_ref()) && check_seams(cx.app) {
+        cx.studio.problems.only("check", "geometry.seams");
+    }
+    let app = &mut *cx.app;
+    dock.fill(|area| {
+        if let Some(e) = face {
+            let mut edge = app.pairing.inspect.edge;
+            table::body(ui, app, e, &mut edge, vertices, area.size());
+            app.pairing.inspect.edge = edge;
+        } else {
+            table::hits(ui, app, area.size());
+        }
+    });
+}
+
+/// The tools over a foot pane: the transport, the strip, the tick, and
+/// `act` at the end. Whether `act` was pressed.
+fn foot_bar(cx: &mut Cx<'_, '_>, dock: &mut Dock<'_>, act: Option<&Button<'_>>) -> bool {
+    let (ui, app) = (cx.ui, &mut *cx.app);
     let tick = tick_label(app);
     let tick_width = tick.as_ref().map_or(0.0, |tick| ui.calc_text_size(tick)[0].ceil() + size::TOOL + t::space::WORD);
     let strip_w = strip_width(ui);
-    let action_w = seams.as_ref().map_or(0.0, |b| b.natural(ui)) + tick_width
-        + if seams.is_some() && tick.is_some() { bar::strip_rule_width() } else { 0.0 };
+    let act_w = act.map_or(0.0, |b| b.natural(ui));
+    let action_w = act_w + tick_width
+        + if act.is_some() && tick.is_some() { bar::strip_rule_width() } else { 0.0 };
     let transport_w = 2.0 * size::TOOL + t::space::ICON;
     let ran = if cx.room[0] >= transport_w + strip_w + action_w + 2.0 * t::space::EDGE {
         dock.top(size::PANE_TOOLS, |area| {
@@ -519,12 +584,12 @@ fn foot(cx: &mut Cx<'_, '_>, face: Option<&Explained>, vertices: bool) {
                         {
                             crate::ui::interact::copy_table([vec![tick.clone()]]);
                         }
-                        if seams.is_some() {
+                        if act.is_some() {
                             bar::gap(ui);
                         }
                     }
-                    if let Some(seams) = &seams {
-                        ran = bar::centred(ui, size::button(), || seams.show(ui));
+                    if let Some(act) = act {
+                        ran = bar::centred(ui, size::button(), || act.show(ui));
                     }
                 }
             });
@@ -535,29 +600,18 @@ fn foot(cx: &mut Cx<'_, '_>, face: Option<&Explained>, vertices: bool) {
         dock.top(height, |area| strip(ui, app, area.width()));
         dock.top(size::PANE_TOOLS, |area| {
             let mut ran = false;
-            bar::pane_tools(ui, area.width(), seams.as_ref().map_or(0.0, |b| b.natural(ui)), |end| match end {
+            bar::pane_tools(ui, area.width(), act_w, |end| match end {
                 bar::End::Left => transport(ui, &mut cx.studio.play, app),
                 bar::End::Right => {
-                    if let Some(seams) = &seams {
-                        ran = bar::centred(ui, size::button(), || seams.show(ui));
+                    if let Some(act) = act {
+                        ran = bar::centred(ui, size::button(), || act.show(ui));
                     }
                 }
             });
             ran
         })
     };
-    if ran == Some(true) && check_seams(app) {
-        cx.studio.problems.only("check", "geometry.seams");
-    }
-    dock.fill(|area| {
-        if let Some(e) = face {
-            let mut edge = app.pairing.inspect.edge;
-            table::body(ui, app, e, &mut edge, vertices, area.size());
-            app.pairing.inspect.edge = edge;
-        } else {
-            table::hits(ui, app, area.size());
-        }
-    });
+    ran == Some(true)
 }
 
 fn transport(ui: &Ui, play: &mut super::play::PlayUi, app: &App) {
