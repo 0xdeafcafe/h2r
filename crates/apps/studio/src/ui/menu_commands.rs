@@ -110,7 +110,7 @@ impl Studio {
             .then_some("The layout is locked: unlock it first"),
             About => None,
             GameWarmsUp => (app.pairing.game_start() != GameStart::Auto).then_some("Only when the game starts when needed"),
-            NewMap | NewAsset | DeviceBuilds | CommandBar | Local | SnapGrid
+            NewMap | NewAsset | NewMade | DeviceBuilds | CommandBar | Local | SnapGrid
             | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | CheatSheet | Back | Forward => None,
         }
     }
@@ -151,6 +151,7 @@ impl Studio {
                 app.dialogs.new_map.get_or_insert_default();
             }
             NewAsset => app.dialogs.new_map.get_or_insert_default().route = 2,
+            NewMade => app.ask_new_asset(),
             OpenSource | OpenFolder => self.level_picker.ask(4),
             ExportMap => app.ask_game_export(),
             ExportXbox => app.ask_xbox_export(),

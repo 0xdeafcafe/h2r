@@ -537,6 +537,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // File: new, open, save, export, Close level.
     def("new-map", M::File, "New", Some(Icon::New), "New...", "Choose what to create and where to save it", R::Window(W::NewMap)).key(K::Row("new-map")),
     def("import-mesh", M::File, "New", Some(Icon::Mesh), "New level from mesh...", "Build a level around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
+    def("new-made", M::File, "New", Some(Icon::Vehicle), "Asset...", "A new vehicle, weapon or skybox, one step at a time", R::Window(W::NewMade)),
     def("new-asset", M::File, "New", Some(Icon::Picture), "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
     def("new-like", M::File, "New", Some(Icon::Picture), "New picture like another...", "Three to pick from, in the style of one of the game's", R::Act(new_like)),
     def("new-picture-references", M::File, "New", Some(Icon::Star), picture_actions::NEW, picture_actions::NEW_DOES, R::Act(new_picture_references)),

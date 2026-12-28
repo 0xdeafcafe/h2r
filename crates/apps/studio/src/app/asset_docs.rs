@@ -23,9 +23,12 @@ use super::shell::Doc;
 mod concept;
 mod joins;
 mod model;
+mod things;
 
 pub(crate) use concept::{Asked, JobSort};
+pub(crate) use concept::{LIKES, TRIES, tag_of};
 pub(crate) use model::{Loaded, STAND};
+pub use things::{NewForm, address};
 
 /// The key of an asset's tab: `asset:<package>/<name>`.
 pub const KEY: &str = "asset";
@@ -50,6 +53,12 @@ pub enum AssetAction {
     OwnPicture { id: u64, path: PathBuf },
     /// A picture to go by, from a file.
     LikeFile { id: u64, path: PathBuf },
+    /// A picture to go by: a thing of the game (`vehi:...`).
+    Like { id: u64, like: String },
+    /// The model sheet from a file.
+    OwnSheet { id: u64, path: PathBuf },
+    /// The line on the sheet, in its pixels, is so many metres long.
+    Scale { id: u64, from: [f32; 2], to: [f32; 2], metres: f32 },
     /// The model from a mesh file.
     ModelFile { id: u64, path: PathBuf },
     /// The model of the pieces put together on the page.
@@ -59,8 +68,14 @@ pub enum AssetAction {
     ModelAiStop(u64),
     /// Turn the model a quarter left.
     ModelTurn(u64),
+    /// Make each loose piece of the model a part.
+    ModelApart(u64),
+    /// Marks where the model says they are, all of them again.
+    Guess(u64),
     /// Put a fault right.
     Mend { id: u64, fix: Fix },
+    /// Put right all a step can by itself.
+    MendAll { id: u64, step: StepId },
     /// Into the open level's draft, and on to Try it.
     TryIt(u64),
 }
@@ -389,6 +404,12 @@ impl App {
         Ok(done)
     }
 
+    /// Closes its tab: what is still being made for it stops.
+    pub(super) fn asset_close(&mut self, id: u64) {
+        let _ = self.asset_stop_pictures(id);
+        self.asset_docs.close(id);
+    }
+
     pub(super) fn asset_discard(&mut self, id: u64) {
         if let Ok(open) = self.asset_docs.get_mut(id) {
             open.history.discard();
@@ -439,8 +460,8 @@ impl App {
         use AssetAction as A;
         let on = match &action {
             A::Make { .. } | A::Open { .. } => None,
-            A::Save(id) | A::Sheet(id) | A::StopPictures(id) | A::ModelBuilt(id) | A::ModelAi(id) | A::ModelAiStop(id) | A::ModelTurn(id) | A::TryIt(id) => Some(*id),
-            A::Step { id, .. } | A::Edit { id, .. } | A::Pictures { id, .. } | A::OwnPicture { id, .. } | A::LikeFile { id, .. } | A::ModelFile { id, .. } | A::Mend { id, .. } => Some(*id),
+            A::Save(id) | A::Sheet(id) | A::StopPictures(id) | A::ModelBuilt(id) | A::ModelAi(id) | A::ModelAiStop(id) | A::ModelTurn(id) | A::ModelApart(id) | A::Guess(id) | A::TryIt(id) => Some(*id),
+            A::Step { id, .. } | A::Edit { id, .. } | A::Pictures { id, .. } | A::OwnPicture { id, .. } | A::LikeFile { id, .. } | A::Like { id, .. } | A::OwnSheet { id, .. } | A::Scale { id, .. } | A::MendAll { id, .. } | A::ModelFile { id, .. } | A::Mend { id, .. } => Some(*id),
         };
         let done = match action {
             A::Make { package, name, kind, start } => self.asset_make(&package, &name, kind, start).map(drop),
@@ -453,12 +474,18 @@ impl App {
             A::StopPictures(id) => self.asset_stop_pictures(id),
             A::OwnPicture { id, path } => self.asset_own_picture(id, &path).map(drop),
             A::LikeFile { id, path } => self.asset_like_file(id, &path),
+            A::Like { id, like } => self.asset_like(id, like),
+            A::OwnSheet { id, path } => self.asset_own_sheet(id, &path).map(drop),
+            A::Scale { id, from, to, metres } => self.asset_scale(id, from, to, metres).map(drop),
             A::ModelFile { id, path } => self.asset_model_file(id, &path),
             A::ModelBuilt(id) => self.asset_model_built(id),
             A::ModelAi(id) => self.asset_model_ai_start(id),
             A::ModelAiStop(_) => self.asset_model_ai_stop(),
             A::ModelTurn(id) => self.asset_model_turned(id),
+            A::ModelApart(id) => self.asset_apart(id).map(drop),
+            A::Guess(id) => self.asset_guess(id, true),
             A::Mend { id, fix } => self.asset_mend(id, &fix),
+            A::MendAll { id, step } => self.asset_mend_all(id, step).map(drop),
             A::TryIt(id) => self.asset_try(id),
         };
         if let Err(why) = done {
