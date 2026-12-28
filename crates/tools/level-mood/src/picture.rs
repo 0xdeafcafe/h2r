@@ -4,12 +4,12 @@
 use sky_edit::{Result, Sky, Wash, looks};
 
 use crate::kinds::mix;
-use crate::{Ask, Level, Mood, Picture, change};
+use crate::{Ask, Level, Picture, Which, change};
 
 /// `mood` at its full strength over a small valley, four bytes a pixel from
 /// the top left.
-pub fn card(mood: Mood, width: usize, height: usize) -> Result<Vec<u8>> {
-    let day = Level { sky: Sky::default(), wash: Wash::default(), water: None, picture: Picture::default() };
+pub fn card(mood: impl Into<Which>, width: usize, height: usize) -> Result<Vec<u8>> {
+    let day = Level { sky: Sky::default(), wash: Wash::default(), water: None, lamps: Vec::new(), picture: Picture::default() };
     let ask = Ask { strong: 1.0, ..Ask::of(mood) };
     shown(&change(&day, &day, &day, &ask, &[]).level, width, height)
 }

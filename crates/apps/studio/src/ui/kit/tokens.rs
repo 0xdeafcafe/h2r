@@ -345,7 +345,6 @@ pub(crate) mod size {
     pub(crate) const FOG_PAINT: f32 = 56.0;
     pub(crate) const LEVEL_COLOURS_FOOT: f32 = 240.0;
     pub(crate) const LEVEL_TEXTURES_FOOT: f32 = 252.0;
-    pub(crate) const WATER_PICTURE: [f32; 2] = [88.0, 52.0];
     pub(crate) const PLACE_PICTURE: f32 = 68.0;
     pub(crate) const PLACE_PREVIEW: [f32; 2] = [96.0, PLACE_PICTURE];
     pub(crate) const PLACE_SUGGESTION: [f32; 2] = [64.0, 44.0];

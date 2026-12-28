@@ -571,7 +571,12 @@ impl Card<'_> {
             CardCaption::Pair => card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note),
             CardCaption::Small => {
                 let _small = super::words::push_caption(ui);
-                name_of(ui, &dl, &on, [on.min[0], y], CAPTION_LINE, width, t::LABEL, self.tip.name);
+                // How much of it there is, at the end of its line.
+                let note = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + CAPTION_PAD };
+                name_of(ui, &dl, &on, [on.min[0], y], CAPTION_LINE, width - note, t::LABEL, self.tip.name);
+                if note > 0.0 {
+                    text(ui, &dl, on.min[0] + width - note + CAPTION_PAD, y, CAPTION_LINE, note, t::DIM, self.note);
+                }
             }
             CardCaption::Name => {
                 let room = (width - 2.0 * CAPTION_PAD).max(0.0);

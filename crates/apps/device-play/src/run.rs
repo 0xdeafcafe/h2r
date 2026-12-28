@@ -824,7 +824,7 @@ pub fn no_link(device: &Device, (why, said): (NoLink, String)) -> Trouble {
         NoLink::Silent => Trouble {
             what: format!("The app on {name} doesn't answer"),
             todo: if device.kind.apple() {
-                "Leave it open on the device, with both on one network, and let ick find devices there: System Settings, Privacy & Security, Local Network".into()
+                "Wake the device and open the app on its screen: one that sleeps pauses it. If it is awake, see that both are on one network and that ick may find devices there: System Settings, Privacy & Security, Local Network".into()
             } else {
                 "Put the headset on, so that the app is open in it, then try again".into()
             },

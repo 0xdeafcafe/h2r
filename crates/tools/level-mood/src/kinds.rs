@@ -7,12 +7,15 @@
 //! one colour at the horizon to another overhead, and the fog has the sky's,
 //! each way its own.
 
+use serde::{Deserialize, Serialize};
+
 use crate::Mood;
 
 pub(crate) type Rgb = [f32; 3];
 
 /// One mood as numbers, which two of them can be blended by.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Kind {
     /// The hour a level has whose sun goes by no path.
     pub hour: f32,
@@ -62,7 +65,7 @@ pub(crate) struct Kind {
     pub colour: f32,
 }
 
-const NO_MOON: Rgb = [0.66, 0.8, 1.0];
+pub(crate) const NO_MOON: Rgb = [0.66, 0.8, 1.0];
 
 const BRIGHT_DAY: Kind = Kind {
     hour: 13.0,
@@ -510,6 +513,25 @@ pub(crate) fn water(mood: Mood) -> &'static str {
         Mood::Tropical => "shallows",
         Mood::AfterTheRain | Mood::Dust => "river",
         Mood::BrightDay | Mood::GoldenHour | Mood::ColdMorning | Mood::MoonlitNight | Mood::DeepFog => "lake",
+    }
+}
+
+/// The hue of its lamps. In a cold or a dark one they are warm, which is where
+/// a room looks lived in; what the picture has already they have less of.
+pub(crate) fn lamps(mood: Mood) -> Rgb {
+    match mood {
+        Mood::BrightDay => [1.0, 0.96, 0.9],
+        Mood::GoldenHour => [1.0, 0.86, 0.66],
+        Mood::ColdMorning => [1.0, 0.8, 0.56],
+        Mood::Moody => [1.0, 0.72, 0.4],
+        Mood::MoonlitNight => [1.0, 0.76, 0.48],
+        Mood::BigStorm => [0.86, 0.93, 1.0],
+        Mood::DeepFog => [1.0, 0.88, 0.7],
+        Mood::Dust => [1.0, 0.8, 0.54],
+        Mood::AshFall => [1.0, 0.66, 0.38],
+        Mood::Winter => [1.0, 0.82, 0.6],
+        Mood::Tropical => [1.0, 0.95, 0.86],
+        Mood::AfterTheRain => [1.0, 0.86, 0.66],
     }
 }
 

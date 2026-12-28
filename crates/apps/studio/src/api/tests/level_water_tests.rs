@@ -35,11 +35,42 @@ fn given(t: &Temp) -> level_packs::water_authored::Doc {
 fn every_level_water_method_has_a_short_one_line_help() {
     let brief = call(&mut Api::new(), &mut App::new(), m::METHODS, json!({"prefix": "level_water.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 3, "{brief:?}");
+    assert_eq!(brief.len(), 5, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
     }
+}
+
+#[test]
+fn a_look_its_strength_and_a_second_one_are_one_step_and_read_back() {
+    const LOOK: &str = "level_water.look";
+    let t = Temp::new("level-water-look");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    call(&mut api, &mut app, m::LEVEL_WATER_DO, json!({"ops": [pool(1.5)]}));
+    let set = json!({"id": "pool", "look": "river", "strong": 0.5, "mix": "ice melt", "share": 0.25});
+    let set = call(&mut api, &mut app, LOOK, set);
+    assert_eq!((&set["look"]["name"], &set["strong"], &set["changed"]), (&json!("river"), &json!(0.5), &json!([])));
+    assert_eq!(set["mix"], json!({"look": "ice melt", "share": 0.25}));
+    assert_eq!(call(&mut api, &mut app, LOOK, json!({"id": "pool"})), set, "it reads the same");
+    call(&mut api, &mut app, m::LEVEL_SKY_UNDO, json!({}));
+    let back = call(&mut api, &mut app, LOOK, json!({"id": "pool"}));
+    assert_eq!((&back["look"]["name"], &back["strong"], &back["mix"]), (&json!("sea"), &json!(1.0), &Value::Null), "one step");
+
+    let locked = call(&mut api, &mut app, LOOK, json!({"id": "pool", "locked": ["colour"], "words": "rough"}));
+    assert_eq!(locked["locked"], json!(["colour"]));
+    for bad in [
+        json!({"id": "nobody"}),
+        json!({"id": "pool", "look": "soup"}),
+        json!({"id": "pool", "mix": "soup"}),
+        json!({"id": "pool", "strong": 2}),
+        json!({"id": "pool", "locked": ["smell"]}),
+        json!({"id": "pool", "look": "sea", "words": "rough"}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, LOOK, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    let next = json!({"look": "sea", "strong": 0.5});
+    assert_eq!(code_of(api.call(&mut app, LOOK, next)), code::REFUSED, "the next water has no strength yet");
 }
 
 #[test]

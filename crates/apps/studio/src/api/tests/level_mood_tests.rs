@@ -7,11 +7,32 @@ use super::*;
 fn every_mood_method_has_a_short_one_line_help() {
     let brief = call(&mut Api::new(), &mut App::new(), m::METHODS, json!({"prefix": "level_mood.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 5, "{brief:?}");
+    assert_eq!(brief.len(), 9, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
     }
+}
+
+#[test]
+fn a_mood_of_ones_own_is_kept_named_given_and_taken_away() {
+    let t = Temp::new("level-mood-own");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    assert_eq!(code_of(api.call(&mut app, m::LEVEL_MOOD_GIVE, json!({}))), code::REFUSED);
+    call(&mut api, &mut app, m::LEVEL_MOOD_SET, json!({"mood": "dust"}));
+    let own = call(&mut api, &mut app, m::LEVEL_MOOD_KEEP, json!({"name": "Red dawn"}));
+    let set = call(&mut api, &mut app, m::LEVEL_MOOD_SET, json!({"mood": own["mood"], "mix": "winter"}));
+    assert_eq!((&set["mood"], &set["name"], &set["strong"]), (&own["mood"], &json!("Red dawn with 30% of Winter"), &json!(1.0)));
+    let list = call(&mut api, &mut app, m::LEVEL_MOOD_RENAME, json!({"mood": "red dawn", "name": "Mars"}));
+    assert_eq!(list["own"], json!([{"mood": own["mood"], "name": "Mars"}]));
+    for bad in [json!({"mood": "dust", "name": "Mine"}), json!({"mood": "soup", "name": "Mine"}), json!({"mood": "mars", "name": "Dust"})] {
+        assert_eq!(code_of(api.call(&mut app, m::LEVEL_MOOD_RENAME, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    assert_eq!(call(&mut api, &mut app, m::LEVEL_MOOD_GIVE, json!({}))["waits"], json!("Mars"));
+    assert_eq!(call(&mut api, &mut app, m::LEVEL_MOOD_GIVE, json!({"give": false}))["waits"], Value::Null);
+    let list = call(&mut api, &mut app, m::LEVEL_MOOD_REMOVE, json!({"mood": "mars"}));
+    assert_eq!(list["own"], json!([]));
+    assert_eq!(call(&mut api, &mut app, m::LEVEL_MOOD_STATE, json!({}))["mood"], own["mood"], "the level keeps it");
 }
 
 #[test]
@@ -39,6 +60,8 @@ fn a_mood_is_one_call_and_one_step_and_locks_hold() {
 
     let warm = call(&mut api, &mut app, m::LEVEL_MOOD_ADJUST, json!({"temperature": 30, "contrast": 0.3}));
     assert_eq!((&warm["wash"]["temperature"], row(&warm, "contrast")["changed"].clone()), (&json!(30.0), json!(true)));
+    assert_eq!((&warm["lamps"], row(&warm, "lamps")["off"].is_string()), (&Value::Null, true), "the level has none");
+    assert_eq!(code_of(api.call(&mut app, m::LEVEL_MOOD_ADJUST, json!({"lamps": [1, 0.7, 0.4]}))), code::REFUSED);
     let none = call(&mut api, &mut app, m::LEVEL_MOOD_SET, json!({"mood": null}));
     assert_eq!(none["mood"], json!(null));
 

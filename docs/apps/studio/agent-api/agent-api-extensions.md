@@ -1103,13 +1103,17 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 | `level_mood.state {}` | the `mood` the level has, null for none, how `strong`, the `mix`, and each of the `rows`: what it `says`, whether it is `locked` or was `changed` by hand, and why it is `off` |
 | `level_mood.set {mood?, strong?, mix?, share?, locked?}` | a mood in one undo step: hour, sun, sky light, clouds, fog, weather, wind, water, sound and picture. The level keeps its own sky. `mood: null` takes it off; without `mood` the one there is takes the other values |
 | `level_mood.words {words}` | the same by words, such as "moody at dusk with a rough sea" |
-| `level_mood.adjust {tint?, temperature?, brightness?, contrast?, colour?}` | how the mood treats the level's own sky and its picture, by hand |
+| `level_mood.adjust {tint?, temperature?, brightness?, lamps?, contrast?, colour?}` | how the mood treats the level's own sky, its lamps and its picture, by hand |
+| `level_mood.keep {name?}` | keeps how the level looks as a [mood of the person's own](../level-mood.md#your-own). Answers its `mood` and `name`; `level_mood.list` has it in `own` |
+| `level_mood.rename {mood, name}`, `level_mood.remove {mood}` | names one of those or takes it away, with no level open too |
+| `level_mood.give {give?}` | has the level's mood wait for the level opened next, or no more. `waits` of the state says which does |
 | `level_sky.picture {file}` | puts a PNG or JPEG in the package and answers the `name` the sky calls it by |
 | `level_sky.drop {}` | takes the sky away; its pictures stay |
 | `level_sky.undo {redo?}` | the last change of the sky, the water or the light |
 | `level_water.state {}` | `water`, the ground's `level`, the `bodies` as they lie with their size, depth and notes, `needs_ground` (lakes and rivers with no sheet to lie on), `looks`, `shows` |
 | `level_water.do {ops}` | 1 to 64 changes as one undo step. The height of the level is the ground's: `terrain.do` |
 | `level_water.of {of?}` | whose all of the level's water is, and the water made next: `halo1`, `halo2` or `halo3`, in one undo step ([Water of](../water-and-sky.md#water-of)). Without `of` it reads. Answers `all`, `next`, `listed` and what was `said` |
+| `level_water.look {id?, look?, all?, strong?, mix?, share?, words?, locked?, with_mood?}` | how the level's own water looks, as the [Water pane](../water-and-sky.md#how-it-looks) sets it: a look, how strong it is and a second one mixed in as one undo step, or `words` such as "rough and dark". `locked` names the parts a look leaves alone, `with_mood` whether it goes with the level's mood. With only `id` it reads. Answers the `look`, `strong`, `mix`, `mood`, `changed`, `locked`, `with_mood` and why it is `off` |
 | `level_water.select {id?}` | Pick a named body in the Water inspector or omit `id` to clear the selection. Returns `selected`. |
 
 No level open is `NO_DOCUMENT`. A change that does not read, or that the document cannot take, is `INVALID_PARAMS`. A level with no sky, and a document whose file does not read, are `REFUSED`.

@@ -9,7 +9,8 @@ use super::card::Card;
 use super::field::{Change, Shown, TextField};
 use super::form::Property;
 use super::icon::Icon;
-use super::layout::{self, Len, Pad, column};
+use super::layout::{self, Area, Len, Pad, column};
+use super::rename;
 use super::tips::{Bound, Tip};
 use super::tokens::{size, space};
 use super::touch::Touch;
@@ -31,6 +32,59 @@ pub(crate) fn grid(ui: &Ui, cards: &[Card<'_>], tile: [f32; 2], gap: f32, draw: 
 /// The same with a picture on each, `width` by `height`, and its name under it.
 pub(crate) fn cards(ui: &Ui, cards: &[Card<'_>], [width, height]: [f32; 2]) -> [Option<usize>; 2] {
     grid(ui, cards, [width, Card::swatch_height(height)], space::WORD, |card, wide| card.swatch(ui, [wide, height]))
+}
+
+/// Two fields beside each other in the room of one: `draw` is asked for the
+/// first, then for the second, each so wide.
+pub(crate) fn halves(ui: &Ui, width: f32, mut draw: impl FnMut(bool, f32)) {
+    layout::across(ui, [width, size::field()], &[Len::REST; 2], space::icon(), |n, cell| draw(n == 0, cell.width()));
+}
+
+/// Two buttons across the foot of a pane, each half of it: which was pressed.
+pub(crate) fn foot(ui: &Ui, area: Area, buttons: [Button<'_>; 2]) -> Option<usize> {
+    let mut hit = None;
+    area.pad(Pad::sides(space::EDGE, space::GROUP)).draw(ui, |row| {
+        layout::across(ui, [row.width(), size::button()], &[Len::REST; 2], space::GROUP, |n, cell| {
+            if buttons[n].width(cell.width()).show(ui) {
+                hit = Some(n);
+            }
+        });
+    });
+    hit
+}
+
+/// How tall [`foot`] is.
+pub(crate) fn foot_height() -> f32 {
+    size::button() + 2.0 * space::GROUP
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NameDid {
+    pub typed: bool,
+    /// The name is done: whether it is to be kept.
+    pub done: Option<bool>,
+    /// It is to be taken away.
+    pub gone: bool,
+}
+
+/// Something of the person's own: its name to type over, and a way to take it
+/// away, which `gone` says the end of.
+pub(crate) fn name_row(ui: &Ui, id: &str, tip: Tip<'_>, gone: &str, name: &mut String) -> NameDid {
+    let gone_id = format!("{id}-gone");
+    let bin = Tool::new(&gone_id, Icon::Delete, "Take it away", gone);
+    let mut did = NameDid::default();
+    Property { id, tip, ..Property::default() }.show(ui, |width, _| {
+        let cells = [Len::REST, Len::Is(size::TOOL)];
+        layout::across(ui, [width, size::field()], &cells, space::icon(), |n, cell| {
+            if n > 0 {
+                did.gone = bin.show(ui);
+                return;
+            }
+            did.typed = TextField::new(id, tip, "A name", cell.width()).show(ui, name);
+            did.done = rename::finish(ui, true);
+        });
+    });
+    did
 }
 
 /// Plain words that ask for something, with a button that does it.

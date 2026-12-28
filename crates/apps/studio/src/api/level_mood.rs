@@ -2,7 +2,7 @@
 //! for the whole look of the open level, by the functions the Mood tab calls
 //! (`app::mood`).
 
-use level_mood::{Ask, Mood, Row, USUAL_SHARE};
+use level_mood::{Ask, Mood, Row, USUAL_SHARE, Which};
 use serde_json::{Value, json};
 use sky_light::grade::Grade;
 use studio_proto::{code, method as m};
@@ -12,13 +12,47 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::mood::{Done, PICK_FIRST};
 
-const STATE_RESULT: &str = r#"{"map":"string","mood":"string|null","name":"string|null","strong":"number|null","mix":"{mood,share}|null","rows":"[{row,label,says,locked,changed,off,xbox}]","locked":"[string]","wash":"{tint,temperature,brightness}","contrast":"number","colour":"number","off":"string|null","notes":"[string]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","mood":"string|null","name":"string|null","strong":"number|null","mix":"{mood,share}|null","waits":"string|null (the mood the level opened next gets)","rows":"[{row,label,says,locked,changed,off,xbox}]","locked":"[string]","wash":"{tint,temperature,brightness}","lamps":"[r,g,b]|null (null with none)","contrast":"number","colour":"number","off":"string|null","notes":"[string]"}"#;
 
 const LIST: MethodDef = def(
     m::LEVEL_MOOD_LIST,
-    "The moods a level can be given, in the order of their cards: each with the name the other calls take, what it is called and what it looks like",
+    "The moods a level can be given, in the order of their cards: each with the name the other calls take, what it is called and what it looks like. Those a person kept (level_mood.keep) are in `own`, and the other calls take them too",
     "{}",
-    r#"{"moods":"[{mood,name,about}]","rows":"[{row,label,xbox}]"}"#,
+    LIST_RESULT,
+    "{}",
+);
+
+const LIST_RESULT: &str = r#"{"moods":"[{mood,name,about}]","own":"[{mood,name}]","rows":"[{row,label,xbox}]"}"#;
+
+const KEEP: MethodDef = def(
+    m::LEVEL_MOOD_KEEP,
+    "Keep how the open level looks as a mood of the person's own, beside the twelve on every level. `name` is what its card is called, \"My mood\" and a number with none given. It is kept in Studio's data folder and the level is not changed. Of water it has the look most of the level's own water has, and it leaves water alone when the level has none of its own. INVALID_PARAMS for a name that is taken",
+    r#"{"name?":"string"}"#,
+    r#"{"mood":"string","name":"string"}"#,
+    r#"{"name":"Red dawn"}"#,
+);
+
+const RENAME: MethodDef = def(
+    m::LEVEL_MOOD_RENAME,
+    "Call a mood the person kept by another name, on every level. `mood` is its name in level_mood.list. INVALID_PARAMS for one of the twelve, one there is not, or a name that is taken",
+    r#"{"mood":"string","name":"string"}"#,
+    LIST_RESULT,
+    r#"{"mood":"my-1","name":"Red dawn"}"#,
+);
+
+const REMOVE: MethodDef = def(
+    m::LEVEL_MOOD_REMOVE,
+    "Take a mood the person kept off the cards, for good: Undo does not bring it back. A level that has it keeps it. INVALID_PARAMS for one of the twelve or one there is not",
+    r#"{"mood":"string"}"#,
+    LIST_RESULT,
+    r#"{"mood":"my-1"}"#,
+);
+
+const GIVE: MethodDef = def(
+    m::LEVEL_MOOD_GIVE,
+    "Have the open level's mood wait for the level that is opened next (doc.open), which gets it as strong and with the same mix, as one step of its Undo. With `give` false it waits no more. `waits` of level_mood.state is the mood that does. REFUSED on a level with no mood",
+    r#"{"give?":"boolean (true)"}"#,
+    STATE_RESULT,
     "{}",
 );
 
@@ -32,8 +66,8 @@ const STATE: MethodDef = def(
 
 const SET: MethodDef = def(
     m::LEVEL_MOOD_SET,
-    "Give the open level a mood, all of it as one step of Undo: hour, sun, sky light, clouds, fog, weather, wind, water, sound and how the picture is drawn. The level's own sky is kept and only tinted. `mood` is a name of level_mood.list, or null to take the mood off, `strong` how much of it, above 0 to 1 (0.85 with none given), and `mix` a second mood with `share` of it, 0 to 1. Without `mood` the one the level has takes the other values, and keeps what was changed by hand. `locked` names the rows this call and later ones leave alone, and [] lets them all go. INVALID_PARAMS for a mood or a row there is not, REFUSED on a level with no mood to change or whose fog has nowhere to be kept",
-    r#"{"mood?":"string|null","strong?":"number","mix?":"string|null","share?":"number","locked?":"[hour|tint|temperature|brightness|clouds|sun|light|fog|falls|wind|water|sound|picture|contrast|colour]"}"#,
+    "Give the open level a mood, all of it as one step of Undo: hour, sun, sky light, clouds, fog, weather, wind, water, lamps, sound and how the picture is drawn. The level's own sky is kept and only tinted. `mood` is a name of level_mood.list, or null to take the mood off, `strong` how much of it, above 0 to 1 (0.85 with none given), and `mix` a second mood with `share` of it, 0 to 1. Without `mood` the one the level has takes the other values, and keeps what was changed by hand. `locked` names the rows this call and later ones leave alone, and [] lets them all go. The mood and the locks are kept with the level. INVALID_PARAMS for a mood or a row there is not, REFUSED on a level with no mood to change or whose fog has nowhere to be kept",
+    r#"{"mood?":"string|null","strong?":"number","mix?":"string|null","share?":"number","locked?":"[hour|tint|temperature|brightness|clouds|sun|light|fog|falls|wind|water|lamps|sound|picture|contrast|colour]"}"#,
     STATE_RESULT,
     r#"{"mood":"golden-hour","strong":0.8,"locked":["wind"]}"#,
 );
@@ -48,8 +82,8 @@ const WORDS: MethodDef = def(
 
 const ADJUST: MethodDef = def(
     m::LEVEL_MOOD_ADJUST,
-    "Change by hand how the level's mood treats its own sky and its picture, as one step of Undo. `tint` is three numbers the sky is multiplied by, 0 to 2, `temperature` -100 cold to 100 warm, `brightness` 0.05 to 3, `contrast` 0 to 0.5 and `colour`, how strong colours are, 0.5 to 1.3. What is not given stays. REFUSED on a level with no mood",
-    r#"{"tint?":"[r,g,b]","temperature?":"number","brightness?":"number","contrast?":"number","colour?":"number"}"#,
+    "Change by hand how the level's mood treats its own sky and its picture, as one step of Undo. `tint` is three numbers the sky is multiplied by, 0 to 2, `temperature` -100 cold to 100 warm, `brightness` 0.05 to 3, `contrast` 0 to 0.5 and `colour`, how strong colours are, 0.5 to 1.3. `lamps` is the hue the lamps go to, three numbers of 0 to 1: each stays as bright. What is not given stays. REFUSED on a level with no mood, and for `lamps` on one with no lamp whose colour can be changed",
+    r#"{"lamps?":"[r,g,b]","tint?":"[r,g,b]","temperature?":"number","brightness?":"number","contrast?":"number","colour?":"number"}"#,
     STATE_RESULT,
     r#"{"temperature":10}"#,
 );
@@ -58,17 +92,22 @@ pub struct LevelMoodApi;
 
 impl Provider for LevelMoodApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, STATE, SET, WORDS, ADJUST]
+        vec![LIST, STATE, SET, WORDS, ADJUST, KEEP, RENAME, REMOVE, GIVE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         let run: fn(&mut App, &P) -> Reply = match method {
-            m::LEVEL_MOOD_LIST => return Some(Ok(list())),
+            // These need no level.
+            m::LEVEL_MOOD_LIST => return Some(Ok(list(app))),
+            m::LEVEL_MOOD_RENAME => return Some(rename(app, &p)),
+            m::LEVEL_MOOD_REMOVE => return Some(remove(app, &p)),
             m::LEVEL_MOOD_STATE => |app, _| Ok(state(app, Vec::new())),
             m::LEVEL_MOOD_SET => set,
             m::LEVEL_MOOD_WORDS => words,
             m::LEVEL_MOOD_ADJUST => adjust,
+            m::LEVEL_MOOD_KEEP => keep,
+            m::LEVEL_MOOD_GIVE => give,
             _ => return None,
         };
         Some(level(app).and_then(|()| run(app, &p)))
@@ -92,11 +131,52 @@ fn xbox(row: Row) -> &'static str {
     }
 }
 
-fn list() -> Value {
+fn list(app: &App) -> Value {
     json!({
+        "own": app.moods_own().iter().map(|own| json!({"mood": own.key, "name": own.name})).collect::<Vec<_>>(),
         "moods": Mood::ALL.map(|mood| json!({"mood": mood.key(), "name": mood.name(), "about": mood.about()})),
         "rows": Row::ALL.map(|row| json!({"row": row.key(), "label": row.label(), "xbox": xbox(row)})),
     })
+}
+
+fn keep(app: &mut App, p: &P) -> Reply {
+    let name = p.opt_str("name")?;
+    if let Some(why) = app.mood_off() {
+        return Err(refused(why));
+    }
+    let own = app.mood_keep_own(name).map_err(invalid)?;
+    Ok(json!({"mood": own.key, "name": own.name}))
+}
+
+/// The key of the mood of the person's own that `mood` names.
+fn own(app: &App, p: &P) -> Result<String, agent_proto::RpcError> {
+    let name = p.str("mood")?;
+    match app.mood_called(name) {
+        Some(Which::Own(own)) => Ok(own.key),
+        Some(Which::Of(_)) => Err(invalid(format!("mood {name:?} is one of the twelve, which stay as they are"))),
+        None => Err(invalid(format!("mood {name:?}: no such mood (level_mood.list has them)"))),
+    }
+}
+
+fn rename(app: &mut App, p: &P) -> Reply {
+    let key = own(app, p)?;
+    app.mood_rename(&key, p.str("name")?).map_err(invalid)?;
+    Ok(list(app))
+}
+
+fn remove(app: &mut App, p: &P) -> Reply {
+    let key = own(app, p)?;
+    app.mood_remove(&key).map_err(refused)?;
+    Ok(list(app))
+}
+
+fn give(app: &mut App, p: &P) -> Reply {
+    if p.has("give") && !p.bool("give")? {
+        app.mood_give_not();
+    } else {
+        app.mood_give().map_err(refused)?;
+    }
+    Ok(state(app, Vec::new()))
 }
 
 fn state(app: &mut App, notes: Vec<String>) -> Value {
@@ -112,13 +192,15 @@ fn state(app: &mut App, notes: Vec<String>) -> Value {
     let (wash, grade) = (app.mood_wash_now(), app.pairing.environment.draft.grade);
     json!({
         "map": crate::app::light_sets::map_of(app),
-        "mood": ask.map(|ask| ask.mood.key()),
+        "mood": ask.as_ref().map(|ask| ask.mood.key()),
+        "waits": app.mood_giving(),
         "name": app.mood_said(),
-        "strong": ask.map(|ask| ask.strong),
-        "mix": ask.and_then(|ask| ask.mix).map(|(mood, share)| json!({"mood": mood.key(), "share": share})),
+        "strong": ask.as_ref().map(|ask| ask.strong),
+        "mix": ask.as_ref().and_then(|ask| ask.mix.as_ref()).map(|(mood, share)| json!({"mood": mood.key(), "share": share})),
         "rows": rows,
         "locked": app.mood_locked().iter().map(|row| row.key()).collect::<Vec<_>>(),
         "wash": {"tint": wash.tint, "temperature": wash.warmth, "brightness": wash.bright},
+        "lamps": app.mood_lamps_now(),
         "contrast": grade.contrast,
         "colour": grade.colour,
         "off": app.mood_off(),
@@ -132,8 +214,12 @@ fn did(app: &mut App, done: Result<Done, String>) -> Reply {
     Ok(state(app, done.notes))
 }
 
-fn mood(name: &str) -> Result<Mood, agent_proto::RpcError> {
-    Mood::named(name).ok_or_else(|| invalid(format!("mood {name:?}: one of {}", Mood::ALL.map(Mood::key).join(", "))))
+fn mood(app: &App, name: &str) -> Result<Which, agent_proto::RpcError> {
+    let known = || {
+        let own = app.moods_own().iter().map(|own| own.key.as_str());
+        Mood::ALL.into_iter().map(Mood::key).chain(own).collect::<Vec<_>>().join(", ")
+    };
+    app.mood_called(name).ok_or_else(|| invalid(format!("mood {name:?}: one of {}", known())))
 }
 
 /// A number of `p` that is in its range.
@@ -159,9 +245,10 @@ fn set(app: &mut App, p: &P) -> Reply {
     };
     let strong = within(p, "strong", [0.01, 1.0])?;
     let share = within(p, "share", [0.0, 1.0])?;
-    let picked = p.opt_str("mood")?.map(mood).transpose()?;
-    let other = p.opt_str("mix")?.map(mood).transpose()?;
-    let named = |key: &str| p.get(key).is_some();
+    let picked = p.opt_str("mood")?.map(|name| mood(app, name)).transpose()?;
+    let other = p.opt_str("mix")?.map(|name| mood(app, name)).transpose()?;
+    // Null names something too: none.
+    let named = |key: &str| p.0.get(key).is_some();
     let off = named("mood") && picked.is_none();
     let is = app.mood_now();
     if off && (strong.is_some() || other.is_some() || share.is_some()) {
@@ -174,73 +261,80 @@ fn set(app: &mut App, p: &P) -> Reply {
     if asks && picked.is_none() && is.is_none() {
         return Err(refused(PICK_FIRST.into()));
     }
-    if let Some(locked) = locked {
-        for row in Row::ALL {
-            app.mood_lock(row, locked.contains(&row));
-        }
-    }
+    // Locks and a mood in one call are one step.
+    let put = |app: &mut App, ask: Ask| match locked.clone() {
+        Some(locked) => app.mood_set_but(ask, locked),
+        None => app.mood_set(ask),
+    };
     if !asks {
+        app.mood_lock_only(locked.clone().unwrap_or_default()).map_err(refused)?;
+        written(app);
         return Ok(state(app, Vec::new()));
     }
     if off {
-        let done = app.mood_clear();
+        let is = is.ok_or_else(|| refused("The level has no mood".into()))?;
+        let done = put(app, Ask { strong: 0.0, ..is });
         return did(app, done);
     }
     let start = picked.map(Ask::of).or(is).ok_or_else(|| refused(PICK_FIRST.into()))?;
-    let had = start.mix.filter(|_| !(named("mix") && other.is_none()));
+    let had = start.mix.clone().filter(|_| !(named("mix") && other.is_none()));
     let mix = match (other, had) {
         (Some(other), had) => Some((other, share.or(had.map(|(_, had)| had)).unwrap_or(USUAL_SHARE))),
         (None, Some((had, was))) => Some((had, share.unwrap_or(was))),
         (None, None) if share.is_some() => return Err(invalid("share: name the second mood in mix")),
         (None, None) => None,
     };
-    let done = app.mood_set(Ask { strong: strong.unwrap_or(start.strong), mix, ..start });
+    let done = put(app, Ask { strong: strong.unwrap_or(start.strong), mix, ..start });
     did(app, done)
 }
 
 fn words(app: &mut App, p: &P) -> Reply {
     let words = p.opt_str("words")?.filter(|words| !words.trim().is_empty()).ok_or_else(|| invalid("words: what the level is to look like"))?;
     let said = level_mood::read(words);
-    if said.is_empty() {
+    if said.is_empty() && app.mood_called(words).is_none() {
         return Err(invalid(said.problem().unwrap_or_else(|| "words: say a mood, an hour or a water".into())));
     }
     let done = app.mood_words(words);
     did(app, done)
 }
 
+/// Three numbers of `p`, each up to `most`.
+fn rgb(p: &P, key: &str, most: f32) -> Result<Option<[f32; 3]>, agent_proto::RpcError> {
+    let Some(given) = p.get(key) else { return Ok(None) };
+    let parts: Vec<f32> = given.as_array().into_iter().flatten().filter_map(Value::as_f64).map(|v| v as f32).collect();
+    let rgb: [f32; 3] = parts.try_into().map_err(|_| invalid(format!("{key}: three numbers")))?;
+    if !rgb.iter().all(|v| (0.0..=most).contains(v)) {
+        return Err(invalid(format!("{key}: each is 0 to {most}")));
+    }
+    Ok(Some(rgb))
+}
+
 fn adjust(app: &mut App, p: &P) -> Reply {
-    let tint = match p.get("tint") {
-        None | Some(Value::Null) => None,
-        Some(tint) => {
-            let parts: Vec<f32> = tint.as_array().into_iter().flatten().filter_map(Value::as_f64).map(|v| v as f32).collect();
-            let tint: [f32; 3] = parts.try_into().map_err(|_| invalid("tint: three numbers"))?;
-            if !tint.iter().all(|v| (0.0..=2.0).contains(v)) {
-                return Err(invalid("tint: each is 0 to 2"));
-            }
-            Some(tint)
-        }
-    };
+    let (tint, lamps) = (rgb(p, "tint", 2.0)?, rgb(p, "lamps", 1.0)?);
     let warmth = within(p, "temperature", [-100.0, 100.0])?;
     let bright = within(p, "brightness", [0.05, 3.0])?;
     let contrast = within(p, "contrast", sky_light::grade::CONTRAST)?;
     let colour = within(p, "colour", sky_light::grade::COLOUR)?;
     let (wash, grade) = (tint.is_some() || warmth.is_some() || bright.is_some(), contrast.is_some() || colour.is_some());
-    if !wash && !grade {
-        return Err(invalid("a tint, a temperature, a brightness, a contrast or a colour"));
+    if !wash && !grade && lamps.is_none() {
+        return Err(invalid("a tint, a temperature, a brightness, the lamps, a contrast or a colour"));
     }
     if app.mood_now().is_none() {
         return Err(refused(PICK_FIRST.into()));
     }
+    // All of it is one step, and the lamps, which can be refused, go first.
+    if let Some(lamps) = lamps {
+        app.mood_lamps(lamps, true).map_err(refused)?;
+    }
     if wash {
         let had = app.mood_wash_now();
         let next = sky_edit::Wash { tint: tint.unwrap_or(had.tint), warmth: warmth.unwrap_or(had.warmth), bright: bright.unwrap_or(had.bright) };
-        app.mood_wash(next, true).map_err(refused)?;
+        app.mood_wash(next, lamps.is_none()).map_err(refused)?;
     }
     if grade {
         let had = app.pairing.environment.draft.grade;
         let next = Grade { contrast: contrast.unwrap_or(had.contrast), colour: colour.unwrap_or(had.colour) };
-        // With a tint it is one step.
-        app.mood_grade(next, !wash).map_err(refused)?;
+        app.mood_grade(next, !wash && lamps.is_none()).map_err(refused)?;
     }
     written(app);
     Ok(state(app, Vec::new()))

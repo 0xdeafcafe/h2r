@@ -29,7 +29,7 @@ pub const RATE_MIN: f32 = 0.001;
 pub const RATE_MAX: f32 = 0.2;
 
 /// The adaptive exposure's settings of a map.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExposureDoc {
     /// The log2 mean luminance the frame is steered to, -8 to 0.
     pub target: f32,

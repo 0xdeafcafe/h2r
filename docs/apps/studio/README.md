@@ -220,10 +220,10 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Keep a building | Saves it in your package as a list of pieces, to open on another day | Building |  | Yes | Yes | `building.save`, `building.open`, `building.keep` |
 | **Water** ([guide](guide/ground.md)) | | | | | | |
 | Water | Lays a sheet of water, fills a hollow, or draws a stream that runs downhill | **Level > Land > Water** | `1`, `2`, `3` | Yes | Yes | `level_water.do`, `level_water.state`, `water.tool` |
-| Pick a look | Ready waters of all three games by their pictures, or the look of any water you press | Water > Look |  | Yes | In part: Halo 2's | `level_water.of`, `water.looks` |
+| Pick a look | Ready waters of all three games by their pictures, or the look of any water you press | Water > Look |  | Yes | In part: Halo 2's | `level_water.look`, `level_water.of`, `water.looks` |
 | Waves, foam and shore | How high it moves, where it breaks, how far one sees into it, and its colour | Water > the pane |  | Yes | Yes | `level_water.do` |
 | Raise, move and size it | By its handles or by a number, from a pond to the edge of the level | World, with water picked |  | Yes | Yes | `level_water.do` |
-| Under the water | The colour and the haze once the camera is below it | Water > Under the water |  | Yes | Yes | `level_water.do` |
+| Under the water | The colour and the haze once the camera is below it | Water > Under it |  | Yes | Yes | `level_water.do` |
 | The level's own water | Changes the water a level came with | Water > All water in this level |  | Yes | Yes | `water.list`, `water.set` |
 | Water in the game | Sends it to the running game, where one swims in it and things float | Water |  | Yes | No | `water.apply` |
 | **Sky, weather and fog** ([guide](guide/sky.md)) | | | | | | |
@@ -232,6 +232,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Pick a sky | Every sky of the game and your own, by its picture | Sky > the sky's picture |  | Yes | Yes | `sky.list`, `level_sky.start`, `env.sky` |
 | Pick a mood | One pick for the whole look: light, clouds, fog, weather, water and sound. The level keeps its own sky | Sky > Mood |  | Yes | Yes | `level_mood.set`, `level_mood.state` |
 | Mood in words | Type moody at dusk with a rough sea, and the level has it | Sky > Mood |  | Yes | Yes | `level_mood.words` |
+| Your own moods | Keeps how a level looks as a mood for every level, or gives its mood to the level you open next | Sky > Mood |  | Yes | Yes | `level_mood.keep`, `level_mood.rename`, `level_mood.remove`, `level_mood.give` |
 | Pick the weather | Rain, storm, snow, ash, haze and clear days, by their pictures | Sky > Weather |  | Yes | Yes | `level_sky.weather` |
 | Weather in words | Type a stormy evening, and the level has it | Sky > Weather |  | Yes | Yes | `level_sky.weather` |
 | Hold a part still | Keeps the wind or the clouds as they are when another weather is picked | Sky > Weather |  | Yes | Yes | `level_sky.weather` |

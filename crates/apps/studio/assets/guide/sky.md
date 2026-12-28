@@ -7,7 +7,7 @@ next: level = things on the ground; water = lakes and streams; material = shine;
 
 ## What is where
 - *Sky*: The sky tool's pane: the day, the weather, the sun, the moon and the clouds
-- *Mood*: One pick for the whole look, with twelve to pick from
+- *Mood*: One pick for the whole look, with twelve to pick from and those you keep
 - *Weather*: Clear, rain, a storm, snow, ash and more, each by its picture
 - *Fog*: How far one sees, and every mist of the level in a list
 - *Light*: The level's lamps and how they shine

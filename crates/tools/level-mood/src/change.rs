@@ -6,14 +6,20 @@ use sky_edit::{
     Backdrop, Clock, Clouds, Colour, Day, Fog, Gradient, Kind as Of, Layer, Lights, Number, Orb, Path, Place, Sky, Stop,
     Tint, Wash, Weather,
 };
+use water_edit::Waters;
 
-use crate::kinds::{self, Kind, Rgb, mix, mixed};
-use crate::{Ask, Level, Picture, Row, tide};
+use crate::kinds::{Kind, Rgb, mix, mixed};
+use crate::{Ask, Lamp, Level, Picture, Row, lamp, tide};
 
 /// What an ask comes to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     pub level: Level,
+    /// The level's water as it was before any mood, with what was poured or
+    /// moved since: the next change counts from it.
+    pub water: Option<Waters>,
+    /// The same for its lamps.
+    pub lamps: Vec<Lamp>,
     /// What of it did not go, in words.
     pub notes: Vec<String>,
 }
@@ -34,6 +40,7 @@ const MOON_SIZE: f32 = 1.6;
 /// is. The `keep` rows stay as they are now, and so does what was added to the
 /// sky, taken from it or moved in it by hand.
 pub fn change(before: &Level, last: &Level, now: &Level, ask: &Ask, keep: &[Row]) -> Change {
+    let before = &Level { water: tide::based(before.water.as_ref(), now.water.as_ref()), lamps: lamp::based(&before.lamps, &now.lamps), ..before.clone() };
     let mut made = made(before, ask);
     let mut notes = Vec::new();
     if matches!(before.sky.day.clock, Clock::Runs { .. }) && !keep.contains(&Row::Hour) && ask.strong > 0.0 {
@@ -55,7 +62,7 @@ pub fn change(before: &Level, last: &Level, now: &Level, ask: &Ask, keep: &[Row]
     sky.weather.dry = now.sky.weather.dry.clone();
     sky.weather.tint = now.sky.weather.tint.clone();
     made.sky = sky;
-    Change { level: made, notes }
+    Change { level: made, water: before.water.clone(), lamps: before.lamps.clone(), notes }
 }
 
 /// The rows that are not as `last` left them: what was changed by hand since.
@@ -79,7 +86,8 @@ fn differs(row: Row, a: &Level, b: &Level) -> bool {
         Row::Fog => x.fog != y.fog,
         Row::Falls => falls(&x.weather) != falls(&y.weather) || x.weather.lightning != y.weather.lightning,
         Row::Wind => (&x.wind.speed, &x.wind.gusts) != (&y.wind.speed, &y.wind.gusts),
-        Row::Water => a.water != b.water,
+        Row::Water => tide::differs(a.water.as_ref(), b.water.as_ref()),
+        Row::Lamps => lamp::differs(&a.lamps, &b.lamps),
         Row::Sound => x.weather.sound != y.weather.sound,
         Row::Picture => a.picture.stops != b.picture.stops,
         Row::Contrast => a.picture.contrast != b.picture.contrast,
@@ -116,6 +124,7 @@ fn take(row: Row, to: &mut Level, from: &Level) {
         }
         Row::Wind => sky.wind = had.wind.clone(),
         Row::Water => to.water = from.water.clone(),
+        Row::Lamps => to.lamps = from.lamps.clone(),
         Row::Sound => sky.weather.sound = had.weather.sound.clone(),
         Row::Picture => to.picture.stops = from.picture.stops,
         Row::Contrast => to.picture.contrast = from.picture.contrast,
@@ -149,8 +158,9 @@ fn made(before: &Level, ask: &Ask) -> Level {
     if t == 0.0 {
         return before.clone();
     }
-    let blend = ask.mix.map(|(other, share)| kinds::kind(ask.mood).with(kinds::kind(other), share.clamp(0.0, 1.0)));
-    let kind = blend.unwrap_or(*kinds::kind(ask.mood));
+    let kind = ask.mood.kind();
+    let blend = ask.mix.as_ref().map(|(other, share)| kind.with(other.kind(), share.clamp(0.0, 1.0)));
+    let kind = blend.unwrap_or(*kind);
     let (was, pic) = (&before.wash, &before.picture);
     Level {
         sky: To { was: &before.sky, hour: before.sky.day.hour(0.0), kind: &kind, t }.sky(ask),
@@ -160,6 +170,7 @@ fn made(before: &Level, ask: &Ask) -> Level {
             bright: mix(was.bright, kind.bright, t),
         },
         water: before.water.as_ref().map(|water| tide::under(water, ask, None)),
+        lamps: ask.lamps().map_or_else(|| before.lamps.clone(), |to| lamp::lit(&before.lamps, to, t)),
         picture: Picture {
             stops: mix(pic.stops, kind.stops, t),
             contrast: mix(pic.contrast, kind.contrast, t),
@@ -218,7 +229,7 @@ impl To<'_> {
         weather.ash.amount = self.number(&had.ash.amount, kind.ash);
         weather.lightning.often = self.number(&had.lightning.often, kind.lightning);
         if self.most() {
-            weather.sound = kinds::sound(ask.lead()).map(str::to_owned);
+            weather.sound = ask.lead().sound().map(str::to_owned);
         }
         sky.wind.speed = self.number(&was.wind.speed, kind.wind);
         sky.wind.gusts = self.number(&was.wind.gusts, kind.gusts);
@@ -395,7 +406,7 @@ impl To<'_> {
 }
 
 /// The fog of the air: the first that is all round.
-fn lead_fog(sky: &Sky) -> Option<String> {
+pub(crate) fn lead_fog(sky: &Sky) -> Option<String> {
     let all_round = |fog: &&Fog| !fog.hidden && matches!(fog.area, sky_edit::Area::Everywhere);
     sky.fog.iter().find(all_round).map(|fog| fog.id.clone())
 }
@@ -405,7 +416,7 @@ fn angles([x, y, z]: [f32; 3]) -> [f32; 2] {
     [y.atan2(x).to_degrees(), z.clamp(-1.0, 1.0).asin().to_degrees()]
 }
 
-fn up_at(day: &Day, hour: f32) -> f32 {
+pub(crate) fn up_at(day: &Day, hour: f32) -> f32 {
     angles(day.sun(hour))[1]
 }
 

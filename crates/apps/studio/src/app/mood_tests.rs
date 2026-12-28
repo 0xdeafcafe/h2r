@@ -1,3 +1,4 @@
+use level_mood::Mood;
 use scenario_edit::fixture;
 use sky_edit::{Backdrop, Cut, Fog, Kind, Layer, Piece, Sky};
 use timeline::host_clock::Instant;
@@ -14,7 +15,7 @@ fn open(name: &str) -> (Temp, App) {
 }
 
 /// A level whose own sky is a dome and cliffs, as the disc has them.
-fn with_a_sky(name: &str) -> (Temp, App) {
+pub(super) fn with_a_sky(name: &str) -> (Temp, App) {
     let (t, mut app) = open(name);
     let piece = |id: &str| Layer::new(id, Kind::Piece(Piece::new(Cut::Own { mesh: id.into() }, [90.0, 0.0, 4.0])));
     let sky = Sky {
@@ -68,11 +69,74 @@ fn a_drag_of_how_strong_is_one_step_and_keeps_what_was_changed_by_hand() {
     assert_ne!(wind(&app), 9.0, "another mood brings its own");
 }
 
+/// The rows of the level that were changed by hand since its mood.
+fn by_hand(app: &mut App) -> Vec<Row> {
+    app.mood_rows().into_iter().filter(|r| r.changed).map(|r| r.row).collect()
+}
+
+#[test]
+fn a_level_that_is_saved_and_opened_again_has_its_mood() {
+    let (t, mut app) = with_a_sky("mood-again");
+    let ask = Ask { mix: Some((Mood::Dust.into(), 0.25)), strong: 0.6, ..Ask::of(Mood::BigStorm) };
+    app.mood_set_but(ask.clone(), vec![Row::Wind, Row::Sound]).unwrap();
+    let hand = |app: &mut App| app.level_sky_edit(&sky_edit::Op::Number { name: "sun.strength".into(), value: 0.9.into() }).unwrap();
+    hand(&mut app);
+    assert_eq!(by_hand(&mut app), [Row::Sun]);
+    app.save_fog("mine").unwrap();
+    level_docs::flush_for_build(&mut app).unwrap();
+    let (sky, grade, exposure) = (app.level_sky().cloned(), app.pairing.environment.draft.grade, app.pairing.environment.draft.exposure);
+    drop(app);
+
+    let mut app = t.open();
+    level_docs::tick(&mut app, Instant::now());
+    assert_eq!(app.level_sky().cloned(), sky);
+    assert_eq!(app.mood_now(), Some(ask));
+    assert_eq!(app.mood_said().as_deref(), Some("Big storm with 25% of Dust"));
+    assert_eq!(app.mood_locked(), [Row::Wind, Row::Sound]);
+    let draft = &app.pairing.environment.draft;
+    assert_eq!((draft.grade, draft.exposure), (grade, exposure), "how the picture is drawn is kept with it");
+    assert_eq!(by_hand(&mut app), [Row::Sun], "what was changed by hand still says so, and nothing else does");
+    // A change by hand from here on is known too, and the mood comes off.
+    app.level_sky_edit(&sky_edit::Op::Number { name: "wind.speed".into(), value: 9.0.into() }).unwrap();
+    assert_eq!(by_hand(&mut app), [Row::Sun, Row::Wind]);
+    app.mood_clear().unwrap();
+    assert_eq!((app.mood_now(), pieces(&app)), (None, vec!["dome".to_owned(), "cliffs".to_owned()]));
+    assert_eq!(app.pairing.environment.draft.grade, Grade::default());
+    assert_eq!(app.mood_locked(), [Row::Wind, Row::Sound], "the locks are the level's, not the mood's");
+}
+
+#[test]
+fn a_mood_that_does_not_read_is_left_as_it_is_and_says_why() {
+    let (t, mut app) = with_a_sky("mood-unread");
+    let sources = t.data().join("packages/mine/sources/example");
+    std::fs::create_dir_all(&sources).unwrap();
+    std::fs::write(sources.join(FILE), "no mood").unwrap();
+    level_docs::read_again(&mut app);
+    level_docs::tick(&mut app, Instant::now());
+    assert!(app.mood_off().is_some_and(|why| why.contains(FILE)));
+    assert!(app.mood_set(Ask::of(Mood::Dust)).is_err());
+    assert!(app.mood_lock(Row::Wind, true).is_err());
+    level_docs::flush(&mut app);
+    assert_eq!(std::fs::read_to_string(sources.join(FILE)).unwrap(), "no mood");
+}
+
+#[test]
+fn a_lock_is_a_step_of_undo() {
+    let (_t, mut app) = with_a_sky("mood-lock");
+    app.mood_lock(Row::Wind, true).unwrap();
+    app.mood_lock(Row::Hour, true).unwrap();
+    assert_eq!(app.mood_locked(), [Row::Hour, Row::Wind]);
+    assert!(app.environment_undo_redo(true));
+    assert_eq!(app.mood_locked(), [Row::Wind]);
+    assert!(app.environment_undo_redo(true));
+    assert!(app.mood_locked().is_empty());
+}
+
 #[test]
 fn a_mood_that_is_pointed_at_is_in_the_picture_alone() {
     let (_t, mut app) = with_a_sky("mood-show");
     let was = app.level_sky().cloned();
-    app.mood_show(Mood::MoonlitNight);
+    app.mood_show(&Mood::MoonlitNight.into());
     assert!(app.sky_asked().expect("it is in the picture").layer("cliffs").is_some());
     assert_eq!(app.level_sky().cloned(), was);
 }

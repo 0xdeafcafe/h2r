@@ -2,7 +2,8 @@
 //! level. A [`Mood`] is light, sky, fog, weather, wind, water and how the
 //! picture is drawn. [`change`] gives a [`Level`] so much of one, from how the
 //! level was before any; what was locked stays. [`changed`] names what was
-//! changed by hand since, and [`read`] takes plain words.
+//! changed by hand since, and [`read`] takes plain words. A look a level has
+//! can be kept as a mood of a person's own ([`Own`]).
 //!
 //! The level's own sky is kept: its pieces are tinted and lost in the haze a
 //! little, and none is taken away.
@@ -11,15 +12,20 @@
 
 mod change;
 mod kinds;
+pub mod lamp;
+mod own;
 mod picture;
 mod tide;
 mod words;
 
 pub use change::{Change, change, changed};
+pub use lamp::Lamp;
+pub use own::{Own, Which};
 pub use picture::{card, graded};
 pub use tide::watered;
 pub use words::{Said, read};
 
+use serde::{Deserialize, Serialize};
 use sky_edit::{Sky, Wash};
 use water_edit::Waters;
 
@@ -27,7 +33,8 @@ use water_edit::Waters;
 mod tests;
 
 /// The moods there are, in the order their cards stand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Mood {
     BrightDay,
     GoldenHour,
@@ -125,7 +132,8 @@ impl Mood {
 }
 
 /// What a mood sets, each of which can be locked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Row {
     Hour,
     Tint,
@@ -138,6 +146,7 @@ pub enum Row {
     Falls,
     Wind,
     Water,
+    Lamps,
     Sound,
     Picture,
     Contrast,
@@ -145,7 +154,7 @@ pub enum Row {
 }
 
 impl Row {
-    pub const ALL: [Row; 15] = [
+    pub const ALL: [Row; 16] = [
         Row::Hour,
         Row::Tint,
         Row::Temperature,
@@ -157,6 +166,7 @@ impl Row {
         Row::Falls,
         Row::Wind,
         Row::Water,
+        Row::Lamps,
         Row::Sound,
         Row::Picture,
         Row::Contrast,
@@ -177,6 +187,7 @@ impl Row {
             Row::Falls => "Rain, snow and ash",
             Row::Wind => "Wind",
             Row::Water => "Water",
+            Row::Lamps => "Lamps",
             Row::Sound => "Sound",
             Row::Picture => "Picture",
             Row::Contrast => "Contrast",
@@ -198,6 +209,7 @@ impl Row {
             Row::Falls => "falls",
             Row::Wind => "wind",
             Row::Water => "water",
+            Row::Lamps => "lamps",
             Row::Sound => "sound",
             Row::Picture => "picture",
             Row::Contrast => "contrast",
@@ -212,7 +224,7 @@ impl Row {
     /// What of it an original Xbox has.
     pub fn on_xbox(self) -> Xbox {
         match self {
-            Row::Tint | Row::Temperature | Row::Brightness | Row::Fog => Xbox::Same,
+            Row::Tint | Row::Temperature | Row::Brightness | Row::Fog | Row::Lamps => Xbox::Same,
             Row::Hour | Row::Clouds | Row::Sun | Row::Light | Row::Falls | Row::Wind => Xbox::AnotherWay,
             Row::Water | Row::Sound | Row::Picture | Row::Contrast | Row::Colour => Xbox::LeftOut,
         }
@@ -234,7 +246,7 @@ pub enum Xbox {
 }
 
 /// How the whole picture is drawn, under Evolve lighting only.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Picture {
     /// Brighter or darker, in stops.
     pub stops: f32,
@@ -251,7 +263,7 @@ impl Default for Picture {
 }
 
 /// What of a level a mood changes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Level {
     /// The level's own sky, in pieces when the level came with it, and with
     /// `wash` over it.
@@ -260,26 +272,45 @@ pub struct Level {
     pub wash: Wash,
     /// The water the level was given. None for one with none of its own.
     pub water: Option<Waters>,
+    /// The lights placed in it whose colour can be changed, one of each tag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lamps: Vec<Lamp>,
     pub picture: Picture,
 }
 
 /// Which mood, how strong, and the share of a second one in it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ask {
-    pub mood: Mood,
+    pub mood: Which,
     /// 0 is the level as it was, 1 all of the mood.
     pub strong: f32,
-    pub mix: Option<(Mood, f32)>,
+    pub mix: Option<(Which, f32)>,
 }
 
 impl Ask {
-    pub fn of(mood: Mood) -> Ask {
-        Ask { mood, strong: USUAL, mix: None }
+    pub fn of(mood: impl Into<Which>) -> Ask {
+        let mood = mood.into();
+        Ask { strong: mood.usual(), mood, mix: None }
+    }
+
+    /// The look its water has, by its name. None of a mood that leaves water
+    /// as it is.
+    pub fn water(&self) -> Option<&str> {
+        self.lead().water_name()
+    }
+
+    /// The hue its lamps go to. None of a mood that leaves them as they are.
+    pub fn lamps(&self) -> Option<[f32; 3]> {
+        let Some((other, share)) = &self.mix else { return self.mood.lamps() };
+        match (self.mood.lamps(), other.lamps()) {
+            (Some(one), Some(two)) => Some(kinds::mixed(one, two, *share)),
+            _ => self.lead().lamps(),
+        }
     }
 
     /// The mood that has the larger share: what cannot be blended is its own.
-    pub(crate) fn lead(&self) -> Mood {
-        self.mix.filter(|(_, share)| *share > 0.5).map_or(self.mood, |(other, _)| other)
+    pub(crate) fn lead(&self) -> &Which {
+        self.mix.as_ref().filter(|(_, share)| *share > 0.5).map_or(&self.mood, |(other, _)| other)
     }
 }
 

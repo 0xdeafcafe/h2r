@@ -4,7 +4,7 @@ use water_edit::{Halo, Waters};
 use super::*;
 
 fn level(sky: Sky) -> Level {
-    Level { sky, wash: Wash::default(), water: None, picture: Picture::default() }
+    Level { sky, wash: Wash::default(), water: None, lamps: Vec::new(), picture: Picture::default() }
 }
 
 /// A sky as the disc has one: a sun that stands still, and scenery all round.
@@ -91,11 +91,11 @@ fn one_mood_after_another_is_the_second_alone() {
 #[test]
 fn a_mood_mixed_with_itself_is_that_mood() {
     let before = disc();
-    let same = first(&before, &Ask { mix: Some((Mood::Dust, 0.4)), ..full(Mood::Dust) });
+    let same = first(&before, &Ask { mix: Some((Mood::Dust.into(), 0.4)), ..full(Mood::Dust) });
     let alone = first(&before, &full(Mood::Dust));
     assert_eq!(same.sky.sun, alone.sky.sun);
     assert_eq!(same.sky.fog, alone.sky.fog);
-    let other = first(&before, &Ask { mix: Some((Mood::BigStorm, 0.4)), ..full(Mood::GoldenHour) });
+    let other = first(&before, &Ask { mix: Some((Mood::BigStorm.into(), 0.4)), ..full(Mood::GoldenHour) });
     let rain = sky_edit::day::at(&other.sky.weather.rain.amount, 12.0);
     assert!(rain > 0.1, "some of the storm's rain is in it: {rain}");
     assert_eq!(other.sky.weather.sound, None, "and the sound is the larger share's");
@@ -158,6 +158,31 @@ fn a_sun_that_stands_still_only_goes_up_and_down() {
     let hour = is.sky.day.hour(0.0);
     let up = is.sky.day.sun(hour)[2].asin().to_degrees();
     assert!(hour > 12.0 && (up - 10.0).abs() < 0.2, "{up} degrees up at {hour}");
+}
+
+#[test]
+fn water_that_is_poured_after_a_mood_is_in_the_next_one() {
+    use water_edit::{Body, Look, Op, Shape};
+    let before = disc();
+    let last = first(&before, &full(Mood::BigStorm));
+    let shape = Shape::Rectangle { at: [0.0; 2], size: [8.0; 2], turn: 0.0, z: 1.0 };
+    let river = Body { id: "a".into(), look: "river".into(), of: Halo::Halo3, shape, floats: true, flow: [0.0; 2], deep: 4.0, under: Default::default() };
+    let mut water = Waters::default();
+    water.apply(&Op::Put { body: river, at: None }).unwrap();
+    let now = Level { water: Some(water.clone()), ..last.clone() };
+    assert!(changed(&last, &now).is_empty(), "pouring water changes no look");
+    let Change { level: next, water: poured, .. } = change(&before, &last, &now, &full(Mood::BigStorm), &[]);
+    let is = next.water.clone().unwrap();
+    assert_eq!(is.bodies, water.bodies);
+    assert_eq!(is.look("river").unwrap(), Look { name: "river".into(), ..Look::preset("sea").unwrap() });
+    // Taken off, it is as it was poured.
+    let before = Level { water: poured, ..before };
+    let none = change(&before, &next, &next, &Ask { strong: 0.0, ..full(Mood::BigStorm) }, &[]).level;
+    assert_eq!(none.water.unwrap().look("river"), Look::preset("river"));
+    // A look that is changed by hand says so.
+    let mut hand = is;
+    hand.apply(&Op::PutLook { look: Look { clarity: 1.0, ..hand.look("river").unwrap() }, at: None }).unwrap();
+    assert_eq!(changed(&next, &Level { water: Some(hand), ..next.clone() }), [Row::Water]);
 }
 
 #[test]
@@ -306,4 +331,78 @@ fn players_stand_out_in_every_mood() {
             assert!(apart > 0.07, "{}: {player:?} on {ground:?} is {apart} apart", mood.name());
         }
     }
+}
+
+/// What two numbers differ by, over how big they are.
+fn apart(a: f32, b: f32) -> f32 {
+    (a - b).abs() / a.abs().max(b.abs()).max(1.0)
+}
+
+#[test]
+fn a_look_that_is_kept_gives_another_level_the_same_one() {
+    let hour = |sky: &Sky| sky.day.hour(0.0);
+    let at = |n: &sky_edit::Number, sky: &Sky| sky_edit::day::at(n, hour(sky));
+    let things: [(&str, &dyn Fn(&Sky) -> f32); 8] = [
+        ("sun", &|sky| at(&sky.sun.strength, sky)),
+        ("wind", &|sky| at(&sky.wind.speed, sky)),
+        ("rain", &|sky| at(&sky.weather.rain.amount, sky)),
+        ("fog", &|sky| at(&sky.fog[0].thickest, sky)),
+        ("moon", &|sky| at(&sky.light.moon, sky)),
+        ("hour", &hour),
+        ("overhead", &|sky| luma(sky.at(hour(sky), 0.0, None).unwrap().light().above)),
+        ("horizon", &|sky| luma(sky.at(hour(sky), 0.0, None).unwrap().light().horizon)),
+    ];
+    let before = level(Sky::default());
+    for mood in Mood::ALL {
+        let is = first(&before, &full(mood));
+        let own = Own::of("my-1".into(), "Mine".into(), &is);
+        let again = first(&before, &Ask::of(own));
+        for (what, of) in things {
+            let (was, now) = (of(&is.sky), of(&again.sky));
+            assert!(apart(was, now) < 0.05, "{}: its {what} was {was} and is {now}", mood.name());
+        }
+        assert_eq!((again.wash, again.picture), (is.wash, is.picture), "{}", mood.name());
+        assert_eq!(again.sky.weather.sound, is.sky.weather.sound);
+    }
+}
+
+#[test]
+fn a_mood_of_ones_own_is_known_by_what_it_is_made_of() {
+    let is = first(&level(Sky::default()), &full(Mood::Dust));
+    let own = Own::of("my-1".into(), "Mine".into(), &is);
+    let mut named = own.clone();
+    named.name = "Red dawn".into();
+    let named = Which::from(named);
+    assert!(named.is(&own.clone().into()), "another name is the same mood");
+    let other = first(&level(Sky::default()), &full(Mood::Winter));
+    let other = Own::of("my-1".into(), "Mine".into(), &other);
+    assert!(!named.is(&other.into()), "two people's first moods are not one");
+    assert_eq!(Ask::of(named).water(), None, "a level with no water of its own says nothing of water");
+    assert_eq!((Ask::of(Mood::Dust).strong, Ask::of(own).strong), (USUAL, 1.0));
+}
+
+#[test]
+fn lamps_go_some_way_to_the_moods_hue_and_stay_as_bright() {
+    let lamp = |tag: &str, upper: [f32; 3]| Lamp { tag: tag.into(), lower: [0.0; 3], upper };
+    let before = Level { lamps: vec![lamp("white", [0.8; 3]), lamp("red", [0.9, 0.0, 0.0])], ..disc() };
+    let moody = first(&before, &full(Mood::Moody));
+    let [white, red] = &moody.lamps[..] else { panic!() };
+    assert!(white.upper[0] > white.upper[2] + 0.2, "a white lamp is warm: {:?}", white.upper);
+    assert!((white.upper[0] - 0.8).abs() < 1e-5, "and as bright");
+    assert_eq!((red, white.lower), (&before.lamps[1], [0.0; 3]), "a lamp with a colour of its own keeps it");
+
+    let mut now = moody.clone();
+    now.lamps[0].upper = [0.2, 0.2, 0.8];
+    now.lamps.push(lamp("new", [0.5; 3]));
+    assert_eq!(changed(&moody, &now), [Row::Lamps]);
+    let kept = change(&before, &moody, &now, &full(Mood::BigStorm), &[Row::Lamps]).level;
+    assert_eq!(kept.lamps, now.lamps);
+    let off = change(&before, &moody, &now, &Ask { strong: 0.0, ..full(Mood::Moody) }, &[]);
+    assert_eq!(off.level.lamps[..2], before.lamps[..]);
+    assert_eq!(off.lamps[2], now.lamps[2], "one placed since is as it was placed");
+
+    let own = Own::of("my-1".into(), "Mine".into(), &moody);
+    assert!(Ask::of(own).lamps().is_some());
+    let none = Own::of("my-2".into(), "None".into(), &disc());
+    assert_eq!(first(&before, &Ask::of(none)).lamps, before.lamps, "a level with no lamps says nothing of them");
 }
