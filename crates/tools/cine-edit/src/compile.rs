@@ -9,6 +9,7 @@
 //! | Weapon | `object_create`, `objects_attach`, `object_destroy` |
 //! | Dialogue | `sound_impulse_start`, `cinematic_subtitle` |
 //! | Sound | `sound_impulse_start`, `sound_looping_start`, `sound_looping_set_scale`, `sound_looping_stop` |
+//! | Lights | `object_create`, `object_teleport`, `objects_attach`, `object_destroy` of a [lamp](crate::lamp) |
 //! | Effects | `effect_new`, `effect_new_on_object_marker` |
 //! | Titles | `cinematic_set_title` |
 //! | Fade | `fade_out`, `fade_in` |
@@ -28,9 +29,10 @@ use crate::doc::{
     end_of, script_name, script_of,
 };
 use crate::ending::only_shows;
+use crate::lamp::{Lamp, Look, looks};
 use crate::play::{Flat, Player, View};
 use crate::timeline::{
-    Actor, Body, Camera, Clip, Kind, RATE, SoundSource, Spot, Stand, Vec3, What,
+    Actor, Body, Camera, Clip, Kind, Light, RATE, SoundSource, Spot, Stand, Vec3, What,
 };
 use crate::walk::{Say, Walk, Way, says, standing, talks, ways};
 use key_curves::{Ease, Keyed};
@@ -83,7 +85,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Light,
-        "Not played yet. The game lights the actors of a cutscene with two lights with a direction and one without, and no lamps with a place.",
+        "The build places a lamp for it, which the script makes, moves and takes away. It shines the same every way, so its turn changes nothing, and it casts no shadow. Its place, colour, brightness and reach change every 5 ticks.",
     ),
     (
         Kind::Effect,
@@ -151,6 +153,7 @@ struct Writer<'a> {
     says: Vec<Say>,
     walks: Vec<Walk>,
     held: Vec<Held>,
+    lamps: Vec<Lamp>,
     shot_of: Vec<usize>,
     limits: Vec<Limit>,
 }
@@ -173,6 +176,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
                 quiet: Vec::new(),
                 walks: Vec::new(),
                 held: Vec::new(),
+                lamps: Vec::new(),
                 limits: vec![Limit {
                     clip: None,
                     kind: None,
@@ -199,6 +203,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         says,
         walks: Vec::new(),
         held: Vec::new(),
+        lamps: Vec::new(),
         shot_of: Vec::new(),
         limits: Vec::new(),
     };
@@ -225,6 +230,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         .collect();
     let placed = player.cast().iter().filter(|a| a.tag.is_some());
     let made: Vec<String> = (w.held.iter().map(|h| &h.object))
+        .chain(w.lamps.iter().map(|l| &l.object))
         .chain(placed.map(|a| &a.object))
         .cloned()
         .collect();
@@ -241,6 +247,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         quiet: w.quiet,
         walks: w.walks,
         held: w.held,
+        lamps: w.lamps,
         limits: w.limits,
     }
 }
@@ -649,11 +656,7 @@ impl Writer<'_> {
         if let Some(held) = self.held.iter().find(same) {
             return held.clone();
         }
-        let object = self.free_name("_held", |name| {
-            let cast = self.player.cast().iter().map(|a| &a.object);
-            cast.chain(self.held.iter().map(|h| &h.object))
-                .any(|o| o.eq_ignore_ascii_case(name))
-        });
+        let object = self.free_name("_held", |name| self.is_object(name));
         let held = Held {
             object,
             weapon: weapon.to_owned(),
@@ -662,6 +665,93 @@ impl Writer<'_> {
         };
         self.held.push(held.clone());
         held
+    }
+
+    /// Makes a lamp for each look of a light, and takes it away again.
+    fn light(&mut self, f: &Flat, light: &Light) {
+        let clip = &f.clip;
+        let looks = looks(light, f);
+        if looks.is_empty() {
+            self.limit(
+                clip,
+                true,
+                "it never shines: it has no brightness, no reach or no colour",
+            );
+            return;
+        }
+        let changes =
+            light.colour.is_keyed() || light.brightness.is_keyed() || light.reach.is_keyed();
+        if changes || clip.fade_in.ticks > 0 || clip.fade_out.ticks > 0 {
+            self.limit(clip, false, "it changes in steps");
+        }
+        let begins = f.content(f.start);
+        let position = match &light.spot {
+            Spot::Place { position, .. } => position.at(begins),
+            // Where the script puts it is the script's to say.
+            Spot::Flag { .. } | Spot::Actor { .. } => [0.0; 3],
+        };
+        let mut own: Vec<Lamp> = Vec::new();
+        for (from, to, look) in looks {
+            let object = self.lamp(&mut own, look, position);
+            self.call(from, Turn::Start, format!("(object_create {object})"));
+            match &light.spot {
+                Spot::Place { position, .. } => {
+                    let mut last = None;
+                    for t in (from..to).step_by(SAMPLE as usize) {
+                        let now = position.at(f.content(f64::from(t).max(f.start)));
+                        if last == Some(now) {
+                            continue;
+                        }
+                        last = Some(now);
+                        let flag = self.flag(now, 0.0, 0.0);
+                        self.call(t, Turn::Start, format!("(object_teleport {object} {flag})"));
+                    }
+                }
+                Spot::Flag { flag } => {
+                    self.call(
+                        from,
+                        Turn::Start,
+                        format!("(object_teleport {object} {flag})"),
+                    );
+                }
+                Spot::Actor { actor, marker } => {
+                    let who = self
+                        .player
+                        .cast()
+                        .iter()
+                        .find(|a| a.name == *actor)
+                        .map_or("none", |a| a.object.as_str());
+                    let call = format!("(objects_attach {who} {} {object} \"\")", quoted(marker));
+                    self.call(from, Turn::Start, call);
+                }
+            }
+            self.call(to, Turn::End, format!("(object_destroy {object})"));
+        }
+    }
+
+    /// The object of a clip's lamp with a look: the same one each time.
+    fn lamp(&mut self, own: &mut Vec<Lamp>, look: Look, position: Vec3) -> String {
+        if let Some(lamp) = own.iter().find(|l| l.look == look) {
+            return lamp.object.clone();
+        }
+        let object = self.free_name("_light", |name| self.is_object(name));
+        let lamp = Lamp {
+            object: object.clone(),
+            tag: self.path("light", |path| self.lamps.iter().any(|l| l.tag == path)),
+            look,
+            position,
+        };
+        own.push(lamp.clone());
+        self.lamps.push(lamp);
+        object
+    }
+
+    /// Whether something the script makes has a name.
+    fn is_object(&self, name: &str) -> bool {
+        let cast = self.player.cast().iter().map(|a| &a.object);
+        cast.chain(self.held.iter().map(|h| &h.object))
+            .chain(self.lamps.iter().map(|l| &l.object))
+            .any(|o| o.eq_ignore_ascii_case(name))
     }
 
     /// Says where a mouth stays shut: the build lays it over what the Body
@@ -791,7 +881,7 @@ impl Writer<'_> {
                     looped: true,
                 } => self.looped(f, sound, from, to),
             },
-            What::Light(_) => self.limit(clip, true, "lights aren't made yet"),
+            What::Light(l) => self.light(f, l),
             What::Effect(e) => {
                 let call = match &e.spot {
                     Spot::Actor { actor, marker } => {

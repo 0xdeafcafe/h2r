@@ -495,6 +495,7 @@ map's own scripts teach it the rest.
 | Camera points and cutscene flags | rows of the scenario's blocks. One the map has already, in the same place, is shared |
 | An actor with a `tag` | a palette entry, a placement that isn't made until the script makes it, and an object name |
 | A weapon an actor holds | a placement of the `weap`, as an actor's is, by the name `<script>_held`. The script makes it, ties it to the hand (`objects_attach`) and takes it away. The hand is the marker the actor's tag names (`+0x158`): `right_hand` for most, `right_hand_elite` for an elite |
+| A light (`cinematic/lamps.rs`, `cine_edit::lamp`) | a lamp for each look it has: a `ligh` that shines every way without a shadow, a `scen` without a model it is attached to, both at `cinematics\<script>\light`, and a placement by the name `<script>_light`. The script makes the lamp, puts it at its place or ties it to its actor's marker, and takes it away. A place that moves is followed every 5 ticks. A colour, brightness, reach or fade that changes goes in up to 16 steps of brightness, a lamp a step. A map takes 640 named objects, and a cinematic whose lamps go past that is refused |
 | The script and its end script | nodes, strings and script rows added to the map's own |
 | A mix (`<mix>.mix.yaml`) | the stretch each clip plays, as a `snd!` at `cinematics\<script>\<mix>` (`cinematic/mixes.rs`), 44,100 Hz stereo |
 | A title with words | a row of the scenario's titles, set as the game's own chapter titles are, and a string `<script>_<title>` in its title list |

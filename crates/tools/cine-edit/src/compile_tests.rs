@@ -464,12 +464,7 @@ fn what_the_game_cannot_play_is_said() {
         .filter(|l| l.lost)
         .filter_map(|l| l.kind)
         .collect();
-    assert_eq!(lost, [Kind::Light].into());
-    let text = out.limits_text();
-    assert!(
-        text.starts_with("Lights: not played: ") || text.contains("\nLights: not played: "),
-        "{text}"
-    );
+    assert!(lost.is_empty(), "every kind is played: {lost:?}");
     let mut seen: Vec<&Limit> = Vec::new();
     for l in &out.limits {
         assert!(!seen.contains(&l), "said twice: {l:?}");
@@ -742,4 +737,95 @@ fn a_weapon_is_made_put_in_the_hand_and_taken_away() {
     let said: Vec<&Limit> = out.limits.iter().collect();
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(!said[0].lost && said[0].kind == Some(Kind::Weapon));
+}
+
+fn light(spot: Spot, brightness: Keyed<f64>) -> What {
+    What::Light(Light {
+        spot,
+        colour: Keyed::Fixed([1.0, 0.5, 0.0]),
+        brightness,
+        reach: Keyed::Fixed(4.0),
+    })
+}
+
+/// The calls that name one of the lamps.
+fn lamp_calls(doc: &Cinematic) -> Vec<(u32, String)> {
+    let mut calls = calls(doc);
+    calls.retain(|(_, c)| c.contains("_light"));
+    calls
+}
+
+#[test]
+fn a_light_is_a_lamp_the_script_makes_and_takes_away() {
+    let here = Spot::Place {
+        position: Keyed::Fixed([1.0, 2.0, 3.0]),
+        turn: Keyed::Fixed([0.0; 3]),
+    };
+    let doc = with(|line| {
+        add(line, MAIN, 0, 60, point_shot("wide"));
+        add(line, MAIN, 10, 20, light(here, Keyed::Fixed(2.0)));
+    });
+    let out = doc.compiled();
+    let [lamp] = &out.lamps[..] else {
+        panic!("{:?}", out.lamps);
+    };
+    assert_eq!(lamp.look.colour, [1.0, 0.5, 0.0]);
+    assert_eq!((lamp.look.brightness, lamp.look.reach), (2.0, 4.0));
+    let at = out.flags.iter().find(|f| f.position == [1.0, 2.0, 3.0]);
+    let at = &at.expect("a flag where the light is").name;
+    let object = &lamp.object;
+    let want = [
+        (10, format!("(object_create {object})")),
+        (10, format!("(object_teleport {object} {at})")),
+        (30, format!("(object_destroy {object})")),
+    ];
+    assert_eq!(lamp_calls(&doc), want);
+    // Stopped part way, it doesn't stay on.
+    let gone = format!("(object_destroy {object})");
+    assert!(out.end_source.contains(&gone), "{}", out.end_source);
+    assert!(out.limits.is_empty(), "{:?}", out.limits);
+}
+
+#[test]
+fn a_light_on_an_actor_is_tied_to_it_and_a_changing_one_has_a_lamp_a_look() {
+    let on = Spot::Actor {
+        actor: "chief".into(),
+        marker: "head".into(),
+    };
+    let doc = with(|line| {
+        add(line, MAIN, 0, 60, point_shot("wide"));
+        add(line, MAIN, 0, 30, light(on.clone(), ramp(0.0, 2.0, 30.0)));
+    });
+    let out = doc.compiled();
+    assert!(out.lamps.len() > 2, "{:?}", out.lamps);
+    let bright: Vec<f64> = out.lamps.iter().map(|l| l.look.brightness).collect();
+    assert!(bright.windows(2).all(|w| w[0] < w[1]), "{bright:?}");
+    let calls = lamp_calls(&doc);
+    for lamp in &out.lamps {
+        let object = &lamp.object;
+        let tied = format!(r#"(objects_attach chief_object "head" {object} "")"#);
+        assert_eq!(calls.iter().filter(|(_, c)| *c == tied).count(), 1);
+        let gone = format!("(object_destroy {object})");
+        assert_eq!(calls.iter().filter(|(_, c)| *c == gone).count(), 1);
+    }
+    // As long as it changes, one lamp goes out when the next comes on.
+    let shining = calls.iter().fold(0i32, |n, (_, c)| {
+        let n =
+            n + i32::from(c.contains("object_create")) - i32::from(c.contains("object_destroy"));
+        assert!((0..=1).contains(&n), "{calls:?}");
+        n
+    });
+    assert_eq!(shining, 0);
+
+    let dark = with(|line| {
+        add(line, MAIN, 0, 60, point_shot("wide"));
+        add(line, MAIN, 0, 30, light(on, Keyed::Fixed(0.0)));
+    });
+    let dark = dark.compiled();
+    assert!(dark.lamps.is_empty());
+    assert!(
+        dark.limits
+            .iter()
+            .any(|l| l.lost && l.kind == Some(Kind::Light))
+    );
 }
