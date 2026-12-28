@@ -35,6 +35,9 @@ pub(crate) struct CameraInput {
     pub(crate) through: bool,
     /// Which of the level's camera points are its own.
     pub(crate) own: Vec<usize>,
+    /// The camera looked through and its lens, for the frame of the level
+    /// picture.
+    pub(crate) seen: Option<String>,
 }
 
 /// The cameras of `desk` in `own`, each with its place in the level's.

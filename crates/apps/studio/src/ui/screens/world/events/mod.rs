@@ -162,6 +162,8 @@ impl Hand for Events {
         // With no events to put it in, a press only selects.
         tool.on = now.reading == Reading::Ready;
         tool.put = cx.app.events.put;
+        let event = cx.app.events.selected.and_then(|i| now.list.events.get(i));
+        tool.area = event.and_then(|event| scope::area(cx.app, event));
     }
 }
 

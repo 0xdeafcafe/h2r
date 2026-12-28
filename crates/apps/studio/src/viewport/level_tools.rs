@@ -93,6 +93,11 @@ impl ToolView {
         self.event.on
     }
 
+    /// The area of the event in hand: the Event tool draws it, alone.
+    pub(super) fn event_area(&self) -> Option<usize> {
+        self.event.area.filter(|_| self.event.on)
+    }
+
     /// Every tool's marks in world space.
     pub(super) fn world(&self, desk: &Desk<'_>, frame: usize, marks: &mut Marks) {
         if self.camera.on {
