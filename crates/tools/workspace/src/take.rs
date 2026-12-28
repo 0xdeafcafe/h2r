@@ -385,7 +385,7 @@ mod tests {
         had.push(blocks::PITCH_RANGES, &[9; 12], false);
         had.install(&mut set, "invented\\gestalt").unwrap();
         let mut brought = Brought::new();
-        let mut take = |set: &mut TagSet, path: &str| add(&root, set, &TagKey::new(cc(b"effe"), path), "halo1_glade", None, "tiny", &mut brought).unwrap();
+        let mut take = |set: &mut TagSet, path: &str| add(&root, set, &TagKey::new(cc(b"effe"), path), "halo1_glade", "tiny", &mut brought).unwrap();
         let cart = take(&mut set, "halo1\\cart");
         assert_eq!((cart.keys.len(), cart.sounds), (3, 2), "{:?}", cart.keys);
         // The horn is the map's by now, at the copy this level reads.
