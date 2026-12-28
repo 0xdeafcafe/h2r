@@ -5,12 +5,13 @@
 mod body;
 mod look;
 mod placed;
+mod whose;
 
 pub(super) use body::looping_sound;
 pub(super) use look::card_words;
 
 use level_packs::water_authored::PLAIN;
-use water_edit::{Body, LEVEL, Level as Everywhere, Look, Op, Under};
+use water_edit::{Body, Halo, LEVEL, Level as Everywhere, Look, Op, Under};
 
 use super::hand::Hand;
 use super::{land, mode};
@@ -125,6 +126,15 @@ impl Target {
         }
     }
 
+    /// Whose water it is.
+    fn of(&self, app: &App) -> Halo {
+        match self {
+            Target::Body(b) => b.of,
+            Target::Everywhere(level) => level.of,
+            Target::Next => app.water_next_of(),
+        }
+    }
+
     fn edit(&self, cx: &mut Cx<'_, '_>, ops: &[Op]) {
         let done = cx.app.pools_do(ops);
         told(cx.app, done);
@@ -199,6 +209,8 @@ pub(super) struct Water {
     under_open: bool,
     settings_open: bool,
     built_in_open: bool,
+    /// A pick of whose water it is is for all of the level's.
+    whole: bool,
     picked: body::Picked,
     looks: look::Looks,
     sheet: placed::Sheet,
@@ -212,6 +224,7 @@ impl Default for Water {
             under_open: true,
             settings_open: false,
             built_in_open: false,
+            whole: false,
             picked: Default::default(),
             looks: Default::default(),
             sheet: Default::default(),
@@ -308,6 +321,7 @@ impl Water {
         if let Reload::Refused(why) = &cx.app.water.reload {
             land::say(ui, Level::Warning, &format!("The game does not show it: {why}"));
         }
+        whose::row(cx, &mut self.whole);
         let water = &cx.app.water;
         let sheet = water.selected.as_deref().and_then(|id| water.doc().get(id)).cloned();
         let own = water.builtin_selected.as_deref().and_then(|id| water.built_in.iter().position(|b| b.id == id)).map(|n| (n, water.built_in[n].clone()));
@@ -417,6 +431,8 @@ impl Hand for Water {
         let ui = cx.ui;
         ways(cx);
         bar::gap(ui);
+        whose::options(cx);
+        bar::gap(ui);
         let picked = cx.app.pool().is_some() || cx.app.water.selected.is_some();
         let off = (!picked).then_some("Pick water you made first");
         let does = "Takes the picked water out of the level";
@@ -468,6 +484,8 @@ impl Hand for Water {
                 _ if tool.way == Way::Sheet => "Drag on the ground for a new sheet. Drag a corner to shape it, the arrow for its height.",
                 _ => "Drag a corner to shape it or the arrow to change its height.",
             }
+        } else if let Some(of) = app.water_all_of() {
+            return Status { hint: format!("{} is {} water. Drag on the ground for more.", if app.water.listed { "All water in this level" } else { "All water made here" }, of.name()), cells: Vec::new() };
         } else {
             ""
         };

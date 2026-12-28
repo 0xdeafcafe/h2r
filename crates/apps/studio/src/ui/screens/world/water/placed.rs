@@ -43,11 +43,12 @@ fn look(cx: &mut Cx<'_, '_>, on: &str) {
     }
 }
 
-/// Which Halo's water it is drawn as.
-fn style(cx: &mut Cx<'_, '_>, on: &str) -> Option<&'static str> {
+/// Which Halo's water it is drawn as, or as it was made: the place in
+/// [`STYLES`] of the one that was picked.
+pub(super) fn style(cx: &Cx<'_, '_>, on: &str) -> Option<usize> {
     let words = STYLES.map(|(_, words)| words);
-    let tip = Tip::new("Style", "Which game's water it is drawn as. Original leaves it as it was made");
-    land::choice(cx.ui, "water-style", tip, &words, style_at(on)).map(|n| STYLES[n].0)
+    let tip = Tip::new("Water of", "Which Halo's water it is drawn as. Original leaves it as it was made");
+    land::choice(cx.ui, "water-style", tip, &words, style_at(on))
 }
 
 /// A placed rectangle's values on their way to it.
@@ -77,19 +78,10 @@ impl Sheet {
             let done = cx.app.desk_mut().water_set(&s.id, None, Some(height), None);
             told(cx.app, done);
         }
-        self.look(cx, s);
+        look(cx, &s.look);
         form::band(ui, "water-sheet-shape", "Shape", "", &mut self.shape_open);
         if self.shape_open {
             self.shape(cx, s);
-        }
-    }
-
-    fn look(&mut self, cx: &mut Cx<'_, '_>, s: &Placed) {
-        look(cx, &s.look);
-        let on = cx.app.water.style_of(&state::placed_key(&s.id)).to_owned();
-        if let Some(to) = style(cx, &on) {
-            let done = cx.app.desk_mut().water_set_style(to);
-            told(cx.app, done);
         }
     }
 
@@ -156,11 +148,6 @@ pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn, name: &str) {
     });
     if open {
         parts::open_tag(cx, &b.look, Some(*b"shad"));
-    }
-    let on = cx.app.water.style_of(&b.id).to_owned();
-    if let Some(to) = style(cx, &on) {
-        let done = cx.app.desk_mut().water_set_style(to);
-        told(cx.app, done);
     }
     if style_at(&b.loaded_style) != style_at(cx.app.water.style_of(&b.id)) {
         land::say(ui, Level::Info, &format!("The game loaded it as {}", style_words(&b.loaded_style)));

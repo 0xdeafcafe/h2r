@@ -11,7 +11,7 @@ use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
 use scenario_edit::{BlockKind, LabelKind, NameKind, Scenario, Stood};
-use water_edit::LEVEL;
+use water_edit::{Halo, LEVEL};
 
 use super::{items, links, parts};
 use super::water;
@@ -367,6 +367,11 @@ impl Tree<'_> {
     }
 
     fn group_at(&mut self, g: &Group<'_>, depth: usize) -> Option<(bool, RowHit)> {
+        self.group_noted(g, depth, None)
+    }
+
+    /// [`Self::group_at`] with `note` in place of how many it has.
+    fn group_noted(&mut self, g: &Group<'_>, depth: usize, note: Option<&str>) -> Option<(bool, RowHit)> {
         if depth == 1 && g.unused() && !self.finding() && !self.level.short {
             self.unused.push((g.key.to_owned(), g.icon, g.words.to_owned(), g.does.to_owned()));
             return None;
@@ -382,6 +387,7 @@ impl Tree<'_> {
             (n, false) => crate::ui::kit::words::thousands(n),
             (n, true) => format!("{} of {}", g.found, crate::ui::kit::words::thousands(n)),
         };
+        let count = note.map_or(count, str::to_owned);
         let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(depth, some.then_some(open)).dim(!some || g.shown == Some(false));
         let row = match g.shown.filter(|_| some) {
             Some(true) => row.eye(true, "Hide", "Leaves these out of the picture"),
@@ -888,7 +894,9 @@ impl Tree<'_> {
             unread: short.is_some(),
             shown: None,
         };
-        let Some((true, _)) = self.group(&group) else { return };
+        // Whose it is says more than how many there are.
+        let whose = app.water_all_of().filter(|_| !self.finding()).map(Halo::name);
+        let Some((true, _)) = self.group_noted(&group, 1, whose) else { return };
         for (id, words, note, does) in pools {
             let on = app.water.pools.picked.as_ref() == Some(&id);
             let row = format!("pool-{id}");
