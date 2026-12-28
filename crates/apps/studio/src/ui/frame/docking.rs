@@ -5,11 +5,9 @@ use crate::app::Doc;
 use crate::app::shell::LinkPage;
 use crate::ui::{kit, screens};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
+use crate::ui::kit::tokens::size;
 use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, SharedPane, Status};
-
-fn room(cx: &Cx<'_, '_>) -> Rect {
-    Rect { pos: cx.ui.cursor_screen_pos(), size: cx.room }
-}
 
 /// Keep the hit in the chain, so a neighbour, Back and Forward all change
 /// the same pane. A pick does not replace the World or its tool in hand.
@@ -27,7 +25,10 @@ impl SharedPane for Inspect {
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         if let Some(rest) = level_panel::face(cx.app).map(str::to_owned) {
-            kit::touch::scroll(cx.ui, "##inspect-address", cx.room, || crate::ui::inspect::pane(cx, Some(&rest), true));
+            let ui = cx.ui;
+            Area::here(ui, cx.room).scroll(ui, "##inspect-address", |column| {
+                column.put(|_| crate::ui::inspect::pane(cx, Some(&rest), true));
+            });
         }
     }
 }
@@ -184,7 +185,7 @@ impl Screen for Document {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = Vec::new();
         if world_beside(app) {
-            panes.push(Pane::new("world", "World", Icon::Level, Place::Right).size(400.0));
+            panes.push(Pane::new("world", "World", Icon::Level, Place::Right).size(size::EMPTY_WIDTH));
         }
         if tag(app) {
             panes.extend(self.tag.panes(app));
@@ -213,7 +214,7 @@ impl Screen for Document {
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let at = room(cx);
+        let area = Area::here(ui, cx.room);
         let app = &mut *cx.app;
         if app.pairing.input.captured() && !app.game_window.popped() && app.frame.panes.rect("world").is_none() {
             app.pairing.input.request_release();
@@ -222,7 +223,7 @@ impl Screen for Document {
             Some(frame::Link { address: Address::Tag { key, .. }, lens, .. }) => {
                 match (&key.group.0, lens.as_str()) {
                     (b"sbsp", "primary") => {
-                        kit::pane::window::inset(ui, "##structure", at.size, || {
+                        kit::pane::window::inset(ui, "##structure", area.size(), || {
                             crate::ui::bsp_summary::draw(ui, app, &key, cx.actions);
                         });
                     }
@@ -231,7 +232,7 @@ impl Screen for Document {
             }
             _ => match app.visible_doc() {
                 Some(doc @ Doc::SourceAsset(_)) => {
-                    kit::pane::window::inset(ui, "##source-item", at.size, || {
+                    kit::pane::window::inset(ui, "##source-item", area.size(), || {
                         crate::ui::source_view::draw(ui, app, doc);
                     });
                 }

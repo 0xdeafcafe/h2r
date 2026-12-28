@@ -48,7 +48,7 @@
 use std::cell::Cell;
 use std::sync::{Arc, OnceLock};
 
-use dear_imgui_rs::{TextureId, Ui, WindowFlags};
+use dear_imgui_rs::{StyleVar, TextureId, Ui};
 
 use super::{interact, map_list::MapListUi};
 use crate::app::App;
@@ -58,37 +58,35 @@ use crate::{theme::{self, Fonts}, ui::kit::button::ButtonKind};
 use crate::ui::kit::card::captioned::Captioned;
 #[cfg(test)]
 use crate::ui::kit::card::cover_uv;
+use crate::ui::kit::layout::{self, Len, across, flow};
 use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
 use crate::viewport::Gpu;
 
 /// The popup's title and id.
 pub(super) const POPUP: &str = concat!("About ", crate::product!(), "###about");
 
 /// The photo's frame in points: 1:2 portrait, tall and narrow like H2EK's.
-pub(crate) const FRAME_W: f32 = 240.0;
-pub(crate) const FRAME_H: f32 = 480.0;
+pub(crate) const FRAME_W: f32 = size::LEFT.0;
+pub(crate) const FRAME_H: f32 = size::DIALOG_WIDTH;
 /// The caption band's height, below the photo.
-pub(crate) const CAPTION_H: f32 = 36.0;
+pub(crate) const CAPTION_H: f32 = size::DIALOG_LINE_H * 2.0;
 /// The caption: H2EK's ".ASS Error!", groaned at the second time round.
 pub(crate) const CAPTION: &str = "Not this .ASS again";
 /// The caption's size in the full-size card, SemiBold.
-const CAPTION_SIZE: f32 = 18.0;
+const CAPTION_SIZE: f32 = size::DIALOG_LINE_H;
 /// The thinnest band the drawer's small card keeps.
 #[cfg(test)]
-const CAPTION_MIN_H: f32 = 16.0;
+const CAPTION_MIN_H: f32 = size::ICON;
 
 /// The bundled photo. The card centre-crops it to 1:2 at display time.
 static PHOTO_JPEG: &[u8] = include_bytes!("../../assets/about/ass.jpg");
 
 /// The mark's size in the left column, and the pixels it is rendered at
 /// (2x and more, for Retina).
-const MARK_PT: f32 = 96.0;
+const MARK_PT: f32 = size::SCREEN_THUMB[0];
 const MARK_PX: u32 = 256;
 
-/// The columns: the mark, the words, the photo's card, and the gap between.
-const LEFT_W: f32 = MARK_PT;
-const MIDDLE_W: f32 = 360.0;
-const GAP: f32 = 12.0;
 /// The columns' height: the card, photo and caption band.
 const COLUMN_H: f32 = FRAME_H + CAPTION_H;
 /// The footer's buttons.
@@ -221,27 +219,10 @@ fn version_text() -> String {
 pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let asked = app.dialogs.take_want("about");
     let mut want = asked.unwrap_or_else(|| ui.is_popup_open(POPUP));
-    let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
     crate::ui::kit::dialog::Dialog::new(POPUP).preview().show(ui, &mut want, |d| {
         use super::kit::dialog::Foot;
         use super::kit::button::Button;
-        d.body(|| {
-            ABOUT_WANTED.with(|w| w.set(true));
-            crate::ui::kit::bar::action_group_spaced(ui, GAP, |row| {
-                row.item(LEFT_W, |ui| {
-                    crate::ui::kit::pane::window::scroll(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
-                });
-                // The words take a scrollbar rather than cut when they outgrow it.
-                row.item(MIDDLE_W, |ui| {
-                    crate::ui::kit::pane::window::scroll(ui, "##about-words", [MIDDLE_W, COLUMN_H], WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
-                });
-                row.item(FRAME_W, |ui| {
-                    crate::ui::kit::pane::window::scroll(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
-                        photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
-                    });
-                });
-            });
-        });
+        d.body(|| contents(ui, fonts, d.width()));
         let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
         let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
         let copy = Button::from_label(label, ButtonKind::Secondary).does("Copies the version and commit to paste in a report");
@@ -258,12 +239,30 @@ pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     app.dialogs.show("about", want);
 }
 
+fn contents(ui: &Ui, fonts: &Fonts, width: f32) {
+    ABOUT_WANTED.with(|w| w.set(true));
+    let mark = MARK_PT.min(width);
+    let photo_width = FRAME_W.min(width);
+    let photo_height = COLUMN_H * (photo_width / FRAME_W);
+    let sizes = [[mark, COLUMN_H], [size::EMPTY_WIDTH.min(width), COLUMN_H], [photo_width, COLUMN_H]];
+    flow(ui, width, [size::DIALOG_COLUMN, space::edge()], &sizes, |n, cell| match n {
+        0 => mark_image(ui, cell.width()),
+        1 => cell.scroll(ui, "##about-words", |column| {
+            column.put(|_| {
+                let _space = ui.push_style_var(StyleVar::ItemSpacing([space::edge(); 2]));
+                words(ui, fonts);
+            });
+        }),
+        _ => photo_card(ui, photo_height, ABOUT_TEXTURE.with(Cell::get), about_photo()),
+    });
+}
+
 /// The middle column: what ick is, the build, the H2EK homage, where
 /// things are, the credits. Every line wraps at the column's edge.
 fn words(ui: &Ui, fonts: &Fonts) {
     theme::title(ui, fonts, crate::brand::PRODUCT);
     crate::ui::kit::words::note(ui, "The Halo 2 editing kit, again. The app is h2studio; h2 studio starts it.", Some(theme::DIM));
-    ui.dummy([0.0, 4.0]);
+    ui.dummy([0.0, space::GROUP]);
     for (label, value) in build_rows() {
         crate::ui::kit::row::facts::kv(ui, label, &value);
     }
@@ -307,14 +306,26 @@ fn key_hints(ui: &Ui) {
         (shortcuts::panel_text("Play"), "Play"),
     ];
     let hints: Vec<_> = hints.iter().filter(|(key, _)| !key.is_empty()).collect();
-    let half = (ui.content_region_avail()[0] * 0.5).floor();
-    let pairs = hints.iter().all(|(key, what)| crate::ui::kit::feedback::badge::key_hint_width(ui, key, what) <= half - 12.0);
-    for (i, (key, what)) in hints.iter().enumerate() {
-        if pairs && i % 2 == 1 {
-            ui.same_line_with_pos(half);
+    use crate::ui::kit::feedback::badge::{key_hint, key_hint_width};
+    let width = ui.content_region_avail()[0];
+    let tall = crate::ui::kit::tokens::density::control_h();
+    let pairs = hints.iter().all(|(key, what)| {
+        2.0 * (key_hint_width(ui, key, what) + size::DIALOG_COLUMN) <= width
+    });
+    let count = if pairs { 2 } else { 1 };
+    layout::column_wide(ui, width, |column| {
+        column.gap(space::edge());
+        for line in hints.chunks(count) {
+            column.put(|width| {
+                across(ui, [width, tall], &[Len::REST; 2][..count], 0.0, |n, _| {
+                    if let Some((key, what)) = line.get(n) {
+                        key_hint(ui, key, what);
+                    }
+                });
+            });
         }
-        crate::ui::kit::feedback::badge::key_hint(ui, key, what);
-    }
+        column.space(space::edge());
+    });
 }
 
 #[cfg(test)]

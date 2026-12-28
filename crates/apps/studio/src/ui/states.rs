@@ -31,6 +31,8 @@ use crate::app::panel_state::{Failure, Fix, Kind, Loading, Panel, Stale, State, 
 use crate::theme::{self, Fonts, icon};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
+use crate::ui::kit::tokens::size;
 
 /// A state a window drew this frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -132,9 +134,11 @@ pub fn loading_step(ui: &Ui, step: &str) {
     loading(ui, &Loading::step(step));
 }
 
-/// A region taller than this centres its empty state down as well as
-/// across.
-const EMPTY_CENTRE_MIN_H: f32 = 160.0;
+/// In a tall panel the empty state centres vertically as well as across.
+fn empty_centre(ui: &Ui) -> Option<f32> {
+    let room = Area::here(ui, ui.content_region_avail());
+    (room.height() > size::LIST_SIDE_MIN).then_some(room.height())
+}
 
 /// `what` as the empty state's title and its dim hint: split at the first
 /// `. ` or `: `. The hint stands on its own line, so it starts with a
@@ -177,8 +181,7 @@ fn empty_drawn(ui: &Ui, what: &str, action: Option<&str>) -> bool {
     let (title, hint) = split_what(what);
     let hint = hint.as_str();
     let glyph = panel_glyph(&crate::probe::current_window());
-    let tall = ui.content_region_avail()[1] > EMPTY_CENTRE_MIN_H;
-    match (tall, action) {
+    match (empty_centre(ui).is_some(), action) {
         (true, Some(a)) => feedback::empty_state_action(ui, glyph, title, hint, a),
         (true, None) => {
             feedback::empty_state(ui, glyph, title, hint);
@@ -323,8 +326,7 @@ pub fn draw_with_also(ui: &Ui, state: &State, also: Fix) {
     record(Kind::Empty, &e.what);
     let (title, hint) = split_what(&e.what);
     let glyph = panel_glyph(&crate::probe::current_window());
-    let avail = ui.content_region_avail()[1];
-    let centre = (avail > EMPTY_CENTRE_MIN_H).then_some(avail);
+    let centre = empty_centre(ui);
     let first = format!("{}##state-{}", fix.label(), e.what);
     let second = format!("{}##state-also-{}", also.label(), e.what);
     match feedback::empty_state_actions(ui, glyph, title, &hint, &[&first, &second], centre) {
@@ -353,9 +355,13 @@ pub(crate) fn pane(ui: &Ui, state: &State, id: &str, icon: Icon, room: [f32; 2])
         State::Empty(e) if e.quiet => return false,
         State::Empty(e) => {
             let (title, hint) = split_what(&e.what);
-            feedback::empty_keyed(ui, id, icon, title, &hint, act, room)
+            Area::here(ui, room)
+                .draw(ui, |area| feedback::empty_keyed(ui, id, icon, title, &hint, act, area.size()))
+                .unwrap_or(false)
         }
-        State::Error(f) => feedback::empty_keyed(ui, id, Icon::Error, &f.what, &f.why, act, room),
+        State::Error(f) => Area::here(ui, room)
+            .draw(ui, |area| feedback::empty_keyed(ui, id, Icon::Error, &f.what, &f.why, act, area.size()))
+            .unwrap_or(false),
     };
     if pressed && let Some(fix) = state.fix() {
         press(fix);

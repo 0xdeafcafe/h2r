@@ -8,27 +8,22 @@ use super::{Status, row, toolbar};
 use crate::app::shortcuts::Command as K;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Top};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch;
 use crate::ui::{Studio, about, interact};
 
-/// The room the system's lights take at the title's left. The row is as
-/// tall as a macOS title bar, so they sit in its middle.
-const LIGHTS: f32 = 80.0;
-const MARK: f32 = 20.0;
 /// The rows and the open documents' tabs together: what floats over the
 /// page starts this far down.
 #[inline(always)]
 pub(in crate::ui) fn height() -> f32 {
     size::TITLE + size::MENU_BAR + size::toolbar() + size::PANE_GAP + super::doc_tabs::HEIGHT
 }
-const FIND: f32 = 300.0;
 
 /// What the rows keep between frames.
 #[derive(Default)]
@@ -59,22 +54,23 @@ fn title(front: Option<&str>) -> String {
 }
 
 impl Studio {
-    /// Draw the rows; how tall they are together.
-    pub(in crate::ui) fn chrome(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) -> f32 {
+    /// Draw the rows and return the space left for the page.
+    pub(in crate::ui) fn chrome(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) -> Area {
         app.frame.hovered = None;
         let vp = ui.main_viewport();
-        let all = Rect { pos: vp.work_pos(), size: vp.work_size() };
-        let (title, rest) = all.cut_top(size::TITLE);
-        let (menus, rest) = rest.cut_top(size::MENU_BAR);
-        let (tools, rest) = rest.cut_top(size::toolbar());
+        let all = Area::new(vp.work_pos(), vp.work_size());
+        let mut dock = Dock::new(ui, all);
+        let title = dock.cut(Edge::Top, Len::Is(size::TITLE));
+        let menus = dock.cut(Edge::Top, Len::Is(size::MENU_BAR));
+        let tools = dock.cut(Edge::Top, Len::Is(size::toolbar()));
         self.title_row(ui, app, title);
         let ask = self.want_menu.take();
         row(ui, "##menu-row", menus, || {
-            bar::top(ui, Top::Menu, menus.size[0]);
+            bar::top(ui, Top::Menu, menus.width());
             self.menu_row(ui, app, ask, actions);
         });
         self.toolbar(ui, app, tools, actions);
-        rest.pos[1] - all.pos[1]
+        dock.rest()
     }
 
     /// The find box was pressed since this was last asked.
@@ -84,38 +80,55 @@ impl Studio {
         }
     }
 
-    fn title_row(&mut self, ui: &Ui, app: &App, r: Rect) {
-        let ([x, y], [w, h]) = (r.pos, r.size);
-        row(ui, "##title-row", r, || {
-            bar::top(ui, Top::Title, w);
-            let mut left = x + if self.chrome.lights { LIGHTS } else { space::WORD };
+    fn title_row(&mut self, ui: &Ui, app: &App, area: Area) {
+        self.chrome.free = None;
+        row(ui, "##title-row", area, || {
+            bar::top(ui, Top::Title, area.width());
+            let mut dock = Dock::new(ui, area);
+            dock.cut(Edge::Right, Len::Is(space::icon()));
+            let find = dock.gap(space::WORD).cut(
+                Edge::Right,
+                Len::Part { share: 0.4, least: 0.0, most: size::RIGHT.0 - space::ICON },
+            );
+            let free = dock.rest();
+            let (a, b) = free.corners();
+            self.chrome.free = Some([a, b]);
+
+            // Leave the system's title-bar lights room at the left.
+            let left = if self.chrome.lights { size::DIALOG_BUTTON[0] } else { space::WORD };
+            let mut name = Dock::new(ui, free.pad(Pad { left, ..Pad::default() }));
             if let Some(mark) = about::title_mark() {
-                icon::mark(ui, mark, [left, touch::mid(y, h, MARK)], MARK);
-                left += MARK + space::WORD;
+                let slot = name.gap(space::WORD).cut(Edge::Left, Len::Is(size::BUTTON));
+                let side = size::BUTTON.min(slot.width()).min(slot.height());
+                let picture = slot.stick(Stick::Left, [side; 2]);
+                icon::mark(ui, mark, picture.corners().0, side);
             }
-            let find = FIND.min((w * 0.4).floor());
-            let at = x + w - find - space::icon();
-            touch::text(ui, &theme::paint(), left, y, h, at - left - space::WORD, t::DIM, &title(app.front_tab_name().as_deref()));
-            ui.set_cursor_screen_pos([at, touch::mid(y, h, size::SEARCH)]);
-            let tip = Tip::new("Search or run anything", "Goes to a tag, a level or a setting, and runs any command").key(Bound::Shell(K::CommandBar));
-            let on = bar::find(ui, "bar-studio", "Search or run anything", &tip, find, self.palette.is_open(ui));
-            self.chrome.find |= on.clicked;
-            if let Some(_menu) = menu::context(ui, "bar-studio", &on) {
-                // One line of it: a search has no more.
-                let words = interact::system_text(ui).and_then(|text| text.lines().next().map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned));
-                let why = words.is_none().then_some("Copy a name first");
-                if MenuRow::new("paste-search", "Paste and search").does("Searches for what was copied").icon(Icon::Paste).off(why).show(ui) {
-                    self.palette.open_on(words.unwrap_or_default());
-                }
-            }
-            let takes = |c: &Carried| matches!(c.what, Cargo::Tag { .. }).then(|| Ok("List what uses it".to_owned()));
-            if let Some(Carried { what: Cargo::Tag { path, class }, .. }) = drag::land(ui, on.min, on.max, takes)
-                && let Some(class) = ::tags::defs::parse_fourcc(&format!("{class:4}"))
-            {
-                self.palette.open_users(::tags::repo::TagKey::new(class, path.replace('/', "\\")));
-            }
-            self.chrome.free = Some([[x, y], [at - space::WORD, y + h]]);
+            let name = name.rest();
+            let ([x, y], _) = name.corners();
+            touch::text(ui, &theme::paint(), x, y, name.height(), name.width(), t::DIM, &title(app.front_tab_name().as_deref()));
+
+            find.stick(Stick::Right, [find.width(), size::SEARCH]).draw(ui, |area| self.title_find(ui, area.width()));
         });
+    }
+
+    fn title_find(&mut self, ui: &Ui, width: f32) {
+        let tip = Tip::new("Search or run anything", "Goes to a tag, a level or a setting, and runs any command").key(Bound::Shell(K::CommandBar));
+        let on = bar::find(ui, "bar-studio", "Search or run anything", &tip, width, self.palette.is_open(ui));
+        self.chrome.find |= on.clicked;
+        if let Some(_menu) = menu::context(ui, "bar-studio", &on) {
+            // One line of it: a search has no more.
+            let words = interact::system_text(ui).and_then(|text| text.lines().next().map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned));
+            let why = words.is_none().then_some("Copy a name first");
+            if MenuRow::new("paste-search", "Paste and search").does("Searches for what was copied").icon(Icon::Paste).off(why).show(ui) {
+                self.palette.open_on(words.unwrap_or_default());
+            }
+        }
+        let takes = |c: &Carried| matches!(c.what, Cargo::Tag { .. }).then(|| Ok("List what uses it".to_owned()));
+        if let Some(Carried { what: Cargo::Tag { path, class }, .. }) = drag::land(ui, on.min, on.max, takes)
+            && let Some(class) = ::tags::defs::parse_fourcc(&format!("{class:4}"))
+        {
+            self.palette.open_users(::tags::repo::TagKey::new(class, path.replace('/', "\\")));
+        }
     }
 
     /// The window's lights stand in the title row, which keeps clear of
@@ -148,11 +161,17 @@ mod tests {
     #[test]
     fn the_rows_fill_the_top_and_stay_in_the_window() {
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        for width in [640.0, 940.0, 1600.0] {
+        for width in [640.0, 940.0, 1440.0, 1600.0] {
             let Ok(mut h) = Headless::new([width, 700.0], 1.0) else { return };
             let mut app = App::new();
             for _ in 0..3 {
                 h.frame(&mut app, 1.0 / 60.0).unwrap();
+            }
+            let (find, _) = h.scene.find("##title-row>###bar-studio").unwrap();
+            assert_eq!(find[2], width - space::icon());
+            assert_eq!(find[2] - find[0], (width * 0.4).round().min(300.0));
+            if width == 1440.0 {
+                assert_eq!(find, [1136.0, 3.0, 1436.0, 25.0]);
             }
             for name in ["##title-row", "##menu-row", "##studio-bar", "##document-tabs"] {
                 let items: Vec<_> = h.scene.items.iter().filter(|i| i.window == name).collect();

@@ -20,7 +20,8 @@ use super::{Cx, row};
 use crate::app::{BlockOp, TagAction, TagDoc, TagWrite};
 use crate::theme;
 use crate::ui::kit::form::sheet;
-use crate::ui::kit::touch;
+use crate::ui::kit::layout::{self, Pad};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words::paragraph;
 
 /// Which bars are open and the element each shows, by tag and the list's
@@ -409,11 +410,14 @@ pub fn notes(layout: &Layout) -> Vec<Value> {
 
 /// A note over a section's rows, dim, as wide as its names and values.
 pub(super) fn note_line(ui: &Ui, text: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + sheet::LEAD, y + 2.0]);
-    let width = (ui.content_region_avail()[0] - sheet::LEAD).min(sheet::label_width() + sheet::VALUE);
-    paragraph(ui, text, theme::DIM, width.max(1.0));
-    touch::end_at(ui, [x, ui.item_rect_max()[1] + 4.0]);
+    layout::column(ui, |column| {
+        column.inset(
+            Pad { left: sheet::LEAD, top: size::form_field(), right: sheet::LEAD, bottom: space::GROUP },
+            |note| {
+                note.put(|width| paragraph(ui, text, theme::DIM, width.min(sheet::label_width() + sheet::VALUE)));
+            },
+        );
+    });
 }
 
 impl Cx<'_, '_> {
