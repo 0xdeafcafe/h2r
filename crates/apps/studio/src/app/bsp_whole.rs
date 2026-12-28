@@ -285,7 +285,7 @@ pub struct WholeStatus {
 }
 
 /// Why no whole BSP is open.
-pub const NOT_OPEN: &str = "no whole BSP is open (bsp.whole.open)";
+pub const NOT_OPEN: &str = "the level's geometry is not open: open a level, then its geometry (bsp.whole.open)";
 
 /// A selection op only reads or sets the selection.
 fn is_selection_op(op: &MeshOp) -> bool {
@@ -430,7 +430,7 @@ impl App {
         if self.areas_wait(super::Action::Bsp(super::bsp_edit::BspAction::Whole(WholeAction::Open { tag, instances }))) {
             return Ok(());
         }
-        let groups = self.bsp_groups();
+        let groups = self.areas.groups_read(&self.session)?;
         let tag = tag
             .or(self.areas.selected.map(|t| t.tag))
             .or_else(|| groups.first().map(|g| g.tag))
@@ -850,7 +850,7 @@ impl App {
 
     /// [`WholeAction::PaintEnd`]: the stroke kept as one undo step of
     /// the bitmap.
-    fn whole_paint_end(&mut self) {
+    pub(super) fn whole_paint_end(&mut self) {
         if let Some(w) = &mut self.bsp.whole
             && w.painting.take().is_some()
             && self.textures.stroke.is_some()

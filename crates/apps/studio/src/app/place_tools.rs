@@ -433,7 +433,7 @@ impl DeskMut<'_> {
             .collect::<Option<_>>()
             .filter(|laid: &Vec<_>| laid.len() == points.len())
             .ok_or("each point needs one of the items")?;
-        let s = self.session.scenario().ok_or("no scenario is open")?;
+        let s = self.session.scenario().ok_or("no level is open")?;
         let (rocks, laid): (Vec<_>, Vec<_>) = laid.into_iter().partition(|(_, item, _)| self.place_tools.rock_of(item).is_some());
         let rocks: Vec<(usize, Point)> = rocks.into_iter().filter_map(|(_, item, p)| Some((item.rock?, *p))).collect();
         if let Some(why) = self.place_tools.rocks.full(rocks.len()) {
@@ -668,7 +668,7 @@ impl App {
     /// The launcher at `block` `index`: where it is, its physics model and
     /// the phantom types in it.
     pub fn launcher_info(&mut self, block: BlockKind, index: usize) -> Result<LauncherInfo, String> {
-        let s = self.session.scenario().ok_or("no scenario is open")?;
+        let s = self.session.scenario().ok_or("no level is open")?;
         if index >= s.block(block).len() {
             return Err(format!("{} has {} entries; no index {index}", block.name(), s.block(block).len()));
         }

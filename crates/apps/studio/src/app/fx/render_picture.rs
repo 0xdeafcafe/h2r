@@ -248,6 +248,18 @@ impl<R: Read + Seek> Bytes for MapBytes<'_, R> {
     }
 }
 
+/// Why a `group` tag has no picture from `fx.render`, and for one that is
+/// drawn as it is laid out, where it is seen.
+pub fn not_drawn(group: FourCC) -> String {
+    let what = tags::defs::fourcc_text(group);
+    match &group.0 {
+        b"deca" | b"lens" | b"ligh" => format!(
+            "fx.render draws effects and particles (effe and prt3). A {what} is drawn on its own page: open it (tag.open) and capture the page (shell.capture)"
+        ),
+        _ => format!("{what} tags have no rendered preview (effe and prt3 do)"),
+    }
+}
+
 /// `tag`'s effect or particle as the tabs read it, from `map`.
 pub fn read_tag<R: Read + Seek>(map: &mut Map<R>, tag: TagId) -> Result<fx::Read, String> {
     let t = map.tag(tag).map_err(|e| format!("{e}"))?.clone();
@@ -256,10 +268,7 @@ pub fn read_tag<R: Read + Seek>(map: &mut Map<R>, tag: TagId) -> Result<fx::Read
     match &t.group.0 {
         b"effe" => Ok(fx::Read::Effect(fx::effect(&m, root))),
         b"prt3" => Ok(fx::Read::Particle(fx::particle(&m, root))),
-        _ => Err(format!(
-            "{} tags have no rendered preview (effe and prt3 do)",
-            tags::defs::fourcc_text(t.group)
-        )),
+        _ => Err(not_drawn(t.group)),
     }
 }
 

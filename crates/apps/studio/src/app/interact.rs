@@ -1120,7 +1120,7 @@ impl App {
     // --- Copy ---
 
     fn copy_placements(&self) -> Result<Clip, String> {
-        let s = self.session.scenario().ok_or("no scenario is open")?;
+        let s = self.session.scenario().ok_or("no level is open")?;
         let all = self.session.selection();
         if all.is_empty() {
             return Err("select a placement to copy".into());
@@ -1247,7 +1247,7 @@ impl App {
     }
 
     fn select_placements(&mut self, list: &[(BlockKind, usize)]) -> Result<(), String> {
-        let s = self.session.scenario().ok_or("no scenario is open")?;
+        let s = self.session.scenario().ok_or("no level is open")?;
         if list.is_empty() {
             return Err("no placement was named".into());
         }
@@ -1366,7 +1366,7 @@ impl App {
         if !at.iter().all(|x| x.is_finite()) {
             return Err("the paste point is not a finite position".into());
         }
-        let s = self.session.scenario().ok_or("no scenario is open")?;
+        let s = self.session.scenario().ok_or("no level is open")?;
         let same_level = self.interact.placement_origin.as_ref().is_some_and(|origin| {
             origin.is_current(&self.session)
         });
@@ -1805,7 +1805,7 @@ impl App {
     /// The block and slot a tag is placed by: the palette that lists it or
     /// takes its kind, else a block whose entries name an item themselves.
     fn place_slot(&self, t: &TagEntry) -> Result<(BlockKind, PlaceBy), String> {
-        let s = self.session.scenario().ok_or("no scenario is open")?;
+        let s = self.session.scenario().ok_or("no level is open")?;
         if let Some(slot) = s.palette_slot(t.id) {
             return Ok((slot.kind, PlaceBy::Palette(slot)));
         }
@@ -1827,7 +1827,7 @@ impl App {
     }
 
     fn reorder_refusal(&self, kind: BlockKind, from: usize, to: usize) -> Result<(), String> {
-        let s = self.session.scenario().ok_or("no scenario is open")?;
+        let s = self.session.scenario().ok_or("no level is open")?;
         let def = scenario_edit::layout::block(kind);
         let n = s.block(kind).len();
         if from >= n || to >= n {
@@ -1859,7 +1859,7 @@ impl App {
     /// one slot. One undo step.
     fn move_entry(&mut self, kind: BlockKind, from: usize, to: usize) -> Result<String, String> {
         self.reorder_refusal(kind, from, to)?;
-        let s = self.session.scenario().ok_or("no scenario is open")?;
+        let s = self.session.scenario().ok_or("no level is open")?;
         let block = s.block(kind);
         let n = block.len();
         let lo = from.min(to);
@@ -2224,7 +2224,7 @@ impl App {
                     return Ok(format!("placed a squad of {name}"));
                 }
                 let (kind, by) = self.place_slot(t)?;
-                let s = self.session.scenario().ok_or("no scenario is open")?;
+                let s = self.session.scenario().ok_or("no level is open")?;
                 let mut entry = s.new_entry(kind, None, Some(*at)).map_err(|e| e.to_string())?;
                 let mut ops = Vec::new();
                 match by {

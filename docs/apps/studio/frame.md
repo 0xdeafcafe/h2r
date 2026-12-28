@@ -292,6 +292,7 @@ package or a file brings it in front of Home.
 | Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Settings, Component kit | `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `settings`, `kit` | its own page (`page:<key>`): the tool in the document ([Tool pages](#tool-pages)) |
 | VR | `vr` | its own page (`page:vr`): the [VR](design/vr.md) screen |
 | Captures, Strings, Fonts, Cursors and buttons | `films`, `strings`, `fonts`, `controls` | their own screens |
+| Textures | `textures` | the World with the open level's pictures over it, as Structure > Textures opens them ([Level textures](design/level-textures.md)). No page of its own: the World is in front. Refused with no level open |
 | UI, HUD | `ui`, `hud` | their tool's document tab, open with no screen or HUD in it |
 | Playlists, Skulls, Campaigns, Game content | `playlists`, `skulls`, `campaigns`, `game-content` | a tab of its own, open with nothing in it until it is closed |
 | Game content | `game-content`, or `game-content:<origin>` for the game types from one place (`built-in`, `example`, `package`) | the Game setup document's list (`game_setup.hub`). Closing it hides it, with no prompt |

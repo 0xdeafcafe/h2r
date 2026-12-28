@@ -1566,6 +1566,7 @@ impl App {
             Doc::Ui => {
                 self.close_tool(ToolKind::UiScreens);
                 self.ui_screens.pick = None;
+                self.menus_closed();
             }
             // The tab goes; the text stays in the editor for the next open.
             Doc::Rules => self.rules.opened = false,

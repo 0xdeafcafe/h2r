@@ -321,10 +321,6 @@ impl Studio {
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
             Assistant => Self::toggle_assistant(app),
-            AskSpark => {
-                #[cfg(feature = "native")]
-                app.spark.call();
-            }
             CheatSheet => interact::toggle_sheet(app),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
             // ahead leaves it where it is.

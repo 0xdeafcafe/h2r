@@ -7,8 +7,8 @@ use std::{
     time::Instant,
 };
 use voice_f5::{
-    Line, Model, alike, audio, measure::Measure, samples, samples::Samples, serve, teach::Teach,
-    train,
+    Line, Model, alike, audio, differ::Apart, measure::Measure, samples, samples::Samples, serve,
+    teach::Teach, train,
 };
 
 fn main() -> Result<()> {
@@ -29,6 +29,12 @@ fn main() -> Result<()> {
         Some("teach") => fastest(Job::Teach(Teach::of(&args[1..])?)),
         Some("samples") => fastest(Job::Samples(Samples::of(&args[1..])?)),
         Some("lines") => samples::lines(&args[1..], &mut |line| println!("{line}")),
+        Some("differ") => {
+            let [real, takes @ ..] = &args[1..] else {
+                bail!("expected differ REAL.wav TAKE.wav...")
+            };
+            differ(Path::new(real), takes)
+        }
         Some("alike") => {
             let [net, held, files @ ..] = &args[1..] else {
                 bail!("expected alike NET.safetensors HELD.jsonl WAV...")
@@ -41,9 +47,30 @@ fn main() -> Result<()> {
             })
         }
         _ => bail!(
-            "expected teach, samples, lines, alike or serve, or a compiled backend (cpu, wgpu or cuda) followed by the bundle and command"
+            "expected teach, samples, lines, alike, differ or serve, or a compiled backend (cpu, wgpu or cuda) followed by the bundle and command"
         ),
     }
+}
+/// How far each take is from the recording it keeps the timing of.
+fn differ(real: &Path, takes: &[String]) -> Result<()> {
+    let known = audio::read(real)?;
+    println!("mel dB\tby thirds\tcolour dB\ttune, was and is\tpitch\tvoiced\tlate\tfile");
+    for take in takes {
+        let a = Apart::of(&known, &audio::read(Path::new(take))?);
+        let three = |x: [f32; 3]| x.map(|v| format!("{v:.1}")).join(" ");
+        println!(
+            "{:.2}\t{}\t{}\t{:.1} {:.1}\t{:.2}\t{:.0}%\t{:.1} ms\t{take}",
+            a.mel,
+            three(a.thirds),
+            three(a.colour),
+            a.tune[0],
+            a.tune[1],
+            a.pitch,
+            a.voiced * 100.,
+            a.late as f32 / 24.
+        );
+    }
+    Ok(())
 }
 /// What picks its device by itself.
 enum Job {
@@ -114,7 +141,11 @@ fn alike_to<B: Backend>(
             .filter(|(p, _)| *p != here)
             .map(|(_, v)| v.clone())
             .collect();
-        ensure!(!others.is_empty(), "nothing to compare {} with", file.display());
+        ensure!(
+            !others.is_empty(),
+            "nothing to compare {} with",
+            file.display()
+        );
         let each: f32 = others.iter().map(|o| alike::alike(o, &print)).sum();
         let m = Measure::of(&heard);
         println!(
@@ -196,16 +227,38 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
     let mut model = Model::<B>::load(Path::new(dir), device)?;
     let (cmd, tail) = if cmd == "adapted" {
         let [adapter, tsv @ ..] = tail else {
-            bail!("expected adapted ADAPTER.safetensors BATCH.tsv")
+            bail!("expected adapted ADAPTER.safetensors [fill] BATCH.tsv")
         };
         model.load_adapter(Path::new(adapter))?;
-        ("batch", tsv)
+        match tsv {
+            [cmd, rest @ ..] if cmd == "fill" => ("fill", rest),
+            _ => ("batch", tsv),
+        }
     } else {
         (cmd.as_str(), tail)
     };
     eprintln!("loaded in {:.2}s", start.elapsed().as_secs_f32());
     match cmd {
         "say" => say(&model, tail),
+        "again" => {
+            let [line, out] = tail else {
+                bail!("expected again LINE.wav OUT.wav")
+            };
+            keep(out, model.again(&audio::read(Path::new(line))?)?, start)
+        }
+        "fill" => {
+            for row in fs::read_to_string(tail.first().map_or("", |t| t))?.lines() {
+                let fields: Vec<_> = row.split('\t').collect();
+                let [line, words, from, to, out, seed] = fields[..] else {
+                    bail!("expected rows of LINE.wav WORDS FROM TO OUT.wav SEED, with tabs")
+                };
+                let hole = from.parse()?..to.parse()?;
+                let line = audio::read(Path::new(line))?;
+                let start = Instant::now();
+                keep(out, model.fill(&line, words, hole, seed.parse()?)?, start)?;
+            }
+            Ok(())
+        }
         "batch" => {
             ensure!(tail.len() == 1, "expected a TSV file of say arguments");
             for row in fs::read_to_string(&tail[0])?.lines() {
@@ -214,7 +267,7 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!("expected say, batch, train, adapted or vocode"),
+        _ => bail!("expected say, batch, again, fill, train, adapted or vocode"),
     }
 }
 fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {
@@ -226,7 +279,7 @@ fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {
     let seed = opts.get(1).map(|x| x.parse()).transpose()?.unwrap_or(0);
     let noise = opts.get(2).map(|s| floats(s)).transpose()?;
     let start = Instant::now();
-    let mut speech = model.synthesize(
+    let speech = model.synthesize(
         &audio::read(Path::new(reference))?,
         &Line {
             prompt,
@@ -237,6 +290,10 @@ fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {
             initial: noise.as_deref(),
         },
     )?;
+    keep(out, speech, start)
+}
+/// Writes a take, and its mel beside it.
+fn keep(out: &str, mut speech: voice_f5::Speech, start: Instant) -> Result<()> {
     serve::within_scale(&mut speech.samples);
     audio::write(Path::new(out), &speech.samples)?;
     let bytes: Vec<u8> = speech.mel.iter().flat_map(|x| x.to_le_bytes()).collect();

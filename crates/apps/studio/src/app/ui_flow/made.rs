@@ -93,8 +93,8 @@ pub fn make(app: &mut App, name: &str, title: &str, actions: &[(String, Does)]) 
     // The package lists the screen in its `screens` item.
     let path = checkout.join(UI_MANIFEST);
     let failed = |e: std::io::Error| Not::Failed(format!("{}: {e}", path.display()));
-    let manifest = std::fs::read_to_string(&path).map_err(failed)?;
-    let mut manifest = Manifest::from_toml(&manifest).map_err(|e| Not::Refused(e.to_string()))?;
+    let was = std::fs::read_to_string(&path).map_err(failed)?;
+    let mut manifest = Manifest::from_toml(&was).map_err(|e| Not::Refused(e.to_string()))?;
     let input = format!("screens/{name}.yaml");
     let item = manifest.items.iter_mut().find(|i| i.kind == Kind::Screens);
     let item = item.ok_or_else(|| Not::Refused("the package has no `screens` item to list the screen in".to_owned()))?;
@@ -104,9 +104,10 @@ pub fn make(app: &mut App, name: &str, title: &str, actions: &[(String, Does)]) 
         item.inputs.insert(at, input);
         manifest.validate().map_err(|e| Not::Refused(e.to_string()))?;
     }
+    let now = manifest.to_toml_over(&was).map_err(|e| Not::Refused(e.to_string()))?;
     let file = write(&checkout, &doc, true)?;
     if listed {
-        std::fs::write(&path, manifest.to_toml()).map_err(failed)?;
+        std::fs::write(&path, now).map_err(failed)?;
     }
     app.ui_screens.made.push(name.to_owned());
     Ok(Made { file, states: doc.states.keys().cloned().collect(), listed })

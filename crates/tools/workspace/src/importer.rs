@@ -329,7 +329,8 @@ pub fn into_package(
     manifest
         .validate()
         .map_err(|e| undo(&written, e.to_string()))?;
-    hostfs::write(&manifest_path, manifest.to_toml())
+    let now = manifest.to_toml_over(&text).map_err(|e| undo(&written, e.to_string()))?;
+    hostfs::write(&manifest_path, now)
         .map_err(|e| undo(&written, format!("{}: {e}", manifest_path.display())))?;
     // The lock follows the files, as `package.check` expects.
     let loaded = crate::Loaded::from_dir(dir).map_err(|e| Failed(e.to_string()))?;

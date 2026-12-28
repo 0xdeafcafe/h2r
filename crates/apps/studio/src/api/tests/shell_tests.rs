@@ -1462,3 +1462,27 @@ fn a_page_of_the_strip_is_focused_and_moved_by_its_key() {
     let after = keys(&mut app);
     assert!(after.iter().position(|k| k == "history") < after.iter().position(|k| k == "shortcuts"), "{after:?}");
 }
+
+/// The script stays in the editor when its tab closes, edits and all, so
+/// `discard` has to put it back: the next save wrote what was thrown away.
+#[test]
+fn closing_a_script_with_discard_drops_what_was_typed() {
+    let t = tabbed::Temp::new("rules-discard");
+    let mut app = tabbed::app(&t.0);
+    let mut api = Api::new();
+    let text = |api: &mut Api, app: &mut App| call(api, app, m::RULES_GET, json!({"text": true}))["text"].clone();
+    call(&mut api, &mut app, m::RULES_OPEN, json!({"starter": "slayer"}));
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "rules"}));
+    let was = text(&mut api, &mut app);
+
+    call(&mut api, &mut app, m::RULES_SET, json!({"source": "on kill do nonsense"}));
+    call(&mut api, &mut app, m::SHELL_CLOSE, json!({"doc": "rules", "discard": true}));
+    assert_eq!(text(&mut api, &mut app), was);
+
+    // `doc.close` takes it by the name `doc.save` has for it.
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "rules"}));
+    call(&mut api, &mut app, m::RULES_SET, json!({"source": "on kill do nonsense"}));
+    assert_eq!(code_of(api.call(&mut app, m::DOC_CLOSE, json!({"doc": "rules"}))), code::UNSAVED);
+    call(&mut api, &mut app, m::DOC_CLOSE, json!({"doc": "rules", "discard": true}));
+    assert_eq!(text(&mut api, &mut app), was);
+}

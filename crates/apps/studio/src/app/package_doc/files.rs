@@ -182,7 +182,9 @@ pub(super) fn commit(data: &Path, dir: &Path, manifest: &Manifest) -> Res<Loaded
     let path = dir.join(MANIFEST_FILE);
     let old =
         fs::read_to_string(&path).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
-    content::store::write_atomic(&path, manifest.to_toml().as_bytes())
+    // A person's own lines and comments in it stay.
+    let now = manifest.to_toml_over(&old).map_err(|e| Failed(e.to_string()))?;
+    content::store::write_atomic(&path, now.as_bytes())
         .map_err(|e| Failed(format!("{}: {e}", path.display())))?;
     let undo = |why: Refusal| {
         let _ = content::store::write_atomic(&path, old.as_bytes());

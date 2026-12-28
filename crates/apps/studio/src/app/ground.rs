@@ -251,8 +251,8 @@ impl App {
     /// map in the target are taken by the new map as well, so its ground is
     /// built over the map as edited.
     pub fn save_ground(&mut self, name: Option<&str>) -> Result<Saved, String> {
-        let scenario = self.session.scenario().ok_or("no scenario is open")?;
-        let map = self.session.map_name().ok_or("no scenario is open")?.to_owned();
+        let scenario = self.session.scenario().ok_or("no level is open")?;
+        let map = self.session.map_name().ok_or("no level is open")?.to_owned();
         let labels = labels_of(scenario)?;
         labels.check().map_err(|e| format!("{e:#}"))?;
         let file = ground_file_of(&labels);
@@ -344,9 +344,9 @@ impl App {
         if self.ground.rx.is_some() {
             return Err("the AI ground is already building".into());
         }
-        let scenario = self.session.scenario().ok_or("no scenario is open")?;
-        let source = self.session.source().ok_or("no scenario is open")?;
-        let name = self.session.map_name().ok_or("no scenario is open")?.to_owned();
+        let scenario = self.session.scenario().ok_or("no level is open")?;
+        let source = self.session.source().ok_or("no level is open")?;
+        let name = self.session.map_name().ok_or("no level is open")?.to_owned();
         let labels = labels_of(scenario)?;
         labels.check().map_err(|e| format!("{e:#}"))?;
         let recipe = recipe();

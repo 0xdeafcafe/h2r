@@ -226,10 +226,13 @@ impl Queue {
             it.percent = item_percent(o.progress, o.finished, it.total);
             return;
         }
+        // One that was stopped stays at how far it got.
+        if o.state == "stopped" || (stopped && o.failed) {
+            it.state = ItemState::Cancelled;
+            return;
+        }
         it.percent = 100;
-        it.state = if o.state == "stopped" || (stopped && o.failed) {
-            ItemState::Cancelled
-        } else if o.failed {
+        it.state = if o.failed {
             ItemState::Failed(o.error.clone().unwrap_or_else(|| "the bake failed (see Jobs)".into()))
         } else if o.finished > 0 && o.baked == 0 {
             ItemState::Kept
@@ -254,7 +257,8 @@ impl Queue {
         self.items.iter().filter(|i| i.state == ItemState::Cancelled && i.job.is_none()).count()
     }
 
-    /// The whole queue's progress, 0 to 100, weighted by each map's BSPs.
+    /// The whole queue's progress, 0 to 100, weighted by each map's BSPs. What
+    /// was stopped counts for as far as it got.
     pub fn percent(&self) -> u8 {
         let weight: f64 = self.items.iter().map(|i| i.total as f64).sum();
         if weight == 0.0 {
@@ -263,7 +267,7 @@ impl Queue {
         let done: f64 = self
             .items
             .iter()
-            .map(|i| i.total as f64 * if i.state.terminal() { 100.0 } else { f64::from(i.percent) })
+            .map(|i| i.total as f64 * if i.state.terminal() && i.state != ItemState::Cancelled { 100.0 } else { f64::from(i.percent) })
             .sum();
         (done / weight).round().clamp(0.0, 100.0) as u8
     }

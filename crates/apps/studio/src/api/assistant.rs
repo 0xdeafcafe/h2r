@@ -138,6 +138,9 @@ fn list(app: &mut App, p: &P) -> Reply {
 fn named(app: &mut App, p: &P) -> Result<String, agent_proto::RpcError> {
     app.assistant_open();
     let id = p.opt_str("conversation")?.map(str::to_owned).or_else(|| app.assistant.shown.clone());
+    if id.is_none() {
+        return Err(err(code::INVALID_PARAMS, "no conversation is open: assistant.list has those there are"));
+    }
     id.filter(|id| app.assistant.get(id).is_some()).ok_or_else(|| err(code::INVALID_PARAMS, "no such conversation: assistant.list has them"))
 }
 

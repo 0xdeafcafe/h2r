@@ -17,6 +17,8 @@ mod games;
 mod home;
 mod jobs;
 #[cfg(feature = "native")]
+mod face;
+#[cfg(feature = "native")]
 mod mocap;
 mod pictures;
 mod reading;
@@ -498,7 +500,7 @@ impl Provider for StandIns {
         ), rig::METHOD];
         // A page has no camera to read a body from.
         #[cfg(feature = "native")]
-        all.push(mocap::METHOD);
+        all.extend([mocap::METHOD, face::METHOD]);
         all
     }
 
@@ -509,6 +511,10 @@ impl Provider for StandIns {
         #[cfg(feature = "native")]
         if method == mocap::METHOD.name {
             return Some(mocap::open(app, params));
+        }
+        #[cfg(feature = "native")]
+        if method == face::METHOD.name {
+            return Some(face::open(app, params));
         }
         (method == METHOD).then(|| self.set(app, Request::parse(params)?))
     }
@@ -850,7 +856,7 @@ mod tests {
 
     #[test]
     fn tour_stand_in_methods_are_reserved_for_isolated_serve() {
-        for name in [METHOD, rig::METHOD.name, mocap::METHOD.name] {
+        for name in [METHOD, rig::METHOD.name, mocap::METHOD.name, face::METHOD.name] {
             assert!(!super::super::Api::new().methods().iter().any(|d| d.name == name));
             assert!(super::super::Api::isolated().methods().iter().any(|d| d.name == name));
         }

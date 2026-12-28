@@ -29,8 +29,8 @@ committed, and the model runs locally with the network off.
    than 0.4% is over 4 kHz (`dataset::analyse`, `Filter::radio`), or when a
    folder of its path has `radio` in it. The class byte is kept in the
    manifest but not used: its values are not interpreted yet
-   ([sound.md](../../formats/tags/sound.md)). The kept clip is low-passed and
-   resampled to 24 kHz mono 16-bit (`dataset::resample`), the rate F5-TTS
+   ([sound.md](../../formats/tags/sound.md)). The kept clip is
+   resampled to 24 kHz, flat to nine tenths of its band, mono 16-bit (`dataset::resample`), the rate F5-TTS
    takes.
 3. **Text.** A sound with one permutation takes the subtitle whose string
    id name is the tag's last path part (`dataset::subtitles_of`, every
@@ -98,6 +98,10 @@ are the `Sidecar` trait's (`hello`, `prepare`, `transcribe`, `say`,
 background jobs, one at a time (`app::voices::Voices::start`);
 `voice.dataset.status` shows their stage, progress and last log lines, and
 the Voice screen's Set up how far the step is.
+
+A line a person acts can also come out in the voice, with nothing taught:
+`voice-as` (`crates/platform/voice-as`) does it from a shell. No page of Studio
+runs it.
 
 **Saying and teaching** are `voice-f5`'s, our own F5-TTS in Rust
 (`crates/platform/voice-f5`), which `Managed` looks for beside Studio and runs

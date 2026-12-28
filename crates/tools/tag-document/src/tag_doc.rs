@@ -1231,7 +1231,7 @@ impl TagDoc {
         let own = address
             .checked_sub(entry.address)
             .is_some_and(|offset| u64::from(offset) + u64::from(len) <= u64::from(entry.size));
-        let l = self.loaded.as_ref().ok_or("no scenario is open")?;
+        let l = self.loaded.as_ref().ok_or("no level is open")?;
         if l.src_range(region, address, len).is_none() {
             return Err(format!("{address:#x} is outside the tag's address space"));
         }
@@ -1790,7 +1790,7 @@ impl TagDoc {
         let cap = (n + 1).max(n * 2).max(4);
         let room = cap.checked_mul(size).ok_or("block too large")?;
         let at = self.take_room(room)?;
-        let l = self.loaded.as_mut().ok_or("no scenario is open")?;
+        let l = self.loaded.as_mut().ok_or("no level is open")?;
         l.allocs.insert(at, cap);
         l.left.insert(at, (a, n * size));
         l.grown.insert(pair, size);
@@ -1997,7 +1997,7 @@ impl TagDoc {
             let cap = len
                 .checked_next_multiple_of(16)
                 .ok_or("the data is too long")?;
-            let l = self.loaded.as_mut().ok_or("no scenario is open")?;
+            let l = self.loaded.as_mut().ok_or("no level is open")?;
             let at = (l.ext_base as u64 + l.ext.len() as u64).next_multiple_of(16);
             let end = at + u64::from(cap);
             let at = u32::try_from(at)
@@ -3089,7 +3089,7 @@ impl TagDoc {
     /// before it adds a string, and what the string ID box shows before
     /// **Add**.
     pub fn check_new_string(&self, text: &str) -> Result<u32, String> {
-        let l = self.loaded.as_ref().ok_or("no scenario is open")?;
+        let l = self.loaded.as_ref().ok_or("no level is open")?;
         if self.string_id(text).is_some() {
             return Err(format!("the map already has {text:?}"));
         }
@@ -3104,7 +3104,7 @@ impl TagDoc {
     /// undo step of no tag's.
     pub fn add_string(&mut self, text: &str) -> Result<u32, String> {
         let value = self.check_new_string(text)?;
-        self.loaded.as_mut().ok_or("no scenario is open")?.new_strings.push(text.to_owned());
+        self.loaded.as_mut().ok_or("no level is open")?.new_strings.push(text.to_owned());
         self.rev += 1;
         let step = Step {
             label: format!("new name {text:?}"),

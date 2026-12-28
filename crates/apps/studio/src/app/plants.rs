@@ -188,7 +188,7 @@ impl App {
     /// or the one placing it adds, or the decorator set its plants are of.
     /// Why nothing places it, when nothing does.
     pub(crate) fn brush_item(&self, id: TagId) -> Result<Item, String> {
-        let s = self.session.scenario().ok_or("no scenario is open")?;
+        let s = self.session.scenario().ok_or("no level is open")?;
         if s.plant_set(id).is_some() {
             return match self.plants_refusal() {
                 Some(why) => Err(why),

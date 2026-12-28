@@ -111,7 +111,7 @@ one ([ui-builder.md](../../extensions/game/ui-builder.md)).
 |---|---|---|
 | `menu.read` | `{screen?, render?}` | `{screen, map, screens, elements, extras, selected, dirty, render?}` |
 | `menu.set` | `{screen?, id, position?, move?, rect?, string?, shows?, text?, image?, hidden?, render?}` | `{element, applied, findings, dirty, render?}` |
-| `menu.scene` | `{screen?, on?, tick?, shown?, render?}` | `{screen, on, error, tick, ticks, camera, backdrop, models, gaps, render?}` |
+| `menu.scene` | `{screen?, on?, tick?, shown?, render?}` | `{screen, on, error, tick, ticks, drawing, camera, backdrop, models, gaps, render?}` |
 
 `screen` is a retail screen tag, the menu's or an in-game one (`map` says
 which map it is from); without it the retail screen shown is used, else
@@ -126,8 +126,11 @@ map.
 
 `menu.scene` turns the 3D scene on or off, moves the flythrough (`tick`,
 30 a second, held to the script's length) and picks the model scenes shown
-by index (`shown`). It waits for the load and the pictures. `menu.read`
-and `ui.render` wait for them too while the switch is on.
+by index (`shown`). It waits up to six seconds for the load and
+the pictures (`App::menu_scene_settle`), as ick stands still meanwhile:
+`drawing` true says there is more to come, and the next call goes on with
+it. `menu.read` waits as long. `ui.render` writes no picture before the
+scene is whole: it is refused as still being read, to be asked again.
 
 ## Rules and limits
 

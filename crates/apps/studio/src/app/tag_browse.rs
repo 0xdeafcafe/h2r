@@ -517,7 +517,7 @@ impl App {
     /// [`Self::shown_reader`] has the shown one.
     pub(super) fn reader_of(&self, map: &str) -> Result<Reader, String> {
         if self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(map)) {
-            return session_reader(self.session.source().ok_or("no scenario is open")?);
+            return session_reader(self.session.source().ok_or("no level is open")?);
         }
         let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
         let (path, r) = src.location(map).map_err(|e| format!("{e:#}"))?;
@@ -542,7 +542,7 @@ impl App {
 
     /// The map of the open level for a worker, as it is on the disc.
     pub(crate) fn level_map(&self) -> Result<ShownMap, String> {
-        let source = self.session.source().ok_or("no scenario is open")?.clone();
+        let source = self.session.source().ok_or("no level is open")?.clone();
         Ok(ShownMap::of(source))
     }
 
@@ -557,7 +557,7 @@ impl App {
             let (path, r) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
             return Ok((file_reader(&path)?, r, path.display().to_string()));
         }
-        session_reader(self.session.source().ok_or("no scenario is open")?)
+        session_reader(self.session.source().ok_or("no level is open")?)
     }
 
     /// The files the shown map's raw pointers select: the map itself and
@@ -571,7 +571,7 @@ impl App {
                 .ok_or("open a disc, map or folder first")?;
             return Ok(with_resources(source_raw_files(src, &b.map), b.doc.brought()));
         }
-        let source = self.session.source().ok_or("no scenario is open")?;
+        let source = self.session.source().ok_or("no level is open")?;
         let mut files = assets::ResourceFiles::new();
         scenario_edit::scene::set_resource_files(&mut files, source).map_err(|e| e.to_string())?;
         Ok(with_resources(files, self.tags.brought()))

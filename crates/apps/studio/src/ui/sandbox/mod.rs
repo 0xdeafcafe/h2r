@@ -4,9 +4,12 @@ pub(crate) mod art;
 mod canvas;
 pub(crate) mod game_picture;
 pub(crate) mod compare;
-mod load;
+pub(crate) mod load;
+mod opening;
 mod names;
 mod save;
+pub(crate) use opening::{Opens, carry_on, choose, open};
+use opening::Stop;
 pub(crate) use save::save;
 pub(crate) mod mixer;
 pub(crate) mod pieces;
@@ -16,6 +19,7 @@ pub(crate) mod weapons;
 
 use crate::App;
 use crate::app::shell::{Doc, Page};
+use crate::app::side_reads::Want;
 use crate::ui::kit::{feedback::{self, PictureNotice}, icon::Icon, layout::Area, tokens::size};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 use hud_edit::{HudSession, WidgetKey};
@@ -52,6 +56,12 @@ pub(crate) struct Desk {
     live: load::Live,
     pub(crate) weapons: weapons::Weapons,
     model: Option<weapon_draw::Weapon>,
+    /// The weapon [`Desk::model`] is of.
+    model_of: Option<String>,
+    /// A weapon's model that is in before the HUD it is shown in.
+    model_in: Option<(String, weapon_draw::Weapon)>,
+    /// The page being opened, while what it needs is made.
+    opening: Option<opening::Opening>,
     model_icons: std::cell::RefCell<[Option<ModelIcon>; 3]>,
     compare: compare::Compare,
     art: art::Art,
@@ -66,6 +76,8 @@ pub(crate) struct Desk {
 impl Desk {
     pub(crate) fn imported(&mut self) {
         self.import_stamp += 1;
+        self.model_of = None;
+        self.model_in = None;
     }
 
     /// What [`save`] would write that is not kept yet: the games whose HUD
@@ -176,6 +188,7 @@ pub(crate) fn enter(app: &mut App, mode: Mode) {
     layout.show(right, Place::Right);
 }
 pub(crate) fn exit(app: &mut App) {
+    opening::cancel(app);
     app.sandbox_design.playback = Default::default();
     app.sandbox_design.hold_in_game = false;
     app.sandbox_design.follow_player = false;
@@ -188,6 +201,7 @@ pub(crate) fn exit(app: &mut App) {
 
 pub(crate) fn open_mixer(app: &mut App, id: &str) -> Result<(), String> {
     mixer::select(app, id)?;
+    opening::cancel(app);
     enter(app, Mode::Mixer);
     Ok(())
 }
@@ -229,7 +243,7 @@ fn mix_picture(cx: &mut Cx<'_, '_>, id: &str, room: [f32; 2]) {
     cx.app.sandbox_design.live = live;
 }
 
-fn ensure(app: &mut App, game: usize, row: Option<usize>) -> Result<(), String> {
+fn ensure(app: &mut App, game: usize, row: Option<usize>) -> Result<(), Stop> {
     let held = row.and_then(|i| app.sandbox_design.weapons.rows.get(i));
     let mix = load::design_mix(game, held.map_or(game, |r| r.game))?;
     let request = load::Request::new(app, mix, held.map(|r| r.path.clone()))?;
@@ -252,7 +266,14 @@ fn ensure(app: &mut App, game: usize, row: Option<usize>) -> Result<(), String> 
     let load::Opened { mut session, gaps } = if let Some(i) = saved {
         app.sandbox_design.retained.swap_remove(i).1
     } else {
-        request.open(app)?
+        let want = Want::Hud(Box::new(request.clone()));
+        if app.hud_waits(&want) {
+            return Err(Stop::Waits);
+        }
+        match app.take_hud(&want) {
+            Some(built) => built?,
+            None => request.open(app)?,
+        }
     };
     app.problems.set_weapon_picture_gaps(&gaps);
     let d = &mut app.sandbox_design;
@@ -270,7 +291,7 @@ fn ensure(app: &mut App, game: usize, row: Option<usize>) -> Result<(), String> 
     Ok(())
 }
 
-pub(crate) fn select_game(app: &mut App, game: usize) -> Result<(), String> {
+fn select_game(app: &mut App, game: usize) -> Result<(), Stop> {
     let selected = app.sandbox_design.weapons.selected;
     ensure(app, game, selected)?;
     let d = &mut app.sandbox_design;
@@ -289,12 +310,18 @@ pub(crate) fn select_game(app: &mut App, game: usize) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn catalogue(app: &mut App) -> Result<(), String> {
+fn catalogue(app: &mut App) -> Result<(), Stop> {
     if app.sandbox_design.weapons.rows.is_empty() {
-        let store = app.tags_root();
-        let set = crate::app::assets::read_set(&app.data_root()).loaded();
-        let resolved = workspace::card::resolved_sandboxes(&store, &set)?;
-        app.sandbox_design.weapons.rows = hud_arsenal::list(&store, &resolved)?
+        let (data, store) = (app.data_root().to_owned(), app.tags_root());
+        let want = Want::HudWeapons { data: data.clone(), store: store.clone() };
+        if app.hud_waits(&want) {
+            return Err(Stop::Waits);
+        }
+        let weapons = match app.take_hud_weapons(&want) {
+            Some(read) => read?,
+            None => load::weapons(&data, &store)?,
+        };
+        app.sandbox_design.weapons.rows = weapons
             .into_iter()
             .map(|r| weapons::Row {
                 review: r.icon.chunks_exact(4).all(|p| p[3] == 0),
@@ -336,7 +363,22 @@ pub(crate) fn example_huds(app: &mut App) {
     weapons.selected = Some(0);
 }
 
-pub(crate) fn hold(app: &mut App, row: usize) -> Result<(), String> {
+/// Whether the weapons the HUD pages can hold are read: `false` while a
+/// worker does it.
+pub(crate) fn weapons_read(app: &mut App) -> Result<bool, String> {
+    match catalogue(app) {
+        Ok(()) => {
+            app.hud_reads_done();
+            Ok(true)
+        }
+        Err(Stop::Waits) => Ok(false),
+        Err(Stop::Refused(why)) => Err(why),
+    }
+}
+
+/// Put the weapon of `row` in the HUD shown. Its model and the HUD are
+/// read side by side.
+fn hold(app: &mut App, row: usize) -> Result<(), Stop> {
     let d = &app.sandbox_design;
     let game = d.game;
     let path = d
@@ -346,16 +388,36 @@ pub(crate) fn hold(app: &mut App, row: usize) -> Result<(), String> {
         .ok_or("Choose a weapon")?
         .path
         .clone();
-    let model = hud_arsenal::model(&app.tags_root(), &path)?;
-    if let Err(why) = ensure(app, game, Some(row)) {
-        app.sandbox_design.weapons.rows[row].review = true;
-        return Err(why);
+    let held = d.model_of.as_deref() == Some(path.as_str());
+    let mut waits = false;
+    if !held && d.model_in.as_ref().is_none_or(|(of, _)| *of != path) {
+        let want = Want::HudModel { store: app.tags_root(), path: path.clone() };
+        waits = app.hud_waits(&want);
+        if !waits {
+            let model = match app.take_hud_model(&want) {
+                Some(read) => read?,
+                None => hud_arsenal::model(&app.tags_root(), &path)?,
+            };
+            app.sandbox_design.model_in = Some((path.clone(), model));
+        }
+    }
+    match ensure(app, game, Some(row)) {
+        Ok(()) if waits => return Err(Stop::Waits),
+        Ok(()) => {}
+        Err(Stop::Waits) => return Err(Stop::Waits),
+        Err(why) => {
+            app.sandbox_design.weapons.rows[row].review = true;
+            return Err(why);
+        }
     }
     let d = &mut app.sandbox_design;
     d.weapons.selected = Some(row);
     d.weapons.rows[row].review = false;
-    d.model = Some(model);
-    *d.model_icons.get_mut() = Default::default();
+    if let Some((of, model)) = d.model_in.take().filter(|(of, _)| *of == path) {
+        d.model = Some(model);
+        d.model_of = Some(of);
+        *d.model_icons.get_mut() = Default::default();
+    }
     d.weapons.panel = None;
     d.pick = None;
     app.hud
@@ -401,88 +463,6 @@ fn icon_for(app: &App, game: usize, w: usize, h: usize) -> Result<Vec<u8>, Strin
         pixels: pixels.clone(),
     });
     Ok(pixels)
-}
-
-pub(crate) fn open(
-    app: &mut App,
-    mode: Mode,
-    game: usize,
-    weapon: Option<&str>,
-) -> Result<(), String> {
-    if !matches!(mode, Mode::Design | Mode::Weapons | Mode::Compare) || game >= 3 {
-        return Err("Choose a HUD and a view".into());
-    }
-    if app.sandbox_design.sessions.iter().all(Option::is_none) {
-        app.hud.state.gate = true;
-        app.hud
-            .state
-            .set_weapon_pass(Some(hud_edit::state::WeaponPass::Primary));
-    }
-    if mode == Mode::Weapons || weapon.is_some() {
-        catalogue(app)?;
-    }
-    if let Some(path) = weapon {
-        let i = app
-            .sandbox_design
-            .weapons
-            .rows
-            .iter()
-            .position(|w| w.path == path)
-            .ok_or("Choose an installed weapon")?;
-        let old = app.sandbox_design.game;
-        app.sandbox_design.game = game;
-        if let Err(why) = hold(app, i) {
-            app.sandbox_design.game = old;
-            return Err(why);
-        }
-    } else {
-        select_game(app, game)?;
-    }
-    if matches!(mode, Mode::Weapons | Mode::Compare)
-        && app.sandbox_design.weapons.selected.is_none()
-    {
-        catalogue(app)?;
-        let session = app.sandbox_design.sessions[game]
-            .as_ref()
-            .ok_or("Open a HUD first")?;
-        let held = session
-            .current
-            .into_iter()
-            .chain(session.with.iter().copied())
-            .filter_map(|id| session.entry(id))
-            .flat_map(|entry| &entry.owners)
-            .find(|o| o.group.0 == *b"weap")
-            .and_then(|owner| {
-                app.sandbox_design
-                    .weapons
-                    .rows
-                    .iter()
-                    .position(|w| w.path.eq_ignore_ascii_case(&owner.name))
-            });
-        if let Some(row) = held {
-            let pick = app.sandbox_design.pick;
-            let state = app.hud.state.clone();
-            let result = hold(app, row);
-            app.hud.state = state;
-            app.sandbox_design.pick = pick;
-            if let Err(why) = result {
-                if mode == Mode::Compare {
-                    return Err(why);
-                }
-                app.sandbox_design.failure = Some(why);
-            }
-        } else if mode == Mode::Compare {
-            return Err("Choose a weapon in the Weapons tab".into());
-        }
-    }
-    if mode == Mode::Compare {
-        let selected = app.sandbox_design.weapons.selected;
-        for i in 0..3 {
-            ensure(app, i, selected)?;
-        }
-    }
-    enter(app, mode);
-    Ok(())
 }
 
 pub(crate) fn panel(app: &mut App, name: &str) -> Result<(), String> {
@@ -577,6 +557,13 @@ impl Screen for Sandbox {
         Some(title.to_owned())
     }
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        // These are of the HUD still on show, and another is on its way.
+        if matches!(id, "pieces" | "properties" | "behaviour")
+            && let Some(words) = opening::building(cx.app)
+        {
+            feedback::empty(cx.ui, "hud-building", Icon::Layers, words, "", None, cx.room);
+            return;
+        }
         match id {
             "mixes" | "mix-properties" => mixer::pane(id, cx),
             "copy" | "differences" => compare::pane(id, cx),
@@ -584,7 +571,7 @@ impl Screen for Sandbox {
                 if id == "weapons" && cx.app.sandbox_design.mode == Mode::Design {
                     let game = cx.app.sandbox_design.game;
                     match open(cx.app, Mode::Weapons, game, None) {
-                        Ok(()) => {
+                        Ok(_) => {
                             cx.show_pane("picture");
                         }
                         Err(why) => {

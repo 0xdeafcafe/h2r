@@ -1,7 +1,9 @@
 package main
 
 import (
+	"io/fs"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -21,4 +23,10 @@ func clone(from, to string) error {
 		return no
 	}
 	return nil
+}
+
+// changed is when a file or what is known of it last changed, which no program
+// can set back.
+func changed(st fs.FileInfo) time.Time {
+	return time.Unix(st.Sys().(*syscall.Stat_t).Ctimespec.Unix())
 }

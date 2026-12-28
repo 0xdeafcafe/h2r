@@ -201,6 +201,15 @@ impl App {
         }
         self.held_by_sharing()?;
         let mut req = Request::new(title, kind).map_err(|e| e.to_string())?;
+        // Said before the build, which may take half a minute.
+        let data = self.data_root();
+        if !replace
+            && !matches!(from, StartFrom::Again(_))
+            && hostfs::exists(content::store::maps_dir(&data).join(&req.name)).unwrap_or(false)
+        {
+            let has = starter_map::replaced::title(&data, &req.name);
+            return Err(format!("a level called {has} already exists: give this one another name, or replace that one"));
+        }
         if let Some(why) = self.new_map_refusal_for(&template, kind) {
             self.new_map_error = Some(why.clone());
             return Err(why);
@@ -213,7 +222,6 @@ impl App {
         let source = self.source.as_ref().expect("new_map_refusal checks the source");
         req.shared = Some(source.path().to_path_buf());
         let disc = reader(source);
-        let data = self.data_root();
         let again = matches!(from, StartFrom::Again(_));
         let replaces = replace && !again;
         if replaces && let Some(why) = self.replace_refusal(&req.name) {

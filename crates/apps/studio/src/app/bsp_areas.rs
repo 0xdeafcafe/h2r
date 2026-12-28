@@ -201,13 +201,19 @@ impl BspAreas {
 
     /// The open map's BSPs with their clusters and instanced definitions.
     pub fn groups(&mut self, session: &Session) -> Arc<Vec<BspGroup>> {
+        self.groups_read(session).unwrap_or_default()
+    }
+
+    /// [`BspAreas::groups`], or why they could not be read. A read that failed
+    /// is not kept: the level would have no geometry for as long as it is open.
+    pub(super) fn groups_read(&mut self, session: &Session) -> Result<Arc<Vec<BspGroup>>, String> {
         self.sync(session);
         #[cfg(feature = "native")]
         if self.groups.is_none() {
-            let list = structure_targets(session).unwrap_or_default();
+            let list = structure_targets(session)?;
             self.groups = Some(Arc::new(areas::groups(&list)));
         }
-        self.groups.clone().unwrap_or_default()
+        Ok(self.groups.clone().unwrap_or_default())
     }
 
     /// Every cluster's triangles, read the first time a hover needs them.
@@ -347,6 +353,17 @@ mod tests {
         let (c, d) = framing([-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]);
         assert_eq!(c, [0.0; 3]);
         assert!((d - 22.0).abs() < 1e-4, "{d}");
+    }
+
+    /// A list that could not be read is asked for again, and says why.
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_read_that_failed_is_not_kept_as_a_level_without_geometry() {
+        let mut a = BspAreas::default();
+        let nothing_open = Session::default();
+        assert!(a.groups_read(&nothing_open).unwrap_err().contains("no level is open"));
+        assert!(a.groups(&nothing_open).is_empty());
+        assert!(a.groups.is_none());
     }
 
     #[test]

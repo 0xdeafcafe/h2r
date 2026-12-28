@@ -14,6 +14,7 @@
 //! document as one of its steps ([`put`]).
 
 mod kept;
+mod made_up;
 mod motion;
 mod put;
 #[cfg(test)]
@@ -845,6 +846,9 @@ impl App {
     fn faces_video(&mut self, file: PathBuf) -> Result<String, String> {
         if !is_video(&file) {
             return Err("That is no video ick reads: an MP4 or a MOV file is".to_owned());
+        }
+        if !file.is_file() {
+            return Err(format!("There is no file {}", file.display()));
         }
         let bench = &mut self.faces;
         if bench.busy() {

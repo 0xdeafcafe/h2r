@@ -68,7 +68,7 @@ pub(super) fn entry(cx: &mut Cx<'_, '_>) {
 pub(super) fn bar(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let mode = cx.app.sandbox_design.mode;
-    let game = cx.app.sandbox_design.game;
+    let game = super::opening::asked(cx.app);
     let view = Button::new(
         "hud-view",
         "View",

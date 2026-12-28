@@ -348,7 +348,7 @@ impl App {
             adds.extend(copies);
             left = not;
         }
-        let level = self.session.scenario().ok_or("no scenario is open")?.clone();
+        let level = self.session.scenario().ok_or("no level is open")?.clone();
         let bring = Bring { map: map.to_owned(), level, placed, adds, lines, flocks, plants, tree: self.tags_root() };
         let laid = bring.plants.as_ref().map(|d| d.plants.count());
         let copy = std::fs::read(file).map_err(|e| what(format!("{}: {e}", file.display())))?;

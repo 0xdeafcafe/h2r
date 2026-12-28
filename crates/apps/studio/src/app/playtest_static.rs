@@ -1102,7 +1102,7 @@ pub fn layout_of<'a>(
     session: &Session,
     mesh: Result<&'a BotNav, String>,
 ) -> Result<Layout<'a>, String> {
-    let scn = session.scenario().ok_or("no scenario is open")?;
+    let scn = session.scenario().ok_or("no level is open")?;
     let int = |kind: BlockKind, i: usize, field: &str| {
         scn.get(kind, i, field).ok().and_then(|v| v.as_int())
     };

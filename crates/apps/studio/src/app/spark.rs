@@ -250,10 +250,20 @@ impl App {
         let tool = self.world_tool();
         let s = &mut self.spark;
         s.screen = screen.controls;
-        if (s.page, s.since.2) != (page, tool) {
+        let moved = (s.page, s.since.2) != (page, tool);
+        if moved {
             s.since = (changes, page, tool);
         }
         s.page = page;
+        // A hint is about the page and the tool it came on: it stays behind with them.
+        if moved
+            && let Some(Talk::Hint(hint)) = self.spark.talk
+            && hint.id != "packages"
+            && hint.id != self.spark_moment(tool)
+        {
+            self.spark.talk = None;
+        }
+        let s = &mut self.spark;
         let name = |c: &Option<Control>| c.as_ref().map(|c| [c.id.clone(), c.name.clone()]);
         let (pressed, typed) = (name(&screen.pressed), name(&screen.typed));
         fn pair(c: &Option<[String; 2]>) -> Option<[&str; 2]> {
@@ -625,6 +635,24 @@ mod tests {
         let again = Spark::at(dir.path());
         assert_eq!(again.choices().seen[0].id, "place");
         assert_eq!(again.choices().speaks, Speaks::Faults);
+    }
+
+    #[test]
+    fn a_hint_goes_with_the_page_it_is_about() {
+        let (mut app, _dir) = app();
+        let on = |app: &mut App, page| {
+            let mut controls = vec![control("Both", "strip")];
+            look::name_all(&mut controls);
+            app.spark_saw(crate::ui::kit::pointed::Screen { controls, pressed: None, typed: None }, page, Busy { playing: true, ..Busy::default() });
+        };
+        let hint = HINTS.iter().find(|h| h.id == "picture").unwrap();
+        on(&mut app, "picture");
+        app.spark_hint(hint);
+        on(&mut app, "picture");
+        assert_eq!(app.spark.talk, Some(Talk::Hint(hint)));
+        // VR has a Both of its own.
+        on(&mut app, "vr");
+        assert!(app.spark.talk.is_none() && app.spark.meant().is_none());
     }
 
     #[test]

@@ -20,22 +20,8 @@ fn act(app: &mut App, act: Value) -> Result<String, String> {
     app.faces_act(&serde_json::from_value(act).unwrap())
 }
 
-/// What Record does with a camera that is on, without one: the face counts
-/// in, says a line of `seconds` and is quiet. The pictures are flat colours.
 pub(crate) fn act_out(app: &mut App, seconds: f64) {
-    app.faces_line().expect("a line is in front");
-    app.faces.from = Some(From::Camera(CameraInfo { id: "made-up".to_owned(), name: "A made-up face".to_owned() }));
-    app.faces.step = Step::Record;
-    app.faces.roll();
-    for (observation, audio) in face_desk::made_up::heard(seconds, 2.0) {
-        let (width, height) = (160, 120);
-        let rgba = face_desk::made_up::picture(observation.face.as_ref().unwrap(), [width, height]);
-        app.faces_event(Event::Audio(audio));
-        app.faces_event(Event::Frame { observation, picture: Picture { width, height, rgba } });
-        if !app.faces.busy() {
-            break;
-        }
-    }
+    app.faces_act_out(seconds).expect("a line is in front");
 }
 
 /// The worker has read every take.

@@ -182,7 +182,7 @@ pub enum ModelAction {
 
 /// The open map's structure targets.
 pub(crate) fn structure_targets(session: &Session) -> Result<Vec<TargetInfo>, String> {
-    let source = session.source().cloned().ok_or("no scenario is open")?;
+    let source = session.source().cloned().ok_or("no level is open")?;
     let mut map = source.open().map_err(|e| e.to_string())?;
     // A wide twin's counts are its `wgeo` render block's, which, like the
     // part tables it is checked against, is in the map's own file.
@@ -245,6 +245,12 @@ impl App {
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
             self.modeling.own_saved.clear();
+            // The tool was open on the level that went. It would say it is
+            // open with nothing in it, and never open the next one.
+            if self.bsp.whole.is_some() {
+                self.whole_paint_end();
+                (self.bsp.whole, self.bsp.health) = (None, None);
+            }
         }
         // One made of a file is written in that ([`own`]).
         let own = self.own_modes();
@@ -436,7 +442,7 @@ impl App {
         let edit = match self.modeling.session.collision_boxes().get(&structure) {
             Some(edit) => edit.add_box(lo, hi, material),
             None => {
-                let source = self.session.source().cloned().ok_or("no scenario is open")?;
+                let source = self.session.source().cloned().ok_or("no level is open")?;
                 let read = self.disc().read(("level collision", u64::from(structure.0)), || {
                     let mut map = source.open().map_err(|e| e.to_string())?;
                     geometry_edit::level_collision::read(&mut map, structure).map_err(|e| e.to_string())

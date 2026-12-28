@@ -192,7 +192,7 @@ pub const LEVEL_PAGES: &[(&str, Page)] = &[
 ];
 
 /// Other fixed shell destinations besides link pages and document tools.
-pub const SHELL_PAGE_KEYS: &[&str] = &["tags", "world", "packages", "changes", "patches", "review"];
+pub const SHELL_PAGE_KEYS: &[&str] = &["tags", "world", "textures", "packages", "changes", "patches", "review"];
 
 /// The level page `key` names (`scripts`, `cinematics`, or one bound to a
 /// map, `scripts:<map>`), with that map.
@@ -550,6 +550,7 @@ impl App {
             }
             "tag" => return Err("open a tag from the Library: Tag is the page it shows".into()),
             "world" => return self.open_level_page(Page::World),
+            "textures" => return self.open_textures(),
             _ => {}
         }
         if let Some((page, map)) = level_page(key) {
@@ -591,6 +592,16 @@ impl App {
             return Err(format!("{key} did not open"));
         }
         Ok(())
+    }
+
+    /// The level's pictures over the World, as its Structure > Textures row
+    /// opens them. Those open already stay as they are.
+    fn open_textures(&mut self) -> Result<(), String> {
+        self.open_level_page(Page::World)?;
+        if self.level_colours_open() && crate::ui::kit::colour::many::textures_open() {
+            return Ok(());
+        }
+        self.level_textures()
     }
 
     /// Whether [`Self::open_page`] knows `key`: a fixed page, a link page,

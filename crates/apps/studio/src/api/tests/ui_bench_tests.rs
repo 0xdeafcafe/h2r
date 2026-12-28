@@ -32,6 +32,9 @@ fn ui_screen_new_writes_a_screen_of_the_package_that_draws() {
     let mut app = app(&t);
     let mut api = Api::new();
     let checkout = ui_edit_checkout(&mut app, &t);
+    let package = checkout.join("content/ui/package.toml");
+    let was = std::fs::read_to_string(&package).unwrap();
+    assert!(was.contains('#'), "the file has comments to keep");
 
     let made = call(&mut api, &mut app, m::UI_SCREEN_NEW, menu("bench.menu", actions()));
     assert_eq!(made["screen"], "bench.menu");
@@ -43,6 +46,9 @@ fn ui_screen_new_writes_a_screen_of_the_package_that_draws() {
     let manifest = Manifest::from_toml(&std::fs::read_to_string(checkout.join("content/ui/package.toml")).unwrap()).unwrap();
     let item = manifest.items.iter().find(|i| i.kind == Kind::Screens).unwrap();
     assert_eq!(item.inputs.iter().filter(|i| *i == "screens/bench.menu.yaml").count(), 1);
+    // Its line is all that is new in the file.
+    let now = std::fs::read_to_string(&package).unwrap();
+    assert_eq!(now.replacen("    \"screens/bench.menu.yaml\",\n", "", 1), was);
 
     // ui.screens lists it, ui.pick shows it and ui.render draws it.
     let listed = call(&mut api, &mut app, m::UI_SCREENS, json!({}));

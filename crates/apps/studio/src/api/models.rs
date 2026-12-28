@@ -1533,7 +1533,7 @@ pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<super::checks::F
                 (only.clone(), EditSource::region(path, region), false)
             }
             (Some(_), _) => {
-                return Err("no scenario is open, and the source has more than one map: open one, or model.check {map} names it".into());
+                return Err("no level is open, and the source has more than one map: open one, or model.check {map} names it".into());
             }
             (None, _) => return Err("no map is open".into()),
         },

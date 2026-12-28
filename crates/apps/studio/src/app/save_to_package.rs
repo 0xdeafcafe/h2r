@@ -60,6 +60,8 @@ impl App {
                 Err(e) => missed.push(format!("the tag edits ({e})")),
             }
         }
+        // The shapes of a level that was closed are not this one's.
+        self.sync_modeling();
         #[cfg(not(feature = "native"))]
         if self.geometry_unsaved() {
             if !self.modeling.session.has_changes() && self.modeling.session.collision_boxes().is_empty() {

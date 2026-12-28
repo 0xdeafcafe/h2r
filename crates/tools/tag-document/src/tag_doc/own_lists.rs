@@ -71,7 +71,7 @@ impl TagDoc {
         let bytes = self.read(tag, a, n * size).ok_or("block unreadable")?;
         let from: Vec<Option<u32>> = (0..n).map(|i| self.element_origin(tag, a + i * size).ok()).collect();
         let to = self.take_room(n * size)?;
-        let l = self.loaded.as_mut().ok_or("no scenario is open")?;
+        let l = self.loaded.as_mut().ok_or("no level is open")?;
         l.allocs.insert(to, n);
         l.grown.insert(pair, size);
         let label = format!("own {}", layout.name);
@@ -103,7 +103,7 @@ impl TagDoc {
 
     /// `room` bytes of zeros past the end of the metadata: where they are.
     pub(super) fn take_room(&mut self, room: u32) -> Result<u32, String> {
-        let l = self.loaded.as_mut().ok_or("no scenario is open")?;
+        let l = self.loaded.as_mut().ok_or("no level is open")?;
         let at = (u64::from(l.ext_base) + l.ext.len() as u64).next_multiple_of(16);
         let end = at + u64::from(room);
         let at = u32::try_from(at)

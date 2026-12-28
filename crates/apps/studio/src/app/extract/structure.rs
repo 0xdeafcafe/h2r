@@ -59,7 +59,7 @@ impl Work {
                 let name = name.to_owned();
                 Place::Browsed(Locator::new(source, std::slice::from_ref(&name)), name)
             }
-            None => Place::Open(app.session.source().ok_or("no scenario is open")?.clone()),
+            None => Place::Open(app.session.source().ok_or("no level is open")?.clone()),
         };
         Ok(Self { from, tag: item.tag, base: base.to_path_buf(), options: o.clone() })
     }

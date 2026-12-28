@@ -727,7 +727,7 @@ impl App {
             "about": p.about,
             "values": p.len(),
             "refused": refused,
-            "issues": e.issues().iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "issues": e.issues().iter().map(|i| e.schema().words(i)).collect::<Vec<_>>(),
             "pages": pages,
             "options": options,
         })

@@ -768,7 +768,7 @@ impl App {
             Err(why) => return self.error(why),
         };
         let Some(map) = self.session.map_name().map(str::to_owned) else {
-            return self.error("no scenario is open to fork the asset for");
+            return self.error("no level is open to fork the asset for");
         };
         let key = match parse_tag(asset) {
             Ok(k) => k,

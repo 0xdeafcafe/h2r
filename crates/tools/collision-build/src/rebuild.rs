@@ -3,7 +3,8 @@
 //! "Structure collision", step 3), as plain data.
 //!
 //! An edit names, per edited section, its render triangles before and
-//! after. [`Level::rebuild`]:
+//! after. A triangle that was only divided (a loop cut, a slice) has not
+//! changed: its pieces lie where it did. [`Level::rebuild`]:
 //!
 //! 1. Keeps every collision surface that does not lie on the edited
 //!    sections' render triangles (walls with no render face, other
@@ -57,15 +58,77 @@ pub struct SectionEdit {
 
 impl SectionEdit {
     /// The triangles the edit took away and the ones it made: a triangle
-    /// with the same three points before and after is unchanged.
+    /// with the same three points before and after is unchanged, and so is
+    /// one that was only divided.
     pub fn changes(&self) -> (Vec<Tri>, Vec<Tri>) {
+        let sorted = self.sorted();
+        (sorted.gone, sorted.made)
+    }
+
+    fn sorted(&self) -> Sorted {
         let was: HashSet<_> = self.before.iter().map(key).collect();
         let now: HashSet<_> = self.after.iter().map(key).collect();
-        (
-            self.before.iter().filter(|t| !now.contains(&key(t))).copied().collect(),
-            self.after.iter().filter(|t| !was.contains(&key(t))).copied().collect(),
-        )
+        let gone: Vec<Tri> = self.before.iter().filter(|t| !now.contains(&key(t))).copied().collect();
+        let (mut stays, new): (Vec<Tri>, Vec<Tri>) = self.after.iter().copied().partition(|t| was.contains(&key(t)));
+        if gone.is_empty() || new.is_empty() {
+            return Sorted { gone, made: new, stays };
+        }
+        // A loop cut goes round a whole level: what it crossed lies where it
+        // did, so the collision under it has nothing to follow.
+        let bounds: Vec<Bounds> = new.iter().map(|t| Bounds::of(&t.points)).collect();
+        let mut taken = vec![false; new.len()];
+        let mut moved = Vec::with_capacity(gone.len());
+        for t in gone {
+            let around = Bounds::of(&t.points);
+            let parts: Vec<usize> = (0..new.len())
+                .filter(|&i| !taken[i] && around.meets(&bounds[i]) && is_part(&new[i], &t))
+                .collect();
+            let (whole, sum) = (area(&t), parts.iter().map(|&i| area(&new[i])).sum::<f32>());
+            if parts.is_empty() || (sum - whole).abs() > whole * 1e-4 {
+                moved.push(t);
+                continue;
+            }
+            for i in parts {
+                taken[i] = true;
+            }
+        }
+        let mut made = Vec::with_capacity(new.len());
+        for (t, taken) in new.into_iter().zip(taken) {
+            if taken { stays.push(t) } else { made.push(t) }
+        }
+        Sorted { gone: moved, made, stays }
     }
+}
+
+/// An edited section's triangles by what became of them.
+struct Sorted {
+    /// Before the edit and no longer.
+    gone: Vec<Tri>,
+    /// New with the edit.
+    made: Vec<Tri>,
+    /// After the edit, and as they were or a part of one that was.
+    stays: Vec<Tri>,
+}
+
+/// How far a corner may be off a triangle and still divide it.
+const DIVIDES: f32 = 1e-3;
+
+/// Whether `part` is a piece of `whole` where that lay, facing the same way.
+fn is_part(part: &Tri, whole: &Tri) -> bool {
+    part.material == whole.material
+        && dot(facing(part), facing(whole)) >= 0.0
+        && part.points.iter().all(|&p| triangle_distance2(p, whole.points) < DIVIDES * DIVIDES)
+}
+
+/// The normal, as long as twice the area.
+fn facing(t: &Tri) -> Vec3 {
+    let [a, b, c] = t.points;
+    cross(sub(b, a), sub(c, a))
+}
+
+fn area(t: &Tri) -> f32 {
+    let n = facing(t);
+    dot(n, n).sqrt() / 2.0
 }
 
 /// A level rebuilt.
@@ -201,16 +264,10 @@ impl Level {
         let mut changed_after: Vec<(Tri, usize)> = Vec::new();
         let mut unchanged_after = Vec::new();
         for (k, s) in sections.iter().enumerate() {
-            let was: HashSet<_> = s.before.iter().map(key).collect();
-            let now: HashSet<_> = s.after.iter().map(key).collect();
-            changed_before.extend(s.before.iter().filter(|t| !now.contains(&key(t))).copied());
-            for t in &s.after {
-                if was.contains(&key(t)) {
-                    unchanged_after.push(*t);
-                } else {
-                    changed_after.push((*t, k));
-                }
-            }
+            let sorted = s.sorted();
+            changed_before.extend(sorted.gone);
+            changed_after.extend(sorted.made.into_iter().map(|t| (t, k)));
+            unchanged_after.extend(sorted.stays);
         }
         let planes_now = |bsp: &Bsp| -> Result<Vec<u32>> {
             keep_planes

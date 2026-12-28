@@ -177,9 +177,10 @@ impl GeometrySession {
     }
 
     /// The stream and node map a save writes `t`'s weights with, when an
-    /// edit took them past its own.
+    /// edit took them past its own: of its weights, or a higher level's
+    /// geometry laid in it.
     pub(super) fn reskin(&self, t: Target, export: &Export) -> Result<Option<Reskin>, String> {
-        if !self.ops(t).iter().any(MeshOp::writes_weights) {
+        if self.edited_bones(t).is_none() && !self.ops(t).iter().any(MeshOp::writes_weights) {
             return Ok(None);
         }
         let Some(Source::Model { model, section, .. }) = self.find(t).map(|o| &o.source) else {

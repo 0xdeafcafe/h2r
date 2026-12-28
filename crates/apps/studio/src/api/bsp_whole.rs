@@ -127,7 +127,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_WHOLE_PAINT,
-        "Paint at the ray (`origin`, `dir`) onto the base map of the face it meets, at the texture coordinate there, with the Textures tool's brush and colour (`size`, `color`, `opacity`, `hardness` set them first). Calls until `end` are one stroke and one undo step of the bitmap; a jump to another bitmap or across a texture seam starts a new stroke. The bitmap is shared by every face whose shader uses it; save it into a package with bitmap.save. A ray that meets nothing paints nothing; a face whose shader has no base map is REFUSED",
+        "Paint at the ray (`origin`, `dir`) onto the base map of the face it meets, at the texture coordinate there, with the Textures tool's brush and colour (`size`, `color`, `opacity`, `hardness` set them first). Calls until `end` are one stroke and one undo step of the bitmap (`end` with a ray paints there first); a jump to another bitmap or across a texture seam starts a new stroke. The bitmap is shared by every face whose shader uses it; save it into a package with bitmap.save. A ray that meets nothing paints nothing; a face whose shader has no base map is REFUSED",
         r#"{"origin?":"[x,y,z]","dir?":"[x,y,z]","end?":"boolean","size?":"number","color?":"[r,g,b,a?]|#rrggbb","opacity?":"number","hardness?":"number"}"#,
         r#"{"painted":"{bitmap,name,uv:[u,v],material}|null","stroke":"boolean"}"#,
         r#"{"origin":[1,1,5],"dir":[0,0,-1],"size":2,"color":[255,0,0]}"#,
@@ -358,7 +358,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if let Some(c) = p.get("color") {
                 app.textures.fg = super::bitmaps::color_of(c)?;
             }
-            if p.bool("end")? {
+            let ends = p.bool("end")?;
+            if ends && !p.has("origin") && !p.has("dir") {
                 run(app, WholeAction::PaintEnd)?;
                 return Ok(json!({ "painted": null, "stroke": false }));
             }
@@ -376,6 +377,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     "material": h.material,
                 })
             });
+            if ends {
+                run(app, WholeAction::PaintEnd)?;
+            }
             Ok(json!({ "painted": painted, "stroke": app.textures.stroke.is_some() }))
         }
         _ => unreachable!("listed in METHODS"),

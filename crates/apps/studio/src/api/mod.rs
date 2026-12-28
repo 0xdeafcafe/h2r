@@ -461,7 +461,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GUIDE_TRY,
-        "Try it, as the guide's button does: make the Practice package if there is none, have saves go to it, open the level the topic is tried in, then its editor. id is a topic's (guide.read tries.id: level, building, sky, model, colour, sound, voice, cinematic, hud or game-type). A level that loads in the background lands after the answer (source.status). REFUSED without the level's disc, while a level is opening, or with unsaved changes while saves go to another package",
+        "Try it, as the guide's button does: make the Practice package if there is none, have saves go to it, open the level the topic is tried in, then its editor. id is a topic's (guide.read tries.id: level, building, sky, model, colour, sound, voice, cinematic, hud or game-type) or its page's (make-sound). A level that loads in the background lands after the answer (source.status). REFUSED without the level's disc, while a level is opening, or with unsaved changes while saves go to another package",
         r#"{"id":"string"}"#,
         r#"{"trying":"string (its name)","saves_to":"string (a package id)"}"#,
         r#"{"id":"level"}"#,
@@ -1106,14 +1106,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::TAG_NEW_FROM,
-        "New from this (docs/tools/workspace/tag-workspace.md, \"New and take\"): copy tag `tag` as a new tag at `path` (same group), written as a `new` patch in the write target (else `scratch`) over `maps` (a class word or a list; omitted: the open level; INVALID_PARAMS with none open). Each map the patch applies to has its closure counted first: the tags the copy names that the map lacks, the bytes of raw resources copied and the shared-cache pointers kept, and what blocks it (a tag in no layer, one not held exactly, a sound, a group with no definition). With `preflight` nothing is written; otherwise a blocker is REFUSED, named, and nothing is written. Needs the Index (REFUSED while it builds)",
+        "New from this (docs/tools/workspace/tag-workspace.md, \"New and take\"): copy tag `tag` as a new tag at `path` (same group), written as a `new` patch in the write target (else `scratch`) over `maps` (a class word or a list; omitted: the open level; INVALID_PARAMS with none open). Each map the patch applies to has its closure counted first: the tags the copy names that the map lacks, the bytes of raw resources copied and the shared-cache pointers kept, and what blocks it (a tag in no layer, one not held exactly, a sound, a group with no definition). With `preflight` nothing is written; otherwise a blocker is REFUSED, named, and nothing is written. While the levels' tags are still being read it waits, and answers once they are in (workspace.status index says how far they are)",
         r#"{"tag":"string","path":"string","maps?":"string|[string]","package?":"string","label?":"string","preflight?":"boolean"}"#,
         r#"{"package":"string","patch":"{id,tag,op,maps,maps_text,effect}","resolution":"{applies,of,variants,skipped,lacks,summary,effect}","closure":"[{map,summary,added,held,raw_bytes,ok,blockers,notes,tags:[{tag,named_by,held,raw_bytes,shared_pointers,campaign_shared}]}]","ok":"boolean","problems":"[string]","text":"string","wrote":"boolean","receipt?":"{maps,applies,skips,off}"}"#,
         r#"{"tag":"weap:objects\\weapons\\rifle","path":"objects\\weapons\\rifle_copy","maps":["nowhere"],"preflight":true}"#,
     ),
     def(
         m::TAG_TAKE,
-        "Bring into (docs/tools/workspace/tag-workspace.md, \"New and take\"): take tag `tag` from map `from` (omitted: the first map that holds it as its main content) into `maps` (omitted: the open level), written as a `take` patch: the package holds the key and the donor map, never the disc's bytes, and the receiving map's build adds the tag and what it reaches that the map lacks. A map that holds the tag already is skipped, and so is every map when the donor holds only a variant of it. The closure of each applying map is counted first, as `tag.new_from` does. With `preflight` nothing is written; a blocker is REFUSED, named",
+        "Bring into (docs/tools/workspace/tag-workspace.md, \"New and take\"): take tag `tag` from map `from` (omitted: the first map that holds it as its main content) into `maps` (omitted: the open level), written as a `take` patch: the package holds the key and the donor map, never the disc's bytes, and the receiving map's build adds the tag and what it reaches that the map lacks. A map that holds the tag already is skipped, and so is every map when the donor holds only a variant of it. The closure of each applying map is counted first, as `tag.new_from` does. With `preflight` nothing is written; a blocker is REFUSED, named. It waits for the levels' tags as `tag.new_from` does",
         r#"{"tag":"string","from?":"string","maps?":"string|[string]","package?":"string","label?":"string","preflight?":"boolean"}"#,
         r#"{"package":"string","patch":"{id,tag,op,maps,maps_text,effect}","resolution":"{applies,of,variants,skipped,lacks,summary,effect}","closure":"[{map,summary,added,held,raw_bytes,ok,blockers,notes,tags:[{tag,named_by,held,raw_bytes,shared_pointers,campaign_shared}]}]","ok":"boolean","problems":"[string]","text":"string","wrote":"boolean","receipt?":"{maps,applies,skips,off}"}"#,
         r#"{"tag":"weap:objects\\weapons\\rifle","from":"alpha","maps":["beta"],"preflight":true}"#,
@@ -1756,6 +1756,9 @@ pub struct Api {
     /// The socket's `game.wait_frame` calls with no frame yet, answered
     /// between frames ([`Self::settle_waits`]).
     frame_waits: Vec<game_wait::Parked>,
+    /// The parked `mix.save` calls and their sounds: each is answered once
+    /// the game's tags are read and the sound is saved.
+    saves: Vec<(server::Incoming, u64)>,
     /// The assistant's questions the owner has yet to answer.
     asks: Vec<assistant::Held>,
     /// `shell.capture` calls the window has yet to draw: the connection and
@@ -1805,6 +1808,7 @@ impl Api {
             window: false,
             waits: Vec::new(),
             frame_waits: Vec::new(),
+            saves: Vec::new(),
             asks: Vec::new(),
             captures: Vec::new(),
             held: Default::default(),
@@ -2225,13 +2229,20 @@ impl Api {
         match rx.recv_timeout(wait) {
             Ok(inc) => {
                 self.lend(play);
-                self.take(app, inc);
+                if self.held.is_empty() {
+                    self.take(app, inc);
+                } else {
+                    self.held.push_back((inc, false));
+                }
                 self.pump(app, rx);
                 self.give_back(play);
             }
+            Err(RecvTimeoutError::Timeout) if self.held.is_empty() && self.later.is_empty() => self.settle_waits(app),
+            // What a held call waits for may be in.
             Err(RecvTimeoutError::Timeout) => {
-                self.settle_later(app);
-                self.settle_waits(app);
+                self.lend(play);
+                self.pump(app, rx);
+                self.give_back(play);
             }
             Err(RecvTimeoutError::Disconnected) => return false,
         }
@@ -2431,6 +2442,9 @@ impl Api {
             let Some(inc) = self.park_capture(inc, r.as_ref().ok()) else {
                 return;
             };
+            let Some(inc) = self.park_save(inc, r.as_ref().ok()) else {
+                return;
+            };
             return inc.answer(id.map(|id| match r {
                 Ok(v) => Response::ok(id, v),
                 Err(e) => Response::err(id, e),
@@ -2503,6 +2517,9 @@ impl Api {
             let Some(inc) = self.park_capture(inc, said) else {
                 return;
             };
+            let Some(inc) = self.park_save(inc, said) else {
+                return;
+            };
             return inc.answer(r);
         }
         // A frame wait: the frame there now answers it, else it is parked.
@@ -2546,6 +2563,32 @@ impl Api {
         None
     }
 
+    /// Parks a `mix.save` that waits for the game's tags.
+    fn park_save(&mut self, inc: server::Incoming, reply: Option<&Value>) -> Option<server::Incoming> {
+        let waits = reply.filter(|v| inc.request.method == m::MIX_SAVE && v["waits"] == true).and_then(|v| v["mix"].as_u64());
+        let Some(mix) = waits.filter(|_| inc.request.id.is_some()) else {
+            return Some(inc);
+        };
+        self.saves.push((inc, mix));
+        None
+    }
+
+    /// Answers the parked `mix.save` calls whose sound is saved.
+    fn settle_saves(&mut self, app: &mut App) {
+        for (inc, mix) in std::mem::take(&mut self.saves) {
+            let Some(saved) = app.mix_saved_later(mix) else {
+                self.saves.push((inc, mix));
+                continue;
+            };
+            let id = inc.request.id.clone();
+            let reply = mix::saved_answer(saved);
+            inc.answer(id.map(|id| match reply {
+                Ok(v) => Response::ok(id, v),
+                Err(e) => Response::err(id, e),
+            }));
+        }
+    }
+
     /// Answers the parked `review.wait` calls whose verdict is in, and the
     /// `game.wait_frame` calls whose frame is in, or whose time is up,
     /// then steps the sweeps. The window runs this between frames and
@@ -2555,6 +2598,7 @@ impl Api {
         self.waits.retain(|parked| !parked.settle(app));
         self.frame_waits.retain(|parked| !parked.settle(app));
         self.asks.retain(|held| !held.settle(app));
+        self.settle_saves(app);
         // The owner pressed the button of a step the assistant was refused.
         for errand in std::mem::take(&mut app.assistant.errands) {
             let went = self.call(app, &errand.method, errand.params.clone());

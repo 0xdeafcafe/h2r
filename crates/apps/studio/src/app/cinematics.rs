@@ -1099,7 +1099,7 @@ impl super::App {
         let mut opened = self
             .session
             .source()
-            .ok_or_else(|| "no scenario is open".to_owned())
+            .ok_or_else(|| "no level is open".to_owned())
             .and_then(|s| s.open().map_err(|e| e.to_string()));
         let laid = self.session.scenario().map_or(&[][..], |s| s.cinematic_changes());
         let level = opened.as_mut().map_err(|e| e.clone()).and_then(read).map(|l| l.laid(laid));

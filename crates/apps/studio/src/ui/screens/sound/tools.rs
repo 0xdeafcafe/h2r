@@ -26,7 +26,6 @@ const ASKED: &str = "##sound-asked";
 const LINES: &str = "##sound-lines-menu";
 /// The panel a number is asked for in.
 const ASKED_W: f32 = size::LEFT.0;
-const CHANGE_W: f32 = size::VALUE_ROW_INLINE;
 
 /// A change that asks for a number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,7 +199,7 @@ impl Tools {
             ask(cx, id, Edit::Effect { on, op: EffectOp::Add { effect: Effect::NoiseRemoval { sample, reduce_db: 18.0, sensitivity_db: 6.0, smooth_bins: 3 }, at: None } });
         }
         bar::next(ui);
-        let change = || Button::new("sound-change", "Change", "Volume, pitch, length and more").icon(Icon::Down).width(CHANGE_W).off(nothing).show(ui);
+        let change = || Button::new("sound-change", "Change", "Volume, pitch, length and more").icon(Icon::Down).off(nothing).show(ui);
         if bar::centred(ui, size::BUTTON, change) {
             menu::open_below(ui, CHANGES, false);
         }

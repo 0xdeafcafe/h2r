@@ -428,6 +428,16 @@ mod tests {
         assert!(row("about").label.starts_with("About "), "{}", row("about").label);
     }
 
+    #[cfg(feature = "native")]
+    #[test]
+    fn spark_is_asked_with_no_window_and_a_file_dialog_is_not() {
+        let mut app = App::new();
+        let mut press = |item: &str| request(&mut app, false, &P(&json!({"item": item}))).map(|_| app.spark_state()["asking"] == true);
+        assert_eq!(press("ask-spark"), Ok(true));
+        assert_eq!(press("Guilty Spark"), Ok(false), "a second press puts his box away");
+        assert!(press("import-png").is_err());
+    }
+
     #[test]
     fn the_listing_is_in_the_bars_order_with_one_menu_per_id() {
         let app = App::new();

@@ -1,7 +1,7 @@
 # One long run of ick and the game
 
 Status: Built. The game side (`g` lines) has not been run yet.
-Code: `scripts/studio-run/main.go` (`main`). Tests: `scripts/studio-run/steps_test.go`.
+Code: `scripts/studio-run/main.go` (`main`). Tests: `scripts/studio-run/steps_test.go`, `scripts/studio-run/copies_test.go`.
 Switch: none.
 
 `scripts/studio-run` starts one isolated ick and at most one game, does every
@@ -40,8 +40,10 @@ flowchart TD
 | Steps | `steps.go`, `want.go` | reads the files, finds values in answers, judges a `want` |
 | Connection | `conn.go` | one socket, JSON-RPC lines, a limit for each call |
 | Programs | `program.go` | starts and stops ick and the game, each in a process group of its own |
+| Tags | `copies.go` | takes, mends and keeps the copies of the `--tags` folder |
 | Run | `run.go` | the order, resets, what a feature needs, crashes, pictures |
 | Page | `page.go`, `page.html`, `pictures.go` | totals, failures first, each picture beside its drawing, marks |
+| Made-up files | `madeup.go`, `made-up/` | what a step opens that only a game would leave |
 | Check | `catalogue.go`, `book.go` | the methods and params read from the source, the features from the book |
 
 A call refused because a level is still being read is asked again inside its own
@@ -62,7 +64,7 @@ One thing a line, `#` starts a remark. Files run in the order of their names.
 | `needs N` | stands on feature N: not run if that failed, its calls done again after a reset |
 | `optional` | the feature runs only with `--all` |
 | `c METHOD PARAMS`, `g METHOD PARAMS` | a call to ick, to the game |
-| `limit SECONDS` | for the next call (15 without it) |
+| `limit SECONDS` | for the next call (15 without it). A call refused because something is still being read or made ("ask again in a little") is asked again until then |
 | `set NAME PATH`, `set NAME = VALUE` | keep a value, used as `$NAME` |
 | `want PATH OP VALUE` | `==` `!=` `>=` `<=` `>` `<` `~` (near) `has` `hasnt`; the path alone means there and not empty |
 | `want refused WORDS` | the call must be refused, in these words |
@@ -76,7 +78,14 @@ One thing a line, `#` starts a remark. Files run in the order of their names.
 Paths are `.a.b`, `[0]`, `[-1]`, `[key=value]`, `[key~words]`, `.#` (how many)
 and `.` (the whole answer). `$O`, `$DATA`, `$DISC`, `$H2_DISC`, `$AREA` and
 `$GAME` (the game's socket) are always there. The lines before the first
-`feature` are done again after every reset.
+`feature` are done again after every reset, with `map.new` putting its level in
+the place of the first one. When one of them does not work then, each failure
+after it says so: it may be of a level that is not there.
+
+`$O/frames.csv` is a made-up table of 60 frames, one of them a hitch. A data
+folder the runner makes has two made-up recordings of the game, `1` and `2`,
+the second with slower physics. They are in `scripts/studio-run/made-up` and
+compiled in (`madeup.go`).
 
 ## Interfaces
 
@@ -86,10 +95,16 @@ and `.` (the whole answer). `$O`, `$DATA`, `$DISC`, `$H2_DISC`, `$AREA` and
 | `--all` | the optional features too |
 | `--go-on` | no reset and no skipping after a failure, for writing steps |
 | `--answers` | every whole answer to `answers.jsonl` |
-| `--data DIR`, `--tags DIR` | a data folder to use, a tags tree to copy into it |
+| `--data DIR`, `--tags DIR` | a data folder to use, a tags tree to copy into it (see below) |
 | `--game-args WORDS` | more words for `h2 serve` |
 | `--repo DIR` | the source `--dry` reads the methods from |
 | `--ick-game`, `--outside` | allow the calls held back below |
+
+With `--tags` and no `--data`, the run's copy of the tags is kept in
+`TAGS.copies` when it ends, up to 6 of them. The next run takes one, compares
+it with the folder and copies again only what differs. Deleting a copy instead
+sends macOS an event for each of its files, which keeps `fseventsd` at a whole
+core. The kept copies can be deleted whenever no run is starting.
 
 `--out` holds `result.jsonl` (a line a step, as it goes), `result.html` (written
 every minute and at the end), `pics/`, `drawings/` and `ick.log`. Marks made on

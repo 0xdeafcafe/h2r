@@ -95,10 +95,9 @@ fn in_level(app: &mut App, address: &Address) -> bool {
     let Address::Tag { key, map: None, part: None } = address else {
         return false;
     };
-    if app.loaded_map().is_none() {
-        return false;
+    if app.loaded_map().is_some() {
+        app.sync_tags();
     }
-    app.sync_tags();
     app.tags.tags().iter().any(|t| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path))
 }
 

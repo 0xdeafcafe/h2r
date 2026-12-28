@@ -141,3 +141,21 @@ fn the_strings_stay_the_page_when_a_screen_is_picked_and_undo_has_their_words() 
     assert_eq!(app.front_page(), Page::Doc(Doc::Ui));
     typed(&mut app);
 }
+
+/// A menu stayed picked with nothing drawing it, so whatever was asked of it
+/// was "still being read" for ever.
+#[cfg(feature = "native")]
+#[test]
+fn a_closed_page_picks_nothing_and_the_same_screen_draws_again() {
+    let mut app = App::new();
+    app.ui_screens.edit.ours.set_checkout(None);
+    let front = Front::Ours(OURS.to_owned());
+    for _ in 0..2 {
+        app.open_page("ui").unwrap();
+        app.dispatch(Action::Menus(MenusAction::Pick(front.clone())));
+        assert_eq!(app.menus_picked(), Some(front.clone()));
+        assert!(app.menus_motion(&front).is_some(), "{:?}", app.ui_screens.last);
+        app.close_doc(Doc::Ui);
+        assert_eq!(app.menus_picked(), None);
+    }
+}

@@ -3,15 +3,16 @@ use super::GAMES;
 use crate::App;
 use hud_edit::HudSession;
 use map::{CacheType, FourCC};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use tags::repo::TagKey;
 use vfs::level_map::Mix;
+use workspace::hud_arsenal;
 use workspace::level_sandbox as level;
 use workspace::sandbox_source::WeaponPictureGap;
 
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct Request {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Request {
     data: PathBuf,
     store: PathBuf,
     level_path: String,
@@ -30,7 +31,7 @@ struct Built {
     gaps: Vec<WeaponPictureGap>,
 }
 
-pub(super) struct Opened {
+pub(crate) struct Opened {
     pub(super) session: HudSession,
     pub(super) gaps: Vec<WeaponPictureGap>,
 }
@@ -127,17 +128,49 @@ impl Request {
         Mix::parse(&self.mix).ok().map(|m| m.hud)
     }
 
+    /// What the page and the footer say while it is made.
+    pub(crate) fn words(&self) -> &'static str {
+        let hud = self.hud();
+        GAMES.iter().position(|game| hud.as_deref() == Some(*game)).map_or("Building the HUD", |game| BUILDING[game])
+    }
+
+    /// Whether it is still of the open level and its tags.
+    pub(crate) fn fits(&self, app: &App) -> bool {
+        app.session.source_identity() == Some((self.name.as_str(), self.level_path.as_str()))
+            && self.import_stamp == app.sandbox_design.import_stamp
+            && self.store == app.tags_root()
+    }
+
+    /// The whole work, for a worker: build the level and read its HUDs. It
+    /// takes seconds, so the window's thread never does it.
+    pub(crate) fn job(&self, app: &App) -> Result<Job, String> {
+        let mut source = app.session.source().cloned().ok_or("Open a level first")?;
+        source.store = None;
+        let source = app.hud_source(source);
+        let request = self.clone();
+        Ok(Box::new(move || request.build()?.open(source)))
+    }
+
     pub(super) fn open(&self, app: &App) -> Result<Opened, String> {
-        self.build()?.open(app)
+        self.job(app)?()
     }
 }
 
+pub(crate) type Job = Box<dyn FnOnce() -> Result<Opened, String> + Send>;
+
+/// What a HUD that is being made says, in the order of [`GAMES`].
+pub(super) const BUILDING: [&str; 3] = ["Building the Halo HUD", "Building the Halo 2 HUD", "Building the Halo 3 HUD"];
+
+/// Every weapon of the installed games with its picture.
+pub(crate) fn weapons(data: &Path, store: &Path) -> Result<Vec<hud_arsenal::Entry>, String> {
+    let set = crate::app::assets::read_set(data).loaded();
+    let resolved = workspace::card::resolved_sandboxes(store, &set)?;
+    hud_arsenal::list(store, &resolved)
+}
+
 impl Built {
-    fn open(self, app: &App) -> Result<Opened, String> {
-        let mut source = app.session.source().cloned().ok_or("Open a level first")?;
-        source.store = None;
+    fn open(self, mut source: scenario_edit::MapSource) -> Result<Opened, String> {
         source.bytes = Some(Arc::from(self.bytes));
-        let source = app.hud_source(source);
         let mut session = HudSession::open(source, &self.level).map_err(|e| e.to_string())?;
         let owners = |group: [u8; 4], path: &str| {
             session
@@ -170,11 +203,10 @@ impl Built {
     }
 }
 
-/// A single background build at a time. Discard a superseded result before
-/// opening the map so a fast drag cannot show another mix under the new rows.
+/// A single background build at a time. Discard a superseded result so a fast drag cannot show another mix under the new rows.
 #[derive(Default)]
 pub(super) struct Live {
-    pending: Option<(Request, mpsc::Receiver<Result<Built, String>>)>,
+    pending: Option<(Request, mpsc::Receiver<Result<Opened, String>>)>,
     shown: Option<(Request, Result<Opened, String>)>,
 }
 
@@ -197,9 +229,7 @@ impl Live {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => self.pending = Some((request, rx)),
                 result if request == want => {
-                    let next = result
-                        .unwrap_or_else(|_| Err("The picture could not be built".into()))
-                        .and_then(|b| b.open(app));
+                    let next = result.unwrap_or_else(|_| Err("The picture could not be built".into()));
                     self.shown = Some((request, next));
                 }
                 _ => {}
@@ -215,9 +245,9 @@ impl Live {
         app.problems.set_weapon_picture_gaps(&[]);
         if self.pending.is_none() {
             let (tx, rx) = mpsc::channel();
-            let work = want.clone();
+            let work = want.job(app);
             std::thread::spawn(move || {
-                let _ = tx.send(work.build());
+                let _ = tx.send(work.and_then(|job| job()));
             });
             self.pending = Some((want, rx));
         }

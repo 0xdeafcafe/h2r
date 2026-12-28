@@ -450,6 +450,7 @@ impl App {
     /// Take Geometry: the whole level, not the one area picked last. A level
     /// with none to open says so (`WholeAction::Open`).
     fn hold_geometry(&mut self) {
+        self.sync_modeling();
         self.areas.sync(&self.session);
         self.areas.mode = AreaMode::Geometry;
         self.areas.hover = None;

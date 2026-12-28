@@ -229,13 +229,16 @@ impl Work {
 impl App {
     /// Why the open level can't go to the original Xbox, if it can't.
     pub fn xbox_export_off(&self) -> Option<&'static str> {
-        match self.session.source().filter(|_| self.session.is_open()) {
-            None => Some("Open a level first"),
-            Some(source) if source.is_store() => {
-                Some("This level is another Halo's, brought in for this build: the original plays Halo 2's only")
-            }
-            Some(_) => None,
+        if !self.session.is_open() {
+            return Some("Open a level first");
         }
+        // A level of the disc is read from the tag store too, once it is extracted.
+        if self.session.is_store_import() {
+            return Some(
+                "This level is another Halo's, brought in for this build: the original plays Halo 2's only",
+            );
+        }
+        None
     }
 
     pub(crate) fn xbox_watched(&self) -> bool {

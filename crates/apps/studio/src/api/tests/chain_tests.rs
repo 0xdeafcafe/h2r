@@ -206,6 +206,20 @@ fn chain_get_answers_while_there_is_no_tree() {
 }
 
 #[test]
+fn a_tag_of_the_open_level_opens_before_the_disc_is_read() {
+    use crate::app::{shell_tests::Temp, tag_tests};
+    let t = Temp::new("chain-early");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, crate::api::sound::tests::mouth_map(), tag_tests::registry());
+    assert!(app.index().is_err(), "there is no tree to read");
+    let line = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"snd!").expect("the invented sound").name.clone();
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": format!("tag:snd!:{line}"), "tab": "mouth"}));
+    assert_eq!((v["cursor"].clone(), v["link"]["tab"].clone()), (json!(0), json!("mouth")));
+    // One it does not have waits.
+    assert_eq!(code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": RIFLE}))), code::NOT_YET);
+}
+
+#[test]
 fn an_open_is_fresh_and_a_follow_dedupes_and_the_layout_says_who_set_it() {
     let t = GraphTemp::new("chain-fresh");
     let (mut app, mut api) = ready(&t);

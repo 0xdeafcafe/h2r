@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 
 use crate::App;
 use crate::app::cross_game;
+use crate::app::side_reads::Behind;
 
 /// What was asked, before anything is written.
 #[derive(Clone, Debug)]
@@ -174,6 +175,10 @@ pub struct BringOpen {
     pub(crate) destination: crate::app::new_asset::PackageDraft,
     /// The closure counted by **Count**: the preview, or why it cannot be.
     pub preview: Option<Result<Preview, String>>,
+    /// **Count** was pressed while the levels' tags were still being read:
+    /// it counts once they are in ([`App::bring_wait`]). It says how far
+    /// they are.
+    pub(crate) waits: Option<String>,
 }
 
 impl BringOpen {
@@ -186,6 +191,7 @@ impl BringOpen {
             package: None,
             destination: Default::default(),
             preview: None,
+            waits: None,
         }
     }
 }
@@ -205,24 +211,34 @@ impl App {
             .ok_or_else(|| "maps: no level is open, so name the maps to bring the tag into".to_owned())
     }
 
-    /// The maps of the tree, or why they cannot be asked yet.
-    fn world_or_why(&mut self) -> Result<Arc<World>, String> {
+    /// Whether the tags of the levels are still being read off the disc or
+    /// put in the Index: what needs them waits, and is done once they are in.
+    pub(crate) fn levels_being_read(&self) -> bool {
+        self.index_now().is_none() && (self.workspace.reads() || self.index_status()["state"] == "building")
+    }
+
+    /// Why there is no world of the levels' tags yet, and how far they are.
+    fn levels_unread(&self) -> String {
+        let status = self.index_status();
+        if self.levels_being_read() {
+            return match (status["maps_done"].as_u64(), status["maps_total"].as_u64()) {
+                (Some(done), Some(of)) if of > 0 => format!("The levels' tags are still being read ({done} of {of})"),
+                _ => "The levels' tags are still being read".to_owned(),
+            };
+        }
+        match status["error"].as_str() {
+            Some(why) => format!("The levels' tags did not read: {why}"),
+            None => "The levels' tags are not on this computer: open the Halo 2 disc and they are read".to_owned(),
+        }
+    }
+
+    /// The tree as a world, or why there is none yet.
+    pub(super) fn world_read(&mut self) -> Result<Arc<World>, String> {
         if let Some(world) = self.tree_world() {
             return Ok(world);
         }
-        let Err(why) = self.index_or_why() else {
-            return Err("The tags of every level cannot be read. Read the disc again".to_owned());
-        };
-        // A person reads this too: the page's button says it as it is.
-        let index = self.index_status();
-        Err(match (index["state"].as_str(), index["maps_done"].as_u64(), index["maps_total"].as_u64()) {
-            (Some("building"), Some(done), Some(of @ 1..)) => {
-                format!("The tags of every level are still being read, {done} of {of} levels. Try again when they are")
-            }
-            (Some("building"), ..) => "The tags of every level are still being read. Try again when they are".to_owned(),
-            (Some("none"), ..) => "Read the disc first: this needs the tags of every level".to_owned(),
-            _ => why,
-        })
+        self.reads.behind = self.levels_being_read().then_some(Behind::Index);
+        Err(self.levels_unread())
     }
 
     /// The map that holds `tag` as its main content, preferring `prefer`:
@@ -232,7 +248,7 @@ impl App {
     /// level by its stem. A level whose copy did not convert cleanly is the
     /// error, with the converter's reason.
     pub fn bring_donor(&mut self, tag: &TagKey, prefer: Option<&str>) -> Result<String, String> {
-        let world = self.world_or_why()?;
+        let world = self.world_read()?;
         let holds = |m: &str| {
             world
                 .maps
@@ -306,7 +322,7 @@ impl App {
     /// `patch` resolved over the maps and each applying map's closure
     /// counted. Nothing is written.
     pub fn bring_preview(&mut self, pkg: &str, patch: Patch) -> Result<Preview, String> {
-        let world = self.world_or_why()?;
+        let world = self.world_read()?;
         let world = self.world_with_open(world, &patch.maps);
         let mut guard = self.guard_for(true);
         let resolution = patches::resolve_after(&patch, &world, &patches::Made::default(), &mut *guard)?;
@@ -367,6 +383,7 @@ impl App {
     pub fn bring_count(&mut self) {
         let Some(open) = self.patch_state.bring.clone() else { return };
         let pkg = self.patch_package(open.package.as_deref());
+        self.reads.behind = None;
         let result = (|| {
             let key = parse_key(&open.tag)?;
             let maps = self.bring_default_maps()?;
@@ -377,8 +394,27 @@ impl App {
                 self.bring_preview_take(&pkg, &key, &from, maps)
             }
         })();
+        let waits = self.reads.behind.take().is_some();
         if let Some(b) = &mut self.patch_state.bring {
-            b.preview = Some(result);
+            (b.preview, b.waits) = match result {
+                Err(why) if waits => (None, Some(why)),
+                result => (Some(result), None),
+            };
+        }
+    }
+
+    /// Count what waited for the levels' tags once they are in, and until
+    /// then say how far they are.
+    pub(crate) fn bring_wait(&mut self) {
+        if self.patch_state.bring.as_ref().is_none_or(|b| b.waits.is_none()) {
+            return;
+        }
+        if !self.levels_being_read() {
+            return self.bring_count();
+        }
+        let how_far = self.levels_unread();
+        if let Some(b) = &mut self.patch_state.bring {
+            b.waits = Some(how_far);
         }
     }
 

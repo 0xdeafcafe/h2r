@@ -50,6 +50,7 @@ const settling = 6 * time.Second
 
 // Run is the state of one go through the files.
 type Run struct {
+	copies    *Copies // where the run's own tags go at the end
 	o         *Options
 	files     []*File
 	book      *Book
@@ -67,6 +68,7 @@ type Run struct {
 	calls     int
 	crashes   int
 	age       int           // grows whenever what was open is lost
+	unready   string        // why what the area needs first could not be done again
 	resets    time.Duration // spent on resets after failures
 	stopping  atomic.Bool
 	moved     bool // a step opened a map or a disc by its path
@@ -90,8 +92,15 @@ func newRun(o *Options, files []*File) (*Run, error) {
 	if n := len(filepath.Join(r.dir, "s")); n > 100 {
 		return nil, fmt.Errorf("TMPDIR is too long for a socket: %s", r.dir)
 	}
-	if o.data == "" {
+	own := o.data == ""
+	if err := giveFiles("out", o.out); err != nil {
+		return nil, err
+	}
+	if own {
 		o.data = filepath.Join(r.dir, "d")
+		if err := giveFiles("data", o.data); err != nil {
+			return nil, err
+		}
 	}
 	for _, d := range []string{o.data, filepath.Join(r.dir, "c"), filepath.Join(r.dir, "f")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -101,12 +110,19 @@ func newRun(o *Options, files []*File) (*Run, error) {
 	if tags := filepath.Join(o.data, "tags"); o.tags != "" {
 		if _, err := os.Stat(tags); err != nil {
 			t := time.Now()
-			if clone(o.tags, tags) != nil {
-				if out, err := exec.Command("cp", "-cR", o.tags, tags).CombinedOutput(); err != nil {
-					return nil, fmt.Errorf("copying the tags: %v: %s", err, out)
-				}
+			copies := &Copies{from: o.tags}
+			n, err := copies.take(tags)
+			if err != nil {
+				return nil, err
 			}
-			fmt.Printf("tags copied in %s\n", seconds(time.Since(t)))
+			if own {
+				r.copies = copies
+			}
+			if n < 0 {
+				fmt.Printf("tags copied in %s\n", seconds(time.Since(t)))
+			} else {
+				fmt.Printf("tags of an earlier run used again, %d mended, in %s\n", n, seconds(time.Since(t)))
+			}
 		}
 	}
 	r.vars["O"], r.vars["DATA"], r.vars["DISC"], r.vars["H2_DISC"] = o.out, o.data, o.disc, o.disc
@@ -218,6 +234,7 @@ func (r *Run) file(f *File) error {
 	t, from := time.Now(), len(r.results)
 	r.vars["AREA"] = f.Name
 	head := &Feature{Words: "what the area needs first"}
+	r.unready = ""
 	fine, err := r.steps(f, head, f.Setup)
 	if err != nil {
 		return err
@@ -288,20 +305,35 @@ func (r *Run) ready(f *File, ft *Feature, was map[int]*done) int {
 }
 
 // quiet does the calls and sets of steps once more and writes nothing down.
-func (r *Run) quiet(steps []*Step) bool {
+func (r *Run) quiet(steps []*Step) bool { return r.quietly(steps, new(string)) }
+
+// quietly is quiet, and puts the first call that did not work in why.
+func (r *Run) quietly(steps []*Step, why *string) bool {
 	good := true
+	bad := func(s *Step, said string) {
+		good = false
+		if *why == "" {
+			*why = s.Method + ": " + said
+		}
+	}
 	for _, s := range steps {
 		if s.Kind != "c" && s.Kind != "g" {
 			continue
 		}
 		params, lack := r.fill(s.Params)
-		if lack != "" || r.o.held(s) != "" {
-			good = false
+		if lack != "" {
+			bad(s, "$"+lack+" has no value")
 			continue
 		}
-		v, err := r.call(s.Kind, s.Method, params, s.Limit)
+		if held := r.o.held(s); held != "" {
+			bad(s, held)
+			continue
+		}
+		v, err := r.call(s.Kind, s.Method, onceMore(s.Method, params), s.Limit)
 		if err != nil {
-			good = good && wantsRefusal(s)
+			if !wantsRefusal(s) && !stillThere(s.Method, err) {
+				bad(s, err.Error())
+			}
 			if errors.Is(err, errGone) || errors.Is(err, errSlow) {
 				return false
 			}
@@ -316,6 +348,27 @@ func (r *Run) quiet(steps []*Step) bool {
 		}
 	}
 	return good
+}
+
+// stillThere is a package made before the reset: a reset closes levels, and
+// the package is there as it was wanted.
+func stillThere(method string, err error) bool {
+	return method == "package.new" && strings.HasSuffix(err.Error(), " exists")
+}
+
+// onceMore is a call's params when it is done again: the level the first one
+// made is there, and the new one takes its place.
+func onceMore(method, params string) string {
+	if method != "map.new" {
+		return params
+	}
+	var p map[string]any
+	if json.Unmarshal([]byte(params), &p) != nil {
+		return params
+	}
+	p["replace"] = true
+	b, _ := json.Marshal(p)
+	return string(b)
 }
 
 func (r *Run) kept(l *Line, answer any) (any, error) {
@@ -366,7 +419,7 @@ func (r *Run) frame() {
 	r.ick.conn.call("shell.capture", b, 60*time.Second)
 }
 
-var stillReading = regexp.MustCompile(`still (being read|being looked in|opening|reading)`)
+var stillReading = regexp.MustCompile(`still (being read|being looked in|opening|reading)|ask again in a little`)
 
 func (r *Run) call(kind, method, params string, limit time.Duration) (any, error) {
 	p := r.ick
@@ -484,6 +537,9 @@ func (r *Run) steps(f *File, ft *Feature, steps []*Step) (bool, error) {
 			r.lines(f, ft, res, s, i)
 		}
 		good = good && res.OK
+		if !res.OK && r.unready != "" {
+			res.Why += " (since the reset before this, what the area needs first is not all there. " + r.unready + ")"
+		}
 		r.write(res)
 		if res.State == "crashed" {
 			if err := r.again(f, s.Kind); err != nil {
@@ -733,7 +789,15 @@ func (r *Run) clean(f *File) error {
 	return nil
 }
 
-func (r *Run) setup(f *File) bool { return r.quiet(f.Setup) }
+func (r *Run) setup(f *File) bool {
+	r.unready = ""
+	why := ""
+	good := r.quietly(f.Setup, &why)
+	if !good {
+		r.unready = why
+	}
+	return good
+}
 
 func (r *Run) empty() error {
 	ask := func(method, params string) (any, error) {
@@ -786,6 +850,8 @@ func (r *Run) empty() error {
 		{"tour.stand_in", `{"clear":true}`},
 		{"forge.mode", `{"on":false}`},
 		{"doc.close", `{"doc":"map","discard":true}`},
+		// A picture painted on outlives its level, and ick asks about it before it opens another.
+		{"doc.close", `{"doc":"bitmaps","discard":true}`},
 		{"shell.front", `{"tab":"home"}`},
 	} {
 		if c[0] == "shell.front" && r.moved {
@@ -878,5 +944,10 @@ func (r *Run) close() error {
 	}
 	fmt.Printf("%d calls in %s, ick started %d times and connected to %d times, %d crashes, %s of it resets\n%s\n",
 		r.calls, seconds(time.Since(r.began)), r.ick.starts, r.ick.dials, r.crashes, seconds(r.resets), filepath.Join(r.o.out, "result.html"))
+	if r.copies != nil {
+		if err := r.copies.give(filepath.Join(r.o.data, "tags")); err != nil {
+			fmt.Fprintln(os.Stderr, "the copy of the tags is not kept:", err)
+		}
+	}
 	return os.RemoveAll(r.dir)
 }

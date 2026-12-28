@@ -55,6 +55,27 @@ fn a_click_opens_the_floor_in_face_mode_and_coplanar_takes_the_rest() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Shapes edited in a level that was closed without saving are no part of the
+/// next one's save: it does not say they are missing.
+#[test]
+fn a_closed_levels_shapes_are_no_part_of_the_next_save() {
+    let (mut app, dir) = opened("closed");
+    app.dispatch(pick(1.0, 1.0, false));
+    let open = app.bsp_status().expect("the click opened the floor").target;
+    let lifted = MeshOp::Transform { matrix: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]], pivot: None };
+    app.modeling.session.apply(open, &[lifted], None).unwrap();
+    assert!(app.modeling.session.has_changes());
+
+    let map = dir.join("next.map");
+    std::fs::write(&map, fixture::fixture_with_textured_level()).unwrap();
+    app.run(Action::OpenSource(map));
+    let before = app.log().len();
+    app.save_to_edit_target("mine");
+    assert!(app.log().iter().skip(before).all(|l| !l.status.text().contains("level geometry")));
+    assert!(!app.modeling.session.has_changes());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_geometry_map_with_no_changes_reads_and_a_moved_tag_is_refused() {
     let (app, dir) = opened("map");

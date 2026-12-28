@@ -7,6 +7,7 @@ use hud_edit::layout::{SPECIAL_SHIELD, bitmap, text};
 use hud_edit::place::{Frame, Rect, widget_point};
 use super::canvas::{Shape, put_background};
 use super::names;
+use super::Stop;
 use hud_edit::{Hud, HudSession, HudState, Mode, Widget, WidgetKey, WidgetKind};
 use map::{FourCC, TagId, TagQuery};
 
@@ -148,9 +149,16 @@ fn vital(piece: &Widget) -> Option<Vital> {
         return None;
     }
     let inputs = piece.inputs();
-    if piece.special() == SPECIAL_SHIELD || (inputs == [16, 0, 0, 0] && matches!(piece.special(), 0 | 0x0800)) {
+    // The converted HUDs read more than the meter's own value, so their names
+    // say which of the pieces that read it is the meter.
+    let name = names::plain(piece);
+    let shield = piece.special() == SPECIAL_SHIELD
+        || (inputs == [16, 0, 0, 0] && matches!(piece.special(), 0 | 0x0800))
+        || name == "shield_meter"
+        || (name == "meter" && inputs.contains(&16));
+    if shield {
         Some(Vital::Shield)
-    } else if inputs == [17, 0, 0, 0] {
+    } else if inputs == [17, 0, 0, 0] || name == "health_meter" {
         Some(Vital::Health)
     } else {
         None
@@ -171,7 +179,9 @@ pub(super) fn counterpart(piece: &Widget, hud: &Hud) -> Option<WidgetKey> {
         .map(|w| w.key));
     name.or_else(|| {
         let role = vital(piece)?;
-        one(same_kind().filter(|w| vital(w) == Some(role)).map(|w| w.key))
+        let alike = || same_kind().filter(move |w| vital(w) == Some(role));
+        // A glow or a frame may read the shield as well: the bar itself first.
+        one(alike().filter(|w| names::plain(w).ends_with("meter")).map(|w| w.key)).or_else(|| one(alike().map(|w| w.key)))
     })
 }
 
@@ -478,7 +488,7 @@ fn preview_column(cx: &mut Cx<'_, '_>, game: usize, frame: [f32; 2], area: Area)
             .pitch(size::PROPERTY)
             .selected(active, true)
             .does("Selects this HUD as the copy source")
-            .off(hud(cx.app, game).is_none().then_some(HUD_MISSING))
+            .off(hud(cx.app, game).is_none().then(|| super::opening::column(cx.app, game).unwrap_or(HUD_MISSING)))
             .show_width(ui, head.width());
         if row.clicked || row.opened {
             select(cx.app, game, None);
@@ -496,6 +506,7 @@ fn preview_picture(cx: &mut Cx<'_, '_>, game: usize, frame: [f32; 2], area: Area
     let [image_w, height] = area.size();
     let title = TITLES[game];
     let selected = pick(cx.app).and_then(|source| corresponding(cx.app, source, game));
+    let building = super::opening::column(cx.app, game);
     let preview = cx.app.sandbox_design.compare.previews[game].as_ref();
     let texture = preview.and_then(|p| {
         cx.studio
@@ -513,12 +524,12 @@ fn preview_picture(cx: &mut Cx<'_, '_>, game: usize, frame: [f32; 2], area: Area
         tip: Tip::new(title, "Select a piece or drag it to another HUD").key(Bound::Focused("Return")),
         picture: texture,
         icon: Icon::Picture,
-        words: if texture.is_none() {
-            "HUD preview unavailable"
-        } else {
-            ""
+        words: match (texture, building) {
+            (Some(_), _) => "",
+            (None, Some(words)) => words,
+            (None, None) => "HUD preview unavailable",
         },
-        busy: false,
+        busy: building.is_some(),
     }
     .show_part(
         ui,
@@ -645,13 +656,22 @@ fn ring(rect: Rect, [w, h]: [f32; 2]) -> [Over; 4] {
 }
 
 fn select(app: &mut App, game: usize, key: Option<WidgetKey>) {
+    if hud(app, game).is_none() {
+        return;
+    }
     let key = key.or_else(|| pick(app).and_then(|source| corresponding(app, source, game)));
     match super::select_game(app, game) {
         Ok(()) => {
             app.sandbox_design.pick = key;
             app.sandbox_design.compare.message = None;
         }
-        Err(why) => app.sandbox_design.compare.message = Some(Err(why)),
+        Err(Stop::Refused(why)) => app.sandbox_design.compare.message = Some(Err(why)),
+        // Another level is open since: the three are made again.
+        Err(Stop::Waits) => {
+            if let Err(why) = super::open(app, super::Mode::Compare, game, None) {
+                app.sandbox_design.compare.message = Some(Err(why));
+            }
+        }
     }
 }
 
@@ -1071,6 +1091,35 @@ mod tests {
         let mut session = HudSession::open_with(source, "Compare", None).unwrap();
         session.select(id).unwrap();
         (session, shared.unwrap_or(used))
+    }
+
+    #[test]
+    fn the_shield_meter_of_a_converted_hud_is_known_by_its_name() {
+        let (session, _) = session(true, false);
+        let mut piece = session.hud().unwrap().widget(PANEL).unwrap().clone();
+        assert!(!is_shield(&piece));
+        piece.name = "h1_shield_meter".into();
+        assert!(is_shield(&piece));
+        piece.name = "h1_health_meter".into();
+        assert!(!is_shield(&piece) && vital(&piece) == Some(Vital::Health));
+        // Halo 3 calls every bar a meter: this one reads the shield.
+        piece.name = "meter".into();
+        assert!(!is_shield(&piece));
+        piece.bytes[bitmap::INPUTS + 1] = 16;
+        assert!(is_shield(&piece));
+
+        // It is the one matched, though a glow beside it reads the shield too.
+        let mut converted = session.hud().unwrap().clone();
+        converted.widgets.retain(|w| w.key.kind != WidgetKind::Bitmap);
+        let mut glow = piece.clone();
+        glow.key.index = 7;
+        glow.name = "flahsy".into();
+        glow.bytes[bitmap::INPUTS..bitmap::INPUTS + 4].copy_from_slice(&[16, 0, 0, 0]);
+        glow.bytes[bitmap::SPECIAL..bitmap::SPECIAL + 2].fill(0);
+        assert!(is_shield(&glow));
+        converted.widgets.extend([glow, piece.clone()]);
+        piece.name = "shield_meter".into();
+        assert_eq!(counterpart(&piece, &converted), Some(PANEL));
     }
 
     fn with_sessions(missing: bool) -> (App, TagId, TagId) {

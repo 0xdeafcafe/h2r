@@ -203,7 +203,8 @@ fn open(app: &mut App, p: &P) -> Reply {
 
 /// `shell.open {page}`: a page by its key, as `shell.tabs` lists it under
 /// `frame.strip` ([`App::open_page`], run as [`Action::OpenPage`], the
-/// menu rows' and the strip's own command): `home`, `world`, `tags`,
+/// menu rows' and the strip's own command): `home`, `world`, `textures`
+/// (the open level's pictures, over the World), `tags`,
 /// `scripts`, `cinematics` and `sky` (or `scripts:<map>` and so on), a
 /// link page (`session`, `rendering`, `objects`, `devices`, `vr`, `films`,
 /// `history`, `strings`, `fonts`, `controls`), a single-instance tab open with

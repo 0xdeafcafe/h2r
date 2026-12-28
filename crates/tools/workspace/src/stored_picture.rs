@@ -314,8 +314,8 @@ pub fn keep(dir: &Path, index: usize, files: Files) -> Result<(), ImportRefusal>
     if item.inputs != files.inputs {
         item.inputs = files.inputs;
         manifest.validate().map_err(|e| Refused(e.to_string()))?;
-        plan.write
-            .push((MANIFEST_FILE.to_owned(), manifest.to_toml().into_bytes()));
+        let now = manifest.to_toml_over(&text).map_err(|e| Failed(e.to_string()))?;
+        plan.write.push((MANIFEST_FILE.to_owned(), now.into_bytes()));
     }
     let written = |file: &String| plan.write.iter().any(|(f, _)| f == file);
     plan.gone = plan

@@ -188,23 +188,14 @@ pub fn downmix(pcm: &[i16], channels: u16) -> Vec<i16> {
         .collect()
 }
 
-/// Mono `pcm` from `from` Hz to `to` Hz. Going down, it is low-passed
-/// first (two Butterworth sections at 45% of the new rate) so the linear
-/// interpolation does not fold the top octave into the speech.
+/// Mono `pcm` from `from` Hz to `to` Hz, whole to nine tenths of the lower rate's
+/// band and nothing folded back into it.
 pub fn resample(pcm: &[i16], from: u32, to: u32) -> Vec<i16> {
     if from == to || pcm.is_empty() {
         return pcm.to_vec();
     }
-    let mut x: Vec<f32> = pcm.iter().map(|&s| f32::from(s) / 32768.0).collect();
-    if to < from {
-        let cut = f64::from(to) * 0.45;
-        let mut a = Biquad::new(from, cut, false);
-        let mut b = Biquad::new(from, cut, false);
-        for s in &mut x {
-            *s = b.run(a.run(f64::from(*s))) as f32;
-        }
-    }
-    ::audio::resample::resample_linear(&x, 1, from, to)
+    let x: Vec<f32> = pcm.iter().map(|&s| f32::from(s) / 32768.0).collect();
+    ::audio::resample::resample_clean(&x, from, to)
         .into_iter()
         .map(|v| (f64::from(v) * 32768.0).round().clamp(-32768.0, 32767.0) as i16)
         .collect()

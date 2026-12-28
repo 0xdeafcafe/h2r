@@ -14,6 +14,8 @@ impl App {
         Some(match item {
             About | NewMap | NewAsset | NewMade | SlideGround | PauseEditing | GameWhenNeeded | GameInBackground | GameOnPlay
             | GameNever | Review | FoldPanes | LockLayout | ColourTheme(_) => None,
+            #[cfg(feature = "native")]
+            AskSpark => None,
             PlaySetup => self.session.map_name().is_none().then_some("Open a level first"),
             Blockout | ExportMap => (!self.session.is_open()).then_some("Open a level first"),
             ExportXbox => self.xbox_export_off(),
@@ -64,6 +66,8 @@ impl App {
             PlaySetup => {
                 let _ = self.dialog_set("play-setup", true, &serde_json::Value::Null, true);
             }
+            #[cfg(feature = "native")]
+            AskSpark => self.spark.call(),
             NewMap => {
                 self.dialogs.new_map.get_or_insert_default();
             }

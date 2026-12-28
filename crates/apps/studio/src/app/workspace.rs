@@ -184,6 +184,12 @@ impl Workspace {
         self.last.as_ref()?.as_ref().err().filter(|_| !self.cancelled).map(String::as_str)
     }
 
+    /// Whether levels are being read off the disc, or were and are yet to be
+    /// picked up.
+    pub(crate) fn reads(&self) -> bool {
+        self.job.is_some()
+    }
+
     pub(crate) fn extraction_cancelled(&self) -> bool {
         self.cancelled || self.job.as_ref().is_some_and(|job| job.cancelled.load(Ordering::Relaxed))
     }
@@ -846,6 +852,7 @@ impl App {
     pub fn poll_workspace(&mut self) {
         self.poll_index();
         self.poll_upkeep();
+        self.poll_mix_saves();
         if !self.workspace.job.as_ref().is_some_and(|j| j.done()) {
             return;
         }

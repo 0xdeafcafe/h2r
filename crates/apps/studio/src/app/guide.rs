@@ -516,6 +516,9 @@ impl App {
     }
 
     fn try_in_level(&mut self, tries: Tries) -> Result<(), String> {
+        // A level that has just landed still has the tags of the one before:
+        // their ids are other things in it.
+        self.sync_tags();
         match tries {
             Tries::Tool(tool) => {
                 self.open_page("world")?;

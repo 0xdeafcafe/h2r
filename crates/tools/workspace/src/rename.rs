@@ -135,7 +135,8 @@ pub fn rename_picture(dir: &Path, index: usize, to: &str) -> Result<Renamed, Imp
         hostfs::read(&path).map_err(|e| Failed(format!("{}: {e}", path.display())))
     };
     let text = |bytes: Vec<u8>, file: &str| String::from_utf8(bytes).map_err(|_| Failed(format!("{file} is not text")));
-    let mut manifest = Manifest::from_toml(&text(read(MANIFEST_FILE)?, MANIFEST_FILE)?).map_err(|e| Failed(e.to_string()))?;
+    let manifest_was = text(read(MANIFEST_FILE)?, MANIFEST_FILE)?;
+    let mut manifest = Manifest::from_toml(&manifest_was).map_err(|e| Failed(e.to_string()))?;
     let item = manifest.items.get(index).filter(|i| i.kind == Kind::Bitmap && i.replaces.is_none() && i.like.is_none());
     let (item, from, source) = item
         .and_then(|i| Some((i.clone(), i.tag.clone()?, i.source.clone()?)))
@@ -234,7 +235,8 @@ pub fn rename_picture(dir: &Path, index: usize, to: &str) -> Result<Renamed, Imp
         *input = place(input);
     }
     manifest.validate().map_err(|e| Refused(e.to_string()))?;
-    plan.write.push((MANIFEST_FILE.to_owned(), manifest.to_toml().into_bytes()));
+    let manifest_now = manifest.to_toml_over(&manifest_was).map_err(|e| Failed(e.to_string()))?;
+    plan.write.push((MANIFEST_FILE.to_owned(), manifest_now.into_bytes()));
     plan.run(dir)?;
     Ok(Renamed { tag: to, source, named })
 }

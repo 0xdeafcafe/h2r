@@ -6,12 +6,18 @@
 //!
 //! A build of the Index can take minutes, so only a client that asked for
 //! progress waits for it: any other is answered NOT_YET at once, with how
-//! far the build is, and asks again itself.
+//! far the build is, and asks again itself. A copy of a tag and a tag brought
+//! into a level ([`MADE_LATER`]) wait for every client. When the reading
+//! fails the call runs again too, and is answered with why.
 
 use super::doing::{Doing, doing};
-use super::server;
+use super::{m, server};
 use crate::app::App;
 use crate::app::side_reads::Behind;
+
+/// What is made once the tags are in, whoever asked. Neither has written
+/// anything when it finds them unread.
+const MADE_LATER: [&str; 2] = [m::TAG_NEW_FROM, m::TAG_TAKE];
 
 pub(super) struct Later {
     call: server::Incoming,
@@ -26,7 +32,7 @@ fn waits(app: &App, behind: Behind) -> Option<String> {
     match behind {
         Behind::Index => {
             let index = app.index_status();
-            (index["state"] == "building").then(|| match (index["maps_done"].as_u64(), index["maps_total"].as_u64()) {
+            app.levels_being_read().then(|| match (index["maps_done"].as_u64(), index["maps_total"].as_u64()) {
                 (Some(done), Some(of @ 1..)) => format!("reading the tags of every level, {done} of {of}"),
                 _ => "reading the tags of every level".to_owned(),
             })
@@ -39,7 +45,7 @@ impl Later {
     /// Puts by a call that `failed` on something still being read, or gives
     /// it back to be answered.
     pub(super) fn take(app: &mut App, call: server::Incoming, failed: bool) -> Result<Later, server::Incoming> {
-        let stays = |behind| behind != Behind::Index || call.request.progress;
+        let stays = |behind| behind != Behind::Index || call.request.progress || MADE_LATER.contains(&call.request.method.as_str());
         match app.reads.behind.take() {
             Some(behind) if failed && call.request.id.is_some() && stays(behind) => {
                 let mut later = Later { call, behind, told: None };

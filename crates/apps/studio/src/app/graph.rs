@@ -1449,7 +1449,7 @@ impl App {
                     n["maps_done"], n["maps_total"]
                 )
             }
-            Some("failed") => format!("the Index failed: {}", n["error"]),
+            Some("failed") => format!("the Index failed: {}", n["error"].as_str().unwrap_or_default()),
             _ => "there is no tags tree to index; workspace.extract makes one".to_owned(),
         })
     }

@@ -40,6 +40,10 @@ use super::super::{App, package_doc};
 use super::Takes;
 use super::files::{MIX, mix_beside, parts_of};
 
+/// Why a save has to wait. The save is taken on for then (`saving`).
+#[cfg(feature = "native")]
+pub(super) const TAGS_READING: &str = "The game's tags are still being read";
+
 /// What a save wrote.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Saved {
@@ -479,12 +483,16 @@ impl App {
         let Ok(index) = self.index() else {
             // The game's own are all in `sound`: whether this is one is not
             // known until the tags have been read.
-            return match path.split_once('\\') {
-                Some((top, rest)) if top.eq_ignore_ascii_case("sound") => Err(format!(
-                    "the game's own sounds are in sound\\, and whether {path} is one is not known until the tags have been read: call it sounds\\{rest}, or save it then"
-                )),
-                _ => Ok(()),
+            let Some((_, rest)) = path.split_once('\\').filter(|(top, _)| top.eq_ignore_ascii_case("sound")) else {
+                return Ok(());
             };
+            #[cfg(feature = "native")]
+            if self.index_status()["state"] == "building" {
+                return Err(TAGS_READING.into());
+            }
+            return Err(format!(
+                "The game's own sounds are in sound\\, and its tags are not read, so {path} may be one. Read them on Home, or call it sounds\\{rest}"
+            ));
         };
         let maps = index.reach(&super::super::graph::Address::tag(&key)).unwrap_or_default();
         if maps.is_empty() {

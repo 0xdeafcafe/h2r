@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::app::screen_kit::ui_kit::preview::Image;
 use game_render::native_objects_glue::SEAMS;
@@ -46,8 +46,9 @@ const PICTURE: [u32; 2] = [640, 480];
 /// averaged down: the frame's passes are made for the game's picture.
 const DRAWN: u32 = 480;
 
-/// Frames a picture waits for its pipelines.
-const WARM_FRAMES: usize = 1500;
+/// How long a picture waits for its pipelines. In time and not in frames: a
+/// frame with nothing in it yet is over at once, however busy the machine.
+const WARM: Duration = Duration::from_secs(120);
 
 /// The model view's planes (`0x00467014`, `0x00467018`) and the lens its
 /// draw makes of the tag's (`0x002b0d2b`): clamped to 1 to 359
@@ -426,8 +427,8 @@ pub(super) struct Stage {
     load: Loading<Loaded>,
     renderer: Option<Box<Renderer>>,
     tick: u32,
-    /// The subject being drawn and its frames so far.
-    warm: Option<(Subject, usize)>,
+    /// The subject being drawn, and since when.
+    warm: Option<(Subject, Instant)>,
 }
 
 impl Stage {
@@ -521,15 +522,12 @@ impl Stage {
         let l = lock(&loaded);
         let shot = shot(&l, subject)?;
         if self.warm.as_ref().is_none_or(|(s, _)| s != subject) {
-            self.warm = Some((subject.clone(), 0));
+            self.warm = Some((subject.clone(), Instant::now()));
         }
-        let frames = self.warm.as_mut().map_or(0, |(_, n)| {
-            *n += 1;
-            *n
-        });
+        let waited = self.warm.as_ref().map_or(Duration::ZERO, |(_, since)| since.elapsed());
         let (black, warming) = self.frame(&l, &shot, [0.0; 3])?;
         if warming {
-            if frames >= WARM_FRAMES {
+            if waited >= WARM {
                 return Err("its pipelines did not finish compiling".to_owned());
             }
             return Ok(None);

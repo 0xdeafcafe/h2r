@@ -114,6 +114,7 @@ time = { version = "=0.3.55", default-features = false, features = ["alloc", "de
 tokio = { version = "=1.54.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "test-util", "time", "tokio-macros", "windows-sys"] }
 tokio-tungstenite = { version = "=0.26.2", default-features = false, features = ["connect", "default", "handshake", "stream"] }
 toml = { version = "=0.9.12+spec-1.1.0", default-features = false, features = ["default", "display", "parse", "serde", "std"] }
+toml_edit = { version = "=0.25.19+spec-1.1.0", default-features = false, features = ["default", "display", "parse"] }
 tower = { version = "=0.5.3", default-features = false, features = ["futures-core", "futures-util", "log", "make", "pin-project-lite", "retry", "sync_wrapper", "timeout", "tokio", "tracing", "util"] }
 tower-http = { version = "=0.6.11", default-features = false, features = ["default", "follow-redirect", "fs", "futures-core", "futures-util", "httpdate", "mime", "mime_guess", "percent-encoding", "set-status", "tokio-util", "tower"] }
 tracing = { version = "=0.1.44", default-features = false, features = ["attributes", "default", "log", "std", "tracing-attributes"] }
