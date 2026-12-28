@@ -29,10 +29,14 @@ fn add_character_resolves_only_character_paths_and_reuses_the_slot() {
 }
 
 fn open(t: &Temp, at_end: bool) -> (Api, App) {
+    let bytes = if at_end { fixture::fixture_with_encounters_at_end() } else { fixture::fixture_with_encounters() };
+    open_from(t, bytes)
+}
+
+fn open_from(t: &Temp, bytes: Vec<u8>) -> (Api, App) {
     let mut app = app(t);
     let mut api = Api::new();
     let map = t.path("encounters.map");
-    let bytes = if at_end { fixture::fixture_with_encounters_at_end() } else { fixture::fixture_with_encounters() };
     std::fs::write(&map, bytes).unwrap();
     call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
     (api, app)
@@ -138,7 +142,7 @@ fn adds_and_fill_grow_the_blocks_once_growth_is_on() {
 #[test]
 fn a_squad_with_a_place_comes_with_its_first_member_as_one_step() {
     let t = Temp::new("encounters-place-squad");
-    let (mut api, mut app) = open(&t, true);
+    let (mut api, mut app) = open_from(&t, fixture::fixture_with_encounters_and_room());
     app.session.set_allow_growth(true);
     let add = |more: Value| {
         let mut p = json!({"op": "add", "kind": "squad", "position": [19.0, 8.0, 0.0], "facing": 0.5});
