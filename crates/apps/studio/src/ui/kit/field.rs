@@ -142,6 +142,20 @@ pub(super) fn action_end() -> f32 {
     VALUE_PAD - space::icon() * 0.5
 }
 
+/// Actual hit rectangles for keyboard focus rings. Hidden actions have no box.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ActionBounds {
+    pub open: Option<super::layout::Area>,
+    pub pick: Option<super::layout::Area>,
+    pub clear: Option<super::layout::Area>,
+}
+
+impl ActionBounds {
+    pub(super) fn area(hit: &Touch) -> super::layout::Area {
+        super::layout::Area::new(hit.min, [hit.max[0] - hit.min[0], hit.max[1] - hit.min[1]])
+    }
+}
+
 /// An action inside a field, measured by its glyph and the gap around it.
 pub(super) fn field_action(ui: &Ui, id: &str, icon: Icon, tip: Tip<'_>, height: f32, why: Option<&str>) -> Touch {
     let _off = field_off(ui, why);
@@ -1300,6 +1314,11 @@ impl TagField<'_> {
 
     /// Show a friendly name without changing the path used for drag and drop.
     pub(crate) fn show_named(&self, ui: &Ui, name: &str) -> Option<TagHit> {
+        self.show_measured(ui, name, &mut ActionBounds::default())
+    }
+
+    pub(crate) fn show_measured(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> Option<TagHit> {
+        *bounds = ActionBounds::default();
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
         let none = self.path.is_empty();
@@ -1357,6 +1376,13 @@ impl TagField<'_> {
                 }
                 ui.set_cursor_screen_pos([at, y]);
                 let tool = field_action(ui, &format!("{}-{part}", self.id), icon, tip, size::field(), why);
+                let area = Some(ActionBounds::area(&tool));
+                match &answer {
+                    TagHit::Open => bounds.open = area,
+                    TagHit::Pick => bounds.pick = area,
+                    TagHit::Clear => bounds.clear = area,
+                    TagHit::Drop(_) => {}
+                }
                 focused |= tool.focused;
                 if tool.clicked {
                     hit = Some(answer);
