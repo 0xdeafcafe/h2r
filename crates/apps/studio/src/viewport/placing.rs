@@ -122,6 +122,11 @@ impl ToolOptions {
         (r >> 40) as f32 / (1u64 << 24) as f32
     }
 
+    /// One of `count` by chance, from none.
+    pub(crate) fn one_of(&mut self, count: usize) -> usize {
+        ((self.next() * count as f32) as usize).min(count.saturating_sub(1))
+    }
+
     /// One Library piece. A preview uses a copy of the generator, so it
     /// lands with exactly the same turn and size as the next click.
     pub fn piece(&mut self, world: &[Tri], markers: &[Marker], hit: Hit, keep_height: bool) -> Placed {
@@ -467,6 +472,16 @@ mod tests {
 
     fn down(at: Vec3) -> Ray {
         Ray { origin: at, dir: [0.0, 0.0, -1.0] }
+    }
+
+    #[test]
+    fn one_of_a_few_is_each_of_them_and_the_same_again_from_the_same_seed() {
+        let mut options = ToolOptions::default();
+        let mut again = options;
+        let picked: Vec<usize> = (0..200).map(|_| options.one_of(3)).collect();
+        assert!((0..3).all(|n| picked.contains(&n)) && picked.iter().all(|n| *n < 3));
+        assert_eq!(picked, (0..200).map(|_| again.one_of(3)).collect::<Vec<_>>());
+        assert_eq!((options.one_of(1), options.one_of(0)), (0, 0));
     }
 
     fn at(position: Vec3) -> Transform {

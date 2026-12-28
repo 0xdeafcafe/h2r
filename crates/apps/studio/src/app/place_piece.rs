@@ -7,8 +7,11 @@ use scenario_edit::{BlockKind, Role};
 
 use super::App;
 use super::place_tools::{AreaKind, Item};
-use super::world_tool::{WorldTool, piece_block};
+use super::world_tool::{PickFrom, WorldTool, piece_block};
 use crate::viewport::scatter::{self, Scatter};
+
+/// How many pieces **More like this** shows, and **Pick from** takes.
+pub(crate) const ALIKE: usize = 4;
 
 /// The piece in hand as the tools lay it.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,7 +25,11 @@ pub(crate) enum InHand {
 impl App {
     /// What a scatter or a path would lay, or why neither can.
     pub(crate) fn piece_in_hand(&self) -> Result<InHand, String> {
-        let id = self.world.piece.as_deref().ok_or("Pick a piece in the Library first")?;
+        self.piece_laid(self.world.piece.as_deref().ok_or("Pick a piece in the Library first")?)
+    }
+
+    /// [`Self::piece_in_hand`] of any piece.
+    fn piece_laid(&self, id: &str) -> Result<InHand, String> {
         if piece_block(id).is_some() {
             return Err("A new entry goes down one at a time: pick a piece in the Library".into());
         }
@@ -33,6 +40,65 @@ impl App {
         let (key, _) = self.foreign_tag(id).ok_or("No level at hand holds this piece")?;
         let block = self.placing_block(key.group).ok_or("No level places this")?;
         self.bring_refusal().or_else(|| self.session.add_refusal(block).map(str::to_owned)).map_or(Ok(InHand::Away(block)), Err)
+    }
+
+    /// The piece a person picked: the one in hand, or the one it was given
+    /// after.
+    pub(crate) fn piece_picked(&self) -> Option<&str> {
+        let hand = self.world.piece.as_deref()?;
+        let given = self.world.given.as_ref().filter(|(_, given)| given == hand);
+        Some(given.map_or(hand, |(picked, _)| picked))
+    }
+
+    /// What the next piece can be: the one picked, and with
+    /// [`PickFrom::Alike`] those like it this level takes.
+    pub(crate) fn pick_pool(&self, from: PickFrom) -> Vec<String> {
+        let Some(picked) = self.piece_picked() else { return Vec::new() };
+        let mut pool = vec![picked.to_owned()];
+        if from == PickFrom::Alike
+            && let Some(catalogue) = self.palettes.held()
+        {
+            let alike = catalogue.similar(picked, ALIKE).unwrap_or_default();
+            pool.extend(alike.iter().map(|s| s.entry.id()).filter(|id| self.piece_laid(id).is_ok()));
+        }
+        pool
+    }
+
+    /// Why the piece in hand is the only one there is to pick from.
+    pub(crate) fn pick_alike_off(&self) -> Option<&'static str> {
+        let picked = self.piece_picked()?;
+        if piece_block(picked).is_some() {
+            return Some("A new entry has none like it");
+        }
+        if self.palettes.held().is_none() {
+            return Some("The Library is still being read");
+        }
+        (self.pick_pool(PickFrom::Alike).len() < 2).then_some("The Library has none like this one that the level takes")
+    }
+
+    /// Pick the pieces after this one from `from`. The one that was picked
+    /// comes back to hand when it is the only one.
+    pub(crate) fn pick_from(&mut self, from: PickFrom) {
+        if from == PickFrom::One {
+            self.world.piece = self.piece_picked().map(str::to_owned);
+            self.world.given = None;
+        }
+        self.world.pick_from = from;
+    }
+
+    /// One went down: take the next in hand.
+    pub(crate) fn piece_went_down(&mut self) {
+        if self.world.pick_from == PickFrom::One {
+            return;
+        }
+        let mut pool = self.pick_pool(PickFrom::Alike);
+        if pool.len() < 2 {
+            return;
+        }
+        let picked = pool[0].clone();
+        let next = pool.swap_remove(self.tool_options.one_of(pool.len()));
+        self.world.given = Some((picked, next.clone()));
+        self.world.piece = Some(next);
     }
 
     /// Whether the piece in hand is of a kind that can be larger or smaller.
@@ -173,6 +239,36 @@ mod tests {
         assert_ne!(app.place_tools.scatter.spec.seed, seed);
         app.dispatch(Action::Undo);
         assert_eq!(weapons(&app), before);
+    }
+
+    #[test]
+    fn a_piece_with_none_like_it_is_the_only_one_to_pick_from() {
+        let t = Temp::new("place-pick-one");
+        let mut app = level(&t);
+        let picked = app.world.piece.clone().unwrap();
+        assert_eq!(app.pick_pool(PickFrom::One), [picked.clone()]);
+        assert_eq!(app.pick_alike_off(), Some("The Library is still being read"));
+        app.pick_from(PickFrom::Alike);
+        app.piece_went_down();
+        assert_eq!((app.world.piece.as_ref(), app.world.given.as_ref()), (Some(&picked), None), "the same goes down again");
+        app.world.piece = Some(super::super::world_tool::block_piece(BlockKind::Scenery));
+        assert_eq!(app.pick_alike_off(), Some("A new entry has none like it"));
+    }
+
+    #[test]
+    fn the_piece_that_was_picked_is_kept_while_others_are_given() {
+        let t = Temp::new("place-pick-given");
+        let mut app = level(&t);
+        let picked = app.world.piece.clone().unwrap();
+        app.world.pick_from = PickFrom::Alike;
+        app.world.given = Some((picked.clone(), "tag:weap:like".into()));
+        app.world.piece = Some("tag:weap:like".into());
+        assert_eq!(app.piece_picked(), Some(picked.as_str()), "what is like it is still asked of the one picked");
+        app.world.piece = Some("tag:weap:another".into());
+        assert_eq!(app.piece_picked(), Some("tag:weap:another"), "another that is picked takes its place");
+        app.world.piece = Some("tag:weap:like".into());
+        app.pick_from(PickFrom::One);
+        assert_eq!((app.world.piece, app.world.given), (Some(picked), None), "This piece only is the one picked");
     }
 
     #[test]

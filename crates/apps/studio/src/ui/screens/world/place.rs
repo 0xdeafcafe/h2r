@@ -370,7 +370,7 @@ pub(super) fn coming(cx: &mut Cx<'_, '_>, carried: Option<String>) {
     }
     if let Some(id) = carried {
         let piece = model(cx, &id);
-        cx.studio.viewport.tools.ghost.next = Some(Next { way: Comes::Drop, piece });
+        cx.studio.viewport.tools.ghost.next = Some(Next { way: Comes::Drop, piece, card: None });
     }
 }
 
@@ -382,7 +382,15 @@ impl Place {
         let Some(id) = cx.app.world.piece.clone().filter(|_| !drag::carrying()) else { return };
         let piece = if world_tool::piece_block(&id).is_none() { model(cx, &id) } else { None };
         if !cx.app.place_scatters() {
-            cx.studio.viewport.tools.ghost.next = Some(Next { way: Comes::Press, piece });
+            let entry = cx.app.palettes.held().and_then(|c| c.get(&id).cloned());
+            let card = drag::Carried {
+                name: entry.as_ref().map_or_else(|| piece_words(&id), |e| e.name.clone()),
+                icon: entry.as_ref().map_or(Icon::Crate, super::pieces::icon_of),
+                picture: super::pieces::picture(cx, &id),
+                what: drag::Cargo::Entry { of: "place".into(), key: id },
+                count: 1,
+            };
+            cx.studio.viewport.tools.ghost.next = Some(Next { way: Comes::Press, piece, card: Some(card) });
             return;
         }
         let scales = cx.app.piece_scales();

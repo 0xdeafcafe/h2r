@@ -371,7 +371,8 @@ is seen where it will be before it is put down
 **How it lands** sets where the piece rests, how much it leans with the
 slope and how far it sinks. **Each one differs** sets the turn and the
 smallest and largest size for pieces that can scale. The preview and the
-placed piece use the same size and orientation. Undo removes the whole
+placed piece use the same size and orientation. A card with the piece's
+picture and **Place here** stands over the spot. Undo removes the whole
 placement. The picture reports the last piece placed and the number put
 down this session on the open level.
 
@@ -389,7 +390,7 @@ placement limits and which changes Undo can recover.
 |---|---|
 | The piece | Its picture, size, triangles and the levels that have it. A press goes to the Library |
 | How it lands | On the ground, with the slope, onto the marker near it. Scatter has its own ground and slope settings |
-| Each one differs | Turn, tilt and roll; in a scatter, turn and size |
+| Each one differs | Turn, tilt and roll; in a scatter, turn and size. **Pick from** takes the next piece from this piece only, or by chance from it and those like it that the level takes. The piece that was picked is kept, and comes back with **This piece only**. A scatter mixes pieces in its brush |
 | Scatter | Box, circle, volume or flag, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
 | More like this | One row of up to four pictures. A press takes that one |
 | Limits | The level-wide count against the engine limit and, where known, the original Xbox limit |
