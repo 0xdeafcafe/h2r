@@ -4,27 +4,28 @@
 //! pane the list is one combo.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
-use crate::theme;
-use crate::ui::kit::{card::{Shown, cover_uv}, pane::Splitter, words};
-use crate::ui::map_list::MapListUi;
-use crate::viewport::Gpu;
 use serde_json::Value;
 
 use super::ConsoleUi;
 use crate::app::activity::Task;
 use crate::app::{Action, App};
+use crate::theme;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Button;
+use crate::ui::kit::card::{Shown, cover_uv};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::row::{self, Column, Row, TableRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{self, Touch, tight};
-use crate::ui::kit::words::paragraph;
+use crate::ui::kit::words::{self, paragraph};
+use crate::ui::map_list::MapListUi;
+use crate::viewport::Gpu;
 
 /// Narrower than this, the list is a combo among the tools.
 const WIDE: f32 = size::DIALOG_REPORT;
@@ -408,6 +409,8 @@ impl ConsoleUi {
                 words: "", busy: false,
             };
             dock.right(width, |preview| {
+                let (a, b) = preview.stick(Stick::Left, [1.0, preview.height()]).corners();
+                touch::fill(&theme::paint(), a, b, t::LINE);
                 let mut preview = Dock::new(ui, preview.pad(Pad::all(space::edge())));
                 preview.gap(space::FIELD);
                 let caption = preview.cut(Edge::Bottom, Len::Is(size::FIELD));
@@ -486,29 +489,29 @@ impl ConsoleUi {
                     };
                     let row = TableRow::Standard;
                     let detail_w = (ui.calc_text_size(&detail)[0].ceil() + 2.0 * space::edge()).min(width * 0.25);
-                    let columns = [
-                        Column { title: "", width: STEP_TIME + space::WORD, right: false },
-                        Column { title: "", width: STEP_ICON + space::WORD, right: false },
-                        Column { title: "", width: 0.0, right: false },
-                        Column { title: "", width: detail_w, right: true },
-                    ];
+                    let column = Column { title: "", width: 0.0, right: false };
                     let full = format!("{elapsed}    {name}");
                     let tip = Tip::new(&full, "Opens this step in the log").note(&detail);
-                    let at = row.drawn(ui, &format!("output-step-{n}"), &tip, &columns, false, false, |n, at, w, ink| {
-                        match n {
-                            0 => row::cell(ui, &columns[n], at, w, row.height(), t::DIM, &elapsed),
-                            1 if w >= STEP_ICON => {
-                                let [x, y] = at;
-                                icon::draw_at(ui, icon, [x + space::ICON, touch::mid(y, row.height(), STEP_ICON)], STEP_ICON, 1.0);
+                    let at = row.drawn(ui, &format!("output-step-{n}"), &tip, &[column], false, false, |_, at, w, ink| {
+                        let parts = [Len::Is(STEP_TIME + space::WORD), Len::Is(STEP_ICON + space::WORD), Len::REST, Len::Is(detail_w)];
+                        let cells = Area::new(at, [w, row.height()]).columns(&parts, 0.0);
+                        for (n, cell) in cells.into_iter().enumerate().filter(|(_, cell)| !cell.is_empty()) {
+                            let (at, _) = cell.corners();
+                            if n == 1 {
+                                if cell.width() >= STEP_ICON + space::WORD {
+                                    let [x, y] = at;
+                                    icon::draw_at(ui, icon, [x + space::WORD, touch::mid(y, row.height(), STEP_ICON)], STEP_ICON, 1.0);
+                                }
+                            } else {
+                                let column = Column { right: n == 3, ..column };
+                                let words = [&elapsed, "", name, &detail][n];
+                                row::cell(ui, &column, at, cell.width(), cell.height(), if n == 2 { ink } else { t::DIM }, words);
                             }
-                            2 => row::cell(ui, &columns[n], at, w, row.height(), ink, name),
-                            3 => row::cell(ui, &columns[n], at, w, row.height(), t::DIM, &detail),
-                            _ => {}
                         }
                     });
                     crate::ui::interact::copy_row(ui, &[&full]);
                     let [x, bottom] = [at.min[0], at.max[1]];
-                    touch::fill(&theme::paint(), [x, bottom - 1.0], at.max, t::ROW_LINE);
+                    touch::fill(&theme::paint(), [x, bottom - 1.0], at.max, t::CELL_LINE);
                     if at.clicked || at.key(ui, Key::Enter) || at.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
                         reveal = line["seq"].as_u64();
                     }
