@@ -1,6 +1,6 @@
 # Face capture
 
-Status: Partly built. The face pages consume these capture and document services.
+Status: Partly built. The capture backend and document services are ready for page wiring.
 Code: `crates/platform/body-camera/src/face.rs`, `crates/tools/mocap/src/face/`, `crates/apps/studio/src/app/face_take.rs`.
 Tests: `crates/tools/mocap/src/face/solve/tests.rs`, `crates/apps/studio/src/app/lips_tests.rs`.
 Switch: none.
@@ -17,8 +17,9 @@ The Mac worker uses Vision revision 3 with the 76-point constellation,
 plus a rectangle request for roll, yaw and pitch. Landmarks include each
 pupil. Coordinates use an upright image with its origin at the top left.
 Each point has picture and face-box coordinates. Each landmark group has
-a visibility estimate and the raw Vision placement estimates when
-available. The live queue replaces an unconsumed picture with the newest
+a visibility estimate and the raw Vision placement estimates when available.
+
+The live queue replaces an unconsumed picture with the newest
 one and keeps the audio. The file reader emits every picture and PCM
 buffer with their presentation timestamps. The preview is at most 320
 pixels across its longest side.
@@ -47,9 +48,9 @@ An audio closure cue is an estimate based on the waveform.
 | `face.take.use` | Puts the expression tracks and the selected sound permutation's jaw curve into Lips as one undo step |
 | `face.take.head` | Adds the head turn to a node in an open body or cinematic animation document as one undo step |
 
-`face.take.use` takes a `tag`. Optional `range` and `permutation` pick the
-sound take. A stretch is `{from,to,source}` in 30 Hz ticks, with `from`
-included and `to` excluded. Its mouth comes from `face`, `words` or `sound`.
+`face.take.use` takes a `tag`. Optional `range` and `permutation` pick the sound take.
+A stretch is `{from,to,source}` in 30 Hz ticks, with `from` included and `to` excluded.
+
 A word stretch uses the line's fitted words. A sound stretch uses the
 captured audio. A `blend` stretch uses `weights` with `face`, `words` and
 `sound` entries from 0 to 1.
@@ -61,7 +62,9 @@ A `binding` entry `{frame,channel,gain}` associates a face control with
 a frame of the speaker's own facial pose animation. The package writes
 the facial sequence beside the jaw curve in the sound gestalt's extra
 info. Signed gaze controls can drive either direction by changing the gain
-sign. Without a binding the take supplies the jaw curve for game playback.
+sign.
+
+Without a binding the take supplies the jaw curve for game playback.
 Head rotation goes to the animation document, outside the sound gestalt.
 
 ## Rules and limits
@@ -69,8 +72,10 @@ Head rotation goes to the animation document, outside the sound gestalt.
 Calibration needs both eyes and the mouth in view. Turned faces and missing
 measurements lower coverage. A hand that Vision tracks as a plausible
 mouth can evade the confidence estimate. The audio cue sharpens likely
-closures and cannot identify every phoneme. The destination sound and face
-take must match in length within one tick. A facial payload needs a package
+closures and cannot identify every phoneme.
+
+The destination sound and face take must match in length within one tick.
+A facial payload needs a package
 save target. Studio keeps the preview, landmarks and voice in memory and
 stores the derived animation tracks in the Lips document.
 
