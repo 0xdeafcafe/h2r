@@ -1613,8 +1613,17 @@ impl Shown<'_> {
 
 /// Words after a field, dim: a note, what it was.
 pub(crate) fn note(ui: &Ui, words: &str) {
+    note_at(ui, words, f32::MAX, size::field());
+}
+
+/// A note in the space left by its row's controls.
+pub(crate) fn note_width(ui: &Ui, words: &str, width: f32) {
+    note_at(ui, words, width, super::dialog::field_height(size::field()));
+}
+
+fn note_at(ui: &Ui, words: &str, width: f32, height: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    let w = text(ui, &theme::paint(), x, y, size::field(), f32::MAX, t::DIM, words);
+    let w = text(ui, &theme::paint(), x, y, height, width, t::DIM, words);
     end_at(ui, [x + w, y]);
 }
 

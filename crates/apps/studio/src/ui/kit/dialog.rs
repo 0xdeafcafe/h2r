@@ -142,6 +142,12 @@ impl<'a> Dialog<'a> {
         self
     }
 
+    /// A wide creation dialog with illustrated choices and its lead in the title band.
+    pub(crate) fn card_creation(mut self) -> Self {
+        self.frame = Frame::CardCreation;
+        self
+    }
+
     /// A summary with two columns of facts and a checklist.
     pub(crate) fn report(mut self) -> Self {
         self.frame = Frame::Report;
@@ -160,10 +166,10 @@ impl<'a> Dialog<'a> {
         super::touch::still(ui, self.id, [bounds.width, height], || {
             drop(padding);
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
-            head(ui, self.title, self.close_id, &bounds, self.frame);
+            self.head(ui, &bounds);
             let d = Body {
-                ui, id: ui.get_id(self.id).raw(), bounds, frame: self.frame, lead: self.lead, under: true, close: false, appearing: false,
-                escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(), inline_error: Default::default(),
+                ui, id: ui.get_id(self.id).raw(), bounds, frame: self.frame, lead: self.body_lead(), under: true, close: false, appearing: false,
+                escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), return_taken: Cell::new(false), note: Default::default(), inline_error: Default::default(),
             };
             draw(&d);
         });
@@ -223,10 +229,10 @@ impl<'a> Dialog<'a> {
         let _density = t::density::density(ui, t::density::Density::Comfortable);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         let under = covered(ui);
-        let close = head(ui, self.title, self.close_id, &bounds, self.frame);
+        let close = self.head(ui, &bounds);
         let d = Body {
-            ui, id, bounds, frame: self.frame, lead: self.lead, under, close, appearing: ui.is_window_appearing(),
-            escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(), inline_error: Default::default(),
+            ui, id, bounds, frame: self.frame, lead: self.body_lead(), under, close, appearing: ui.is_window_appearing(),
+            escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), return_taken: Cell::new(false), note: Default::default(), inline_error: Default::default(),
         };
         let done = draw(&d);
         let cancel = if !d.foot.get() { d.dismiss() } else { d.cancelled() };
@@ -236,13 +242,22 @@ impl<'a> Dialog<'a> {
             *want = false;
         }
     }
+
+    fn body_lead(&self) -> &'a str {
+        if self.frame == Frame::CardCreation { "" } else { self.lead }
+    }
+
+    fn head(&self, ui: &Ui, bounds: &Layout) -> bool {
+        let lead = if self.frame == Frame::CardCreation { self.lead } else { "" };
+        head(ui, self.title, lead, self.close_id, bounds, self.frame)
+    }
 }
 
 fn covered(ui: &Ui) -> bool {
     ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID)
 }
 
-fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout, frame: Frame) -> bool {
+fn head(ui: &Ui, title: &str, lead: &str, close_id: &str, bounds: &Layout, frame: Frame) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let (w, h) = (bounds.width, bounds.head);
     let inset = size::dialog_inset();
@@ -253,8 +268,13 @@ fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout, frame: Frame) -> 
         let _paint = crate::paint_probe::role("band");
         let [top, bottom] = frame.title_fill();
         dl.add_rect_down([x, y], [x + w, y + h], theme::ink(top), theme::ink(bottom));
-        let _font = words::push_bold(ui);
-        text(ui, &dl, x + inset, y, h, (w - inset - side - space::edge()).max(0.0), if frame == Frame::SkyPicker { t::ON_SELECTED } else { t::TEXT }, title);
+        let room = w - inset - side - space::edge();
+        let title_width = {
+            let _font = words::push_bold(ui);
+            text(ui, &dl, x + inset, y, h, room, if frame == Frame::SkyPicker { t::ON_SELECTED } else { t::TEXT }, title)
+        };
+        let after = title_width + size::dialog_column();
+        text(ui, &dl, x + inset + after, y, h, room - after, t::DIM, lead);
     }
     let top = mid(y, h, side);
     ui.set_cursor_screen_pos([x + w - side - frame.close_inset(), top]);
@@ -289,6 +309,7 @@ pub(crate) struct Body<'a> {
     escaped: Cell<bool>,
     foot: Cell<bool>,
     accept: Cell<bool>,
+    return_taken: Cell<bool>,
     note: std::cell::RefCell<String>,
     inline_error: std::cell::RefCell<String>,
 }
@@ -407,6 +428,11 @@ impl Body<'_> {
         self.note.replace(words.into());
     }
 
+    /// A choice in the body used Return for itself.
+    pub(crate) fn keep_open_on_return(&self) {
+        self.return_taken.set(true);
+    }
+
     pub(crate) fn ask(&self, question: &str, detail: &str) {
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();
@@ -447,7 +473,11 @@ impl Body<'_> {
     }
 
     pub(crate) fn form<T>(&self, label: &str, draw: impl FnOnce(f32) -> T) -> T {
-        super::form::dialog_row(self.ui, label, draw)
+        if self.frame == Frame::CardCreation {
+            super::form::dialog_row_with_label(self.ui, label, size::CARD_CREATION_LABEL, size::dialog_column(), draw)
+        } else {
+            super::form::dialog_row(self.ui, label, draw)
+        }
     }
 
     pub(crate) fn starter_slot(&self) {
@@ -489,6 +519,7 @@ impl Body<'_> {
 
     pub(crate) fn input_field(&self, label: &str, field: field::TextField<'_>, value: &mut String, error: Option<&str>) -> bool {
         self.form(label, |w| {
+            let w = self.frame.field_width(w);
             let ui = self.ui;
             let at = ui.cursor_screen_pos();
             let changed = field.with_width(w).show(ui, value);
@@ -864,7 +895,7 @@ impl Body<'_> {
             at += width + gap;
         }
         end_at(ui, [x, y + h]);
-        let enter = return_pressed(ui);
+        let enter = !self.return_taken.get() && return_pressed(ui);
         let hit = chosen.filter(|_| split || !enter).map(|i| buttons[i].0);
         let role = answer(self.cancelled(), hit, main, self.accept.get() || enter, self.blocked())?;
         chosen.filter(|&i| buttons[i].0 == role).or_else(|| buttons.iter().position(|(r, _)| *r == role))

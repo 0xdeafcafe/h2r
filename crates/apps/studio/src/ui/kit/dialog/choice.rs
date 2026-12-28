@@ -1,4 +1,5 @@
 use super::{Body, Dialog, Icon, Row, Tip, field, size, words};
+use dear_imgui_rs::{Key, Ui};
 
 /// Short lists open in place. Longer ones retain the same face and
 /// keyboard controls and open a searchable list with section headings.
@@ -13,19 +14,23 @@ impl Choice<'_> {
     pub(crate) fn show(
         &self, body: &Body<'_>, options: &[(&str, &str)], current: usize, query: &mut String,
     ) -> Option<usize> {
-        let ui = body.ui;
+        body.form(self.label, |width| self.inline(body.ui, options, current, query, body.frame.field_width(width), None))
+    }
+
+    /// A choice sharing its form row with another control.
+    pub(crate) fn inline(
+        &self, ui: &Ui, options: &[(&str, &str)], current: usize, query: &mut String, width: f32, off: Option<&str>,
+    ) -> Option<usize> {
         let current = current.min(options.len());
         let shown = options.get(current).map_or("Choose…", |opt| opt.1);
         let tip = Tip::new(self.label, self.tip);
+        let combo = field::Combo::new(self.id, tip, shown, width).icon(self.icon).off(off);
         if options.len() <= 8 {
             let names: Vec<_> = options.iter().map(|opt| opt.1).collect();
-            return body.form(self.label, |width| {
-                field::Combo::new(self.id, tip, shown, width).icon(self.icon).choose(ui, &names, current)
-            });
+            return combo.choose(ui, &names, current);
         }
-        let pressed = body.form(self.label, |width| {
-            super::super::form::picker(ui, self.id, tip, shown, width, Some(self.icon))
-        });
+        let hit = combo.face_with(ui, "");
+        let pressed = off.is_none() && (hit.clicked || hit.key(ui, Key::DownArrow));
         let popup = format!("{}###{}-picker", self.label, self.id);
         if pressed { query.clear(); }
         let mut open = pressed || ui.is_popup_open(&popup);

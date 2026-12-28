@@ -5,10 +5,16 @@ use super::{Icon, Tip, field, size, space, t, theme};
 use super::super::{card, words, touch::{end_at, fill, line, mid, text, touch}};
 
 pub(crate) fn dialog_row<T>(ui: &Ui, label: &str, draw: impl FnOnce(f32) -> T) -> T {
+    dialog_row_with_label(ui, label, size::dialog_label(), space::edge(), draw)
+}
+
+pub(in crate::ui::kit) fn dialog_row_with_label<T>(
+    ui: &Ui, label: &str, label_width: f32, gap: f32, draw: impl FnOnce(f32) -> T,
+) -> T {
     let [x, y] = ui.cursor_screen_pos();
     let room = ui.content_region_avail()[0].max(1.0);
-    let gap = space::edge().min(room);
-    let col = size::dialog_label().min(((room - gap) * 0.4).floor());
+    let gap = gap.min(room);
+    let col = label_width.min(((room - gap) * 0.4).floor());
     let right = x + col;
     let width = (room - col - gap).max(1.0);
     let h = size::dialog_control();

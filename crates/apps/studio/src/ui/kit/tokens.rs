@@ -632,6 +632,9 @@ pub(crate) mod size {
     draw_number!("size", modal_width, DIALOG_WIDTH);
     pub(crate) const DIALOG_CREATION: f32 = 672.0;
     draw_number!("size", dialog_creation, DIALOG_CREATION);
+    pub(crate) const CARD_CREATION_LABEL: f32 = 72.0;
+    pub(crate) const CARD_CREATION_FIELD: f32 = 372.0;
+    pub(crate) const CARD_CREATION_SWITCH: f32 = 162.0;
     pub(crate) const DIALOG_REPORT: f32 = 560.0;
     draw_number!("size", dialog_report, DIALOG_REPORT);
     pub(crate) const DIALOG_WIDE: f32 = 760.0;

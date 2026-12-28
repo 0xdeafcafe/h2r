@@ -11,6 +11,7 @@ const CLOSE_GLYPH: f32 = 14.0;
 pub(super) enum Frame {
     Standard,
     New,
+    CardCreation,
     Open,
     Preview,
     SkyPicker,
@@ -23,6 +24,7 @@ impl Frame {
         match self {
             Self::Standard => size::modal_width(),
             Self::New => size::dialog_creation(),
+            Self::CardCreation => 890.0,
             Self::Open | Self::Preview => size::dialog_wide(),
             Self::Report => size::dialog_report(),
             Self::SkyPicker => size::SKY_PICKER[0],
@@ -39,16 +41,16 @@ impl Frame {
     }
 
     pub(super) fn title_height(self) -> f32 {
-        if matches!(self, Self::Report | Self::SkyPicker) {
-            REPORT_TITLE
-        } else {
-            size::dialog_title()
+        match self {
+            Self::CardCreation => 36.0,
+            Self::Report | Self::SkyPicker => REPORT_TITLE,
+            _ => size::dialog_title(),
         }
     }
 
     pub(super) fn title_fill(self) -> [[f32; 4]; 2] {
         match self {
-            Self::New | Self::Open => [t::TOP[0], t::WINDOW],
+            Self::New | Self::CardCreation | Self::Open => [t::TOP[0], t::WINDOW],
             Self::Report => [t::TOP[0], t::TOP[1]],
             Self::SkyPicker => [t::ACCENT, t::ACCENT],
             _ => [t::DIALOG_HEAD, t::WINDOW],
@@ -57,7 +59,7 @@ impl Frame {
 
     pub(super) fn border(self) -> [f32; 4] {
         match self {
-            Self::New | Self::Open => t::BUTTON_LINE,
+            Self::New | Self::CardCreation | Self::Open => t::BUTTON_LINE,
             Self::Report => t::LINE,
             _ => t::DIALOG_LINE,
         }
@@ -93,14 +95,14 @@ impl Frame {
 
     pub(super) fn footer_fill(self) -> [[f32; 4]; 2] {
         match self {
-            Self::New | Self::Open => [t::PANE, t::DIALOG_RULE],
+            Self::New | Self::CardCreation | Self::Open => [t::PANE, t::DIALOG_RULE],
             Self::Report => [t::PANE, t::LINE],
             _ => [t::DIALOG_FOOT, t::DIALOG_RULE],
         }
     }
 
     fn uses_large_close(self) -> bool {
-        matches!(self, Self::New | Self::Open | Self::Report)
+        matches!(self, Self::New | Self::CardCreation | Self::Open | Self::Report)
     }
 
     pub(super) fn body_inset(self) -> f32 {
@@ -110,9 +112,14 @@ impl Frame {
     pub(super) fn body_top(self) -> f32 {
         match self {
             Self::New | Self::Open | Self::Report => FILE_BODY_TOP,
+            Self::CardCreation => space::icon(),
             Self::Preview | Self::Command => space::icon(),
             Self::SkyPicker => 0.0,
             Self::Standard => space::edge(),
         }
+    }
+
+    pub(super) fn field_width(self, room: f32) -> f32 {
+        if self == Self::CardCreation { room.min(size::CARD_CREATION_FIELD) } else { room }
     }
 }
