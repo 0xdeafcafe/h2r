@@ -19,7 +19,7 @@ use crate::app::weather::pick_of;
 /// The most changes one call makes.
 pub(super) const MOST_OPS: usize = 64;
 
-const STATE_RESULT: &str = r#"{"map":"string","sky":"object|null","built":"never|given|yes|no|drawing","drawing":"boolean","light":"{hour,sun,moon,above,below,horizon}|null","dials?":"[{name,worth,keys}]","notes":"[string]","missing":"[string]","shows":"[{part,shows,how,needs}]","presets":"[string]","looks":"[{name,about,sky,clouds,mist}]","look":"string|null (the one the level has)","problem":"string|null","can_undo":"boolean","can_redo":"boolean"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","sky":"object|null","built":"never|given|yes|no|drawing","drawing":"boolean","light":"{hour,sun,moon,above,below,horizon}|null","dials?":"[{name,worth,keys}]","notes":"[string]","missing":"[string]","shows":"[{part,shows,how,needs}]","presets":"[string]","looks":"[{name,about,sky,clouds,mist}]","look":"string|null (the one the level has)","before":"string|null (the weather and hour before the last change: Rain, 18:50)","dry":"string|null (what stays dry under roofs when something falls: 14 places, or Counting)","problem":"string|null","can_undo":"boolean","can_redo":"boolean"}"#;
 
 const STATE: MethodDef = def(
     m::LEVEL_SKY_STATE,
@@ -146,6 +146,7 @@ fn state(app: &mut App, p: &P) -> Reply {
         Built::No => "no",
         Built::Drawing => "drawing",
     };
+    let dry = app.sky_dry().map(|dry| dry.said());
     let sky = app.level_sky();
     let mut out = json!({
         "map": crate::app::light_sets::map_of(app),
@@ -159,6 +160,8 @@ fn state(app: &mut App, p: &P) -> Reply {
         "presets": presets::all().into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
         "looks": LOOKS.iter().map(|look| json!({"name": look.name, "about": look.about, "sky": look.sky, "mist": look.mist})).collect::<Vec<_>>(),
         "look": app.look_now().map(|look| look.name),
+        "before": app.sky_before().ok(),
+        "dry": dry,
         "problem": app.level_sky_problem(),
         "can_undo": app.environment_can_undo(true),
         "can_redo": app.environment_can_undo(false),

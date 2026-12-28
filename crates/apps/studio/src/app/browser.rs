@@ -325,6 +325,7 @@ pub mod tags_side {
 mod stage {
     mod sky;
 }
+pub mod sky_from;
 pub mod sky_list;
 pub mod sky_outside;
 pub mod sky_pick;

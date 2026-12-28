@@ -1088,7 +1088,7 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 
 | Method | Does |
 |---|---|
-| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `looks` and the `look` the level has. `dials` lists every number and colour by name |
+| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `looks` and the `look` the level has. `before` is the weather and hour before the last change, and `dry` what stays dry under roofs while something falls. `dials` lists every number and colour by name |
 | `level_sky.start {preset?, look?}` | gives the level a sky, from a preset or plain; or a ready-made look: a sky with its clouds, and mist, as one undo step ([the looks](../design/skybox.md#ready-made-looks)) |
 | `level_sky.do {ops}` | 1 to 64 changes as one undo step: all go in or none |
 | `level_sky.weather {weather?, amount?, hour?, words?, locked?}` | a weather in one undo step: clouds, sun, sky light, fog, wind, rain, snow or ash, lightning, sound and hour ([weather in one pick](../sky-weather.md)). `words` such as "raining at dusk" say it instead; answers what the level `is`, the `rows` that changed and `notes` with the words it did not know |

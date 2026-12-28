@@ -205,10 +205,20 @@ impl<'a> Button<'a> {
 
     /// Draw it at the cursor. Whether it was pressed.
     pub(crate) fn show(&self, ui: &Ui) -> bool {
+        self.touched(ui).clicked
+    }
+
+    /// Draw it at the cursor. Whether it is down, for a thing that lasts as
+    /// long as it is held: by the mouse, or by Space with the ring on it.
+    pub(crate) fn held(&self, ui: &Ui) -> bool {
+        self.touched(ui).held
+    }
+
+    fn touched(&self, ui: &Ui) -> Touch {
         super::bar::stand(ui, self.height.unwrap_or_else(size::button), || self.draw(ui))
     }
 
-    fn draw(&self, ui: &Ui) -> bool {
+    fn draw(&self, ui: &Ui) -> Touch {
         let _font = self.font(ui);
         let words = ui.calc_text_size(self.words)[0];
         let glyph_width = self.glyph_width(ui);
@@ -225,7 +235,7 @@ impl<'a> Button<'a> {
             (on, off)
         };
         if on.id == 0 {
-            return false;
+            return on;
         }
         let dl = theme::paint();
         let (top, bottom, edge, ink) = button_colours(self.tone, &on, off);
@@ -264,7 +274,7 @@ impl<'a> Button<'a> {
             fill(&dl, [x, foot], [x + words.min(room), foot + 1.0], ink);
         }
         finish_button(ui, &dl, &on, off, matches!(self.tone, Tone::Primary | Tone::Danger));
-        on.clicked
+        on
     }
 }
 

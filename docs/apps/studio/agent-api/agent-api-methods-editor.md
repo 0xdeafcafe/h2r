@@ -45,7 +45,11 @@ Switch: `H2_STUDIO` (the socket path).
 | `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?, game_start?, warm_up?, live_world?, game_audio?}`, `need {for?}`, `cost`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
 | `tune` | `plan {edits}`, `apply {edits, refresh?, wait?, label?, file?, project?}`, `keep {id?, all?, file, project?}`, `drop {id?}` ([Live edits in one call](agent-api-live.md)) |
 | `mirror` | `status`, `objects {kind?, near?, limit?, at_tick?}`, `pick {from? \| ray?}`, `aim_select {enabled?}`, `camera {mode?, target?}`, `player {to, facing?}`, `pending`, `apply {what, at?, peers?}` |
-| `view` | `camera {yaw, pitch, distance, target, focus, all, fly_speed}`, `aim` (where the owner looks: [Where the owner looks](#where-the-owner-looks)), `snapshot {out, size, camera, projection?, axis?, span?, clip?, scale_bar?}`, `stats`, `layers {set?, preset?, solo?, transparent_geometry?, xray?, all_labels?, areas?, filter?, diff?}` ([Viewport layers and render stats](agent-api-pairing.md)) |
+| `view` | `camera {yaw, pitch, distance, target, focus, all, from, fly_speed}`, `aim` (where the owner looks: [Where the owner looks](#where-the-owner-looks)), `snapshot {out, size, camera, projection?, axis?, span?, clip?, scale_bar?}`, `stats`, `layers {set?, preset?, solo?, transparent_geometry?, xray?, all_labels?, areas?, filter?, diff?}` ([Viewport layers and render stats](agent-api-pairing.md)) |
+
+`view.camera {from: "outside"}` takes in the whole level with the sky over it,
+and `"level"` goes back to where the picture was in it, or to a player start,
+looking up ([the bar over the picture](../sky-weather.md#the-bar-over-the-picture)).
 
 `view.camera` returns the pose (`yaw`, `pitch`, `distance`, `target`)
 with the `eye` it gives, `fly_speed` in world units per second and `fov`,

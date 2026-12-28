@@ -356,6 +356,11 @@ impl Before {
         }
     }
 
+    /// The sky there was. None where the level had the one it was built with.
+    pub(crate) fn sky(&self) -> Option<&Sky> {
+        self.sky.as_deref()
+    }
+
     pub(crate) fn joins(&self, other: &Before) -> bool {
         self.control.is_some() && self.control == other.control
     }

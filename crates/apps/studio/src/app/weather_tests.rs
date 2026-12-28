@@ -75,7 +75,25 @@ fn words_that_mean_nothing_change_nothing_and_are_named() {
 }
 
 #[test]
+fn the_sky_before_the_last_change_is_shown_and_not_put_back() {
+    let (_t, mut app) = open("weather-before");
+    assert_eq!(app.sky_before(), Err(NOT_CHANGED));
+    app.weather_set(&Pick { hour: Some(When::Noon), ..Pick::of(Weather::Clear, 0.7) }).unwrap();
+    assert_eq!(app.sky_before(), Err(BUILT_WITH), "it had none of its own");
+    let clear = app.level_sky().cloned().unwrap();
+    app.weather_words("raining at dusk").unwrap();
+    let rain = app.level_sky().cloned();
+    assert_eq!(app.sky_before().as_deref(), Ok("Clear, 12:00"));
+    app.sky_before_show();
+    assert_eq!(*app.sky_asked().expect("it is in the picture"), clear);
+    assert_eq!(app.level_sky().cloned(), rain, "the level keeps its own");
+    assert!(app.environment_undo_redo(true));
+    assert_eq!(app.sky_before(), Err(BUILT_WITH), "the step before is the newest now");
+}
+
+#[test]
 fn a_weather_that_is_pointed_at_is_in_the_picture_alone() {
+
     let (_t, mut app) = open("weather-trying");
     app.weather_set(&Pick { hour: Some(When::Noon), ..Pick::of(Weather::Clear, 0.7) }).unwrap();
     let sky = app.level_sky().cloned();

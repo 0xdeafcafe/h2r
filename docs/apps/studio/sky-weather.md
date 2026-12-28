@@ -59,6 +59,26 @@ In the level's list the row **Sky and weather** says the weather and the hour.
 Under it are **Rain**, **Snow** or **Ash** while one falls, **Clouds** and **Fog**, and
 each opens its tab.
 
+## The bar over the picture
+
+| | Does |
+|---|---|
+| **From the level**, **From outside** | on the Clouds tab, in the place of **Drag turns**: moves the picture out until the whole level is in it with the sky over it, and back to where it was, or to a player start, looking up (`app/sky_from.rs`) |
+| **Run the day** | starts or pauses the clock |
+| **Hold to see before** | the sky from before its last change, in the picture for as long as the button or Space is down (`App::sky_before`). Its tooltip says which: "Rain, 18:50". The level keeps its own. It is off with no change to look behind, and when the level had the sky it was built with |
+
+It shows the sky and its light. The mist of a level of the disc and the clouds
+with depth stay as they are, as with a card that is pointed at.
+
+In the picture's corner stand the weather, the hour and, while something falls,
+how many places stay dry: "Dry in 14 places". The row **Dry under roofs** has
+the same number. It is a build's own count (`workspace::dry_places`) of the
+level as it was last saved, made on a thread of its own; until it is there the
+row says "Counting". The browser has no such row.
+
+An agent looks from either with `view.camera {from}`, and reads `before` and
+`dry` in `level_sky.state`.
+
 ## Words
 
 `read` knows words and no sentences, and needs no AI. What it does not know it

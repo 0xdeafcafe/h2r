@@ -64,6 +64,7 @@ fn lays(tree: &Path, name: &str, kind: Kind) -> anyhow::Result<()> {
     let loaded = Loaded { package, files: [(source, text)].into() };
     let target = Target { name, scope: workspace::scope_of_bytes(&file).context("no map")? };
     let before = show("before", &file)?;
+    let counted = workspace::dry_places(&mut Map::from_reader(Cursor::new(&file[..]))?, &sky.weather.dry).map_err(anyhow::Error::msg)?;
     let began = Instant::now();
     let built = workspace::build_map_settled(&file[..], &[loaded], &target, &["rain".to_owned()].into(), Some(&mut workspace::assets::Takes(tree.to_owned())));
     let built = built.map_err(anyhow::Error::msg)?;
@@ -75,6 +76,8 @@ fn lays(tree: &Path, name: &str, kind: Kind) -> anyhow::Result<()> {
     ensure!(built.report.skipped.is_empty(), "{:?}", built.report.skipped);
     ensure!(before.len() == after.len(), "it has as many structures as before");
     ensure!(after.iter().any(|has| has.wet > 0), "it falls somewhere");
+    let dry: usize = after.iter().filter(|has| has.wet > 0).map(|has| has.dry).sum();
+    ensure!(counted == dry, "Studio says {counted} dry places and the build has {dry}");
     for (was, now) in before.iter().zip(&after) {
         ensure!(now.clusters == was.clusters, "it has the clusters it had");
         ensure!(now.dry <= 32, "the game reads 32 at the most, and it has {}", now.dry);

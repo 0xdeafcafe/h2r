@@ -40,6 +40,10 @@ pub(super) fn weather(cx: &mut Cx<'_, '_>, dials: &Dials<'_>) -> Vec<Op> {
         let dry = format!("{} of {MAX_DRY}", sky.weather.dry.len());
         let tip = Tip::new("Kept dry", "Places nothing falls in: under a roof, in a cave. An agent puts them down. A build keeps the ground under the level's own roofs dry too");
         crate::ui::screens::world::properties::shown(ui, "sky-dry", tip, &dry);
+        if let Some(dry) = cx.app.sky_dry() {
+            let does = "Places Retail and an original Xbox keep dry: under the level's roofs, and those of \"Kept dry\". Many are joined into as many as the game takes. Counted in the level as it was last saved";
+            crate::ui::screens::world::properties::shown(ui, "sky-roofs", Tip::new("Dry under roofs", does), &dry.said());
+        }
     }
     if changed {
         asked.push(Op::Weather { weather: next });

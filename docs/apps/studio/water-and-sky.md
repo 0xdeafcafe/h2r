@@ -431,7 +431,7 @@ With the tool in hand (`crates/apps/studio/src/viewport/sky_tool.rs`):
 |---|---|
 | Click | Picks the nearest thing there, and again the one behind it: pieces, then what is painted, the sun, and the clouds of the level's `clds` tag. The pane goes to its numbers |
 | Shift click, Cmd click | Picks a run of the list, one more |
-| Drag | Turns what **Drag turns** says: the sun, the whole sky but the sun, or what is picked |
+| Drag | Turns what **Drag turns** says: the sun, the whole sky but the sun, or what is picked. The Clouds tab has **From the level** and **From outside** in its place ([the bar](sky-weather.md#the-bar-over-the-picture)) |
 | Shift while dragging | Round, and no higher or lower |
 | Escape while dragging | Puts it back |
 

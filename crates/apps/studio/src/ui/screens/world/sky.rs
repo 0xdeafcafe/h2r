@@ -38,9 +38,11 @@ use super::day::{Day as Rows, TALL, Whose};
 use super::hand::Hand;
 use super::{fog, land, mode, properties::shown};
 use crate::app::App;
+use crate::app::environment::level_roofs::Dry;
 use crate::app::environment::level_sky::Built;
 use crate::app::environment::{self as env, CycleKind, PERIOD_MAX};
 use crate::app::level_tab::LevelTab;
+use crate::app::sky_from::From;
 use crate::app::sky_list::{Item, Press, SkyAction, SkyTab, Turns};
 use crate::app::world_tool::WorldTool;
 #[cfg(feature = "native")]
@@ -176,6 +178,8 @@ pub(in crate::ui::screens) struct Sky {
     weather: weather::Desk,
     /// What the bar under the picture says of the clouds.
     clouds_said: Option<String>,
+    /// And of the roofs nothing falls under.
+    dry: Option<Dry>,
     #[cfg(feature = "native")]
     air: game::Air,
 }
@@ -204,6 +208,7 @@ impl Default for Sky {
             sun_angles: None,
             weather: Default::default(),
             clouds_said: None,
+            dry: None,
             #[cfg(feature = "native")]
             air: Default::default(),
         }
@@ -211,6 +216,23 @@ impl Default for Sky {
 }
 
 impl Sky {
+    /// Whether the picture looks up from the level or in from outside.
+    fn looked_at_from(&mut self, cx: &mut Cx<'_, '_>) {
+        let names = From::ALL.map(From::name);
+        let tips = [
+            "Puts the picture back where it was in the level, or at a player start, looking up",
+            "Moves the picture out, until the whole level is in it with the sky over it",
+        ];
+        let stops = From::ALL.map(|from| cx.app.sky_from_off(from));
+        let now = cx.app.sky_from().map_or(0, |from| from as usize);
+        if let Some(n) = tabs::segmented_all(cx.ui, &names, &tips, &stops, "sky-from", now)
+            && n != now
+        {
+            let done = cx.app.sky_look_from(From::ALL[n]).map_err(str::to_owned);
+            self.told(done);
+        }
+    }
+
     /// The same for the Skybox screen: what that has places of its own for is
     /// left out.
     pub(in crate::ui::screens) fn beside_the_list() -> Self {
@@ -1037,42 +1059,7 @@ impl Hand for Sky {
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let off = held(cx.app).or((!cx.app.session.is_open()).then_some("Open a level first"));
-        bar::word(ui, "Drag turns");
-        let moon = cx.app.level_sky().and_then(|sky| moon_layer(sky, cx.app.sky_picked().lead())).map(str::to_owned);
-        let now = cx.app.sky_list.turns;
-        let picked_moon =
-            moon.as_deref().is_some_and(|id| cx.app.sky_picked().all().len() == 1 && cx.app.sky_picked().lead().and_then(Item::layer) == Some(id));
-        let selected = match now {
-            Turns::Sky => 0,
-            Turns::Sun => 1,
-            Turns::Picked if picked_moon => 2,
-            Turns::Picked => 3,
-        };
-        let picked = (cx.app.sky_picked().lead().is_some() && !picked_moon) || selected == 3;
-        let names = ["Sky", "Sun", "Moon", "Picked"];
-        let tips = ["Turns the whole sky", "Turns the sun", "Turns the moon", "Turns the selected layers"];
-        let stops = [
-            cx.app.sky_turns_off(Turns::Sky),
-            cx.app.sky_turns_off(Turns::Sun),
-            moon.is_none().then_some("Choose a sky with a moon layer first"),
-            cx.app.sky_turns_off(Turns::Picked),
-        ];
-        let n = if picked { names.len() } else { names.len() - 1 };
-        bar::next(ui);
-        if let Some(n) = tabs::segmented_all(ui, &names[..n], &tips[..n], &stops[..n], "sky-turns", selected)
-            && n != selected
-        {
-            cx.app.sky_list.turns = match n {
-                0 => Turns::Sky,
-                1 => Turns::Sun,
-                _ => Turns::Picked,
-            };
-            if n == 2
-                && let Some(id) = moon
-            {
-                cx.app.sky_press(&Item::Layer(id), Press::One);
-            }
-        }
+        if cx.app.sky_list.tab == SkyTab::Clouds { self.looked_at_from(cx) } else { drag_turns(cx) }
         bar::gap(ui);
         let runs = cx.app.pairing.environment.playing();
         let label = if runs { "Pause the day" } else { "Run the day" };
@@ -1082,6 +1069,8 @@ impl Hand for Sky {
             let done = env::set_playing(cx.app, !runs).map(drop);
             self.told(done);
         }
+        bar::gap(ui);
+        before(cx);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -1105,6 +1094,7 @@ impl Hand for Sky {
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         self.clouds_said = if cx.app.session.is_open() && cx.app.sky_list.tab == SkyTab::Clouds { cx.app.clouds_said() } else { None };
+        self.dry = if cx.app.sky_list.tab == SkyTab::Weather { cx.app.sky_dry() } else { None };
         self.sun_angles =
             if cx.app.session.is_open() { crate::app::sky_pick::lights(cx.app, Instant::now()).map(|lights| sky_edit::angles(lights.sun)) } else { None };
     }
@@ -1116,7 +1106,11 @@ impl Hand for Sky {
             SkyTab::Clouds => return Some(("Clouds".to_owned(), format!("{}   {time}", self.clouds_said.as_deref().unwrap_or("None")))),
             SkyTab::Weather => {
                 if let Some(now) = app.weather_now() {
-                    return Some((now.weather.name().to_owned(), time));
+                    let said = match &self.dry {
+                        Some(Dry::Places(n)) => format!("{time}   Dry in {n} place{}", if *n == 1 { "" } else { "s" }),
+                        _ => time,
+                    };
+                    return Some((now.weather.name().to_owned(), said));
                 }
             }
             SkyTab::Sky | SkyTab::Air => {}
@@ -1144,6 +1138,60 @@ impl Hand for Sky {
         }
         .to_owned();
         Status { hint, cells: Vec::new() }
+    }
+}
+
+/// What a drag in the picture turns.
+fn drag_turns(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    bar::word(ui, "Drag turns");
+    let moon = cx.app.level_sky().and_then(|sky| moon_layer(sky, cx.app.sky_picked().lead())).map(str::to_owned);
+    let now = cx.app.sky_list.turns;
+    let picked_moon =
+        moon.as_deref().is_some_and(|id| cx.app.sky_picked().all().len() == 1 && cx.app.sky_picked().lead().and_then(Item::layer) == Some(id));
+    let selected = match now {
+        Turns::Sky => 0,
+        Turns::Sun => 1,
+        Turns::Picked if picked_moon => 2,
+        Turns::Picked => 3,
+    };
+    let picked = (cx.app.sky_picked().lead().is_some() && !picked_moon) || selected == 3;
+    let names = ["Sky", "Sun", "Moon", "Picked"];
+    let tips = ["Turns the whole sky", "Turns the sun", "Turns the moon", "Turns the selected layers"];
+    let stops = [
+        cx.app.sky_turns_off(Turns::Sky),
+        cx.app.sky_turns_off(Turns::Sun),
+        moon.is_none().then_some("Choose a sky with a moon layer first"),
+        cx.app.sky_turns_off(Turns::Picked),
+    ];
+    let n = if picked { names.len() } else { names.len() - 1 };
+    bar::next(ui);
+    if let Some(n) = tabs::segmented_all(ui, &names[..n], &tips[..n], &stops[..n], "sky-turns", selected)
+        && n != selected
+    {
+        cx.app.sky_list.turns = match n {
+            0 => Turns::Sky,
+            1 => Turns::Sun,
+            _ => Turns::Picked,
+        };
+        if n == 2
+            && let Some(id) = moon
+        {
+            cx.app.sky_press(&Item::Layer(id), Press::One);
+        }
+    }
+}
+
+/// Shows the sky from before its last change for as long as it is held.
+fn before(cx: &mut Cx<'_, '_>) {
+    let was = cx.app.sky_before();
+    let (does, off) = match &was {
+        Ok(was) => (format!("Shows the sky before its last change: {was}. Let go, and the level has its own again"), None),
+        Err(why) => ("Shows the sky before its last change".to_owned(), Some(*why)),
+    };
+    let button = Button::new("sky-before", "Hold to see before", &does).item_label("##sky-before").icon(Icon::Show).tone(Tone::Ghost).off(off);
+    if button.held(cx.ui) {
+        cx.app.sky_before_show();
     }
 }
 

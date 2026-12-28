@@ -241,6 +241,20 @@ fn a_level_keeps_the_weather_it_has_where_it_has_it() {
     assert_eq!(now.dry[0], ([15.0, 5.0, 5.0], 1));
 }
 
+/// The count is the build's own, before one and after it.
+#[test]
+fn the_dry_places_are_counted_as_a_build_lays_them() {
+    let count = |file: &[u8]| dry_places(&mut Map::from_reader(Cursor::new(file)).unwrap(), &[hut()]).unwrap();
+    for rains in [false, true] {
+        let (file, bsp) = level(rains);
+        let mut sky = rain(0.5);
+        sky.weather.dry = vec![hut()];
+        let built = laid(&file, &sky);
+        let has = lies(&built.bytes, bsp).dry.len();
+        assert_eq!((count(&file), count(&built.bytes)), (has, has), "with its own: {rains}");
+    }
+}
+
 #[test]
 fn a_document_with_no_weather_changes_nothing() {
     let (file, _) = level(true);

@@ -18,12 +18,15 @@
 //! dry; the document's dry places are added. A document with no weather leaves
 //! the level as it is.
 
+use std::io::{Read, Seek};
+
 use level_weather::fall::{PARTICLES, PLATES};
 use level_weather::outside::{Cluster, Face};
 use level_weather::{Carried, Falling, Legacy, MOST, Place, carried, goes, now as falling};
 use map::build::{Block, FixupKind, TagSet};
-use map::{FourCC, TagId};
+use map::{FourCC, Map, TagId};
 use sky_edit::Sky;
+use sky_edit::air::Volume;
 use tag_repo_build::build::add_closure;
 use tags::collision::Bsp;
 use tags::geometry::TagView;
@@ -98,6 +101,41 @@ pub(crate) fn lay(cx: &mut Cx<'_>, sky: &Sky) -> Result<(), String> {
         }
         None => cx.add_tag(&key, root).map(drop),
     }
+}
+
+/// How many dry places a build gives `map` when something falls in it, with
+/// `also` the document's own: those under its roofs, or the ones it came with
+/// where it has weather of its own. No structure has more than the game takes.
+pub fn dry_places<R: Read + Seek>(map: &mut Map<R>, also: &[Volume]) -> Result<usize, String> {
+    let said = |e: tags::Error| e.to_string();
+    let of = |map: &Map<R>, group: FourCC| -> Vec<TagId> { map.tags().iter().filter(|t| t.group == group).map(|t| t.id).collect() };
+    // Its last row of weather is the document's, from an earlier build.
+    let ours = usize::from(!of(map, FourCC(carried::GROUP)).is_empty());
+    let mut all = 0;
+    for id in of(map, FourCC(*b"sbsp")) {
+        let at = map.tag(id).map_err(|e| e.to_string())?.location.ok_or("a structure of the level is not in its file")?.address;
+        let bytes = tags::decorators::read_bsp(map, id).map_err(said)?;
+        let view = TagView::new(&bytes, at);
+        let root = view.at(0, CLUSTERS + 8).map_err(said)?;
+        // Counts alone: a build may have put the lists elsewhere.
+        let count = |field: usize| u32::from_le_bytes(root[field..field + 4].try_into().expect("four bytes")) as usize;
+        let clusters = view.block(root, CLUSTERS, CLUSTER).map_err(said)?;
+        let named = |c: &[u8]| usize::try_from(i16::from_le_bytes([c[WEATHER], c[WEATHER + 1]])).is_ok_and(|n| n < count(PALETTE));
+        let rains = count(PALETTE) > ours && clusters.iter().any(|c| named(c));
+        if rains && ours > 0 {
+            all += count(POLYHEDRA);
+            continue;
+        }
+        let faces = if rains { Vec::new() } else { faces(&view).map_err(said)? };
+        let rooms: Vec<Cluster> = clusters.iter().map(|c| room(c)).collect();
+        let level = level_weather::outside::Level::new(&faces, &rooms);
+        if rains {
+            all += (count(POLYHEDRA) + level.dry(also).places.len()).min(MOST);
+        } else if level.outside().contains(&true) {
+            all += level.dry(also).places.len();
+        }
+    }
+    Ok(all)
 }
 
 /// Lays it as Halo 2's own weather, and answers what the map has of it.

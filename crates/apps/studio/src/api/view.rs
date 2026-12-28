@@ -20,6 +20,7 @@ use super::params::vec3;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::app::sky_from::From;
 use crate::app::object_light::{Brightness, checked_brightness};
 use crate::app::object_lights::Light as ObjectLight;
 use crate::viewport::StageAction;
@@ -174,6 +175,10 @@ pub fn camera(app: &mut App, p: &P) -> Reply {
     if p.bool("all")? {
         app.perform(Action::FrameAll, false)
             .map_err(super::scenario::refused)?;
+    }
+    if let Some(name) = p.opt_str("from")? {
+        let from = From::ALL.into_iter().find(|from| from.id() == name).ok_or_else(|| err(code::INVALID_PARAMS, "from: level or outside"))?;
+        app.sky_look_from(from).map_err(|why| err(code::REFUSED, why))?;
     }
     apply_camera(app.session.camera_mut(), p)?;
     // A pose given here ends the flight out of the Spartan's head.
