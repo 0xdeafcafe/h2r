@@ -21,7 +21,7 @@ use shader_edit::graph::{Clip, Op, Template};
 use self::disc::Disc;
 use self::preview::Preview;
 use self::sheet::Sheet;
-use super::parts::{on_glass, open_tag};
+use super::parts::{glass_width, on_glass, open_tag};
 use super::tag;
 use crate::app::frame;
 use crate::app::shader::SHAD;
@@ -328,11 +328,7 @@ impl Material {
 
 /// Keep a shared glass label against the edge of a stage or graph.
 fn glass_note(ui: &Ui, area: Area, edge: Stick, id: &str, level: Option<Level>, parts: &[(&str, [f32; 4])]) {
-    // Match the shared label's natural width so its right edge can be anchored.
-    let words: f32 = parts.iter().map(|(words, _)| ui.calc_text_size(words)[0].ceil()).sum();
-    let gaps = 2.0 * space::WORD * parts.len().saturating_sub(1) as f32;
-    let lead = if level.is_some() { size::ICON + space::ICON } else { 0.0 };
-    let wide = words + gaps + lead + 2.0 * space::EDGE;
+    let wide = glass_width(ui, level, parts);
     let label = area.inset(edge, [wide, size::CHIP], Pad::all(space::EDGE));
     label.overlay(ui, |slot| {
         let (at, end) = slot.corners();
