@@ -175,6 +175,7 @@ fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
     publish(1);
     assert_eq!(step(&mut view), Some(1), "a sketch");
     assert!(view.shows(world) && view.catching_up(world));
+    assert!(view.sketch_ready(world) && !view.rests(world));
     assert_eq!((&view.json(world)["state"], &view.json(world)["reading"]), (&json!("ready"), &json!(true)));
     assert_eq!(view.edits_json(world)["state"], "shown", "nothing was edited");
 
@@ -195,6 +196,7 @@ fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
     view.said.opened = Some((world, Ok(Opens { first: 1, last: 2 })));
     view.said.status.serial = 2;
     assert!(view.shows(world), "the earlier copy can stay visible");
+    assert!(!view.sketch_ready(world), "the previous copy is not the new sketch");
     assert!(!view.settled_frame(world, 2), "it cannot stand in for the edit");
 }
 
