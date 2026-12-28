@@ -94,6 +94,15 @@ pub fn input_name(n: u8) -> Option<&'static str> {
 }
 
 impl HudState {
+    /// Studio opens on a player with a shield and a working motion sensor.
+    /// Word A bit 0 is always set by `walk::state_words`. Coagulation's
+    /// player HUD tests 0x1000 for both shield layers, 0x0800 for the
+    /// sensor and 0x0400 for binoculars. Keep these conditions editable.
+    /// The ungated default remains available to layout and inventory tools.
+    pub fn playing() -> Self {
+        Self { gate: true, words: [0x1801, 0, 0, 0], ..Self::default() }
+    }
+
     /// Input `n`'s value (E `0x13ad48`) and where it came from.
     pub fn input(&self, n: u8) -> (f32, Source) {
         if let Some(v) = self.inputs.get(&n) {
@@ -109,6 +118,13 @@ impl HudState {
             0x31 => self.heat,
             0x36 => f32::from(self.rounds_loaded) / f32::from(self.magazine.max(1)),
             0x38 => self.battery,
+            // A still at the start of the HUD clock. The pulse uses the
+            // same clock while the shield is low (walk::inputs, 0x16).
+            2 | 0x12 | 0x35 | 0x37 => return (0.0, Source::Unknown),
+            0x16 => return (if self.shield < 0.2 { self.input(2).0 } else { 0.0 }, Source::Unknown),
+            0x30 => return (f32::from(self.rounds_loaded), Source::Unknown),
+            0x32 => return (self.battery * 100.0, Source::Unknown),
+            0x33 => return (f32::from(self.rounds_reserve), Source::Unknown),
             _ => return (1.0, Source::Unknown),
         };
         (v, Source::Known(input_name(n).unwrap_or("")))
@@ -117,20 +133,48 @@ impl HudState {
     /// The gate's four words: [`HudState::words`] with the bits the state
     /// sets. Word A: `0x04` the frag grenade selected, `0x08` the plasma
     /// grenade (V: retail `ui\hud\masterchief`'s grenade widgets and
-    /// counts show on exactly these); `0x40` not zoomed (V: the retail
-    /// scope masks hide on it and show only zoomed; its meaning is read
-    /// from them, not from the code that sets it).
+    /// counts show on exactly these). With the gate on, use the empty
+    /// slot and first zoom level of `hud_kit_core::walk::state_words`
+    /// unless the second zoom level is selected in Conditions.
     pub fn masks(&self) -> [u16; 4] {
         let mut w = self.words;
         w[0] &= !(0x04 | 0x08 | 0x40);
-        w[0] |= match self.grenade {
-            Grenade::Frag => 0x04,
-            Grenade::Plasma => 0x08,
-        };
+        if self.gate && (self.frags == 0 && self.plasmas == 0 || w[0] & 2 != 0) {
+            w[0] |= 2;
+        } else {
+            w[0] |= match self.grenade {
+                Grenade::Frag => 0x04,
+                Grenade::Plasma => 0x08,
+            };
+        }
         if !self.zoomed {
             w[0] |= 0x40;
+        } else if self.gate && w[0] & 0x100 == 0 {
+            w[0] |= 0x80;
         }
         w
+    }
+
+    /// The selected weapon's slot and thresholds apply only to the
+    /// weapon definition, never to the player HUD drawn with it.
+    pub(crate) fn visible(&self, state: &[u8], mut words: [u16; 4], weapon: bool) -> bool {
+        if !self.gate {
+            return true;
+        }
+        let record = weapon.then(|| {
+            if words[2] & 7 == 0 {
+                words[2] |= 1;
+            }
+            if self.battery <= 0.0 || (self.magazine != 0 && self.rounds_loaded == 0 && self.rounds_reserve == 0) {
+                words[2] |= 0x80;
+            }
+            GateRecord {
+                at_10: 1.0 - self.battery,
+                at_06: self.rounds_loaded as i16,
+                at_08: self.rounds_reserve as i16,
+            }
+        });
+        shown_as_engine(state, words, record)
     }
 }
 
@@ -141,9 +185,9 @@ impl HudState {
 /// `0x10`, `0x20` from the weapon's state, `0x13ac8f`..`0x13acd3`; the
 /// preview takes word C as given.)
 pub fn shown(state: &[u8], words: [u16; 4]) -> bool {
-    let w = |i: usize| u16::from_le_bytes([state[2 * i], state[2 * i + 1]]);
-    let any = |base: usize| (0..4).any(|i| w(base + i) & words[i] != 0);
-    any(0) && !any(4)
+    use hud_kit_core::walk;
+    let [a, b, c, d] = words;
+    walk::gate(state, &walk::Words { a, b, c, d, weapon: None }, &[])
 }
 
 /// The record the engine hands its gate in ECX (`0x13a050` writes it for

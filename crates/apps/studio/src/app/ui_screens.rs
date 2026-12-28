@@ -665,7 +665,7 @@ impl UiScreens {
             let pick = self.pick.clone()?;
             let shot = self.drawn(("a screen unchanged", 0), |s| match pick {
                 Pick::Native { state, .. } => edit::ours::with_docs(&files, || s.draw_native_with(&state)),
-                Pick::Retail { tag, sample } => s.draw_retail_with(&tag, sample.as_deref(), &preview::RetailEdits::default()),
+                Pick::Retail { tag, sample } => s.draw_retail_words(&tag, sample.as_deref(), &preview::RetailEdits::default(), &inspect::Typed::new()),
             });
             self.before = shot.and_then(Result::ok).map(|shot| (files, shot));
         }
@@ -759,20 +759,24 @@ impl UiScreens {
     }
 
     fn draw_retail_with(&mut self, tag: &str, sample: Option<&str>, edits: &preview::RetailEdits) -> Result<Shot> {
+        let typed = self.typed_in(tag);
+        self.draw_retail_words(tag, sample, edits, &typed)
+    }
+
+    fn draw_retail_words(&mut self, tag: &str, sample: Option<&str>, edits: &preview::RetailEdits, typed: &inspect::Typed) -> Result<Shot> {
         let (rev, say) = (self.rev, self.say);
         let scene = self.scene_pictures();
-        let typed = self.typed_in(tag);
         let d = self.disc_of(tag).context("retail screens need the disc")?;
         d.set_say(say);
         let r = edit::retail_pick(tag, sample);
-        let edits = &inspect::over_typed(d, &r, edits, &typed, say)?;
+        let edits = &inspect::over_typed(d, &r, edits, typed, say)?;
         let canvas = match &scene {
             Some(scene) => d.render_retail_scene(&r, edits, scene)?,
             None => d.render_retail_edited(&r, edits)?,
         };
         let retail_view = d.retail_view_edited(&r, edits)?;
         // The text of a piece on its way is where it is at rest.
-        let findings = if edits.poses.is_empty() { inspect::games(d, &retail_view) } else { Vec::new() };
+        let findings = if edits.poses.is_empty() { inspect::retail_checks(d, &r, edits, &retail_view)? } else { Vec::new() };
         Ok(Shot {
             canvas,
             view: None,

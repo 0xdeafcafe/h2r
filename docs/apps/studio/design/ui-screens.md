@@ -4,6 +4,11 @@ Status: Built.
 Code: `crates/apps/studio/src/ui/screens/menus/shelf.rs` (`Shelf`), `crates/apps/studio/src/ui/screens/menus/pictures.rs` (the small pictures), `crates/apps/studio/src/ui/screens/menus/tree.rs` (the list), `crates/apps/studio/src/ui/screens/menus/about.rs` (Properties), `crates/apps/studio/src/app/menus/seen.rs` (`App::menus_seen`, the large one), `crates/apps/studio/src/app/ui_screens.rs` (the state), `crates/apps/studio/src/app/ui_screens/gallery.rs` (the pictures' drawing).
 Switch: none.
 
+For Settings, the preview fills the two rows from the disc's player profile
+and game variant strings. Text blocks with flag 3 set use font 1, the scale
+from the shared interface settings and no shadow. The scale applies to
+glyphs, advances and line fitting while the text box keeps its original size.
+
 ```text
  [Flow|Screens|Design] | New | Open | Main menu
 +-------------------+  +------------------------------------------+  +----------------------+

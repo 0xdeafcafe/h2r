@@ -77,6 +77,7 @@ struct Added<'a> {
     strings: &'a BTreeMap<u32, String>,
     st: &'a HudState,
     said: BTreeMap<u32, String>,
+    weapons: Vec<bool>,
 }
 
 /// Whether the game puts a value where the string `name` stands.
@@ -85,6 +86,10 @@ fn is_value(name: &str) -> bool {
 }
 
 impl Answers for Added<'_> {
+    fn weapon(&self, hud: usize) -> bool {
+        self.weapons[hud]
+    }
+
     fn text(&self, _hud: usize, w: &Widget) -> Option<String> {
         // A number and the player's name are not its string's.
         if w.flags() & 9 == 0
@@ -433,7 +438,7 @@ impl HudSession {
             }
         };
         let said = said(&self.map, &huds, self.tables.as_ref(), &self.typed, &self.strings, self.say);
-        let added = Added { strings: &self.strings, st, said };
+        let added = Added { strings: &self.strings, st, said, weapons: self.weapons(&huds) };
         Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
     }
 
@@ -452,8 +457,14 @@ impl HudSession {
         huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
         let none = BTreeMap::new();
         let said = said(&self.map, &huds, self.tables.as_ref(), &Typed::new(), &none, self.say);
-        let added = Added { strings: &none, st, said };
+        let added = Added { strings: &none, st, said, weapons: self.weapons(&huds) };
         Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
+    }
+
+    fn weapons(&self, huds: &[&Hud]) -> Vec<bool> {
+        huds.iter().map(|h| {
+            self.entry(h.id).is_some_and(|entry| entry.owners.iter().any(|o| &o.group.0 == b"weap"))
+        }).collect()
     }
 
     /// Tag `id`'s name.

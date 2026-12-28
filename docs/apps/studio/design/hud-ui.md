@@ -81,6 +81,10 @@ one shown has not ([Faults in red](#faults-in-red)).
 | A language with texts and no font | A line under the bar says so. Letters it lacks are boxes |
 | A language the disc has no words in | The texts stay in English, and the line says so |
 
+The Settings sample reads Player Profiles and Game Variants from the menu's
+string table. Its picture and checks use the same caption font and scale as
+the game ([Font ids](../../../extensions/game/ui-screens.md#font-ids)).
+
 A double press on a text, or Return, types over it in the picture. The words go to
 its string in the language shown, wherever that string is drawn, as a draft that
 Save writes ([strings.md](strings.md#what-is-typed)). A text of a screen of ours is
@@ -97,7 +101,12 @@ level's HUD: the one last shown, else the player's
 tab, so its Undo, its save and its history are the tag's
 (`App::hud_level`, `App::open_page`).
 
-**HUD**, in the list at the left, has every one there is.
+**HUD**, in the list at the left, has every one there is. Without a level or a
+map opened in this pane, asking to design a disc HUD selects it in Screens.
+The picture explains that it needs a level. **Open a level** or Return goes
+to Home. The HUD is picked but no document is open. A different pick clears
+that message. A preview never keeps an image from a different screen while
+its replacement loads.
 
 | Rows | A press |
 |---|---|
@@ -178,19 +187,10 @@ loads (`App::menu_scene_step`), and says so on the picture until it is whole.
 by side, and a HUD in each as one player, two and four see it. It is the drawing as
 it is **Now**.
 
-```text
-+---------- 4:3 -----------+ +- 4:3, two players -------+
-| shield            radar  | +--------------------------+
-|                          | +- four ------+
-|                   rounds | +-------------+
-+--------------------------+
-+-------------- 16:9 --------------+ +- 16:9, two players -------------+
-| shield                    radar  | +---------------------------------+
-|                                  | +- four ----------+
-|                           rounds | +-----------------+
-+----------------------------------+
-  21:9, and the others, under it
-```
+For a HUD each window has one row. The columns line up across rows,
+from full screen to half and quarter screen. A menu takes the whole screen,
+so its windows sit two to a row. Captions sit below their pictures, including
+the name of the safe area when only one picture is shown.
 
 | In it | Is |
 |---|---|
@@ -250,7 +250,7 @@ that meet. The findings are the kit's for a menu (`ui_kit::findings`,
 |---|---|
 | A press on a mark | Picks the piece and offers what puts it right: moved, made smaller, over more lines, or other words. Each was tried before it is offered |
 | In **Checks** | The first of those is the row's link |
-| What the game shipped with | A note and no mark. Words cut off and letters missing are marked all the same |
+| What the game shipped with | A note and no mark. A disc menu compares the same sample and language with the unedited disc, including how far words run over and which letters are missing. The HUD keeps its word warnings |
 
 The other languages, split screens and window sizes are looked at one a frame
 while nothing is dragged (`app/menus/elsewhere.rs`). One with a fault the picture
@@ -284,6 +284,11 @@ rest**.
 
 **Again and again** starts it over, **Speed** is 0.25 to 2 times, and a line's **This
 one alone** leaves the others at rest.
+
+The disc preview plays even if its map is closed. **Open main menu map**
+opens the selected screen in its map for editing. A screen shared by levels
+offers **Open a level** instead. Tab to the button and press Return. Opening
+the map refreshes edit access even if the picture stays the same.
 
 ## Play
 
@@ -591,7 +596,7 @@ team: the colours a team gives it are worked out by its material.
 | A package's HUD | Its file is kept in the browser. **Download** in the bar gives it |
 | Make | Its menu says that picture sources need the desktop app |
 | Parts of a HUD | Those ick comes with. None is made |
-| While the disc is read | The picture of before stays, or it says that it is on its way |
+| While the disc is read | The same screen can keep its previous pose. A different screen gets a loading message |
 
 ## Keyboard
 
@@ -618,7 +623,7 @@ team: the colours a team gives it are worked out by its material.
 
 | For | Calls |
 |---|---|
-| The page | `menus.read`, `menus.set` (the view, the size, the language, the words, the moment, measure, layers), `menus.list` |
+| The page | `menus.read`, `menus.set` (the view, the size, the language, the words, the moment, measure, layers), `menus.list`. When given together the explicit screen wins over the selection remembered on leaving Design |
 | Words | `menus.texts`, `menus.type` |
 | Its large picture, at the size and in the words set | `menus.render` |
 | Movement, Play | `menus.motion`, `menus.track`, `menus.press` |

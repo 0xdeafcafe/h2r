@@ -9,7 +9,7 @@ use anyhow::{Context as _, Result};
 use tags::say::Say;
 
 use super::{Pick, UiScreens, edit, over_words};
-use crate::app::pieces::{Check, as_shipped, of_found};
+use crate::app::pieces::{Check, of_found};
 use crate::app::screen_kit::ui_kit::findings::{self, StateReport};
 use crate::app::screen_kit::ui_kit::layout::Rules;
 use crate::app::screen_kit::ui_kit::preview::{Canvas, Disc, From, Retail, RetailEdits, inspect, words};
@@ -17,7 +17,7 @@ use crate::app::screen_kit::ui_kit::spec::{self, ScreenSpec};
 use crate::app::screen_kit::ui_kit::view::{Kind, View, Widget};
 
 /// The words typed over a map's tables, by their string.
-type Typed = BTreeMap<u32, [Option<String>; 9]>;
+pub(super) type Typed = BTreeMap<u32, [Option<String>; 9]>;
 
 /// A screen of ours in the words of `say`, and what its checks find.
 pub(super) fn ours(from: &From<'_>, spec: &ScreenSpec, state: &str, say: Say) -> Result<(View, StateReport)> {
@@ -30,9 +30,45 @@ pub(super) fn ours(from: &From<'_>, spec: &ScreenSpec, state: &str, say: Say) ->
 /// What the checks find of `view`, a screen of the game's own. The rules of
 /// ours that are of its looks are not the game's: its have a place and a
 /// distance, or are of its words.
-pub(super) fn games(d: &Disc, view: &View) -> Vec<Check> {
+fn games(d: &Disc, view: &View) -> Vec<Check> {
     let report = findings::of_view(&d.broken(view), d, Rules::default(), d.faults(view, true));
     report.findings.iter().filter(|f| f.check == "words" || f.past.is_some()).map(of_found).collect()
+}
+
+/// Compare like for like, including sample, pane and language. A longer
+/// overrun or a different missing letter on the same piece is a new issue.
+fn note_unchanged(now: &mut [Check], before: &[Check]) {
+    for issue in now {
+        if before.iter().any(|old| old.same(issue) && old.past == issue.past && old.text == issue.text) {
+            issue.warning = false;
+        }
+    }
+}
+
+#[test]
+fn disc_words_are_notes_but_changed_overruns_and_missing_letters_are_marked() {
+    let problem = |kind: &str, text: &str| Check {
+        warning: true, kind: kind.into(), text: text.into(), pieces: vec!["text.1".into()],
+        at: Some([0.0; 4]), ..Check::default()
+    };
+    let before = [problem("cut_off", "6 px"), problem("no_glyph", "x")];
+    let mut now = before.to_vec();
+    now.extend([problem("cut_off", "12 px"), problem("no_glyph", "y")]);
+    note_unchanged(&mut now, &before);
+    assert_eq!(now.iter().map(Check::marked).collect::<Vec<_>>(), [false, false, true, true]);
+}
+
+pub(super) fn retail_checks(d: &Disc, r: &Retail<'_>, edits: &RetailEdits, view: &View) -> Result<Vec<Check>> {
+    let mut found = games(d, view);
+    if edits.is_empty() {
+        for issue in &mut found {
+            issue.warning = false;
+        }
+    } else if !found.is_empty() {
+        let before = d.retail_view_edited(r, &RetailEdits::default())?;
+        note_unchanged(&mut found, &games(d, &before));
+    }
+    Ok(found)
 }
 
 /// `edits` with the words typed over the tables', as `say` says them.
@@ -87,9 +123,10 @@ impl UiScreens {
     /// The words of `w`, a piece of the screen shown, over as many lines as
     /// they take at its width.
     pub fn broken_over(&mut self, w: &Widget) -> Option<String> {
-        let Kind::Text { text, font, .. } = &w.kind else { return None };
+        let Kind::Text { text, font, caption_scale, .. } = &w.kind else { return None };
         let text = text.replace('\n', " ");
-        self.apart("a text of a screen", |_, from| spec::wrap(&text, w.rect().width(), &|t| from.source().width(*font, t)).join("\n"))
+        let room = (w.rect().width() as f32 / caption_scale.unwrap_or(1.0)).ceil() as i32;
+        self.apart("a text of a screen", |_, from| spec::wrap(&text, room, &|t| from.source().width(*font, t)).join("\n"))
     }
 
     /// What the checks find of the screen shown in the words of `say`,
@@ -113,8 +150,9 @@ impl UiScreens {
                     let d = s.disc_of(&tag).context("retail screens need the disc")?;
                     let r = edit::retail_pick(&tag, sample.as_deref());
                     d.set_say(say);
-                    let of = |edits: &RetailEdits, typed: &Typed| Ok::<_, anyhow::Error>(games(d, &d.retail_view_edited(&r, &over_typed(d, &r, edits, typed, say)?)?));
-                    let found = of(&edits, &typed).and_then(|now| Ok(as_shipped(now, &of(&RetailEdits::default(), &Typed::new())?)));
+                    let found = over_typed(d, &r, &edits, &typed, say).and_then(|edits| {
+                        retail_checks(d, &r, &edits, &d.retail_view_edited(&r, &edits)?)
+                    });
                     d.set_say(shown);
                     found
                 })

@@ -943,6 +943,7 @@ pub fn dialog_view(
         kind: Kind::Text {
             text,
             font,
+            caption_scale: None,
             justify,
             colour,
         },

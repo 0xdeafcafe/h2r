@@ -43,10 +43,8 @@ impl Disc {
         let mut view = view.clone();
         for w in &mut view.widgets {
             let place = w.rect();
-            let Kind::Text { text, font, .. } = &mut w.kind else { continue };
-            let lines = self.fonts.wrap(*font, text, place.width());
-            let most = self.fonts.lines_drawn(*font, place.height()).max(1);
-            *text = lines.into_iter().take(most).map(|l| l.text).collect::<Vec<_>>().join("\n");
+            let Kind::Text { text, font, caption_scale, .. } = &mut w.kind else { continue };
+            *text = self.fonts.visible_lines(*font, text, place, caption_scale.unwrap_or(1.0));
         }
         view
     }

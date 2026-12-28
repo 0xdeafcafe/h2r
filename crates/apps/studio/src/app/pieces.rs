@@ -249,8 +249,8 @@ pub(crate) fn of_finding(f: &checks::Finding, named: &dyn Fn(usize, WidgetKey) -
     }
 }
 
-/// The game's own faults are not those of the edits: what `was` had already
-/// is no warning. Words are looked at in every language, so theirs stay.
+/// The HUD keeps text warnings in every language. Disc menus compare
+/// the actual words and overruns when building the shot in ui_screens.
 pub(crate) fn as_shipped(mut now: Vec<Check>, was: &[Check]) -> Vec<Check> {
     for check in &mut now {
         if !matches!(check.kind.as_str(), "cut_off" | "no_glyph") && was.iter().any(|w| w.same(check)) {
@@ -653,10 +653,6 @@ impl App {
                 let was = self.hud.before().map(of).unwrap_or_default();
                 as_shipped(self.hud.shot().map(of).unwrap_or_default(), &was)
             }
-            Front::Menu(_) => {
-                let was = self.ui_screens.before().map(|s| s.findings.clone()).unwrap_or_default();
-                as_shipped(self.ui_screens.shot().map(|s| s.findings.clone()).unwrap_or_default(), &was)
-            }
             _ => self.ui_screens.shot().map(|s| s.findings.clone()).unwrap_or_default(),
         };
         found.extend(more);
@@ -727,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn what_the_game_shipped_with_is_no_warning_but_for_its_words() {
+    fn the_hud_keeps_its_word_warnings() {
         let check = |kind: &str| Check { warning: true, kind: kind.into(), pieces: vec!["text.0".into()], ..Check::default() };
         let was = [check("text_overlap"), check("cut_off")];
         let now = as_shipped(vec![check("text_overlap"), check("cut_off"), check("off_screen")], &was);
