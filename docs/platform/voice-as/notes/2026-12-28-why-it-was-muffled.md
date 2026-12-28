@@ -44,10 +44,13 @@ How to do it again: `1-disc.sh` and `bands.sh` in
 `say` with `clear`, on the same 12 lines (`4-quick.sh`, `8-score.sh`).
 
 - Bands: from 8 to 16 kHz the takes are within 3 dB of her own lines, where
-  there was nothing. From 4 to 8 kHz they are 1 to 5 dB brighter than her.
+  there was nothing. From 4 to 8 kHz they are 0 to 5 dB brighter than her.
 - Likeness by the speaker network stays within 0.03 of the old takes on her
   lines. On the seven of the two actresses it moves both ways, from -0.15 to
   +0.03.
+- On those seven, moments that are voiced in both the line and the take fell
+  from 55 to 95% to 31 to 88%, and five of the seven are lower. It may be heard
+  as roughness.
 - Whisper hears every word of all 12.
 
 Nobody has listened to them.
