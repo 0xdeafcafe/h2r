@@ -130,6 +130,39 @@ pub(in crate::ui) struct Rename {
     why: Option<String>,
 }
 
+#[test]
+fn move_to_package_layout_audit() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::theme::{self, Theme};
+    use crate::ui::kit;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let temp = crate::app::map_cards_tests::Temp::new("move-layout");
+    for palette in [Theme::Dark, Theme::Light] {
+        let _shot = theme::photograph(palette);
+        for width in [1000.0, 1440.0] {
+            let size = [width, 800.0];
+            let Ok(mut h) = Headless::new(size, 1.0) else { return };
+            let mut app = App::new();
+            app.set_data_root(temp.0.join("data"));
+            let mut slot = Some(Move::rows(&app, &app.working_summary().id, Vec::new()));
+            for _ in 0..4 {
+                h.draw(|ui| {
+                    kit::begin_frame(ui);
+                    ui.window("Move host").build(|| assert!(!Move::ask(&mut slot, ui, &mut app)));
+                    kit::end_frame(ui);
+                }).unwrap();
+            }
+            kit::audit::forms().assert_aligned();
+            h.scene.find("##changes-move-find").unwrap();
+            h.scene.find("##changes-move-name").unwrap();
+            let issues: Vec<_> = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+                .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
+                .filter(|f| f.window.contains("###changes-moving")).collect();
+            assert!(issues.is_empty(), "{palette:?} {width}: {issues:?}");
+        }
+    }
+}
+
 impl Rename {
     pub(in crate::ui) fn new(change: ChangeRef) -> Self {
         Self {

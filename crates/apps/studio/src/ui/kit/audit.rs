@@ -65,13 +65,13 @@ pub fn check_empty_kinds(items: &[crate::probe::Item], show_empty: bool) -> Vec<
 /// Start recording this frame's controls (the headless frames,
 /// beside `probe::begin`); the real window never records.
 pub fn begin() {
-    #[cfg(all(test, feature = "native"))]
+    #[cfg(test)]
     FORMS.with_borrow_mut(|a| *a = FormAudit::default());
     DRAWN.with(|d| *d.borrow_mut() = Some(Vec::new()));
     overlay::begin();
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(test)]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FormAudit {
     /// Window, label, label right, allocated field edges and actual group edges.
@@ -79,7 +79,7 @@ pub(crate) struct FormAudit {
     pub errors: Vec<String>,
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(test)]
 impl FormAudit {
     pub(crate) fn assert_aligned(&self) {
         assert!(self.errors.is_empty(), "error on opening: {:?}", self.errors);
@@ -93,22 +93,22 @@ impl FormAudit {
     }
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(test)]
 thread_local! {
     static FORMS: RefCell<FormAudit> = RefCell::new(FormAudit::default());
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(test)]
 pub(super) fn form_row(label: &str, right: f32, edges: [f32; 2], min: [f32; 2], max: [f32; 2]) {
     FORMS.with_borrow_mut(|a| a.rows.push((crate::probe::current_window(), label.into(), right, edges, [min[0], max[0]])));
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(test)]
 pub(super) fn form_error(why: &str) {
     FORMS.with_borrow_mut(|a| a.errors.push(why.into()));
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(test)]
 pub(crate) fn forms() -> FormAudit {
     FORMS.with_borrow(Clone::clone)
 }

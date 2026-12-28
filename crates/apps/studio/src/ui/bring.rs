@@ -5,6 +5,7 @@ use dear_imgui_rs::Ui;
 
 use super::kit::dialog::{Body, Dialog, close_popup_unshown};
 use super::kit::feedback::{self, Level};
+use super::kit::field::Shown;
 use super::kit::tips::{self, Tip};
 use super::kit::{tokens as t, words};
 use crate::app::App;
@@ -52,16 +53,14 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
         let path = b.tag.split_once(':').map_or(b.tag.as_str(), |(_, p)| p);
         let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
         d.form("Tag", |w| {
-            words::paragraph(ui, name, t::TEXT, w);
-            tips::last(ui, &Tip::new("Source tag", &b.tag));
+            Shown::new("bring-tag", Tip::new("Source tag", &b.tag), name, w).show(ui);
         });
         let (label, does, hint) = if b.copy {
             ("New tag path", "Where the copy goes in the package", "")
         } else {
             ("Take it from", "The level to copy the tag from", "The first level that has it")
         };
-        let error = b.preview.as_ref().and_then(|result| result.as_ref().err()).map(String::as_str);
-        if d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, error) {
+        if d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, None) {
             b.preview = None;
         }
         let target = b.package.get_or_insert_with(|| {
@@ -91,8 +90,13 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
             for why in problems {
                 d.form("", |_| d.error(&why));
             }
-        } else if b.preview.is_none() {
-            d.form("Count", |w| words::paragraph(ui, "Check what will be added before writing.", t::DIM, w));
+        } else if let Some(Err(why)) = &b.preview {
+            d.form("Count", |_| d.error(why));
+        } else {
+            d.form("Count", |w| {
+                let info = "Check what will be added before writing.";
+                Shown::new("bring-count", Tip::new("Count", info), info, w).show(ui);
+            });
         }
     });
     let ready = b.preview.as_ref().and_then(|p| p.as_ref().ok()).filter(|p| p.ok());

@@ -1,8 +1,8 @@
 //! The same two columns for modal forms and their docked equivalents.
 use dear_imgui_rs::{Key, Ui};
 
-use super::{Icon, Tip, field, size, space, t, theme, words};
-use super::super::{card, touch::{end_at, fill, line, mid, text, touch}};
+use super::{Icon, Tip, field, size, space, t, theme};
+use super::super::{card, words, touch::{end_at, fill, line, mid, text, touch}};
 
 pub(crate) fn dialog_row<T>(ui: &Ui, label: &str, draw: impl FnOnce(f32) -> T) -> T {
     let [x, y] = ui.cursor_screen_pos();
@@ -19,7 +19,7 @@ pub(crate) fn dialog_row<T>(ui: &Ui, label: &str, draw: impl FnOnce(f32) -> T) -
     // field column and measures all of the field, including its first item.
     let result = super::super::dialog::in_row(|| ui.group(|| draw(width)));
     let bottom = ui.item_rect_max()[1].max(y + h);
-    #[cfg(all(test, feature = "native"))]
+    #[cfg(test)]
     super::super::audit::form_row(label, right, [right + gap, x + room], ui.item_rect_min(), ui.item_rect_max());
     end_at(ui, [x, bottom + space::icon()]);
     result

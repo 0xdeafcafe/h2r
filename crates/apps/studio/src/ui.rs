@@ -1890,7 +1890,7 @@ mod package_dialog_tests {
                     app.patch_state.ask_bring(r"jpt!:invented\test", copy, None);
                     let audit = draw(&mut app, "###bring-dialog");
                     let field = if copy { "New tag path" } else { "Take it from" };
-                    for label in [field, "Saves to"] {
+                    for label in ["Tag", field, "Saves to", "Count"] {
                         let (_, _, _, expected, actual) = audit.rows.iter().find(|r| r.1 == label).unwrap();
                         assert!((actual[1] - expected[1]).abs() <= 1.0, "{label}: {audit:?}");
                     }

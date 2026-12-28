@@ -413,7 +413,7 @@ impl Body<'_> {
     }
 
     pub(crate) fn error(&self, why: &str) {
-        #[cfg(all(test, feature = "native"))]
+        #[cfg(test)]
         super::audit::form_error(why);
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();
