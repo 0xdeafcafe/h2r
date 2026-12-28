@@ -516,6 +516,8 @@ mod tests {
         let mut flock = Flock::default();
         flock.rule(Rule::Middle, false);
         let mut open = false;
+        // The first table frame measures its columns. Click the settled row.
+        draw(&mut h, &mut flock, &mut open);
         draw(&mut h, &mut flock, &mut open);
         click(&mut h, &mut flock, &mut open, "###flock-rule-middle");
         assert!(flock.has(Rule::Middle));

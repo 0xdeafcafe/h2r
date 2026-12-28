@@ -491,6 +491,7 @@ mod tests {
         app.dispatch(Action::LevelPicture);
         h.frame(&mut app, 1.0 / 60.0).unwrap();
         h.frame(&mut app, 1.0 / 60.0).unwrap();
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
         assert!(app.map_picture.framing());
         assert!(h.scene.find("pane-world-picture>###picture-use").is_ok());
         let before = app.picture_facts_held().unwrap().size;

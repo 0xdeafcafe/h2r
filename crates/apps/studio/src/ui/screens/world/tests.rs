@@ -1087,8 +1087,12 @@ fn a_path_is_placed_changed_and_taken_out_from_its_pane() {
         assert!(placed > before);
         press(h, app, "tools-world>##path-new");
         assert!(app.path_tool.id.is_none());
-        press(h, app, "pane-world-level>###path-row-path-1");
-        assert_eq!(app.path_tool.id.as_deref(), Some("path-1"));
+        let id = app.path_tool.placed()[0].id.clone();
+        h.studio.shell.reveal(app, "level");
+        app.filter = id.clone();
+        frames(h, app, 3);
+        press(h, app, &format!("pane-world-level>###path-row-{id}"));
+        assert_eq!(app.path_tool.id.as_deref(), Some(id.as_str()));
         // Upright is one step of Undo, and is written at once.
         press(h, app, &format!("{PATH}>###path-align"));
         press(h, app, "###menu-path-align-1");
