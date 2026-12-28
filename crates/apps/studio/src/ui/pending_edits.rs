@@ -1,7 +1,7 @@
 //! The unsaved-edits dialog that Quit, Restart, another map, a tab's Close
 //! (named in it) and Open show (`app/pending_edits.rs`): one row an edit, each with Save
 //! (where the list can save it) and Review, the reason a row did not save
-//! or could not be reviewed under it, then Cancel, Discard and Save all
+//! or could not be reviewed under it, then Save all, Discard and Cancel
 //! ("Save and close" over one row), which Enter runs.
 //! Drawn inside the open unsaved-changes popup.
 
@@ -12,7 +12,7 @@ use crate::app::pending_edits::{PendingEdit, PendingList};
 use crate::app::{Action, Answer, App, Doc};
 use crate::theme;
 use crate::ui::kit::button::{Button, ButtonKind};
-use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
+use crate::ui::kit::dialog::{Body, Foot};
 use crate::ui::kit::tips;
 
 /// What the held action is, in the dialog's words: a close names the tab
@@ -49,63 +49,63 @@ enum RowPick {
 }
 
 /// The dialog's body; the caller closes the popup once nothing is held.
-pub(super) fn draw(ui: &Ui, app: &mut App) {
+pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
     let Some(list) = app.pending_list().cloned() else {
         return;
     };
     let (what, discard_label) = doing(app, app.pending());
     let discard_label = discard_words(app.pending(), &list, discard_label);
-    let width = crate::ui::kit::dialog::dialog_width(ui, 460.0);
-    let n = list.edits.len();
-    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    words::body(ui, format!("{n} unsaved edit{} would be lost by {what}.", if n == 1 { "" } else { "s" }));
-    words::muted(ui, "Save writes a row here; Review opens it in its editor.");
-    // What this list's saves already wrote: Cancel does not take a written
-    // file back, so the list says so.
-    for receipt in &list.saved {
-        words::coloured(ui, theme::OK, format!("{} Saved {receipt}", theme::icon::CHECK));
-    }
-    drop(wrap);
-    let notes = list.edits.iter().filter(|e| list.failure(e).is_some() || list.review_failure(e).is_some()).count();
-    let rows = list.edits.len() + notes;
-    let labels: Vec<String> = list.edits.iter().map(|e| e.label(app)).collect();
     let mut pick: Option<RowPick> = None;
-    let style = ui.clone_style();
-    // The Save button beside Review: its caption, its padding and the gap.
-    let save_w = theme::caption_width(ui, "Save") + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
-    theme::bounded_list(ui, "##pending-edits", width, theme::row_h(), rows, 10, || {
-        for (i, (edit, label)) in list.edits.iter().zip(&labels).enumerate() {
-            let saves = edit.saves_here();
-            let buttons = theme::caption_width(ui, "Review") + if saves { save_w } else { 0.0 };
-            let room = width - buttons - 32.0;
-            use crate::ui::kit::bar::{self, End};
-            bar::ends(ui, width, buttons + 16.0, |end| match end {
-                End::Left => {
-                    ui.align_text_to_frame_padding();
-                    words::body(ui, crate::ui::kit::overlay::fit_text(ui, label, room.max(40.0)));
-                    if ui.is_item_hovered() {
-                        ui.tooltip_text(label);
-                    }
-                }
-                End::Right => bar::action_group(ui, |row| {
-                    if saves && tips::told(ui, row.ghost("Save", &format!("pending-save-{i}")), "Writes this edit to its file in the package") {
-                        pick = Some(RowPick::Save(edit.clone()));
-                    }
-                    if row.ghost("Review", &format!("pending-review-{i}")) {
-                        pick = Some(RowPick::Review(edit.clone()));
-                    }
-                    if !saves {
-                        tips::says(ui, edit.saved_by().unwrap_or("Saved in its own editor: Review opens it"));
-                    }
-                }),
-            });
-            if let Some(why) = list.failure(edit) {
-                crate::ui::kit::words::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
-            }
-            if let Some(why) = list.review_failure(edit) {
-                crate::ui::kit::words::note(ui, &format!("Review could not open it: {why}"), Some(theme::ERROR));
-            }
+    d.body(|| {
+        let n = list.edits.len();
+        d.ask(&format!("{n} unsaved edit{} would be lost by {what}.", if n == 1 { "" } else { "s" }),
+            "Save writes a row here. Review opens it in its editor.");
+        // What this list's saves already wrote: Cancel does not take a written
+        // file back, so the list says so.
+        for receipt in &list.saved {
+            words::coloured(ui, theme::OK, format!("{} Saved {receipt}", theme::icon::CHECK));
         }
+        let notes = list.edits.iter().filter(|e| list.failure(e).is_some() || list.review_failure(e).is_some()).count();
+        let rows = list.edits.len() + notes;
+        let labels: Vec<String> = list.edits.iter().map(|e| e.label(app)).collect();
+        let style = ui.clone_style();
+        // The Save button beside Review: its caption, its padding and the gap.
+        let save_w = theme::caption_width(ui, "Save") + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
+        d.well("##pending-edits", theme::row_h() * rows as f32, || {
+            let width = d.width();
+            for (i, (edit, label)) in list.edits.iter().zip(&labels).enumerate() {
+                let saves = edit.saves_here();
+                let buttons = theme::caption_width(ui, "Review") + if saves { save_w } else { 0.0 };
+                let room = width - buttons - 32.0;
+                use crate::ui::kit::bar::{self, End};
+                bar::ends(ui, width, buttons + 16.0, |end| match end {
+                    End::Left => {
+                        ui.align_text_to_frame_padding();
+                        words::body(ui, crate::ui::kit::overlay::fit_text(ui, label, room.max(40.0)));
+                        if ui.is_item_hovered() {
+                            ui.tooltip_text(label);
+                        }
+                    }
+                    End::Right => bar::action_group(ui, |row| {
+                        if saves && tips::told(ui, row.ghost("Save", &format!("pending-save-{i}")), "Writes this edit to its file in the package") {
+                            pick = Some(RowPick::Save(edit.clone()));
+                        }
+                        if row.ghost("Review", &format!("pending-review-{i}")) {
+                            pick = Some(RowPick::Review(edit.clone()));
+                        }
+                        if !saves {
+                            tips::says(ui, edit.saved_by().unwrap_or("Saved in its own editor: Review opens it"));
+                        }
+                    }),
+                });
+                if let Some(why) = list.failure(edit) {
+                    crate::ui::kit::words::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
+                }
+                if let Some(why) = list.review_failure(edit) {
+                    crate::ui::kit::words::note(ui, &format!("Review could not open it: {why}"), Some(theme::ERROR));
+                }
+            }
+        });
     });
     if let Some(pick) = pick {
         match pick {
@@ -115,8 +115,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         return;
     }
     let none_save = list.edits.iter().all(|e| !e.saves_here()).then_some("Save these in their editors (Review)");
-    // Cancel, Discard, then the save, which Enter runs when it can
-    // (ringed); Escape is Cancel.
     let save_label = format!("{}###pending-save-all", save_label(list.edits.len(), &discard_label));
     let cancel = Button::from_label("Cancel###pending-cancel", ButtonKind::Ghost)
         .does("Goes back to your work. Nothing is saved or lost");
@@ -124,9 +122,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         .does("Carries on without these edits, which are lost");
     let save = Button::from_label(&save_label, ButtonKind::Primary)
         .does("Writes each edit to its file, then carries on").off(none_save);
-    let on_return = none_save.is_none().then_some(Foot::Does);
-    let buttons = [(Foot::Leaves, cancel), (Foot::Other, discard), (Foot::Does, save)];
-    if let Some(answer) = dialog_foot_buttons(ui, &buttons, on_return, Some(Foot::Leaves)) {
+    if let Some(answer) = d.buttons(&[(Foot::Does, save), (Foot::Other, discard), (Foot::Leaves, cancel)]) {
         app.resolve(match answer {
             Foot::Leaves => Answer::Cancel,
             Foot::Other => Answer::Discard,

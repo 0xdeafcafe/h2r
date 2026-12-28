@@ -22,6 +22,7 @@ pub(crate) enum Foot {
 
 thread_local! {
     // A nested picker saves the enclosing form's request.
+    static CHOICES: std::cell::RefCell<std::collections::HashMap<u32, usize>> = Default::default();
     static FIRST: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
@@ -92,6 +93,10 @@ impl<'a> Dialog<'a> {
 
     pub(crate) fn show(self, ui: &Ui, want: &mut bool, draw: impl FnOnce(&Body<'_>) -> bool) {
         let up = ui.is_popup_open(self.id);
+        let id = ui.get_id(self.id).raw();
+        if !up || !*want {
+            CHOICES.with_borrow_mut(|c| c.remove(&id));
+        }
         if !*want {
             if up {
                 close_popup_unshown(self.id);
@@ -135,12 +140,13 @@ impl<'a> Dialog<'a> {
         let under = covered(ui);
         let close = head(ui, self.title, &bounds);
         let d = Body {
-            ui, bounds, lead: self.lead, under, close, appearing: ui.is_window_appearing(),
+            ui, id, bounds, lead: self.lead, under, close, appearing: ui.is_window_appearing(),
             foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
         };
         let done = draw(&d);
         let cancel = if !d.foot.get() { d.dismiss() } else { d.cancelled() };
         if done || cancel {
+            CHOICES.with_borrow_mut(|c| c.remove(&id));
             ui.close_current_popup();
             *want = false;
         }
@@ -178,6 +184,7 @@ fn head(ui: &Ui, title: &str, bounds: &Layout) -> bool {
 
 pub(crate) struct Body<'a> {
     ui: &'a Ui,
+    id: u32,
     bounds: Layout,
     lead: &'a str,
     under: bool,
@@ -298,6 +305,16 @@ impl Body<'_> {
         field::Search::new(id, hint, self.width()).show(self.ui, value, &mut false).0
     }
 
+    /// A short-lived cursor for lists that have no persistent selection.
+    pub(crate) fn selection(&self, count: usize) -> usize {
+        let at = CHOICES.with_borrow(|c| c.get(&self.id).copied().unwrap_or_default());
+        self.step(at, count)
+    }
+
+    pub(crate) fn select(&self, at: usize) {
+        CHOICES.with_borrow_mut(|c| c.insert(self.id, at));
+    }
+
     /// Move the selection without taking the caret out of the search.
     pub(crate) fn step(&self, at: usize, count: usize) -> usize {
         let ui = self.ui;
@@ -383,6 +400,13 @@ impl Body<'_> {
 
     fn cancelled(&self) -> bool {
         self.close || (!self.blocked() && self.ui.is_key_pressed_with_repeat(Key::Escape, false))
+    }
+
+    pub(crate) fn background(&self, stop: Option<Button<'_>>) -> Option<Foot> {
+        let keep = Button::new("dialog-background", "Carry on behind", "Closes the dialog and lets the work continue").tone(Tone::Primary);
+        let mut buttons = vec![(Foot::Does, keep)];
+        buttons.extend(stop.map(|b| (Foot::Other, b)));
+        self.buttons(&buttons)
     }
 
     pub(crate) fn dismiss(&self) -> bool {

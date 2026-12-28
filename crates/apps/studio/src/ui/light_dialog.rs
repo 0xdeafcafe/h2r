@@ -173,7 +173,7 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep)
     let spacing = ui.clone_style().item_spacing()[1];
     let row = theme::control_h() + spacing;
     let rows: usize = sections.iter().map(|s| s.maps.len() + 1).sum();
-    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
+    let width = ui.content_region_avail()[0].clamp(1.0, WIDTH);
     theme::bounded_list(ui, "##lq-maps", width, row, rows, 12, || {
         let origin = ui.cursor_screen_pos();
         let view = selection::window(ui);
@@ -264,7 +264,7 @@ fn queue_view(ui: &Ui, app: &mut App) -> bool {
         _ => format!("Done: {} baked, {} up to date, {} failed", c[2], c[3], c[4]),
     };
     crate::ui::kit::words::readout(ui, &head, None);
-    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
+    let width = ui.content_region_avail()[0].clamp(1.0, WIDTH);
     bar(ui, f32::from(q.percent()) / 100.0, width, 14.0, theme::ACCENT, Some(format!("{}%", q.percent())));
     ui.spacing();
     let row = ui.text_line_height_with_spacing() + 12.0;

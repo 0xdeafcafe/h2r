@@ -90,7 +90,7 @@ impl App {
             return self.error(why);
         }
         self.xbox.asks = true;
-        if self.xbox.share().is_none() {
+        if matches!(self.xbox.stage, Stage::Over { made: Err(_), .. }) {
             self.xbox.stage = Stage::Offered;
         }
     }
@@ -231,7 +231,7 @@ fn offer(level: Option<u64>) -> String {
         None => "some four times the level's size in memory".to_owned(),
     };
     format!(
-        "The whole level is laid out again for the original Xbox, out of what is saved of it. That takes {takes} while it runs. You see each step, and Cancel stops it. The file is made on this computer and is sent nowhere"
+        "The whole level is laid out again for the original Xbox, out of what is saved of it. That takes {takes} while it runs. You can carry on working or stop it. The file is made on this computer and is sent nowhere"
     )
 }
 
