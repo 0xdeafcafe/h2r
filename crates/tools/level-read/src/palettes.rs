@@ -487,6 +487,8 @@ mod tests {
             maps: &[],
             geometry: true,
             at_once: 1,
+            turn: None,
+            parts: None,
         };
         let found = read(&source, &ask, &|paths| paths.to_vec(), &|done, of, name| {
             steps
