@@ -71,6 +71,9 @@ pub enum EditOwner {
     /// What is decided about the takes, while Motion capture is in front
     /// (`app::mocap`).
     Mocap,
+    /// What is decided about the takes of a face, while My face is in front
+    /// (`app::faces`).
+    Faces,
     /// The strings that are not saved (`app::string_drafts`), or the labels
     /// on the map (`app::map_text`), while the page of either is in front.
     Strings,
@@ -122,6 +125,11 @@ impl App {
         }
         if self.mocap_in_front() {
             return vec![EditOwner::Mocap];
+        }
+        if self.faces_in_front() {
+            // The sound's own steps come after those of its takes.
+            let tag = self.undo_target().map(EditOwner::Doc);
+            return std::iter::once(EditOwner::Faces).chain(tag).collect();
         }
         if self.strings_in_front() {
             // A string table's tab has the tag's own steps after those.
@@ -235,6 +243,7 @@ impl App {
             EditOwner::Model => self.model_can(),
             EditOwner::Vr => (self.vr_desk.can_undo(), self.vr_desk.can_redo()),
             EditOwner::Mocap => self.mocap.edits.can(),
+            EditOwner::Faces => self.faces.doc().map_or((false, false), |d| d.edits.can()),
             EditOwner::Strings if self.map_text.front => self.map_text.can_step(),
             EditOwner::Strings => self.string_drafts.can_step(),
             EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
@@ -293,6 +302,7 @@ impl App {
             || self.match_in_front()
             || self.vr_in_front()
             || self.mocap_in_front()
+            || self.faces_in_front()
             || self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Strings)
             || self.front_doc_unstepped();
         if front.is_some() || own {
@@ -403,6 +413,7 @@ impl App {
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::Vr => "VR".into(),
             EditOwner::Mocap => "Motion capture".into(),
+            EditOwner::Faces => "My face".into(),
             EditOwner::Strings => "Strings".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
             EditOwner::Captures => "Captures".into(),
@@ -460,6 +471,7 @@ impl App {
                 }
             }
             Some(EditOwner::Mocap) => self.mocap_history(undo),
+            Some(EditOwner::Faces) => self.faces_history(undo),
             Some(EditOwner::Strings) => {
                 let done = if self.map_text.front { self.map_text.step(undo) } else { Ok(self.string_drafts.step(undo)) };
                 match done {
@@ -508,7 +520,7 @@ impl App {
             // The page in front, or nothing.
             EditOwner::Model => {}
             // It owns a step only while it is in front.
-            EditOwner::PackageHud | EditOwner::Captures | EditOwner::Strings => {}
+            EditOwner::PackageHud | EditOwner::Captures | EditOwner::Strings | EditOwner::Faces => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver

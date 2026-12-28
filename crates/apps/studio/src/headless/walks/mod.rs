@@ -12,6 +12,7 @@ use crate::app::{App, package_doc};
 use crate::script::{Button, Step};
 
 mod assets;
+mod face;
 mod geometry;
 mod gameplay;
 mod landscape;
@@ -91,6 +92,15 @@ impl Run {
 /// A fatal setup error is a step too. Ordinary failures stay with their
 /// step, so an unavailable control cannot skip the rest of the walk.
 fn walk(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result<()> {
+    walk_with(name, true, body)
+}
+
+/// A walk over made-up content: it asks for no disc.
+fn walk_made_up(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result<()> {
+    walk_with(name, false, body)
+}
+
+fn walk_with(name: &'static str, needs_disc: bool, body: impl FnOnce(&mut Run) -> Result<()>) -> Result<()> {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(!name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'), "bad walk name");
     let dir = std::env::temp_dir().join("studio-walks").join(name);
@@ -105,8 +115,10 @@ fn walk(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result
     let mut run =
         Run { name, dir, data: tempfile::tempdir()?, disc: String::new(), number: 0, lines: Vec::new(), failed: false };
     let setup = || {
-        let disc = cine_shots::disc().context("missing disc/halo2.iso or H2_DISC")?;
-        run.disc = disc.canonicalize()?.to_string_lossy().into_owned();
+        if needs_disc {
+            let disc = cine_shots::disc().context("missing disc/halo2.iso or H2_DISC")?;
+            run.disc = disc.canonicalize()?.to_string_lossy().into_owned();
+        }
         body(&mut run)
     };
     if let Err(e) = setup() {

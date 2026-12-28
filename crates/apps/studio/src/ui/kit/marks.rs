@@ -199,6 +199,22 @@ impl Over {
         }
     }
 
+    /// Points a camera found, joined in their order with a ring round each:
+    /// white, or gold with a dashed line while they are a guess. `closed`
+    /// joins the last to the first.
+    pub(crate) fn landmarks(&self, points: &[[f32; 2]], closed: bool, guess: bool) {
+        let ink = if guess { t::STAGE_GOLD } else { t::TEXT };
+        let ends = points.iter().chain(points.first().filter(|_| closed && points.len() > 2));
+        let line: Vec<_> = ends.map(|p| Some(*p)).collect();
+        self.trace(&line, ink, guess);
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for p in points {
+            dl.add_circle(self.at(*p), JOINT, theme::ink(t::MARK_EDGE)).filled(true).build();
+            dl.add_circle(self.at(*p), JOINT, theme::ink(ink)).thickness(EDGE).build();
+        }
+    }
+
     /// A character's bones, each a long diamond with a ring where it turns:
     /// filled when it is `moved`. `picked` is in the accent, and `near`,
     /// which the pointer is by, is bright.

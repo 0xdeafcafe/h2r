@@ -97,6 +97,8 @@ pub enum Context {
     Clip,
     /// The Lips screen: a line, its words and the mouth that says them.
     Lips,
+    /// My face: a person's own lips on a line.
+    Face,
     /// Motion capture: the camera, the takes and what is made of them.
     Mocap,
     /// A picture.
@@ -123,7 +125,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 54] = [
+    pub const ALL: [Context; 55] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -168,6 +170,7 @@ impl Context {
         Context::Voice,
         Context::Clip,
         Context::Lips,
+        Context::Face,
         Context::Mocap,
         Context::Picture,
         Context::Fonts,
@@ -221,6 +224,7 @@ impl Context {
             | Context::Voice
             | Context::Clip
             | Context::Lips
+            | Context::Face
             | Context::Mocap
             | Context::Picture
             | Context::Fonts
@@ -301,6 +305,7 @@ impl Context {
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
+            Context::Face => "face",
             Context::Mocap => "mocap",
             Context::Picture => "picture",
             Context::Fonts => "fonts",
@@ -361,6 +366,7 @@ impl Context {
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
+            Context::Face => "My face",
             Context::Mocap => "Motion capture",
             Context::Picture => "Picture",
             Context::Fonts => "Fonts",
@@ -1428,6 +1434,24 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F"), X::Lips, "Show all of it"),
     panel(key("Delete"), X::Lips, "Take away the keys picked"),
     panel(key("Escape"), X::Lips, "Let go of the keys, the shape, then the word"),
+    panel(key("3"), X::Lips, "Your own lips on the line"),
+    // My face (`ui::screens::face`).
+    panel(key("1"), X::Face, "You and the character side by side"),
+    panel(key("2"), X::Face, "The character over you"),
+    panel(key("3"), X::Face, "You large, the character small"),
+    panel(key("4"), X::Face, "The character large, you small"),
+    over(panel(key("Space"), X::Face, "Record, stop, or play the take")),
+    panel(key("Escape"), X::Face, "Throw the recording away"),
+    panel(key("Home"), X::Face, "To the start of the take"),
+    panel(key("End"), X::Face, "To the end of the take"),
+    panel(key(","), X::Face, "A tick back"),
+    panel(key("."), X::Face, "A tick on"),
+    panel(key("G"), X::Face, "The next guess"),
+    panel(key("K"), X::Face, "Cut the stretch here"),
+    panel(key("P"), X::Face, "Show the points of your face"),
+    panel(key("M"), X::Face, "Left is right, as in a mirror"),
+    panel(key("T"), X::Face, "Show the line over the picture"),
+    panel(key("Enter"), X::Face, "This guess looks right"),
     // Motion capture (`ui::screens::mocap`).
     panel(key("1"), X::Mocap, "You and the character side by side"),
     panel(key("2"), X::Mocap, "The character over you"),

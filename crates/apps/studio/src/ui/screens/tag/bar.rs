@@ -52,7 +52,13 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
         let sound = matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"snd!");
         let more = if cfg!(feature = "native") || sound { k.views } else { &[] };
         for (n, (lens, words)) in more.iter().skip(1).enumerate() {
-            let does = if *lens == "mouth" { "Shows the words of a line, and the mouth that says them" } else { "Shows how it is held in a headset" };
+            let does = match *lens {
+                "mouth" => "Shows the words of a line, and the mouth that says them",
+                // The browser reads no camera.
+                "face" if cfg!(not(feature = "native")) => continue,
+                "face" => "Puts your own lips on a line, from a camera or a video",
+                _ => "Shows how it is held in a headset",
+            };
             out.insert(at + 1 + n, (*words, does, *lens));
         }
     }

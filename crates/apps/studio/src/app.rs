@@ -31,7 +31,7 @@ pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
 pub mod sound_mouth;
-pub mod face_take;
+pub mod faces;
 pub mod lips;
 pub mod mocap;
 pub mod lipsync;
@@ -1455,8 +1455,9 @@ pub struct App {
     pub(crate) mixes: mixes::Mixes,
     /// The new assets that are open, each a tab with its steps.
     pub(crate) asset_docs: asset_docs::AssetDocs,
+    /// The takes of a person's face on a line (docs/apps/studio/face-page.md).
+    pub(crate) faces: faces::Bench,
     /// The Lips screen's line and what is in hand on it.
-    pub face_take: face_take::Bench,
     pub(crate) lips: lips::Bench,
     /// Motion capture: the camera, the takes and what is made of them.
     pub(crate) mocap: mocap::Bench,
@@ -1890,7 +1891,7 @@ impl App {
             picture_maker_row: Default::default(),
             mixes: mixes::Mixes::default(),
             asset_docs: asset_docs::AssetDocs::default(),
-            face_take: face_take::Bench::default(),
+            faces: faces::Bench::default(),
             lips: lips::Bench::default(),
             mocap: mocap::Bench::default(),
             art_reads: art_reads::ArtReads::default(),

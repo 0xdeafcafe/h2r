@@ -243,7 +243,8 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st: &mu
     let off = ready.is_err().then_some("Pick a take that can be heard");
     let edit_off = off.or(bank.held.as_ref().map(|_| "Open the level that holds this sound to edit it"));
     if !music && bank.held.is_none() && (dialogue || sound::is_dialogue(&bank.info, &bank.rows)) && let Some(id) = id {
-        if lips::switch(ui, 0).is_some() || key(Key::Key2) {
+        let mouth = key(Key::Key2).then_some(1);
+        if let Some(to) = lips::switch(ui, 0).or(mouth) {
             if dialogue {
                 let mut actions = Vec::new();
                 crate::ui::tags::go_to_tag(cx.app, id, &mut actions);
@@ -251,7 +252,7 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st: &mu
             }
             cx.app.lips_follow(id);
             cx.app.lips.show(st.pick);
-            tag::show(cx.app, "mouth");
+            tag::show(cx.app, lips::LENSES[to]);
         }
         bar::gap(ui);
     }

@@ -2,18 +2,14 @@
 //! and the character who does what they do. How they stand is the kit's
 //! ([`two_up`](crate::ui::kit::two_up)).
 
-use std::sync::Arc;
-
 use dear_imgui_rs::{MouseButton, TextureId, Ui};
-use dear_imgui_wgpu::ExternalTextureId;
 use mocap_desk::State;
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::preview::{Acting, Ghost, Piece};
 
+use super::super::live_picture::{Alone, LivePicture};
 use super::super::parts::{glass_width, on_glass, texels};
 use super::act;
 use crate::app::App;
-use crate::app::anim::PoseModel;
 use crate::app::mocap::{Act, From, LINES, Places, SEEN, Step, unseen};
 use crate::app::pose::{Angle, Character, View};
 use crate::ui::kit::button::{Button, Tone};
@@ -32,7 +28,7 @@ use crate::theme;
 use crate::viewport::Gpu;
 
 /// The side of his picture while he stands over the person.
-const OVER: u32 = 1024;
+const OVER: u32 = Alone::SIDE;
 /// A camera's picture, for a take whose pictures are gone.
 const WIDE: f32 = 16.0 / 9.0;
 /// Room round him for his arms, as a share of how tall he is.
@@ -53,23 +49,10 @@ enum Shot {
     Take(u32, usize),
 }
 
-struct Held {
-    shot: Shot,
-    texture: wgpu::Texture,
-    id: ExternalTextureId,
-}
-
-/// He alone, with nothing behind him.
-struct Stands {
-    piece: Arc<Piece>,
-    ghost: Ghost,
-    id: ExternalTextureId,
-    drawn: Option<u64>,
-}
-
 pub(super) struct Pictures {
-    person: Option<Held>,
-    over: Option<Stands>,
+    person: LivePicture<Shot>,
+    /// He alone, with nothing behind him.
+    over: Alone,
     /// Where he is looked at from.
     view: View,
     /// What is framed of whom: him at rest, so that he does not swim as he
@@ -79,7 +62,7 @@ pub(super) struct Pictures {
 
 impl Default for Pictures {
     fn default() -> Self {
-        Self { person: None, over: None, view: View::angle(Angle::Front), framed: None }
+        Self { person: LivePicture::default(), over: Alone::default(), view: View::angle(Angle::Front), framed: None }
     }
 }
 
@@ -145,78 +128,23 @@ impl Pictures {
             bench.taken().map(|t| (t.id, t.at(bench.head), t.pictures.len())).filter(|(_, n, all)| n < all).map(|(id, n, _)| Shot::Take(id, n))
         };
         let Some(shot) = shot else {
-            if let Some(held) = self.person.take() {
-                let _ = gpu.renderer.unregister_external_texture(held.id);
-            }
+            self.person.clear(gpu);
             return None;
         };
-        if self.person.as_ref().is_none_or(|h| h.shot != shot) {
+        if !self.person.is(&shot) {
             match shot {
                 Shot::Live(_) => {
                     let (_, p) = bench.picture.as_ref()?;
-                    self.put(gpu, shot, [p.width, p.height], &p.rgba)?;
+                    self.person.put(gpu, shot, [p.width, p.height], &p.rgba)?;
                 }
                 Shot::Take(_, n) => {
                     let file = bench.taken()?.pictures.get(n)?.clone();
                     let p = image::load_from_memory_with_format(&file, image::ImageFormat::Jpeg).ok()?.to_rgba8();
-                    self.put(gpu, shot, [p.width(), p.height()], &p)?;
+                    self.person.put(gpu, shot, [p.width(), p.height()], &p)?;
                 }
             }
         }
-        let held = self.person.as_ref()?;
-        Some((held.id.texture_id(), held.texture.width() as f32 / held.texture.height().max(1) as f32))
-    }
-
-    fn put(&mut self, gpu: &mut Gpu<'_>, shot: Shot, [w, h]: [u32; 2], rgba: &[u8]) -> Option<()> {
-        if w == 0 || h == 0 || rgba.len() < w as usize * h as usize * 4 {
-            return None;
-        }
-        let extent = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
-        if self.person.as_ref().is_none_or(|p| [p.texture.width(), p.texture.height()] != [w, h]) {
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("motion capture picture"),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                // Dear ImGui takes texels as sRGB-encoded already.
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            let id = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())).ok()?;
-            if let Some(was) = self.person.replace(Held { shot, texture, id }) {
-                let _ = gpu.renderer.unregister_external_texture(was.id);
-            }
-        }
-        let held = self.person.as_mut()?;
-        held.shot = shot;
-        gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &held.texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            rgba,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
-            extent,
-        );
-        Some(())
-    }
-
-    /// Him alone on a clear picture, [`OVER`] a side.
-    fn alone(&mut self, gpu: &mut Gpu<'_>, model: &PoseModel, mark: u64, camera: &Camera) -> Option<TextureId> {
-        if self.over.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.piece, &model.piece)) {
-            if let Some(was) = self.over.take() {
-                let _ = gpu.renderer.unregister_external_texture(was.id);
-            }
-            let ghost = Ghost::new(gpu.device, gpu.queue, &[&*model.piece], [OVER; 2]);
-            let id = gpu.renderer.register_external_texture(&ghost.texture().create_view(&Default::default())).ok()?;
-            self.over = Some(Stands { piece: model.piece.clone(), ghost, id, drawn: None });
-        }
-        let stands = self.over.as_mut()?;
-        if stands.drawn != Some(mark) {
-            let him = Acting { piece: 0, nodes: model.nodes.clone(), sphere: model.sphere };
-            stands.ghost.render_acting(gpu.device, gpu.queue, &[him], camera);
-            stands.drawn = Some(mark);
-        }
-        Some(stands.id.texture_id())
+        self.person.shown()
     }
 
     /// Frame him as he is at rest.
@@ -255,7 +183,7 @@ impl Pictures {
         };
         let camera = view.camera(&model, pixels);
         let drawn = if over {
-            self.alone(cx.gpu, &model, mark, &camera).ok_or_else(|| "He could not be drawn".to_owned())
+            self.over.draw(cx.gpu, &model, mark, &camera).ok_or_else(|| "He could not be drawn".to_owned())
         } else {
             let studio = &mut *cx.studio;
             studio.pose.plain(cx.app, cx.gpu, c, &model, mark, view, pixels).map_err(|[why, _]| why)

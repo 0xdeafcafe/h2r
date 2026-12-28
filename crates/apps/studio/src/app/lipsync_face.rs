@@ -471,7 +471,7 @@ pub fn downsample(rgba: &[u8], size: [u32; 2], by: u32) -> (Vec<u8>, u32, u32) {
 
 /// Fix the camera to the authored rest geometry. A moving jaw or brow
 /// must never cause the head to zoom or drift while a line plays.
-fn rest_frame(piece: &preview::Piece) -> (([f32; 3], [f32; 3]), Framing) {
+pub(super) fn rest_frame(piece: &preview::Piece) -> (([f32; 3], [f32; 3]), Framing) {
     let m = &piece.model.model;
     let rest = scenario_edit::native_view::rest_nodes(m, &Matrix::IDENTITY);
     let parents: Vec<_> = piece.skeleton.iter().map(|n| n.parent).collect();

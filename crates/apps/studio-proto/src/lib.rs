@@ -651,6 +651,10 @@ pub mod method {
     // app/mocap.rs).
     pub const MOCAP_VIEW: &str = "mocap.view";
     pub const MOCAP_DO: &str = "mocap.do";
+    // My face: the takes of a face on a line, and what the line is given
+    // (api/faces.rs, app/faces.rs).
+    pub const FACE_VIEW: &str = "face.view";
+    pub const FACE_DO: &str = "face.do";
     // The lipsync face: the actor's head by the curve (api/lipsync.rs,
     // app/lipsync_face.rs).
     pub const LIPSYNC_FACE: &str = "lipsync.face";

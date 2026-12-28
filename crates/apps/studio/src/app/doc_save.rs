@@ -46,7 +46,7 @@ impl App {
                     });
                 }
                 let tag = self.shown_tags().tag(id)?;
-                if tag.group.0 == *b"snd!" && !self.lips_in_front() {
+                if tag.group.0 == *b"snd!" && !self.lips_in_front() && !self.faces_in_front() {
                     let ids = ready_line_ids(self.sound_lines(&tag.name).into_iter());
                     if !ids.is_empty() {
                         return Some(Action::SaveVoiceLines(ids));
