@@ -7,7 +7,7 @@ Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/app
 Switch: none.
 
 ```text
- Add script | Back | Check Revert | Insert Ask AI | Open in  Put in test           [Compile into level]
+ Check   Revert   Insert…   Open in…  |  [Folder] At level start > main   [Put in test] [Compile into level]
 +-------------------+  +------------------------------------------+  +-------------------------------+
 | [ Search        ] |  |  1  (script startup void main            |  | In the game | Properties      |
 | v Globals       1 |  |  2    (begin                             |  | [] main                       |
@@ -24,7 +24,7 @@ Switch: none.
 | Calls | Problems 1 | Expression | Recordings 3 | Working copy                                              |
 |  ! It goes nowhere: no object is named "door"                       | 12:9                          |
 +----------------------------------------------------------------------------------------------------+
- (sleep_until <boolean>)            Ln 4, Col 9   1 problem   Not in the level yet   204 nodes free
+ (sleep_until <boolean>)                          Ln 4, Col 9   1 problem   Not in the level yet
 ```
 
 A level's scripts and globals, read out of the level by the game's own
@@ -61,14 +61,20 @@ over the text asks: **Keep mine** or **Take the level's**.
 
 ## The bar
 
+The folder beside **Open in…** opens **Script commands**. The path beside
+it names the current group and definition. Pick either part of the path
+to clear the search and show the definition in the list. **Compile into
+level** appears when the text changes. **Checked** means the compiler
+accepted this version of the text.
+
 | Tool | Does | Off when |
 |---|---|---|
-| Add script | Asks a name and what starts it, and compiles one with nothing in it into the level | The scripts do not read. **Create** also needs a name that is free, and **Edit > Allow growing full blocks** |
-| Back | Shows the one before | It is the first |
+| Script commands > Add script… | Asks a name and what starts it, and compiles one with nothing in it into the level | The scripts do not read. **Create** also needs a name that is free, and **Edit > Allow growing full blocks** |
+| Script commands > Back | Shows the one before | It is the first |
 | Check | Asks the compiler, and changes nothing. The answer comes up in Problems | Nothing is shown |
 | Revert | Lets the changes go | There are none |
 | Insert | Finds a script, a global, a function or a name of the level and puts it in at the cursor, a call with its first argument selected | Nothing is shown |
-| Ask AI | Sends the script and what to change to the assistant ([assistant.md](../assistant.md#ask-ai)) | Nothing is shown |
+| Script commands > Ask AI… | Sends the script and what to change to the assistant ([assistant.md](../assistant.md#ask-ai)) | Nothing is shown |
 | Open in | Writes every script to a working copy and opens it in VS Code or Zed | The scripts do not read |
 | Put in test | Saves, and loads the level again in the running test | No test of this level runs |
 | Compile into level | Compiles it into the open level as one step of **Undo**, which on this page takes back what was compiled last. Saving the level writes the file | There are no changes |
@@ -77,11 +83,11 @@ over the text asks: **Keep mine** or **Take the level's**.
 
 | Pane | Has |
 |---|---|
-| Properties | What it is and when it runs, the nodes it takes, what it **refers to** (a name that goes nowhere has a warning that says why) and what it is **used by**. A press follows either |
+| Properties | What it is and when it runs, the source and its draft status, the nodes it takes, the number of free nodes, what it **refers to** (a name that goes nowhere has a warning that says why) and what it is **used by**. A press follows either |
 | Functions | Every function of the game, by what it is for: what it takes and answers, and in its tooltip where its name comes from. A press puts it in at the cursor; **Up**, **Down** and **Return** do the same from the search. The last group, folded, is those with [no name](#the-names-of-the-functions) |
 | Problems | The compiler's words about the text as it was checked; else the language's as it is typed, with names that go nowhere. A press goes to the place. A check that finds nothing says what saving takes |
-| Calls | The selected definition between its callers and the scripts or globals it refers to. A name opens the definition. A line opens the expression in its caller. Use the arrows and Return, or drag the background to see more. Source links are disabled when a draft differs from the level. Back returns to the previous selection. |
-| In the game | Script threads and scalar globals from the paired game on this level. A press opens the matching local definition. Referenced values come first. The 180-point-high game or level picture carries the level's name. **Add expression** opens the Expression pane. |
+| Calls | The selected definition between its callers and the scripts or globals it refers to. A name opens the definition. A line opens the expression in its caller. Use the arrows and Return, or drag the background to see more. Source links are disabled when a draft differs from the level. **Script commands > Back** returns to the previous selection. |
+| In the game | The 180-point-high picture carries the level's name. **Scripts** shows sampled threads and **Watch** shows scalar globals. Pick a value to open the matching definition. **Add expression…** opens the Expression pane for a single evaluation. |
 | Expression | An expression sent explicitly to the running game and its answer |
 | Recordings | The level's recorded movements: which scripts play it, its length and each event. **Play it** moves the first player in the running game. It is there when the level has any |
 | Working copy | What an outside editor changed, its problems, and **Save to the level**. It is there while a working copy of this level is open |
@@ -90,8 +96,16 @@ over the text asks: **Keep mine** or **Take the level's**.
 the pane is visible. The second sample has its own tick if it differs.
 **Hold values** (H) freezes the readings while the game continues.
 Stale readings are marked. Changing the level or pairing clears them.
-The wake tick belongs to the thread. A missing slot says nothing about
-completion. The readings cannot locate a statement in a draft or tell
+The selected definition and its references come first. Expand **Other
+scripts** and **Other globals** to see the rest, or search across all
+sampled names. Pick a column heading to sort scripts by name, state or
+wake tick. Pick it again to reverse the sort, and a third time for slot order.
+
+A thread's [signed wake tick](../../../formats/hs/hs_vm.md#threads)
+distinguishes Finished (−1), Dormant (−2), Suspended (other negative
+values), Ready (zero or due), and Sleeping (a future tick). A positive
+wake with no sample tick reads Scheduled. Hover for the slot and raw
+wake tick. A missing slot says nothing about completion. The readings cannot locate a statement in a draft or tell
 whether a particular condition passed. See `app/script_sample.rs`,
 `ui/screens/script/running.rs` and `ui/screens/script/calls.rs`.
 

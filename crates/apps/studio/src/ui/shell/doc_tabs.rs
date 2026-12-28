@@ -56,7 +56,7 @@ fn entries(app: &App) -> Vec<Entry> {
             let (id, words, icon, tip) = match page {
                 Page::Link(link) => (format!("page-{}", link.key()), app.page_title(page), link_icon(link), link_tip(link).to_owned()),
                 Page::World => (format!("document-{:?}", Doc::Map), app.doc_title(Doc::Map), Icon::Level, level_tip(app)),
-                Page::Scripts => ("document-scripts".to_owned(), "Scripts".to_owned(), Icon::Script, "The level's HaloScript".to_owned()),
+                Page::Scripts => ("document-scripts".to_owned(), "Level scripts".to_owned(), Icon::Script, "The level's HaloScript".to_owned()),
                 Page::Cinematics => ("document-cinematics".to_owned(), "Cinematics".to_owned(), Icon::Film, "The level's shots, camera and timeline".to_owned()),
                 Page::Sky => ("document-sky".to_owned(), app.page_title(Page::Sky), Icon::Sky, "What is in the level's sky, piece by piece".to_owned()),
                 Page::Tag => ("page-tag".to_owned(), app.page_title(Page::Tag), Icon::Search, "From the Library. Open it in a tab to keep it".to_owned()),
