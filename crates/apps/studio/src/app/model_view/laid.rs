@@ -148,9 +148,10 @@ pub(crate) fn named_sheets(shader: &ShaderTag, find: impl Fn(&str) -> Option<Tag
 }
 
 /// Whether `path` is one of the plain pictures the game puts where a
-/// material names none.
+/// material names none, or one the renderer itself works with (the fade of
+/// every shadow): neither is the look of the model that names it.
 fn stand_in(path: &str) -> bool {
-    path.split('\\').any(|p| p == "default_bitmaps")
+    path.starts_with("rasterizer\\") || path.split('\\').any(|p| p == "default_bitmaps")
 }
 
 /// The faces of one material laid over one of its pictures. A face goes by
