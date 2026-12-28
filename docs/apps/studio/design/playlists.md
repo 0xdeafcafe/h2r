@@ -6,11 +6,13 @@ Code: `crates/apps/studio/src/ui/screens/playlists/` (`Playlists`), `crates/apps
 Tests: `crates/apps/studio/src/ui/screens/playlists/tests.rs`, `crates/apps/studio/src/app/playlist_live_tests.rs`, `crates/apps/studio/src/api/tests/playlists_tests.rs`, `crates/tools/hopper-edit/src/players.rs`.
 Switch: none.
 
-Playlists lists the 16 slots on the left. The middle shows the selected
+The left pane groups the 16 slots by the ranked or unranked type in the
+file. Unused slots come last. Each slot keeps its original number and
+shows its entry count. The middle shows the selected
 rotation. Pick a level to see its larger disc picture and edit the entry
 on the right. Changes below the rotation compares the draft with Live.
 
-The Source menu switches between the four sources. Add a map, Duplicate,
+The Source menu switches between the four sources. Add level, Duplicate,
 Take out and Export apply to the draft. The window's Save writes the package.
 
 Playlists are a Live admin's. **Playlists** is in the Live menu for an admin
@@ -22,9 +24,9 @@ alone, and every other way in is refused for anyone else
 | Choice | Opens |
 |---|---|
 | On Live now | The playlists Live serves, with their Forge maps |
-| The built-in ones | What Live serves until any are published |
+| Built-in playlists | What Live serves until any are published |
 | A file | A `multiplayer_hopper.dat`, as a console keeps it or as Live serves it |
-| Blank | Sixteen unused |
+| New playlists | Sixteen unused slots |
 
 **Save** writes them as a `playlist` item of the package being worked on, and
 changes nothing on Live. The status line says where. **Export** writes a file

@@ -78,6 +78,40 @@ fn with_nothing_open_the_page_says_where_playlists_come_from() {
 }
 
 #[test]
+fn playlist_search_resets_keep_the_file_and_active_slot() {
+    page("playlists-reset", true, |h, app, _| {
+        let before = playlist(app);
+        for (search, reset) in [
+            ("pane-playlists-list>##playlist-find", "pane-playlists-list>###playlist-find-reset"),
+            ("tools-playlists>##playlist-filter", "screen-playlists>###playlist-empty"),
+        ] {
+            press(h, app, search, Button::Left);
+            h.step(app, &Step::Type("no such playlist".into())).unwrap();
+            frames(h, app, 3);
+            press(h, app, reset, Button::Left);
+            assert!(h.scene.find("pane-playlists-list>###playlist-0").is_ok());
+            assert!(h.scene.find(&card(app, 0)).is_ok());
+            assert_eq!(playlist(app), before);
+        }
+    });
+}
+
+#[test]
+fn playlist_groups_follow_the_descriptor_and_preserve_slot_numbers() {
+    page("playlists-groups", true, |_, app, _| {
+        let mut h = playlist(app);
+        let slot = h.index;
+        h.hopper_type = HopperType::Clan.raw();
+        assert!(Section::of(&h) == Section::Ranked);
+        h.hopper_type = HopperType::UnrankedTeams.raw();
+        assert!(Section::of(&h) == Section::Unranked);
+        h.clear = true;
+        assert!(Section::of(&h) == Section::Free);
+        assert_eq!(h.index, slot);
+    });
+}
+
+#[test]
 fn several_maps_are_added_from_one_list() {
     page("playlists-add", true, |h, app, _| {
         let was = playlist(app).records.len();
