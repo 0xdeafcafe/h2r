@@ -60,6 +60,9 @@ pub struct PatchState {
     /// The Patches window's rows, read again when a package was written or
     /// what they are resolved over is another.
     rows: Option<(RowsOf, PatchView)>,
+    /// The receipt of each package's patches over the tree, with the world
+    /// and the patches it is of: the Tag page's changes ask once a second.
+    receipts: BTreeMap<String, (Arc<World>, String, Receipt)>,
     /// How many patches the window showed last: the panel is empty at none.
     pub shown: usize,
     /// Patches `(package, id)` whose change the running game does not have
@@ -419,8 +422,18 @@ impl App {
     pub fn patches_receipt(&mut self, pkg: &str) -> Result<(Vec<Patch>, Receipt), String> {
         let list = self.patches_read(pkg)?;
         let (world, tree) = self.patch_world(&list);
+        let text = serde_json::to_string(&list).map_err(|e| e.to_string())?;
+        if let Some((of, was, receipt)) = self.patch_state.receipts.get(pkg)
+            && Arc::ptr_eq(of, &world)
+            && *was == text
+        {
+            return Ok((list, receipt.clone()));
+        }
         let mut guard = self.guard_for(tree);
         let (_, receipt) = patches::lower(&list, &world, &mut *guard)?;
+        if tree {
+            self.patch_state.receipts.insert(pkg.to_owned(), (world, text, receipt.clone()));
+        }
         Ok((list, receipt))
     }
 
