@@ -20,7 +20,10 @@ use crate::ui::shell::{Cx, Pane, Place};
 pub(in crate::ui) fn panes(group: FourCC, curve: bool) -> Vec<Pane> {
     let mut panes = Vec::new();
     if preview::has(group) {
-        panes.push(Pane::new("preview", "Preview", Icon::Show, Place::Right).size(size::RIGHT.0));
+        panes.push(Pane {
+            top_height: Some(size::TAG_PREVIEW),
+            ..Pane::new("preview", "Preview", Icon::Show, Place::Right)
+        });
     }
     if curve {
         panes.push(Pane::new("curve", "Curve", Icon::Curve, Place::Right).size(size::RIGHT.0));

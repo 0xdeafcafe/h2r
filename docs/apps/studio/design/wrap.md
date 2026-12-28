@@ -34,6 +34,13 @@ enough. Other models share the width equally with the sheet. **Pieces** gets
 across the model. If the two columns cannot each have 160 points, the sheet
 goes below the model. The divider moves in either arrangement.
 
+The **Pieces of the wrap** footer fits up to ten cards in a row with an
+8-point gap. Each card has a 68-point picture, the piece name and coverage,
+then its face count and sharpness. Weapon cards sit in **Properties** with up
+to five in a row and a 6-point gap. Their 46-point pictures have a sharpness
+caption. If the footer cannot fit, other models show their cards in
+**Properties** as well. **Only what is wrong** filters either grid.
+
 ## How it is drawn
 
 | Part | Look |
@@ -44,8 +51,9 @@ goes below the model. The divider moves in either arrangement.
 | Pieces on the same place | 9% blue, a dashed edge |
 | **Brighter** | 1 to 4 times, on screen only and never saved. It starts where the middle of the picture is mid grey |
 
-The sheet shows **Colour**, **Bumps** or **Glow** when the material has them, or
-two at once with a line between to drag. One wrap serves them all.
+The sheet shows **Colour**, **Bumps** or **Glow** when the material has them.
+**Compare** shows two at once with a line between to drag. One wrap serves
+them all.
 
 ## On a model
 
@@ -59,11 +67,12 @@ two at once with a line between to drag. One wrap serves them all.
 | Press | Does |
 |---|---|
 | A face | Picks it on both sides. Twice: its whole piece |
+| A piece card | Picks the piece and frames it on the model. Shift adds it to the selection or takes it out |
 | **Cut here** (C) | A seam along the picked edges. ⇧C joins them again |
 | **Lay flat** (U) | Flattens the picked faces, cut at the seams and where they bend further than **Bends over** |
 | **Pack** (P) | Fits every piece in the picture with the gap between them |
 | **Straighten** | Lines the nearest edge up with the picture |
-| 1, 2, 3, 4 | Point, edge, face, piece |
+| ⇧1, ⇧2, ⇧3, ⇧4 | Point, edge, face, piece |
 | Q | Picture, squares, stretch |
 | Tab, F | Next piece, fill both sides with it |
 | ⌘↓ | Opens the picture. ⌘↑ comes back |
@@ -101,7 +110,7 @@ no place are left out of it.
 | `e4e4e0` | The usual |
 | `2e6cd0` | Three times the usual or more: sharp |
 
-**Squares** puts squares of 8, 16, 32 or 64 dots on the model. Neither view is
+**Squares** puts a checker pattern on the model. Neither view is
 saved. **Even out** gives a piece, or all of them, the usual sharpness and
 packs them again; the new sizes show as outlines first.
 

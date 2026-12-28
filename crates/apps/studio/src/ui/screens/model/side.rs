@@ -558,7 +558,7 @@ impl Side {
         let ui = cx.ui;
         let off = f.off();
         let who = part.unwrap_or("the whole");
-        if !self.band(ui, "side-when", "When", &format!("{who}, {}", state.words()), true) {
+        if !self.band(ui, "side-when", "When", "", true) {
             return;
         }
         let key = format!("{who}-{}", state.id());

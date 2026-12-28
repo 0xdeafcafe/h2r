@@ -95,9 +95,7 @@ impl Tree {
         let ui = cx.ui;
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let read = self.read(cx, f);
-        pane.top(size::PANE_TOOLS, |_| {
-            self.tools(cx, f, desk, view);
-        });
+        pane.top(size::PANE_TOOLS, |bar| self.tools(cx, f, desk, view, bar.width()));
         pane.top(size::SEARCH, |bar| find_model(ui, &mut self.typed, bar.width()));
         let list = pane.rest().pad(Pad { top: space::ICON, ..Pad::default() });
         list.scroll(ui, "##model-tree", |column| {
@@ -107,12 +105,12 @@ impl Tree {
         });
     }
 
-    fn tools(&self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, view: &mut View) {
+    fn tools(&self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, view: &mut View, width: f32) {
         let ui = cx.ui;
         let hidden = f.setup.regions.iter().any(|r| r.overridden && r.picked.is_none());
         let show_off = (!hidden).then_some("Nothing is hidden");
         let go_off = (desk.part.is_none() && desk.point.is_none()).then_some("Pick a part first");
-        let (show, go) = tools(ui, show_off, go_off);
+        let (show, go) = tools(ui, width, show_off, go_off);
         if show {
             desk.edit(cx.app, f, SetupEdit::Reset);
         }
@@ -253,9 +251,12 @@ impl Tree {
     }
 }
 
-pub(super) fn tools(ui: &Ui, show_off: Option<&str>, go_off: Option<&str>) -> (bool, bool) {
+pub(super) fn tools(ui: &Ui, width: f32, show_off: Option<&str>, go_off: Option<&str>) -> (bool, bool) {
     let (mut show, mut go) = (false, false);
-    super::parts::tools(ui, || {
+    bar::pane_tools(ui, width, 0.0, |end| {
+        if end != bar::End::Left {
+            return;
+        }
         show = Tool::new("model-show-all", Icon::Show, "Show every part", "Puts back the parts that were hidden from the picture").key(Bound::Own("Alt+H")).off(show_off).show(ui);
         bar::next(ui);
         go = Tool::new("model-go-to", Icon::Target, "Go to it", "Moves the picture until the part fills it").key(Bound::Own("F")).off(go_off).show(ui);

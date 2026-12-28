@@ -114,6 +114,8 @@ pub(crate) struct Pane {
     pub place: Place,
     /// How wide it starts (how tall, for `Below` and `Foot`).
     pub size: f32,
+    /// Preferred height above a lower pane in the right column, until resized.
+    pub(crate) top_height: Option<f32>,
     /// The group follows this size when the pane is in front, until resized.
     pub(crate) use_size_when_front: bool,
     /// The keys that go to it while it is not docked in front: there it has
@@ -126,7 +128,7 @@ pub(crate) struct Pane {
 
 impl Pane {
     pub(crate) const fn new(id: &'static str, words: &'static str, icon: Icon, place: Place) -> Self {
-        Self { id, words, icon, place, size: Self::usual(place), use_size_when_front: false, key: Bound::None, floats: false }
+        Self { id, words, icon, place, size: Self::usual(place), top_height: None, use_size_when_front: false, key: Bound::None, floats: false }
     }
 
     /// How big a place starts.

@@ -18,6 +18,8 @@ fn compact_name(name: &str) -> Option<&'static str> {
         "allow_vehicle_communication_animations" => "Vehicle comms animations",
         "ai_firing_disabled_by_maximum_acceleration" => "Max accel. stops AI fire",
         "boarding_need_any_passenger" => "Boarding needs a rider",
+        "not_valid_without_driver" => "Needs a driver",
+        "no_friction_with_driver" => "No friction with a driver",
         "invisible_under_major_damage" => "Hidden with major damage",
         _ => return None,
     })
@@ -74,6 +76,11 @@ impl Cx<'_, '_> {
         });
         let remembered = self.st.open_flags.contains(&r.field.name);
         let state = self.st.flag_boxes.entry(r.address).or_insert_with(|| State::new(remembered));
+        state.compact = match r.field.name.as_str() {
+            "vehicle_flags" if self.form => Some(6),
+            "flags" if self.form && self.prefix.starts_with("seats[") && self.depth == 1 => Some(4),
+            _ => None,
+        };
         state.page_search(query);
         if !state.is_open() {
             for (flag, bit) in list.iter_mut().zip(&bits) {

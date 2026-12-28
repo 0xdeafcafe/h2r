@@ -16,12 +16,12 @@ use std::collections::BTreeMap;
 
 use dear_imgui_rs::Ui;
 use map::TagId;
-use shader_edit::graph::{Clip, Kind, Op, Template};
+use shader_edit::graph::{Clip, Op, Template};
 
 use self::disc::Disc;
 use self::preview::Preview;
 use self::sheet::Sheet;
-use super::parts::{on_glass, open_tag};
+use super::parts::{glass_width, on_glass, open_tag};
 use super::tag;
 use crate::app::frame;
 use crate::app::shader::SHAD;
@@ -41,7 +41,6 @@ use crate::ui::kit::touch::still;
 use crate::ui::kit::{bar, pane, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-const STARTS_W: f32 = size::FORM_INLINE_MIN;
 
 /// What is in front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,36 +199,21 @@ impl Material {
         let form = self.graph_as_form;
         let above = self.preview_above_graph;
         let away = form.then_some("Show the graph first");
-        let full = words::full(&sheet.graph, &Kind::Number);
-        let none = away.or(sheet.loose().is_empty().then_some("Pick a node first"));
         const VIEWS: [(&str, &str); 2] = [("Graph", "The material as nodes joined by lines"), ("Form", "Every node's values, one under another")];
         let preview_tools = bar::gap_width() + size::TOOL + if above { preview::INLINE_TOOLS + 2.0 * bar::next_width() } else { 0.0 };
         bar::tools(ui, "material-tools-more", cx.room[0], tabs::switch_width(ui, &VIEWS) + preview_tools, |end, _| match end {
             bar::End::Left => {
-                if Tool::new("material-add", Icon::Add, "Add a node", "Opens the list of nodes").key(Bound::Own("Shift+A")).off(away.or(full)).show(ui) {
-                    sheet.wants_add = true;
-                }
+                sheet.add_tool(ui, away);
                 bar::gap(ui);
-                if Tool::new("material-duplicate", Icon::Duplicate, "Duplicate", "A copy of what is picked, beside it").key(Bound::Own("Cmd+D")).off(none).show(ui) {
-                    sheet.duplicate(cx.app, id, cx.actions);
-                }
+                sheet.duplicate_delete_tools(cx, id, away);
                 bar::next(ui);
-                if Tool::new("material-delete", Icon::Delete, "Delete", "Takes out what is picked, with its lines").key(Bound::Own("Delete")).off(none).show(ui) {
-                    sheet.delete(id, cx.actions);
-                }
-                bar::next(ui);
-                if Tool::new("material-group", Icon::Group, "Group", "Frames what is picked together, under a name").off(none).show(ui) {
-                    sheet.group(id, cx.actions);
-                }
+                sheet.group_tool(cx, id, away);
                 bar::gap(ui);
                 if Tool::new("material-fit", Icon::Fit, "Fit", "Shows what is picked, or everything").key(Bound::Own("F")).off(away).show(ui) {
                     sheet.view.fit(true);
                 }
                 bar::next(ui);
-                if Tool::new("material-sort", Icon::Sort, "Put in order", "Lays the nodes out from what feeds to the surface").off(away).show(ui) {
-                    let nodes = if sheet.view.picked.len() > 1 { sheet.picked() } else { Vec::new() };
-                    cx.actions.push(sheet::edit(id, vec![sheet.graph.tidy(&nodes)]));
-                }
+                sheet.sort_tool(cx, id, away);
                 if !sheet::is_new_of(cx.app, id, sheet) {
                     bar::gap(ui);
                     bar::said(ui, "Starts from");
@@ -237,14 +221,15 @@ impl Material {
                     let mut names: Vec<&str> = Template::ALL.iter().map(|t| t.label()).collect();
                     names.push("Empty");
                     let tip = Tip::new("Start over from", "Puts one of the starts in its place. Undo brings this one back");
-                    if let Some(n) = Combo::new("material-from", tip, "Choose…", STARTS_W).bar().choose(ui, &names, usize::MAX) {
+                    let width = if above { size::FORM_INLINE_MIN } else { size::MATERIAL_SCOPE };
+                    if let Some(n) = Combo::new("material-from", tip, "Choose…", width).bar().choose(ui, &names, usize::MAX) {
                         cx.actions.push(sheet::edit(id, vec![Op::Start { template: Template::ALL.get(n).copied() }]));
                         sheet.view.fit(false);
                     }
                 }
             }
             bar::End::Right => {
-                if let Some(n) = tabs::switch(ui, "material-view", &VIEWS, usize::from(form)) {
+                if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "material-view", &VIEWS, usize::from(form))) {
                     self.graph_as_form = n == 1;
                 }
                 bar::gap(ui);
@@ -268,12 +253,13 @@ impl Material {
     fn disc_tools(&mut self, cx: &mut Cx<'_, '_>, id: TagId) {
         let ui = cx.ui;
         const VIEWS: [(&str, &str); 2] = [
-            ("Form", "Its pictures, colours and numbers"),
             ("Graph", "What reads what, as nodes"),
+            ("Form", "Its pictures, colours and numbers"),
         ];
+        const IDS: [&str; 2] = ["material-view-1", "material-view-0"];
         let reach = ui.calc_text_size(tag::reach::WORDS)[0].ceil() + size::MATERIAL_SCOPE + 2.0 * bar::next_width();
         let views = tabs::switch_width(ui, &VIEWS);
-        let show_scope = cx.room[0] >= reach + views + size::TOOL;
+        let show_scope = cx.room[0] >= reach + views + size::TOOL + 2.0 * bar::next_width();
         let wide = views + if show_scope { reach } else { 0.0 };
         bar::tools(ui, "material-tag-tools-more", cx.room[0], wide, |end, _| match end {
             bar::End::Left => {
@@ -288,8 +274,8 @@ impl Material {
                     tag::reach::draw(ui, cx.app, &mut cx.studio.tags, id, size::MATERIAL_SCOPE, Bound::None, cx.actions);
                     bar::next(ui);
                 }
-                if let Some(n) = tabs::switch(ui, "material-view", &VIEWS, usize::from(self.disc_as_nodes)) {
-                    self.disc_as_nodes = n == 1;
+                if let Some(n) = bar::centred(ui, size::field(), || tabs::named(ui, "material-view", &IDS, &VIEWS, usize::from(!self.disc_as_nodes))) {
+                    self.disc_as_nodes = n == 0;
                 }
             }
         });
@@ -339,15 +325,16 @@ impl Material {
 
 /// Keep a shared glass label against the edge of a stage or graph.
 fn glass_note(ui: &Ui, area: Area, edge: Stick, id: &str, level: Option<Level>, parts: &[(&str, [f32; 4])]) {
-    // Match the shared label's natural width so its right edge can be anchored.
-    let words: f32 = parts.iter().map(|(words, _)| ui.calc_text_size(words)[0].ceil()).sum();
-    let gaps = 2.0 * space::WORD * parts.len().saturating_sub(1) as f32;
-    let lead = if level.is_some() { size::ICON + space::ICON } else { 0.0 };
-    let label = area.pad(Pad::all(space::EDGE)).stick(edge, [words + gaps + lead + 2.0 * space::EDGE, size::CHIP]);
-    if !label.is_empty() {
-        let (at, _) = label.corners();
-        on_glass(ui, id, at, level, parts);
-    }
+    let wide = glass_width(ui, level, parts);
+    let label = area.inset(edge, [wide, size::CHIP], Pad::all(space::EDGE));
+    label.overlay(ui, |slot| {
+        let (at, end) = slot.corners();
+        if slot.width() < wide {
+            ui.with_clip_rect(at, end, true, || on_glass(ui, id, at, level, parts));
+        } else {
+            on_glass(ui, id, at, level, parts);
+        }
+    });
 }
 
 fn graph_preview(cx: &mut Cx<'_, '_>, id: u64, sheet: &Sheet, preview: &mut Preview, ball: &mut Preview, above: bool) {
@@ -407,14 +394,24 @@ impl Screen for Material {
         (!sheet.wrong.is_empty()).then(|| sheet.wrong.len().to_string())
     }
 
-    fn pane_title(&self, app: &App, pane: &str) -> Option<String> {
-        if pane != "properties" {
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        if id != "properties" {
             return None;
         }
-        let sheet = self.sheet(app)?;
-        let picked = sheet.picked();
-        let [node] = picked.as_slice() else { return None };
-        sheet.graph.node(*node).map(|node| node.title().to_owned())
+        match front(app, app.front_page())? {
+            Front::Graph(id) => {
+                let sheet = self.sheets.get(&id)?;
+                let picked = sheet.picked();
+                let [node] = picked.as_slice() else { return None };
+                Some(sheet.graph.node(*node)?.title().to_owned())
+            }
+            Front::Disc(tag) if self.disc.is_open(app, tag) => self.disc.picked().map(|(_, name, _)| name.to_owned()),
+            _ => None,
+        }
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        (place == Place::Left && !self.preview_above_graph).then_some("library")
     }
 
     fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
@@ -422,7 +419,7 @@ impl Screen for Material {
             Some(Front::Graph(id)) => {
                 let Some(sheet) = self.sheets.get_mut(&id) else { return };
                 match pane {
-                    "nodes" => sheet.inventory(cx, &mut self.preview),
+                    "nodes" => sheet.inventory(cx, id, &mut self.preview, self.graph_as_form),
                     "preview" => {
                         graph_preview(cx, id, sheet, &mut self.preview, &mut self.ball, false);
                     }
@@ -551,6 +548,8 @@ impl Screen for Material {
 
 #[cfg(test)]
 mod tests {
+    use shader_edit::graph::Kind;
+
     use super::*;
     use crate::app::material::MaterialAction;
     use crate::headless::{Headless, ONE_CONTEXT};

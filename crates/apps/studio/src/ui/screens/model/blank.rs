@@ -6,18 +6,18 @@
 use dear_imgui_rs::{Key, Ui};
 use map::{FourCC, TagId};
 
-use super::parts::{property, short, words_in};
+use super::parts::{find, property, short, words_in};
 use super::side::names_tag;
 use super::{Desk, bring, build, free};
 use crate::app::model_view::blank::{Need, What};
-use crate::app::{App, kinds};
+use crate::app::{Action, App, kinds};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::card::{CHOICE, Card};
 use crate::ui::kit::field::Shown;
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Column, Pad, Stick};
+use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
 use crate::ui::kit::row::{Column as Heading, Row, table_head};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -82,24 +82,25 @@ impl Blank {
         let no_build = no_file.as_deref().or(build::REFUSAL);
         let missing = crate::app::model_view::blank::NO_MODEL_MAKER;
         let starts = [
-            ("model-start-file", Icon::Download, "Bring in a model", "GLB, glTF or OBJ", "Asks for a file, and shows its size and what is changed in it before it is taken", no_file.as_deref()),
+            ("model-start-file", Icon::Download, "Bring in a model", "GLB, GLTF or OBJ", "Asks for a file, and shows its size and what is changed in it before it is taken", no_file.as_deref()),
             ("model-start-game", Icon::Vehicle, "Start from one in the game", "Copies its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
             ("model-start-build", Icon::Crate, "Build it here", "Put pieces or outlines together", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
             ("model-start-words", Icon::Star, "Have one made", "From words, or from a picture of your own", missing, Some(missing)),
         ];
         let gap = space::word();
-        let tall = size::row() + (CHOICE + gap) * starts.len() as f32;
+        let tall = size::BODY_LINE + space::icon() + (CHOICE + gap) * starts.len() as f32;
         let picture = Area::here(ui, cx.room).paint(t::THUMB);
-        let stack = picture.pad(Pad::sides(space::edge(), 0.0)).stick(Stick::Centre, [size::EMPTY_WIDTH, tall]);
+        let stack = picture.inset(Stick::Centre, [size::MODEL_START, tall], Pad::sides(space::edge(), 0.0));
         let head = format!("What does the {} look like?", called(cx.app, tag));
         let enter = cx.focused && free(ui) && !ui.is_any_item_focused() && !ui.is_any_item_active()
             && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false));
         let cards = |column: &mut Column<'_>| {
             column.gap(gap);
-            column.band(size::row(), |heading| {
+            column.band(size::BODY_LINE, |heading| {
                 let _bold = words::push_bold(ui);
                 words::body(ui, words::fit(ui, &head, heading.width()));
             });
+            column.space(space::icon());
             for (id, icon, name, note, does, off) in starts {
                 column.band(CHOICE, |area| {
                     let selected = id == "model-start-file";
@@ -171,33 +172,66 @@ impl Blank {
     pub(super) fn needs(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
         let ui = cx.ui;
         let needs = cx.app.model_needs(tag);
-        let left = needs.iter().filter(|n| n.has.is_none()).count();
-        let note = if left == 0 { "nothing".to_owned() } else { format!("{left} of {}", needs.len()) };
         let mut open = !self.folded;
-        let shown = band(ui, "model-needs", "Still needs", &note, &mut open);
+        band(ui, "model-needs", "Still needs", "", &mut open);
         self.folded = !open;
-        if !shown {
+        if !open {
             return;
         }
         // Until it has a model there is nothing for the rest to go on.
         let model = !cx.app.nothing_to_draw(tag);
         let off = cx.app.model_locked();
+        let no_file = (!model).then(|| cx.app.mesh_refusal(tag)).flatten();
         let vehicle = cx.app.shown_tags().tag(tag).is_some_and(|t| t.group.0 == *b"vehi");
-        for need in &needs {
-            let (icon, words, _) = words_of(need.what);
-            let words = if vehicle && need.what == What::Moves { "A weight and wheels" } else { words };
-            let id = format!("need-{}", need.what.word());
-            let note = has_words(need);
-            let icon = if need.has.is_some() { Icon::Done } else { icon };
-            Row::new(&id, words).icon(icon).note(&note).list().dim(need.has.is_none()).does("What a whole one has. It is ticked when this one has it").show(ui);
-            let Some((_, class)) = need.what.field().filter(|_| model && need.has.is_none()) else { continue };
-            let tip = Tip::new("Take from", "The tag of another thing to have it from. Its parts are matched by their place in the list");
-            if let Some(Some(from)) = names_tag(cx, desk, &format!("{id}-from"), tip, &[class], None, off.as_deref())
-                && let Err(why) = cx.app.fill_need(tag, need.what, &from)
-            {
-                desk.said(cx.app, &why);
+        layout::column(ui, |column| {
+            for need in &needs {
+                let (icon, words, _) = words_of(need.what);
+                let words = if vehicle && need.what == What::Moves { "A weight and wheels" } else { words };
+                let id = format!("need-{}", need.what.word());
+                let note = has_words(need);
+                let source = need.has.as_deref().filter(|_| need.what == What::Moves)
+                    .and_then(|path| find(cx.app.shown_tags(), path)).map(|t| t.id);
+                let icon = if need.has.is_some() { Icon::Done } else { icon };
+                let row = Row::new(&id, words).icon(icon).subtitle(&note).does("What a whole one has. It is ticked when this one has it");
+                let action_id = format!("{id}-action");
+                let button = if !model && need.what == What::Shape {
+                    Some(Button::new(&action_id, "Pick", "Choose a file for the model").off(no_file.as_deref()))
+                } else {
+                    source.map(|_| Button::new(&action_id, "See", "Open the physics model"))
+                };
+                let pressed = column.band(size::TWO_LINE_ROW, |row_area| {
+                    let pressed = if let Some(button) = button {
+                        let button_w = button.natural(ui);
+                        let area = row_area.pad(Pad { right: space::edge(), ..Pad::default() });
+                        let cells = area.columns(&[Len::REST, Len::Is(button_w)], space::word());
+                        cells[0].draw(ui, |cell| row.show_width(ui, cell.width()));
+                        cells[1].stick(Stick::Right, [button_w, size::button()])
+                            .draw(ui, |cell| button.width(cell.width()).show(ui)).unwrap_or_default()
+                    } else {
+                        row.show_width(ui, row_area.width());
+                        false
+                    };
+                    row_area.stick(Stick::Bottom, [row_area.width(), 1.0]).paint(t::ROW_LINE);
+                    pressed
+                }).unwrap_or_default();
+                if pressed {
+                    if let Some(source) = source {
+                        cx.actions.push(Action::OpenTagBeside(source));
+                    } else {
+                        bring::begin(cx, desk, tag);
+                    }
+                }
+                let Some((_, class)) = need.what.field().filter(|_| model && need.has.is_none()) else { continue };
+                let tip = Tip::new("Take from", "The tag of another thing to have it from. Its parts are matched by their place in the list");
+                column.put(|_| {
+                    if let Some(Some(from)) = names_tag(cx, desk, &format!("{id}-from"), tip, &[class], None, off.as_deref())
+                        && let Err(why) = cx.app.fill_need(tag, need.what, &from)
+                    {
+                        desk.said(cx.app, &why);
+                    }
+                });
             }
-        }
+        });
         if !model {
             words_in(ui, "Start from one in the game and most of these come with it.");
         } else if needs.iter().any(|n| n.what == What::Seats && n.has.is_none()) {
@@ -206,8 +240,8 @@ impl Blank {
     }
 
     /// The Model pane until there is one.
-    pub(super) fn tree(&mut self, ui: &Ui) {
-        super::tree::tools(ui, Some(CELL), Some(CELL));
+    pub(super) fn tree(&mut self, ui: &Ui, width: f32) {
+        super::tree::tools(ui, width, Some(CELL), Some(CELL));
         layout::column(ui, |column| {
             column.band(size::SEARCH, |bar| super::tree::find_model(ui, &mut self.typed, bar.width()));
             column.gap(space::ICON);
@@ -235,8 +269,8 @@ impl Blank {
 pub(super) fn looks(ui: &Ui, width: f32, words: &str) {
     let off = Some(CELL);
     layout::column_wide(ui, width, |column| {
-        column.band(size::PANE_TOOLS, |bar| {
-            bar::pane_tools(ui, bar.width(), 0.0, |end| {
+        column.put(|width| {
+            bar::pane_tools(ui, width, 0.0, |end| {
                 if end == bar::End::Left {
                     Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").off(off).show(ui);
                     bar::next(ui);
@@ -251,9 +285,13 @@ pub(super) fn looks(ui: &Ui, width: f32, words: &str) {
                 Heading { title: "Part", width: super::looks::PART_W, right: false },
                 Heading { title: "Health", width: super::looks::HEALTH_W, right: false },
             ];
-            let _off = touch::disabled::off(ui, off);
-            table_head(ui, "model-blank-looks", &columns, None);
-            words_in(ui, words);
+            {
+                let _off = touch::disabled::off(ui, off);
+                table_head(ui, "model-blank-looks", &columns, None);
+            }
+        });
+        column.inset(Pad::all(space::edge()), |body| {
+            body.put(|width| words::paragraph(ui, words, t::DIM, width));
         });
     });
 }

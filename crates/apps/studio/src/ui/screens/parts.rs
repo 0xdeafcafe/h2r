@@ -81,12 +81,16 @@ pub(super) fn open_tag(app: &mut App, group: FourCC, path: &str, actions: &mut V
     }
 }
 
+/// Outer width of the chip, including its status icon when present.
+pub(super) fn glass_width(ui: &Ui, level: Option<Level>, parts: &[(&str, [f32; 4])]) -> f32 {
+    let lead = if level.is_some() { size::ICON + space::ICON } else { 0.0 };
+    let words: f32 = parts.iter().map(|(words, _)| ui.calc_text_size(words)[0].ceil()).sum();
+    words + bar::CHIP_GAP * parts.len().saturating_sub(1) as f32 + lead + 2.0 * space::EDGE
+}
+
 /// Words over the sheet, on glass with their corner at `at`.
 pub(super) fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, parts: &[(&str, [f32; 4])]) {
-    let gap = 2.0 * space::WORD;
-    let lead = if level.is_some() { size::ICON + space::ICON } else { 0.0 };
-    let widths: Vec<_> = parts.iter().map(|(words, _)| ui.calc_text_size(words)[0].ceil()).collect();
-    let wide = widths.iter().sum::<f32>() + gap * parts.len().saturating_sub(1) as f32 + lead + 2.0 * space::EDGE;
+    let wide = glass_width(ui, level, parts);
     Area::new(at, [wide, size::TOOL]).draw(ui, |area| {
         still(ui, &format!("##{id}"), area.size(), || {
             bar::glass(ui, [wide, size::TOOL]);
@@ -97,8 +101,8 @@ pub(super) fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, pa
                 let mark = mark.stick(Stick::Left, [size::ICON; 2]);
                 icon::draw(ui, level.icon(), mark.corners().0);
             }
-            let cells: Vec<_> = widths.into_iter().map(Len::Is).collect();
-            for (cell, &(words, ink)) in row.rest().columns(&cells, gap).into_iter().zip(parts) {
+            let cells: Vec<_> = parts.iter().map(|(words, _)| Len::Is(ui.calc_text_size(words)[0].ceil())).collect();
+            for (cell, &(words, ink)) in row.rest().columns(&cells, bar::CHIP_GAP).into_iter().zip(parts) {
                 text_in(ui, cell, ink, words);
             }
         });

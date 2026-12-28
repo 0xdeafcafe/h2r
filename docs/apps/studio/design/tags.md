@@ -57,8 +57,8 @@ the tag. Back returns to the view you left.
 | ⌘C, ⌘V on rows | Copies fields by name, so they paste into another tag |
 
 The whole row darkens under the pointer. Values share a column up to
-440 points wide. Beside search results the label takes 124 points and
-the value up to 304. Beside a short list the entry has its own 112-point
+440 points wide. Beside search results the label takes 128 points and
+the value up to 300. Beside a short list the entry has its own 112-point
 label column. A deeper level takes its rail from the label's side. A number and its unit, a pair of limits or a vector share the column.
 
 The vehicle form leads with type, flags, forward and reverse speed, turn
@@ -84,10 +84,11 @@ Flags stand two to a line when the captions fit. The compact view shortens
 long vehicle and seat captions. Hover or expand to read the full names.
 Both searches use the full names.
 
-A field with more than ten named flags starts compact. It shows every
-named flag that is on or changed, then fills up to eight in definition
-order. Turning off a visible flag leaves it in place while the box is
-closed. **Show all** opens the list in place, with search at the top and
+Vehicle flags start with six names and each seat with four. Other fields
+with more than ten named flags start with eight. Each grid keeps every
+named flag that is on or changed, even if it exceeds that count, and fills
+the remaining places in definition order. Turning off a visible flag
+leaves it in place while the box is closed. **Show all** opens the list in place, with search at the top and
 unnamed bits at the end. **Show fewer** closes it. Studio keeps the
 open choice for the field name as you move between tags.
 
@@ -190,9 +191,10 @@ Drag to orbit around the model and scroll towards the pointer. Resizing the
 pane or changing a variant refits the view until you move the camera. Press
 **F** or **See it whole** to frame the model again.
 
-On a vehicle the tabs read **Drive**, **Look**, **Damage**, **Materials**.
+Preview starts 316 points tall above Changes. On a vehicle the tabs read **Drive**, **Look**, **Damage**, **Materials**.
 On a weapon they read **Fire**, **Look**, **Materials**. In the vehicle's
 **Preview settings**, **Fire** leaves the vehicle to try a weapon.
+The expanded vehicle strip reads **Drive**, **Fire**, **Damage**, **Look**, **Materials**.
 If the model has a turret region or a turret fitting, **Turret** over the
 picture previews its parts or the variants that carry them. It leaves the
 tag unchanged. The readout at the foot describes the displayed model.
@@ -218,8 +220,10 @@ level has already is merged into ([string-ids.md](../string-ids.md)).
 
 ## Trying it in the game
 
-**Try it** uses **Range** by default. Choose **Open level** beside the
-button to use the level in the editor. Studio remembers the choice in
+**Drive it**, **Try firing…** and **Try it** use **Range** by default.
+Choose **Open level** to use the level in the editor. When the launch button
+sits over the picture, the choice is in **Range options** at the foot.
+Otherwise it sits beside the button. Studio remembers the choice in
 `[Studio][TryIt]`. Both use the running game. In the browser the buttons
 are off and the pane explains why.
 

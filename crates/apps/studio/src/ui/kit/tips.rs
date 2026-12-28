@@ -462,7 +462,7 @@ pub(super) fn draw(ui: &Ui) {
     if let Some(([left, right], y)) = tip.beside {
         const GAP: f32 = 4.0;
         const NARROW: f32 = 228.0;
-        let w = if tip.cutout.is_some() { WIDTH + 2.0 * INSET } else { NARROW };
+        let w = if tip.cutout.is_some() { CUTOUT_WIDTH } else { NARROW };
         wide = w - 2.0 * INSET;
         let (x, pivot) = if left >= w + GAP { (left - GAP, 1.0) } else { (right + GAP, 0.0) };
         let y = if tip.cutout.is_some() {
@@ -480,9 +480,29 @@ pub(super) fn draw(ui: &Ui) {
             surface(a, [a[0] + w, a[1] + h]);
         }
         if let Some((texture, pixels)) = tip.cutout {
+            let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, GAP]));
             let at = ui.cursor_screen_pos();
             super::card::picture::fitted(ui, texture, pixels, [at, [wide, CUTOUT_HEIGHT]], f32::INFINITY, theme::value_ink(theme::IMAGE));
+            line(&theme::paint(), at, [at[0] + wide, at[1] + CUTOUT_HEIGHT], t::LINE);
             ui.dummy([wide, CUTOUT_HEIGHT]);
+            let _body = ui.push_font_with_size(None, 12.0);
+            let used = ui.calc_text_size(&tip.does)[0].ceil();
+            let fits = {
+                let _bold = super::words::push_bold(ui);
+                let _size = ui.push_font_with_size(None, 12.0);
+                let fits = ui.calc_text_size(&tip.name)[0].ceil() + GAP + used <= wide;
+                if fits {
+                    words_row(ui, &tip.name, t::TEXT, wide);
+                }
+                fits
+            };
+            if fits {
+                if used > 0.0 {
+                    ui.same_line_with_spacing(0.0, wide - ui.item_rect_size()[0] - used);
+                    words_row(ui, &tip.does, t::DIM, used);
+                }
+                return;
+            }
         }
         face(ui, &tip.name, &tip.key, &tip.does, &tip.note, &tip.why, tip.picture, wide);
     });
@@ -491,6 +511,7 @@ pub(super) fn draw(ui: &Ui) {
 const PADDING: f32 = 8.0;
 const INSET: f32 = PADDING + 1.0;
 const WIDTH: f32 = 320.0 - 2.0 * INSET;
+const CUTOUT_WIDTH: f32 = 328.0;
 const CUTOUT_HEIGHT: f32 = 140.0;
 const ROW: f32 = 16.0;
 const GAP: f32 = 8.0;

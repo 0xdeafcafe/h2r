@@ -151,10 +151,11 @@ impl Side {
                 }
                 column.put(|_| self.fields(cx, id, sheet, n, false));
                 if moving {
-                    column.put(|_| {
+                    column.space(space::GROUP);
+                    column.put(|width| {
                         if sheet.built.old.is_some() || n.off {
                             words_in(ui, "The current pulse is not in the preview");
-                        } else if let Some(time) = pulse(ui, &graph, n, preview.seconds) {
+                        } else if let Some(time) = pulse(ui, width, &graph, n, preview.seconds) {
                             preview.seconds = time;
                             preview.playing = false;
                         }
@@ -175,7 +176,9 @@ impl Side {
             for (i, w) in users.iter().enumerate() {
                 let Some(to) = graph.node(w.to.node) else { continue };
                 let port = to.kind.input(&w.to.port).map_or("", |p| p.label);
-                if Row::new(&format!("node-user-{i}"), to.title()).icon(words::icon(&to.kind)).note(port).does("Picks it").show(ui).clicked {
+                if Row::new(&format!("node-user-{i}"), to.title()).icon(words::icon(&to.kind))
+                    .note(port).does("Picks it").pitch(size::TABLE_ROW).show(ui).clicked
+                {
                     sheet.go(to.id);
                 }
             }
@@ -199,7 +202,7 @@ impl Side {
             let mut picked = None;
             row(ui, wide, &Property { id: &key, tip, value: path, ..Property::default() }, |w| {
                 let field = TagField { id: &key, tip, icon: Icon::Picture, path, class: "bitm", missing, takes: &["bitm"], width: w, change: Change::None, off: None };
-                ui.group(|| hit = field.show(ui));
+                ui.group(|| hit = field.show_named(ui, words::leaf(path)));
                 if hit == Some(TagHit::Pick) || sheet.pick_picture == Some(n.id) {
                     sheet.pick_picture = None;
                     self.pick.open(ui, &list);
@@ -290,10 +293,10 @@ impl Side {
             });
         }
         let (passes, does) = if sheet.graph.glows() { ("2 passes", "Surface and glow") } else { ("1 pass", "Surface") };
-        Row::new("material-passes", passes).icon(Icon::Layers).note(does).show(ui);
-        Row::new("material-value-cost", "Change a value").icon(Icon::Curve)
+        Row::new("material-passes", passes).icon(Icon::Layers).pitch(size::TABLE_ROW).note(does).show(ui);
+        Row::new("material-value-cost", "Change a value").icon(Icon::Curve).pitch(size::TABLE_ROW)
             .note("Update values only").does(sheet.built.change.unwrap_or("The program stays the same when only the values change")).show(ui);
-        Row::new("material-wire-cost", "Change a wire").icon(Icon::Link)
+        Row::new("material-wire-cost", "Change a wire").icon(Icon::Link).pitch(size::TABLE_ROW)
             .note("Compile again").does("A different program is compiled when the graph changes").show(ui);
     }
 }
@@ -327,8 +330,23 @@ fn values(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, n: &Node, wide: bool)
             (None, Some(Value::Number(mut v))) => {
                 let input = format!("{key}-n");
                 let edit = Number::new(&input, tip, w).step(0.01, 2).change(change);
-                let fill = matches!(port.id, "amount" | "gloss" | "opacity").then_some([0.0, 1.0]);
-                if edit.show_meter(ui, &mut v, fill) {
+                let is_pulse = matches!(&n.kind, Kind::Pulse { .. });
+                let fill = match (is_pulse, port.id) {
+                    // Display scales leave the graph's allowed values alone.
+                    (true, "speed") => Some([0.0, 2.0]),
+                    (true, "low" | "high") => Some([0.0, 5.0]),
+                    (_, "amount" | "gloss" | "opacity") => Some([0.0, 1.0]),
+                    _ => None,
+                };
+                let mut percent = v * 100.0;
+                let changed = if is_pulse && port.id == "offset" && percent.is_finite() {
+                    let changed = edit.step(1.0, 2).unit("%").show(ui, &mut percent);
+                    v = percent / 100.0;
+                    changed
+                } else {
+                    edit.show_meter(ui, &mut v, fill)
+                };
+                if changed {
                     set = Some(Value::Number(v));
                 }
             }

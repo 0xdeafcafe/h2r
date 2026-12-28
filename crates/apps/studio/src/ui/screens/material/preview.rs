@@ -324,14 +324,13 @@ impl Preview {
     pub(super) fn graph(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &Sheet, name: &str, ball: &mut Preview, above: bool) {
         let ui = cx.ui;
         self.stand(cx.app, cx.gpu);
-        let hurts = words::hurts(&sheet.graph);
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         if !above {
             dock.top(size::PANE_TOOLS, |bar| self.head(cx, bar.width(), &[], true, None));
         }
         dock.fill(|area| {
             if self.on == OnShape::Sphere {
-                self.subject(cx, sheet, if above { "Ball" } else { name }, area, Some(id), hurts);
+                self.subject(cx, sheet, if above { "Ball" } else { name }, area, Some(id), above);
                 return;
             }
             let split = if above {
@@ -349,7 +348,7 @@ impl Preview {
             ball.hurt = self.hurt;
             left.draw(ui, |left| {
                 still(ui, "##material-ball-view", left.size(), || {
-                    ball.subject(cx, sheet, "Ball", Area::here(ui, left.size()), None, false);
+                    ball.subject(cx, sheet, "Ball", Area::here(ui, left.size()), None, above);
                 });
             });
             let subject = match self.on {
@@ -359,13 +358,13 @@ impl Preview {
             }.to_owned();
             right.draw(ui, |right| {
                 still(ui, "##material-model-view", right.size(), || {
-                    self.subject(cx, sheet, if above { &subject } else { name }, Area::here(ui, right.size()), Some(id), hurts);
+                    self.subject(cx, sheet, if above { &subject } else { name }, Area::here(ui, right.size()), Some(id), above);
                 });
             });
         });
     }
 
-    fn subject(&mut self, cx: &mut Cx<'_, '_>, sheet: &Sheet, name: &str, area: Area, graph: Option<u64>, hurts: bool) {
+    fn subject(&mut self, cx: &mut Cx<'_, '_>, sheet: &Sheet, name: &str, area: Area, graph: Option<u64>, above: bool) {
         let stage = if graph.is_some() { "material-stage" } else { "material-ball" };
         let ui = cx.ui;
         let room = area.size();
@@ -413,15 +412,16 @@ impl Preview {
         let hit = Stage { id: stage, tip, picture, icon: Icon::Material, words: words.trim_end(), busy }.show(ui, room);
         if picture.is_some() {
             let part = match (&self.stand, self.part) {
-                (Some((_, Ok((_, mesh)))), None) if mesh.parts.len() > 1 => format!("On {} parts", mesh.parts.len()),
+                (Some((_, Ok((_, mesh)))), None) if !above && mesh.parts.len() > 1 => format!("On {} parts", mesh.parts.len()),
                 (Some((_, Ok((_, mesh)))), Some(m)) => part_words(mesh, m),
                 _ => String::new(),
             };
             let old = built.last_good().map(|since| words::ago(ui.time() - since));
-            let mut label = vec![(name, t::TEXT)];
+            let subject = if above && !part.is_empty() { format!("{name}  /  {part}") } else { name.to_owned() };
+            let mut label = vec![(subject.as_str(), t::TEXT)];
             if let Some(age) = &old {
                 label.push((age.as_str(), t::GOLD));
-            } else if !part.is_empty() {
+            } else if !above && !part.is_empty() {
                 label.push((part.as_str(), t::DIM));
             }
             super::glass_note(ui, area, Stick::BottomLeft, &format!("{stage}-label"), None, &label);
@@ -435,7 +435,7 @@ impl Preview {
                         self.stand_on(on);
                     }
                 });
-                self.settings(cx, true, hurts, None);
+                self.settings(cx, true, words::hurts(&sheet.graph), None);
                 let target = picture_actions::material(format!("graph:{id}"));
                 picture_actions::tool(ui, "material-graph-maker", size::TOOL, &target, cx.actions);
                 Button::new("apply-graph", "Apply in game", "Replace the target material in the game")
@@ -449,13 +449,15 @@ impl Preview {
         let seen = self.drawn.as_ref().and_then(|look| bounds.map(|b| (look.camera, b)));
         self.look(ui, &hit, room, seen);
         if picture.is_some() && self.on != OnShape::Sphere {
-            area.pad(Pad::all(space::EDGE)).stick(Stick::BottomRight, [size::TOOL; 2]).draw(ui, |room| {
-                if room.size() == [size::TOOL; 2]
-                    && Tool::new("material-stage-fit", Icon::Fit, "Fit", "Frame this preview alone").key(Bound::Own("F")).show(ui)
-                {
-                    self.orbit = Orbit::default();
-                }
-            });
+            let fit = area.inset(Stick::BottomRight, [size::CHIP; 2], Pad::all(space::EDGE));
+            if fit.size() == [size::CHIP; 2] {
+                fit.overlay(ui, |slot| {
+                    bar::glass(ui, slot.size());
+                    if Tool::new("material-stage-fit", Icon::Fit, "Fit", "Frame this preview alone").key(Bound::Own("F")).show(ui) {
+                        self.orbit = Orbit::default();
+                    }
+                });
+            }
         }
         if self.playing {
             crate::perf::keep_animating("material plays");

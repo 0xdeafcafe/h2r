@@ -8,6 +8,7 @@
 //! goes to the next row.
 use super::{Cx, Row, keys, picker};
 use crate::theme;
+use crate::ui::kit::layout::Area;
 use dear_imgui_rs::Ui;
 use map::TagId;
 use tags::registry::Kind;
@@ -400,9 +401,8 @@ impl Cx<'_, '_> {
         (self.row_key(r, "edit") && cursor.part >= cursor.parts.0).then_some(cursor.part)
     }
 
-    /// Part `n` of the row was drawn last, from `min` and `w` wide: it has
-    /// the ring while the keys are on it.
-    pub(super) fn part(&mut self, r: &Row, n: usize, min: [f32; 2], w: f32) {
+    /// Part `n` has the ring over its actual box while the keys are on it.
+    pub(super) fn part(&mut self, r: &Row, n: usize, area: Area) {
         if !self.form || !self.st.cursor.field(r.address) {
             return;
         }
@@ -415,7 +415,7 @@ impl Cx<'_, '_> {
             }
         }
         if n > 0 && n == cursor.part && cursor.by_keys && !cursor.editing {
-            let max = [min[0] + w, min[1] + crate::ui::kit::tokens::size::FIELD];
+            let (min, max) = area.corners();
             crate::ui::kit::touch::finish(self.ui, &theme::paint(), min, max, true, false);
         }
     }

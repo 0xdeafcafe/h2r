@@ -31,10 +31,15 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
-const PART_W: f32 = size::DIALOG_LABEL;
+const PART_W: f32 = size::DAMAGE_PART;
 const HEALTH_W: f32 = size::COMBO_MIN;
-const STATE_CHOICE: f32 = size::FORM_INLINE_MIN + size::TOOL;
-const STATE_W: [f32; 5] = [size::COMBO_MIN, STATE_CHOICE, STATE_CHOICE, STATE_CHOICE, size::FORM_INLINE_MIN + size::PROPERTY];
+const STATE_W: [f32; 5] = [
+    size::COMBO_MIN,
+    size::DAMAGE_COLUMNS[0],
+    size::DAMAGE_COLUMNS[0],
+    size::DAMAGE_COLUMNS[0],
+    size::DAMAGE_COLUMNS[1],
+];
 const STATE_ENDS: [f32; 2] = [size::DIALOG_BUTTON[0], size::LEFT.0];
 const WHOLE_W: f32 = size::FACT_LABEL[0];
 /// The columns before the states.
@@ -171,7 +176,6 @@ fn cell(f: &Facts, plan: &Plan, points: bool, warnings: &[Warning], s: Spot) -> 
             let warn = warnings.iter().find(|w| w.part.as_deref() == part && w.states.is_empty()).map(|w| w.words.clone());
             Cell {
                 words: part.map_or_else(whole, str::to_owned),
-                icon: Some(if part.is_some() { Icon::Crate } else { Icon::Volume }),
                 does: if part.is_some() { "A part of the model".into() } else { "All of it: what happens when no health is left".into() },
                 warn,
                 ..Cell::default()
@@ -499,7 +503,7 @@ impl Table {
                 bar::next(ui);
             }
             bar::word(ui, "Show as");
-            if let Some(n) = tabs::switch(ui, "damage-as", &AS, usize::from(self.points)) {
+            if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "damage-as", &AS, usize::from(self.points))) {
                 self.points = n == 1;
             }
         });

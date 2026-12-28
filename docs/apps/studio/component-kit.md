@@ -82,6 +82,7 @@ each page against its drawing.
 
 The grid is 4 points. Tools have a 2 pt gap in the main toolbar, 4 pt in document bars and no gap in pane bars.
 A screen can supply a changing pane heading with `Screen::pane_title`. The tab keeps its short name and stable ID.
+A right pane can set `Pane::top_height` to reserve its initial height above a lower pane. A saved split takes precedence.
 
 | Part | Points |
 |---|---|
@@ -322,7 +323,7 @@ bar can open the same rows from its **Preview settings** button.
 | `.fm.ed` `.fm.gd` | Change bar | 2 wide at −5, top and bottom 2, info or gold | 2 in the label lead, 2 clear above and below, info or gold | `form.rs:55` |
 | `.lv` `.lv.a1` `.lv.a2` `.lv.a3` `.lv.a4` | Nesting | 4 outer margin, 3 rail and 5 inset. 3f7fb5, 5c9a50, b98a3a, 8a6fc0 | 8 per level, rail 3, four colours. Inner rail differs from its parent | `form.rs:307`, `tokens.rs:45` |
 | `.crumb` | Navigation | Gap 2, words padded 4 | Clickable words with 12 separator space. Middle folds into a 32 menu at narrow widths | `form.rs:453`, `form.rs:508` |
-| `.list` | Nested list | 2b2b2f, 1 field line | 1 frame, 20 pt rows in the picker or side, 5 × 12 grip | `list.rs`, `list/title.rs` |
+| `.list` | Nested list | 2b2b2f, 1 field line | 1 frame, 22 pt rows in the picker or side, 5 × 12 grip | `list.rs`, `list/title.rs` |
 | `.rw` `.rw .ar` `.rw .n` | Row | 20, 4 gap, 16 arrow, 16 icon | [List columns](#list-columns) keep the value flush right and the action in its own square | `row/grid.rs`, `row.rs` |
 | `.rw.h` `.rw.i` `.rw.o` `.rw.x` | States | 2f2f33 hover, idle 3f3f46, selected 2a76c9, white and e6f1fd, off text with 45% art | Same, press uses selected ink. Disabled rows suppress hover and focus. Read-only data can remain selectable | `row.rs:13`, `row.rs:46` |
 | `.rw.hd` `.hdr` | Small heading | 20 dim, 8 sides. Window and 1 line for hd | Group label 20 in the name column. Sortable column headings use the taller table head | `row.rs:322` |
@@ -621,6 +622,7 @@ and shows while Option is held. An empty state's button takes one through
 | Fog as a curve (`haze::HazeLine`): how much is hidden by distance, over its colour, with a dashed line at how far you see | On a handle, takes it | Moves where a fog starts, or where it is full and how much it hides; the dashed line moves all of it | The arrows move the handle in hand; Shift is finer |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
+| Picture with one line below it (`Card::swatch` or `Card::named_swatch`) | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Card of a set (`Card::member`): a card with a box at its right that shows membership | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
 | Card of hardware (`Card::drawn`): the same, with a [device's picture](#devices) in the place of its icon | Picks it | | Return, and the screen's own number |
@@ -804,10 +806,14 @@ line 2 wide round it. What the pointer is on, here or on the model, is gold
 tint, with a dashed line. The page draws the same on its model with
 `marks::Over::wash` and `lines`.
 
-`PieceCard` (`crates/apps/studio/src/ui/kit/piece.rs`) is one piece of a wrap,
-44 wide and 62 high: cut out of the picture to its own shape, with a word under
-it in the colour the page gives, and how many lie on its place at its top right.
-One of over 600 faces shows the box it lies in. A press picks it.
+`PieceCard` (`crates/apps/studio/src/ui/kit/piece.rs`) cuts each wrap
+piece out of its picture. The compact card measures 44 × 62. Vehicle
+cards use 68 pt of art with two lines for name, coverage, face count and
+sharpness. Weapon cards use 46 pt of art with a single sharpness caption
+in a 65 pt row. A count at the top right shows how many pieces share
+the same place. Above 600 faces the picture shows their bounding box.
+A press picks the piece. The stretch ramp measures 128 × 10 in the
+main view and 110 × 10 in the second weapon view.
 
 ## The timeline
 
@@ -1020,7 +1026,9 @@ Where both do not fit side by side, the right one stands under the left.
   click and two to a line where their names fit. Up to ten named flags
   are shown together. A longer list starts compact, with up to eight named flags
   in definition order. Every named flag that is on or changed is included,
-  even when that takes more than eight. Turning one off keeps it in place
+  even when that takes more than eight. The vehicle form asks for six
+  names and each seat for four, with the same rule for active or changed
+  flags. Turning one off keeps it in place
   until the list is opened or closed, or the tag is left.
 - **Show all** opens the list and the count beside it includes every bit
   that is on. **Show fewer** restores the compact view. Unnamed bits sit
@@ -1030,8 +1038,9 @@ Where both do not fit side by side, the right one stands under the left.
   the focused list if Studio leaves the key free. Return flips the only
   match or moves to the first of several. Escape clears the search, then
   closes the list. The flag rows and fold stay on the same arrow path.
-- A reference is one line: its kind's icon, its path, open, pick and clear.
-  Pointing at it shows the picture, name, facts and what uses it.
+- A reference fits its kind's icon, short name, open, pick and clear on
+  one line. The tooltip and drag carry the full path. Pointing at it also
+  shows the picture, facts and what uses it.
 - A position with a direction (a camera, a marker, a bone, a joint) has **Steer in 3D**. It
   shows the thing from outside and through it; rings turn it and a drag or a
   controller moves it. Return keeps it, Escape goes back. The rig is
@@ -1101,7 +1110,7 @@ gesture at the end can scroll the page.
   side to jump by name. Enter or Alt+Down opens the drop-down.
 - The drop-down uses the kit combo's search (`ui/kit/field.rs`). It opens
   at the current entry, at least 440 pt wide where space allows, with up
-  to 14 rows. Only visible rows need names. Searching reads more entries
+  to nine rows. Only visible rows need names. Searching reads more entries
   each frame and shows the matches so far, with their count. A plain
   number puts that entry first. Arrows, Page Up, Page Down, Home and End
   move the highlight. Enter picks, Escape leaves the fields alone.

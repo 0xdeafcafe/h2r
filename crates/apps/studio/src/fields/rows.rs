@@ -213,7 +213,7 @@ impl Cx<'_, '_> {
         // difference as an inset so the kit still handles rails and stacking.
         let (edge, label) = match self.entry_x {
             Some(left) => (left, sheet::LEAD + size::DIALOG_LABEL),
-            None if self.st.beside_hits => (self.body_x, crate::ui::kit::form::RAIL + size::SCREEN_THUMB[1]),
+            None if self.st.beside_hits => (self.body_x, crate::ui::kit::form::RAIL + size::FIND_LABEL),
             None => (self.body_x, sheet::label_width()),
         };
         let inset = (line.corners().0[0] - edge).max(0.0);
@@ -438,7 +438,7 @@ impl Cx<'_, '_> {
         let grid = self.grid(line);
         let mut place = grid.place();
         if self.st.beside_hits && self.entry_x.is_none() {
-            place.w = place.w.min(size::RIGHT.0);
+            place.w = place.w.min(size::FIND_VALUE);
         }
         let above = if place.under { size::form_row() } else { 0.0 };
         let area = Area::here(ui, [line.width(), above + size::form_row()]);

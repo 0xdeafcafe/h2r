@@ -19,6 +19,7 @@ const RULE_MARGIN: f32 = 4.0;
 const GRIP_INK: [f32; 4] = t::GRIP_INK;
 const GRIP_WIDTH: f32 = 5.0;
 const GRIP_MARGIN: f32 = 2.0;
+/// Side inset for a pane toolbar whose contents use a dock.
 pub(crate) const PANE_INSET: f32 = 2.0;
 
 /// The ground of a bar `width` wide and `height` tall, with a line under
@@ -590,20 +591,22 @@ pub(crate) const GAP: f32 = 2.0 * (NEXT + RULE_MARGIN) + 1.0;
 /// The room between two parts of a group ([`next`]).
 pub(crate) const NEXT: f32 = 2.0;
 
+/// Space between facts in a glass chip.
+pub(crate) const CHIP_GAP: f32 = 12.0;
+
 /// The chip at the foot of the 3D view, its left end at `at` and its foot
 /// there too: a name, then what is said of it, dim. At most `room` wide.
 pub(crate) fn facts(ui: &Ui, at: [f32; 2], room: f32, name: &str, facts: &str) {
     let inset = 2.0 * space::WORD;
     let name_w = ui.calc_text_size(name)[0].min((room - inset).max(0.0)).ceil();
-    const GAP: f32 = 12.0;
-    let facts_w = if facts.is_empty() { 0.0 } else { ui.calc_text_size(facts)[0].ceil() + GAP };
+    let facts_w = if facts.is_empty() { 0.0 } else { ui.calc_text_size(facts)[0].ceil() + CHIP_GAP };
     let w = (name_w + facts_w + inset).min(room);
     let [x, y] = [at[0], at[1] - size::TOOL];
     ui.set_cursor_screen_pos([x, y]);
     glass(ui, [w, size::TOOL]);
     let dl = theme::paint();
     text(ui, &dl, x + space::WORD, y, size::TOOL, name_w + 1.0, t::TEXT, name);
-    let after = x + space::WORD + name_w + GAP;
+    let after = x + space::WORD + name_w + CHIP_GAP;
     text(ui, &dl, after, y, size::TOOL, x + w - space::WORD - after + 1.0, t::LABEL, facts);
 }
 

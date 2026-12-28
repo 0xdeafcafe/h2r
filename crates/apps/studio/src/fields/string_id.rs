@@ -10,7 +10,7 @@ use super::{Cx, Row, le, rows};
 use crate::app::string_ids::{Ask, Field, Kept};
 use crate::app::tag_doc::strings;
 use crate::app::{Action, TagAction, TagDoc};
-use crate::ui::kit::layout::{Area, Dock, Edge, Len};
+use crate::ui::kit::field::ActionBounds;
 use crate::ui::kit::string_id::{Found, Known, StringField, StringHit};
 use crate::ui::kit::tokens::size;
 
@@ -39,7 +39,6 @@ impl Cx<'_, '_> {
         let facts = self.facts(r);
         let steer = self.steer_room(r, width, size::LEFT.1[0]);
         let width = steer.map_or(width, |s| s.width);
-        let area = Area::here(self.ui, [width, size::field()]);
         let field = StringField {
             id: "v",
             tip: rows::tip(r, &facts),
@@ -50,14 +49,10 @@ impl Cx<'_, '_> {
             change: self.change(r),
             off: r.read_only,
         };
-        let hit = field.show(self.ui, &mut self.st.typing, |text| find(doc, &uses, text));
-        if !value.is_empty() {
-            let mut trailing = Dock::new(self.ui, area);
-            trailing.cut(Edge::Right, Len::Is(size::FIELD));
-            let open = trailing.cut(Edge::Right, Len::Is(size::FIELD));
-            if !open.is_empty() {
-                self.part(r, 1, open.corners().0, open.width());
-            }
+        let mut bounds = ActionBounds::default();
+        let hit = field.show_measured(self.ui, &mut self.st.typing, &mut bounds, |text| find(doc, &uses, text));
+        if let Some(open) = bounds.open {
+            self.part(r, 1, open);
         }
         let uses_shown = self.part_pressed(r) == Some(1) && !value.is_empty();
         let hit = hit.or(uses_shown.then_some(StringHit::Open));

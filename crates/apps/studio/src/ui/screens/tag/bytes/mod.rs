@@ -31,7 +31,7 @@ use crate::ui::interact;
 use crate::ui::kit::feedback;
 use crate::ui::kit::hex::{self, Caret, HexGrid, HexHit, Look};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
+use crate::ui::kit::layout::{Area, Dock, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pane::{self, Splitter};
 use crate::ui::kit::row::Rows;
@@ -44,7 +44,7 @@ use crate::ui::tags::{self, go_to_tag, keys, receipt};
 /// one when the tag's shape changes.
 const SMALL_MAP: usize = 4096;
 /// How wide the fields start, and the least a drag leaves them.
-const TREE_W: f32 = size::LEFT.0;
+const TREE_W: f32 = size::FIELD_TREE;
 const TREE_LEAST: f32 = size::LIST_SIDE_MIN;
 /// Digits typed one after another are one step of Undo.
 const TYPED: u64 = 0xb17e_0000_0000_0000;
@@ -413,21 +413,20 @@ impl Bytes {
             return;
         }
         let (app, st, actions) = (&mut *cx.app, &mut cx.studio.tags, &mut *cx.actions);
-        layout::column_wide(ui, cx.room[0], |column| {
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top_column(|column| {
             column.put(|_| {
                 tags::access_band(ui, app, t);
                 receipt::bands(ui, app, st, t, actions);
             });
-            column.put(|width| {
-                let area = Area::here(ui, [width, ui.content_region_avail()[1]]);
-                self.document(ui, app, t, area, actions);
-            });
         });
+        dock.fill(|area| self.document(ui, app, t, area, actions));
         app.tag_views.live.selected = st.selected(app);
     }
 
     fn document(&mut self, ui: &Ui, app: &App, tag: &TagEntry, area: Area, actions: &mut Vec<Action>) {
-        let grid_pad = Pad { top: space::GROUP, ..Pad::sides(2.0 * space::edge(), 0.0) };
+        // Hex already leaves one edge before the offsets and two after the text.
+        let grid_pad = Pad { left: space::edge(), ..Pad::sides(0.0, space::GROUP) };
         let needs = [16, 8].map(|cols| hex::width(ui, self.map.size, cols) + grid_pad.left + grid_pad.right);
         let (fields, cols) = share(area.width(), needs, self.tree_w.unwrap_or(TREE_W));
         let mut dock = Dock::new(ui, area);

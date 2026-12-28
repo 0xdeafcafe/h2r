@@ -125,6 +125,10 @@ pub(super) struct Disc {
 }
 
 impl Disc {
+    pub(super) fn is_open(&self, app: &App, tag: TagId) -> bool {
+        self.of.as_ref().is_some_and(|(id, map)| *id == tag && *map == app.art_map())
+    }
+
     /// The tag in front is `tag`: lets go what is of another.
     pub(super) fn open(&mut self, app: &App, tag: TagId) {
         let of = (tag, app.art_map());

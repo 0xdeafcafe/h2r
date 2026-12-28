@@ -59,7 +59,7 @@ const ENGINE_WAVE: &str = "needs the game's wave tables. The preview gives 0 wit
 const ROW_COLUMNS: usize = 49;
 const PLOT_COLUMNS: usize = 193;
 fn plot_height(width: f32) -> f32 {
-    (width * 0.5).clamp(size::SCREEN_THUMB[1], size::SCREEN_STRIP[0])
+    (width * 0.5).clamp(size::CURVE_HEIGHTS[0], size::CURVE_HEIGHTS[1])
 }
 
 /// The cursor's readout over the plot: the input and its output.
@@ -299,7 +299,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, layout: &Arc<Layout>, r: &Row, f: Functio
     let width = place.place.w;
     let area = Area::here(ui, [width, size::field()]);
     let preview = area.columns(
-        &[Len::Part { share: 0.35, least: 0.0, most: size::SCREEN_THUMB[0] }, Len::REST],
+        &[Len::Part { share: 0.35, least: 0.0, most: size::CURVE_SPARK }, Len::REST],
         0.0,
     )[0];
     let words = well_words(&f);
@@ -820,8 +820,8 @@ mod tests {
     #[test]
     fn the_plot_fits_its_panel_and_names_its_axes() {
         assert_eq!(plot_height(320.0), 160.0);
-        assert_eq!(plot_height(900.0), size::SCREEN_STRIP[0]);
-        assert_eq!(plot_height(100.0), size::SCREEN_THUMB[1]);
+        assert_eq!(plot_height(900.0), 190.0);
+        assert_eq!(plot_height(100.0), 110.0);
         assert_eq!(readout(0.25, 1.5), "input 0.250 → output 1.500");
     }
 

@@ -310,6 +310,7 @@ pub(crate) mod size {
     pub(crate) const FOG_SWATCH: [f32; 2] = [28.0, 14.0];
     pub(crate) const FOG_PAINT: f32 = 56.0;
     pub(crate) const LEVEL_COLOURS_FOOT: f32 = 240.0;
+    pub(crate) const LEVEL_TEXTURES_FOOT: f32 = 252.0;
     pub(crate) const WATER_PICTURE: [f32; 2] = [88.0, 52.0];
     pub(crate) const PLACE_PICTURE: f32 = 68.0;
     pub(crate) const PLACE_PREVIEW: [f32; 2] = [96.0, PLACE_PICTURE];
@@ -454,6 +455,9 @@ pub(crate) mod size {
     pub(crate) const RUNNING_OBJECT_COLUMNS: [f32; 2] = [132.0, 228.0];
 
     // Model, material and tag inspectors.
+    pub(crate) const MODEL_PREVIEW_CONTROL: f32 = 68.0;
+    pub(crate) const MODEL_OPTION: f32 = 88.0;
+    pub(crate) const DAMAGE_PART: f32 = 112.0;
     pub(crate) const MODEL_START: f32 = 400.0;
     pub(crate) const MODEL_FOOT: f32 = 304.0;
     pub(crate) const LOOKS_FOOT: f32 = 184.0;
@@ -462,6 +466,11 @@ pub(crate) mod size {
     pub(crate) const WEAPON_SHEET: f32 = 628.0;
     pub(crate) const WRAP_MATERIAL: f32 = 108.0;
     pub(crate) const UV_PLOT: f32 = 152.0;
+    pub(crate) const TAG_SEARCH: f32 = 152.0;
+    pub(crate) const TAG_SCOPE: f32 = 136.0;
+    pub(crate) const TAG_SCOPE_SHORT: f32 = 128.0;
+    pub(crate) const FIND_LABEL: f32 = 128.0;
+    pub(crate) const FIND_VALUE: f32 = 300.0;
     pub(crate) const FIELD_TREE: f32 = 264.0;
     pub(crate) const CURVE_SPARK: f32 = 96.0;
     pub(crate) const NODE_PICKER: f32 = 260.0;

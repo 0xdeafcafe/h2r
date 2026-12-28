@@ -55,18 +55,23 @@ use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, keys, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// The lens of the page, and the tab of a tag it is.
 const ID: &str = crate::fields::model_view::ID;
-/// How tall the tables start.
-const TABLE_H: f32 = size::RIGHT.0;
-const EMPTY_TABLE_H: f32 = size::BAND + 8.0 * size::ROW;
 /// What the places of the panes are kept as while the Wrap bench is on.
 const WRAP_PAGE: &str = "model-wrap";
-const PREVIEW_CONTROL: f32 = size::VALUE_ROW_NUMBER;
+const PREVIEW_CONTROL: f32 = size::MODEL_PREVIEW_CONTROL;
+
+/// Show, the divider, the light switch and selector, and Run when it has a clock.
+fn preview_tools_width(run: bool) -> f32 {
+    let gap = bar::next_width();
+    let divider = bar::gap_width();
+    2.0 * PREVIEW_CONTROL + divider + size::TOOL + gap
+        + if run { size::TOOL + gap } else { 0.0 }
+}
 
 const BENCHES: [(&str, &str); 5] = [
     ("Looks", "Which version of each part it wears, and what it carries. 1"),
@@ -528,7 +533,7 @@ impl Model {
         let tip = Tip::new("Hit with", "A tenth of its health, or one hit from a weapon");
         let shown = picture::with_words(&self.desk);
         bar::word(ui, "Hit with");
-        if let Some(n) = Combo::new("model-hit-with", tip, &shown, size::FORM_INLINE_MIN).bar().icon(Icon::Weapon).off(off).choose(ui, &names, on) {
+        if let Some(n) = Combo::new("model-hit-with", tip, &shown, size::FACT_LABEL[1]).bar().icon(Icon::Weapon).off(off).choose(ui, &names, on) {
             self.desk.with = None;
             if let Some(weapon) = n.checked_sub(1).map(|n| weapons[n].clone()) {
                 let doc = cx.app.shown_tags();
@@ -654,11 +659,10 @@ impl Model {
     fn blank_tools(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) {
         let ui = cx.ui;
         let off = Some(blank::CELL);
-        let right = PREVIEW_CONTROL + bar::GAP + size::TOOL + bar::NEXT + PREVIEW_CONTROL;
-        bar::ends(ui, cx.room[0], right, |end| match end {
+        bar::tools(ui, "model-tools-more", cx.room[0], preview_tools_width(false), |end, _| match end {
             bar::End::Left => {
                 let disabled = crate::ui::kit::touch::disabled::off(ui, off);
-                tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, 0);
+                bar::centred(ui, size::field(), || tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, 0));
                 drop(disabled);
                 bar::gap(ui);
                 bar::word(ui, "Look");
@@ -704,7 +708,7 @@ impl Screen for Model {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let table = if blank_tag(app).is_some() { EMPTY_TABLE_H } else { TABLE_H };
+        let table = if blank_tag(app).is_some() { size::LOOKS_FOOT } else { size::MODEL_FOOT };
         let foot = |id, words, icon| Pane::new(id, words, icon, Place::Foot).size(table);
         let mut panes = vec![Pane::new("model", "Model", Icon::Volume, Place::Left)];
         // A render model alone has none of them.
@@ -742,6 +746,23 @@ impl Screen for Model {
         (n > 0).then(|| n.to_string())
     }
 
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        if id != "properties" || blank_tag(app).is_some() {
+            return None;
+        }
+        let f = self.last().filter(|f| Some(f.tag) == tag::entry(app).map(|t| t.id))?;
+        let part = self.desk.part.as_deref().filter(|part| f.setup.regions.iter().any(|r| r.name == *part));
+        match self.bench(app) {
+            Bench::Looks => part.map(str::to_owned).or_else(|| self.desk.point.clone()),
+            Bench::Damage if f.plan.as_ref().is_some_and(|plan| plan.known) => Some(match part {
+                Some(part) => format!("{part}, {}", self.desk.state.words()),
+                None => "The whole".to_owned(),
+            }),
+            Bench::Shape => self.shape.title(),
+            _ => None,
+        }
+    }
+
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let Some(facts) = self.ready(cx) else { return };
         if matches!(id, "changes" | "used-by" | "uses" | "history") {
@@ -754,7 +775,7 @@ impl Screen for Model {
         let Ok(f) = facts.as_ref() else {
             let Some(tag) = blank_tag(cx.app) else { return };
             return match (id, blank::foot(id)) {
-                ("model", _) => self.blank.tree(cx.ui),
+                ("model", _) => self.blank.tree(cx.ui, cx.room[0]),
                 ("looks", Some(words)) => blank::looks(cx.ui, cx.room[0], words),
                 (_, Some(words)) => parts::words_in(cx.ui, words),
                 _ => self.blank.side(cx, &mut self.desk, tag),
@@ -826,16 +847,16 @@ impl Screen for Model {
                 let alone = f.setup.target.alone();
                 if alone {
                     let on = Bench::PLAIN.iter().position(|b| *b == bench).unwrap_or(0);
-                    if let Some(n) = tabs::switch(ui, "model-bench", &PLAIN, on) {
+                    if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "model-bench", &PLAIN, on)) {
                         self.go_to(cx.app, Bench::PLAIN[n]);
                     }
                 } else if bench == Bench::Wrap {
-                    if let Some(n) = tabs::switch(ui, "model-bench", &BENCHES, bench as usize) {
+                    if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "model-bench", &BENCHES, bench as usize)) {
                         self.go_to(cx.app, Bench::ALL[n]);
                     }
                 } else {
                     let on = MAIN_BENCH_VALUES.iter().position(|b| *b == bench).unwrap_or_default();
-                    if let Some(n) = tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, on) {
+                    if let Some(n) = bar::centred(ui, size::field(), || tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, on)) {
                         self.go_to(cx.app, MAIN_BENCH_VALUES[n]);
                     }
                 }
@@ -856,8 +877,7 @@ impl Screen for Model {
                 bar::ends(ui, room, right, draw);
             });
         } else {
-            let right = PREVIEW_CONTROL + bar::GAP + size::TOOL + bar::NEXT + PREVIEW_CONTROL
-                + if run { size::TOOL + bar::NEXT } else { 0.0 };
+            let right = preview_tools_width(run);
             let mut draw = draw;
             bar::tools(ui, "model-tools-more", room, right, |end, _| draw(end));
         }

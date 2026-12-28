@@ -752,7 +752,7 @@ pub(in crate::ui) fn pane(
         if objects {
             let tip = Tip::new("Search objects", "Find an object or a part. Clearing the search restores the branches you opened.");
             if focus { ui.set_keyboard_focus_here(); }
-            field::search(ui, "library-text-here", tip, "Search the Library", &mut st.text, bar.width());
+            field::search(ui, "library-text-here", tip, &tag_explorer::hint("Search the Library"), &mut st.text, bar.width());
         } else {
             tag_explorer::search(ui, &mut st.text, focus, bar.width());
         }

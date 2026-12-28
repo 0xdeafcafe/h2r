@@ -51,6 +51,7 @@
 2 ui/screens/sound/side/looping.rs
 4 ui/screens/sound/tracks.rs
 3 ui/screens/tag/steer.rs
+1 ui/screens/tag/try_it/readings.rs
 1 ui/screens/vr/hold.rs
 2 ui/screens/vr/look.rs
 2 ui/screens/vr/picture.rs

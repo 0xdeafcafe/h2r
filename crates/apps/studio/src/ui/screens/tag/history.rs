@@ -150,7 +150,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
         tools(ui, app, cx.actions, bar.width(), t.id, own, open.as_deref(), differs.is_empty())
     }).flatten();
     for why in &st.errors {
-        dock.top(size::row(), |line| feedback::message(ui, feedback::Level::Error, why, line.width()));
+        dock.top(size::MESSAGE_ROW, |line| feedback::message(ui, feedback::Level::Error, why, line.width()));
     }
     let lines = lines(&points, open.as_deref(), &differs, &st.changes);
     dock.fill(|body| {

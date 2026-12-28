@@ -27,17 +27,18 @@ use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::raster::Canvas;
 use crate::app::model_view::{self, Garment, Orbit, Posed, SetupEdit, Shading, ViewState};
 use crate::app::object_picture::ObjectPicture;
+use crate::ui::kit::bar;
 use crate::ui::kit::card::SMALL_PICTURE;
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::Area;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::marks::{Health, Over};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pad::Does;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::map_list::MapListUi;
 use crate::ui::screens::parts::left_out;
 use crate::ui::shell::Cx;
@@ -544,14 +545,16 @@ impl View {
             }
             over.points(ui, &all, desk.point.as_deref());
         }
-        if bench == Bench::Damage {
-            if desk.tags {
-                health(cx, f, desk, drawn, &over);
-            }
-            over.hint(ui, "Click a part to hit it. Shift and click mends it.");
+        let damage = bench == Bench::Damage;
+        let health_tags = damage && desk.tags && f.plan.as_ref().is_some_and(|p| p.known);
+        if health_tags {
+            health(cx, f, desk, drawn, &over);
+        }
+        if damage {
+            damage_hint(ui, area);
         }
         // The line at its foot is the picture's own note when it has one.
-        if why.is_empty() {
+        if why.is_empty() && !health_tags {
             if let Some((name, words)) = self.over.as_ref().or(picked.as_ref()).and_then(|w| said_of(f, w)) {
                 over.facts(ui, &name, &words);
             }
@@ -626,10 +629,11 @@ impl View {
         }
         lay.on_model(&over, &beneath.faces, &camera, aspect);
         over.divide(ui, self.split.at, ["Stretch", "Squares"], on_line || self.split.held);
-        if f.setup.target.group.0 == *b"weap" {
-            over.weapon_scale(ui, ["Coarse", "Sharp"], &stretch_inks());
+        let labels = ["Coarse", "Sharp"];
+        if primary {
+            over.scale(ui, labels, &stretch_inks());
         } else {
-            over.scale(ui, ["Coarse", "Sharp"], &stretch_inks());
+            over.weapon_scale(ui, labels, &stretch_inks());
         }
     }
 
@@ -726,6 +730,18 @@ impl View {
     }
 }
 
+
+fn damage_hint(ui: &Ui, picture: Area) {
+    let words = "Click a part to hit it. Shift and click mends it.";
+    let inset = space::edge();
+    let width = ui.calc_text_size(words)[0].ceil() + size::ICON + space::WORD + 2.0 * inset;
+    picture.inset(Stick::TopLeft, [width, size::CHIP], Pad::all(inset)).overlay(ui, |chip| {
+        bar::glass(ui, chip.size());
+        chip.pad(Pad::sides(inset, 0.0)).draw(ui, |message| {
+            feedback::message(ui, feedback::Level::Info, words, message.width());
+        });
+    });
+}
 
 /// How much there is of it, at the foot of the picture.
 fn count(ui: &Ui, over: &Over, posed: &Posed) {

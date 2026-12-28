@@ -180,7 +180,7 @@ pub(super) fn tag_row_with_thumb(
             width,
             change: Change::None,
             off: Some("Choose another tag in Form"),
-        }.show(ui);
+        }.show_named(ui, super::reference::caption(path));
         if let Some(tag) = tag {
             peek::offer(ui, &TagKey::new(tag.group, &tag.name), "Open the referenced tag");
         }
@@ -266,7 +266,7 @@ pub(super) fn colour_row(
     let tip = Tip::new(label, field.doc.as_deref().unwrap_or("Choose a colour"));
     row(ui, &id, tip, |width| {
         let of = ColourField::new(&id, tip, width, colour::kept(field)).off(doc.refusal(tag));
-        let (wrote, done) = colour::edit(ui, of, form, &bytes);
+        let (wrote, done, _) = colour::edit(ui, of, form, &bytes);
         if let Some(bytes) = wrote {
             actions.push(super::write_action(tag, address, bytes, &field.name));
         }

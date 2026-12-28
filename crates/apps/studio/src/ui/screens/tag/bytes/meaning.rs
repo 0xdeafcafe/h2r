@@ -445,7 +445,7 @@ fn comparison_buttons(ui: &Ui, buttons: [Button<'_>; 2]) -> [bool; 2] {
         });
     };
     layout::column(ui, |column| {
-        let pad = Pad::sides(space::edge(), space::GROUP);
+        let pad = Pad { top: space::GROUP, ..Pad::sides(space::edge() + space::GROUP, 0.0) };
         column.inset(pad, |inner| {
             if wide <= inner.width() {
                 inner.band(height, |row| {

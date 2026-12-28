@@ -14,6 +14,18 @@ use crate::script::{Button, Step};
 const PLACES: &str = "win:###pane-shortcuts-places";
 const PROBLEMS: &str = "win:###pane-window-problems";
 
+#[test]
+fn the_top_pane_can_ask_for_height_without_changing_the_column_width() {
+    let preview = Pane::new("preview", "Preview", crate::ui::kit::icon::Icon::Show, Place::Right);
+    let changes = Pane::new("changes", "Changes", crate::ui::kit::icon::Icon::Undo, Place::Below);
+    let mut items = [Item { pane: preview, kind: Kind::Own }, Item { pane: changes, kind: Kind::Own }];
+    let groups = [Group { place: Place::Right, here: vec![0], on: 0 }, Group { place: Place::Below, here: vec![1], on: 0 }];
+    assert_eq!(usual(&items, &groups, Place::Below, 768.0), changes.size);
+    items[0].pane.top_height = Some(size::TAG_PREVIEW);
+    assert_eq!(usual(&items, &groups, Place::Below, 768.0), 448.0);
+    assert_eq!(usual(&items, &groups, Place::Right, 768.0), preview.size);
+}
+
 struct Rig {
     h: Headless,
     app: App,

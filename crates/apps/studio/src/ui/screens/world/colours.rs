@@ -40,7 +40,7 @@ use crate::ui::kit::tabs::{switch, switch_width};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::layout::Area;
 #[cfg(feature = "native")]
-use crate::ui::kit::marks::Over;
+use crate::ui::kit::{layout::{Pad, Stick}, marks::Over};
 use crate::ui::kit::tokens::size;
 #[cfg(feature = "native")]
 use crate::ui::kit::tokens::{self as t, space};
@@ -88,7 +88,7 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
         return Vec::new();
     }
     let (sheet, changes, height) = if many::textures_open() {
-        ("Textures", "Recolour", size::DIALOG_CAP)
+        ("Textures", "Recolour", size::LEVEL_TEXTURES_FOOT)
     } else {
         ("Colours", "Change many", size::LEVEL_COLOURS_FOOT)
     };
@@ -98,6 +98,12 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
     ]
 }
 
+/// Match the count on the picture and in the status bar, leaving the tab short.
+pub(super) fn pane_title(app: &App, id: &str) -> Option<String> {
+    (id == CHANGES && app.level_colours_open() && many::textures_open())
+        .then(|| format!("Recolour {}", many::count()[0]))
+}
+
 /// What the status bar says meanwhile.
 pub(super) fn status(app: &App) -> Option<(String, Cell)> {
     if !app.level_colours_open() {
@@ -105,10 +111,10 @@ pub(super) fn status(app: &App) -> Option<(String, Cell)> {
     }
     let [changed, all] = many::count();
     let does = "How many of the level's colours and pictures are changed. Other levels keep theirs";
-    let kind = if many::textures_open() { "textures" } else { "colours" };
+    let kind = if many::textures_open() { "pictures" } else { "colours" };
     let cell = Cell { id: "world-colours", words: format!("{changed} of {all} {kind}, this level only"), does, acts: false };
     #[cfg(feature = "native")]
-    let hint = "The level follows as you drag. Keep makes it one undo step.";
+    let hint = "The level follows as you drag. Keep makes it one step of Undo.";
     #[cfg(not(feature = "native"))]
     let hint = "Keep applies the colours in one undo step.";
     Some((hint.to_owned(), cell))
@@ -121,7 +127,12 @@ pub(super) fn width(ui: &Ui, app: &App) -> f32 {
         return 0.0;
     }
     let word = ui.calc_text_size("Shows")[0].ceil() + 2.0 * space::ICON;
-    size::TOOL + bar::DOCUMENT_GAP + word + switch_width(ui, &SHOWS) + bar::DOCUMENT_GAP
+    let pick = if many::textures_open() {
+        bar::NEXT + ui.calc_text_size("Pick from the level")[0].ceil()
+    } else {
+        0.0
+    };
+    word + switch_width(ui, &SHOWS) + bar::GAP + size::TOOL + pick + bar::GAP
 }
 
 /// The eyedropper, and which level the picture shows.
@@ -135,8 +146,9 @@ pub(super) fn tools(ui: &Ui, app: &App) {
     let off = app.colours_no_picture();
     {
         let _off = crate::ui::kit::touch::disabled::off(ui, off);
-        let choice = bar::centred(ui, size::field(), || switch(ui, "world-colours-shows", &SHOWS, on));
-        if let Some(n) = choice.filter(|_| off.is_none()) {
+        if let Some(n) = bar::centred(ui, size::field(), || switch(ui, "world-colours-shows", &SHOWS, on))
+            .filter(|_| off.is_none())
+        {
             many::show(Shows::ALL[n]);
         }
     }
@@ -144,6 +156,10 @@ pub(super) fn tools(ui: &Ui, app: &App) {
     let does = "Takes a colour from anything in the window, the level's picture included";
     if Tool::new("world-dropper", Icon::Dropper, "Eyedropper", does).key(dropper::KEY).off(dropper::why_not()).show(ui) {
         dropper::start();
+    }
+    if many::textures_open() {
+        bar::next(ui);
+        bar::said(ui, "Pick from the level");
     }
     bar::gap(ui);
 }
@@ -218,7 +234,8 @@ impl Together {
         let scale = ui.io().display_framebuffer_scale();
         // The picture leaves a line under it for what the game says.
         let drawn = cx.app.frame.world.drawn.map_or(room, |d| [0, 1].map(|i| (d.pane[i] as f32 / scale[i].max(0.1)).min(room[i])));
-        let overlay = Over::new([x, y], drawn);
+        let picture = Area::new([x, y], drawn);
+        let overlay = Over::new(picture.corners().0, picture.size());
         let shows = many::shows();
         let over = cx.app.colours_over();
         // A still of now hides the level while it is as it was.
@@ -238,7 +255,9 @@ impl Together {
         lay(cx, "before-still", before, [x, y], drawn, to);
         overlay.title(ui, "Before", "");
         if shows == Shows::Both {
-            overlay.chip(ui, [x + drawn[0], y + space::EDGE], "Now", t::TEXT);
+            let wide = ui.calc_text_size("Now")[0].ceil() + 2.0 * space::WORD;
+            let label = picture.inset(Stick::TopRight, [wide, size::CHIP], Pad::all(space::EDGE));
+            overlay.chip(ui, label.corners().0, "Now", t::TEXT);
             let tip = Tip::new("Before and now", "Drag it over the picture. The arrows move it too");
             split(ui, "world-colours-line", &tip, [x, y], drawn, &mut self.line);
             if many::textures_open() {
@@ -303,6 +322,8 @@ mod tests {
         app.level_textures().unwrap();
         h.step(&mut app, &Step::Wait(4)).unwrap();
         assert_eq!(panes(&app)[1].words, "Recolour");
+        assert_eq!(pane_title(&app, CHANGES), Some(format!("Recolour {}", many::count()[0])));
+        assert_eq!(pane_title(&app, SHEET), None);
         let wheel = |h: &crate::headless::Headless| {
             h.scene.items.iter().any(|item| item.window.contains("pane-world-colours-change") && item.label == "##colour-many-wheel")
         };

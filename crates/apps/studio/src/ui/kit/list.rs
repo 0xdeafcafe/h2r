@@ -232,6 +232,8 @@ pub(crate) struct BlockList<'a> {
     pub id: &'a str,
     pub words: &'a str,
     pub count: usize,
+    /// Entry height for layout, scrolling, hit testing and keyboard navigation.
+    pub pitch: f32,
     /// Entry `n`'s row, asked for only when it is in sight or searched.
     pub entry: &'a dyn Fn(usize) -> Entry,
     /// Goes up when an entry's name or facts may have changed.
@@ -260,7 +262,7 @@ pub(crate) struct BlockList<'a> {
 
 impl<'a> BlockList<'a> {
     pub(crate) fn new(id: &'a str, words: &'a str, count: usize, entry: &'a dyn Fn(usize) -> Entry) -> Self {
-        Self { id, words, count, entry, rev: 0, paste_off: None, grow_off: None, off: None, note: "", here: [false; 2], keyed: false, form_keys: false, carry: None, head: None, menu: None }
+        Self { id, words, count, pitch: size::form_row(), entry, rev: 0, paste_off: None, grow_off: None, off: None, note: "", here: [false; 2], keyed: false, form_keys: false, carry: None, head: None, menu: None }
     }
 
     /// A page whose main content is the rows themselves.
@@ -290,7 +292,8 @@ impl<'a> BlockList<'a> {
             },
             || {
                 let (picked, hit) = &mut *state.borrow_mut();
-                *hit = self.rows(ui, picked).or(*hit);
+                let rows = BlockList { pitch: size::row(), ..*self };
+                *hit = rows.rows(ui, picked).or(*hit);
                 if self.count > 0 {
                     body();
                 }
@@ -338,10 +341,10 @@ impl<'a> BlockList<'a> {
         if self.count == 0 {
             picked.keys = None;
             picked.sweep = None;
-            let b = [x + w, y + size::row() + 2.0 * FRAME];
+            let b = [x + w, y + self.pitch + 2.0 * FRAME];
             fill(&dl, [x, y], b, t::LIST);
             line(&dl, [x, y], b, t::FIELD_LINE);
-            text(ui, &dl, x + FRAME + space::edge(), y + FRAME, size::row(), w - 2.0 * (FRAME + space::edge()), t::DIM, "No entries");
+            text(ui, &dl, x + FRAME + space::edge(), y + FRAME, self.pitch, w - 2.0 * (FRAME + space::edge()), t::DIM, "No entries");
             end_at(ui, [x, b[1] + space::icon()]);
             return None;
         }
@@ -349,9 +352,9 @@ impl<'a> BlockList<'a> {
         let long = self.count > FEW;
         let total = found.as_ref().map_or(self.count, Vec::len);
         let shown = if picked.full { total } else { total.min(FEW) };
-        let most = shown as f32 * size::row();
-        let usual = most.min(FULL * size::row());
-        let h = if picked.full && picked.height > 0.0 { picked.height.min(most) } else { usual }.max(size::row());
+        let most = shown as f32 * self.pitch;
+        let usual = most.min(FULL * self.pitch);
+        let h = if picked.full && picked.height > 0.0 { picked.height.min(most) } else { usual }.max(self.pitch);
         let rows_at = [x + FRAME, y + FRAME];
         let rows_end = [x + w - FRAME, rows_at[1] + h];
         let b = [x + w, rows_end[1] + FRAME + if long { FOOT_H } else { 0.0 }];
@@ -384,10 +387,10 @@ impl<'a> BlockList<'a> {
             finish(ui, &dl, rows_at, rows_end, true, false);
         }
         end_at(ui, [x, b[1]]);
-        if picked.full && most > FEW as f32 * size::row() {
+        if picked.full && most > FEW as f32 * self.pitch {
             let mut tall = h;
             let id = format!("{}-height", self.id);
-            let edge = Splitter { id: &id, upright: false, length: w, after: false, usual: &[usual], ends: [size::row() * 3.0, most] };
+            let edge = Splitter { id: &id, upright: false, length: w, after: false, usual: &[usual], ends: [self.pitch * 3.0, most] };
             if edge.show(ui, &mut tall) {
                 picked.height = tall;
             }
@@ -425,7 +428,7 @@ impl<'a> BlockList<'a> {
         if let Some(to) = picked.go.take() {
             let at = position(found, to);
             if let Some(at) = at {
-                ui.set_scroll_y((at as f32 * size::row() - (h - size::row()) * 0.5).max(0.0));
+                ui.set_scroll_y((at as f32 * self.pitch - (h - self.pitch) * 0.5).max(0.0));
                 crate::perf::keep_drawing("entry list scroll");
             }
         }
@@ -433,22 +436,22 @@ impl<'a> BlockList<'a> {
         let [a, b] = selection::window(ui);
         let view = [[x, a[1]], [x + w, b[1]]];
         let grip = if self.off.is_none() && found.is_none() { size::ICON } else { 0.0 };
-        let can_start = if ui.io().mouse_pos()[1] < y + shown as f32 * size::ROW { x + grip } else { x };
+        let can_start = if ui.io().mouse_pos()[1] < y + shown as f32 * self.pitch { x + grip } else { x };
         if !drag::carrying() && crate::ui::kit::touch::posed().is_none() && selection::pressed(ui, [[can_start, a[1]], view[1]]) {
             let p = ui.io().mouse_pos();
             picked.sweep = Some(Drag::new(ui, [p[0] - x, p[1] - y], (picked.on, picked.from, picked.all.clone())));
             picked.keys = Some(ui.frame_count());
         }
         let (swept, paint, mut hit) = self.sweep(ui, picked, view, [x, y], shown, &row);
-        for at in in_sight(ui.scroll_y(), h, shown) {
-            ui.set_cursor_screen_pos([x, y + at as f32 * size::row()]);
+        for at in in_sight(ui.scroll_y(), h, shown, self.pitch) {
+            ui.set_cursor_screen_pos([x, y + at as f32 * self.pitch]);
             hit = self.row(ui, picked, row(at), w, found, focused, swept).or(hit);
         }
         // Reordering is by place, so only the whole list, as it is, takes it.
         if found.is_none() && self.off.is_none() {
-            let b = [x + w, y + shown as f32 * size::row()];
+            let b = [x + w, y + shown as f32 * self.pitch];
             let copies = drag::copies(ui);
-            let dropped = drag::land_between(ui, [x, y], b, size::row(), |c| match &c.what {
+            let dropped = drag::land_between(ui, [x, y], b, self.pitch, |c| match &c.what {
                 Cargo::Entry { of, key } if of == self.id && key.parse::<usize>().is_ok_and(|n| n < self.count) => {
                     Some(if copies {
                         self.grow_off.map_or_else(|| Ok("Copy here".into()), |why| Err(why.into()))
@@ -472,7 +475,7 @@ impl<'a> BlockList<'a> {
             selection::paint(view, bounds);
         }
         drag::scroll_near_edge(ui);
-        end_at(ui, [x, y + shown as f32 * size::row()]);
+        end_at(ui, [x, y + shown as f32 * self.pitch]);
         hit
     }
 
@@ -494,8 +497,8 @@ impl<'a> BlockList<'a> {
                     selection::scroll(ui, point, view);
                 }
                 let to = selection::clamp(point, view)[1] - y;
-                let hits = selection::rows(sweep.from[1], to, size::ROW, shown).map(&row);
-                let end = selection::rows(to, to, size::ROW, shown).next().map(&row);
+                let hits = selection::rows(sweep.from[1], to, self.pitch, shown).map(&row);
+                let end = selection::rows(to, to, self.pitch, shown).next().map(&row);
                 let hit = picked.swept(sweep.mode, &sweep.before.2, hits, end).then_some(ListHit::Picked);
                 let drawn = selection::bounds([x + sweep.from[0], y + sweep.from[1]], selection::clamp(point, view));
                 if !done {
@@ -513,7 +516,7 @@ impl<'a> BlockList<'a> {
         let [x, y] = ui.cursor_screen_pos();
         let does = if found.is_none() { "Drag to select entries. Drag a grip to move them." } else { "Drag to select matching entries." };
         let tip = Tip::new(name, self.off.unwrap_or(does)).note(&entry.facts);
-        let on = tight(ui, || touch(ui, &label(name, &id), [w, size::row()], &tip));
+        let on = tight(ui, || touch(ui, &label(name, &id), [w, self.pitch], &tip));
         let is = picked.preview.map_or_else(|| picked.all.contains(&n), |at| at == n || (picked.all.len() > 1 && picked.all.contains(&n)));
         let lit = row_lit(&on, is, focused);
         let dl = theme::paint();
@@ -523,7 +526,7 @@ impl<'a> BlockList<'a> {
         }
         let mut grid = super::row::RowGrid::new(ui, x, w, 0, 0.0);
         let grip = mid(grid.icon, size::ICON, GRIP_W);
-        let top = mid(y, size::row(), GRIP_H);
+        let top = mid(y, self.pitch, GRIP_H);
         let grip_ink = if lit { t::ON_SELECTED } else if self.off.is_some() { theme::faded(GRIP_INK, super::row::DISABLED_ICON) } else { GRIP_INK };
         if !picked.side.visible || on.hovered || on.held {
             super::pane::grip(&dl, [grip, top], [grip + GRIP_W, top + GRIP_H], grip_ink);
@@ -533,17 +536,17 @@ impl<'a> BlockList<'a> {
         let number_words = n.to_string();
         let number_w = ui.calc_text_size(&number_words)[0];
         let number_ink = if lit { t::ON_SELECTED } else { t::DIM };
-        text(ui, &dl, number + column - number_w, y, size::row(), number_w + 1.0, number_ink, &number_words);
+        text(ui, &dl, number + column - number_w, y, self.pitch, number_w + 1.0, number_ink, &number_words);
         grid.name = number + column + space::word();
-        super::audit::row(ui, &id, grid, y, size::row());
+        super::audit::row(ui, &id, grid, y, self.pitch);
         let fit = grid.fit(ui, name, &entry.facts);
         let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
         let name_ink = if lit { t::ON_SELECTED } else if entry.name.is_empty() { t::DIM } else { t::TEXT };
         {
             let _bold = (picked.side.visible && n == picked.on).then(|| super::words::push_bold(ui));
-            text(ui, &dl, grid.name, y, size::row(), fit.room, name_ink, name);
+            text(ui, &dl, grid.name, y, self.pitch, fit.room, name_ink, name);
         }
-        text(ui, &dl, fit.x, y, size::row(), fit.width, note_ink, fit.value);
+        text(ui, &dl, fit.x, y, self.pitch, fit.width, note_ink, fit.value);
         on.ring(ui, &dl, lit);
         self.pressed(ui, picked, n, &on, name, found, swept)
     }
@@ -644,7 +647,7 @@ impl<'a> BlockList<'a> {
             return to.filter(|_| self.off.is_none()).map(|to| ListHit::Move(to, false));
         }
         let count = found.map_or(self.count, <[usize]>::len);
-        let at = list_step(ui, position(found, picked.on), count, (h / size::row()).floor().max(1.0) as usize)?;
+        let at = list_step(ui, position(found, picked.on), count, (h / self.pitch).floor().max(1.0) as usize)?;
         let to = found.map_or(at, |f| f[at]);
         picked.press(to, false, shift, found);
         picked.full |= at >= FEW;
@@ -705,9 +708,9 @@ fn foot_widths(w: f32, link: f32) -> [f32; 3] {
 }
 
 /// The rows of `count` that a frame `h` tall scrolled to `top` shows.
-fn in_sight(top: f32, h: f32, count: usize) -> std::ops::Range<usize> {
-    let first = (top / size::row()).floor().max(0.0) as usize;
-    let last = ((top + h) / size::row()).ceil().max(0.0) as usize;
+fn in_sight(top: f32, h: f32, count: usize, pitch: f32) -> std::ops::Range<usize> {
+    let first = (top / pitch).floor().max(0.0) as usize;
+    let last = ((top + h) / pitch).ceil().max(0.0) as usize;
     first.min(count)..last.min(count)
 }
 
@@ -817,10 +820,12 @@ mod tests {
 
     #[test]
     fn only_the_rows_in_sight_are_drawn() {
-        assert_eq!(in_sight(0.0, 20.0 * size::row(), 312), 0..20);
-        assert_eq!(in_sight(0.5 * size::row(), 2.0 * size::row(), 312), 0..3);
-        assert_eq!(in_sight(310.0 * size::row(), 2.0 * size::row(), 312), 310..312);
-        assert_eq!(in_sight(0.0, 20.0 * size::row(), 3), 0..3);
+        for pitch in [size::row(), size::form_row()] {
+            assert_eq!(in_sight(0.0, 20.0 * pitch, 312, pitch), 0..20);
+            assert_eq!(in_sight(0.5 * pitch, 2.0 * pitch, 312, pitch), 0..3);
+            assert_eq!(in_sight(310.0 * pitch, 2.0 * pitch, 312, pitch), 310..312);
+            assert_eq!(in_sight(0.0, 20.0 * pitch, 3, pitch), 0..3);
+        }
     }
 
     #[test]

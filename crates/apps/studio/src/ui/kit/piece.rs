@@ -16,6 +16,7 @@ pub(crate) const PIECE: [f32; 2] = [44.0, 62.0];
 const FACES: usize = 600;
 const VEHICLE_PICTURE: f32 = 68.0;
 const WEAPON_PICTURE: f32 = 46.0;
+const WEAPON_CAPTION_GAP: f32 = 1.0;
 const CARD_PAD: f32 = 2.0;
 const ART_PAD: f32 = 3.0;
 const CAPTION: f32 = t::size::BODY_LINE;
@@ -42,7 +43,7 @@ impl PieceLayout<'_> {
     pub(crate) fn size(self, width: f32) -> [f32; 2] {
         let captions = match self {
             Self::Vehicle { .. } => CAPTION + FACTS,
-            Self::Weapon => FACTS,
+            Self::Weapon => WEAPON_CAPTION_GAP + FACTS,
         };
         [width.max(1.0), self.picture_height() + captions + 2.0 * CARD_PAD]
     }
@@ -113,7 +114,8 @@ impl PieceCard<'_> {
             }
         } else {
             let w = ui.calc_text_size(self.words)[0].min(width);
-            text(ui, &dl, x + (width - w) * 0.5, foot[1], size[1] - picture - 2.0 * pad, width, self.ink, self.words);
+            let gap = if layout.is_some() { WEAPON_CAPTION_GAP } else { 0.0 };
+            text(ui, &dl, x + (width - w) * 0.5, foot[1] + gap, size[1] - picture - 2.0 * pad - gap, width, self.ink, self.words);
         }
         drop(clip);
         on.ring(ui, &dl, self.on);
@@ -158,7 +160,7 @@ mod tests {
 
     #[test]
     fn the_grid_width_sets_the_card_width_and_the_art_keeps_its_shape() {
-        assert_eq!(PieceLayout::Weapon.size(49.0), [49.0, 64.0]);
+        assert_eq!(PieceLayout::Weapon.size(49.0), [49.0, 65.0]);
         let layout = PieceLayout::Vehicle { coverage: "50%", faces: "2 faces", sharpness: "1×" };
         assert_eq!(layout.size(80.0), [80.0, 102.0]);
         let ends = [[5.0, 20.0], [9.0, 22.0]];

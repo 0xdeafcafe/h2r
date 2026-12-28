@@ -11,6 +11,12 @@ use super::kit::tokens::{size, space};
 use super::kit::touch::tight;
 use crate::theme;
 
+/// Search Left follows the user's shortcut settings, including an unbound command.
+pub(super) fn hint(words: &str) -> String {
+    let chord = Bound::Shell(crate::app::shortcuts::Command::SearchLeft).chord();
+    if chord.is_empty() { words.to_owned() } else { format!("{words} ({chord})") }
+}
+
 /// The Library's search, `width` wide. `focus` gives it the keyboard.
 pub(super) fn search(ui: &Ui, words: &mut String, focus: bool, width: f32) {
     let does = if cfg!(feature = "native") {
@@ -23,7 +29,7 @@ pub(super) fn search(ui: &Ui, words: &mut String, focus: bool, width: f32) {
         if focus {
             ui.set_keyboard_focus_here();
         }
-        field::search(ui, "library-text-here", tip, "Search tags", words, width.max(size::SEARCH));
+        field::search(ui, "library-text-here", tip, &hint("Search tags"), words, width.max(size::SEARCH));
     });
 }
 

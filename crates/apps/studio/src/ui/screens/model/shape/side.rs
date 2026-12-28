@@ -374,7 +374,7 @@ impl Shape {
             }
         }
         let tip = Tip::new("Seen from", "The level draws a plainer copy from further away. This is the one you change");
-        property(ui, "shape-seen-from", tip, "", None, |w| self.seen_from(cx, "shape-seen-row", w));
+        property(ui, "shape-seen-from", tip, "", None, |w| self.seen_from(cx, "shape-seen-row", w, false));
     }
 
     fn lower_lods(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {

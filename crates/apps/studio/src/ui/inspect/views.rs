@@ -67,6 +67,15 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&
     let mut face = false;
     let mut material = None;
     layout::column(ui, |column| {
+        if let Some(notes) = answer["notes"].as_array().filter(|notes| notes.iter().any(|note| note.is_string())) {
+            column.put(|_| {
+                if band(ui, "inspect-why", "Why", "", true) {
+                    for note in notes.iter().filter_map(|note| note.as_str()) {
+                        inspector_note(ui, &crate::plain::told(note));
+                    }
+                }
+            });
+        }
         column.put(|_| {
             if band(ui, "inspect-surface", "Surface", "", true) {
                 if let Some(at) = source.and_then(|rest| inspect::FaceAddr::parse(rest).ok()) {
@@ -140,7 +149,7 @@ fn colour_sources(ui: &Ui, app: &App, hit: Option<&serde_json::Value>, answer: &
             let matches = app.pairing.published.as_ref().is_some_and(|s| s["matches"] == "same");
             let off = (!matches || addr.is_none()).then_some("Open the matching level with this shader to follow the link");
             let detail = format!("Open this material in Tags. {shader}");
-            if Row::new("inspect-material", &leaf(shader)).note("Material").does(&detail).off(off).show(ui).clicked {
+            if Row::new("inspect-material", &leaf(shader)).icon(Icon::Material).note("Material").does(&detail).off(off).list().show(ui).clicked {
                 material = addr;
             }
         }
@@ -155,7 +164,8 @@ fn colour_sources(ui: &Ui, app: &App, hit: Option<&serde_json::Value>, answer: &
         }
     }
     if let Some(lights) = answer["lights"].as_array() {
-        if band(ui, "inspect-lights", "Dynamic lights", &lights.len().to_string(), true) {
+        let count = if lights.is_empty() { "None".to_owned() } else { lights.len().to_string() };
+        if band(ui, "inspect-lights", "Dynamic lights", &count, !lights.is_empty()) {
             for (i, light) in lights.iter().enumerate() {
                 let (Some(n), Some(layer), Some(v)) = (light["n"].as_u64(), light["layer"].as_u64(), light["contribution"].as_f64()) else { continue };
                 let kind = match layer { 12 => "Diffuse".into(), 13 => "Specular".into(), _ => format!("Layer {layer}") };

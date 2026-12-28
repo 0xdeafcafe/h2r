@@ -169,7 +169,9 @@ one window.
   ([click-to-edit.md](../click-to-edit.md#undo-save-and-live-apply)).
 - Colours start ticked and pictures do not. The **Textures** row of the Level
   pane opens it the other way round: the pictures of what grows and of the
-  ground are ticked, and what was built is not.
+  ground are ticked, and what was built is not. The **Recolour** heading
+  shows the number of pictures changed, as in the status bar. The tab
+  keeps the short name.
 - Before is a still, true for one place of the camera. It is taken again when
   the camera rests (`app::colours::compare`).
 

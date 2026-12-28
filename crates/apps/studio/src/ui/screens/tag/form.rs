@@ -22,7 +22,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::layout::{Area, Dock, Len, Pad, across, column};
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick, across};
 use crate::ui::kit::pane::window;
 use crate::ui::shell::Cx;
 use crate::ui::tags::{self, SheetDrawn, TagsUi, keys, layout, receipt};
@@ -76,7 +76,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
 
     // The notices grow with their content. Search runs right up to the
     // document bar when there are none. The form keeps its own top inset.
-    ui.group(|| column(ui, |column| {
+    let mut dock = Dock::new(ui, page);
+    dock.top_column(|column| {
         column.inset(Pad::sides(space::EDGE, 0.0), |notices| {
             notices.put(|_| {
                 #[cfg(feature = "native")]
@@ -88,9 +89,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
                 problem(ui, st);
             });
         });
-    }));
-    let body = page.pad(Pad { top: ui.item_rect_size()[1], ..Pad::default() });
-    let mut dock = Dock::new(ui, body);
+    });
+    let body = dock.rest();
     st.panel.follow_level(app, t.id);
     let restore = st.restoring();
     let mut drawn = PaneRects { path_bar: app.tag_views.live.drawn.path_bar, ..PaneRects::default() };
@@ -197,12 +197,12 @@ fn pressed(ui: &Ui, app: &mut App, st: &mut TagsUi) {
 fn line(ui: &Ui, id: &str, level: Level, words: &str, act: &str, does: &str) -> bool {
     let button = Button::new(id, act, does).tone(Tone::Link);
     let mut hit = false;
-    let row = Area::here(ui, [ui.content_region_avail()[0], size::row()]).pad(Pad { right: space::EDGE, ..Pad::default() });
+    let row = Area::here(ui, [ui.content_region_avail()[0], size::MESSAGE_ROW]).pad(Pad { right: space::EDGE, ..Pad::default() });
     across(ui, row.size(), &[Len::REST, Len::Is(button.natural(ui))], space::WORD, |n, cell| {
         if n == 0 {
             feedback::message(ui, level, words, cell.width());
         } else {
-            hit = button.show(ui);
+            hit = cell.stick(Stick::Left, [cell.width(), size::button()]).draw(ui, |_| button.show(ui)).unwrap_or_default();
         }
     });
     hit

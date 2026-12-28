@@ -21,10 +21,9 @@ use tags::registry::{Field, FieldView, Hint, Kind};
 
 use super::{Cx, Row};
 use crate::app::{Action, TagAction, TagDoc};
-use crate::ui::kit::colour::{Colour as Picked, ColourField, Kept};
+use crate::ui::kit::colour::{Colour as Picked, ColourField, Kept, field::ColourBounds};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
-use crate::ui::kit::tokens::space;
 
 /// Recent colours kept, newest first.
 pub const RECENT: usize = 24;
@@ -384,23 +383,24 @@ pub(super) fn numbers(form: FieldView, bytes: &[u8]) -> Vec<&'static str> {
 }
 
 /// The kit's field over a colour a tag keeps in `form`. The bytes to write
-/// when it changed, and whether the change is over. How strong a colour is
-/// is the same either way it is kept.
-pub(super) fn edit(ui: &Ui, field: ColourField<'_>, form: FieldView, bytes: &[u8]) -> (Option<Vec<u8>>, bool) {
+/// when it changed, whether the change is over and the visible parts.
+/// Strength has the same meaning in each storage format.
+pub(super) fn edit(ui: &Ui, field: ColourField<'_>, form: FieldView, bytes: &[u8]) -> (Option<Vec<u8>>, bool, ColourBounds) {
     let was = raw(form, bytes);
     let field = field.strong(strongest(form, bytes));
     let mut now = was;
+    let mut bounds = ColourBounds::default();
     let hit = if has_alpha(form) {
-        field.show(ui, &mut now)
+        field.show_measured(ui, &mut now, &mut bounds)
     } else {
         let [r, g, b, a] = was;
         let mut rgb = [r, g, b];
-        let hit = field.show(ui, &mut rgb);
+        let hit = field.show_measured(ui, &mut rgb, &mut bounds);
         now = [rgb[0], rgb[1], rgb[2], a];
         hit
     };
     let wrote = hit.changed.then(|| encode(form, Colour::new(now, None), bytes)).filter(|new| new != bytes);
-    (wrote, hit.done)
+    (wrote, hit.done, bounds)
 }
 
 /// The row's own field for a colour: the kit's, with an `hdr_rgb` colour's
@@ -416,13 +416,9 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
         .change(cx.change(r))
         .off(r.read_only)
         .opens(opens);
-    let (wrote, done) = edit(cx.ui, field, form, b);
-    // The numbers stand one after another, the last one drawn last.
-    let count = numbers(form, b).len();
-    let [x, y] = cx.ui.item_rect_min();
-    for n in 0..count {
-        let back = (count - 1 - n) as f32 * (ColourField::NUMBER + space::ICON);
-        cx.part(r, n + 1, [x - back, y], ColourField::NUMBER);
+    let (wrote, done, bounds) = edit(cx.ui, field, form, b);
+    for (n, area) in [bounds.strength, bounds.alpha].into_iter().flatten().enumerate() {
+        cx.part(r, n + 1, area);
     }
     if let Some(bytes) = wrote {
         cx.write(r.address, bytes, &f.name);

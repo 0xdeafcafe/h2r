@@ -356,7 +356,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
 
     dock.top(size::PANE_TOOLS, |bar| tools(ui, bar.width(), cx.app, view, id, &mine, &shown, &counts, cx.actions));
     if view.copied.is_some() {
-        dock.top(size::row() + size::button() + space::GROUP, |receipt| copied(ui, cx.app, view, receipt));
+        dock.top(size::MESSAGE_ROW + size::button() + space::GROUP, |receipt| copied(ui, cx.app, view, receipt));
     }
     dock.fill(|body| {
         let level = cx.app.shown_map_name().map(str::to_owned);
@@ -569,7 +569,7 @@ fn copied(ui: &Ui, app: &mut App, view: &mut View, area: Area) {
     let Some((receipt, from, tag)) = view.copied.clone() else { return };
     let clean = receipt.clean();
     let mut dock = Dock::new(ui, area);
-    dock.top(size::row(), |line| {
+    dock.top(size::MESSAGE_ROW, |line| {
         feedback::message(ui, if clean { Level::Done } else { Level::Warning }, &format!("Copied: {}", receipt.line_to(&app.package_name(&receipt.package))), line.width());
     });
     dock.fill(|body| {
