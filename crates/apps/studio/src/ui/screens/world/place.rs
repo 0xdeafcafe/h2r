@@ -222,17 +222,8 @@ impl Hand for Place {
         Area::here(ui, room).scroll(ui, "##place-pane", |col| col.put(|_| self.lay.draw(cx, way)));
     }
 
-    #[cfg(feature = "native")]
     fn facts(&self, app: &App) -> Option<(String, String)> {
-        let (rev, id, count) = app.world.last_piece.as_ref()?;
-        (*rev == app.session.world_rev()).then(|| (format!("{} placed", piece_words(id)), format!("{count} this session")))
-    }
-
-    #[cfg(not(feature = "native"))]
-    fn facts(&self, app: &App) -> Option<(String, String)> {
-        let piece = app.world.piece.as_deref()?;
-        let what = piece.strip_prefix("tag:").map_or("New entry", |_| "Piece in hand");
-        Some((piece_words(piece), what.to_owned()))
+        super::World::placement_facts(app)
     }
 
     fn status(&self, app: &App) -> Status {
