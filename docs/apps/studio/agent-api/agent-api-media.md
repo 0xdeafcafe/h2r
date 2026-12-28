@@ -220,6 +220,13 @@ h2 studio image.apply '{"id":3}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 ```
 
+## Model recipes
+
+| Method | Result |
+|---|---|
+| `asset.model.build {asset, package?, source?}` | Start [Build it with AI](../../../tools/mesh-recipe/recipe.md) for a saved asset by name. The package defaults to the edit target. The source defaults to the picture provider. Choose `codex`, `claude` or `recipe` for a local rebuild from edited YAML. The answer includes the job `id` for `job.log` and `job.stop` |
+| `asset.model.state {}` | `idle`, `running`, `stopping`, `stopped`, `failed` or `done`. A job has `step`, `attempt` and `limit`. On success `result` has the model, recipe and colour paths, triangle counts per part, four overlap scores and difference paths, the best attempt, `matched` and the package change id |
+
 ## Codex and New picture
 
 `codex.*` ([codex-link.md](../codex-link.md); `src/api/codex.rs`) is Studio's link to the user's Codex account, the default image source. `asset.*` ([new-asset.md](../new-asset.md); `src/api/new_asset.rs`) makes a picture with it: pick a kind, say what it shows, preview, keep. Studio asks the CLI who is signed in and never reads Codex's credentials.
