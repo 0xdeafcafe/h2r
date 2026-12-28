@@ -342,13 +342,9 @@ starts with `register_core`, the render stream, `register_late`, Forge
 (`registration::local_forge`), the simulation (`SimNative`, the lightmap
 store), the viewer skips and, in a `gpu` build that presents, the frame
 step (`RenderFrame`). `services::install_plan` calls `register_game` with
-`registration::profile_switches(Switches::defaults(), false)` under
-`plan::browser_switches`, which turns Firefight off: its ground is a kit no
-worker of the page builds ([web-content.md](web-content.md#content)), and
-no pre-built kit comes from Live. So the lobby does not offer the mode
-(`lobby_tabs::Present`), the main menu has no FIREFIGHT row, and its
-pages and content packages are left out; the game shows nothing that
-cannot start. Forge is on ([web-forge.md](web-forge.md)). The plan takes these services:
+`registration::profile_switches(Switches::defaults(), false)`, boot's own
+switches. Forge and Firefight are on: a worker of the page's builds their maps
+([web-forge.md](web-forge.md)). The plan takes these services:
 
 | Service | The page's | The native host's |
 |---|---|---|

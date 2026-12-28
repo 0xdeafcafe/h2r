@@ -11,6 +11,8 @@ use forge_doc::{ForgeDoc, Limits};
 use scenario_edit::MapSource;
 use serde::{Deserialize, Serialize};
 
+use crate::firefight_maps::{self, Made};
+
 /// What the lobby asks.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -19,6 +21,8 @@ pub enum Ask {
     Hash { map: String },
     /// The package of `document`, whose id is `id`.
     Build { id: String, document: String },
+    /// The built-in Firefight kits of `maps` ([`firefight_maps`]).
+    Kits { maps: Vec<String> },
 }
 
 /// One file of the built package. Their bytes come one after another.
@@ -34,6 +38,8 @@ pub struct Part {
 pub enum Answer {
     Hash { map: String, hash: Option<String> },
     Built { id: String, files: Vec<Part> },
+    /// The kits made, and a line for each that was not.
+    Kits { kits: Vec<firefight_maps::Kit>, failures: Vec<String> },
     Failed { id: String, code: &'static str, sentence: String },
 }
 
@@ -51,11 +57,15 @@ pub fn run(ask: Ask, maps: &Path, tree: &Path, says: impl Fn(&str, usize, usize)
             Ok((files, bytes)) => (Answer::Built { id, files }, bytes),
             Err((code, sentence)) => (Answer::Failed { id, code, sentence }, Vec::new()),
         },
+        Ask::Kits { maps: wanted } => {
+            let Made { kits, failures, bytes } = firefight_maps::run(&wanted, maps, Path::new("/kits"), &says);
+            (Answer::Kits { kits, failures }, bytes)
+        }
     }
 }
 
 /// The disc's map called `name`, whose file's name may be in other letters.
-fn find(maps: &Path, name: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn find(maps: &Path, name: &str) -> Option<std::path::PathBuf> {
     let file = format!("{name}.map");
     hostfs::read_dir(maps).ok()?.flatten()
         .find(|entry| entry.file_name().to_string_lossy().eq_ignore_ascii_case(&file))

@@ -301,15 +301,21 @@ fn large_picture(rgba: Vec<u8>) -> crate::hires::Picture {
 }
 
 /// The packages the game lists from the maps folder. The browser's game
-/// lists those with a Forge layer beside its tag store's levels: the maps its
-/// lobby had built (docs/apps/web-runtime/web-forge.md). The others in
+/// lists those with a Forge layer and the built-in Firefight kits beside its
+/// tag store's levels: the maps its lobby had built
+/// (docs/apps/web-runtime/web-forge.md). The others in
 /// its `/data/maps` are Studio's, which plays them itself, and the page has
 /// no `MapGate` to fetch a joined game's map.
 fn listed_library(maps: &Path, browser: bool) -> Library {
     let mut library = Library::open(maps);
     if browser {
         let _ = library.take_notices();
-        library.keep(|package| !package.manifest.forge.is_empty());
+        library.keep(|package| {
+            let m = &package.manifest;
+            let kit = m.package.mode.as_deref() == Some(content::manifest::MODE_FIREFIGHT)
+                && package.dir_name() == format!("firefight-{}", m.base.map);
+            kit || !m.forge.is_empty()
+        });
     }
     library
 }

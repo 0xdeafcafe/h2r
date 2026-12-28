@@ -72,6 +72,10 @@ test("asks are done in turn over the disc's maps, and the worker ends with the l
         const ask = JSON.parse(q.ask);
         if (ask.kind === "hash") return { answer: { kind: "hash", map: ask.map, hash: "ab" }, file: null } as never;
         heard?.({ doing: "Adding the pieces", done: 1, of: 3 });
+        if (ask.kind === "kits") {
+          if (ask.maps[0] === "bad") throw new Error("out of memory");
+          return { answer: { kind: "kits", kits: [{ map: "lockout", stamp: "s", files: [] }], failures: [] }, file: new Blob(["kit"]) } as never;
+        }
         if (ask.document === "bad") throw new Error("out of memory");
         return { answer: { kind: "built", id: ask.id, files: [] }, file: new Blob(["map"]) } as never;
       },
@@ -90,6 +94,13 @@ test("asks are done in turn over the disc's maps, and the worker ends with the l
   expect(JSON.parse(got[4]!.text).sentence).toContain("out of memory");
   expect(asked[0]).toEqual([["lockout.map", "maps/Lockout.map"]]);
   expect(started).toBe(1);
+  maker.ask(JSON.stringify({ kind: "kits", maps: ["lockout"] }));
+  maker.ask(JSON.stringify({ kind: "kits", maps: ["bad"] }));
+  await maker.idle();
+  const kits = maker.take();
+  expect(kits.map((a) => JSON.parse(a.text).kind)).toEqual(["kits", "kits"]);
+  expect(await kits[0]!.file!.text()).toBe("kit");
+  expect(JSON.parse(kits[1]!.text)).toMatchObject({ kits: [], failures: ["The maps could not be made: out of memory"] });
   expect(stopped).toBeGreaterThan(0);
   expect(maker.take()).toEqual([]);
 });

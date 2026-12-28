@@ -36,7 +36,7 @@ buildings = ["scenario", "dep:level-read", "dep:editor-core"]
 # A map of the visitor's own, built over their disc for Studio
 # (src/made_maps.rs, docs/apps/studio-web/web-editor.md, "A map made here"),
 # and a package built on a level (src/package_build.rs, "A package built").
-maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace", "dep:forge-build", "dep:forge-doc", "dep:content-hash"]
+maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace", "dep:forge-build", "dep:forge-doc", "dep:content-hash", "dep:firefight-kit", "dep:tag-repo-build"]
 
 [dependencies]
 xiso = { path = "../../formats/xiso" }
@@ -80,6 +80,9 @@ content = { workspace = true, optional = true }
 forge-build = { path = "../../tools/forge-build", optional = true }
 forge-doc = { workspace = true, optional = true }
 content-hash = { workspace = true, optional = true }
+# Firefight's maps for the game in the browser (src/firefight_maps.rs).
+firefight-kit = { path = "../../tools/firefight-kit", optional = true }
+tag-repo-build = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The web editor's method names are Studio's: a test checks them against

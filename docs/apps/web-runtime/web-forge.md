@@ -1,8 +1,8 @@
-# Forge in the browser
+# Forge and Firefight in the browser
 
-Status: Partly built. Firefight's ground, Map Pack bases and Forge's own map builds (AI ground, Rebuild map, Generate nav) are not made on the page.
-Code: `crates/apps/web-runtime/src/forge.rs` (`take_ask`, `answer`, `put_files`, `changed_files`, `prepare`, `start`), `crates/apps/web-runtime/src/levels.rs` (`publish`), `crates/extensions/game-core/src/map_variant/elsewhere.rs` (`Elsewhere`), `crates/apps/h2-web/src/forge_maps.rs` (`run`), `web/src/halo2/forgeMaker.ts` (`ForgeMaker`), `web/src/halo2/forgeKeep.ts`, `web/src/halo2/ForgeShelf.tsx`. Tests: the unit tests in those Rust files, `web/test/halo2/forge.test.ts`.
-Switch: `forge` (on), listed in [switches.md](../../runtime/switches.md).
+Status: Partly built. Map Pack bases and Forge's own map builds (AI ground, Rebuild map, Generate nav) are not made on the page.
+Code: `crates/apps/web-runtime/src/forge.rs` (`take_ask`, `answer`, `put_files`, `changed_files`, `prepare`, `start`), `crates/apps/web-runtime/src/levels.rs` (`publish`), `crates/extensions/game-core/src/map_variant/elsewhere.rs` (`Elsewhere`), `crates/apps/h2-web/src/forge_maps.rs` (`run`), `crates/apps/web-runtime/src/firefight.rs` (`take_ask`, `answer`), `crates/apps/h2-web/src/firefight_maps.rs` (`run`), `web/src/halo2/forgeMaker.ts` (`ForgeMaker`), `web/src/halo2/forgeKeep.ts`, `web/src/halo2/ForgeShelf.tsx`. Tests: the unit tests in those Rust files, `web/test/halo2/forge.test.ts`.
+Switches: `forge` and `firefight` (on), listed in [switches.md](../../runtime/switches.md).
 
 The game in the browser plays Forge as the desktop's does: the lobby's mode
 row, the kit, the saved maps and a game type on one of them. The game has one
@@ -29,6 +29,10 @@ h2rt_forge_answer ── <data>/maps/forge-<id> ── levels::publish ── bu
 |---|---|---|
 | `hash` | reads the disc's map and hashes it | its SHA-256, or none when the disc has no such map |
 | `build` | builds the document's package with the desktop's own builder | what it is at (`says`), then the package's files, or a refusal of the [rules table](../../extensions/forge/forge-map-variants.md) |
+| `kits` | makes the named Firefight kits ("Firefight") | each kit's files and stamp, and a line for each that could not be made |
+
+The asks are done one after another, so a Forge map picked while the kits are
+made waits for them.
 
 The lobby's status line reads "Building Lockout... Adding the pieces (2 of 3)".
 A pick the player leaves changes nothing when its answer comes; its package
@@ -47,6 +51,7 @@ on (`Menu::configure_cache`).
 | What | Where | Bound |
 |---|---|---|
 | Map variants and prefabs | `h2-forge-files.json` in the origin private file system: each file's text by its path under the data root | none |
+| Firefight's kits | `<data>/maps/firefight-*`, each with its stamp | the twelve of `firefight_kit::builtin::MAPS`, each a patch of its base map |
 | Built maps | `<data>/maps/forge-*`, in the [data root's pack](web-content.md) | 512 MB (`KEPT_MAPS`); one that goes is built again when it is picked |
 
 The page's file is the truth: the runtime's `map-variants` and
@@ -73,6 +78,24 @@ it under its desktop name; **Add a Forge map** takes `.h2mapvariant` and
 game starts on the built map. A map file the page hands over is edited as it
 is: it has the kit only when it was built with one.
 
+## Firefight
+
+The desktop makes the [built-in kits](../../formats/firefight/firefight.md) when
+the game starts. A page makes them the first time its lobby is a Firefight
+lobby (`firefight::take_ask`), and then only the ones that are missing or stale
+(`builtin::pending`): the ships, the pod and the Elite's behaviour come from two
+campaign levels, which take the worker time and memory to read. Until the
+answer the lobby says "Preparing Firefight maps" and holds Start Game.
+
+The worker puts the tags of those levels (`builtin::SHIP_DONORS`) in a tag tree in
+its own memory with the desktop's extractor (`tag_repo_build::drive::extract`),
+makes each kit with the desktop's builder (`builtin::ensure_some`) and ends. The
+page keeps the kits and no tags. When the kits are in the map list the lobby
+lands on one, as on the desktop.
+
+A kit that could not be made is named in the lobby and asked for again at the
+next visit.
+
 ## Controls
 
 `services::install_xapi` puts Forge's gate (`game::forge_controls::gate`) before
@@ -87,6 +110,7 @@ the game never sees that press: the browser keeps it.
 
 - Any of it run in a browser: the build's time and memory in the worker, a
   start on the built map, a save and its return at the next visit.
+- Firefight: how long the kits take, the worker's memory while it holds two campaign levels' tags, and a match.
 - The memory a built map takes while the data root is in memory (a game ick plays, or another tab holding the pack).
 
 ## Related

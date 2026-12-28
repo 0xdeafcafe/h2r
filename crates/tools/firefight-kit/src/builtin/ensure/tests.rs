@@ -307,3 +307,21 @@ fn a_tree_without_the_donors_gives_no_ships() {
     assert_eq!(SHIP_DONORS[0], "03a_oldmombasa", "the Phantom and the pod come from Outskirts");
     assert!(HOVER_MAPS.contains(&SHIP_DONORS[0]) && HOVER_MAPS.contains(&SHIP_DONORS[1]));
 }
+
+/// Asked for some of the kits, only those come up, each with its place, and
+/// a name that is no built-in's is refused by name.
+#[test]
+fn ensure_some_takes_the_named_maps_in_turn() {
+    let dir = scratch("some");
+    let _ = std::fs::remove_dir_all(&dir);
+    let heard = RefCell::new(Vec::new());
+    let only = ["lockout", "nowhere", "coagulation"].map(str::to_owned);
+    let reports = ensure_some(&only, &Disc::new(&[]), Path::new("/no/such/tree"), &dir, &|map, at, of| {
+        heard.borrow_mut().push((map.to_owned(), at, of));
+    });
+    assert_eq!(*heard.borrow(), [("lockout".to_owned(), 0, 2), ("coagulation".to_owned(), 1, 2)]);
+    let refused: Vec<_> = reports.iter().map(|r| r.line().unwrap()).collect();
+    assert_eq!(refused.len(), 3);
+    assert!(refused[0].starts_with("Lockout: the tag tree"), "{refused:?}");
+    assert_eq!(refused[2], "Nowhere: not a built-in kit");
+}

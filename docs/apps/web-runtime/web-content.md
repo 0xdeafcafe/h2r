@@ -332,9 +332,10 @@ The browser runs the disc imports separately from these native build steps.
 |---|---|
 | `map` and `map-patch` items built to `<data>/maps/` before the VFS mounts (`boot::packages::prepare_maps`; the content stage, `content/stage`) | the build writes map packages under the data root, which `new_maps::install_at_boot` then installs to `T:\$c` |
 | `convert` items (the Halo 1 maps, the Map Pack) | their input is a second disc and their output is under the data root: the Map Pack installs as above, and Halo 1 converts into the data root's store ("Halo 1") |
-| Firefight's ground (`firefight_kit::builtin::ensure`, boot's `ground_builder`, feature `test-maps`) | the page's worker does not build it, and its enemies come from the extracted campaign tags. Firefight is switched off in the browser (`plan::browser_switches`) |
+| Firefight's kits (`firefight_kit::builtin::ensure`, on a thread at the start of a run) | the page's worker makes them when a lobby turns to Firefight ([web-forge.md](web-forge.md#firefight)) |
+| A Firefight kit built again for another game's cast (boot's `ground_builder`, `test_maps`, feature `test-maps`) | the builder is boot's; the page's kits keep the cast they were made with |
 
-Forge's maps are built by the page's worker and its saved files are kept by the page:
+Forge's and Firefight's maps are built by the page's worker, and Forge's saved files are kept by the page:
 [web-forge.md](web-forge.md).
 
 ## Kept between visits

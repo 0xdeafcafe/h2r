@@ -164,11 +164,9 @@ mod enabled {
     }
 
     /// The plan's switches: boot's profile over the defaults, no light
-    /// host, with Firefight off (`game::plan::browser_switches`: no worker
-    /// builds its ground). The content set reads its features
-    /// from the same ones.
+    /// host. The content set reads its features from the same ones.
     fn page_switches() -> hooks::Switches {
-        game::plan::browser_switches(game::registration::profile_switches(hooks::Switches::defaults(), false))
+        game::registration::profile_switches(hooks::Switches::defaults(), false)
     }
 
     /// One selection for map assembly and the DVD rewrite.

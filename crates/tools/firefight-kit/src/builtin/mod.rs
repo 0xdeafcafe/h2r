@@ -26,8 +26,8 @@ mod report;
 pub mod zanzibar;
 
 pub use ensure::{
-    DiscMaps, HOVER_MAPS, MAPS, Outcome, REFUSED, Report, SHIP_DONORS, Target, ensure, ensure_with, pending, pending_with,
-    refusal, refusal_line, targets, why_pending,
+    DiscMaps, HOVER_MAPS, MAPS, Outcome, REFUSED, Report, SHIP_DONORS, Target, ensure, ensure_some, ensure_with, package_dir,
+    pending, pending_with, refusal, refusal_line, stamp_path, targets, why_pending,
 };
 pub use report::layout_report;
 

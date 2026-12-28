@@ -183,7 +183,7 @@ pub unsafe extern "C" fn h2w_package_level(files_ptr: *const u8, files_len: u32,
     }))
 }
 
-/// Does what the game's lobby asks of Forge (`ask`, JSON, [`forge_maps::Ask`])
+/// Does what the game's lobby asks of Forge and Firefight (`ask`, JSON, [`forge_maps::Ask`])
 /// over `files`, the maps of the disc. Answers [`forge_maps::Answer`], a built
 /// package's files one after another in the binary result. `h2w.heard` hears
 /// how far it is.

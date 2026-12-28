@@ -161,16 +161,6 @@ pub fn text_settings(text: &str) -> (Settings, Vec<String>) {
     (Arc::new(store), problems.into_iter().map(|p| p.message).collect())
 }
 
-/// The browser's switches over `switches`: Firefight off. Its ground is a
-/// kit built from the disc, which the page's worker does not make, and no
-/// pre-built kit comes from Live; so its lobby mode, the main menu's
-/// FIREFIGHT row, its pages and its content packages are not offered there
-/// (`web_runtime::services::page_switches`). Forge is on: the worker builds
-/// its maps (docs/apps/web-runtime/web-forge.md). Native hosts never call it.
-pub fn browser_switches(switches: hooks::Switches) -> hooks::Switches {
-    switches.with(crate::firefight::feature::FEATURE, false)
-}
-
 /// Audible-audio setup on DirectSound's mixer, every host's that plays
 /// sound (boot's audible path, the browser's `install_dsound`): the audio
 /// switches (`audio.hrtf`, `audio.distance_reverb`), then the game
@@ -314,15 +304,12 @@ mod tests {
         assert!(!mixer.lock().unwrap().distance_reverb());
     }
 
-    /// The browser's switches have Firefight off, so the lobby does not offer
-    /// it, and Forge on, as the native defaults have both.
+    /// The switches the browser's plan takes offer both modes a worker of the
+    /// page's builds the maps of (docs/apps/web-runtime/web-forge.md).
     #[test]
-    fn the_browser_switches_turn_firefight_off_and_leave_forge() {
-        let native = crate::registration::profile_switches(hooks::Switches::defaults(), false);
-        assert!(crate::firefight::feature::enabled(&native));
-        assert!(crate::forge_glue::enabled(&native));
-        let browser = browser_switches(native);
-        assert!(!crate::firefight::feature::enabled(&browser));
+    fn the_browsers_switches_offer_forge_and_firefight() {
+        let browser = crate::registration::profile_switches(hooks::Switches::defaults(), false);
+        assert!(crate::firefight::feature::enabled(&browser));
         assert!(crate::forge_glue::enabled(&browser));
         assert!(local_forge(&browser, None, false, false, false));
     }

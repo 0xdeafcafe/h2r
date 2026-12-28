@@ -351,12 +351,13 @@ pub unsafe extern "C" fn h2rt_forge_prepare(ptr: *const u8, len: u32) -> u32 {
     }
 }
 
-/// What Forge asks of the page's worker next (JSON, `crate::forge`), in the
-/// result buffer: its length, or 0 for nothing. Between steps.
+/// What Forge or Firefight asks of the page's worker next (JSON,
+/// `crate::forge`, `crate::firefight`), in the result buffer: its length, or 0
+/// for nothing. Between steps.
 #[cfg(feature = "services")]
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_forge_ask() -> u32 {
-    give(crate::forge::take_ask())
+    give(crate::forge::take_ask().or_else(|| crate::firefight::take_ask(&content::store::default_data_root())))
 }
 
 /// The worker's answer (JSON) with the page's file `handle`, which has a built

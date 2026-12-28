@@ -51,12 +51,14 @@ enum Answer {
     /// The package's files, one after another in the page's file.
     Built { id: String, files: Vec<Part> },
     Failed { id: String, code: String, sentence: String },
+    /// Firefight's ([`crate::firefight`]).
+    Kits(crate::firefight::Kits),
 }
 
 #[derive(Debug, Deserialize)]
-struct Part {
-    name: String,
-    len: u64,
+pub(crate) struct Part {
+    pub(crate) name: String,
+    pub(crate) len: u64,
 }
 
 static ASKS: Mutex<VecDeque<Ask>> = Mutex::new(VecDeque::new());
@@ -176,6 +178,7 @@ pub fn answer(data: &Path, text: &str, read: &mut dyn FnMut(u64, &mut [u8]) -> i
             crate::levels::publish();
             map_variant::build_answered(&id, built);
         }
+        Answer::Kits(made) => crate::firefight::answer(data, made, read),
     }
     Ok(())
 }
@@ -187,15 +190,21 @@ fn refusal(code: &str, sentence: String) -> Refusal {
     Refusal::new(code, sentence)
 }
 
-/// The package of `id` under `<data>/maps`. Its manifest is written last: a
-/// folder without one is no package.
+/// The package of `id` under `<data>/maps`.
 fn put_package(data: &Path, id: &MapId, files: &[Part], read: &mut dyn FnMut(u64, &mut [u8]) -> io::Result<usize>) -> io::Result<PathBuf> {
     let dir = package_dir(data, id);
+    put_at(&dir, files, 0, read)?;
+    Ok(dir)
+}
+
+/// The package `dir` of `files`, one after another in what `read` reads from
+/// `at` on, in the place of what is there. Its manifest is written last: a
+/// folder without one is no package.
+pub(crate) fn put_at(dir: &Path, files: &[Part], mut at: u64, read: &mut dyn FnMut(u64, &mut [u8]) -> io::Result<usize>) -> io::Result<()> {
     if dir.fs_is_dir() {
-        hostfs::remove_dir_all(&dir)?;
+        hostfs::remove_dir_all(dir)?;
     }
-    hostfs::create_dir_all(&dir)?;
-    let mut at = 0;
+    hostfs::create_dir_all(dir)?;
     let mut placed = Vec::with_capacity(files.len());
     for part in files {
         if part.name.is_empty() || part.name.starts_with('.') || part.name.contains(['/', '\\']) {
@@ -219,7 +228,7 @@ fn put_package(data: &Path, id: &MapId, files: &[Part], read: &mut dyn FnMut(u64
             at += got as u64;
         }
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// Remove built maps until the rest take `most` at the most. One that is

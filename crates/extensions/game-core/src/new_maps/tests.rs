@@ -298,7 +298,7 @@ fn refreshes_on_a_new_map_id_and_removes_what_is_gone() {
 /// The browser's game lists the maps Forge built for its lobby, by their
 /// Forge layer, and no other package.
 #[test]
-fn the_browser_game_lists_the_maps_forge_built() {
+fn the_browser_game_lists_the_maps_its_worker_built() {
     let t = Temp::new("browser-forge");
     package(&t.0, "drift", "drift", &body(4), "");
     let hash = Sha256::of(b"a document");
@@ -318,11 +318,21 @@ fn the_browser_game_lists_the_maps_forge_built() {
     std::fs::write(d.join("document.h2forge"), b"a document").unwrap();
     std::fs::write(d.join("materialised.map"), b"a map").unwrap();
     std::fs::write(d.join("manifest.toml"), m.to_toml()).unwrap();
+    // A built-in Firefight kit, and a map of someone's own with its mode.
+    for folder in ["firefight-alpha", "my-waves"] {
+        let mut kit = content::Manifest::retail("alpha", Sha256::of(b"alpha"));
+        kit.package.mode = Some(content::manifest::MODE_FIREFIGHT.into());
+        kit.patches.push(content::manifest::Layer { file: "kit.ppf".into(), sha256: hash });
+        let d = t.0.join("maps").join(folder);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("kit.ppf"), b"a patch").unwrap();
+        std::fs::write(d.join("manifest.toml"), kit.to_toml()).unwrap();
+    }
     let names = |browser| -> Vec<String> {
         listed_library(&t.0.join("maps"), browser).packages().iter().map(|p| p.dir_name().to_owned()).collect()
     };
-    assert_eq!(names(true), ["forge-1"]);
-    assert_eq!(names(false), ["drift", "forge-1"]);
+    assert_eq!(names(true), ["firefight-alpha", "forge-1"]);
+    assert_eq!(names(false), ["drift", "firefight-alpha", "forge-1", "my-waves"]);
 }
 
 /// A package of map variants alone is its base's own map: no offer, and its

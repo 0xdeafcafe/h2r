@@ -1,6 +1,6 @@
-// What Forge asks of the page while the game runs
-// (docs/apps/web-runtime/web-forge.md, "The build"): a map's hash and a built
-// map, made over the disc in a worker of its own (side.ts,
+// What Forge and Firefight ask of the page while the game runs
+// (docs/apps/web-runtime/web-forge.md, "The build"): a map's hash, a built
+// map and Firefight's kits, made over the disc in a worker of its own (side.ts,
 // crates/apps/h2-web/src/forge_maps.rs), one ask at a time. The game worker
 // hands the runtime each answer between two steps.
 
@@ -15,7 +15,7 @@ export interface ForgeWorker {
   stop(): void;
 }
 
-type Ask = { kind: "hash"; map: string } | { kind: "build"; id: string; document: string };
+type Ask = { kind: "hash"; map: string } | { kind: "build"; id: string; document: string } | { kind: "kits"; maps: string[] };
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -59,14 +59,17 @@ export class ForgeMaker {
       this.maps ??= await this.mapsOf(this.worker);
       const heard = ask.kind === "build"
         ? (at: Heard) => this.put({ kind: "says", id: ask.id, doing: `${at.doing}${at.of > 1 ? ` (${at.done + 1} of ${at.of})` : ""}` })
-        : undefined;
+        : ask.kind === "kits"
+          // The lobby says it is preparing them; how far it is goes in the log.
+          ? (at: Heard) => this.log(`Firefight: ${at.doing}${at.of > 1 ? ` (${at.done + 1} of ${at.of})` : ""}`)
+          : undefined;
       const { answer, file } = await this.worker.ask<ForgeMade>({ op: "forge.make", files: this.maps, ask: text }, heard);
       this.put(answer, file);
     } catch (e) {
-      this.log(`Forge: ${ask.kind === "hash" ? ask.map : "a map"} was not read: ${said(e)}`);
+      this.log(ask.kind === "kits" ? `Firefight: the maps were not made: ${said(e)}` : `Forge: ${ask.kind === "hash" ? ask.map : "a map"} was not read: ${said(e)}`);
       // A worker that ended is started again for the next one.
       this.stop();
-      this.put(ask.kind === "hash" ? { kind: "hash", map: ask.map, hash: null } : { kind: "failed", id: ask.id, code: "variant_build", sentence: `The map could not be built: ${said(e)}` });
+      this.put(ask.kind === "kits" ? { kind: "kits", kits: [], failures: [`The maps could not be made: ${said(e)}`] } : ask.kind === "hash" ? { kind: "hash", map: ask.map, hash: null } : { kind: "failed", id: ask.id, code: "variant_build", sentence: `The map could not be built: ${said(e)}` });
     }
   }
 

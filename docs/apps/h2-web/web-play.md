@@ -510,13 +510,10 @@ tunnel host ([game-traffic.md](../../live/live-hle/game-traffic.md)).
 
 ### Firefight and Forge
 
-Forge is a mode of the lobby, as on the desktop: a worker builds its maps from
-the disc, and the maps saved in it are kept in the browser
-([web-forge.md](../web-runtime/web-forge.md)). Firefight is off: no worker
-builds its ground, and no pre-built kit comes from Live. The browser's plan
-switches it off (`game::plan::browser_switches`), so the lobby does not offer
-the mode and the main menu has no FIREFIGHT row
-([web-runtime.md](../web-runtime/web-runtime.md#the-feature-plan)).
+Forge and Firefight are modes of the lobby, as on the desktop: a worker builds
+their maps from the disc, Firefight's the first time the lobby is a Firefight
+lobby, and the maps saved in Forge are kept in the browser
+([web-forge.md](../web-runtime/web-forge.md)).
 
 ### Kept between visits
 
