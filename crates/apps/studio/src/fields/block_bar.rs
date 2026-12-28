@@ -607,7 +607,7 @@ impl Cx<'_, '_> {
             None => Some("Copy entries of this block first"),
             Some(_) => (!fits).then_some("More entries are copied than follow this one"),
         });
-        if MenuRow::new("entry-over", "Paste over").does("Puts the copied entries' values in place of these").icon(Icon::Paste).key(keys::bound("list_over")).off(over).show(ui) {
+        if MenuRow::new("entry-over", "Paste over").does("Replaces these entries, including their nested lists and data").icon(Icon::Paste).key(keys::bound("list_over")).off(over).show(ui) {
             self.paste(PasteTo::Over { tag, path: format!("{}[{i}]", r.path) });
         }
         let first = chunk.iter().copied().min().unwrap_or(i);

@@ -28,6 +28,9 @@ use super::tag_api;
 use crate::App;
 use crate::app::{BlockOp, TagDoc, TagWrite};
 
+mod entry;
+pub use entry::Entry;
+
 /// A list command: the list's `tag.set` path from the tag's root and what
 /// to do to it.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,9 +55,8 @@ pub enum Op {
     /// Copy these elements (deep), the copies together after the last of
     /// them, in the list's order.
     Duplicate(Vec<u32>),
-    /// Insert copied elements, the first at `at`: each its bytes, laid out
-    /// as the list's. Their nested lists and data are left empty.
-    Paste { at: u32, elements: Vec<Vec<u8>>, from: PasteFrom },
+    /// Insert complete entries, including independent lists and data.
+    Paste { at: u32, elements: Vec<Entry>, from: PasteFrom },
 }
 
 /// Where pasted elements were copied from: whether the entry numbers in
@@ -277,9 +279,14 @@ pub fn refusal(doc: &TagDoc, tag: TagId, list: &List, op: &Op) -> Option<String>
         Op::Block(op) => doc.block_refusal(tag, list.pair, &list.child, op).map(str::to_owned),
         Op::Insert { at, count } => room_refusal(doc, tag, list, *at, *count as usize),
         Op::Paste { at, elements, .. } => {
-            let size = list.child.size as usize;
-            if elements.iter().any(|e| e.len() != size) {
-                return Some(format!("a copied element is not laid out as {}'s are", list.label));
+            let mut plan = Copied::default();
+            for entry in elements {
+                if let Err(why) = entry.check(&list.child, &mut plan) {
+                    return Some(why);
+                }
+            }
+            if !plan.is_empty() && let Some(why) = doc.growth_refusal(tag) {
+                return Some(why.into());
             }
             room_refusal(doc, tag, list, *at, elements.len())
         }
@@ -419,72 +426,7 @@ fn duplicate(doc: &mut TagDoc, tag: TagId, list: &List, i: u32, plan: Copied) ->
     doc.block_op(tag, list.pair, &list.child, &BlockOp::Insert(i + 1))?;
     let (_, a) = doc.block(tag, list.pair, &list.child).ok_or("the list moved out of the tag")?;
     let size = list.child.size;
-    copy_element(doc, tag, a + i * size, a + (i + 1) * size, &list.child, true)
-}
-
-/// Copy the element at `from` over the blank one at `to`: its own bytes
-/// (not its `(count, address)` pairs), then, `deep`, everything under it
-/// into new room of the copy's.
-fn copy_element(doc: &mut TagDoc, tag: TagId, from: u32, to: u32, layout: &Layout, deep: bool) -> Result<(), String> {
-    let src = doc.read(tag, from, layout.size).ok_or("the element is outside the tag")?;
-    let pairs: Vec<(u32, u32)> = layout
-        .fields
-        .iter()
-        .filter(|f| matches!(f.kind, Kind::Block(_) | Kind::Data))
-        .map(|f| (f.offset, f.offset + 8))
-        .collect();
-    // The runs between the pairs, each one write.
-    let mut start = 0u32;
-    let mut runs = Vec::new();
-    for &(lo, hi) in &pairs {
-        if lo > start {
-            runs.push((start, lo));
-        }
-        start = start.max(hi);
-    }
-    if start < layout.size {
-        runs.push((start, layout.size));
-    }
-    for (lo, hi) in runs {
-        doc.write(TagWrite {
-            tag,
-            address: to + lo,
-            bytes: src[lo as usize..hi as usize].to_vec(),
-            label: format!("copy {}", layout.name),
-            merge: None,
-        })?;
-    }
-    if !deep {
-        return Ok(());
-    }
-    for f in &layout.fields {
-        match &f.kind {
-            Kind::Block(child) => {
-                let (n, _) = doc.block(tag, from + f.offset, child).unwrap_or((0, 0));
-                for _ in 0..n {
-                    doc.block_op(tag, to + f.offset, child, &BlockOp::Add)?;
-                }
-                if n == 0 {
-                    continue;
-                }
-                let (_, sa) = doc.block(tag, from + f.offset, child).ok_or("the nested list moved")?;
-                let (_, da) = doc.block(tag, to + f.offset, child).ok_or("the copy's nested list moved")?;
-                for j in 0..n {
-                    copy_element(doc, tag, sa + j * child.size, da + j * child.size, child, true)?;
-                }
-            }
-            Kind::Data => {
-                let (len, a) = doc.pair(tag, from + f.offset).unwrap_or((0, 0));
-                if len == 0 {
-                    continue;
-                }
-                let bytes = doc.read(tag, a, len).ok_or("the data is outside the tag")?;
-                doc.resize_data(tag, to, layout, f.offset, &bytes, &f.name)?;
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+    Entry::read(doc, tag, a + i * size, &list.child)?.write(doc, tag, a + (i + 1) * size, &list.child)
 }
 
 // --- Index fields ---
@@ -873,7 +815,7 @@ pub(crate) fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
             // The list may have moved to grown room: read where it is.
             let (_, a) = doc.block(tag, list.pair, &list.child).ok_or("the list moved out of the tag")?;
             for (k, i) in from.iter().enumerate() {
-                copy_element(doc, tag, a + i * size, a + (n + k as u32) * size, &list.child, !copied.is_empty())?;
+                Entry::read(doc, tag, a + i * size, &list.child)?.write(doc, tag, a + (n + k as u32) * size, &list.child)?;
             }
             settle(doc, tag, &list, m, fresh(&cmd.op, n).start, &cmd.path)?;
         }
@@ -883,20 +825,14 @@ pub(crate) fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
             let (_, a) = doc.block(tag, list.pair, &list.child).ok_or("the list moved out of the tag")?;
             let group = doc.tag(tag).ok_or("the tag is gone")?.group;
             let place = format!("{}{}", index_links::place(&list.owner), list.field);
-            for (k, bytes) in elements.iter().enumerate() {
-                let bytes = without_children(&list.child, bytes);
+            for (k, entry) in elements.iter().enumerate() {
+                entry.check(&list.child, &mut copied)?;
                 unchecked += match from {
                     PasteFrom::ThisList => 0,
-                    PasteFrom::ThisTag => entry_numbers(group, &place, &list.child, &bytes, Some(&list.field)),
-                    PasteFrom::Elsewhere => entry_numbers(group, &place, &list.child, &bytes, None),
+                    PasteFrom::ThisTag => entry.unchecked(group, &place, &list.child, Some(&list.field)),
+                    PasteFrom::Elsewhere => entry.unchecked(group, &place, &list.child, None),
                 };
-                doc.write(TagWrite {
-                    tag,
-                    address: a + (n + k as u32) * size,
-                    bytes,
-                    label: format!("{} {}", list.child.name, n + k as u32),
-                    merge: None,
-                })?;
+                entry.write(doc, tag, a + (n + k as u32) * size, &list.child)?;
             }
             settle(doc, tag, &list, m, *at, &cmd.path)?;
         }
@@ -943,19 +879,6 @@ fn settle(doc: &mut TagDoc, tag: TagId, list: &List, m: u32, at: u32, path: &str
     }
     let order: Vec<u32> = (0..at).chain(n..n + m).chain(at..n).collect();
     doc.reorder(tag, list.pair, &list.child, &order, &format!("move elements of {path}"))
-}
-
-/// An element's bytes with every nested list and data reference blank: a
-/// pasted element does not share the copied one's.
-fn without_children(layout: &Layout, bytes: &[u8]) -> Vec<u8> {
-    let mut out = bytes.to_vec();
-    for f in layout.fields.iter().filter(|f| matches!(f.kind, Kind::Block(_) | Kind::Data)) {
-        let at = f.offset as usize;
-        if let Some(pair) = out.get_mut(at..at + 8) {
-            pair.fill(0);
-        }
-    }
-    out
 }
 
 impl App {
@@ -1027,7 +950,7 @@ mod tests {
         let copies = Op::Duplicate(vec![2, 0]);
         assert_eq!([0, 2, 3].map(|v| remapped(&copies, 5, v)), [Some(0), Some(2), Some(5)]);
         assert_eq!(remapped(&Op::Insert { at: 1, count: 3 }, 4, 1), Some(4));
-        let paste = Op::Paste { at: 0, elements: vec![vec![], vec![]], from: PasteFrom::Elsewhere };
+        let paste = Op::Paste { at: 0, elements: vec![Entry::default(); 2], from: PasteFrom::Elsewhere };
         assert_eq!(remapped(&paste, 4, 3), Some(5));
         assert_eq!(remapped(&paste, 4, -1), Some(-1));
         assert_eq!(entry_of("parts[12].value", "parts"), Some(12));
