@@ -103,13 +103,20 @@ fn inspect_other_hits_shows_the_object_behind_the_picked_face() {
 #[test]
 fn inspect_opens_the_matching_hits_material() {
     use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::play::testing::fake;
     use crate::script::{Button, Step};
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("pick-material-link");
     let (_api, mut app, _) = textured(&t);
+    // The hit is of the game that runs the open level: what is picked before
+    // a game comes goes when it does.
+    let game = fake::Game::start("pick-material", "textured", agent_proto::sim::SessionKind::Local);
+    game.edits.lock().unwrap().checksum = app.session.source_checksum().unwrap();
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     h.frames(&mut app, 4).unwrap();
-    app.pairing.published = Some(json!({"map":"textured", "matches":"same"}));
+    fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
+    h.frames(&mut app, 4).unwrap();
+    assert_eq!(app.pairing.published.as_ref().unwrap()["matches"], "same");
     app.land_pick(&canned_pick(), [0.5, 0.25], true);
     h.frames(&mut app, 4).unwrap();
     h.step(&mut app, &Step::Click("###inspect-open-material".into(), Button::Left)).unwrap();

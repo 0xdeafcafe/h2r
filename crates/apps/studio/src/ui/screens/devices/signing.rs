@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn typing_a_team_leaves_the_recipe_alone_until_use_then_undo_restores_it() {
-        use super::super::tests::state;
+        use super::super::tests::{on, press, state};
         use crate::app::device_hub::stand_in;
         use crate::devices::{Board, Kind, Met, Need, SetUp};
         use crate::script::{Button as Mouse, Step};
@@ -425,22 +425,23 @@ mod tests {
         };
         let click = |label: &str| Step::Click(label.into(), Mouse::Left);
         state("signing-draft", board, |h, app, _| {
-            h.step(app, &click("###devices-add")).unwrap();
+            // A set-up under way is on the page of the device it is for.
+            on(app, "phone");
             h.frames(app, 3).unwrap();
-            h.step(app, &click("###device-teams")).unwrap();
+            press(h, app, "###device-teams");
             h.step(app, &click("###menu-device-team-typed")).unwrap();
             h.frames(app, 2).unwrap();
-            h.step(app, &click("##device-team-id")).unwrap();
+            press(h, app, "##device-team-id");
             h.step(app, &Step::Type("abcde12345".into())).unwrap();
             h.step(app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
             h.frames(app, 2).unwrap();
             assert!(app.devices.sends(Kind::Phone).team.is_empty());
             assert!(h.scene.find("###device-use-team").is_ok());
-            h.step(app, &click("###device-use-team")).unwrap();
+            press(h, app, "###device-use-team");
             h.frames(app, 2).unwrap();
             assert_eq!(app.devices.sends(Kind::Phone).team, "ABCDE12345");
             assert!(h.scene.find("##device-team-id").is_err());
-            h.step(app, &click("###device-undo-team")).unwrap();
+            press(h, app, "###device-undo-team");
             h.frames(app, 2).unwrap();
             assert!(app.devices.sends(Kind::Phone).team.is_empty());
             assert!(h.scene.find("###device-undo-team").is_err());

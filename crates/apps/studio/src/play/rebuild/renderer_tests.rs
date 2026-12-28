@@ -112,10 +112,12 @@ fn rig(tag: &str, first: u32) -> Option<(Rig, Renderer, Renderer)> {
     let mut rig = Rig::new(tag, first);
     let old = Renderer::start(&ctx, &rig, &format!("{tag}-a"), 40);
     let new = Renderer::start(&ctx, &rig, &format!("{tag}-b"), 80);
-    script(&rig.root().join("target/release/level-view"), &old.program());
+    let program = rig.root().join("target/release/level-view");
+    script(&program, &old.program());
     script(&rig.root().join("new-view"), &new.program());
     // Another test's renderers have other sockets.
     rig.app.pairing.level_view.starts = first;
+    rig.app.pairing.level_view.program = Some(program);
     rig.app.pairing.level_view.enabled = true;
     rig.until("the renderer's picture", |_, app| app.pairing.level_view.shows(app.session.world_rev()));
     Some((rig, old, new))
