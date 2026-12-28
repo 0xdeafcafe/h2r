@@ -31,6 +31,9 @@ pub(super) struct Shortcuts {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Return", "Paint · Choose a layer or material, toggle visibility or open the plant brush"),
+    ("Control + drag", "Paint · Remove hand paint"),
+    ("Option + click", "Paint · Pick the layer under the pointer"),
     ("Shift + click", "Inspect · Sample lights and transparent surfaces"),
     ("Arrows", "Inspect · Move the sample by one pixel"),
     ("Space / Return", "Inspect · Select an edge or open its neighbour"),

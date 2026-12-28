@@ -346,6 +346,16 @@ Ground (T) and Paint (B) are two of the World's tools
 ([screens.md](screens.md), "The World's tools"). Both work on the same
 sheet, one for each level.
 
+In Paint, each row shows a thumbnail, visibility and measured coverage.
+The selected material's rows show the shared tile size, orientation and
+footstep rule. The ground mesh uses world X and negative Y divided by the
+set's repeat (`level_objects::ground::mesh_with_edges`). The dominant
+material at a point supplies its surface. A layer stores a name and a
+visibility flag. There are no independent size, rotation or sound fields.
+**Paint plants** opens the desktop Things brush on Plants. Its placements
+remain separate from the paint weights. See
+`ui/screens/world/paint.rs` and `ui/screens/world/paint/things.rs`.
+
 ```
  pointer ──► viewport::terrain_tool ─┐
  panes   ──► ui::screens::world      ├──► app::terrain ──► Op ──► Ground

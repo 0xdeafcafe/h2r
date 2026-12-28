@@ -22,7 +22,8 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tile::Layer;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::field::Shown;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, mid, scroll};
@@ -40,6 +41,7 @@ pub(super) struct Paint {
     open: [bool; 3],
     rule: Draft<Option<Rule>>,
     materials: Materials,
+    plants: Option<fn(&mut Paint)>,
     /// The store the pictures on the GPU are of (`ThingPictures::turn`).
     #[cfg(feature = "native")]
     turn: u32,
@@ -53,6 +55,7 @@ impl Default for Paint {
             open: [true; 3],
             rule: Draft::default(),
             materials: Materials::default(),
+            plants: None,
             #[cfg(feature = "native")]
             turn: 0,
             #[cfg(feature = "native")]
@@ -230,7 +233,7 @@ impl Paint {
             return;
         }
         let Some(coat) = cx.app.coat().cloned() else { return };
-        let shares = cx.app.terrain.tally().paint;
+        let shares = cx.app.terrain.tally();
         let picked = cx.app.terrain.layer.min(coat.materials.len() - 1);
         cx.app.terrain.layer = picked;
         let mut asked = Ok(());
@@ -242,25 +245,31 @@ impl Paint {
                 let (name, note) = (material_words(&material.name), lays(&coat, at));
                 let picture = cx.app.material_picture(&material.name);
                 let picture = texture(cx, &material.name, picture);
-                let hit = Layer {
-                    id: &format!("paint-layer-{at}"),
-                    tip: Tip::new(&name, "A stroke paints the picked layer").note(&material.name),
-                    note: &note,
-                    share: &land::percent(shares.get(at).copied().unwrap_or(0.0)),
-                    picture,
-                    icon: Icon::Material,
-                    selected: at == picked,
-                    focused: cx.focused,
-                    shown: (at > 0).then_some(material.shown),
-                }
-                .show(ui);
-                if hit.eye {
+                let share = shares.paint.get(at).copied().filter(|_| shares.whole)
+                    .map(land::percent).unwrap_or_else(|| "Counting".into());
+                let detail = format!("{note}. Select to paint this layer. {}", material.name);
+                let width = ui.content_region_avail()[0];
+                let (eye, pick) = bar::action_group_spaced(ui, 0.0, |row| {
+                    let side = size::ROW;
+                    let eye = row.item(side, |ui| {
+                        let action = if material.shown { "Hide layer" } else { "Show layer" };
+                        Tool::new(&format!("paint-layer-{at}-eye"), Icon::Show, action, "Keeps its strokes and automatic rules")
+                            .side(side).switch(material.shown).off((at == 0).then_some("The base layer fills all unpainted ground")).show(ui)
+                    });
+                    let room = (width - side).max(1.0);
+                    let pick = row.item(room, |ui| Row::new(&format!("paint-layer-{at}"), &name)
+                        .icon(Icon::Material).picture(picture).list().selected(at == picked, cx.focused)
+                        .dim(!material.shown).note(&share).does(&detail).show_width(ui, room).clicked);
+                    (eye, pick)
+                });
+                if eye {
                     asked = cx.app.coat_show(at, !material.shown);
-                } else if hit.clicked {
+                } else if pick {
                     cx.app.terrain.layer = at;
                     self.rule = Draft::default();
                 }
             }
+            let picked = cx.app.terrain.layer;
             let done = self.change_layers(cx, &coat, picked);
             asked = asked.and(done);
         }
@@ -268,19 +277,45 @@ impl Paint {
         let Some(coat) = cx.app.coat().cloned() else { return };
         let picked = cx.app.terrain.layer.min(coat.materials.len() - 1);
         let name = material_words(&coat.materials[picked].name);
-        form::band(ui, "paint-layer", &name, "", &mut self.open[1]);
+        form::band(ui, "paint-layer", &name, &lays(&coat, picked), &mut self.open[1]);
         if self.open[1] {
-            let offers = cx.app.coat_offers();
+            let offers: Vec<_> = cx.app.coat_offers().iter().filter(|name| coat.find(name).is_none_or(|at| at == picked)).cloned().collect();
             let tip = Tip::new("Material", "What the layer is made of: the ground and cliffs of the disc's levels");
             let off = offers.is_empty().then_some("This level has no materials of its own to paint with");
             let mut to = None;
             land::property(ui, "paint-material", tip, None, |w| {
                 let field = Combo::new("paint-material", tip, &name, w).icon(Icon::Material).off(off);
-                to = self.materials.pick(cx, "paint-material", &field, offers, Some(&coat.materials[picked].name));
+                to = self.materials.pick(cx, "paint-material", &field, &offers, Some(&coat.materials[picked].name));
             });
             if let Some(n) = to {
                 asked = asked.and(cx.app.coat_material(picked, &offers[n]));
             }
+            // The renderer derives UVs from one scale and world axes for
+            // the entire material set. There are no per-layer UV overrides.
+            let repeat = level_objects::ground::units_per_repeat(coat.materials.iter().map(|m| &m.name));
+            for (id, label, value, does) in [
+                ("paint-repeat", "Tile size", format!("{repeat} units"), "The whole set repeats at this distance. Individual textures may repeat inside the tile"),
+                ("paint-turn", "Turn", "World axes".into(), "All layers use the same world axes. A layer has no separate rotation"),
+                ("paint-sound", "Footsteps", "Dominant material".into(), "The strongest material at each point sets the surface for footsteps and impacts"),
+            ] {
+                let tip = Tip::new(label, does);
+                land::property(ui, id, tip, None, |w| {
+                    Shown::new(&format!("{id}-field"), tip, &value, w).show(ui);
+                });
+            }
+            let plants = self.plants;
+            land::property(ui, "paint-plants", Tip::new("Plants", "Plants are placed separately from the ground material"), None, |w| {
+                let off = plants.is_none().then_some("Plant palettes need the desktop editor and the disc maps");
+                if Button::new("paint-plant-brush", "Paint plants", "Opens Things with the Plants palette and keeps the brush mixture")
+                    .off(off).beside_field().width(w).show(ui)
+                    && let Some(open) = plants
+                {
+                    match cx.app.paint_hold(Some(true)) {
+                        Ok(()) => open(self),
+                        Err(why) => asked = Err(why),
+                    }
+                }
+            });
         }
         form::band(ui, "paint-own", "Lies on its own", "", &mut self.open[2]);
         if self.open[2] {
@@ -294,7 +329,9 @@ impl Paint {
             }
         }
         if let Err(why) = asked {
-            cx.app.info(why);
+            cx.app.log_only(format!("Paint: {why}"));
+            land::say(ui, Level::Error, "The layer could not be changed");
+            crate::ui::kit::tips::says(ui, why);
         }
     }
 
@@ -401,6 +438,7 @@ impl Hand for Paint {
         let (ui, room) = (cx.ui, cx.room);
         #[cfg(feature = "native")]
         {
+            self.plants = Some(|paint| paint.things.plants());
             let turn = cx.app.thing_pictures.turn();
             if std::mem::replace(&mut self.turn, turn) != turn {
                 cx.studio.map_list.forget(cx.gpu, PICTURES);
