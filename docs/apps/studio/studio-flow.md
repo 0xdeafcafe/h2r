@@ -352,9 +352,10 @@ from `forge::palette`. Placement search matches the row, target and full
 tag path. The selected placement remains visible when the query changes.
 
 The Forge tab shares the World picture and keeps its own pane positions.
-The left pane shows the budget and searchable palette, including favourites,
+The left pane shows the searchable palette, including favourites,
 recent pieces, weapons, vehicles, scenery, block-out pieces, prefabs, spawns
-and goals. Choose a piece and click a surface, or drag it to the picture.
+and goals, followed by the budget. Choose a piece and click a surface, or
+drag it to the picture.
 Both routes use the same grid and budget. A connected game can report its
 object pool. Without that reading only the known limits appear.
 
@@ -409,7 +410,12 @@ viewport strip's More list, the variant toolbar's **Forge variant** choice and
 `forge.mode {on}`. The level picture sits between the palette and the
 variant inspector. The inspector holds the selected placement, the
 searchable list of edits, the file actions and Live upload. The palette
-holds the available pieces and budget.
+starts with a search and the category counts. The chosen category has a list
+and grid view, with a model preview for a picked piece when Studio can draw
+it. The variant's budget follows the pieces. The palette's title menu holds
+All, Natural, Refresh palette, Save selection as prefab and palette read
+details.
+
 **Open variant...** is a searchable dialog of the variants of every map,
 grouped by map (`forge.variant.list`, `forge.variant.picker`). The selected
 thing's fields are typed controls: a switch, a number, a row of numbers, a

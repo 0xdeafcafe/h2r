@@ -88,6 +88,7 @@ fn forge_spawn_variant() -> Result<()> {
         });
         let before = w.last.clone();
         w.step("palette", |w| {
+            w.click("##forge-palette-Pane menu")?;
             w.click("###forge-palette-All")?;
             w.click("##forge-palette-search")?;
             w.input(super::Step::Type("Player spawn".into()))?;
