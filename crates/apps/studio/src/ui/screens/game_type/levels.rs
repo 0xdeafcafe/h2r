@@ -6,9 +6,10 @@ use scenario_edit::BlockKind;
 use crate::app::App;
 use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::{feedback, field, things, touch};
+use crate::ui::kit::{feedback, field, things};
 use crate::ui::screens::world::mode;
 use crate::ui::shell::Cx;
 
@@ -29,16 +30,16 @@ fn stands(app: &App) -> Option<String> {
 }
 
 impl Levels {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
-        let room = [w, (h - size::BAND - size::SEARCH).max(1.0)];
-        touch::tight(ui, || {
-            things::group(ui, "Test level", "", w);
+        let mut dock = Dock::new(ui, area);
+        dock.top(size::BAND, |area| things::group(ui, "Test level", "", area.width()));
+        dock.top(size::SEARCH, |area| {
             let tip = Tip::new("Find a level", "Searches multiplayer levels by name or file").key(Bound::Focused("Esc"));
-            field::search(ui, "rules-level-find", tip, "Find a level", &mut self.find, w);
-            touch::scroll(ui, "##rules-level-list", room, || self.rows(cx, room));
+            field::search(ui, "rules-level-find", tip, "Find a level", &mut self.find, area.width());
         });
+        let list = dock.rest();
+        list.scroll(ui, "##rules-level-list", |col| col.put(|width| self.rows(cx, [width, list.height()])));
     }
 
     fn rows(&self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
@@ -85,8 +86,8 @@ impl Levels {
                 off,
             };
             let hit = match picture {
-                Some(picture) => card.drawn(ui, width, 64.0, |[x, y], _| {
-                    card::cover(ui, picture, [x - 32.0, y - 18.0], [x + 32.0, y + 18.0], [0.5; 2]);
+                Some(picture) => card.drawn(ui, width, size::VALUE_ROW_INLINE, |[x, y], [w, h]| {
+                    card::cover(ui, picture, [x - 0.5 * w, y - 0.5 * h], [x + 0.5 * w, y + 0.5 * h], [0.5; 2]);
                 }),
                 None => card.choice(ui, width),
             };

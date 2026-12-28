@@ -14,7 +14,7 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::Area;
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -150,10 +150,9 @@ impl Arena {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, height: f32, hour: Option<i32>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area, hour: Option<i32>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let room = [cx.room[0].max(1.0), height.max(1.0)];
+        let room = area.size();
         let Some(map) = cx.app.session.map_name().map(str::to_owned) else {
             self.view.close(cx.gpu);
             self.key = None;
@@ -163,7 +162,6 @@ impl Arena {
                 ("Choose a test level", "Pick a multiplayer level to see the match here")
             };
             feedback::empty(ui, "match-no-level", Icon::Level, title, hint, None, room);
-            end_at(ui, [x, y + height]);
             return;
         };
         let name = cx.app.name_of_map(&map);
@@ -189,7 +187,6 @@ impl Arena {
                 arena::photograph(ui, room, (tex, [pic.width, pic.height]), &format!("{name} · {note}"));
             } else {
                 feedback::empty(ui, "match-no-picture", Icon::Level, &name, missing.unwrap_or("No picture is available for this level"), None, room);
-                end_at(ui, [x, y + height]);
             }
             return;
         };

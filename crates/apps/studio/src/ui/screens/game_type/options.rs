@@ -13,9 +13,9 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
 use ::rules::form::{Declared, Holds};
 
@@ -197,7 +197,7 @@ fn rows(ui: &Ui, side: &mut Side, read: &Read, was: &Read, rules: &RulesEditor) 
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     let ui = cx.ui;
-    let [w, h] = cx.room;
+    let area = Area::here(ui, cx.room);
     let rules = &mut cx.app.rules;
     // What is dragged or typed in one go is one step to undo.
     if !ui.is_any_item_active() {
@@ -205,15 +205,17 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     }
     let read = rules.form_read().clone();
     if let Some(why) = &read.problem {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        feedback::message(ui, Level::Error, "The script does not compile", w - 2.0 * space::EDGE);
-        end_at(ui, [x, y + space::ICON + size::ROW]);
-        words_in(ui, "Fix the problem to edit the defaults.");
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let go = Button::new("rules-options-problem", "Go to the problem", why).icon(Icon::Error).tone(Tone::Plain);
-        if go.key(Bound::Panel("The next problem")).show(ui) {
+        let pressed = layout::column(ui, |col| {
+            col.inset(Pad::sides(space::EDGE, space::ICON), |col| {
+                col.put(|w| feedback::message(ui, Level::Error, "The script does not compile", w));
+            });
+            col.put(|_| words_in(ui, "Fix the problem to edit the defaults."));
+            col.inset(Pad::sides(space::EDGE, 0.0), |col| {
+                col.put(|w| go.key(Bound::Panel("The next problem")).width(go.natural(ui).min(w)).show(ui))
+            })
+        });
+        if pressed {
             super::problems::step(cx.app, false);
         }
         return;
@@ -221,9 +223,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     let was = rules.form_was().clone();
     rules.refresh();
     let mut asked = None;
-    scroll(ui, "##rules-options", [w, h], || {
-        asked = rows(ui, side, &read, &was, &cx.app.rules);
-        check::requirements(cx, &mut side.requirements);
+    area.scroll(ui, "##rules-options", |col| {
+        col.put(|_| asked = rows(ui, side, &read, &was, &cx.app.rules));
+        col.put(|_| check::requirements(cx, &mut side.requirements));
     });
     let rules = &mut cx.app.rules;
     let done = match asked {

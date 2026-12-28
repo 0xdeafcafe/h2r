@@ -26,6 +26,7 @@ use dear_imgui_rs::{FocusedFlags, Key, Ui};
 #[cfg(feature = "native")]
 pub(in crate::ui) use self::files::poll;
 pub(in crate::ui::screens) use self::pick::New;
+pub(super) use self::pick::conflict_controls;
 pub(in crate::ui) use self::pick::replace_dialog;
 pub(in crate::ui) use self::text::text_alone;
 
@@ -37,6 +38,7 @@ use crate::app::{Action, App, Doc};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, menu, tabs};
@@ -150,25 +152,31 @@ impl GameType {
         }
         self.keys(cx);
         self.own_keys(ui, cx.app);
-        let bands = pick::conflict_band(cx) + pick::rename_band(cx);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        if cx.app.rules.conflict.is_some() {
+            dock.top(size::PANE_TOOLS, |area| pick::conflict_band(cx, area));
+        }
+        if cx.app.rules.renaming.is_some() {
+            dock.top(size::PANE_TOOLS, |area| pick::rename_band(cx, area));
+        }
         let fix = self.scenarios.picked.as_deref().and_then(|name| cx.app.rules.score_fix(name));
-        let bands = bands + if fix.is_some() { crate::ui::kit::tokens::size::PANE_TOOLS } else { 0.0 };
         let apply = fix.is_some() && ui.io().key_alt() && !ui.io().key_ctrl() && !ui.io().key_super()
             && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) && ui.is_key_pressed_with_repeat(Key::Enter, false);
         if apply {
             if let Some(fix) = &fix { Self::mend(cx, fix); }
             return;
         }
-        if text::text(ui, cx.app, &fonts, (cx.room[1] - bands).max(1.0), &mut self.outline) == Some(LensAction::Check) {
+        let repair = fix.as_ref().map(|_| dock.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS)));
+        if dock.fill(|area| text::text(ui, cx.app, &fonts, area.height(), &mut self.outline)).flatten() == Some(LensAction::Check) {
             cx.show_pane("check");
         }
-        if let Some(fix) = fix {
+        if let Some((fix, repair)) = fix.zip(repair) {
             let note = format!("Line {} · Player {} scored {}, expected {}", fix.line, fix.player, fix.got, fix.expected);
             let edit = format!("{} → {}", fix.before, fix.after);
             let mut use_it = false;
             let apply = Button::new("score-use-option", "Use option", "Checks the replacement, changes the award and runs the scenario again")
                 .tone(Tone::Primary).key(Bound::Panel("Use the option and rerun the scenario"));
-            bar::pane_bar(ui, "score-miss", cx.room[0], apply.natural(ui), |end, _| match end {
+            repair.draw(ui, |area| bar::pane_bar(ui, "score-miss", area.width(), apply.natural(ui), |end, _| match end {
                 bar::End::Left => {
                     if Button::new("score-call", &note, "Go to the score call which caused the miss").icon(Icon::Error).tone(Tone::Ghost).show(ui) {
                         cx.app.rules.jump(fix.byte);
@@ -177,7 +185,7 @@ impl GameType {
                     bar::word(ui, &edit);
                 }
                 bar::End::Right => use_it = bar::centred(ui, size::button(), || apply.show(ui)),
-            });
+            }));
             if use_it { Self::mend(cx, &fix); }
         }
     }
@@ -292,7 +300,7 @@ impl Screen for GameType {
             Pane::new("options", "Options", Icon::Settings, Place::Right),
             Pane::new("check", "Check", Icon::Done, Place::Right),
             Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
-            Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(164.0),
+            Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(size::LEVEL_CARD),
             Pane::new("game", "In the game", Icon::Console, Place::Foot),
         ]
     }
@@ -322,15 +330,13 @@ impl Screen for GameType {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "presets" {
-            let room = cx.room;
             let ui = cx.ui;
-            cx.room[1] = (room[1] * 0.6).min(440.0 - size::PANE_TITLE);
-            crate::ui::kit::touch::tight(ui, || {
-                self.presets.list(cx);
-                cx.room[1] = ui.content_region_avail()[1];
-                self.levels.draw(cx);
+            let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+            let presets = dock.gap(size::PANE_GAP).cut(Edge::Top, Len::Part {
+                share: 0.6, least: 0.0, most: size::FORM_W - size::PANE_TITLE,
             });
-            cx.room = room;
+            presets.draw(ui, |area| self.presets.list(cx, area));
+            dock.fill(|area| self.levels.draw(cx, area));
             return;
         }
         if id == "options" && lens(cx.app) == Lens::Presets {

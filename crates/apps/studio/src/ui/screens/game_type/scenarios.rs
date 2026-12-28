@@ -15,21 +15,18 @@ use crate::app::rules_edit::{RulesEditor, byte_at};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick};
 use crate::ui::kit::lines::{self, Pick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{bar, feedback};
 use crate::ui::shell::Cx;
 use crate::ui::interact;
 use ::rules::ide::Position;
 
 const KEEP: &str = "Keep a match###rules-keep-match";
-/// The list's width beside a printout, and the pane's from which both show.
-const LIST_W: f32 = 296.0;
-const BESIDE: f32 = 510.0;
 /// The seeds a match is played from.
 const SEEDS: [f32; 2] = [1.0, 99_999.0];
 
@@ -95,22 +92,24 @@ enum Asked {
     Keep,
 }
 
-fn tools(ui: &Ui, app: &App, w: f32, count: usize, asked: &mut Option<Asked>) {
-    let [x, y] = ui.cursor_screen_pos();
-    bar::ground(ui, w, size::PANE_TOOLS);
-    let none = (count == 0).then_some("The script has no scenarios yet");
-    let all = Tool::new("rules-cases-run", Icon::Play, "Run them all", "Checks every scenario against this script in a simulation");
-    if all.key(Bound::Panel("Run the script's scenarios")).off(none).show(ui) {
-        *asked = Some(Asked::Run(None));
-    }
-    bar::next(ui);
-    let keep = Button::new("rules-cases-keep", "Keep a match…", "Simulates a match and saves its result as a test for this script").icon(Icon::Add);
-    if bar::centred(ui, size::button(), || keep.off(app.rules.keep_refusal()).show(ui)) {
-        *asked = Some(Asked::Keep);
-    }
-    bar::gap(ui);
-    bar::word(ui, &tally(&app.rules, count));
-    end_at(ui, [x, y + size::PANE_TOOLS]);
+fn tools(ui: &Ui, app: &App, area: Area, count: usize, asked: &mut Option<Asked>) {
+    bar::pane_bar(ui, "rules-cases-tools", area.width(), 0.0, |end, _| {
+        if end != bar::End::Left {
+            return;
+        }
+        let none = (count == 0).then_some("The script has no scenarios yet");
+        let all = Tool::new("rules-cases-run", Icon::Play, "Run them all", "Checks every scenario against this script in a simulation");
+        if all.key(Bound::Panel("Run the script's scenarios")).off(none).show(ui) {
+            *asked = Some(Asked::Run(None));
+        }
+        bar::next(ui);
+        let keep = Button::new("rules-cases-keep", "Keep a match…", "Simulates a match and saves its result as a test for this script").icon(Icon::Add);
+        if bar::centred(ui, size::button(), || keep.off(app.rules.keep_refusal()).show(ui)) {
+            *asked = Some(Asked::Keep);
+        }
+        bar::gap(ui);
+        bar::word(ui, &tally(&app.rules, count));
+    });
 }
 
 /// `2 failed of 8`, `8 passed`, `8, none run yet`.
@@ -194,7 +193,7 @@ fn list(ui: &Ui, r: &RulesEditor, cases: &[Case], side: &mut Side, focused: bool
 }
 
 /// What the picked one printed, line for line as `h2 rules run --trace`.
-fn printout(ui: &Ui, r: &RulesEditor, side: &mut Side, focused: bool, room: [f32; 2]) {
+fn printout(ui: &Ui, r: &RulesEditor, side: &mut Side, focused: bool, area: Area) {
     let run = side.picked.as_deref().and_then(|p| r.cases.run_of(p));
     let Some(run) = run.filter(|r| !r.printout.is_empty()) else {
         let (title, hint) = if run.is_some() {
@@ -202,11 +201,10 @@ fn printout(ui: &Ui, r: &RulesEditor, side: &mut Side, focused: bool, room: [f32
         } else {
             ("No trace yet", "Run a scenario to see its events and calls")
         };
-        feedback::empty(ui, "rules-case-none", Icon::Text, title, hint, None, room);
+        feedback::empty(ui, "rules-case-none", Icon::Text, title, hint, None, area.size());
         return;
     };
-    let [x, y] = ui.cursor_screen_pos();
-    let [width, h] = room;
+    let mut dock = Dock::new(ui, area);
     let mut reveal = None;
     if side.strip.as_ref().is_none_or(|strip| !strip.matches(run)) {
         side.strip = events::Strip::from_run(run);
@@ -214,40 +212,41 @@ fn printout(ui: &Ui, r: &RulesEditor, side: &mut Side, focused: bool, room: [f32
         reveal = Some(side.strip.as_ref().and_then(events::Strip::line).unwrap_or(0));
     }
     let current = r.case_is_now(run);
-    let mut offset = 0.0;
     let mut lit = None;
     if let Some(strip) = &mut side.strip {
         let n = strip.events.len();
-        if n > 0 && width > n as f32 * 94.0 + 212.0 && h >= 54.0 {
-            let w = (width - 210.0).min(n as f32 * 134.0);
-            let height = h.min(88.0);
-            if let Some(i) = event_strip::show(ui, "case-event", [w, height], &strip.events, strip.picked) {
+        let need = n as f32 * (size::DIALOG_MIN_BUTTON + space::ICON);
+        if n > 0 && area.width() >= need + size::LEFT.1[0] + space::ICON && area.height() >= 2.0 * size::PANE_TOOLS {
+            let events = dock.gap(space::ICON).cut(Edge::Left, Len::Part { share: 0.6, least: need, most: n as f32 * size::FACT_LABEL[1] });
+            let events = events.stick(Stick::Top, [events.width(), size::DIALOG_MIN_BUTTON]);
+            if let Some(i) = events.draw(ui, |area| event_strip::show(ui, "case-event", area.size(), &strip.events, strip.picked)).flatten() {
                 strip.picked = Some(i);
                 side.lines.clear();
                 reveal = strip.line();
             }
-            offset = w + space::ICON;
-            ui.set_cursor_screen_pos([x + offset, y]);
         }
         lit = strip.line();
     }
     let all: Vec<_> = run.printout.lines().collect();
     let lines = &mut side.lines;
-    let copy = lines.copy_words(all.len(), "Copy the trace");
-    let pressed = Tool::new("rules-case-copy", Icon::Copy, &copy, "Copies the selected lines or the whole trace").key(Bound::Own("Cmd+C")).show(ui);
-    bar::next(ui);
-    let words = if current { format!("{} calls", run.calls) } else { "Earlier run".into() };
-    bar::word(ui, &words);
+    dock.gap(0.0);
+    let pressed = dock.top(size::TOOL, |_| {
+        let copy = lines.copy_words(all.len(), "Copy the trace");
+        let pressed = Tool::new("rules-case-copy", Icon::Copy, &copy, "Copies the selected lines or the whole trace").key(Bound::Own("Cmd+C")).show(ui);
+        bar::next(ui);
+        let words = if current { format!("{} calls", run.calls) } else { "Earlier run".into() };
+        bar::word(ui, &words);
+        pressed
+    }).unwrap_or(false);
     if pressed || lines.keys(ui, focused) {
         interact::set_system_text(ui, &lines.of(&all).unwrap_or(&all).join("\n"));
     }
-    ui.set_cursor_screen_pos([x + offset, y + size::TOOL]);
     let reveal = lines.navigate(ui, focused, all.len()).or(reveal);
-    let room = [(width - offset).max(1.0), (h - size::TOOL).max(1.0)];
-    lines::list(ui, "##rules-case-lines", room, all.len(), false, reveal, |n| {
-        lines::line(ui, "rules-case-line", n, lines, &(n + 1).to_string(), all[n], t::TEXT, lit == Some(n));
+    dock.fill(|area| {
+        lines::list(ui, "##rules-case-lines", area.size(), all.len(), false, reveal, |n| {
+            lines::line(ui, "rules-case-line", n, lines, &(n + 1).to_string(), all[n], t::TEXT, lit == Some(n));
+        });
     });
-    end_at(ui, [x, y + h]);
 }
 
 fn keep_dialog(ui: &Ui, app: &mut App, side: &mut Side) {
@@ -286,8 +285,7 @@ fn keep_dialog(ui: &Ui, app: &mut App, side: &mut Side) {
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     let ui = cx.ui;
-    let [w, h] = cx.room;
-    let [x, y] = ui.cursor_screen_pos();
+    let area = Area::here(ui, cx.room);
     let cases = cx.app.rules.cases_listed().to_vec();
     if side.picked.as_ref().is_some_and(|p| !cases.iter().any(|c| c.name == *p)) {
         side.picked = None;
@@ -317,20 +315,21 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
             }
         }
     } else {
-        tools(ui, cx.app, w, cases.len(), &mut asked);
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
-        let beside = w >= BESIDE;
-        let list_w = if beside { LIST_W.min(w * 0.45) } else { w };
+        let mut dock = Dock::new(ui, area);
+        dock.top(size::PANE_TOOLS, |area| tools(ui, cx.app, area, cases.len(), &mut asked));
+        let beside = dock.rest().width() >= size::RIGHT.0 + size::LEFT.1[0];
         let r = &cx.app.rules;
-        let split = !beside && side.picked.is_some() && room[1] >= 100.0;
-        let list_h = if split { (room[1] * 0.42).min(106.0) } else { room[1] };
-        scroll(ui, "##rules-cases", [list_w, list_h], || list(ui, r, &cases, side, cx.focused, &mut asked));
-        if beside {
-            ui.set_cursor_screen_pos([x + list_w + space::ICON, y + size::PANE_TOOLS]);
-            printout(ui, r, side, cx.focused, [w - list_w - space::ICON, room[1]]);
+        let split = side.picked.is_some() && dock.rest().height() >= 5.0 * size::ROW;
+        let case_list = if beside {
+            dock.gap(space::ICON).cut(Edge::Left, Len::Part { share: 0.45, least: 0.0, most: size::RIGHT.0 })
         } else if split {
-            ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + list_h]);
-            printout(ui, r, side, cx.focused, [w, room[1] - list_h]);
+            dock.cut(Edge::Top, Len::Part { share: 0.42, least: 0.0, most: size::LABEL_W })
+        } else {
+            dock.rest()
+        };
+        case_list.scroll(ui, "##rules-cases", |col| col.put(|_| list(ui, r, &cases, side, cx.focused, &mut asked)));
+        if beside || split {
+            dock.fill(|area| printout(ui, r, side, cx.focused, area));
         }
     }
     match asked {

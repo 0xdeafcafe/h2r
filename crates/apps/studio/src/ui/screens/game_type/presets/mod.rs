@@ -25,12 +25,13 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Boxed, Change, Combo, Number, search};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tile::{THUMB_ROW_H, ThumbRow, thumb_row_with};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
+use crate::ui::kit::touch::text;
 use crate::ui::screens::parts::{Held, button, says, words_in};
 use crate::ui::shell::Cx;
 #[cfg(not(feature = "native"))]
@@ -118,13 +119,12 @@ impl Presets {
         }
     }
 
-    fn list_tools(&mut self, cx: &mut Cx<'_, '_>, wrong: Option<&str>, count: usize) {
+    fn list_tools(&mut self, cx: &mut Cx<'_, '_>, area: Area, wrong: Option<&str>, count: usize) {
         let ui = cx.ui;
-        let w = cx.room[0];
         let none = wrong.or(cx.app.game_setup.presets.selected.is_none().then_some("Pick a preset first"));
         let full = (count >= MAX_PRESETS).then(|| format!("A game type holds at most {MAX_PRESETS} presets"));
-        let find_w = (w - 3.0 * size::TOOL - space::EDGE).clamp(0.0, 132.0);
-        bar::pane_bar(ui, "preset-tools", w, find_w, |end, width| match end {
+        let find_w = area.width().min(size::FACT_LABEL[1]);
+        bar::pane_bar(ui, "preset-tools", area.width(), find_w, |end, width| match end {
             bar::End::Left => {
                 let new = Tool::new("preset-new", Icon::Add, "New preset", "Starts with the game type's own values");
                 if new.off(wrong.or(full.as_deref())).show(ui) {
@@ -150,18 +150,18 @@ impl Presets {
     }
 
     /// The top of the left pane. Leave the rest to the level list.
-    pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
         let parsed = cx.app.presets_parsed();
         let wrong = parsed.problem.is_some().then_some(FIX_SCRIPT);
         let listed = parsed.presets.clone();
-        self.list_tools(cx, wrong, listed.len());
+        let mut dock = Dock::new(ui, area);
+        dock.top(size::PANE_TOOLS, |area| self.list_tools(cx, area, wrong, listed.len()));
         let selected = cx.app.game_setup.presets.selected.clone();
         let why = cx.app.match_play_off();
         let no_level = why.as_deref();
         let query = self.find_preset.trim().to_lowercase();
-        scroll(ui, "##presets", [w, (h - size::PANE_TOOLS).max(1.0)], || {
+        dock.rest().scroll(ui, "##presets", |col| col.put(|_| {
             if listed.is_empty() {
                 return words_in(ui, wrong.unwrap_or("No presets yet."));
             }
@@ -214,7 +214,7 @@ impl Presets {
             if !found {
                 words_in(ui, "No presets match this search.");
             }
-        });
+        }));
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -234,12 +234,13 @@ impl Presets {
         let at = cx.app.presets_parsed().presets.iter().position(|q| q.name == p.name);
         let count = at.and_then(|n| self.counts.as_ref()?.get(n).copied()).unwrap_or_default();
         let tip = Tip::new("Search options", "Looks in section names, options and their descriptions");
-        if search(ui, "preset-option-find", tip, "Search options", &mut self.find_option, cx.room[0]) {
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        if dock.top(size::SEARCH, |area| search(ui, "preset-option-find", tip, "Search options", &mut self.find_option, area.width())).unwrap_or(false) {
             self.reset_scroll = true;
             self.folds.retain(|id, _| !id.ends_with("-search"));
         }
         let query = self.find_option.trim().to_lowercase();
-        scroll(ui, "##presets-form", [0.0; 2], || {
+        dock.rest().scroll(ui, "##presets-form", |col| col.put(|_| {
             if std::mem::take(&mut self.reset_scroll) {
                 ui.set_scroll_y(0.0);
             }
@@ -281,7 +282,7 @@ impl Presets {
             if !found && !query.is_empty() {
                 words_in(ui, "No options match this search.");
             }
-        });
+        }));
     }
 
     /// Its name and what players read under it.
@@ -451,35 +452,38 @@ fn export_to_file(cx: &mut Cx<'_, '_>) {
 /// it, and the lines it is on.
 fn script_error(cx: &mut Cx<'_, '_>, message: &str, at: Option<(u32, u32)>) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let half = (cx.room[1] * 0.5).max(120.0);
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+    let state = dock.cut(Edge::Top, Len::Part { share: 0.5, least: size::FORM_INLINE_MIN, most: f32::INFINITY });
     let (words, go) = match at {
         Some((line, _)) => (format!("Check line {line} in Script"), format!("Go to line {line}")),
         None => ("Check the game type script".to_owned(), "Show the script".to_owned()),
     };
     let hint = "The presets can't be read until the script builds";
     let why = format!("Shows the problem in Script. {message}");
-    let pressed = feedback::empty(ui, "presets-error", Icon::Error, &words, hint, Some((&go, &why)), [cx.room[0], half]);
+    let pressed = state.draw(ui, |area| feedback::empty(ui, "presets-error", Icon::Error, &words, hint, Some((&go, &why)), area.size())).unwrap_or(false);
     if let Some((line, col)) = at {
         let _mono = crate::ui::kit::words::push_code(ui);
         // A letter of the code font is as wide as any other.
         let letter = ui.calc_text_size("0")[0].max(1.0);
-        let room = (cx.room[0] - 2.0 * space::EDGE).clamp(80.0, size::FORM_LABEL_W + size::FORM_W);
-        let shown = lines::excerpt(&cx.app.rules.text, line, col, (room / letter) as usize);
-        let wide = shown.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f32 * letter;
-        let left = x + ((cx.room[0] - wide) * 0.5).max(space::EDGE).floor();
-        let dl = theme::paint();
-        for (n, words) in shown.iter().enumerate() {
-            // The line with the error, then the caret under it.
-            let ink = match shown.len() - n {
-                1 => t::ERROR,
-                2 => t::TEXT,
-                _ => t::DIM,
-            };
-            text(ui, &dl, left, y + half + n as f32 * size::ROW, size::ROW, wide + letter, ink, words);
-        }
+        let area = dock.rest().pad(Pad::sides(space::EDGE, 0.0));
+        let shown = lines::excerpt(&cx.app.rules.text, line, col, (area.width() / letter) as usize);
+        let wide = shown.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f32 * letter + letter;
+        area.stick(Stick::Top, [wide, area.height()]).draw(ui, |area| {
+            crate::ui::kit::layout::column_wide(ui, area.width(), |col| {
+                for (n, words) in shown.iter().enumerate() {
+                    let ink = match shown.len() - n {
+                        1 => t::ERROR,
+                        2 => t::TEXT,
+                        _ => t::DIM,
+                    };
+                    col.band(size::ROW, |row| {
+                        let ([x, y], _) = row.corners();
+                        text(ui, &theme::paint(), x, y, row.height(), row.width(), ink, words);
+                    });
+                }
+            });
+        });
     }
-    end_at(ui, [x, y + cx.room[1]]);
     if pressed {
         if let Some((line, col)) = at {
             let byte = lines::byte_at(&cx.app.rules.text, line, col);
