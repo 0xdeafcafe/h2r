@@ -8,7 +8,6 @@ use dear_imgui_rs::Ui;
 use editor_core::Status;
 
 use super::{Cx, Pane, Place, changes};
-use crate::app::commands::catalogue;
 use crate::app::frame::Drawer;
 use crate::app::log::LogLine;
 use crate::app::panes::WINDOW;
@@ -22,7 +21,6 @@ use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{bar, lines, row};
-use crate::ui::native_menu::bound;
 use crate::ui::{Studio, interact};
 use crate::web::gated::GATED;
 
@@ -185,15 +183,19 @@ pub(super) fn facts(_: &mut Studio, _: &mut App) -> Option<changes::Facts> {
 
 /// Undo, Redo and Save all, over the changes they are for.
 pub(super) fn change_tools(cx: &mut Cx<'_, '_>) {
-    for (id, icon) in [("undo", Icon::Undo), ("redo", Icon::Redo)] {
-        let d = catalogue::get(id);
-        let why = catalogue::off(cx.app, d);
-        if Tool::new(&format!("changes-{id}"), icon, d.label, d.explain).key(bound(d)).off(why.as_deref()).show(cx.ui) {
-            cx.studio.run_command(cx.ui, cx.app, id, cx.actions);
-        }
-        bar::next(cx.ui);
+    let ui = cx.ui;
+    let (undo, redo) = cx.app.can_step();
+    let undo = (!undo).then_some("Nothing to undo");
+    if Tool::new("changes-undo", Icon::Undo, "Undo", "Undoes the last edit").key(Bound::Shell(Shortcut::Undo)).off(undo).show(ui) {
+        cx.actions.push(Action::Undo);
     }
-    if Tool::new("changes-save-all", Icon::SaveAll, "Save all", SAVE_ALL).key(Bound::Shell(Shortcut::Row("save-all"))).show(cx.ui) {
+    bar::next(ui);
+    let redo = (!redo).then_some("Nothing to redo");
+    if Tool::new("changes-redo", Icon::Redo, "Redo", "Repeats the last undone edit").key(Bound::Shell(Shortcut::Redo)).off(redo).show(ui) {
+        cx.actions.push(Action::Redo);
+    }
+    bar::next(ui);
+    if Tool::new("changes-save-all", Icon::SaveAll, "Save all", SAVE_ALL).key(Bound::Shell(Shortcut::Row("save-all"))).show(ui) {
         cx.actions.push(Action::SaveAll);
     }
 }
