@@ -91,6 +91,6 @@ mod tests {
             assert!(!does(name).is_empty(), "{name}");
             assert_eq!(picture(name).rgba.len(), 132 * 78 * 4);
         }
-        assert_eq!(Starts::names()[4], "Flood spores");
+        assert_eq!(fogs::NAMES[4], "Flood spores");
     }
 }

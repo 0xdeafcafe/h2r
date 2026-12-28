@@ -180,8 +180,8 @@ fn what_the_game_answers_moves_no_button() {
         ];
         let find = |h: &Headless| parts.each_ref().map(|part| h.scene.find(part).unwrap().0);
         let mut at = vec![find(h)];
-        let [object, go, leave] = at[0];
-        assert!(go[3] <= object[1] && go[2] <= leave[0], "the actions sit above the table");
+        let [object_row, go, leave] = at[0];
+        assert!(go[3] <= object_row[1] && go[2] <= leave[0], "the actions sit above the table");
         assert!(h.scene.find("pane-running-properties>##object-copy").is_ok());
         assert!(h.scene.find("###running-find-vehicle").is_err());
         let passes = h.scene.find("win:pane-running-passes").unwrap().0;
