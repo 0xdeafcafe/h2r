@@ -7,7 +7,7 @@ Switch: none.
 ick (the binary is `h2studio`, launched with `h2 studio`) is the native Rust editor for maps, tags, voices, scripts,
 playlists, screens and HUDs. Dear ImGui supplies the docked
 windows. The front document determines which editor the window draws.
-How to use it is in its own [guide](guide/editor-guide.md), which **F1** opens in
+How to use it is in its own [guide](README.md#the-guide), which **F1** opens in
 the window.
 
 The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`

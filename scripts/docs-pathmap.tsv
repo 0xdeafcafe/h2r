@@ -19,11 +19,11 @@ docs/editor/announcer.md	docs/apps/studio/announcer.md	move
 docs/editor/cinematics.md	docs/apps/studio/cinematics.md	move
 docs/editor/click-to-edit.md	docs/apps/studio/click-to-edit.md	move
 docs/editor/content-stage.md	docs/apps/studio/content-stage.md	move
-docs/editor/editor-guide-content.md	docs/apps/studio/guide/editor-guide.md	merge
-docs/editor/editor-guide-maps.md	docs/apps/studio/guide/editor-guide.md	merge
-docs/editor/editor-guide-troubleshooting.md	docs/apps/studio/guide/editor-guide.md	merge
-docs/editor/editor-guide-variants.md	docs/apps/studio/guide/editor-guide.md	merge
-docs/editor/editor-guide.md	docs/apps/studio/guide/editor-guide.md	move
+docs/editor/editor-guide-content.md	docs/apps/studio/README.md	merge
+docs/editor/editor-guide-maps.md	docs/apps/studio/README.md	merge
+docs/editor/editor-guide-troubleshooting.md	docs/apps/studio/README.md	merge
+docs/editor/editor-guide-variants.md	docs/apps/studio/README.md	merge
+docs/editor/editor-guide.md	docs/apps/studio/README.md	move
 docs/editor/editor-play.md	docs/apps/studio/editor-play.md	move
 docs/editor/editor-scenario.md	docs/apps/studio/editor-scenario.md	move
 docs/editor/editor-tags.md	docs/apps/studio/editor-tags.md	move

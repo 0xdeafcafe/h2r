@@ -6,7 +6,7 @@ The editor suite on Dear ImGui (docking) + wgpu + winit: the shell, the
 scenario tool with a 3D viewport and gizmo, the game variant tool and the
 playlist (hopper) tool. The package is `studio`; the binary is
 `h2studio`. Players start at
-[docs/apps/studio/guide/editor-guide.md](../../../docs/apps/studio/guide/editor-guide.md);
+[docs/apps/studio/README.md](../../../docs/apps/studio/README.md);
 developers at [docs/apps/studio/editor.md](../../../docs/apps/studio/editor.md).
 
 ```

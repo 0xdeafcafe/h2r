@@ -1,9 +1,9 @@
-//! A level's HaloScript as one text (docs/apps/studio/guide/editor-guide.md,
-//! "Scripts in VS Code and Zed"): what is written for an outside editor, the
-//! context it is checked against, and which of its definitions differ from
-//! the level's when it comes back. The native build keeps it as a file it
-//! follows (`super::WorkingCopy`); in the browser it is a download and a file
-//! that is picked (`app/browser/scripts.rs`).
+//! A level's HaloScript as one text (docs/apps/studio/external-editors.md):
+//! what is written for an outside editor, the context it is checked against,
+//! and which of its definitions differ from the level's when it comes back.
+//! The native build keeps it as a file it follows (`super::WorkingCopy`); in
+//! the browser it is a download and a file that is picked
+//! (`app/browser/scripts.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
