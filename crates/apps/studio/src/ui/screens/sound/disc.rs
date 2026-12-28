@@ -4,13 +4,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dear_imgui_rs::{ListClipper, StyleVar, Ui};
+use sound_edit::{Project, Target};
 use map::{FourCC, TagId};
 use tags::repo::TagKey;
 
 use super::super::tag;
 use super::tree::{Asked, Of};
 use super::{PROPERTIES, side};
+use super::super::world::land;
 use crate::app::lsnd;
+use crate::app::mixes::{ClipSet, Edit, heard_at};
 use crate::app::shell::{Doc, Page};
 use crate::app::tag_doc::{Access, TagDoc};
 use crate::app::App;
@@ -157,6 +160,10 @@ pub(super) struct Disc {
     audition: Option<(usize, usize)>,
     counts: super::pieces::Counts,
     tree: super::tree::Tree,
+    /// Numbers on their way to the take's tracks, as they are dragged.
+    volume: land::Draft<f32>,
+    pitch: [land::Draft<f32>; 2],
+    reach: [land::Draft<f32>; 2],
     drawing: super::wave::Drawing,
 }
 
@@ -447,10 +454,20 @@ impl Disc {
                 let volume = format!("{:+.1} dB", info.gain_db);
                 let played = super::wave::played(info.skip_fraction);
                 let stored = format!("{} bytes in {} chunks", info.encoded_bytes, info.chunks);
+                sound_fact(ui, "sound-take-name", "Name", &name);
+                match self.view.selected.filter(|_| bank.held.is_none()) {
+                    Some(id) => {
+                        let now = f32::from(info.gain_db);
+                        let tip = Tip::new("Volume", "Louder or quieter than it is now. Opens the take on its tracks and changes it there");
+                        let to = self.volume.show(ui, &now, |db| land::number(ui, "sound-take-volume", tip, now, db, |f| f.ends([-60.0, 24.0]).step(0.1, 1).unit("dB")));
+                        if let Some(db) = to {
+                            super::wave::settle(cx, id, st, |_, clip| Some(Edit::Clips { clips: vec![clip.id], set: ClipSet { gain_db: Some(f64::from(db - now)), ..ClipSet::default() } }));
+                        }
+                    }
+                    None => sound_fact(ui, "sound-take-volume", "Volume", &volume),
+                }
                 for (id, label, value) in [
-                    ("sound-take-name", "Name", name.as_str()),
-                    ("sound-take-volume", "Volume", &volume),
-                    ("sound-take-played", "Played", &played),
+                    ("sound-take-played", "Played", played.as_str()),
                     ("sound-take-length", "Length", &cells.length),
                     ("sound-take-storage", "On disc", &stored),
                 ] {
@@ -476,32 +493,74 @@ impl Disc {
             }
         }
         let info = &bank.info;
+        let own = self.view.selected.filter(|_| bank.held.is_none());
         if band(ui, "sound-kind-band", "The sound", &mut self.folded[1]) {
             let kind = side::class_words(info.class);
             let other = || ::workspace::import::class_name(info.class).map(|s| s.replace('_', " ")).unwrap_or_else(|| format!("Class {}", info.class));
-            sound_fact(ui, "sound-kind", "Kind", &if kind == "Another kind" { other() } else { kind.to_owned() });
+            let kind = if kind == "Another kind" { other() } else { kind.to_owned() };
+            match own {
+                Some(id) => kinds(cx, id, st, info.class, &kind),
+                None => sound_fact(ui, "sound-kind", "Kind", &kind),
+            }
             if let Some(p) = info.playback {
                 sound_fact(ui, "sound-volume", "Volume", &format!("{:+.1} dB", p.gain_db));
                 sound_fact(ui, "sound-varies", "Varies by", &format!("{:.1} dB", p.gain_range_db));
-                sound_fact(ui, "sound-pitch", "Pitch", &format!("{:+} to {:+} cents", p.pitch_cents[0], p.pitch_cents[1]));
+                match own {
+                    Some(id) => for (i, key, name, does) in [
+                        (0, "sound-pitch-low", "Pitch from", "The lowest it may play, so it does not sound the same twice"),
+                        (1, "sound-pitch-high", "Pitch to", "The highest it may play, so it does not sound the same twice"),
+                    ] {
+                        let now = f32::from(p.pitch_cents[i]);
+                        let to = self.pitch[i].show(ui, &now, |v| land::number(ui, key, Tip::new(name, does), now, v, |f| f.ends([-1200.0, 1200.0]).step(1.0, 0).unit("cents")));
+                        if let Some(v) = to {
+                            super::wave::settle(cx, id, st, |project, _| target(project, |t| {
+                                let mut bend = t.pitch_cents.unwrap_or(p.pitch_cents);
+                                bend[i] = v.round() as i16;
+                                // The other end gives way.
+                                bend[1 - i] = if i == 0 { bend[1].max(bend[0]) } else { bend[0].min(bend[1]) };
+                                t.pitch_cents = Some(bend);
+                            }));
+                        }
+                    },
+                    None => sound_fact(ui, "sound-pitch", "Pitch", &format!("{:+} to {:+} cents", p.pitch_cents[0], p.pitch_cents[1])),
+                }
             } else {
                 words::wrapped(ui, "This sound has no playback settings of its own.");
+            }
+            if let Ok(clip) = bank.clip(st.pick) {
+                let words = if clip.channels == 2 { "Yes, left and right stay apart" } else { "No, one sound for both" };
+                sound_fact(ui, "sound-stereo", "In stereo", words);
             }
         }
         if let Some(p) = info.playback
             && band(ui, "sound-distance-band", "How far it carries", &mut self.folded[2])
         {
-            for (id, name, value, flag) in [
-                ("sound-full-up-to", "Full up to", p.distance[0], 0x400),
-                ("sound-gone-at", "Gone at", p.distance[1], 0x800),
+            // One the kind of sound sets is not kept in the sound.
+            let set = [0x400, 0x800].map(|flag| info.flags & flag == 0);
+            if set == [true; 2] { falls(ui, p.distance); }
+            for (i, key, name, does) in [
+                (0, "sound-full-up-to", "Full up to", "How near it is at its loudest"),
+                (1, "sound-gone-at", "Gone at", "How far away it is silent"),
             ] {
-                let value = if info.flags & flag != 0 { "Set by the kind of sound".into() } else { format!("{value:.1} units") };
-                sound_fact(ui, id, name, &value);
+                let Some(id) = own.filter(|_| set == [true; 2]) else {
+                    let value = if set[i] { format!("{:.1} units", p.distance[i]) } else { "Set by the kind of sound".into() };
+                    sound_fact(ui, key, name, &value);
+                    continue;
+                };
+                let now = p.distance[i];
+                let to = self.reach[i].show(ui, &now, |v| land::number(ui, key, Tip::new(name, does), now, v, |f| f.ends([0.0, side::FAR]).step(0.05, 1).unit("units")));
+                if let Some(v) = to {
+                    super::wave::settle(cx, id, st, |project, _| target(project, |t| {
+                        t.distance = Some(side::reached(t.distance.unwrap_or(p.distance.map(f64::from)), i, f64::from(v)));
+                    }));
+                }
             }
         }
         if band(ui, "sound-disc-band", "On the disc", &mut self.folded[3]) {
-            let rate = info.sample_rate.map_or_else(|| "Unknown rate".into(), |hz| format!("{hz} Hz"));
-            sound_fact(ui, "sound-disc-format", "Kept as", &format!("{rate}, {}, {}", info.encoding, sound::compression_words(&info.compression)));
+            let rate = info.sample_rate.map_or_else(|| "Unknown rate".into(), |hz| format!("{:.1} kHz", f64::from(hz) / 1000.0));
+            let bytes: u64 = info.ranges.iter().flatten().map(|p| u64::from(p.encoded_bytes)).sum();
+            sound_fact(ui, "sound-disc-format", "Kept as", &format!("{rate} {}, {} KB", info.encoding.to_lowercase(), bytes.div_ceil(1024)));
+            sound_fact(ui, "sound-disc-codec", "Packed with", &sound::compression_words(&info.compression));
             if info.max_play_time_ms > 0 {
                 sound_fact(ui, "sound-disc-play-time", "Longest play", &format!("{:.2} s", info.max_play_time_ms as f64 * 0.001));
             }
@@ -585,6 +644,48 @@ fn band(ui: &Ui, id: &str, name: &str, folded: &mut bool) -> bool {
     form::band(ui, id, name, "", &mut open);
     *folded = !open;
     open
+}
+
+/// The edit that changes where the take goes, and how it is played there.
+fn target(project: &Project, change: impl FnOnce(&mut Target)) -> Option<Edit> {
+    let mut to = project.target.clone()?;
+    change(&mut to);
+    Some(Edit::Target(Some(to)))
+}
+
+/// What kind of sound it is, to be another kind.
+fn kinds(cx: &mut Cx<'_, '_>, id: TagId, st: &mut SoundUi, class: u8, now: &str) {
+    use ::workspace::import::class_name;
+    let kinds: Vec<u8> = (0..=u8::MAX).filter(|n| class_name(*n).is_some()).collect();
+    let words: Vec<&str> = kinds.iter().map(|n| if *n == class { now } else { side::class_words(*n) }).collect();
+    let on = kinds.iter().position(|n| *n == class).unwrap_or(usize::MAX);
+    let tip = Tip::new("Kind", "The game sets how loud it is, what it turns down and how many play at once by this").note("Opens the take on its tracks and changes it there");
+    if let Some(n) = land::one_of(cx.ui, "sound-kind", tip, &words, on) {
+        let to = class_name(kinds[n]).map(str::to_owned);
+        super::wave::settle(cx, id, st, |project, _| target(project, |t| t.class = to));
+    }
+}
+
+/// How loud it is the further off a player stands, from right beside it to
+/// where it is gone.
+fn falls(ui: &Ui, [near, far]: [f32; 2]) {
+    use crate::ui::kit::layout::{self, Pad};
+    use crate::ui::kit::plot::{Plot, Point, Trace};
+    use crate::ui::kit::tokens::space;
+    const STEPS: usize = 48;
+    let reach = [f64::from(near), f64::from(far)];
+    let at = |n: usize| far * n as f32 / STEPS as f32;
+    let points: Vec<Point> = (0..=STEPS).map(|n| Point { x: at(n), y: heard_at(reach, f64::from(at(n))) as f32, ..Point::default() }).collect();
+    let plot = Plot {
+        id: "sound-falls", name: "How far it carries", does: "How loud the game plays it the further off a player is",
+        points: &points, others: &[], level: None, ends: Some([0.0, 1.0]),
+        value: &|v| format!("{:.0} in 100", v * 100.0),
+        said: &|n| format!("{:.0} in 100 at {:.1} units", points[n].y * 100.0, points[n].x),
+        feet: ["beside it", "gone"],
+    };
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
+        body.put(|width| { plot.show_trace(ui, width, None, Trace::Speed); });
+    }));
 }
 
 fn sound_fact(ui: &Ui, id: &str, name: &str, value: &str) {

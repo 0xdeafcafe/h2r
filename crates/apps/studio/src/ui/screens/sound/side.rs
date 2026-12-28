@@ -4,6 +4,7 @@
 //! A number goes to the sound as it is dragged and is one step of Undo once
 //! it is let go of ([`Held`]). Words go once they are typed.
 
+mod changes;
 mod looping;
 mod record;
 
@@ -45,7 +46,7 @@ const AGAIN: [&str; 2] = ["This take of it is saved over, the others stay", "Sav
 /// Metres in a world unit.
 const METRES: f64 = 3.048;
 /// How far a distance's field goes, world units.
-const FAR: f32 = 500.0;
+pub(super) const FAR: f32 = 500.0;
 /// Where a sound with nothing to say how far it is heard starts at.
 const REACH: [f64; 2] = [1.0, 20.0];
 
@@ -236,7 +237,7 @@ pub(super) fn class_words(n: u8) -> &'static str {
 }
 
 /// `reach` with its end `i` at `to`, the nearer still the nearer.
-fn reached(mut reach: [f64; 2], i: usize, to: f64) -> [f64; 2] {
+pub(super) fn reached(mut reach: [f64; 2], i: usize, to: f64) -> [f64; 2] {
     /// The least there is from one to the other.
     const APART: f64 = 0.1;
     reach[i] = to.max(0.0);
@@ -259,6 +260,7 @@ pub(super) struct Side {
     track_name: Option<NameDraft<(u64, Words, String)>>,
     /// The sample beside the join that is looked at.
     near: Option<usize>,
+    undone: changes::Undone,
 }
 
 /// Which of the takes it goes into of a sound that has some: `own`, the
@@ -382,6 +384,7 @@ impl Side {
             if let Some((whose, n)) = point {
                 self.point(cx, id, &project, whose, n, held);
             }
+            self.changes(cx, id, &project);
             let clips = clips(&project, &picked, stretch.as_ref());
             if !clips.is_empty() {
                 self.clips(cx, id, &clips, stretch.as_ref(), held);
