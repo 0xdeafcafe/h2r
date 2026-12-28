@@ -179,7 +179,9 @@ pub(super) fn counterpart(piece: &Widget, hud: &Hud) -> Option<WidgetKey> {
         .map(|w| w.key));
     name.or_else(|| {
         let role = vital(piece)?;
-        one(same_kind().filter(|w| vital(w) == Some(role)).map(|w| w.key))
+        let alike = || same_kind().filter(move |w| vital(w) == Some(role));
+        // A glow or a frame may read the shield as well: the bar itself first.
+        one(alike().filter(|w| names::plain(w).ends_with("meter")).map(|w| w.key)).or_else(|| one(alike().map(|w| w.key)))
     })
 }
 
@@ -1105,6 +1107,19 @@ mod tests {
         assert!(!is_shield(&piece));
         piece.bytes[bitmap::INPUTS + 1] = 16;
         assert!(is_shield(&piece));
+
+        // It is the one matched, though a glow beside it reads the shield too.
+        let mut converted = session.hud().unwrap().clone();
+        converted.widgets.retain(|w| w.key.kind != WidgetKind::Bitmap);
+        let mut glow = piece.clone();
+        glow.key.index = 7;
+        glow.name = "flahsy".into();
+        glow.bytes[bitmap::INPUTS..bitmap::INPUTS + 4].copy_from_slice(&[16, 0, 0, 0]);
+        glow.bytes[bitmap::SPECIAL..bitmap::SPECIAL + 2].fill(0);
+        assert!(is_shield(&glow));
+        converted.widgets.extend([glow, piece.clone()]);
+        piece.name = "shield_meter".into();
+        assert_eq!(counterpart(&piece, &converted), Some(PANEL));
     }
 
     fn with_sessions(missing: bool) -> (App, TagId, TagId) {
