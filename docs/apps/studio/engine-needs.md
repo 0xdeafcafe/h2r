@@ -104,7 +104,7 @@ Studio `ui/screens/tag/try_it.rs:422` casts into level triangles.
 Extend `world.pick` at `crates/extensions/game/src/agent_methods.rs:331`.
 Add simulation calls beside `crates/extensions/agent/src/sim/mod.rs:257`
 using the deferred call pattern at line 775. Studio keeps the target at
-`ui/screens/effect/game.rs:35`.
+`ui/screens/effect/game.rs:40`.
 
 | Call | Inputs | Reply | Failure |
 |---|---|---|---|

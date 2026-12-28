@@ -18,6 +18,11 @@ pub(super) struct Trial {
 }
 
 impl Trial {
+    pub(super) fn show(&mut self, game: bool) {
+        self.game = game;
+        self.needs = false;
+    }
+
     fn follow(&mut self, epoch: Option<u64>, source: Option<TagId>, objects: &[u32]) {
         if self.epoch != epoch {
             self.epoch = epoch;

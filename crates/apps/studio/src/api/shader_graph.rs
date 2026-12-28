@@ -49,7 +49,7 @@ const STATE: &str = r#"{"graph":"integer","name":"string","path":"string|null","
 const NEW: MethodDef = def(
     m::SHADER_GRAPH_NEW,
     "Start a shader of our own, from a template, from a shader tag of the open map (with left, what of it no node stands for) or as a surface alone. It is open until it is closed, and has no file until it is saved. Answers it as shader.graph.read does",
-    r#"{"template?":"glow_strip|metal|glass|energy_shield|hologram|water|skin","tag?":"shad tag","name?":"string"}"#,
+    r#"{"template?":"glow_strip|metal|glass|energy_shield|hologram|water|skin","tag?":"shad tag","name?":"string","object?":"object tag to compare with the ball in the Preview pane"}"#,
     STATE,
     r#"{"template":"hologram"}"#,
 );
@@ -297,8 +297,17 @@ fn new(app: &mut App, p: &P) -> Reply {
         None
     };
     if !p.has("tag") {
-        let made = app.shader_graphs.start(template, p.opt_str("name")?);
-        return read(app, made.map_err(refused)?);
+        let compare = if let Some(value) = p.get("object") {
+            let id = crate::app::tag_api::lookup(app.shown_tags(), value).map_err(refused)?;
+            app.graph_mesh(id).map_err(refused)?;
+            Some((app.art_map(), id))
+        } else { None };
+        let made = app.shader_graphs.start(template, p.opt_str("name")?).map_err(refused)?;
+        app.shader_graphs.compare = compare.map(|(map, id)| (made, map, id));
+        return read(app, made);
+    }
+    if p.has("object") {
+        return Err(err(code::INVALID_PARAMS, "Choose a template or blank graph for an object comparison"));
     }
     if template.is_some() || p.has("name") {
         return Err(err(

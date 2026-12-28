@@ -150,6 +150,16 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     }
     let key = TagKey::new(t.group, t.name.clone());
     let tabs = tabs_of(what, t.group);
+    let map = cx.app.art_map();
+    if let Some(crate::app::tag_view::PreviewRequest::Trial(kind)) = cx.app.tag_views.take_preview(&map, t.id)
+        && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))
+    {
+        st.tab = n;
+        st.expanded = true;
+        if what == Shows::Model {
+            cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
+        }
+    }
     #[cfg(feature = "native")]
     if let Some(kind) = cx.app.pairing.trying.first_tab(t.id)
         && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))

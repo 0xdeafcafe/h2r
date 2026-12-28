@@ -60,6 +60,21 @@ fn studio_tag_page_2x() {
 }
 
 #[test]
+fn tag_view_opens_the_trial_without_starting_it() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, ..) = crate::app::tag_tests::app(dir.path());
+    open_weapon(&mut h, &mut app);
+    let mut api = crate::api::Api::new();
+    let request = serde_json::json!({"tag": r"weap:objects\test\blaster", "preview": "fire"});
+    api.call(&mut app, studio_proto::method::TAG_VIEW, request).unwrap();
+    h.frames(&mut app, 5).unwrap();
+    assert!(h.scene.find("screen-tag>###tag-try-launch").is_ok());
+    assert!(app.pairing.trying.on.is_none());
+}
+
+#[test]
 fn expand_trial_keeps_the_weapon_and_range_options() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();

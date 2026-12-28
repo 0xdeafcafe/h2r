@@ -222,6 +222,10 @@ impl EffectScreen {
             self.beside.sync(cx, &entry);
         }
         self.read(cx.app, at, tag);
+        let map = cx.app.art_map();
+        if let Some(crate::app::tag_view::PreviewRequest::Effect { game }) = cx.app.tag_views.take_preview(&map, tag) {
+            self.trial.show(game);
+        }
         if let Some((of, items)) = cx.app.effect_made.take()
             && of == tag
         {

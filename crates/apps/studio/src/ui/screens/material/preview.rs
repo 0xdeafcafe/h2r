@@ -191,7 +191,7 @@ impl Preview {
         }
     }
 
-    fn stand_on(&mut self, on: OnShape) {
+    pub(super) fn stand_on(&mut self, on: OnShape) {
         if self.on != on {
             (self.on, self.part, self.stand, self.orbit) = (on, None, None, Orbit::default());
         }

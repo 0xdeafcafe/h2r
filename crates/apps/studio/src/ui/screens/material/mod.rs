@@ -142,6 +142,12 @@ impl Material {
         match at {
             Front::Graph(id) => {
                 self.preview.settle_ours();
+                if cx.app.shader_graphs.compare.as_ref().is_some_and(|(graph, _, _)| *graph == id)
+                    && let Some((_, map, tag)) = cx.app.shader_graphs.compare.take()
+                    && map == cx.app.art_map()
+                {
+                    self.preview.stand_on(scenario_edit::native_view::preview::Shape::Object(tag));
+                }
                 if self.preview.playing { self.preview.seconds += cx.ui.io().delta_time(); }
                 let sheet = self.sheets.entry(id).or_insert_with(Sheet::new);
                 sheet.settle(cx.ui);
