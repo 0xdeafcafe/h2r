@@ -19,8 +19,8 @@ use super::tokens::{self as t, size, space};
 use super::touch::{Touch, aside, exact, fill, finish, label, line, mid, scroll, text, tight, touch};
 use crate::theme::{self, Paint, motion};
 
-/// The names column in the cinematic and sound layouts, and its drag limits.
-const NAMES: f32 = 240.0;
+/// The starting width of the names rail and its drag limits.
+const NAMES: f32 = 196.0;
 const SOUND_NAMES: f32 = 160.0;
 const NAMES_BOUNDS: [f32; 2] = [120.0, 480.0];
 /// How tall a track with a curve drags to.
@@ -1607,6 +1607,15 @@ mod tests {
 
     fn line<'a>(tracks: &'a [Track<'a>]) -> Timeline<'a> {
         Timeline { id: "test", length: 2.0, clock: Clock::Seconds, step: 1.0 / 30.0, tracks, marks: &[], range: None, snap: true, takes: None, off: None }
+    }
+
+    #[test]
+    fn the_default_names_rail_and_plain_tracks_match_the_animation_drawing() {
+        assert_eq!(Span::default().names, 196.0);
+        assert_eq!(Span::bare().names, 0.0);
+        assert_eq!(Span::sweeping().names, 160.0);
+        assert_eq!((size::RULER, Track::default().height()), (20.0, 20.0));
+        assert_eq!(Track { high: size::WAVE_TRACK, ..Track::default() }.height(), 40.0);
     }
 
     #[test]
