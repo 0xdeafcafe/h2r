@@ -258,14 +258,20 @@ Notes on some:
   `cameras` and what is read (`from`, `looking`), the `state` of a recording
   with its `seconds` and `frames`, what is seen of the person now (`sees`),
   the `takes`, the `clean` settings of the `take` in front and the `clip` it
-  becomes: its `frames`, `guesses` and `plants`. `working` is true while a
-  change is worked out. `mocap.do {do, ...}` does what a press does: `open
+  becomes: its `frames`, `guesses` and `plants`. `joined` is how it goes into
+  the game, and `in_game` what comes of it on the last part: the clips either
+  side, the `place`, `frames`, `bytes` and how far a foot `slides`. `off`,
+  `try_off` and `put_back_off` say why a button is off. `working` is true
+  while a change is worked out. `mocap.do {do, ...}` does what a press does: `open
   {name?}`, `rename {name}`, `step {step}`, `cameras`, `camera {id}`, `look
   {on}`, `video {file}`, `record`, `stop`, `discard`, `take {take}`, `best
-  {take}`, `remove {take}`, `clean {set}`, `height {height}`, `over {clip}`,
-  `put`, `view {view}`. What would turn the camera on is `REFUSED`: `look
-  {on: true}`, and `record` while it is off. A video is read while the window
-  draws. Times are seconds from the start of the take. `tour.mocap {step?}`
+  {take}`, `remove {take}`, `clean {set}`, `height {height}`, `looks_right
+  {guess}`, `fix {part, at?, to}`, `unfix {part, at?}`, `trim_to_action`,
+  `show {show}`, `seek {at}`, `play {on}`, `pictures {keep}`, `over {clip}`,
+  `join {set}`, `yours {yours}`, `put`, `try`, `put_back`, `view {view}`. What
+  would turn the camera on is `REFUSED`: `look {on: true}`, and `record` while
+  it is off. So is `pictures {keep: true}`: only a person keeps theirs. A
+  video is read while the window draws. Times are seconds from the start of the take. `tour.mocap {step?}`
   puts an invented take on the page of an isolated serve.
 - **Lipsync.** `lipsync.read` gives a voiced permutation's mouth curve as
   `keys` (`[{tick, value}]`: the fewest points whose lines redraw it
