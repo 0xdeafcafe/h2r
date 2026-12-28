@@ -6,7 +6,7 @@ use geometry_edit::mesh_edit::SelectMode;
 use geometry_edit::mesh_edit::math::sub;
 use serde_json::json;
 
-use super::{Step, Walk, walk, world::point};
+use super::{Button, Step, Walk, walk, world::point};
 use crate::app::{App, bsp_build::BuildOp, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
 
 mod wall;
@@ -45,12 +45,22 @@ fn face_mode(w: &mut Walk<'_>, keyboard: bool) -> Result<()> {
     Ok(())
 }
 
+fn bar_tool(w: &mut Walk<'_>, id: &str) -> Result<()> {
+    let toolbar = format!("tools-world>{id}");
+    if w.h.scene.find(&toolbar).is_ok() {
+        return w.click(&toolbar);
+    }
+    w.click("tools-world>##world-more")?;
+    w.click(id)
+}
+
 fn controls(w: &mut Walk<'_>) -> Result<()> {
-    for name in ["Vertex", "Edge", "Face", "Piece"] {
+    for name in ["Points", "Edges", "Faces", "Pieces"] {
         w.words("tools-world", name);
     }
-    let tools = ["box", "lasso", "brush", "move", "turn", "size", "soft", "reach", "falloff"];
-    let hidden: Vec<_> = tools.into_iter().map(|id| format!("##geometry-{id}"))
+    let tools = ["box", "lasso", "brush", "move", "turn", "size", "soft", "reach", "falloff"]
+        .map(|id| format!("##geometry-{id}"));
+    let hidden: Vec<_> = tools.into_iter().chain(BuildOp::ALL.map(|op| format!("###{}", op.id())))
         .filter(|id| w.h.scene.find(&format!("tools-world>{id}")).is_err()).collect();
     if !hidden.is_empty() {
         w.click("tools-world>##world-more")?;
@@ -59,11 +69,7 @@ fn controls(w: &mut Walk<'_>) -> Result<()> {
         }
         w.click("win:tools-world@1,1")?;
     }
-    for op in BuildOp::ALL {
-        let target = format!("pane-world-geometry>###{}", op.id());
-        w.check(w.h.scene.find(&target).is_ok(), target);
-    }
-    w.words(WORLD, "Sealed   Collision in step");
+    w.words(WORLD, "Closed   Collision in step");
     // The short-lived 'opened' message takes precedence over tool hints.
     w.until("tool hint", |w| !matches!(w.app.status_bar(), Some(editor_core::Status::Info(_))))?;
     w.words(STATUS, "Click the level, or drag a box");
@@ -105,7 +111,7 @@ fn paint(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
 
 fn refuse(w: &mut Walk<'_>) -> Result<()> {
     let rev = w.app.modeling.session.rev();
-    w.click("pane-world-geometry>###bridge")?;
+    bar_tool(w, "###bridge")?;
     w.words(STATUS, "pick the edges of two openings");
     ensure!(
         w.app.unseen_error().is_some_and(|s| s.contains("two openings, both in one area")),
@@ -130,8 +136,7 @@ fn save(w: &mut Walk<'_>) {
         Ok(())
     });
     w.step("allow-writes", |w| {
-        w.click("##menu-row>###menus-head-1")?;
-        w.click("###menu-allow-unverified-geometry")?;
+        super::workspace::command(w, ">Allow unverified geometry writes")?;
         ensure!(
             w.app.modeling.allow_unverified && w.app.bsp_save_refusal().is_none(),
             "still gated: {:?}",
@@ -211,7 +216,6 @@ fn coagulation_base_wall() -> Result<()> {
             );
             w.click(&point(at))?;
             w.words(WORLD, "1 face");
-            w.words(STATUS, "E pulls it out");
             let g = &w.app.modeling.session;
             ensure!(
                 g.mesh(wall.room).is_some_and(|m| m.selection().faces().eq([wall.face]))
@@ -227,15 +231,14 @@ fn coagulation_base_wall() -> Result<()> {
         let selected = w.last.clone();
         w.step("rail-pull", |w| {
             let wall = wall()?;
-            w.click("pane-world-geometry>###pull")?;
+            bar_tool(w, "###pull")?;
             ensure!(w.app.desk().whole_trying().is_some_and(|t| t.op == BuildOp::Pull), "Pull did not start");
             wall.surface(&w.app, w.app.bsp.build.pull, wall.old)?;
             w.click("###geometry-put-back")?;
             ensure!(w.app.desk().whole_trying().is_none(), "Put it back left a preview");
             wall.surface(&w.app, 0., wall.old)?;
             let centre = point(w.project(wall.centre)?);
-            w.h.aim(&centre)?;
-            w.input(Step::Wait(2))
+            w.input(Step::Click(centre, Button::Right))
         });
         w.step("pointer-pull", |w| {
             let wall = wall()?;
@@ -256,7 +259,7 @@ fn coagulation_base_wall() -> Result<()> {
             }
             w.words(PANE, "Keep it");
             w.words(STATUS, "Return keeps it");
-            w.words(WORLD, "Collision follows when it is kept");
+            w.words(WORLD, "Collision follows");
             w.check(w.h.overlay.iter().any(|o| o.text == "Pull out 0.35"), "missing Pull out 0.35 chip");
             let wall = wall()?;
             ensure!(w.app.modeling.session.collision_state(wall.room) == CollisionState::Pending, "no pending rebuild");
@@ -265,10 +268,10 @@ fn coagulation_base_wall() -> Result<()> {
         w.step("keep", |w| {
             w.click("###geometry-keep-it")?;
             w.settled()?;
-            w.words(WORLD, "Sealed   Collision in step");
+            w.words(WORLD, "Closed   Collision in step");
             let wall = wall()?;
             ensure!(w.app.desk().whole_trying().is_none(), "still a preview");
-            wall.surface(&w.app, DISTANCE, wall.old)?;
+            wall.surface(&w.app, DISTANCE, wall.old).with_context(|| format!("Keep reported {:?}", w.app.unseen_error()))?;
             in_step(&w.app, wall)
         });
         w.step("pull-picture", |w| {
@@ -298,6 +301,10 @@ fn coagulation_base_wall() -> Result<()> {
             in_step(&w.app, wall)
         });
         w.step("collision", |w| {
+            if w.h.scene.find(&format!("{PANE}>###geometry-collision")).is_err() {
+                w.reveal(PANE, "###geometry-options")?;
+                w.click("###geometry-options")?;
+            }
             w.reveal(PANE, "###geometry-collision")?;
             w.words(PANE, "Keep it in step");
             w.reveal(PANE, SAVE)?;
