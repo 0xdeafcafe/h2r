@@ -32,7 +32,7 @@ const marks=JSON.parse(localStorage.getItem(KEY)||"{}");
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 // One card a feature: its steps together, and what they come to.
 const cards=new Map();
-for(const r of D.results){const id=r.file+"/"+r.feature;
+for(const r of D.results){const id=r.file+"/"+r.feature+"/"+r.words;
  if(!cards.has(id))cards.set(id,{id,area:r.area,file:r.file,num:r.feature,also:r.also||[],words:r.words,steps:[]});cards.get(id).steps.push(r)}
 const NAMES={crashed:"it ended",failed:"failed",notrun:"not run",look:"worked, look at it",proved:"proved",answered:"answered only",left:"left"};
 const ORDER=Object.keys(NAMES);

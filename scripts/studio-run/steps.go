@@ -38,6 +38,7 @@ type Step struct {
 	Method string
 	Params string // JSON as written, with its $NAMEs
 	Why    string // of a left line
+	All    bool   // of `reset all`: the packages of earlier areas off too
 	Limit  time.Duration
 	After  []*Line // set, want, pic and see, in the order written
 	Line   int
@@ -188,7 +189,10 @@ func parseFile(path string) (*File, []error) {
 			}
 			limit = time.Duration(s * float64(time.Second))
 		case "reset", "restart":
-			add(&Step{Kind: word})
+			if rest != "" && (word != "reset" || rest != "all") {
+				fail("%s takes nothing but all, after reset: %s", word, rest)
+			}
+			add(&Step{Kind: word, All: rest == "all"})
 		case "left":
 			add(&Step{Kind: word, Why: strings.Trim(rest, `"`)})
 			last = nil

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -61,6 +62,7 @@ type Run struct {
 	age       int           // grows whenever what was open is lost
 	resets    time.Duration // spent on resets after failures
 	stopping  atomic.Bool
+	moved     bool // a step opened a map or a disc by its path
 	missing   map[string]bool
 	has       map[string]bool // ick's own list of methods
 }
@@ -315,7 +317,11 @@ func (r *Run) kept(l *Line, answer any) (any, error) {
 		}
 		return value(text), nil
 	}
-	return look(answer, l.Path)
+	path, lack := r.words(l.Path)
+	if lack != "" {
+		return nil, fmt.Errorf("$%s has no value", lack)
+	}
+	return look(answer, path)
 }
 
 func (r *Run) fill(s string) (string, string) {
@@ -341,6 +347,8 @@ func (r *Run) words(s string) (string, string) {
 	return out, lack
 }
 
+var stillReading = regexp.MustCompile(`still (being read|being looked in|opening|reading)`)
+
 func (r *Run) call(kind, method, params string, limit time.Duration) (any, error) {
 	p := r.ick
 	if kind == "g" {
@@ -353,10 +361,21 @@ func (r *Run) call(kind, method, params string, limit time.Duration) (any, error
 		}
 	}
 	r.calls++
+	if (method == "doc.open" || method == "source.open") && strings.Contains(params, `"path"`) {
+		r.moved = true
+	}
 	if r.calls == r.o.crashAt {
 		p.cmd.Process.Kill()
 	}
-	return p.conn.call(method, json.RawMessage(params), limit)
+	// A level goes on being read after it is opened. What cannot be done until
+	// then is asked again inside the step's own limit, as a person would.
+	for end := time.Now().Add(limit); ; time.Sleep(200 * time.Millisecond) {
+		v, err := p.conn.call(method, json.RawMessage(params), limit)
+		var said *rpcError
+		if !errors.As(err, &said) || !stillReading.MatchString(said.Message) || time.Now().After(end) {
+			return v, err
+		}
+	}
 }
 
 func wantsRefusal(s *Step) bool {
@@ -418,7 +437,7 @@ func (r *Run) steps(f *File, ft *Feature, steps []*Step) (bool, error) {
 		case "reset":
 			if ft.Num == 0 {
 				r.age++
-				if r.empty() != nil {
+				if r.empty() != nil || s.All && r.alone() != nil {
 					err = r.again(f, "c")
 				}
 			} else {
@@ -546,6 +565,10 @@ func (r *Run) lines(f *File, ft *Feature, res *Result, s *Step, nth int) {
 				continue
 			}
 			right, lack := r.words(l.Value)
+			now := *l
+			if lack == "" {
+				now.Path, lack = r.words(l.Path)
+			}
 			if lack != "" {
 				bad("$" + lack + " has no value")
 				continue
@@ -559,7 +582,7 @@ func (r *Run) lines(f *File, ft *Feature, res *Result, s *Step, nth int) {
 					bad(fmt.Sprintf("refused in other words than %q", right))
 					continue
 				}
-			} else if why := judge(l, r.last, right); why != "" {
+			} else if why := judge(&now, r.last, right); why != "" {
 				bad(fmt.Sprintf("line %d: %s", l.Line, why))
 				continue
 			}
@@ -683,10 +706,14 @@ func (r *Run) empty() error {
 		return err
 	}
 	for _, t := range rowsOf(v) {
-		if t["id"] == nil {
+		name := t["key"]
+		if name == nil {
+			name = t["doc"]
+		}
+		if name == nil {
 			continue
 		}
-		b, _ := json.Marshal(map[string]any{"doc": t["id"], "discard": true})
+		b, _ := json.Marshal(map[string]any{"doc": name, "discard": true})
 		if _, err := ask("shell.close", string(b)); err != nil {
 			return err
 		}
@@ -697,7 +724,34 @@ func (r *Run) empty() error {
 		{"doc.close", `{"doc":"map","discard":true}`},
 		{"shell.front", `{"tab":"home"}`},
 	} {
+		if c[0] == "shell.front" && r.moved {
+			// A map of our own was opened from its file and stands where the disc was.
+			b, _ := json.Marshal(map[string]any{"path": r.o.disc})
+			if _, err := r.ick.conn.call("source.open", b, 60*time.Second); err != nil {
+				return err
+			}
+			r.moved = false
+		}
 		if _, err := ask(c[0], c[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// alone turns off the packages earlier areas made, so an area finds the disc
+// as it is.
+func (r *Run) alone() error {
+	v, err := r.ick.conn.call("package.list", []byte("{}"), usualLimit)
+	if err != nil {
+		return err
+	}
+	for _, p := range rowsOf(v) {
+		if p["on"] != true || p["editable"] != true || p["always_on"] == true {
+			continue
+		}
+		b, _ := json.Marshal(map[string]any{"id": p["id"], "on": false})
+		if _, err := r.ick.conn.call("package.enable", b, usualLimit); err != nil {
 			return err
 		}
 	}
@@ -715,7 +769,7 @@ func rowsOf(v any) []map[string]any {
 			}
 		}
 	case map[string]any:
-		for _, k := range []string{"tabs", "dialogs", "docs"} {
+		for _, k := range []string{"tabs", "dialogs", "docs", "packages"} {
 			if l, ok := t[k]; ok {
 				return rowsOf(l)
 			}

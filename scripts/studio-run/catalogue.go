@@ -278,6 +278,7 @@ func dry(o *Options, files []*File) []error {
 					}
 				}
 				for _, l := range s.After {
+					names(l.Line, l.Path)
 					names(l.Line, l.Value)
 					switch l.Kind {
 					case "set":
