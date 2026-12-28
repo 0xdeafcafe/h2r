@@ -24,9 +24,10 @@ pub struct AudioClip {
 }
 
 const BLOCK: usize = 4096;
-const UNDER_TALK: f32 = 0.25;
-const ATTACK: usize = 40 * SAMPLE_RATE as usize / 1000;
-const RELEASE: usize = 120 * SAMPLE_RATE as usize / 1000;
+// Match dialogue ducking in the short-film timeline.
+const UNDER_TALK: f32 = 0.31;
+const ATTACK: usize = 100 * SAMPLE_RATE as usize / 1000;
+const RELEASE: usize = 220 * SAMPLE_RATE as usize / 1000;
 
 struct Clip<'a> {
     clip: &'a AudioClip,
@@ -106,7 +107,8 @@ pub fn mix(sample_count: usize, clips: &[AudioClip], stop: &Stop) -> Result<Vec<
                 let frame = first + (block * BLOCK + offset) as i64;
                 let before = item.start.saturating_sub(frame) as f32 / ATTACK as f32;
                 let after = frame.saturating_sub(end) as f32 / RELEASE as f32;
-                let ramp = before.max(after).clamp(0.0, 1.0);
+                let part = before.max(after).clamp(0.0, 1.0);
+                let ramp = part * part * (3.0 - 2.0 * part);
                 *gain = gain.min(UNDER_TALK + (1.0 - UNDER_TALK) * ramp);
             }
         }
@@ -195,10 +197,11 @@ mod tests {
         let other = clip(AudioKind::Dialogue, 0.35, [0.2, 0.0], 4_800);
         let mixed = mix(sample_count, &[music, talk, other], &Stop::default()).unwrap();
         assert_eq!(mixed[0], [0.4, 0.4]);
-        assert!((mixed[13_440][0] - 0.25).abs() < 0.001);
-        assert_eq!(mixed[18_000], [0.5, 0.1]);
-        assert!((mixed[24_480][0] - 0.25).abs() < 0.001);
-        assert_eq!(mixed[30_000], [0.4, 0.4]);
+        assert!((mixed[12_000][0] - 0.262).abs() < 0.001);
+        assert!((mixed[18_000][0] - 0.524).abs() < 0.001);
+        assert!((mixed[18_000][1] - 0.124).abs() < 0.001);
+        assert!((mixed[26_880][0] - 0.262).abs() < 0.001);
+        assert_eq!(mixed[34_000], [0.4, 0.4]);
     }
 
     #[test]
