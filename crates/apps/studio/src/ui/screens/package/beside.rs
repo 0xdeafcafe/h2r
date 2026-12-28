@@ -89,7 +89,7 @@ impl Beside {
                 };
                 let icon = if wrong.is_some() { Icon::Warning } else { kind.icon };
                 let row = format!("package-beside-item-{index}");
-                if Row::new(&row, &name(item)).icon(icon).tree(2, None).note(kind.words).name_first().does(&does).show(ui).clicked {
+                if Row::new(&row, &name(item)).icon(icon).tree(2, None).note(kind.words).does(&does).show(ui).clicked {
                     open(cx, item);
                 }
             }

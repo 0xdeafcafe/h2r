@@ -121,7 +121,7 @@ fn card(cx: &mut Cx<'_, '_>, pack: &Pack, structure: &Structure, off: Option<&st
     let id = format!("{KEY}-{}", recipe.key);
     let selected = cx.app.structure_shelf.picked.as_ref() == Some(&recipe.key);
     let on = Row::new(&id, &recipe.name).list().icon(Icon::Building).thumbnail(picture)
-        .note(&note).name_first().does(&does).selected(selected, cx.focused).show_width(ui, w).at;
+        .note(&note).does(&does).selected(selected, cx.focused).show_width(ui, w).at;
     if off.is_none() { drag::carry(ui, &on, || Carried {
         what: Cargo::Structure(recipe.key.clone()),
         name: recipe.name.clone(),

@@ -362,7 +362,6 @@ impl Card<'_> {
             .picture(self.picture)
             .icon(self.icon)
             .note(self.note)
-            .name_first()
             .does(self.tip.does)
             .selected(self.selected, ui.is_window_focused())
             .off(self.off)

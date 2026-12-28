@@ -1,6 +1,9 @@
 //! Rows: a tree's and a list's, and a table's head and rows.
 
 pub(crate) mod facts;
+mod grid;
+pub(super) use grid::RowGrid;
+pub(crate) use grid::Rows;
 
 use dear_imgui_rs::{
     Key, MouseButton, SelectableFlags, StyleColor, StyleVar, TableColumnFlags,
@@ -42,7 +45,7 @@ pub(super) fn row_colours(selected: bool, focused: bool) -> [[f32; 4]; 3] {
 
 /// A list or tree row's left inset.
 pub(crate) fn row_inset() -> f32 {
-    space::icon()
+    0.0
 }
 
 /// Reserve a row for a section label in a clipped list.
@@ -63,9 +66,6 @@ fn row_target(ui: &Ui, id: &str, width: f32, height: f32, tip: &Tip<'_>, disable
         on
     }
 }
-
-/// The picture a row may have.
-const PICTURE: [f32; 2] = [26.0, 16.0];
 
 /// The colours of a row's words and of its note.
 fn inks(lit: bool, dim: bool, change: Change) -> [[f32; 4]; 2] {
@@ -92,9 +92,6 @@ pub(crate) struct RowHit {
     pub at: Touch,
 }
 
-/// How wide a row's box of a colour is.
-const SWATCH_W: f32 = 18.0;
-
 /// A row of a tree or a list.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Row<'a> {
@@ -109,7 +106,6 @@ pub(crate) struct Row<'a> {
     swatch: Option<[f32; 4]>,
     of: &'a str,
     note: &'a str,
-    note_yields: bool,
     depth: usize,
     open: Option<bool>,
     list: bool,
@@ -120,13 +116,14 @@ pub(crate) struct Row<'a> {
     dim: bool,
     trail: Option<(Icon, &'a str, &'a str)>,
     trail_waits: bool,
+    hidden_eye: bool,
     does: &'a str,
     off: Option<&'a str>,
 }
 
 impl<'a> Row<'a> {
     pub(crate) fn new(id: &'a str, words: &'a str) -> Self {
-        Self { id, words, focused: true, ..Self::default() }
+        Self { id, words, focused: true, list: true, ..Self::default() }
     }
 
     /// A named row with an existing Dear ImGui label, including its ID.
@@ -184,17 +181,10 @@ impl<'a> Row<'a> {
         self
     }
 
-    /// The note has only the room the whole name leaves, for rows that are
-    /// told apart by their names.
-    pub(crate) fn name_first(mut self) -> Self {
-        self.note_yields = true;
-        self
-    }
-
     /// How deep it is in its tree, and whether its own rows are open
     /// (`None`: it has none).
     pub(crate) fn tree(mut self, depth: usize, open: Option<bool>) -> Self {
-        (self.depth, self.open) = (depth, open);
+        (self.depth, self.open, self.list) = (depth, open, false);
         self
     }
 
@@ -246,6 +236,13 @@ impl<'a> Row<'a> {
         self.trail(icon, name, does)
     }
 
+    /// An eye appears on hover or keyboard focus and stays struck out while off.
+    pub(crate) fn eye(mut self, shown: bool, name: &'a str, does: &'a str) -> Self {
+        self.hidden_eye = !shown;
+        self.trail_waits = shown;
+        self.trail(Icon::Show, name, does)
+    }
+
     pub(crate) fn off(mut self, why: Option<&'a str>) -> Self {
         self.off = why;
         self
@@ -272,8 +269,14 @@ impl<'a> Row<'a> {
         let [x, y] = ui.cursor_screen_pos();
         let w = width.min(ui.content_region_avail()[0]).max(1.0);
         let picking = selection.is_none() && height != size::row();
-        let icon_gap = if picking { space::edge() } else { space::icon() };
-        let trail = if self.trail.is_some() { height.min(w - 1.0) } else { 0.0 };
+        let rows = Rows::here(ui).unwrap_or_else(|| {
+            // A standalone editable row can gain an action on selection.
+            if picking || selection.is_some() { Rows::default() } else { Rows::default().actions() }
+        });
+        let level = rows.level(self.depth, self.list);
+        let action = if self.trail.is_some() { size::row() } else { rows.action_width() };
+        let mut grid = RowGrid::new(ui, x, w, level, action);
+        let trail = self.trail.is_some() && grid.end > grid.action;
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
         let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note);
         let tip = if self.enlarge { tip.picture(self.picture) } else { tip };
@@ -289,18 +292,19 @@ impl<'a> Row<'a> {
             let width = if natural { 0.0 } else { w };
             tight(ui, || selectable(ui, &item, self.selected, [width, height], flags, &tip.key(Bound::Focused("Return"))))
         } else {
-            let on = row_target(ui, &item, w - trail, height, &tip, disabled);
+            let on = row_target(ui, &item, if trail { grid.action - x } else { w }, height, &tip, disabled);
             crate::ui::interact::copy_row(ui, &[self.words]);
             on
         };
         let a = [x, y];
         let b = [if natural { on.max[0] } else { x + w }, y + height];
-        let side = if natural { space::word() } else { icon_gap };
         if natural {
-            natural_room(x + ui.calc_text_size(self.words)[0] + side + space::word());
+            natural_room(x + ui.calc_text_size(self.words)[0] + 2.0 * space::word());
+            grid = RowGrid::at(x, b[0], 0, 0.0);
+            grid.name = x + space::word();
         }
         let dl = theme::paint();
-        let face = Touch { hovered: on.hovered || (!disabled && trail > 0.0 && over(ui, [on.max[0], y], b)), ..on };
+        let face = Touch { hovered: on.hovered || (!disabled && trail && over(ui, [on.max[0], y], b)), ..on };
         let lit = !disabled && row_lit(&on, self.selected, self.focused);
         if !disabled {
             fill(&dl, a, b, if picking && lit { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
@@ -314,65 +318,48 @@ impl<'a> Row<'a> {
         };
         let icon_alpha = if disabled { DISABLED_ICON } else if self.dim && !lit { 0.5 } else { 1.0 };
         let mut hit = RowHit { clicked: on.clicked, at: on, ..RowHit::default() };
-        let lead = x + side + self.depth as f32 * size::INDENT;
-        let mut at = lead;
         let icon_y = mid(y, height, size::ICON);
-        let on_arrow = !self.list && self.open.is_some()
-            && (lead..lead + size::ICON).contains(&ui.io().mouse_pos()[0]);
-        if !self.list {
-            if let Some(open) = self.open {
-                icon::on_face(ui, if open { Icon::Opened } else { Icon::Closed }, [at, icon_y], size::ICON, icon_alpha, lit);
-                if on.clicked && on_arrow && ui.is_mouse_released(MouseButton::Left) {
-                    hit.fold = Some(!open);
-                    hit.clicked = false;
-                }
-                if on.key(ui, Key::RightArrow) && !open {
-                    hit.fold = Some(true);
-                } else if on.key(ui, Key::LeftArrow) && open {
-                    hit.fold = Some(false);
-                }
+        let on_arrow = self.open.is_some() && (grid.arrow..grid.icon).contains(&ui.io().mouse_pos()[0]);
+        if let Some(open) = self.open {
+            icon::on_face(ui, if open { Icon::Opened } else { Icon::Closed }, [grid.arrow, icon_y], size::ICON, icon_alpha, lit);
+            if on.clicked && on_arrow && ui.is_mouse_released(MouseButton::Left) {
+                hit.fold = Some(!open);
+                hit.clicked = false;
             }
-            at += size::ICON + icon_gap;
+            if on.key(ui, Key::RightArrow) && !open {
+                hit.fold = Some(true);
+            } else if on.key(ui, Key::LeftArrow) && open {
+                hit.fold = Some(false);
+            }
         }
         if let Some(ticked) = self.tick {
             let _faint = disabled.then(|| ui.push_style_var(StyleVar::Alpha(theme::ink(t::TEXT)[3] * DISABLED_ICON)));
             let tick_ink = if on.held { t::ACCENT } else if face.hovered { t::TEXT } else { t::DIM };
-            super::button::tick_face(&dl, [at, mid(y, height, size::CHECK)], ticked, tick_ink);
-            at += size::CHECK + icon_gap;
+            super::button::tick_face(&dl, [mid(grid.icon, size::ICON, size::CHECK), mid(y, height, size::CHECK)], ticked, tick_ink);
+            if self.icon.is_some() || self.picture.is_some() || self.cutout.is_some() {
+                grid.icon = grid.name;
+                grid.name += size::ICON + space::icon();
+            }
         }
+        let a = [grid.icon, icon_y];
+        let b_icon = [grid.icon + size::ICON, icon_y + size::ICON];
         if let Some(ink) = self.swatch {
-            let (a, b) = ([at, y + 5.0], [at + SWATCH_W, y + height - 5.0]);
-            super::touch::fill_value(&dl, a, b, theme::faded(ink, icon_alpha));
-            line(&dl, a, b, t::LINE);
-            at += SWATCH_W + icon_gap;
-        }
-        if let Some((picture, pixels)) = self.cutout {
-            super::card::picture::fitted(ui, picture, pixels, [[at, y], [height; 2]], f32::INFINITY,
+            super::touch::fill_value(&dl, a, b_icon, theme::faded(ink, icon_alpha));
+            line(&dl, a, b_icon, t::LINE);
+        } else if let Some((picture, pixels)) = self.cutout {
+            super::card::picture::fitted(ui, picture, pixels, [a, [size::ICON; 2]], f32::INFINITY,
                 theme::ink([1.0, 1.0, 1.0, icon_alpha]));
-            at += height + icon_gap;
         } else if let Some(picture) = self.picture {
             let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };
-            let a = [at, mid(y, height, PICTURE[1])];
-            let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
-            super::card::picture::part(ui, picture, [a, b], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::white(faint)));
-            line(&dl, a, b, t::FIELD_LINE);
-            at = b[0] + icon_gap;
+            super::card::picture::part(ui, picture, [a, b_icon], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::white(faint)));
+            line(&dl, a, b_icon, t::FIELD_LINE);
         } else if let Some(icon) = self.icon {
-            icon::on_face(ui, icon, [at, icon_y], size::ICON, icon_alpha, lit);
-            at += size::ICON + icon_gap;
+            icon::on_face(ui, icon, a, size::ICON, icon_alpha, lit);
         }
-        let end = b[0] - trail - if selection.is_some() { space::word() } else { space::edge() };
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
-        // The name keeps at least half of the row, or all it needs.
-        let note = if self.note_yields {
-            let left = (end - at - ui.calc_text_size(&shown)[0] - icon_gap).floor();
-            if left < height { String::new() } else { crate::ui::kit::words::fit(ui, self.note, left) }
-        } else {
-            crate::ui::kit::words::fit(ui, self.note, ((end - at) * 0.5).max(0.0))
-        };
-        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + icon_gap };
-        // Its whole name is in its tip.
-        let room = (end - note_w - at).max(0.0);
+        let fit = grid.fit(ui, &shown, self.note);
+        let at = grid.name;
+        let room = fit.room;
         let name_w = if selection.is_some() {
             // Callers that supply their own face still keep the exact row label.
             if !self.words.is_empty() && label_ink[3] > 0.0 && ui.is_item_visible() {
@@ -385,24 +372,29 @@ impl<'a> Row<'a> {
             cut_to(self.words, &crate::ui::kit::words::fit(ui, &shown, room));
             text(ui, &dl, at, y, height, room, label_ink, &shown)
         };
-        let of_at = at + name_w + icon_gap;
-        if !self.of.is_empty() && of_at < end - note_w {
-            text(ui, &dl, of_at, y, height, end - note_w - of_at, note_ink, self.of);
+        let of_at = at + name_w + space::icon();
+        if !self.of.is_empty() && of_at < at + room {
+            text(ui, &dl, of_at, y, height, at + room - of_at, note_ink, self.of);
         }
-        text(ui, &dl, end - note_w + icon_gap, y, height, note_w, note_ink, &note);
+        text(ui, &dl, fit.x, y, height, fit.width, note_ink, fit.value);
         Touch { max: b, ..on }.ring(ui, &dl, lit);
         if selection.is_none() {
             hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && !on_arrow) || on.key(ui, Key::Enter);
             hit.rename = !disabled && super::rename::requested(ui, &on);
         }
-        if let Some((icon, name, does)) = self.trail.filter(|_| trail > 0.0) {
+        if let Some((icon, name, does)) = self.trail.filter(|_| trail) {
+            let trail = grid.end - grid.action;
             ui.same_line_with_spacing(0.0, 0.0);
             let side = row_touch(ui, &format!("##{}-trail", self.id), trail, &Tip::new(name, does), disabled);
             if side.held {
                 fill(&dl, side.min, side.max, t::SELECTED);
             }
             if trail >= size::ICON && (!self.trail_waits || face.hovered || on.focused || side.focused) {
-                icon::on_face(ui, icon, [mid(side.min[0], trail, size::ICON), icon_y], size::ICON, icon_alpha, lit);
+                let at = [mid(grid.action, trail, size::ICON), icon_y];
+                icon::on_face(ui, icon, at, size::ICON, if self.hidden_eye { 1.0 } else { icon_alpha }, lit);
+                if self.hidden_eye {
+                    facts::hidden_eye(at, lit);
+                }
             }
             side.ring(ui, &dl, lit || side.held);
             hit.trail = side.clicked;
@@ -453,26 +445,10 @@ impl<'a> ListRow<'a> {
 
     /// A compact picture at the start of the row and its name beside it.
     /// The picture slot stays the same size while the texture uploads.
-    pub(crate) fn draw_picture(self, ui: &Ui, picture: Option<TextureId>, side: f32, ink: [f32; 4]) -> bool {
-        let words = self.row.words;
-        let height = self.height;
-        let picked = {
-            let _text = ui.push_style_color(StyleColor::Text, theme::FLAT_BUTTON);
-            self.draw(ui)
-        };
-        if !ui.is_item_visible() {
-            return picked;
-        }
-        let [x, y] = ui.item_rect_min();
-        if let Some(picture) = picture {
-            let top = mid(y, height, side);
-            super::card::picture::part(ui, picture, [[x, top], [x + side, top + side]], [[0.0; 2], [1.0; 2]], theme::IMAGE);
-        }
-        let left = x + side + crate::ui::kit::tokens::density::space().item_inner_spacing[0];
-        let room = (ui.item_rect_max()[0] - left).max(0.0);
-        let shown = super::overlay::fit_text(ui, words, room);
-        theme::paint().add_text([left, mid(y, height, ui.text_line_height())], theme::look_colour(ink), &shown);
-        picked
+    pub(crate) fn draw_picture(mut self, ui: &Ui, picture: Option<TextureId>, _side: f32, ink: [f32; 4]) -> bool {
+        let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(ink));
+        self.row.picture = picture;
+        self.draw(ui)
     }
 
     fn draw_with_width(mut self, ui: &Ui, width: f32) -> bool {

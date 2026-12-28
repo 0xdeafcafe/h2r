@@ -482,7 +482,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
                     .icon(entry.icon.or_else(|| entry.settings.map(kind_icon)).unwrap_or_else(|| class::icon(code)))
                     .cutout(icon)
                     .note(&note)
-                    .name_first()
                     .does(&details)
                     .tree(entry.depth, open(i))
                     .selected(on, inside)

@@ -231,7 +231,7 @@ impl Sheet {
                 if shown.len() == 1 { row::group(ui, "Pictures in use"); }
                 let id = format!("graph-picture-{}", n.id.0);
                 let row = Row::new(&id, words::leaf(path)).list().icon(Icon::Picture)
-                    .thumbnail(pictures.get(&n.id).copied()).note(n.title()).name_first()
+                    .thumbnail(pictures.get(&n.id).copied()).note(n.title())
                     .does(path).selected(self.view.picked.contains(&n.id.0), cx.focused);
                 if row.show(ui).clicked { self.go(n.id); }
             }

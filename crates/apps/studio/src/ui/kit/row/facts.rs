@@ -50,26 +50,11 @@ fn draw(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     on.is_some_and(|on| on.clicked)
 }
 
-/// A group's eye: shown while the row is under the pointer or the group
-/// is hidden, struck through while hidden. Whether it was clicked.
-pub(crate) fn eye_button(ui: &Ui, key: &str, width: f32, on: bool, row_hovered: bool) -> bool {
-    let h = crate::ui::kit::tokens::density::control_h();
-    let [x, y] = ui.cursor_screen_pos();
-    let tip = Tip::new("Visibility", if on { "Hide in the World" } else { "Show in the World" });
-    let hit = super::super::touch::touch(ui, &format!("##eye-{key}"), [width, h], &tip);
-    let hovered = hit.hovered;
-    if !on || row_hovered || hovered {
-        let ink = theme::ink(if hovered { theme::TEXT } else if on { theme::DIM } else { theme::FAINT });
-        let dl = theme::paint();
-        let gw = ui.calc_text_size(theme::icon::EYE)[0];
-        let ty = (y + (h - ui.text_line_height()) * 0.5).round();
-        dl.add_text([(x + (width - gw) * 0.5).round(), ty], ink, theme::icon::EYE);
-        if !on {
-            dl.add_line([x + 3.0, y + h - 5.0], [x + width - 3.0, y + 5.0], ink).thickness(1.5).build();
-        }
-    }
-    hit.ring(ui, &theme::paint(), false);
-    hit.clicked
+/// Strike through the kit eye when its layer is hidden.
+pub(super) fn hidden_eye(at: [f32; 2], lit: bool) {
+    let [x, y] = at;
+    let ink = theme::ink(theme::on_select(lit, t::TEXT));
+    theme::paint().add_line([x + 1.0, y + size::ICON - 2.0], [x + size::ICON - 1.0, y + 2.0], ink).thickness(1.5).build();
 }
 
 /// `cells` as a grid: labels dim, values in the text colour cut to their
