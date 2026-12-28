@@ -270,7 +270,9 @@ impl App {
             return self.level_docs_next(true, 0).is_some_and(|serial| serial > made);
         }
         let others = ground(false, made).into_iter().chain(self.map_next_serial(false)).min();
-        self.level_docs_next(false, made).is_some_and(|serial| serial > made && others.is_none_or(|other| serial < other))
+        // One undone before the newest step of the timeline was made is gone.
+        let next = self.level_docs_next(false, made.max(self.map_made()));
+        next.is_some_and(|serial| serial > made && others.is_none_or(|other| serial < other))
     }
 
     /// Whether the step Undo (`undo`), or Redo, takes next is a recolour of

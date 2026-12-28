@@ -18,6 +18,7 @@ fn every_mood_method_has_a_short_one_line_help() {
 fn a_mood_of_ones_own_is_kept_named_given_and_taken_away() {
     let t = Temp::new("level-mood-own");
     let (mut api, mut app) = (Api::new(), app(&t));
+    app.edits_to_target();
     assert_eq!(code_of(api.call(&mut app, m::LEVEL_MOOD_GIVE, json!({}))), code::REFUSED);
     call(&mut api, &mut app, m::LEVEL_MOOD_SET, json!({"mood": "dust"}));
     let own = call(&mut api, &mut app, m::LEVEL_MOOD_KEEP, json!({"name": "Red dawn"}));
@@ -41,6 +42,7 @@ fn a_mood_is_one_call_and_one_step_and_locks_hold() {
     assert_eq!(code_of(api.call(&mut App::new(), m::LEVEL_MOOD_STATE, json!({}))), code::NO_DOCUMENT);
     let t = Temp::new("level-mood");
     let mut app = app(&t);
+    app.edits_to_target();
     let moods = call(&mut api, &mut app, m::LEVEL_MOOD_LIST, json!({}));
     assert_eq!(moods["moods"].as_array().unwrap().len(), 12);
     assert_eq!(code_of(api.call(&mut app, m::LEVEL_MOOD_SET, json!({"strong": 0.5}))), code::REFUSED);

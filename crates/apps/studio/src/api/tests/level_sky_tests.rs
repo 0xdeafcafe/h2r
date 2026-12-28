@@ -193,6 +193,7 @@ fn a_weather_is_one_call_and_one_step() {
     let mut api = Api::new();
     let t = Temp::new("level-sky-weather");
     let mut app = app(&t);
+    app.edits_to_target();
     let rain = call(&mut api, &mut app, m::LEVEL_SKY_WEATHER, json!({"words": "raining at dusk"}));
     assert_eq!((&rain["is"], &rain["weather"]), (&json!("Rain, 18:10"), &json!("rain")));
     let kept = starter_map::sky::read(&sources(&t)).unwrap().expect("it is in the package");

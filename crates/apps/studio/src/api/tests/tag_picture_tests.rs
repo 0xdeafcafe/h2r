@@ -28,6 +28,21 @@ group weap 0x10
     })
 }
 
+/// The invented weapon with an offset, for the example of `tag.picture`.
+pub(super) fn setup(app: &mut App, t: &Temp) {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = R.get_or_init(|| {
+        let schema = ::tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x40 align 4\n").unwrap();
+        let mut defs = ::tags::defs::Defs::default();
+        defs.parse_into("test", "group weap 0x40\n  0x10 point3 bounding_offset\n").unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let map = t.path("weapon.map");
+    std::fs::write(&map, tag_tests::map()).unwrap();
+    app.tags = crate::app::TagDoc::new(registry);
+    app.dispatch(Action::OpenSource(map));
+}
+
 #[test]
 fn a_fields_picture_is_named_opened_and_closed() {
     let t = Temp::new("tag-picture");
