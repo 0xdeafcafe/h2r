@@ -226,7 +226,10 @@ Each but `sealed` answers `bsp.mesh.state`, which carries `sealed`
 | Alt-drag on the gizmo | gizmo | a ghost of the copy follows; the release sends `Snip { structure, copy }` about the foot's centre (`about_pivot`) |
 
 **Pieces** brings **Stops at** and **Material** to the top of the inspector.
+The **Stops at** label menu offers **No corner** to ignore the angle.
+The reset marks restore 60° and **Stop at a change**.
 **Move from cut** groups the translation and rotation with Move and Copy.
+The mark beside **Moved by** resets all three axes to zero.
 The pivot is the middle of the foot, or the middle of the piece if it has no rim. The latest cut in the undo stack has a dashed
 original outline and an amber foot. The moved faces stay selected. The
 offset is in world units. Undo hides the outline and redo restores it.
@@ -234,8 +237,15 @@ These marks belong to the editing session. Reopening a saved piece shows
 the faces in its room.
 
 The sortable **Checks** table below the picture frames the old opening,
-collision, cap, changed light or save room. The same actions are in
-**What follows** and **Saved in**. **Room limits** shows corner use. The room cost includes the placements that Save would set into it.
+collision, cap, changed light or save room. **Open Light** takes the Light
+tool when a custom map needs baking. **Show in package** opens the working
+package. **What follows** counts the materials of the cut while the faces
+are available. **Show rim** under **Join to the ground** frames a retained
+cap. **Saved in** shows the destination and frames the room.
+
+**Room limits** shows corner use including the placements that Save would
+set into the room. Its **More tools** button shows the structure limits,
+**Save the geometry** and the other selection and editing tools.
 The face finder tests the same opposite normal, plane and containment as
 the stitch and leaves the piece in place. A candidate still needs matching
 corners or a clear ring. The seam samples after **Join caps** say nothing
