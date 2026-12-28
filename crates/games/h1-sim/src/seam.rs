@@ -387,7 +387,9 @@ pub fn tick(
         let gap = h1o.pose.as_ref().map(|p| reconcile::gap(p, head, phys));
         let did = reconcile::reconcile(&mut h1o.pose, &mut h1o.flags, head, phys);
         reconcile::note(h1o.handle, did, gap);
-    } else if h1o.pose.is_none() {
+    } else {
+        // The parent places the object every tick. A cached world pose
+        // belongs to the old attachment, including on the release tick.
         h1o.pose = Some(reconcile::pose_of(head, phys));
     }
     // Halo 2's hover (`vehicle_hover`, the end of a

@@ -225,9 +225,10 @@ pub fn reconcile(pose: &mut Option<Pose>, flags: &mut u32, body: &Body, phys: Op
 
 /// The body the host is handed for `target`: its origin and axes, and the
 /// velocities a second that move the host's body from `head` (where it is
-/// now) to it in one tick. The angular velocity is the small-angle
-/// rotation from the head's axes to the target's, half the sum of the
-/// axes' cross products.
+/// now) to it in one tick. The small-angle
+/// approximation would give sin(angle) per tick. Havok normalises
+/// q + dt/2 * omega * q (motion_solve::integrate_velocity), so the
+/// inverse is 2 tan(angle/2) about the relative rotation axis.
 pub fn hand_off(head: &Body, target: &Pose, phys: Option<&Phys>) -> Body {
     let position = origin(target, phys);
     // Havok advances the centre, then subtracts the rotated local centre
@@ -238,11 +239,16 @@ pub fn hand_off(head: &Body, target: &Pose, phys: Option<&Phys>) -> Body {
     let velocity = std::array::from_fn(|i| (target.position[i] - centre[i]) * TICKS);
     let h = [head.forward, left(head.forward, head.up), head.up];
     let t = [target.forward, left(target.forward, target.up), target.up];
+    // trace = 1 + 2 cos(angle), sum of crosses = 2 sin(angle) * axis.
+    // The inverse is singular at a half turn. A discontinuous host turn
+    // is adopted by reconcile before this hand-off.
+    let trace = dot(h[0], t[0]) + dot(h[1], t[1]) + dot(h[2], t[2]);
+    let scale = 2.0 * TICKS / (1.0 + trace).max(f32::EPSILON);
     let mut angular = [0f32; 3];
     for (a, b) in h.iter().zip(&t) {
         let c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
         for i in 0..3 {
-            angular[i] += c[i] * 0.5 * TICKS;
+            angular[i] += c[i] * scale;
         }
     }
     Body { position, forward: target.forward, up: target.up, velocity, angular, attached: head.attached }
@@ -363,6 +369,20 @@ mod tests {
         assert!(out.angular[0].abs() < 1e-5 && out.angular[1].abs() < 1e-5);
         assert!((out.angular[2] - a * TICKS).abs() < 1e-3, "{:?}", out.angular);
         assert_eq!(out.forward, target.forward);
+    }
+
+    #[test]
+    fn righting_rate_reaches_the_target_after_havok_normalises_the_quaternion() {
+        let head = body([0.0; 3]);
+        for angle in [-0.6_f32, 0.3, 0.6] {
+            let target = Pose { up: [0.0, -angle.sin(), angle.cos()], ..pose_of(&head, None) };
+            let out = hand_off(&head, &target, None);
+            let half = out.angular[0] / (2.0 * TICKS);
+            let up = [0.0, -2.0 * half / (1.0 + half * half), (1.0 - half * half) / (1.0 + half * half)];
+            assert!((up[1] - target.up[1]).abs() < 1e-6);
+            assert!((up[2] - target.up[2]).abs() < 1e-6);
+            assert!(holds(&target, &Body { up, ..out }, None));
+        }
     }
 
     #[test]

@@ -224,6 +224,7 @@ fn a_biped(handle: u32) -> H1Object {
         flags: 0,
         pose: None,
         body: Body::Biped(BipedState {
+            next_crouch: true,
             flags: 3,
             turn_mode: 1,
             ground: 0x0007_0001,

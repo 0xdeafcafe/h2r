@@ -661,7 +661,7 @@ fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Opt
     // speed absolute (export source 1, `0x35a70`), the speed over the
     // larger speed limit, 0 to 1.
     let top = ld(words.maximum_forward_speed).abs().max(ld(words.maximum_reverse_speed).abs());
-    let engine = st((ld(state.speed).abs() / top).clamp(0.0, 1.0));
+    let engine = if top > 0.0 { st((ld(state.speed).abs() / top).clamp(0.0, 1.0)) } else { 0.0 };
     // The flight word as Halo 2's flier thrust (`+374`): Halo 1's turn word
     // `+0x448` follows the spin and freezes while the vehicle is at rest (the
     // type control does not run), where Halo 2's flier writes its thrust by
