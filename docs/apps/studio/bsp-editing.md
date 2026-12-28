@@ -243,14 +243,14 @@ Offsets are within one scenario row. See `map::scenario_layout`,
 
 | Placement | Field | Game use | Studio write |
 |---|---|---|---|
-| Squad | Initial zone +0x38 | Names a zone, no independent BSP | New squads have no zone (-1) |
+| Squad | Initial zone +0x38 | Names a zone, no independent BSP | Keeps a matching zone or chooses the nearest in the structure, -1 if absent |
 | AI starting location | Position +4, reference frame +0x10 | Spawns relative to the frame or in world space | Copies the last start or uses frame -1, sets position and facing |
-| Zone | Manual BSP +0x24 | Fixes the zone to a structure, -1 leaves it open | New zones use -1 |
+| Zone | Manual BSP +0x24 | Fixes the zone to a structure, -1 leaves it open | Uses current for an empty new zone, follows its positions when they agree |
 | Area | Parent zone, mean +0x24 | Groups firing positions in the zone | Recomputes mean and range |
-| Firing position | Frame +0xc, cluster +0x12, sector +0x14 | Cluster and pathfinding belong to the zone's structure | Copies nearest cluster, binds sector if found |
-| Placed object | Origin +0x2c, policy +0x30, mask +0x26 | Policy 0 uses origin (-1 allows all), 1 allows all, 2 uses mask | Fresh origin 0, duplicate inherits, cross-level paste clears origin and rejects manual masks |
+| Firing position | Frame +0xc, cluster +0x12, sector +0x14 | Cluster and pathfinding belong to the zone's structure | Writes the leaf cluster and binds only a sector in the same structure |
+| Placed object | Origin +0x2c, policy +0x30, mask +0x26 | Policy 0 uses origin (-1 allows all), 1 allows all, 2 uses mask | Sets default origin on add and move, preserves all-structure objects and manual policies |
 | Light fixture | Same header | Can light across structures | Origin -1 |
-| Player start | BSP +0x12 | Structure of the start | Fresh 0, cross-level paste -1 |
+| Player start | BSP +0x12 | Structure of the start | Sets the resolved structure on add and move |
 | Trigger, decal, netgame flag and item spawner | World position or volume | No placement BSP in the editor layout | Writes geometry, leaves switch links separate |
 | Flock | Structure index | Places the flock in that structure | Resolves at creation, defaults to 0 |
 

@@ -213,6 +213,7 @@ impl App {
             r.follow = false;
             r.current = Some(index);
             r.why = Some(why);
+            self.session.set_current_bsp(Some(usize::from(index)));
         }
         let r = &mut self.areas.rendered;
         if r.live.held && r.refusal().is_none() && r.shown() != Some(index) && r.switch.is_none() {

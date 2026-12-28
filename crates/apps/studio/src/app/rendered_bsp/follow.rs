@@ -133,6 +133,7 @@ impl App {
         let camera = r.tracking.across(old, candidate, eye, deep).or(r.shown()).or(Some(list[0].index));
         let valid = |b: &u16| list.iter().any(|entry| entry.index == *b);
         r.choose(game.filter(valid), shot.filter(valid), selected.filter(valid), camera);
+        self.session.set_current_bsp(r.current.map(usize::from));
     }
 }
 
