@@ -155,33 +155,45 @@ mod tests {
         assert_eq!(app.modeling.session.active, Some(target));
     }
 
-    #[test]
-    fn the_world_menu_holds_a_pick_and_resumes_following() {
+    fn world_with_bsps(count: u16) -> App {
         use crate::app::rendered_bsp::{Live, RenderedBsp, ScenarioBsp};
 
-        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = App::new();
-        let list = (0..2)
+        let list = (0..count)
             .map(|index| ScenarioBsp { index, tag: map::TagId(u32::from(index)), name: format!("Part {index}"), bounds: None })
             .collect();
         app.areas.rendered = RenderedBsp::with_list(list, Live::default());
-        let mut head = Headless::new([640.0, 480.0], 1.0).unwrap();
-        let mut actions = Vec::new();
         app.update_bsp();
+        app
+    }
+
+    fn world_bar(head: &mut Headless, app: &mut App, actions: &mut Vec<Action>) {
+        head.draw(|ui| {
+            ui.window("World").position([20., 20.], dear_imgui_rs::Condition::Always)
+                .size([360., 220.], dear_imgui_rs::Condition::Always)
+                .build(|| bsp_menu(ui, app, actions));
+        }).unwrap();
+    }
+
+    #[test]
+    fn the_world_menu_holds_a_pick_and_resumes_following() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = world_with_bsps(2);
+        let mut head = Headless::new([960., 660.], 1.).unwrap();
+        let mut actions = Vec::new();
         for (row, follow) in [("###menu-bsp-pick-1", false), ("###menu-bsp-follow", true)] {
             app.areas.rendered.open_menu = Some(true);
-            let mut paint = |head: &mut Headless| {
-                head.draw(|ui| {
-                    ui.window("World").size([360., 220.], dear_imgui_rs::Condition::Always)
-                        .build(|| bsp_menu(ui, &mut app, &mut actions));
-                }).unwrap();
-            };
-            paint(&mut head);
-            paint(&mut head);
+            world_bar(&mut head, &mut app, &mut actions);
+            world_bar(&mut head, &mut app, &mut actions);
+            assert!(head.scene.find("###bsp-plan").is_ok());
             let (_, at) = head.scene.find(row).unwrap();
             for down in [false, true, false] {
                 head.mouse(at, down);
-                paint(&mut head);
+                world_bar(&mut head, &mut app, &mut actions);
+                if down && !follow {
+                    assert_eq!(app.areas.rendered.hover, Some(1));
+                    assert_eq!(app.bsp_now(), Some(0));
+                }
             }
             app.dispatch(actions.pop().unwrap());
             assert_eq!(app.areas.rendered.follow, follow);
@@ -189,5 +201,60 @@ mod tests {
             assert_eq!(app.areas.rendered.label(), "Part 1");
             assert!(head.scene.find("###world-bsp").is_ok());
         }
+    }
+
+    #[test]
+    fn bsp_map_arrows_preview_escape_cancels_and_enter_holds() {
+        use dear_imgui_rs::Key;
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = world_with_bsps(3);
+        let mut head = Headless::new([960., 660.], 1.).unwrap();
+        let mut actions = Vec::new();
+        for finish in [Key::Escape, Key::Enter] {
+            app.areas.rendered.open_menu = Some(true);
+            world_bar(&mut head, &mut app, &mut actions);
+            world_bar(&mut head, &mut app, &mut actions);
+            for (key, index) in [(Key::DownArrow, 1), (Key::DownArrow, 2), (Key::UpArrow, 1)] {
+                for down in [true, false] {
+                    head.hold(key, down);
+                    world_bar(&mut head, &mut app, &mut actions);
+                }
+                assert_eq!(app.areas.rendered.hover, Some(index));
+                assert_eq!(app.bsp_now(), Some(0));
+                assert!(app.areas.rendered.follow);
+                assert!(actions.is_empty());
+            }
+            for down in [true, false] {
+                head.hold(finish, down);
+                world_bar(&mut head, &mut app, &mut actions);
+            }
+            assert!(head.scene.find("###bsp-plan").is_err());
+            assert_eq!(app.areas.rendered.hover, None);
+            if finish == Key::Escape {
+                assert!(actions.is_empty());
+                assert!(app.areas.rendered.follow);
+            } else {
+                assert!(matches!(actions.as_slice(), [Action::Area(AreaAction::Render(1))]));
+                app.dispatch(actions.pop().unwrap());
+                assert_eq!(app.bsp_now(), Some(1));
+                assert!(!app.areas.rendered.follow);
+            }
+        }
+    }
+
+    #[test]
+    fn one_bsp_has_no_world_picker() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = world_with_bsps(1);
+        let mut head = Headless::new([640., 480.], 1.).unwrap();
+        let mut actions = Vec::new();
+        app.areas.rendered.open_menu = Some(true);
+        world_bar(&mut head, &mut app, &mut actions);
+        world_bar(&mut head, &mut app, &mut actions);
+        assert!(head.scene.find("###world-bsp").is_err());
+        assert!(head.scene.find("###bsp-plan").is_err());
+        assert_eq!(app.areas.rendered.hover, None);
+        assert!(actions.is_empty());
     }
 }

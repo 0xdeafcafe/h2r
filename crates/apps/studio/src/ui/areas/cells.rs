@@ -23,31 +23,46 @@ use crate::ui::kit::words;
 pub(in crate::ui) const BSP_WIDTH: f32 = 112.0;
 
 pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    use crate::ui::kit::{bar, field::Combo, menu::{self, MenuRow}, tips::Tip};
+    use crate::ui::kit::{bar, bsp_map::{Picker, Region}, field::Combo, tips::Tip};
     let list = app.scenario_bsps();
     if list.len() < 2 { return; }
+    app.prepare_bsp_map();
     let r = &mut app.areas.rendered;
     let shown = r.label();
     let note = if r.follow { "Following the game, shot, selection or camera" } else { "Held here until Follow me is on again" };
     let tip = Tip::new(&shown, "Choose which part of the level to work in").note(note).key(Bound::Shell(Command::Tool("bsps")));
     let menu = r.open_menu.take();
+    let mut hover = None;
     Combo::new("world-bsp", tip, &shown, BSP_WIDTH).bar().open(menu == Some(true)).list(ui, || {
         if menu == Some(false) {
             ui.close_current_popup();
             return;
         }
-        if MenuRow::new("bsp-follow", "Follow me").check(r.follow).does("Follow the shot, selection or camera, or hold here").show(ui) {
-            actions.push(Action::Area(AreaAction::Follow(!r.follow)));
+        let atlas = app.bsp_atlas();
+        let regions: Vec<_> = list.iter().map(|b| Region {
+            index: b.index,
+            name: None,
+            file: &b.name,
+            picture: app.bsp_thumbnail(b.index),
+            floor: atlas.and_then(|a| a.parts.get(usize::from(b.index))).map_or(&[][..], |p| p.mask.as_slice()),
+        }).collect();
+        let picker = Picker {
+            regions: &regions,
+            plan: app.bsp_map_texture(),
+            current: app.bsp_now(),
+            previous: app.areas.rendered.hover,
+            follow: app.areas.rendered.follow,
+        };
+        let choice = picker.show(ui, |xy| app.bsp_hits(xy), |xy| app.bsp_cycle(xy));
+        hover = choice.hover;
+        if choice.toggle {
+            actions.push(Action::Area(AreaAction::Follow(!picker.follow)));
         }
-        menu::rule(ui);
-        for b in list.iter() {
-            if MenuRow::new(&format!("bsp-pick-{}", b.index), &b.plain()).radio(r.current == Some(b.index))
-                .does("Go here and hold until Follow me is on again").show(ui)
-            {
-                actions.push(Action::Area(AreaAction::Render(b.index)));
-            }
+        if let Some(index) = choice.pick {
+            actions.push(Action::Area(AreaAction::Render(index)));
         }
     });
+    app.areas.rendered.hover = hover;
     bar::next(ui);
 }
 
