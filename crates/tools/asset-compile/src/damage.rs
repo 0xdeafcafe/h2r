@@ -125,9 +125,8 @@ pub(crate) fn write(
                     }
                 }
                 // Donor constraint and seat indices are specific to its body.
-                response
-                    .put_u16(2, 0)
-                    .put_u32(4, u32_at(response, 4) & !(1 << 17));
+                let flags = u32_at(response, 4) & !(1 << 17);
+                response.put_u16(2, 0).put_u32(4, flags);
                 set_sid(response, 0x3c, "");
                 set_sid(response, 0x40, "");
             }
