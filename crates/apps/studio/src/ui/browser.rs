@@ -242,6 +242,7 @@ impl Studio {
         for action in actions {
             app.dispatch(action);
         }
+        app.live_tick();
     }
 
     pub(crate) fn world_camera_for_restart(&self, app: &App) -> scenario_edit::geometry::Camera {

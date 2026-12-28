@@ -5,16 +5,12 @@
 //! is the page's (`app::package_levels`), and answers once it is over. What
 //! needs a game that runs is refused with why.
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use content::disc_mark::{Refused, Way};
 use content::package::{Item, Kind, MapScope, Maps};
 use serde_json::{Value, json};
 
 use super::App;
 use super::graph::Address;
 use super::package_doc::{self, Refusal, method as m};
-use super::patch_store::{SCRATCH, UNSORTED_OFF};
 use super::rules_edit::Replacement;
 use super::shell::{Dest, Doc};
 use super::tag_api::find_tag;
@@ -70,36 +66,6 @@ impl App {
             m::PACKAGE_PLAY => Err(Refusal::Refused(NO_PLAY.to_owned())),
             _ => Err(Refusal::Refused(format!("Not in the browser: {method}"))),
         }
-    }
-
-    /// Why package `id` is not handed out as a file.
-    pub(crate) fn export_off(&self, id: &str) -> Option<String> {
-        if id == SCRATCH {
-            return Some(UNSORTED_OFF.to_owned());
-        }
-        package_doc::archive::exportable(&self.data_root(), None, id).err().map(|why| why.to_string())
-    }
-
-    /// Why an item source cannot be exported, including a marked input of
-    /// that item. Package-wide refusals are returned by `export_off`.
-    pub(crate) fn export_file_findings(&self, id: &str) -> BTreeMap<String, Vec<String>> {
-        let Ok((loaded, _)) = package_doc::loaded_local(&self.data_root(), id) else {
-            return BTreeMap::new();
-        };
-        let manifest = &loaded.package.manifest;
-        let marked: BTreeSet<_> = package_doc::archive::marked_files(&loaded).collect();
-        let mut findings: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for item in &manifest.items {
-            let Some(source) = &item.source else { continue };
-            for file in item.files().filter(|file| marked.contains(file)) {
-                let why = Refused { name: format!("{file} in {}", manifest.package.name), way: Way::Export }.to_string();
-                let reasons = findings.entry(source.clone()).or_default();
-                if !reasons.contains(&why) {
-                    reasons.push(why);
-                }
-            }
-        }
-        findings
     }
 
     /// Text for the Log that the status bar does not say.

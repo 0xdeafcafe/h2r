@@ -6,6 +6,7 @@ import { pick } from "../files";
 import type { DiscReport } from "../report";
 import type { PackageAsk } from "./packageLevels";
 import type { BodyHeard } from "./bodyCamera";
+import type { LiveHeard } from "./liveDesk";
 
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
 export type HostEvent =
@@ -42,6 +43,7 @@ export type HostEvent =
   | { kind: "film"; state: "done"; name: string; bytes: number }
   | { kind: "film"; state: "failed"; why: string }
   | ({ kind: "body" } & BodyHeard)
+  | ({ kind: "live" } & LiveHeard)
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "levelMesh"; name: string; bytes: Uint8Array }
   | { kind: "structureExported"; name: string; notes: string[] }

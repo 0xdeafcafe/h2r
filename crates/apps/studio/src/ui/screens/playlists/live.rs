@@ -229,7 +229,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::app::PlaylistEdit;

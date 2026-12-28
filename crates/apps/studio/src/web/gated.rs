@@ -104,11 +104,6 @@ pub const GATED: &[Gated] = &[
         instead: "Menus and HUD draws it at any state you set, and Before shows it without the edits",
     },
     Gated {
-        name: "Playlists read from Live and published",
-        why: "Live takes them from an admin who is signed in to h2studio",
-        instead: "Playlists makes them, saves them into the package and gives you the file, which h2studio opens and publishes",
-    },
-    Gated {
         name: "A campaign's missions started, and levels of Halo and Halo 3 in it",
         why: "a page cannot start the game, and h2studio converts the levels of the other games",
         instead: "Campaigns puts the levels of your disc in order and sets what each is played on, and Skulls makes the sets",
@@ -119,8 +114,8 @@ pub const GATED: &[Gated] = &[
         instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
     },
     Gated {
-        name: "A package shared or played",
-        why: "Live is reached from h2studio, a page cannot start the game, and package folders here are in browser storage",
+        name: "A package played",
+        why: "a page cannot start the game, and package folders here are in browser storage",
         instead: "the package's page builds its levels for you to download, and exports it as a file h2studio opens",
     },
     Gated {

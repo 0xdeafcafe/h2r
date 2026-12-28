@@ -9,7 +9,6 @@
 
 mod about;
 mod entries;
-#[cfg(feature = "native")]
 mod live;
 mod pick;
 /// What each build has of its own.
@@ -162,9 +161,9 @@ impl Origin {
         }
     }
 
-    fn off(self, dialogs: bool) -> Option<&'static str> {
+    fn off(self, app: &App, dialogs: bool) -> Option<&'static str> {
         match self {
-            Origin::Live => own::LIVE_OFF,
+            Origin::Live => own::live_off(app),
             Origin::File if !dialogs => Some("File pickers open in the window only"),
             _ => None,
         }
@@ -319,7 +318,7 @@ impl Playlists {
         let labels = Origin::ALL.map(|from| format!("playlist-from-{}", from.says().0));
         let cards: Vec<_> = Origin::ALL.into_iter().zip(&labels).map(|(from, id)| {
             let (_, words, note, does, icon) = from.says();
-            Card { id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) }
+            Card { id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.app, cx.studio.dialogs) }
         }).collect();
         let head = ("playlist-closed", Icon::Playlist, "Choose a starting point", "Set which levels and game types appear in matchmaking.");
         let ui = cx.ui;
@@ -499,7 +498,7 @@ impl Playlists {
         if let Some(_list) = menu::popup(ui, OPEN) {
             for from in Origin::ALL {
                 let (id, words, _, does, icon) = from.says();
-                if MenuRow::new(&format!("playlist-open-{id}"), words).icon(icon).does(does).off(from.off(cx.studio.dialogs)).show(ui) {
+                if MenuRow::new(&format!("playlist-open-{id}"), words).icon(icon).does(does).off(from.off(cx.app, cx.studio.dialogs)).show(ui) {
                     from.go(cx);
                 }
             }

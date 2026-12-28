@@ -398,7 +398,7 @@ The card says what it is not for: "Any form of surveillance or identity recognit
 
 ## Playlists
 
-**Game > Playlists** is the native page ([playlists.md](../studio/design/playlists.md#in-the-browser)), for anyone who opens it: nothing here reaches Live. The playlists stay open while maps come and go (`crates/apps/studio/src/app/browser/playlists.rs`).
+**Game > Playlists** is the native page ([playlists.md](../studio/design/playlists.md#in-the-browser)), for anyone who opens it. Live's own are its admins' ([Live](#live)). The playlists stay open while maps come and go (`crates/apps/studio/src/app/browser/playlists.rs`).
 
 | Part | In the browser |
 |---|---|
@@ -409,9 +409,33 @@ The card says what it is not for: "Any form of surveillance or identity recognit
 | Forge maps to pick | those in the packages that are on |
 | **Save**, Ctrl or Cmd S | a `playlist` item of the package saves go to |
 | **Download** | the `.dat`, and the file of its Forge maps when it plays any |
-| Live | says that `h2studio` reads and publishes them |
+| Live | an admin opens the ones Live serves, compares, publishes and puts the last ones back. Anyone else is told who can |
 
 Opening others over changes that are not saved is refused once, and done when it is asked again.
+
+## Live
+
+Studio uses the account the site has signed in on its own server. It has no sign-in of its own and is never given the key: `studio-web` says what it wants, and the page signs that request as the site's own pages do (`web/src/halo2/studio/liveDesk.ts`).
+
+```
+ LiveAccount (app/live_account/browser.rs)          liveDesk.ts                      /v1 on this server
+   ask {do, as, ...} + files  ── request "live" ──>  the signed-in account's key ──>  one token a request,
+   heard Answer | Sent | Failed  <── event "live" ─  signs, waits on 429        <──  the scope that request needs
+```
+
+| Asked | Request | Scope |
+|---|---|---|
+| Who is signed in, and whether Live counts it an admin | `GET accounts/{gamertag}` | `read` |
+| The playlists Live serves | `GET titles/4D530064/files/multiplayer_hopper.dat?map_pack=1`, `GET titles/4D530064/hopper` | `read` |
+| Others in their place | the same two again, refused when the file is not the one that was compared; then `PUT` the file and `PUT .../hopper/map-variants` | `titles.write` |
+| What is shared, and one package | `GET packages`, `GET packages/{id}` | `read` |
+| A package shared, or its words sent | `PUT content/{sha256}` a file, then the signed event at `PUT packages` or `PUT packages/{id}/words` | `content.write` |
+
+- **Tools > Live account** and every **Sign in** open `/dash/signin` in a tab of its own. Studio asks again who is signed in when that tab signs in or out.
+- Each request names the account the page showed. When another is signed in by then, nothing is sent.
+- Live decides what the account may do. Studio's own check of a package runs first, and is `h2studio`'s (`app/package_share.rs`): a package built from the disc, or with a marked file in it, is refused before anything is asked of Live.
+- The page has no tag store to hold a package's files against, so an unmarked file of the game's is Live's to refuse.
+- The playlists a publish replaced are kept at `/data/playlists/replaced.dat`, with the page's other files.
 
 ## Saving
 
@@ -494,6 +518,7 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | A tag, once it is saved | `packages/scratch/patches.yaml` |
 | A short film, once it is saved | `studio/short-films/<name>.film` |
 | The takes of motion capture: where the joints were, and what was decided. No picture | `studio/mocap/<name>/` |
+| The playlists that the last publish from here replaced on Live | `playlists/replaced.dat`, and their Forge maps beside it |
 | A tag, until it is saved | `drafts/<map>.yaml` |
 | The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
 
@@ -521,10 +546,11 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Say where saves go | the same dialog, or **Save here** on a package |
 | Open one | **Import**, File > Open from this device > Open a package, or a `.h2pkg` dropped on the window. What it holds is shown first, and it is off until it is turned on |
 | Download one | **Export**: the `.h2pkg` that `h2studio` opens (`App::download_h2pkg`) |
+| Share one, or send its new words | **Sharing**: the native check and its reasons, then **Share on Live** as the account this site has signed in ([Live](#live)) |
 | Undo a save | its **History**, as in `h2studio` |
 | See what is in one | its own page, [the native one](../studio/design/package.md). Select it from the Packages list. What it changes stands there beside the game's own, each value with **Undo it**. Its words and its picture are changed there, and an item is opened over its level or taken out |
 
-- A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
+- A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export and Share refuse it and name the part.
 - **Not saved yet** on the page of the package that gets your saves lists the open map's changed tags and placements, and the string drafts. Tags and placements save into the working package. Each string draft saves into the package it was typed for.
 - What a change reaches is counted over the open level and the levels it names: [All levels](#every-maps-tags-at-once) is not asked.
 - A package turned on is laid over a level as it opens. **Build every level**, in its **More** menu and its Sharing pane, makes the levels the game plays with it ([A package built](#a-package-built)).
@@ -646,10 +672,9 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
 | A new map in the place of another of its name | `h2studio` keeps the one that made way (`starter_map::replaced`), and a page has room for one of each name | **New level** takes another name, or the name of one that was deleted on Home |
-| Playlists read from Live and published | Live takes them from an admin who is signed in to `h2studio` | [Playlists](#playlists) makes them, saves them into the package and hands over the file, which `h2studio` opens and publishes |
 | A campaign's missions started, and levels of Halo and Halo 3 in it | a page cannot start the game, and `h2studio` converts the levels of the other games | [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
 | The values of every level's tags searched | the search reads all of every map | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
-| A package shared or played | Live is reached from `h2studio`, a page cannot start the game, and package folders here are in browser storage | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
+| A package played | a page cannot start the game, and package folders here are in browser storage | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | The check for the original Xbox as a level changes | `workspace::xbox::make` lays the whole level out again each time, in some four times the level's size of memory | File > Export > **Export map for the original Xbox (2004)...** makes the file and lists the same rows when it is asked to ([xbox-export.md](../studio/xbox-export.md#in-the-browser)) |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |

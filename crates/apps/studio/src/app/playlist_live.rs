@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 
+use hostfs::PathExt;
 use hopper_edit::map_variants::{self, level_name};
 use hopper_edit::model::{self, EditHopper, EditRecord};
 use hopper_edit::players;
@@ -17,9 +18,17 @@ use live_proto::hopper::{HopperFile, VARIANT_AT};
 use live_proto::maps::MapId;
 use serde_json::{Value, json};
 
-use super::live_account::Served;
+use super::live_account::{Replaced, Served};
 use super::playlist_edit::{game_name, playlist_title};
-use super::{App, Doc, ToolKind};
+use super::App;
+
+/// How each build asks Live, and what it does with the answer: h2studio waits
+/// for it, and a page has it later.
+#[cfg_attr(feature = "native", path = "playlist_live/native.rs")]
+#[cfg_attr(not(feature = "native"), path = "playlist_live/browser.rs")]
+mod own;
+#[cfg(not(feature = "native"))]
+pub(super) use own::{Asked, Replacing};
 
 /// What the Live part of the page does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,24 +260,6 @@ fn changed((from, was): (&HopperFile, &EditHopper), (to, now): (&HopperFile, &Ed
 }
 
 impl App {
-    /// [`super::Action::PlaylistLive`].
-    pub(super) fn run_playlist_live(&mut self, action: PlaylistLiveAction) {
-        let done = match (!self.live_account.admin_now()).then_some(super::live_account::PLAYLISTS_NOT_ADMIN) {
-            Some(why) => Err(why.to_owned()),
-            None => match action {
-                PlaylistLiveAction::Open => self.playlist_live_open(),
-                PlaylistLiveAction::Compare => self.playlist_live_compare(),
-                PlaylistLiveAction::Publish => self.playlist_live_publish(),
-                PlaylistLiveAction::PutBack => self.playlist_live_put_back(),
-            },
-        };
-        match &done {
-            Ok(words) => self.info(words.clone()),
-            Err(why) => self.error(why.clone()),
-        }
-        self.playlist_live.last = Some(done);
-    }
-
     /// Keeps `served` as what Live has.
     fn playlists_seen(&mut self, served: Served) -> Result<(), String> {
         let (base, _) = hopper_edit::read_file(&served.bytes).map_err(|e| format!("The playlists on Live can't be read: {e}"))?;
@@ -279,23 +270,8 @@ impl App {
         Ok(())
     }
 
-    fn playlist_live_open(&mut self) -> Result<String, String> {
-        let served = self.live_account.read_playlists()?;
-        self.hoppers.open_served(&served.bytes, &served.table)?;
-        self.playlists_seen(served)?;
-        self.set_tab_item(Doc::Playlists, None, None);
-        self.hopper_selected = 0;
-        self.hopper_preset = None;
-        self.tool = ToolKind::Playlists;
-        self.refresh_playlist_sources();
-        Ok("Opened the playlists Live serves".to_owned())
-    }
-
-    fn playlist_live_compare(&mut self) -> Result<String, String> {
-        if !self.hoppers.is_open() {
-            return Err("Open the playlists Live serves first".to_owned());
-        }
-        let served = self.live_account.read_playlists()?;
+    /// What the open playlists would change of `served`, in a sentence.
+    fn playlists_compared(&mut self, served: Served) -> Result<String, String> {
         self.playlists_seen(served)?;
         Ok(match self.playlist_changes().len() {
             0 => "Live serves these playlists".to_owned(),
@@ -304,7 +280,9 @@ impl App {
         })
     }
 
-    fn playlist_live_publish(&mut self) -> Result<String, String> {
+    /// The hash of the playlists a publish replaces, the open ones, and how
+    /// many it changes.
+    fn playlists_to_publish(&mut self) -> Result<(String, Served, usize), String> {
         let hash = self.playlist_live.hash().ok_or("Compare with Live first, to see what this changes for everyone")?;
         let (bytes, table) = self.hoppers.to_serve().map_err(|e| e.to_string())?;
         let next = Served { bytes, table };
@@ -312,7 +290,11 @@ impl App {
             return Err("Live serves these playlists already".to_owned());
         }
         let changed = self.playlist_changes().len();
-        let done = self.live_account.replace_playlists(&hash, &next)?;
+        Ok((hash, next, changed))
+    }
+
+    /// Live took `next`, which changed so many playlists.
+    fn playlists_published(&mut self, next: Served, changed: usize, done: Replaced) -> Result<String, String> {
         let kept = self.keep_playlists(&done.before);
         let took = done.variants.is_ok();
         // Without the second step Live has the file alone, so publishing
@@ -331,13 +313,16 @@ impl App {
         Ok(words)
     }
 
-    fn playlist_live_put_back(&mut self) -> Result<String, String> {
-        let old = self.kept_playlists()?;
-        let now = self.live_account.read_playlists()?;
+    /// The hash of the playlists that `old`, the ones kept here, replace.
+    fn playlists_to_put_back(now: &Served, old: &Served) -> Result<String, String> {
         if now == old {
             return Err("Live serves those playlists already".to_owned());
         }
-        let done = self.live_account.replace_playlists(&now.hash(), &old)?;
+        Ok(now.hash())
+    }
+
+    /// Live took `old` again.
+    fn playlists_are_back(&mut self, old: Served, done: Replaced) -> Result<String, String> {
         let kept = self.keep_playlists(&done.before);
         let took = done.variants.is_ok();
         self.playlists_seen(if took { old } else { Served { table: Table::new(), ..old } })?;
@@ -351,6 +336,15 @@ impl App {
         Ok(words)
     }
 
+    /// Says how it went, here and on the page's Live part.
+    fn playlists_told(&mut self, done: Result<String, String>) {
+        match &done {
+            Ok(words) => self.info(words.clone()),
+            Err(why) => self.error(why.clone()),
+        }
+        self.playlist_live.last = Some(done);
+    }
+
     /// The file the playlists of the last publish are kept in, their map
     /// variants beside it.
     fn kept_path(&self) -> PathBuf {
@@ -359,14 +353,14 @@ impl App {
 
     /// Whether there are playlists to put back.
     pub fn playlists_kept(&self) -> bool {
-        self.kept_path().is_file()
+        self.kept_path().fs_is_file()
     }
 
     fn keep_playlists(&self, before: &Served) -> Result<(), String> {
         let path = self.kept_path();
         let write = || {
-            std::fs::create_dir_all(path.parent().expect("in a folder"))?;
-            std::fs::write(&path, &before.bytes)?;
+            hostfs::create_dir_all(path.parent().expect("in a folder"))?;
+            hostfs::write(&path, &before.bytes)?;
             write_beside(&path, &before.bytes, &before.table)
         };
         write().map_err(|e: std::io::Error| format!("{}: {e}", path.display()))
@@ -374,7 +368,7 @@ impl App {
 
     fn kept_playlists(&self) -> Result<Served, String> {
         let path = self.kept_path();
-        let bytes = std::fs::read(&path).map_err(|_| "Nothing was published from here, so there is nothing to put back".to_owned())?;
+        let bytes = hostfs::read(&path).map_err(|_| "Nothing was published from here, so there is nothing to put back".to_owned())?;
         let table = read_beside(&path, &bytes)?;
         Ok(Served { bytes, table })
     }
@@ -405,7 +399,7 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "playlist_live_tests.rs"]
 mod tests;
 

@@ -24,7 +24,7 @@ use wasm_bindgen::prelude::*;
 
 use super::made::{Built, Own};
 use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
-use super::start::{BodyHeard, FilmAsk, FilmHeard};
+use super::start::{BodyHeard, FilmAsk, FilmHeard, LiveAsk, LiveHeard};
 
 /// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
 const THEME_KEY: &str = "h2r.studio.theme";
@@ -283,6 +283,19 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
                 _ => BodyHeard::Failed { turn, why: string(e, "why") },
             })
         }
+        "live" => {
+            let turn = count(e, "turn") as u32;
+            Incoming::Live(match string(e, "state").as_str() {
+                "answer" => LiveHeard::Answer {
+                    turn,
+                    json: string(e, "json"),
+                    bytes: field(e, "bytes").dyn_into::<Uint8Array>().map(|bytes| bytes.to_vec()).unwrap_or_default(),
+                },
+                "sent" => LiveHeard::Sent { turn, n: count(e, "n") },
+                "changed" => LiveHeard::Changed,
+                _ => LiveHeard::Failed { turn, why: string(e, "why") },
+            })
+        }
         "structureExported" => {
             let notes = field(e, "notes").dyn_into::<Array>()
                 .map(|notes| notes.iter().filter_map(|line| line.as_string()).collect())
@@ -373,6 +386,8 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopXbox => host_request("stopXbox", "", None),
         Request::SaveXbox(name) => host_request("saveXbox", &name, None),
         Request::ForgetMade(name) => host_request("forgetMade", &name, None),
+        Request::Live(LiveAsk { turn, ask, bytes }) => host_request("live", &format!("{turn} {ask}"), Some(Uint8Array::from(&bytes[..]))),
+        Request::SignIn => host_request("signIn", "", None),
         Request::Body(ask) => match ask {
             BodyAsk::Cameras => host_request("bodyCameras", "", None),
             BodyAsk::Pick => host_request("bodyPick", "", None),

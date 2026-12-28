@@ -161,6 +161,9 @@ pub mod light_hand;
 pub mod light_inspect;
 pub mod lighting;
 pub mod live;
+/// The account the site has signed in on Live.
+#[path = "live_account/browser.rs"]
+pub mod live_account;
 pub mod lips;
 pub mod lipsync;
 pub mod lipsync_face;
@@ -230,6 +233,7 @@ pub mod package_doc {
 pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
+pub mod package_share;
 pub mod past;
 pub mod package_set;
 pub mod package_stack;
@@ -243,6 +247,7 @@ pub mod panes;
 pub mod path_tool;
 pub mod patch_store;
 pub mod playlist_edit;
+pub mod playlist_live;
 mod playlist_save;
 pub mod playlist_variants;
 pub mod picture_copies;
@@ -585,6 +590,10 @@ pub enum Action {
     /// Save the playlists into the package saves go to.
     SaveHopper,
     DownloadPlaylists,
+    /// Go where the site signs in to Live.
+    Live(live_account::LiveAction),
+    /// Read or replace the playlists Live serves.
+    PlaylistLive(playlist_live::PlaylistLiveAction),
     /// Open this one of the fonts that are listed.
     OpenFont(String),
     /// Give the visitor the open font as it is.
@@ -798,6 +807,9 @@ pub struct App {
     /// The old playlist picked for the one shown, before it is filled from it.
     pub hopper_preset: Option<usize>,
     playlists: playlists::Held,
+    pub live_account: live_account::LiveAccount,
+    pub playlist_live: playlist_live::PlaylistLive,
+    pub(crate) package_share: package_share::Share,
     pub font_edit: font_edit::FontEdit,
     /// The short film that is open, or the picks for a new one.
     pub(crate) film: film::Bench,
@@ -992,6 +1004,9 @@ impl App {
             hopper_selected: 0,
             hopper_preset: None,
             playlists: Default::default(),
+            live_account: Default::default(),
+            playlist_live: Default::default(),
+            package_share: Default::default(),
             font_edit: Default::default(),
             film: Default::default(),
             mocap: Default::default(),
@@ -1597,6 +1612,8 @@ impl App {
             Action::SetEntryVariant(playlist, entry, v) => self.give_entry_variant(playlist, entry, &v),
             Action::SaveHopper => self.save_playlists(),
             Action::DownloadPlaylists => self.download_playlists(),
+            Action::Live(action) => self.run_live(action),
+            Action::PlaylistLive(action) => self.run_playlist_live(action),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
             Action::SavePose => {

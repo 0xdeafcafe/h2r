@@ -24,7 +24,7 @@ use super::gated;
 use super::kept::Kept;
 use super::made::{self, Built, Own};
 use super::restart::{self, MapRecord, Session as RestoreSession};
-use super::start::{Ask, BodyHeard, Disc, FilmAsk, FilmHeard, Lay};
+use super::start::{Ask, BodyHeard, Disc, FilmAsk, FilmHeard, Lay, LiveAsk, LiveHeard};
 use crate::theme::{self, Theme, icon};
 use crate::ui::kit::{self, icon::Icon, menu::{self, MenuRow}, tips::Bound};
 
@@ -172,6 +172,7 @@ pub enum Incoming {
     Film(FilmHeard),
     /// What the page says of the camera, for `body_camera::page`.
     Body(BodyHeard),
+    Live(LiveHeard),
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -286,6 +287,10 @@ pub enum Request {
     Film(FilmAsk),
     /// What motion capture has for the camera.
     Body(body_camera::page::Ask),
+    /// What Live is asked for.
+    Live(LiveAsk),
+    /// Open the site's sign-in in a tab of its own.
+    SignIn,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Keep a file of the tools' own for the next visit, or drop it when it
@@ -518,6 +523,7 @@ impl WebStudio {
             Incoming::MadeXbox(got) => self.editor.xbox_made(got),
             Incoming::Film(what) => self.editor.film_heard(what),
             Incoming::Body(what) => what.tell(),
+            Incoming::Live(what) => self.editor.live_heard(what),
             Incoming::StructureExported { name, notes } => {
                 self.read();
                 for note in notes {
@@ -1071,6 +1077,8 @@ impl WebStudio {
                 Ask::SaveXbox(name) => self.requests.push(Request::SaveXbox(name)),
                 Ask::ForgetMade(name) => self.requests.push(Request::ForgetMade(name)),
                 Ask::Film(ask) => self.requests.push(Request::Film(ask)),
+                Ask::Live(ask) => self.requests.push(Request::Live(ask)),
+                Ask::SignIn => self.requests.push(Request::SignIn),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
@@ -1439,6 +1447,11 @@ impl WebStudio {
     fn tools_menu(&mut self, ui: &Ui) {
         if MenuRow::new("Changes", "Open package").icon(Icon::Package).show(ui) {
             self.editor.show_changes();
+        }
+        if MenuRow::new("Live account", "Live account").icon(Icon::Players)
+            .does("Opens this site's sign-in in a new tab. Ick here uses the account it has").show(ui)
+        {
+            self.editor.live_account();
         }
         gated_item(ui, "Console", "Console");
         menu::rule(ui);

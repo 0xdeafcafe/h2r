@@ -9,6 +9,7 @@ use tags::{PixelFormat, repo::TagKey};
 
 use super::{App, Traits, View};
 use crate::app::map_pack::Picture;
+pub(crate) use crate::app::package_share::provenance_has_halo;
 use crate::asset_maker::references::{
     Draft, MAX_REFERENCES, Media, Origin, Output, Part, Reference, Role, Run, Send, Target, access,
 };
@@ -1047,10 +1048,6 @@ pub(crate) fn read_reference(path: &Path) -> Result<Vec<u8>, String> {
         return Err("The reference is too large".into());
     }
     Ok(bytes)
-}
-
-pub(crate) fn provenance_has_halo(bytes: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(bytes).is_ok_and(|v| v["made_from_halo_picture"] == true)
 }
 
 fn made_from_halo(path: &Path) -> bool {

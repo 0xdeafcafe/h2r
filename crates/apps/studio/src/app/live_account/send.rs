@@ -9,16 +9,15 @@ use std::time::Duration;
 
 use content::disc_mark::{self, Way};
 use live_hle::account_setup::{self, LocalEntry};
-use live_proto::hopper::map_variants::{EntryVariant, Table, VariantsDoc};
+use live_proto::hopper::map_variants::VariantsDoc;
 use live_proto::hopper::{FULL_HOPPER_QUERY, HALO_2_HOPPER_FILE};
 use live_proto::packages::{
-    self, PACKAGE_PUBLISHED, PACKAGE_WORDS_SET, PackageAnswer, PackageDocument, PackageId, PackageList,
-    PackageSummary, Words,
+    self, PACKAGE_PUBLISHED, PACKAGE_WORDS_SET, PackageAnswer, PackageId, PackageList, PackageSummary, Words,
 };
 use live_proto::{HALO_2_TITLE_ID, lxm};
 use serde::{Deserialize, Serialize};
 
-use crate::app::package_share::Part;
+use super::shapes::{Hoppers, PLAYLISTS_MOVED, Publish, Published, Replaced, Served};
 
 /// How long to wait when Live says to slow down. It takes a burst of 20
 /// uploads, then one every two seconds.
@@ -27,64 +26,6 @@ const SLOW_DOWN: Duration = Duration::from_millis(2500);
 const TRIES: u32 = 20;
 
 const UNREADABLE: &str = "Live answered something unreadable";
-
-/// A package ready to go: the document Live signs in, and every file it
-/// names with its bytes.
-#[derive(Clone, Debug)]
-pub struct Publish {
-    pub document: PackageDocument,
-    pub files: Vec<(String, Vec<u8>)>,
-}
-
-impl Publish {
-    pub(super) fn check_disc(&self, way: Way) -> Result<(), String> {
-        let files = self.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
-        disc_mark::check_package(&self.document.manifest, files, way).map_err(|why| why.to_string())
-    }
-}
-
-/// A package Live took.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Published {
-    /// Its `PackageId` on Live.
-    pub package_id: String,
-    pub name: String,
-    /// Whether this share published it (else the same package was there).
-    pub created: bool,
-    /// The parts of what it says of itself that went, when only those did.
-    pub words: Vec<Part>,
-}
-
-/// The playlists as Live serves them.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Served {
-    /// The whole file, Map Pack entries and all.
-    pub bytes: Vec<u8>,
-    /// The Forge map variants its entries play, which the file can't hold.
-    pub table: Table,
-}
-
-impl Served {
-    /// The file's SHA-256: which playlists these are.
-    pub fn hash(&self) -> String {
-        content_hash::Sha256::of(&self.bytes).to_string()
-    }
-}
-
-/// Playlists Live took.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Replaced {
-    /// What Live served until then, to put back.
-    pub before: Served,
-    /// Why the file is served without its entries' map variants, when only
-    /// that second step was refused.
-    pub variants: Result<(), String>,
-}
-
-/// [`super::LiveClient::replace_playlists`]'s words when the file Live
-/// serves is not the one that was looked at.
-pub const PLAYLISTS_MOVED: &str =
-    "The playlists on Live changed since you read them. Read them again to see what this replaces";
 
 /// Asks until Live stops saying to slow down.
 fn patient<T>(
@@ -217,36 +158,6 @@ pub(super) fn one(entry: &LocalEntry, id: &PackageId) -> Result<Option<PackageAn
     }
 }
 
-/// The part of `GET /v1/titles/{title}/hopper` that is not in the file.
-#[derive(Deserialize)]
-struct Hoppers {
-    hoppers: Vec<Hopper>,
-}
-
-#[derive(Deserialize)]
-struct Hopper {
-    index: usize,
-    records: Vec<Entry>,
-}
-
-#[derive(Deserialize)]
-struct Entry {
-    #[serde(default)]
-    map_variant: Option<EntryVariant>,
-}
-
-fn table_of(doc: Hoppers) -> Table {
-    let mut out = Table::new();
-    for h in doc.hoppers {
-        for (j, r) in h.records.into_iter().enumerate() {
-            if let Some(v) = r.map_variant {
-                out.insert((h.index, j), v.map_id);
-            }
-        }
-    }
-    out
-}
-
 fn playlists_with(live: &Caller) -> Result<Served, String> {
     use std::io::Read;
     // Without the query the server leaves out the entries on Map Pack maps,
@@ -258,7 +169,7 @@ fn playlists_with(live: &Caller) -> Result<Served, String> {
     if bytes.len() as u64 > most {
         return Err(UNREADABLE.to_owned());
     }
-    let table = table_of(read(live.get(&format!("titles/{HALO_2_TITLE_ID}/hopper"))?)?);
+    let table = read::<Hoppers>(live.get(&format!("titles/{HALO_2_TITLE_ID}/hopper"))?)?.table();
     Ok(Served { bytes, table })
 }
 
@@ -317,18 +228,5 @@ mod tests {
         let gone = || Box::new(ureq::Error::Status(410, ureq::Response::new(410, "Gone", "").unwrap()));
         assert!(patient(|_| (), || { asked += 1; Err::<(), _>(gone()) }).is_err());
         assert_eq!(asked, 1);
-    }
-
-    #[test]
-    fn the_entries_map_variants_are_read_by_playlist_and_place() {
-        let id = "ab".repeat(32);
-        let doc = serde_json::json!({"hoppers": [
-            {"index": 0, "records": [{"id": 1}]},
-            {"index": 3, "records": [{"id": 1}, {"id": 2, "map_variant": {
-                "map_id": id, "id": "v", "name": "Castle", "base_map": "midship", "available": true}}]},
-        ], "position": 4});
-        let table = table_of(serde_json::from_value(doc).unwrap());
-        assert_eq!(table.keys().copied().collect::<Vec<_>>(), [(3, 1)]);
-        assert_eq!(table[&(3, 1)].to_string(), id);
     }
 }

@@ -18,7 +18,7 @@ use super::files::Files;
 use super::made::Built;
 use super::restart::Workspace;
 use super::shell::{Cut, Tone, Unsaved};
-use super::start::{FilmHeard, Lay, Start};
+use super::start::{FilmHeard, Lay, LiveHeard, Start};
 use crate::app::environment::level_docs;
 use crate::app::game_setup::{Saved as Setup, SetupAction};
 use crate::app::material::MaterialAction;
@@ -571,6 +571,15 @@ impl Editor {
     /// What the page's encoder says of a film's video.
     pub fn film_heard(&mut self, what: FilmHeard) {
         self.app.film_video_heard(what);
+    }
+
+    pub fn live_heard(&mut self, what: LiveHeard) {
+        self.app.live_heard(what);
+    }
+
+    /// Where the site signs in to Live and out of it.
+    pub fn live_account(&mut self) {
+        self.app.dispatch(Action::Live(crate::app::live_account::LiveAction::Menu));
     }
 
     /// New motion capture, in front. A recording that runs goes on.

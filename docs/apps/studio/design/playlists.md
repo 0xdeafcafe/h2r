@@ -2,7 +2,7 @@
 
 Status: Built. The 16 playlists Xbox Live finds matches for: what each one
 plays, how many play it, and serving them on Live.
-Code: `crates/apps/studio/src/ui/screens/playlists/` (`Playlists`), `crates/apps/studio/src/app/playlist_live.rs` (`PlaylistLive`), `crates/apps/studio/src/app/playlist_edit.rs` (`PlaylistEdit`), `crates/apps/studio/src/app/playlist_save.rs`, `crates/apps/studio/src/app/browser/playlists.rs`, `crates/apps/studio/src/app/live_account/send.rs` (`playlists`, `replace_playlists`), `crates/apps/studio/src/api/playlists.rs`, `crates/tools/hopper-edit/src/` (`HopperSession`, `players`).
+Code: `crates/apps/studio/src/ui/screens/playlists/` (`Playlists`), `crates/apps/studio/src/app/playlist_live.rs` (`PlaylistLive`), `crates/apps/studio/src/app/playlist_edit.rs` (`PlaylistEdit`), `crates/apps/studio/src/app/playlist_save.rs`, `crates/apps/studio/src/app/browser/playlists.rs`, `crates/apps/studio/src/app/playlist_live/` (each build's calls), `crates/apps/studio/src/app/live_account/send.rs` (`playlists`, `replace_playlists`), `crates/apps/studio/src/api/playlists.rs`, `crates/tools/hopper-edit/src/` (`HopperSession`, `players`).
 Tests: `crates/apps/studio/src/ui/screens/playlists/tests.rs`, `crates/apps/studio/src/app/playlist_live_tests.rs`, `crates/apps/studio/src/api/tests/playlists_tests.rs`, `crates/tools/hopper-edit/src/players.rs`.
 Switch: none.
 
@@ -98,12 +98,14 @@ so. Opening Live's playlists over unsaved ones asks first.
 
 ## In the browser
 
-The page is the same one, open to anyone, with no Live
+The page is the same one, open to anyone. Live's own playlists are an admin's,
+by the account the site has signed in
 ([Playlists in the browser](../../studio-web/web-editor.md#playlists)).
 
 | Part | The browser's |
 |---|---|
-| On Live now, and Live comparison | Say "Not in the browser" |
+| On Live now | Off unless an admin is signed in on the site, and says why |
+| Live comparison | The same for an admin. The ones a publish replaced are kept in the browser. For anyone else it says who can, with **Sign in** |
 | Export | **Download**: the file, and beside it one of the Forge maps it plays |
 | A file | Its Forge maps are opened after it, from their own file |
 | Level | Its picture is read from the disc that is open |

@@ -24,6 +24,7 @@ import { endFilm, filmFile, filmFrame, startFilm, stopFilm } from "./filmVideo";
 import type { FilmAsk } from "./filmCodec";
 import { cameras, keepVideo, startBody, stopBody, tookBody, type BodyAsk, type BodyHeard } from "./bodyCamera";
 import { keep, kept as keptFiles } from "./kept";
+import { live, onSignIn, pageEnv, SIGN_IN, type LiveAsk } from "./liveDesk";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { stopLists, tagLists } from "./tagLists";
@@ -429,6 +430,18 @@ function takeVideo(file: File) {
   heard({ state: "picked", name: file.name });
 }
 
+/** Asks Live for Studio: `text` is the ask's number, a space and the ask. */
+async function askLive(text: string, bytes: Uint8Array) {
+  const at = text.indexOf(" ");
+  const turn = Number(text.slice(0, at));
+  try {
+    const answer = await live(pageEnv(), JSON.parse(text.slice(at + 1)) as LiveAsk, bytes, (n) => push({ kind: "live", state: "sent", turn, n }));
+    push({ kind: "live", state: "answer", turn, ...answer });
+  } catch (e) {
+    push({ kind: "live", state: "failed", turn, why: (e as Error).message ?? String(e) });
+  }
+}
+
 /** A plain file input, where the browser has no File System Access API. */
 function input(accept: string, folder: boolean): Promise<File[]> {
   return new Promise((ok) => {
@@ -611,6 +624,12 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "bodyStop":
       stopBody();
       break;
+    case "live":
+      await askLive(text, bytes ?? new Uint8Array());
+      break;
+    case "signIn":
+      if (!window.open(SIGN_IN, "_blank")) throw new Error("The browser did not open a tab for the sign-in. Allow pop-ups for this site, or open the dashboard yourself.");
+      break;
     case "forgetMade":
       await forget(text);
       break;
@@ -738,6 +757,7 @@ export function install(canvas: HTMLElement) {
   };
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
+  onSignIn(() => push({ kind: "live", state: "changed" }));
   window.addEventListener("pagehide", () => {
     if (!nextWorkspace) return;
     try {

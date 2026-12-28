@@ -97,6 +97,10 @@ pub enum Ask {
     ForgetMade(String),
     /// What the video of a short film has for the page's encoder.
     Film(FilmAsk),
+    /// What Live is asked for, as the account the site has signed in.
+    Live(LiveAsk),
+    /// Open the site's sign-in in a tab of its own.
+    SignIn,
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }
@@ -130,6 +134,30 @@ pub enum FilmHeard {
     /// The video is whole, and this tab has it.
     Done { name: String, bytes: u64 },
     Failed(String),
+}
+
+/// Something for Live, which the page signs (`web/src/halo2/studio/liveDesk.ts`,
+/// `LiveAsk`). The key stays with the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveAsk {
+    /// Its answer has the same number.
+    pub turn: u32,
+    /// What it is, as JSON.
+    pub ask: String,
+    /// The files that go with it, one after another.
+    pub bytes: Vec<u8>,
+}
+
+/// What the page says of Live.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LiveHeard {
+    /// The answer as JSON, with the bytes of a file when it is one.
+    Answer { turn: u32, json: String, bytes: Vec<u8> },
+    /// Live has this many files of a share.
+    Sent { turn: u32, n: usize },
+    Failed { turn: u32, why: String },
+    /// Someone signed in to the site or out of it.
+    Changed,
 }
 
 /// What the page says of the camera or the video of motion capture

@@ -362,6 +362,10 @@ impl Editor {
 
     pub fn film_heard(&mut self, _what: super::start::FilmHeard) {}
 
+    pub fn live_heard(&mut self, _what: super::start::LiveHeard) {}
+
+    pub fn live_account(&mut self) {}
+
     pub fn new_mocap(&mut self) {}
 
     pub fn mocap_in_front(&self) -> bool {
