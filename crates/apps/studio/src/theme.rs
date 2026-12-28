@@ -14,6 +14,7 @@
 //! the pieces over native-only types left out, so much of it goes unused
 //! there.
 #![cfg_attr(not(feature = "native"), allow(dead_code))]
+use crate::ui::kit::words;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 
@@ -1683,7 +1684,7 @@ pub(crate) fn gap_after_item(ui: &Ui, gap: f32) {
 /// list or form (the variant, playlist, HUD and texture tools).
 pub fn bold_text(ui: &Ui, fonts: &Fonts, text: &str) {
     let _bold = ui.push_font(fonts.bold);
-    ui.text(text);
+    words::body(ui, text);
 }
 
 /// A heading shared by inspectors and library sections, the section gap
@@ -1691,7 +1692,7 @@ pub fn bold_text(ui: &Ui, fonts: &Fonts, text: &str) {
 pub fn section(ui: &Ui, label: impl AsRef<str>) {
     section_gap(ui);
     let _bold = BOLD_FONT.with(|font| font.get()).map(|font| ui.push_font(font));
-    ui.text(label.as_ref());
+    words::body(ui, label.as_ref());
 }
 
 /// The scrolling body of a panel that pins rows above it (a filter, a row
@@ -2562,7 +2563,7 @@ pub const RAIL_BG: [f32; 4] = CHROME;
 /// Caption-size text in [`DIM`] on the current line.
 pub fn caption_label(ui: &Ui, text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
-    ui.text_colored(DIM, text);
+    words::coloured(ui, DIM, text);
 }
 
 /// A tab at rest, and the 2 pt [`ACCENT`] edge along the top of the one
@@ -2765,7 +2766,7 @@ pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
     let right = x + ui.content_region_avail()[0] - reserve;
     {
         let _medium = MEDIUM_FONT.with(Cell::get).map(|font| ui.push_font(font));
-        ui.text_colored(DIM, label);
+        words::coloured(ui, DIM, label);
     }
     let end = ui.item_rect_max()[0] + 8.0;
     if end < right {
@@ -2865,20 +2866,20 @@ pub(crate) const RIBBON_INKS: [[f32; 4]; 4] = [
 /// A title: SemiBold 16.
 pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.title);
-    ui.text(text);
+    words::body(ui, text);
 }
 
 /// A caption: 12 pt, dim unless `colour` is given.
 pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     let _font = ui.push_font(fonts.caption);
-    ui.text_colored(colour.unwrap_or(DIM), text);
+    words::coloured(ui, colour.unwrap_or(DIM), text);
 }
 
 /// A hero line: Home's name and the Agent's setup only
 /// (one per screen).
 pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.hero);
-    ui.text(text);
+    words::body(ui, text);
 }
 
 /// Push the icons font ([`Fonts::icons`]) at `size` while the token
@@ -2951,7 +2952,7 @@ pub fn table_head(ui: &Ui, right: &[usize]) {
         if right.contains(&column) {
             cell_right_coloured(ui, name, DIM);
         } else {
-            ui.text_colored(DIM, name);
+            words::coloured(ui, DIM, name);
         }
     }
 }
@@ -2967,7 +2968,7 @@ pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
     if room > width {
         ui.set_cursor_pos_x(ui.cursor_pos()[0] + room - width);
     }
-    ui.text_colored(colour, text);
+    words::coloured(ui, colour, text);
 }
 
 /// The popup look pushed while it lives: the overlay fill, the overlay

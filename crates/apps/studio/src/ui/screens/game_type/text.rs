@@ -310,10 +310,10 @@ fn hover(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, byte: usize) {
         {
             let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
             for (text, colour, _) in &problems {
-                ui.text_colored(*colour, text);
+                crate::ui::kit::words::coloured(ui, *colour, text);
             }
             if problems.iter().any(|p| p.2) {
-                ui.text_disabled("Cmd+. for quick fixes");
+                crate::ui::kit::words::muted(ui, "Cmd+. for quick fixes");
             }
         }
         if !problems.is_empty() && !blocks.is_empty() {

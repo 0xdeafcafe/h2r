@@ -157,7 +157,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     }
     tips::says(ui, "With gravity, a nudge onto a surface steeper than this is refused");
     ui.same_line();
-    ui.text_disabled("\u{b0}");
+    crate::ui::kit::words::muted(ui, "\u{b0}");
 
     crate::ui::kit::menu::rich::menu_group(ui, "Random turn on create", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);

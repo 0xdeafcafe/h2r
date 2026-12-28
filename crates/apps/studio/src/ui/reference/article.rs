@@ -8,6 +8,7 @@
 //! [`words`] and [`wrap`] are the layout, free of the UI so a test can run
 //! them over invented spans.
 
+use crate::ui::kit::words;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -135,7 +136,7 @@ fn draw_words(ui: &Ui, fonts: &Fonts, words: &[Word], click: &mut Option<String>
                 (None, _) if w.code => theme::DIM,
                 _ => theme::TEXT,
             };
-            ui.text_colored(colour, &w.text);
+            words::coloured(ui, colour, &w.text);
             let Some(slug) = &w.link else { continue };
             if ui.is_item_hovered() {
                 ui.set_mouse_cursor(Some(MouseCursor::Hand));
@@ -236,7 +237,7 @@ impl ArticleUi {
         theme::caption(ui, fonts, &subtitle(a), None);
         if !a.summary.is_empty() {
             let _wrap = ui.push_text_wrap_pos(0.0);
-            ui.text_disabled(&a.summary);
+            words::muted(ui, &a.summary);
         }
         ui.spacing();
         let title_of = |s: &str| v.titles.get(s).cloned();
@@ -332,7 +333,7 @@ fn draw_blocks(
             }
             Block::Code(text) => {
                 let _font = ui.push_font(fonts.code);
-                ui.text_colored(theme::DIM, text);
+                words::coloured(ui, theme::DIM, text);
                 ui.spacing();
             }
             Block::Rule => ui.separator(),
@@ -346,7 +347,7 @@ fn see_also(ui: &Ui, label: &str, id: &str, rows: &[Linked], open: &mut Option<S
         return;
     }
     if rows.is_empty() {
-        ui.text_disabled("None");
+        words::muted(ui, "None");
     }
     for l in rows {
         if !l.resolved {
@@ -366,7 +367,7 @@ fn cards(ui: &Ui, v: &View, open: &mut Option<String>) {
         return;
     }
     if v.cards.is_empty() {
-        ui.text_disabled("The article cites no card");
+        words::muted(ui, "The article cites no card");
     }
     for (id, found) in &v.cards {
         match found {
@@ -386,7 +387,7 @@ fn sources(ui: &Ui, a: &Article) {
         return;
     }
     if a.sources.is_empty() {
-        ui.text_disabled("The article cites no source");
+        words::muted(ui, "The article cites no source");
     }
     for s in &a.sources {
         let by = [s.author.as_str(), s.date.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");

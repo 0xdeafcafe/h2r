@@ -6,6 +6,7 @@
 //! panel's Accept writes the look (`App::look_accept`) once every outline is
 //! confirmed. Every button is a [`LookAction`]: only the window gives these.
 
+use crate::ui::kit::words;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -45,7 +46,7 @@ impl LookUi {
 
     fn show(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, key: &str, path: &Path, height: f32) {
         let Some(pic) = self.get(path) else {
-            ui.text_colored(theme::ERROR, format!("{} does not read", path.display()));
+            words::coloured(ui, theme::ERROR, format!("{} does not read", path.display()));
             return;
         };
         let size = [pic.width as f32 * height / pic.height.max(1) as f32, height];
@@ -54,7 +55,7 @@ impl LookUi {
                 crate::ui::kit::tile::media_image(ui, tex, size);
             }
             None => {
-                ui.text_disabled("(no picture)");
+                words::muted(ui, "(no picture)");
             }
         }
     }
@@ -64,13 +65,13 @@ impl LookUi {
 /// every outline confirmed and the proposal neither accepted nor dropped.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>) -> bool {
     let Some(p) = app.look.proposal(id).cloned() else {
-        ui.text_disabled("This look is not in this session: generate it again (look.generate).");
+        words::muted(ui, "This look is not in this session: generate it again (look.generate).");
         return false;
     };
     let v = p.json();
     theme::section(ui, "Look");
-    ui.text_disabled(format!("{} · set {} · {}", p.map, p.set, p.state()));
-    ui.text_disabled("Painting · before · after, from the key's pinned camera");
+    words::muted(ui, format!("{} · set {} · {}", p.map, p.set, p.state()));
+    words::muted(ui, "Painting · before · after, from the key's pinned camera");
     st.show(ui, gpu, &format!("look/{id}/painting"), &p.painting, HEIGHT);
     ui.same_line();
     st.show(ui, gpu, &format!("look/{id}/before"), &p.before, HEIGHT);
@@ -79,7 +80,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
     theme::section(ui, "Patch");
     let rows = v["patch"].as_array().cloned().unwrap_or_default();
     if rows.is_empty() {
-        ui.text_disabled("No change: the look writes only its file and receipt.");
+        words::muted(ui, "No change: the look writes only its file and receipt.");
     }
     // A material is a name; a mood's sun or fill is its fields.
     let value = |v: &serde_json::Value| match v {
@@ -88,7 +89,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         other => other.to_string(),
     };
     for c in &rows {
-        ui.text(format!(
+        words::body(ui, format!(
             "{}: {} to {}",
             c["address"].as_str().unwrap_or_default(),
             value(&c["before"]),
@@ -96,14 +97,14 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         ));
     }
     for c in v["conflicts"].as_array().into_iter().flatten() {
-        ui.text_colored(
+        words::coloured(ui,
             theme::WARN,
             format!("Kept {}: {}", c["address"].as_str().unwrap_or_default(), c["why"].as_str().unwrap_or_default()),
         );
     }
     theme::section(ui, "Repaints");
     for i in v["impacts"].as_array().into_iter().flatten() {
-        ui.text_disabled(format!(
+        words::muted(ui, format!(
             "{} {}: {} to {} · {} face(s), {} hidden",
             i["brush"].as_str().unwrap_or_default(),
             i["role"].as_str().unwrap_or_default(),
@@ -117,7 +118,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
     if !skipped.is_empty() {
         theme::section(ui, "Skipped regions");
         for s in &skipped {
-            ui.text_wrapped(format!(
+            words::wrapped(ui, format!(
                 "{} {}: {}",
                 s["brush"].as_str().unwrap_or_default(),
                 s["role"].as_str().unwrap_or_default(),
@@ -126,14 +127,14 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         }
     }
     theme::section(ui, "Outlines");
-    ui.text_wrapped("Green outline pixels match the painting, red do not. Confirm each outline sits on the surface it names.");
+    words::wrapped(ui, "Green outline pixels match the painting, red do not. Confirm each outline sits on the surface it names.");
     let open = p.receipt.is_none() && !p.discarded;
     for slot in &p.confirm {
         ui.separator();
-        ui.text(slot);
+        words::body(ui, slot);
         match p.outlines.get(slot) {
             Some(path) => st.show(ui, gpu, &format!("look/{id}/outline/{slot}"), path, HEIGHT),
-            None => ui.text_disabled("A manual swatch: its polygon was drawn on the painting."),
+            None => words::muted(ui, "A manual swatch: its polygon was drawn on the painting."),
         }
         let mut on = p.confirmed.contains(slot);
         let d = theme::off_if(ui, !open, "This proposal is already accepted or discarded");
@@ -145,7 +146,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
     ui.separator();
     let left = p.unconfirmed().len();
     if left > 0 && open {
-        ui.text_colored(theme::WARN, format!("{left} outline(s) to confirm before Accept."));
+        words::warning(ui, format!("{left} outline(s) to confirm before Accept."));
     }
     open && left == 0
 }

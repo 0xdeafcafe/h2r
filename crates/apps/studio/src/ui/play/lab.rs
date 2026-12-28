@@ -1,6 +1,7 @@
 //! Local games and **Pair over lab** in the Game link popup
 //! (docs/apps/studio/game-view.md, "Pair over lab").
 
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
@@ -96,10 +97,10 @@ impl super::PlayUi {
         if view.paired {
             theme::group_header(ui, if view.over_lab { "Paired over lab" } else { "Connected game" });
             if let Some(address) = self.play.endpoint() {
-                ui.text_wrapped(address.to_string());
+                words::wrapped(ui, address.to_string());
             }
             if self.play.lab_read_only() {
-                ui.text_colored(theme::DIM, "Player · read only");
+                words::coloured(ui, theme::DIM, "Player · read only");
             }
             if tips::told(ui, crate::ui::kit::button::Button::from_label("Disconnect game##lab-disconnect", crate::ui::kit::button::ButtonKind::Secondary).show(ui), "Lets go of the game on the other Mac. It keeps running") {
                 self.play.request(Request::Unpair);
@@ -181,7 +182,7 @@ impl super::PlayUi {
                 || game.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
                 |pid| format!("PID {pid}"),
             );
-            ui.text(format!("{map} · {identity}"));
+            words::body(ui, format!("{map} · {identity}"));
             if clicked {
                 let endpoint = game.endpoint();
                 self.play.request(Request::Pair(endpoint));

@@ -86,7 +86,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
             }
         });
         if groups.is_empty() {
-            ui.text_disabled("Nothing matches");
+            crate::ui::kit::words::muted(ui, "Nothing matches");
         }
         if picked {
             ui.close_current_popup();
@@ -190,7 +190,7 @@ fn applies_to(ui: &Ui, app: &App, draft: &mut NewTagDraft) {
         crate::ui::kit::words::note(ui, &format!("Applies to {}", draft.scope.label()), None);
         return;
     }
-    ui.text_disabled("Applies to");
+    crate::ui::kit::words::muted(ui, "Applies to");
     let labels: Vec<String> = choices.iter().map(NewTagScope::choice_label).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let at = choices.iter().position(|c| *c == draft.scope).unwrap_or(0);

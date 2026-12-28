@@ -25,6 +25,7 @@
 //! the level's own picture ever shows after it: nothing of an earlier map
 //! is held behind it.
 
+use crate::ui::kit::words;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
@@ -284,9 +285,9 @@ fn card(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) -> Option<Act> {
     let act = actions(ui, s);
     let context = context_line(s.phase, s.map, s.run);
     if compact {
-        ui.text_disabled(theme::fit(ui, &context, width));
+        words::muted(ui, theme::fit(ui, &context, width));
     } else {
-        ui.text_disabled(context);
+        words::muted(ui, context);
     }
     technical(ui, s);
     act
@@ -317,10 +318,10 @@ fn why(ui: &Ui, text: &str, compact: bool, width: f32) {
     let text = &*text;
     let (shown, _) = clip_reason(text);
     if compact {
-        ui.text(theme::fit(ui, &shown, width));
+        words::body(ui, theme::fit(ui, &shown, width));
         tips::says(ui, &shown);
     } else {
-        ui.text(&shown);
+        words::body(ui, &shown);
     }
 }
 
@@ -340,7 +341,7 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
         title(ui, theme::ERROR, "Live World couldn't start");
         why(ui, older_sentence(&reason), compact, width);
         if !compact {
-            ui.text_disabled(h2_settings::REBUILD);
+            words::muted(ui, h2_settings::REBUILD);
         }
         return;
     }
@@ -348,7 +349,7 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
         Recovery::None => {}
         Recovery::Building(b) => {
             title(ui, theme::TEXT, &format!("Building {} into {}\u{2026}", b.package, b.level));
-            ui.text_disabled(format!("{} so far. The game starts with it.", rec::seconds(b.elapsed)));
+            words::muted(ui, format!("{} so far. The game starts with it.", rec::seconds(b.elapsed)));
         }
         Recovery::Starting(st) => {
             starting(ui, st, compact);
@@ -368,15 +369,15 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
             }
             why(ui, &format!("Last attempt: {last}"), compact, width);
             if *slow {
-                ui.text_colored(theme::WARN, format!("No game has started after {}.", rec::seconds(*elapsed)));
+                words::warning(ui, format!("No game has started after {}.", rec::seconds(*elapsed)));
             } else {
-                ui.text_disabled(format!("{} so far", rec::seconds(*elapsed)));
+                words::muted(ui, format!("{} so far", rec::seconds(*elapsed)));
             }
         }
         Recovery::Restarting { why: w, restarts, max, backoff, due_in } => {
             title(ui, theme::WARN, "The game stopped. Restarting\u{2026}");
             why(ui, w, compact, width);
-            ui.text_disabled(format!(
+            words::muted(ui, format!(
                 "Restart {restarts} of {max}, {} after the exit; starting in {}.",
                 rec::seconds(*backoff),
                 rec::seconds(*due_in),
@@ -386,7 +387,7 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
             title(ui, theme::WARN, "The link to the game dropped");
             why(ui, w, compact, width);
             let game = if s.own_game { "ick's game is still running" } else { "The game may still be running" };
-            ui.text_disabled(format!(
+            words::muted(ui, format!(
                 "{game}. Reconnecting for {}; ick gives up in {}.",
                 rec::seconds(*elapsed),
                 rec::seconds(*gives_up_in),
@@ -396,12 +397,12 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
             title(ui, theme::TEXT, "Waiting for the game…");
             why(ui, w, compact, width);
             let busy = load.as_deref().map_or_else(|| "The game answers but is busy".to_owned(), |l| format!("The game is loading its level: {l}"));
-            ui.text_disabled(format!("{busy}. Waiting {}; the live view resumes by itself.", rec::seconds(*elapsed)));
+            words::muted(ui, format!("{busy}. Waiting {}; the live view resumes by itself.", rec::seconds(*elapsed)));
         }
         Recovery::Lost { why: w } => {
             title(ui, theme::ERROR, "The live view was lost");
             why(ui, w, compact, width);
-            ui.text_disabled(if s.own_game {
+            words::muted(ui, if s.own_game {
                 "ick's game is still running; its link was given up."
             } else {
                 "The link was given up; the game may still be running."
@@ -414,12 +415,12 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
         Recovery::LoadFailed { why: w } => {
             title(ui, theme::ERROR, "The level didn't load");
             why(ui, w, compact, width);
-            ui.text_disabled("The game is still running, on its menu.");
+            words::muted(ui, "The game is still running, on its menu.");
         }
         Recovery::Crashed(c) => crashed_head(ui, c, compact, width),
         Recovery::Stopped => {
             title(ui, theme::TEXT, "The live view is stopped");
-            ui.text_disabled("It stays stopped until you start it.");
+            words::muted(ui, "It stays stopped until you start it.");
         }
     }
 }
@@ -432,9 +433,9 @@ fn starting(ui: &Ui, s: &Starting, compact: bool) {
     };
     if compact {
         // A short pane: the step under way and the time so far.
-        ui.text_disabled(format!("{} \u{b7} {}", load(s.step), rec::seconds(s.elapsed)));
+        words::muted(ui, format!("{} \u{b7} {}", load(s.step), rec::seconds(s.elapsed)));
     } else {
-        ui.text_disabled(format!("{} so far", rec::seconds(s.elapsed)));
+        words::muted(ui, format!("{} so far", rec::seconds(s.elapsed)));
         for step in Step::ALL {
             let state = rec::step_state(step, s.step);
             let colour = match state {
@@ -446,7 +447,7 @@ fn starting(ui: &Ui, s: &Starting, compact: bool) {
         }
     }
     if let Some(slow) = &s.slow {
-        ui.text_colored(theme::WARN, format!("This is taking longer than usual: waiting for {slow}."));
+        words::warning(ui, format!("This is taking longer than usual: waiting for {slow}."));
     }
 }
 
@@ -630,7 +631,7 @@ fn crashed_head(ui: &Ui, c: &Crashed, compact: bool, width: f32) {
         meta.push(format!("restarted {} of {} times on its own; it is not restarted again", c.restarts, exit::MAX_RESTARTS));
     }
     if !meta.is_empty() {
-        ui.text_disabled(meta.join(" \u{b7} "));
+        words::muted(ui, meta.join(" \u{b7} "));
     }
 }
 
@@ -670,31 +671,31 @@ fn technical(ui: &Ui, s: &Screen<'_>) {
         return;
     }
     if let Some(r) = whole {
-        ui.text_colored(theme::DIM, r);
+        words::coloured(ui, theme::DIM, r);
     }
     if let Some(f) = first_line {
         let id = f.run.as_ref().map(|r| format!(" (run {})", r.id)).unwrap_or_default();
-        ui.text_colored(theme::DIM, format!("First failure{id}: {}", f.why));
+        words::coloured(ui, theme::DIM, format!("First failure{id}: {}", f.why));
     }
     if !tail.is_empty() {
-        ui.text_disabled("The log's last lines");
+        words::muted(ui, "The log's last lines");
         for l in &tail[tail.len().saturating_sub(TAIL_SHOWN)..] {
-            ui.text_colored(theme::DIM, l);
+            words::coloured(ui, theme::DIM, l);
         }
     }
     if let Some(report) = report {
         ui.spacing();
         let name = report.path.file_name().map_or_else(|| report.path.display().to_string(), |n| n.to_string_lossy().into_owned());
-        ui.text_disabled(match &report.exception {
+        words::muted(ui, match &report.exception {
             Some(e) => format!("Crash report {name}: {e}"),
             None => format!("Crash report {name}"),
         });
         for f in report.frames.iter().take(FRAMES_SHOWN) {
-            ui.text_colored(theme::DIM, f);
+            words::coloured(ui, theme::DIM, f);
         }
     }
     if let Some(log) = log {
-        ui.text_disabled(format!("The game's log: {}", log.display()));
+        words::muted(ui, format!("The game's log: {}", log.display()));
     }
 }
 

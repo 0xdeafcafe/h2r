@@ -630,7 +630,7 @@ pub(crate) fn drag_source(ui: &Ui, label: &str, payload: impl FnOnce() -> Payloa
     let Some(tip) = ui.drag_drop_source_config(DRAG).begin() else {
         return;
     };
-    ui.text(label);
+    crate::ui::kit::words::body(ui, label);
     tip.end();
     with(|s| {
         if s.drag.is_none() {

@@ -10,6 +10,7 @@
 //! paintings into the package (`App::concept_accept`). Every button is a
 //! [`ConceptAction`]: only the window gives these.
 
+use crate::ui::kit::words;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -50,7 +51,7 @@ impl ConceptUi {
 
     fn show(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, key: &str, path: &Path) {
         let Some(pic) = self.get(path) else {
-            ui.text_colored(theme::ERROR, format!("{} does not read", path.display()));
+            words::coloured(ui, theme::ERROR, format!("{} does not read", path.display()));
             return;
         };
         let size = [pic.width as f32 * HEIGHT / pic.height.max(1) as f32, HEIGHT];
@@ -59,7 +60,7 @@ impl ConceptUi {
                 crate::ui::kit::tile::media_image(ui, tex, size);
             }
             None => {
-                ui.text_disabled("(no picture)");
+                words::muted(ui, "(no picture)");
             }
         }
     }
@@ -78,12 +79,12 @@ pub(super) fn draw(
     app.concepts.poll();
     let pending = budget::pending(&app.ai.root());
     let Some(set) = app.concepts.set(id) else {
-        ui.text_disabled("This set is not in this session: an accepted set is read back with concept.result.");
+        words::muted(ui, "This set is not in this session: an accepted set is read back with concept.result.");
         return false;
     };
     let e = &set.estimate;
     theme::section(ui, "Concepts");
-    ui.text_disabled(format!(
+    words::muted(ui, format!(
         "{} · {} · {} · {} views × {}",
         e.map,
         e.source,
@@ -92,7 +93,7 @@ pub(super) fn draw(
         e.candidates
     ));
     if e.briefing.unbriefed() {
-        ui.text_colored(theme::WARN, "Unbriefed: no approved reference card steered these paintings.");
+        words::warning(ui, "Unbriefed: no approved reference card steered these paintings.");
     }
     let key_view = set.key.as_deref().and_then(|k| k.split_once('/')).map(|(v, _)| v.to_owned());
     let samples = e.samples();
@@ -101,16 +102,16 @@ pub(super) fn draw(
     if let Some(table) = Table::plain(ui, format!("##concept-board-{id}"), columns, [0.0; 2]) {
         table.row(0.0);
         table.next_cell();
-        ui.text_disabled("View · clay");
+        words::muted(ui, "View · clay");
         for s in &samples {
             table.next_cell();
-            ui.text_disabled(s);
+            words::muted(ui, s);
         }
         for v in &e.views {
             table.row(0.0);
             table.next_cell();
             let pick = set.picks.get(&v.name);
-            ui.text(match (key_view.as_deref() == Some(v.name.as_str()), pick) {
+            words::body(ui, match (key_view.as_deref() == Some(v.name.as_str()), pick) {
                 (true, _) => format!("{} (key)", v.name),
                 (false, Some(p)) => format!("{} (pick {})", v.name, p.split_once('/').map_or(p.as_str(), |(_, s)| s)),
                 (false, None) => v.name.clone(),
@@ -121,7 +122,7 @@ pub(super) fn draw(
                 let at = cell.address();
                 let is_key = set.key.as_deref() == Some(at.as_str());
                 let is_pick = pick == Some(&at);
-                ui.text(format!(
+                words::body(ui, format!(
                     "{}{}",
                     cell.state.name(),
                     if is_key {
@@ -142,12 +143,12 @@ pub(super) fn draw(
                     }));
                 }
                 if let Some(why) = &cell.reason {
-                    ui.text_wrapped(crate::plain::shown(why));
+                    words::wrapped(ui, crate::plain::shown(why));
                 }
                 if cell.billing == Some("unknown") {
                     let dispatch = set.dispatch_id(&at);
                     settled.push(dispatch.clone());
-                    ui.text_colored(theme::WARN, "Billing unknown: was this call billed?");
+                    words::warning(ui, "Billing unknown: was this call billed?");
                     if tips::told(ui, crate::ui::kit::button::Button::from_label(&format!("Charged##concept-charged-{at}"), crate::ui::kit::button::ButtonKind::Secondary).show(ui), "Counts this call's price against the budget: the provider did bill it") {
                         actions.push(Action::Concept(ConceptAction::Settle {
                             dispatch: dispatch.clone(),
@@ -162,7 +163,7 @@ pub(super) fn draw(
                 let Some(made) = &cell.made else { continue };
                 st.show(ui, gpu, &format!("concepts/{id}/{at}"), &made.painting);
                 let a = &made.adherence;
-                ui.text_disabled(match a.score {
+                words::muted(ui, match a.score {
                     Some(s) => format!("Adherence {s:.2} ({:.2}/{:.2})", a.source_matched, a.painting_matched),
                     None => a.why.clone().unwrap_or_default(),
                 });
@@ -213,7 +214,7 @@ pub(super) fn draw(
     if !others.is_empty() {
         theme::section(ui, "Paid holds to settle");
         for r in others {
-            ui.text(format!("{} · {} · ${:.3} held", r.id, r.provider, r.usd));
+            words::body(ui, format!("{} · {} · ${:.3} held", r.id, r.provider, r.usd));
             if tips::told(ui, crate::ui::kit::button::Button::from_label(&format!("Charged##concept-hold-charged-{}", r.id), crate::ui::kit::button::ButtonKind::Secondary).show(ui), "Counts this call's price against the budget: the provider did bill it") {
                 actions.push(Action::Concept(ConceptAction::Settle { dispatch: r.id.clone(), outcome: Outcome::Charged }));
             }
@@ -226,7 +227,7 @@ pub(super) fn draw(
     ui.separator();
     let kept = set.cells.iter().filter(|c| c.kept).count();
     let picks: Vec<&str> = set.picks.values().map(String::as_str).collect();
-    ui.text_disabled(match &set.key {
+    words::muted(ui, match &set.key {
         Some(k) if picks.is_empty() => format!("Kept {kept} · Key: {k}. Accept writes them into the package."),
         Some(k) => format!("Kept {kept} · Key: {k} · Picks: {}. Accept writes them into the package.", picks.join(", ")),
         None => format!("Kept {kept} · no key. Accept saves the set without a key."),

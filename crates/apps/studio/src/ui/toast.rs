@@ -56,6 +56,6 @@ pub fn draw(ui: &Ui) {
     crate::ui::kit::anchored::toast_window(ui, "##studio-toast", flags)
         .build(|| {
             let _face = theme::panel_face(ui);
-            ui.text(&text);
+            crate::ui::kit::words::body(ui, &text);
         });
 }

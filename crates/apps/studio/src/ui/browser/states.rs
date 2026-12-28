@@ -7,11 +7,11 @@ use crate::ui::kit::feedback::{self, Level};
 
 /// Nothing to show here, and why.
 pub(super) fn empty(ui: &Ui, what: &str) {
-    ui.text_wrapped(what);
+    crate::ui::kit::words::wrapped(ui, what);
 }
 
 pub(super) fn loading_step(ui: &Ui, step: &str) {
-    ui.text_disabled(step);
+    crate::ui::kit::words::muted(ui, step);
 }
 
 /// `what` failed, for the reason `raw`.

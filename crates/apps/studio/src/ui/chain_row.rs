@@ -1,6 +1,7 @@
 //! The level picker the toolbar's Open tool opens, and the peek card over a
 //! place the editor has been (docs/apps/studio/frame.md, "The chain").
 
+use crate::ui::kit::words;
 use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 
 use crate::app::App;
@@ -210,7 +211,7 @@ enum Pick {
 /// map, is said under it and stays to be corrected ([`source_problem`]).
 fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
     if let Some(folder) = app.content_folder() {
-        ui.text_disabled(format!("Disc folder \u{b7} {}", folder.display()));
+        words::muted(ui, format!("Disc folder \u{b7} {}", folder.display()));
     }
     let mut pick = None;
     let open_w = crate::ui::kit::button::button_width(ui, "Open");
@@ -521,22 +522,22 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
     crate::ui::kit::anchored::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {
             let (glyph, tint) = theme::type_glyph::address(&address);
-            ui.text_colored(tint, glyph);
+            words::coloured(ui, tint, glyph);
             ui.same_line();
-            ui.text(frame::peek_title(&peek));
+            words::body(ui, frame::peek_title(&peek));
             if let Some(path) = peek["path"].as_str() {
-                ui.text_disabled(path);
+                words::muted(ui, path);
             }
             let rows = frame::peek_rows(&peek);
             let left = ui.cursor_pos()[0];
             let column = rows.iter().map(|(label, _)| ui.calc_text_size(label)[0]).fold(0.0, f32::max) + 12.0;
             for (label, value) in &rows {
-                ui.text_disabled(label);
+                words::muted(ui, label);
                 ui.same_line_with_pos(left + column);
-                ui.text(value);
+                words::body(ui, value);
             }
             ui.separator();
-            ui.text_disabled("Space or Esc closes");
+            words::muted(ui, "Space or Esc closes");
         });
 }
 

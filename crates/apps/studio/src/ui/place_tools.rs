@@ -7,6 +7,7 @@
 //! (`viewport::place_tools`). `place.scatter` and `place.launcher` run
 //! the same functions.
 
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 use scenario_edit::{BlockKind, Role};
 
@@ -138,16 +139,16 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     // The area: drawn on the level, or one of the map's own.
     match tool.kind {
         AreaKind::Box | AreaKind::Circle => {
-            ui.text_disabled(if tool.region.is_some() { "Drag on the level to draw it again" } else { "Drag on the level to draw it" });
+            words::muted(ui, if tool.region.is_some() { "Drag on the level to draw it again" } else { "Drag on the level to draw it" });
         }
         AreaKind::Brush => {
             let bar = ValueBar { label: "Brush", lo: 0.25, hi: 25.0, decimals: 2, unit: "wu" };
             tips::told(ui, crate::ui::kit::number::value_bar(ui, "scatter-brush", &mut tool.brush.radius, WIDE_BAR, bar), "How far the brush reaches from its centre");
-            ui.text_disabled("Paint on the level; Esc drops the stroke");
+            words::muted(ui, "Paint on the level; Esc drops the stroke");
             // Things given to the brush are laid in place of the item below.
             let things = tool.brush.pieces.len();
             if things > 0 {
-                ui.text_disabled(format!("It lays {things} things from the palettes"));
+                words::muted(ui, format!("It lays {things} things from the palettes"));
                 ui.same_line();
                 if crate::ui::kit::button::action(ui, "One thing", "scatter-brush-one") {
                     tool.brush.pieces.clear();
@@ -163,7 +164,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
             };
             let n = source_count(app, tool.kind);
             if n == 0 {
-                ui.text_disabled(none);
+                words::muted(ui, none);
             } else {
                 let mut i = tool.source.min(n - 1) as u32;
                 if tips::told(ui, crate::ui::kit::adjust::count_bar(ui, "scatter-source", noun, &mut i, 0, (n - 1) as u32, BAR), format!("Which {} of the level to fill, by its number", noun.to_lowercase())) {
@@ -265,7 +266,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     let refusal = app.scatter_item_refusal(&item);
     if brush {
         if let Some(why) = refusal.filter(|_| app.place_tools.scatter.brush.pieces.is_empty()) {
-            ui.text_disabled(why);
+            words::muted(ui, why);
         }
         reroll_button(ui, app);
         return;
@@ -275,9 +276,9 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         None => (Vec::new(), None),
     };
     match (&refusal, app.place_tools.scatter.region.is_some(), &short) {
-        (Some(why), _, _) => ui.text_disabled(why),
-        (None, false, _) => ui.text_disabled("Draw or pick an area"),
-        (None, true, Some(s)) => ui.text_disabled(s),
+        (Some(why), _, _) => words::muted(ui, why),
+        (None, false, _) => words::muted(ui, "Draw or pick an area"),
+        (None, true, Some(s)) => words::muted(ui, s),
         (None, true, None) => {}
     }
     let off = match (&refusal, points.is_empty()) {
@@ -333,7 +334,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
     let info = match app.launcher_info(block, index) {
         Ok(info) => info,
         Err(e) => {
-            ui.text_disabled(e);
+            words::muted(ui, e);
             return;
         }
     };
@@ -351,7 +352,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
             fact(ui, &mut first, Mark::Font(icon::ZAP), &push, theme::ACCENT, &tip);
         }
         _ => {
-            ui.text_disabled(info.speed_refusal().unwrap_or("no physics model"));
+            words::muted(ui, info.speed_refusal().unwrap_or("no physics model"));
         }
     }
     if info.shared > 0 {
@@ -401,7 +402,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
     app.place_tools.launcher = tool;
 
     let (Some(target), true) = (tool.target, mine) else {
-        ui.text_disabled("No target yet");
+        words::muted(ui, "No target yet");
         return;
     };
     let plan = app.desk().launcher_plan(info.position, info.ypr[0], target, tool.apex, tool.axis, launch::GRAVITY);
@@ -425,7 +426,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
                 None => fact(ui, &mut first, Mark::Font(icon::CHECK), "Clear", theme::OK, "The arc is clear of the level"),
             }
         }
-        Err(e) => ui.text_disabled(e),
+        Err(e) => words::muted(ui, e),
     }
     let Ok(plan) = plan else { return };
     if tips::told(ui, crate::ui::kit::button::Button::from_label("Aim launcher##launcher-apply", ButtonKind::Primary).show(ui), "Sets the launcher's push so a player lands on the target") {

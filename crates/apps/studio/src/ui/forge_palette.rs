@@ -1,4 +1,5 @@
 //! Click a palette row, then a surface in the editor or the paired Forge game.
+use crate::ui::kit::words;
 use crate::ui::kit::tips;
 use dear_imgui_rs::{Key, ListClipper, Ui};
 use forge_doc::TagKey;
@@ -130,14 +131,14 @@ impl Palette {
                 "Place {} on a surface",
                 row["label"].as_str().unwrap_or("item")
             );
-            ui.text(crate::ui::kit::overlay::fit_text(ui, &line, width));
-            ui.text_disabled(host_shell::words::say("Cmd-click to repeat · Esc to cancel"));
+            words::body(ui, crate::ui::kit::overlay::fit_text(ui, &line, width));
+            words::muted(ui, host_shell::words::say("Cmd-click to repeat · Esc to cancel"));
             if !ui.is_popup_open(save) && ui.is_key_pressed(Key::Escape) {
                 app.forge_variants.armed = None
             }
         }
         if app.loaded_map() != Some(open.map.as_str()) {
-            ui.text_wrapped(format!("Load {} to place items on its surfaces.", open.map));
+            words::wrapped(ui, format!("Load {} to place items on its surfaces.", open.map));
         }
         let mut changed = crate::ui::kit::field::Search::new("forge-palette-search", "Search the palette", width).show(ui, &mut self.query, &mut false).0;
         crate::ui::kit::bar::action_group(ui, |group| {
@@ -182,12 +183,12 @@ impl Palette {
             crate::ui::kit::words::note(ui, problem_summary(&problems), Some(theme::WARN));
             if crate::ui::kit::disclosure::fold(ui, "Details###forge-palette-problems", false) {
                 for problem in &problems {
-                    ui.text_wrapped(problem);
+                    words::wrapped(ui, problem);
                 }
             }
         }
         let rows = &self.matches;
-        ui.text_disabled(format!("{} items", rows.len()));
+        words::muted(ui, format!("{} items", rows.len()));
         if rows.is_empty() {
             crate::ui::states::empty(ui, "Nothing in the palette matches");
         }

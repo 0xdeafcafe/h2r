@@ -1,4 +1,5 @@
 //! The native editor for a weapon's authored first-person VR pose.
+use crate::ui::kit::words;
 use std::cell::Cell;
 
 use crate::{theme::{self, icon}, ui::kit::number::ValueBar};
@@ -77,9 +78,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
         }
         if preview_blocked.is_none() {
             match play.grip.outcome() {
-                Outcome::Sent => ui.text_disabled("Sending contact\u{2026}"),
-                Outcome::Applied(_) => ui.text_disabled("Contact applied"),
-                Outcome::Refused(why) => ui.text_wrapped(crate::plain::shown(why)),
+                Outcome::Sent => words::muted(ui, "Sending contact\u{2026}"),
+                Outcome::Applied(_) => words::muted(ui, "Contact applied"),
+                Outcome::Refused(why) => words::wrapped(ui, crate::plain::shown(why)),
                 Outcome::Local(_) => {}
             }
         }
@@ -119,7 +120,7 @@ fn commands(
     if let Some(why) = blocked {
         ui.same_line();
         ui.align_text_to_frame_padding();
-        ui.text_disabled(why);
+        words::muted(ui, why);
     }
 }
 
@@ -138,7 +139,7 @@ fn support(ui: &Ui, draft: &mut VrGripDoc) -> bool {
     }
     tips::says(ui, "The left hand steadies the weapon at the foregrip");
     let Some(support) = &mut draft.grip.support else {
-        ui.text_disabled("One hand: the weapon is held by the contact alone");
+        words::muted(ui, "One hand: the weapon is held by the contact alone");
         return active;
     };
     active |= cm_row(ui, "grip-palm", "Idle palm", &mut support.retail_palm);
@@ -183,7 +184,7 @@ fn barrel(ui: &Ui, draft: &mut VrGripDoc) -> bool {
 /// hidden while its controller is untracked.
 fn arms(ui: &Ui, draft: &mut VrGripDoc) {
     for (label, id, arm) in [("Right arm", "grip-arm-right", &mut draft.arms.right), ("Left arm", "grip-arm-left", &mut draft.arms.left)] {
-        ui.text_colored(theme::DIM, label);
+        words::coloured(ui, theme::DIM, label);
         let at = ARMS.iter().position(|a| *a == *arm).unwrap_or(0);
         if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &["Rigid", "Hidden", "Untracked"], &["Always draws the arm, held to the gun", "Never draws the arm", "Draws the arm, but not while its controller is lost"], id, at) {
             *arm = ARMS[i];
@@ -198,7 +199,7 @@ const ARMS: [VrGripArm; 3] = [VrGripArm::Rigid, VrGripArm::Hide, VrGripArm::Hide
 /// centimetres under a caption: their span, shared, widens when a value
 /// outgrows it. Whether a bar is held.
 fn cm_row(ui: &Ui, id: &str, caption: &str, position: &mut [f32; 3]) -> bool {
-    ui.text_colored(theme::DIM, caption);
+    words::coloured(ui, theme::DIM, caption);
     let cm = position.map(|value| value * CM_PER_UNIT);
     let half = cm.iter().map(|v| super::props::window(*v, 25.0)).fold(0.0, f32::max);
     let width = ((ui.content_region_avail()[0] - 8.0) / 3.0).clamp(48.0, 96.0);
@@ -246,15 +247,15 @@ fn stage(ui: &Ui, app: &mut App, play: &Play, view: &GripView) {
         app.bench_stage.view = VIEWS[i];
     }
     if let Some(why) = &view.note {
-        ui.text_disabled(why);
+        words::muted(ui, why);
     }
     if let Some(why) = &view.error {
-        ui.text_wrapped(crate::plain::shown(why));
+        words::wrapped(ui, crate::plain::shown(why));
     }
     if let Some((_, _, id, size)) = &view.shown {
         let width = ui.content_region_avail()[0].clamp(160.0, size[0] as f32);
         ui.image(id.texture_id(), [width, width * size[1] as f32 / size[0] as f32]);
-        ui.text_disabled("Side (left) and top (right). Trigger hand in blue, support palm in green, shoulder in purple.");
+        words::muted(ui, "Side (left) and top (right). Trigger hand in blue, support palm in green, shoulder in purple.");
     }
 }
 

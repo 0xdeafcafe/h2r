@@ -4,6 +4,7 @@
 //! Replace says what goes and that it can come back
 //! (`structure::overwrite_warning`).
 
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
@@ -35,11 +36,11 @@ pub fn draw(ui: &Ui, app: &mut App) {
     };
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 420.0));
     if ask.new_map {
-        ui.text(format!("{name} can start a new map, or replace the structure of {package}."));
+        words::body(ui, format!("{name} can start a new map, or replace the structure of {package}."));
     } else {
-        ui.text(format!("Replace the structure of {package} with {name}?"));
+        words::body(ui, format!("Replace the structure of {package} with {name}?"));
     }
-    ui.text_colored(theme::WARN, overwrite_warning(&package));
+    words::warning(ui, overwrite_warning(&package));
     drop(wrap);
     ui.spacing();
     let new_off = app.import_mesh_off();

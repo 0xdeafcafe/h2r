@@ -161,7 +161,7 @@ impl New {
             scroll(ui, "##rules-new-source", [(w - LIST_W - space::WORD).max(1.0), room], || {
                 let _mono = theme::push_code(ui);
                 let text = src.lines().take(SHOWN).collect::<Vec<_>>().join("\n");
-                ui.text_colored(t::LABEL, text);
+                crate::ui::kit::words::coloured(ui, t::LABEL, text);
             });
             end_at(ui, [x, y + room + space::WORD]);
             let foot = menu::dialog_foot(ui, "rules-new", "Create", false, None);

@@ -3,6 +3,7 @@
 //! Solo on each pass and op and a Reset for all of them. The rows come from
 //! `play::render_passes::rows`; the switches are the game's private view
 //! overrides and change no package.
+use crate::ui::kit::words;
 use crate::ui::kit::tips;
 use std::time::Instant;
 
@@ -29,16 +30,16 @@ pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
             play.render_pass_reset();
         }
         ui.same_line();
-        ui.text_disabled(crate::app::frame::plural(held.len(), "override", "overrides"));
+        words::muted(ui, crate::app::frame::plural(held.len(), "override", "overrides"));
         tips::says(ui, held.join(", "));
         ui.separator();
     }
     if let Some(why) = play.render_passes.refusal.clone() {
         let _c = ui.push_style_color(StyleColor::Text, theme::WARN);
-        ui.text_wrapped(crate::plain::shown(&why));
+        words::wrapped(ui, crate::plain::shown(&why));
     }
     let Some(answer) = play.render_passes.answer.clone() else {
-        ui.text_disabled(play.render_passes.note.as_deref().unwrap_or("Waiting for the game's next frame"));
+        words::muted(ui, play.render_passes.note.as_deref().unwrap_or("Waiting for the game's next frame"));
         return;
     };
     let mut set: Option<(String, &'static str)> = None;
@@ -59,7 +60,7 @@ fn row(ui: &Ui, r: &Row) -> Option<(String, &'static str)> {
     ui.indent_by(r.depth as f32 * 12.0);
     let mut pressed = None;
     match r.kind {
-        RowKind::Heading => ui.text_disabled(&r.label),
+        RowKind::Heading => words::muted(ui, &r.label),
         RowKind::Group | RowKind::Op => {
             let skipped = r.effective == "skipped";
             let label = match r.eye {
@@ -68,16 +69,16 @@ fn row(ui: &Ui, r: &Row) -> Option<(String, &'static str)> {
             };
             if skipped {
                 let _c = ui.push_style_color(StyleColor::Text, theme::WARN);
-                ui.text(&label);
+                words::body(ui, &label);
             } else {
-                ui.text(&label);
+                words::body(ui, &label);
             }
             if let Some(why) = &r.reason {
                 tips::says(ui, why);
             }
             if r.mandatory {
                 ui.same_line();
-                ui.text_disabled("mandatory");
+                words::muted(ui, "mandatory");
             }
             if r.settable() {
                 for (mode, text) in [("off", "Off"), ("solo", "Solo")] {

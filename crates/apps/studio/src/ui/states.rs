@@ -127,7 +127,7 @@ pub fn help(ui: &Ui, id: &str, text: &str) {
     }
     if let Some(_popup) = crate::ui::kit::popup_anchor::begin_popup_below(ui, &popup) {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + HELP_WIDTH);
-        ui.text(text);
+        crate::ui::kit::words::body(ui, text);
     }
 }
 

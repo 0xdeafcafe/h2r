@@ -188,7 +188,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
 
 /// A leading glyph for a text heading or path.
 pub fn lead(ui: &Ui, (shape, colour): Glyph) {
-    ui.text_colored(colour, shape);
+    crate::ui::kit::words::coloured(ui, colour, shape);
     ui.same_line_with_spacing(0.0, 4.0);
 }
 

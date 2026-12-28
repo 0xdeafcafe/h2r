@@ -34,6 +34,7 @@
 //!
 //! The window is one scrolling body. The waveform has a height of its own;
 //! it never takes the leftover height.
+use crate::ui::kit::words;
 use std::sync::Arc;
 
 use dear_imgui_rs::{MouseButton, Ui};
@@ -278,7 +279,7 @@ fn new_line(ui: &Ui, app: &mut App, tag: &str) {
 fn reading(ui: &Ui, map: &str, ms: u64) {
     super::states::loading_step(ui, &format!("Reading the sound from {map} ({:.1} s)", ms as f64 / 1000.0));
     theme::section_gap(ui);
-    ui.text_disabled("[0.0]  …");
+    words::muted(ui, "[0.0]  …");
     theme::section_gap(ui);
     let width = ui.content_region_avail()[0].max(64.0);
     Band::Editor.show(ui, &[], [width, WAVE_HEIGHT]);
@@ -310,7 +311,7 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
     crate::ui::kit::words::note(ui, &format!("Read from {}, read only: open that map to edit this sound", sound.map), None);
     theme::section_gap(ui);
     if sound.takes.is_empty() {
-        ui.text_disabled("This sound has no permutations");
+        words::muted(ui, "This sound has no permutations");
         return;
     }
     let state = app.sound_state();
@@ -345,7 +346,7 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
                 }
                 ui.same_line();
                 ui.align_text_to_frame_padding();
-                ui.text_disabled(format!(
+                words::muted(ui, format!(
                     "{head}  {}   {} Hz, {} channel{}",
                     clock(clip.duration_ms()),
                     clip.rate,
@@ -356,7 +357,7 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
                 Band::Editor.show(ui, peaks, [width, WAVE_HEIGHT]);
             }
             Err(why) => {
-                ui.text_colored(theme::WARN, format!("{} {head}  {why}", icon::ALERT));
+                words::warning(ui, format!("{} {head}  {why}", icon::ALERT));
             }
         }
     }
@@ -375,10 +376,10 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     };
     let package = asset.package.clone();
     let index = asset.id.rsplit(':').next().and_then(|s| s.parse::<usize>().ok());
-    ui.text(format!("{} Hz · {} channels · {}", clip.rate, clip.channels, clock(clip.duration_ms())));
+    words::body(ui, format!("{} Hz · {} channels · {}", clip.rate, clip.channels, clock(clip.duration_ms())));
     let width = ui.content_region_avail()[0].max(1.0);
     Band::Editor.show(ui, peaks, [width, WAVE_HEIGHT]);
-    ui.text_disabled("Source waveform · playback includes saved edits");
+    words::muted(ui, "Source waveform · playback includes saved edits");
     let (play, looping, stop, tracks) = crate::ui::kit::bar::action_group(ui, |row| {
         let play = tips::told(row.ui(), row.primary_action_off("Play draft", "draft-play", None), "Plays the sound as it is with your edits, from its start");
         let looping = tips::told(row.ui(), row.action_off("Loop draft", "draft-loop", None), "Plays it over and over until you press Stop");
@@ -614,7 +615,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
                 table.next_cell();
                 ui.align_text_to_frame_padding();
                 let shown = crate::ui::kit::overlay::fit_text(ui, why, ui.content_region_avail()[0]);
-                ui.text_colored(theme::WARN, &shown);
+                words::warning(ui, &shown);
                 tips::says(ui, why);
             }
         }
@@ -622,7 +623,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
         table.next_cell();
         ui.align_text_to_frame_padding();
         if let Some(tip) = &c.clipped {
-            ui.text_colored(theme::WARN, format!("{} Clipped", icon::ALERT));
+            words::warning(ui, format!("{} Clipped", icon::ALERT));
             tips::says(ui, tip);
         }
         if gains {
@@ -632,7 +633,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
         if voiced {
             table.next_cell();
             ui.align_text_to_frame_padding();
-            ui.text_disabled(c.mouth.as_deref().unwrap_or(""));
+            words::muted(ui, c.mouth.as_deref().unwrap_or(""));
         }
     }
     picked
@@ -720,7 +721,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
     let clip = match st.clip.as_ref().map(|c| &c.1) {
         Some(Ok(clip)) => Some(clip.clone()),
         Some(Err(e)) => {
-            ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
+            words::warning(ui, format!("{} {e}", icon::ALERT));
             if tips::told(ui, crate::ui::kit::button::action(ui, "Try again", "sound-clip"), "Reads the sound from the map again") {
                 st.clip = None;
             }
@@ -795,11 +796,11 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
         // The rate and channels are among the facts above.
         let status = format!("{} / {}", clock(position), clock(duration));
         crate::ui::kit::bar::same_line_with_room(ui, ui.calc_text_size(&status)[0]);
-        ui.text_disabled(status);
+        words::muted(ui, status);
         if let Some((a, b)) = st.selection {
             let selected = format!("selected {} to {}", clock(a), clock(b));
             crate::ui::kit::bar::same_line_with_room(ui, ui.calc_text_size(&selected)[0]);
-            ui.text_disabled(selected);
+            words::muted(ui, selected);
             crate::ui::kit::bar::same_line_if_fits(ui, "Clear");
             if tips::told(ui, crate::ui::kit::button::action(ui, "Clear", "sound-sel-clear"), "Lets go of the part picked on the wave") {
                 st.selection = None;

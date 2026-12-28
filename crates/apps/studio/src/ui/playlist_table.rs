@@ -22,8 +22,8 @@ pub fn draw(ui: &Ui, app: &mut App) {
         return;
     };
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 420.0));
-    ui.text(&ask.why);
-    ui.text_colored(theme::WARN, "Saving replaces that file with the map variants the entries have here.");
+    crate::ui::kit::words::body(ui, &ask.why);
+    crate::ui::kit::words::warning(ui, "Saving replaces that file with the map variants the entries have here.");
     drop(wrap);
     ui.spacing();
     let cancel = Button::from_label("Cancel###playlist-table-cancel", ButtonKind::Ghost)

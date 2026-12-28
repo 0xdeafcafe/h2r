@@ -11,6 +11,7 @@
 //! (`game_view::play_input`), and only while this window has the focus
 //! (`GameWindow::feeds`).
 
+use crate::ui::kit::words;
 use std::time::Instant;
 
 use dear_imgui_rs::{Condition, Ui, WindowFlags};
@@ -59,7 +60,7 @@ impl GameWindowUi {
         let still = game_view::intentionally_still(app, play);
         self.picture.retain_feed(app.pairing.picture.as_ref(), gpu);
         let Some(picture) = app.pairing.picture.as_mut() else {
-            ui.text_disabled("Start a game to see its picture (F5).");
+            words::muted(ui, "Start a game to see its picture (F5).");
             return;
         };
         picture.show(now);
@@ -67,11 +68,11 @@ impl GameWindowUi {
         let stats = picture.stats(now);
         match &stats.state {
             State::Failed(why) => {
-                ui.text_wrapped(format!("The game's picture did not open: {}", crate::plain::said(why)));
+                words::wrapped(ui, format!("The game's picture did not open: {}", crate::plain::said(why)));
                 return;
             }
             State::Connecting => {
-                ui.text_disabled("Opening the game's picture...");
+                words::muted(ui, "Opening the game's picture...");
                 return;
             }
             _ => {}
@@ -80,7 +81,7 @@ impl GameWindowUi {
         let frame = picture.frame().map(|f| (f.width, f.height));
         let (line, _) = self.picture.frame_line(picture.serial(), &stats, still, play.game_load(), now);
         let (Some(texture), Some((w, h))) = (texture, frame) else {
-            ui.text_disabled("Waiting for the game's first frame...");
+            words::muted(ui, "Waiting for the game's first frame...");
             return;
         };
         // The picture's aspect, as large as fits above the status line,
@@ -105,7 +106,7 @@ impl GameWindowUi {
             app.pairing.input.request_release();
         }
         if !line.is_empty() {
-            ui.text_disabled(line);
+            words::muted(ui, line);
         }
     }
 }

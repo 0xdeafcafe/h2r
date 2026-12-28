@@ -25,12 +25,12 @@ pub(super) fn draw(
             super::campaign_evolved_scan::inspector(ui, app, &scan, &asset);
         } else {
             theme::group_header(ui, &name);
-            ui.text_wrapped("This source was replaced. Reopen its container to inspect the asset again.");
+            crate::ui::kit::words::wrapped(ui, "This source was replaced. Reopen its container to inspect the asset again.");
         }
         return;
     }
     match &source.view {
-        SourceView::Tag(yaml) => ui.text_wrapped(yaml),
+        SourceView::Tag(yaml) => crate::ui::kit::words::wrapped(ui, yaml),
         SourceView::Sound { .. } => super::sound::source(ui, app, doc),
         SourceView::Model(mesh) => model_view(ui, mesh),
         SourceView::VrGrip(_) => super::vr_grip::draw(ui, app, doc, actions, play, grip),

@@ -5,6 +5,7 @@
 //! ("Save and close" over one row), which Enter runs.
 //! Drawn inside the open unsaved-changes popup.
 
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 
 use crate::app::pending_edits::{PendingEdit, PendingList};
@@ -57,12 +58,12 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let width = crate::ui::kit::dialog::dialog_width(ui, 460.0);
     let n = list.edits.len();
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    ui.text(format!("{n} unsaved edit{} would be lost by {what}.", if n == 1 { "" } else { "s" }));
-    ui.text_disabled("Save writes a row here; Review opens it in its editor.");
+    words::body(ui, format!("{n} unsaved edit{} would be lost by {what}.", if n == 1 { "" } else { "s" }));
+    words::muted(ui, "Save writes a row here; Review opens it in its editor.");
     // What this list's saves already wrote: Cancel does not take a written
     // file back, so the list says so.
     for receipt in &list.saved {
-        ui.text_colored(theme::OK, format!("{} Saved {receipt}", theme::icon::CHECK));
+        words::coloured(ui, theme::OK, format!("{} Saved {receipt}", theme::icon::CHECK));
     }
     drop(wrap);
     let notes = list.edits.iter().filter(|e| list.failure(e).is_some() || list.review_failure(e).is_some()).count();
@@ -78,7 +79,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
             let buttons = theme::caption_width(ui, "Review") + if saves { save_w } else { 0.0 };
             let room = width - buttons - 32.0;
             ui.align_text_to_frame_padding();
-            ui.text(crate::ui::kit::overlay::fit_text(ui, label, room.max(40.0)));
+            words::body(ui, crate::ui::kit::overlay::fit_text(ui, label, room.max(40.0)));
             if ui.is_item_hovered() {
                 ui.tooltip_text(label);
             }

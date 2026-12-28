@@ -7,6 +7,7 @@
 //! against proposed, its review, and the owner's Roll back, One undo step
 //! and End. Accept stays in the Review panel.
 
+use crate::ui::kit::words;
 use std::cell::RefCell;
 
 use dear_imgui_rs::Ui;
@@ -97,7 +98,7 @@ pub(super) fn button(
         };
         let full = chip(view);
         let shown = chip_width.map(|w| crate::ui::kit::overlay::fit_text(ui, &full, w));
-        ui.text_colored(colour, shown.as_deref().unwrap_or(&full));
+        words::coloured(ui, colour, shown.as_deref().unwrap_or(&full));
         if ui.is_item_clicked() {
             open = true;
         }
@@ -126,13 +127,13 @@ pub(super) fn button(
         };
         for (i, line) in lines(&opened).iter().enumerate() {
             if i == 0 {
-                ui.text(line);
+                words::body(ui, line);
             } else {
-                ui.text_colored(theme::DIM, line);
+                words::coloured(ui, theme::DIM, line);
             }
         }
         if subject.as_ref() != Some(&opened) {
-            ui.text_colored(
+            words::coloured(ui,
                 theme::WARN,
                 match &subject {
                     Some(now) => format!("Stale: {} is in front now", now.subject.label()),
@@ -151,7 +152,7 @@ pub(super) fn button(
         let sent_ask = ask(&opened, subject.as_ref(), &draft.request);
         let sent = tips::told(ui, crate::ui::kit::button::action_off(ui, "Send", &format!("{id}-send"), sent_ask.as_ref().err().copied()), "Asks the assistant to make the change to what is named above");
         ui.same_line();
-        ui.text_colored(theme::DIM, "It stages the change here and leaves it for your review");
+        words::coloured(ui, theme::DIM, "It stages the change here and leaves it for your review");
         if (sent || entered)
             && let Ok(ask) = sent_ask
         {
@@ -165,7 +166,7 @@ pub(super) fn button(
 /// The request as the box shows it: original against proposed, notes,
 /// and the owner's buttons. Accept is the Review panel's.
 fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
-    ui.text(format!("Agent request #{} · {}", view.id, view.phase.label()));
+    words::body(ui, format!("Agent request #{} · {}", view.id, view.phase.label()));
     if let Some((review, state)) = view.review {
         ui.same_line();
         let colour = match state {
@@ -173,33 +174,33 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
             Verdict::Pending => theme::WARN,
             _ => theme::DIM,
         };
-        ui.text_colored(colour, format!("review {review}: {}", state.label()));
+        words::coloured(ui, colour, format!("review {review}: {}", state.label()));
     }
-    ui.text_colored(theme::DIM, format!("\u{201c}{}\u{201d}", view.request));
+    words::coloured(ui, theme::DIM, format!("\u{201c}{}\u{201d}", view.request));
     if view.changes.is_empty() {
         let line = match view.calls {
             0 => "Nothing staged yet".to_owned(),
             n => format!("{n} edits by the assistant"),
         };
-        ui.text_colored(theme::DIM, line);
+        words::coloured(ui, theme::DIM, line);
     } else {
-        ui.text_colored(theme::DIM, "Field · original -> proposed");
+        words::coloured(ui, theme::DIM, "Field · original -> proposed");
         for c in view.changes.iter().take(SHOWN_CHANGES) {
-            ui.text(&c.path);
+            words::body(ui, &c.path);
             ui.same_line();
-            ui.text_colored(theme::DIM, &c.original);
+            words::coloured(ui, theme::DIM, &c.original);
             ui.same_line();
-            ui.text("->");
+            words::body(ui, "->");
             ui.same_line();
-            ui.text_colored(theme::OK, &c.proposed);
+            words::coloured(ui, theme::OK, &c.proposed);
         }
         let more = view.changes.len().saturating_sub(SHOWN_CHANGES) + view.more;
         if more > 0 {
-            ui.text_colored(theme::DIM, format!("and {more} more"));
+            words::coloured(ui, theme::DIM, format!("and {more} more"));
         }
     }
     for note in &view.notes {
-        ui.text_colored(theme::WARN, note);
+        words::warning(ui, note);
     }
     if let Some((review, _)) = view.review {
         if crate::ui::kit::button::action_off(ui, "Open review", &format!("{id}-review"), None) {

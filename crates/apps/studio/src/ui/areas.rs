@@ -100,7 +100,7 @@ pub(super) fn bsp_list(ui: &Ui, app: &mut App, viewport: &mut ViewportView, acti
     let list = app.scenario_bsps();
     let mut rows = rendered_rows(&list, &groups, &app.areas.rendered);
     if !rows.is_empty() {
-        ui.text_disabled(app.areas.rendered.status_line());
+        crate::ui::kit::words::muted(ui, app.areas.rendered.status_line());
         if app.loaded_halo1().is_none() {
             rows.push(MenuRow::Rule);
             rows.push(
@@ -129,7 +129,7 @@ pub(super) fn level_details_row(ui: &Ui, app: &mut App) {
     let tip = app.areas.rendered.status_line();
     if let Some(_popup) = crate::ui::kit::menu::rich::menu(ui, &label, "level-details-rendered-bsp", &tip) {
         let groups = app.bsp_groups();
-        ui.text_disabled(&tip);
+        crate::ui::kit::words::muted(ui, &tip);
         match crate::ui::kit::menu::rich::rich_rows(ui, &rendered_rows(&list, &groups, &app.areas.rendered), true) {
             Some(Pick::Render(index)) => app.dispatch(Action::Area(AreaAction::Render(index))),
             Some(Pick::Follow(on)) => app.dispatch(Action::Area(AreaAction::Follow(on))),

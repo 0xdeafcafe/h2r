@@ -233,11 +233,11 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
     }
     ui.separator();
     if draft.staged.sandbox != Sandbox::Native {
-        ui.text_wrapped(
+        crate::ui::kit::words::wrapped(ui,
             "A different sandbox needs a clean map and its imported tags. That build uses the level spawn and leaves live map edits off.",
         );
     }
-    ui.text_wrapped("Apply ends this map’s editor game. Live World starts it again.");
+    crate::ui::kit::words::wrapped(ui, "Apply ends this map’s editor game. Live World starts it again.");
     if let Some(why) = &draft.error {
         crate::ui::kit::words::note(ui, why, Some(theme::FAINT));
     }

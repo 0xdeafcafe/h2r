@@ -10,6 +10,7 @@
 //! under `<data>/reference/<disc digest>/<id>/captures/`, drawn from there
 //! and copied nowhere.
 
+use crate::ui::kit::words;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -336,7 +337,7 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
     }
     // The bench beside the list asks for a card while none is open.
     if broken > 0 {
-        ui.text_colored(theme::WARN, format!("{broken} files do not read"));
+        words::warning(ui, format!("{broken} files do not read"));
     }
 }
 
@@ -457,7 +458,7 @@ impl CardUi {
             }
         }
         if let Some(line) = &app.reference.captured {
-            ui.text_disabled(line);
+            words::muted(ui, line);
         }
         let Some(read) = &self.read else { return };
         let Ok(p) = &read.page else { return };
@@ -579,7 +580,7 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
     if !crate::ui::kit::disclosure::fold_count(ui, "Evidence##card-evidence", p.captures.len(), true) {
         return;
     }
-    ui.text_disabled("Local captures stay on this machine");
+    words::muted(ui, "Local captures stay on this machine");
     for e in &p.card.evidence {
         if let Evidence::Local { map, bsp, tags } = e {
             crate::ui::kit::row::facts::kv(ui, "Seen in", &format!("{map}, BSP {bsp}"));
@@ -589,7 +590,7 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
         }
     }
     if p.captures.is_empty() {
-        ui.text_disabled("The card lists no captures");
+        words::muted(ui, "The card lists no captures");
         return;
     }
     for c in &p.captures {
@@ -612,7 +613,7 @@ fn measured(ui: &Ui, p: &Page) {
         return;
     }
     if p.values.is_empty() {
-        ui.text_disabled("The card holds no values");
+        words::muted(ui, "The card holds no values");
         return;
     }
     for v in &p.values {
@@ -628,7 +629,7 @@ fn rules(ui: &Ui, p: &Page) {
         return;
     }
     if !p.card.feels.is_empty() {
-        ui.text_disabled(&p.card.feels);
+        words::muted(ui, &p.card.feels);
     }
     theme::caption_label(ui, "Do");
     for rule in &p.resolved.rules {
@@ -657,7 +658,7 @@ fn sources(ui: &Ui, p: &Page) {
         return;
     }
     if published.is_empty() {
-        ui.text_disabled("The card cites no published source");
+        words::muted(ui, "The card cites no published source");
     }
     for (title, author, url, section, observation) in published {
         let by = [author.as_str(), section.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ");
@@ -666,7 +667,7 @@ fn sources(ui: &Ui, p: &Page) {
             tips::says(ui, theme::fit(ui, url, 520.0));
         }
         if !observation.is_empty() {
-            ui.text_disabled(observation);
+            words::muted(ui, observation);
         }
     }
 }
@@ -684,7 +685,7 @@ fn applications(ui: &Ui, app: &mut App, p: &Page) {
                 app.reference_open(a);
             }
         }
-        None => ui.text_disabled("No application yet: it is tried before the owner approves"),
+        None => words::muted(ui, "No application yet: it is tried before the owner approves"),
     }
 }
 

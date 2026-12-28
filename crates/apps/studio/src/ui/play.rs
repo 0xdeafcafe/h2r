@@ -9,6 +9,7 @@ pub(super) mod possession;
 mod toasts;
 mod waiting;
 
+use crate::ui::kit::words;
 use std::path::PathBuf;
 
 use agent_proto::debug::View;
@@ -339,7 +340,7 @@ impl PlayUi {
                     ["Moves the running game to the map that is open here", "Opens the map the game is on, in place of this one"],
                 ),
             };
-            ui.text(message);
+            words::body(ui, message);
             let choice = if tips::told(ui, crate::ui::kit::button::primary_action_off(ui, &yes, "play-confirm", None), yes_does) {
                 Some(prompt.ask.name())
             } else {
@@ -466,7 +467,7 @@ impl PlayUi {
         self.game_pairing(ui, app, view);
 
         for note in view.notes.iter() {
-            ui.text_wrapped(&note.line);
+            words::wrapped(ui, &note.line);
             if let Some(tip) = &note.tip {
                 tips::says(ui, tip);
             }
@@ -686,13 +687,13 @@ impl PlayUi {
             theme::section(ui, "Preview");
             let state = report["state"].as_str().unwrap_or("running");
             let what = report["what"].as_str().unwrap_or("Preview");
-            ui.text(format!("{what} · {state}"));
+            words::body(ui, format!("{what} · {state}"));
             if let Some(why) = report["why"].as_str() {
-                ui.text_wrapped(crate::plain::shown(why));
+                words::wrapped(ui, crate::plain::shown(why));
             }
             if let Some(warnings) = report["warnings"].as_array() {
                 for warning in warnings.iter().filter_map(serde_json::Value::as_str) {
-                    ui.text_wrapped(warning);
+                    words::wrapped(ui, warning);
                 }
             }
         }
@@ -730,7 +731,7 @@ impl PlayUi {
             for entry in &entries {
                 if entry.group != group {
                     group = entry.group;
-                    ui.text_disabled(group);
+                    words::muted(ui, group);
                 }
                 if crate::ui::kit::row::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == mode) {
                     chosen = Some(entry.mode.clone());
@@ -776,7 +777,7 @@ impl PlayUi {
                 let kind = p
                     .session
                     .map_or("Waiting for session kind", play::session_label);
-                ui.text(format!(
+                words::body(ui, format!(
                     "{} · {} · tick {} · {kind}",
                     at.map.as_deref().unwrap_or("No map yet"),
                     phase_label(at.phase, at.paused),
@@ -789,12 +790,12 @@ impl PlayUi {
                     let counts = app.pairing.counters.as_ref().map_or_else(String::new, |c| {
                         format!(" · {} dropped, {} skipped", c["dropped"], c["skipped"])
                     });
-                    ui.text(format!("{fps:.0} Hz · {ms:.0} ms delay{counts}"));
+                    words::body(ui, format!("{fps:.0} Hz · {ms:.0} ms delay{counts}"));
                 }
                 if let Some(error) = stream.error() {
-                    ui.text_colored(theme::WARN, crate::plain::shown(&error));
+                    words::warning(ui, crate::plain::shown(&error));
                 } else if !view.paused && app.pairing.shown.as_ref().is_some_and(|s| s.stale) {
-                    ui.text_disabled("Waiting for live frames");
+                    words::muted(ui, "Waiting for live frames");
                 }
             }
             let mut live = app.layers.marked(scenario_edit::layers::LayerId::Live);
@@ -806,13 +807,13 @@ impl PlayUi {
             tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest), "Shows the game's last state at once, which is quicker but moves in steps");
             if !p.reload.is_empty() {
                 let blocks: Vec<_> = p.reload.iter().map(|kind| scenario_edit::layout::block(*kind).label.to_lowercase()).collect();
-                ui.text_colored(theme::WARN, format!("Needs Play again: {}", blocks.join(", ")));
+                words::warning(ui, format!("Needs Play again: {}", blocks.join(", ")));
             }
             self.grip(ui, app);
         }
         // The script editor's last reload into this game (ui::rules).
         if let Some((tone, line)) = app.rules.reload_line() {
-            ui.text_colored(theme::reload_colour(tone), line);
+            words::coloured(ui, theme::reload_colour(tone), line);
         }
     }
 
@@ -822,14 +823,14 @@ impl PlayUi {
     fn grip(&mut self, ui: &Ui, app: &mut App) {
         use play::grip::{CM_PER_UNIT, Outcome};
         ui.separator();
-        ui.text("Grip");
+        words::body(ui, "Grip");
         if !self.play.grip.is_open() {
             if tips::told(ui, Button::from_label("Open the shotgun grip", ButtonKind::Secondary).show(ui), "Shows the numbers that say where the shotgun sits in a VR hand") {
                 self.play.request(Request::Grip(play::pair::GripOp::Open(None)));
             }
             return;
         }
-        ui.text_disabled(self.play.grip.weapon().unwrap_or_default());
+        words::muted(ui, self.play.grip.weapon().unwrap_or_default());
         let mut cm = self.play.grip.contact_cm();
         let (mut changed, mut active, mut done) = (false, false, false);
         for (i, axis) in ["Forward", "Left", "Up"].into_iter().enumerate() {
@@ -862,10 +863,10 @@ impl PlayUi {
             }
         }
         match self.play.grip.outcome() {
-            Outcome::Local(why) => ui.text_disabled(format!("Not sent: {}", crate::plain::said(why))),
-            Outcome::Sent => ui.text_disabled("Sent"),
-            Outcome::Applied(generation) => ui.text(format!("In the game: generation {generation}")),
-            Outcome::Refused(why) => ui.text_colored(theme::WARN, crate::plain::shown(why)),
+            Outcome::Local(why) => words::muted(ui, format!("Not sent: {}", crate::plain::said(why))),
+            Outcome::Sent => words::muted(ui, "Sent"),
+            Outcome::Applied(generation) => words::body(ui, format!("In the game: generation {generation}")),
+            Outcome::Refused(why) => words::warning(ui, crate::plain::shown(why)),
         }
     }
 
@@ -908,7 +909,7 @@ impl PlayUi {
             app.rebuild.use_found();
         }
         if let Some(log) = &p.log_path {
-            ui.text_wrapped(format!("Launch log: {}", log.display()));
+            words::wrapped(ui, format!("Launch log: {}", log.display()));
             if let Some(cmd) = &p.last_command {
                 tips::says(ui, cmd);
             }

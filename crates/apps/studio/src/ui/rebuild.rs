@@ -101,10 +101,10 @@ pub(super) fn compare(ui: &Ui, app: &mut App, st: &mut RebuildUi, gpu: &mut Gpu<
     let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
     let max = [width + 2.0 * theme::WINDOW_PADDING[0] + 4.0, ui.main_viewport().work_size()[1]];
     crate::ui::kit::dialog::dialog(ui, POPUP, &mut want, [max[0], 200.0], max, || {
-        ui.text_wrapped(&line);
+        crate::ui::kit::words::wrapped(ui, &line);
         match (st.texture(gpu, &before), st.texture(gpu, &after)) {
             (Some(before), Some(after)) => compare::wipe(ui, "##rebuild-wipe", &mut st.wipe, width, before, after),
-            _ => ui.text_colored(theme::ERROR, "The pictures do not read"),
+            _ => crate::ui::kit::words::coloured(ui, theme::ERROR, "The pictures do not read"),
         }
         false
     });

@@ -1,6 +1,7 @@
 //! The picker of a level's areas (docs/tools/mesh-edit/modeling.md, "Picking
 //! an area"): each BSP's clusters and instanced geometry as a grid of cells.
 
+use crate::ui::kit::words;
 use dear_imgui_rs::{MouseButton, Ui};
 use geometry_edit::areas::{AreaRow, faces_label};
 
@@ -56,9 +57,9 @@ pub(in crate::ui) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<
             crate::ui::kit::tools::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
             tips::says(ui, kind.about());
             ui.same_line();
-            ui.text_disabled(chip);
+            words::muted(ui, chip);
         }
-        None => ui.text_disabled("Click an area here or in the World"),
+        None => words::muted(ui, "Click an area here or in the World"),
     }
     let many = groups.len() > 1;
     let mut hovered = None;
@@ -85,9 +86,9 @@ pub(in crate::ui) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<
             }
             // What the bars measure, said once over the cells.
             if many || !g.instances.is_empty() {
-                ui.text_disabled(format!("{title} \u{b7} bars: faces, against the largest"));
+                words::muted(ui, format!("{title} \u{b7} bars: faces, against the largest"));
             } else {
-                ui.text_disabled("Bars: faces, against the largest");
+                words::muted(ui, "Bars: faces, against the largest");
             }
             let most = rows.iter().map(|r| r.faces).max().unwrap_or(0);
             let fit = (((ui.content_region_avail()[0] + CELL_GAP) / (crate::ui::kit::tile::SIZE_CELL[0] + CELL_GAP)).floor() as usize).max(1);

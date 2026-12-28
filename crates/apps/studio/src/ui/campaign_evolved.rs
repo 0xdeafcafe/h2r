@@ -1,3 +1,4 @@
+use crate::ui::kit::words;
 use dear_imgui_rs::TreeNodeFlags;
 
 use crate::ui::kit::form::layout::fact_row;
@@ -7,7 +8,7 @@ use crate::ui::kit::tips;
 
 /// Draw the read-only Campaign Evolved container inventory.
 pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
-    ui.text_colored(
+    words::coloured(ui,
         theme::WARN,
         format!("{} Campaign Evolved {}: read only", icon::EYE, view.name),
     );
@@ -30,7 +31,7 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
     }
     ui.separator();
     theme::group_header(ui, "Unreal levels");
-    ui.text(format!(
+    words::body(ui, format!(
         "{} .umap  ·  {} .uasset  ·  {} .ubulk",
         view.unreal.umap, view.unreal.uasset, view.unreal.ubulk
     ));
@@ -47,14 +48,14 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
             }
             _ => {
                 if let Some(error) = &tag.framing_error {
-                    ui.text_colored(theme::WARN, crate::plain::shown(error));
+                    words::warning(ui, crate::plain::shown(error));
                 }
             }
         }
     }
     if let Some(scenario) = &view.scenario {
         theme::group_header(ui, "Decoded scenario");
-        ui.text_disabled(format!("{} BSPs · {} player starts · {} trigger volumes", scenario.bsps.len(), scenario.player_starts.len(), scenario.trigger_volumes));
+        words::muted(ui, format!("{} BSPs · {} player starts · {} trigger volumes", scenario.bsps.len(), scenario.player_starts.len(), scenario.trigger_volumes));
         if let Some(_tree) = crate::ui::kit::disclosure::tree_node_with_glyph(ui, "evolved-player-starts", "Player starts", TreeNodeFlags::empty(), None) {
             let column = section_column(ui, &[("Start", ""), ("Position", "world units")]);
             for (index, position) in scenario.player_starts.iter().enumerate() {
@@ -72,7 +73,7 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
             fact_row(ui, "Instances", "", &bsp.instances.map_or_else(|| "—".to_owned(), |n| n.to_string()), columns, None);
         }
     }
-    ui.text_disabled(
+    words::muted(ui,
         "Source containers are read only. Unreal packages are inventoried, not loaded.",
     );
 }

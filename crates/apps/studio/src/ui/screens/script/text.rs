@@ -270,11 +270,11 @@ impl Text {
                     let width = popup_width(ui);
                     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
                     for w in &says {
-                        ui.text_colored(theme::severity_colour(w.severity), &w.words);
+                        crate::ui::kit::words::coloured(ui, theme::severity_colour(w.severity), &w.words);
                     }
                     doc_blocks(ui, fonts, &blocks, width);
                     if let Some(link) = &link {
-                        ui.text_disabled(format!("{} {link}", theme::key_glyphs("Cmd+click")));
+                        crate::ui::kit::words::muted(ui, format!("{} {link}", theme::key_glyphs("Cmd+click")));
                     }
                 });
             }

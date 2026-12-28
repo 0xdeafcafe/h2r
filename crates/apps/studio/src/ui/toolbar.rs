@@ -987,7 +987,7 @@ fn step_row(ui: &Ui, width: f32) {
     let x = ui.cursor_pos()[0];
     ui.set_cursor_pos([x + crate::ui::kit::tokens::rich_menu::MENU_PAD_X + crate::ui::kit::tokens::rich_menu::MENU_ICON_COL, ui.cursor_pos()[1]]);
     ui.align_text_to_frame_padding();
-    ui.text_colored(theme::DIM, "Step");
+    crate::ui::kit::words::coloured(ui, theme::DIM, "Step");
     ui.same_line_with_pos(x + width - 72.0);
 }
 

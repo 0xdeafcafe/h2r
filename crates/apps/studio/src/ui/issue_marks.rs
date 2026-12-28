@@ -37,7 +37,7 @@ fn problem(ui: &Ui, issue: &Issue, resolution: &mut Option<Apply>) {
     };
     let level = if tone == LinkTone::Error { Level::Error } else { Level::Warning };
     feedback::state(ui, "issue", Some(level), &Tip::new(words, &issue.text));
-    ui.text_wrapped(&issue.text);
+    crate::ui::kit::words::wrapped(ui, &issue.text);
     if issue.kind == Kind::Mismatch
         && let Some(at) = issue.at
     {

@@ -6,6 +6,7 @@
 //! (`app::mesh_tool::key_ops`). The controls share Modeling and
 //! tag commands with the agent API. Undo and Redo use the map document.
 
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 use geometry_edit::{Target, TargetKind};
 use geometry_edit::mesh_edit::{Brush, Falloff};
@@ -64,7 +65,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
             |name| format!("{name} ({source})"),
         );
         let source = st.collision_source.filter(|s| sources.contains(s));
-        ui.text("Render section");
+        words::body(ui, "Render section");
         ui.same_line();
         if let Some(_combo) = tips::told(ui, crate::ui::kit::field::combo(ui, "##collision-source", &source.map_or_else(|| "Choose an open section".to_owned(), label), 160.0), "Render section: which part of the drawn model the collision is made from") {
             for candidate in sources.into_iter().filter(|s| s.kind != TargetKind::Coll) {
@@ -111,7 +112,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
     // Over the page's Save button already.
     #[cfg(feature = "native")]
     if let Some(why) = app.geometry_save_refusal() {
-        ui.text_wrapped(format!("Save refused: {}", crate::plain::said(&why)));
+        words::wrapped(ui, format!("Save refused: {}", crate::plain::said(&why)));
     }
     // The hovered collision box tool shows its box in the World.
     if let Some((lo, hi)) = preview {
@@ -131,7 +132,7 @@ pub(super) fn in_game_line(ui: &Ui, state: &crate::app::modeling::InGame) {
     };
     crate::ui::kit::words::readout(ui, &state.line(), Some(colour));
     if let Some(hint) = state.hint() {
-        ui.text_wrapped(hint);
+        words::wrapped(ui, hint);
     }
 }
 

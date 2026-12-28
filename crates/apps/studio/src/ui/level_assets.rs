@@ -1,5 +1,6 @@
 //! The Map home's Geometry tool: the structure's areas and the mesh tools of
 //! the one picked.
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 use tags::repo::TagKey;
 
@@ -21,7 +22,7 @@ impl Studio {
     ) {
         if super::level_editors::reference_tags(ui, app, "Structure BSPs", &[b"sbsp"]) {
             if let Some(view) = app.halo1_view() {
-                ui.text_disabled(format!(
+                words::muted(ui, format!(
                     "{} faces · {} material parts",
                     view.tris.len(),
                     view.art.parts.len()
@@ -40,7 +41,7 @@ impl Studio {
         {
             let _id = ui.push_id(entry.name.as_str());
             theme::type_glyph::lead(ui, theme::type_glyph::tag(entry.group));
-            ui.text_wrapped(&entry.name);
+            words::wrapped(ui, &entry.name);
             if tips::told(ui, crate::ui::kit::button::action(ui, "Open full editor", "open-bsp-fields"), "Opens the level's structure tag with every field it has") {
                 open = Some(TagKey::new(entry.group, &entry.name));
             }
@@ -50,7 +51,7 @@ impl Studio {
             return;
         }
         if groups.is_empty() {
-            ui.text_disabled("No editable BSP areas in this level");
+            words::muted(ui, "No editable BSP areas in this level");
             return;
         }
         let area = app.areas.selected.and_then(|selected| {

@@ -4,6 +4,7 @@
 //! `play::engine` and shown by `bench.engine` as the same numbers. A
 //! section is drawn when it has data; until either has some, one quiet
 //! status line says what is awaited.
+use crate::ui::kit::words;
 use crate::theme;
 use crate::ui::kit::{row::Table, tips};
 use dear_imgui_rs::{TableColumnWidth, Ui};
@@ -23,7 +24,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
             Some(note) => crate::plain::told(note),
             None => "Waiting for the game's passes and timing".to_owned(),
         };
-        ui.text_disabled(waiting);
+        words::muted(ui, waiting);
         return;
     }
     if !toggles.is_empty() {
@@ -37,14 +38,14 @@ pub fn draw(ui: &Ui, app: &mut App) {
             }
             if !t.scheduled {
                 ui.same_line();
-                ui.text_disabled("not scheduled");
+                words::muted(ui, "not scheduled");
             }
         }
         app.pairing.engine.asks.extend(asks);
     }
     if let Some(perf) = perf {
         theme::group_header(ui, "Timing");
-        ui.text_disabled(format!("{:.0} fps over {} frames", perf.fps, perf.frames));
+        words::muted(ui, format!("{:.0} fps over {} frames", perf.fps, perf.frames));
         if let Some(table) = Table::data(ui, "##engine-perf", 4, [0.0; 2]) {
             table.column("Pass", Some(TableColumnWidth::Stretch(2.0)));
             for head in ["Mean ms", "p95", "Max"] {
@@ -54,7 +55,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
             for r in &perf.rows {
                 table.row(0.0);
                 table.next_cell();
-                ui.text(&r.label);
+                words::body(ui, &r.label);
                 for v in [r.mean, r.p95, r.max] {
                     table.next_cell();
                     theme::cell_right(ui, &format!("{v:.2}"));

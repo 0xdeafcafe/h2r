@@ -12,6 +12,7 @@
 //! place of another.
 //! The fields are `app.dialogs.new_map`, so an agent can set them.
 
+use crate::ui::kit::words;
 use std::cell::OnceCell;
 
 use dear_imgui_rs::{ChildFlags, Key, StyleVar, Ui};
@@ -126,8 +127,8 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(there) = there.as_ref().filter(|_| REPLACES) {
         let _wrap = ui.push_text_wrap_pos(left + width);
         let holds = &there.holds;
-        ui.text_colored(theme::WARN, format!("There is a map {} already. A new one in its place has none of what it has: {holds}.", there.title));
-        ui.text_disabled("The one that is there is kept: File > Bring back the replaced map swaps the two.");
+        words::warning(ui, format!("There is a map {} already. A new one in its place has none of what it has: {holds}.", there.title));
+        words::muted(ui, "The one that is there is kept: File > Bring back the replaced map swaps the two.");
         tips::told(ui, crate::ui::kit::button::flip_setting(ui, &format!("Replace {}", there.title), "new-map-replace", &mut form.replace), "Builds the new map in the place of the one that has its name");
     }
 
@@ -141,7 +142,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     {
         let _wrap = ui.push_text_wrap_pos(left + width);
-        ui.text_disabled(KINDS[at].2);
+        words::muted(ui, KINDS[at].2);
     }
 
     theme::section(ui, "Starter");
@@ -185,8 +186,8 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 let (_, chosen) = starters.iter().find(|(name, _)| *name == form.template).unwrap_or(&starters[0]);
                 {
                     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-                    ui.text(short(&chosen.description));
-                    ui.text_disabled(new_map::holds_line(chosen, form.kind));
+                    words::body(ui, short(&chosen.description));
+                    words::muted(ui, new_map::holds_line(chosen, form.kind));
                 }
                 app.new_map_refusal_for(chosen, form.kind)
             });
@@ -203,9 +204,9 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     {
         let _wrap = ui.push_text_wrap_pos(left + width);
         if let Some(why) = &reason {
-            ui.text_disabled(why);
+            words::muted(ui, why);
         } else if let Ok(n) = name {
-            ui.text_disabled(format!("Made as maps/{n}/"));
+            words::muted(ui, format!("Made as maps/{n}/"));
         }
     }
     if let Some((step, secs)) = &running {

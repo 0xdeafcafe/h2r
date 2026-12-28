@@ -3,6 +3,7 @@
 //! (`App::cinematic_cue_apply`), and Compile is offered once the open map
 //! takes the draft (`App::cinematic_draft_fit`), else why not, up front.
 
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 
 use crate::app::{Action, App};
@@ -23,7 +24,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         "Saved cinematic drafts",
     ) {
         match crate::app::cinematic_drafts::saved(&app.data_root()) {
-            Ok(drafts) if drafts.is_empty() => ui.text_disabled("No saved drafts"),
+            Ok(drafts) if drafts.is_empty() => words::muted(ui, "No saved drafts"),
             Ok(drafts) => {
                 for draft in drafts {
                     if crate::ui::kit::menu::rich::MenuEntry::new(&format!("{}###draft-{}", draft.title, draft.id)).show(ui) {
@@ -31,7 +32,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                     }
                 }
             }
-            Err(why) => ui.text_wrapped(crate::plain::said(&why.to_string())),
+            Err(why) => words::wrapped(ui, crate::plain::said(&why.to_string())),
         }
     }
     if let Some(draft) = open {
@@ -71,7 +72,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                 }
             }
         }
-        Err(why) => ui.text_wrapped(crate::plain::shown(&why)),
+        Err(why) => words::wrapped(ui, crate::plain::shown(&why)),
     }
     if let Some(span) = pick {
         let _ = app.cinematic_cue_pick(span);
@@ -83,7 +84,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
             .show(ui, &mut cue.text);
         apply = tips::told(ui, crate::ui::kit::button::action(ui, "Update cue", "update-cinematic-cue"), "Writes this line back into the draft's script");
         if cue.edited() {
-            ui.text_disabled("Compile, another cue or another draft writes this cue first");
+            words::muted(ui, "Compile, another cue or another draft writes this cue first");
         }
     }
     if apply {
@@ -111,10 +112,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
             let _ = app.cinematic_draft_compile();
         }
         if let Err(why) = &fit {
-            ui.text_colored(theme::WARN, crate::plain::shown(why));
+            words::warning(ui, crate::plain::shown(why));
         }
     } else {
-        ui.text_disabled(
+        words::muted(ui,
             "Open a scenario when you’re ready to compile the draft and preview it in the map.",
         );
     }
@@ -124,8 +125,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
 /// The last cue write's or compile's line, and why the file did not save.
 fn said(ui: &Ui, app: &App) {
     match &app.cinematic_drafts.said {
-        Some(Ok(line)) => ui.text_disabled(line),
-        Some(Err(why)) => ui.text_colored(theme::WARN, crate::plain::shown(why)),
+        Some(Ok(line)) => words::muted(ui, line),
+        Some(Err(why)) => words::warning(ui, crate::plain::shown(why)),
         None => {}
     }
     if let Some(why) = &app.cinematic_drafts.issue {

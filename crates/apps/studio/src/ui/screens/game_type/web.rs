@@ -22,7 +22,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &Fonts) {
         ui.tooltip_text("Record the disposable model's version");
     }
     ui.same_line();
-    ui.text_disabled("Disposable Rules script");
+    crate::ui::kit::words::muted(ui, "Disposable Rules script");
     let view = &mut app.rules_view;
     if let Some(error) = &view.error {
         crate::ui::kit::feedback::copy_line(ui, "rules-web-error", error, theme::ERROR);

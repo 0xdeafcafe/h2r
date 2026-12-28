@@ -1,4 +1,5 @@
 //! The shared, progressive browser for one Campaign Evolved container or a folder.
+use crate::ui::kit::words;
 use std::{cell::RefCell, collections::HashMap, path::Path};
 use dear_imgui_rs::{ListClipper, TableColumnWidth, Ui};
 use serde_json::Value;
@@ -118,22 +119,22 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         rows.kind = usize::from(view["kind"] == "files");
         rows.class = text(&view, "type").to_owned();
         rows.status = match text(&view, "state") { "ready" => 1, "on_demand" => 2, "error" => 3, _ => 0 };
-        ui.text_wrapped(scan.source().display().to_string());
+        words::wrapped(ui, scan.source().display().to_string());
         if state["done"] == true {
-            ui.text_wrapped(format!("{} containers indexed · {} package files", state["containers_indexed"], rows.files.len()));
+            words::wrapped(ui, format!("{} containers indexed · {} package files", state["containers_indexed"], rows.files.len()));
             if state["assets_total"].as_u64().unwrap_or(0) > 0 || state["errors"].as_u64().unwrap_or(0) > 0 {
-                ui.text_wrapped(format!("{} ready · {} on demand · {} errors", state["assets_decoded"], state["assets_deferred"], state["errors"]));
+                words::wrapped(ui, format!("{} ready · {} on demand · {} errors", state["assets_decoded"], state["assets_deferred"], state["errors"]));
             }
         } else {
-            ui.text_wrapped(format!("{} / {} containers indexed · {} / {} assets processed", state["containers_indexed"], state["containers_found"], state["assets_processed"], state["assets_total"]));
+            words::wrapped(ui, format!("{} / {} containers indexed · {} / {} assets processed", state["containers_indexed"], state["containers_found"], state["assets_processed"], state["assets_total"]));
             let total = state["assets_total"].as_u64().unwrap_or(0);
             if total > 0 {
                 let progress = state["assets_processed"].as_u64().unwrap_or(0) as f32 / total as f32;
                 feedback::progress(ui, ui.content_region_avail()[0], Some(progress));
             }
         }
-        if state["has_more"] == true { ui.text_disabled("Receiving results…"); }
-        if let Some(error) = &rows.error { ui.text_wrapped(error); }
+        if state["has_more"] == true { words::muted(ui, "Receiving results…"); }
+        if let Some(error) = &rows.error { words::wrapped(ui, error); }
         let kinds = ["Halo tags", "All package files"];
         let kind_tip = Tip::new("Contents", "Shows the Halo tags or all the files in the packages");
         if let Some(kind) = Combo::from_label("##campaign-evolved-kind", kind_tip, kinds[rows.kind], 140.0).choose(ui, &kinds, rows.kind)
@@ -194,10 +195,10 @@ fn containers(ui: &Ui, rows: &mut Rows) {
 }
 fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
     if let Some(container) = rows.container.as_ref().and_then(|path| rows.container_index.get(path)).map(|&i| &rows.containers[i]) {
-        if let Some(error) = container["error"].as_str() { ui.text_wrapped(error); }
-        else { ui.text_disabled(text(container, "mount")); }
+        if let Some(error) = container["error"].as_str() { words::wrapped(ui, error); }
+        else { words::muted(ui, text(container, "mount")); }
     }
-    ui.text_disabled(format!("{} matching entries", rows.visible.len()));
+    words::muted(ui, format!("{} matching entries", rows.visible.len()));
     let columns = if ui.content_region_avail()[0] >= 440.0 { 4 } else { 2 };
     let selected = scan.inspection();
     if let Some(table) = Table::data(ui, "##campaign-evolved-table", columns, [0.0; 2]) {
@@ -225,11 +226,11 @@ fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
                 rows.error = result.err();
             }
             if columns == 4 {
-                table.next_cell(); ui.text(text(asset, "class"));
+                table.next_cell(); words::body(ui, text(asset, "class"));
                 table.next_cell(); theme::cell_right(ui, &human_bytes(asset["size"].as_u64().unwrap_or(0)));
             }
             table.next_cell();
-            ui.text_colored(if asset["error"].is_string() { theme::WARN } else { theme::DIM }, status(asset));
+            words::coloured(ui, if asset["error"].is_string() { theme::WARN } else { theme::DIM }, status(asset));
         }
     }
 }
@@ -242,9 +243,9 @@ fn human_bytes(bytes: u64) -> String {
 /// The selected source asset occupies the main inspector, leaving the browser visible.
 pub(super) fn inspector(ui: &Ui, app: &mut App, scan: &Scan, asset: &Value) {
     theme::group_header(ui, short(text(asset, "name")));
-    ui.text_disabled("Campaign Evolved · Read only");
-    ui.text_wrapped(text(asset, "name"));
-    ui.text_wrapped(text(asset, "container"));
+    words::muted(ui, "Campaign Evolved · Read only");
+    words::wrapped(ui, text(asset, "name"));
+    words::wrapped(ui, text(asset, "container"));
     let mut inspect = false;
     let mut import = false;
     let halo_tag = asset["kind"] == "asset";
@@ -254,36 +255,36 @@ pub(super) fn inspector(ui: &Ui, app: &mut App, scan: &Scan, asset: &Value) {
             && Path::new(text(asset, "container")).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("pakchunk510-Windows"))
         { import = actions.ghost("Import level…", "campaign-evolved-import-selected"); }
     });
-    if inspect && let Err(error) = scan.open_asset(text(asset, "container"), text(asset, "name")) { ui.text_wrapped(error); }
+    if inspect && let Err(error) = scan.open_asset(text(asset, "container"), text(asset, "name")) { words::wrapped(ui, error); }
     if import {
         if Path::new(text(asset, "container")).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("pakchunk510-Windows")) {
             app.imports_show(true, Some(::campaign_evolved_import::game()));
             app.imports.picked = Some("e10".into());
-        } else { ui.text_wrapped("Only E10 can be imported. This scenario can still be inspected."); }
+        } else { words::wrapped(ui, "Only E10 can be imported. This scenario can still be inspected."); }
     }
     let column = crate::ui::kit::form::layout::section_column(ui, &[("Type", ""), ("State", ""), ("Size", "")]);
     crate::ui::kit::form::layout::fact_row(ui, "Type", "", text(asset, "class"), column, None);
     crate::ui::kit::form::layout::fact_row(ui, "State", "", status(asset), column, None);
     crate::ui::kit::form::layout::fact_row(ui, "Size", "", &human_bytes(asset["size"].as_u64().unwrap_or(0)), column, None);
     if let Some(scenario) = asset["scenario"].as_object() {
-        ui.text_wrapped(format!("{} BSPs · {} player starts · {} trigger volumes", scenario["bsps"], scenario["player_starts"], scenario["trigger_volumes"]));
+        words::wrapped(ui, format!("{} BSPs · {} player starts · {} trigger volumes", scenario["bsps"], scenario["player_starts"], scenario["trigger_volumes"]));
     }
     if text(asset, "class") == "scenario"
         && !Path::new(text(asset, "container")).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("pakchunk510-Windows"))
-    { ui.text_wrapped("This scenario can be inspected. Level import currently supports E10."); }
+    { words::wrapped(ui, "This scenario can be inspected. Level import currently supports E10."); }
     for key in ["note", "deferred", "error"] {
-        if let Some(value) = asset[key].as_str() { ui.text_wrapped(value); }
+        if let Some(value) = asset[key].as_str() { words::wrapped(ui, value); }
     }
     if let Some(fields) = asset["fields"].as_array() {
         theme::group_header(ui, "Root fields");
-        ui.text_disabled("Up to 256 root fields; blocks and buffers show their sizes.");
+        words::muted(ui, "Up to 256 root fields; blocks and buffers show their sizes.");
         for field in fields {
-            ui.text_wrapped(format!("{} · {}", text(field, "name"), text(field, "type")));
-            ui.text_wrapped(text(field, "value"));
+            words::wrapped(ui, format!("{} · {}", text(field, "name"), text(field, "type")));
+            words::wrapped(ui, text(field, "value"));
             theme::section_gap(ui);
         }
     } else if let Some(blocks) = asset["facts"]["blocks"].as_array() {
-        for block in blocks { ui.text_wrapped(format!("{} · {} elements", text(block, "name"), block["count"])); }
+        for block in blocks { words::wrapped(ui, format!("{} · {} elements", text(block, "name"), block["count"])); }
     }
 }
 

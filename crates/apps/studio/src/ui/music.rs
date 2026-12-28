@@ -178,7 +178,7 @@ fn span_at(spans: &[Span], p: [f32; 2], x0: f32, width: f32, length: f64, lanes_
 pub fn window(ui: &Ui, app: &mut App, st: &mut MusicUi, key: &tags::repo::TagKey) {
     let shown = super::sound::shown_id(app, key);
     super::frame::pane(ui.window("Music###music"), dear_imgui_rs::WindowFlags::empty()).build(|| {
-        ui.text(format!("{} {}", icon::SOUND, key.path));
+        crate::ui::kit::words::body(ui, format!("{} {}", icon::SOUND, key.path));
         let Some(id) = shown else {
             crate::ui::states::failed(
                 ui,
@@ -268,7 +268,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
         crate::ui::kit::tools::mark_badge(ui, Mark::Font(icon::SOUND), "Not decoded", theme::DIM);
     }
     if let Some(n) = &st.note {
-        ui.text_disabled(n);
+        crate::ui::kit::words::muted(ui, n);
     }
     if let Some(p) = &st.problem {
         crate::ui::states::failed(ui, "The music was not changed", p);

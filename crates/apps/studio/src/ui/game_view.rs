@@ -121,7 +121,7 @@ impl GameViewUi {
             app.pairing.pane.want(None, now);
             self.line.clear();
             self.uploaded = None;
-            ui.text_disabled("Start a game to see its picture.");
+            crate::ui::kit::words::muted(ui, "Start a game to see its picture.");
             return;
         }
         let cinema = super::frame::cinematics_in_front(app);
@@ -237,7 +237,7 @@ impl GameViewUi {
         }
         let colour = if warning { theme::WARN } else { theme::OK };
         if !cinema && !self.line.is_empty() {
-            ui.text_colored(colour, &self.line);
+            crate::ui::kit::words::coloured(ui, colour, &self.line);
         }
     }
 
