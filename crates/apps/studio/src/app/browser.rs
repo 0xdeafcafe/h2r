@@ -559,6 +559,8 @@ pub enum Action {
     OpenFont(String),
     /// Give the visitor the open font as it is.
     SaveFont,
+    /// Save the cursors, headset pointer settings and button sets together.
+    SaveControls,
     /// The picker of a game type, for a playlist's entries.
     PickGameType,
     RefreshPickerVariants,
@@ -1084,6 +1086,9 @@ impl App {
         if self.strings_in_front() {
             return (self.can_step_strings(true), self.can_step_strings(false));
         }
+        if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) {
+            return (self.controls.can_undo(false), self.controls.can_undo(true));
+        }
         if self.fonts_in_front() {
             return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
         }
@@ -1366,6 +1371,11 @@ impl App {
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
             Action::Undo | Action::Redo if self.strings_in_front() => self.step_strings(action == Action::Undo),
             Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) => {
+                if let Err(why) = self.controls_undo(action == Action::Redo) {
+                    self.error(why);
+                }
+            }
             Action::Undo | Action::Redo if self.rig_in_front() => self.step_rig(action == Action::Undo),
             Action::Undo | Action::Redo if self.track_in_front().is_some() => {
                 if self.track_in_front() == self.camera_track_opened() {
@@ -1530,6 +1540,11 @@ impl App {
             Action::DownloadPlaylists => self.download_playlists(),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SaveControls => {
+                if let Err(why) = self.controls_save() {
+                    self.error(why);
+                }
+            }
             Action::PickGameType => self.pick_game_type(),
             Action::RefreshPickerVariants => self.playlist_choices_again(),
             Action::Script(action) => self.run_script(action),

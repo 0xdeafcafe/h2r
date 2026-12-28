@@ -836,6 +836,8 @@ pub enum Action {
     /// toolbar's Save, File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
+    /// Save the cursors, headset pointer settings and button sets together.
+    SaveControls,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
     SaveVr,
     /// Level > Forge: Forge mode on for the open level, with its variant
@@ -2761,6 +2763,11 @@ impl App {
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SaveControls => {
+                if let Err(why) = self.controls_save() {
+                    self.error(why);
+                }
+            }
             Action::SaveVr => {
                 if let Err(why) = self.save_vr() {
                     self.error(format!("VR did not save: {why}"));

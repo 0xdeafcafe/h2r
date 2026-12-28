@@ -80,7 +80,8 @@ fn entries(app: &App) -> Vec<Entry> {
                 let dirty = app.menus_pages().into_iter().filter_map(document).any(|d| app.doc_dirty(d));
                 return Entry { page, id, words: MENUS.to_owned(), icon: Icon::Picture, dirty, preview: false, tip: format!("Every menu and HUD, and their words. It is on {words}") };
             }
-            Entry { page, id, words, icon, dirty: doc.is_some_and(|d| app.doc_dirty(d)), preview: doc.is_some_and(|d| is_preview(app, d)), tip }
+            let dirty = doc.is_some_and(|d| app.doc_dirty(d)) || (page == Page::Link(LinkPage::Controls) && app.controls.dirty());
+            Entry { page, id, words, icon, dirty, preview: doc.is_some_and(|d| is_preview(app, d)), tip }
         })
         .collect()
 }

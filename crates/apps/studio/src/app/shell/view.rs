@@ -102,6 +102,7 @@ impl Body {
             Body::Page(LinkPage::Settings) => "page:settings",
             Body::Page(LinkPage::Kit) => "page:kit",
             Body::Page(LinkPage::Strings) => "page:strings",
+            Body::Page(LinkPage::Controls) => "page:controls",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
             Body::Page(LinkPage::Pose) => "page:pose",
@@ -615,8 +616,8 @@ impl App {
     /// it is off: the visible document's save, the drafts of the map,
     /// language and package the Strings page lists (`Action::SaveStrings`;
     /// the page's **Save all** writes the others), the open font on the
-    /// Fonts page (`Action::SaveFont`), and nothing on a page
-    /// that edits no document (Home, Tags, Session, Devices, ...).
+    /// Fonts page (`Action::SaveFont`), the sets on Cursors and buttons,
+    /// and nothing on a page that edits no document.
     pub fn save_action(&self) -> Result<Action, &'static str> {
         let listed = || self.string_drafts.listed.as_ref().is_some_and(|group| self.string_drafts.count(&group.filter()) > 0);
         match self.front_page() {
@@ -629,6 +630,8 @@ impl App {
             },
             // The open font.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
+            Page::Link(LinkPage::Controls) if self.controls.dirty() => Ok(Action::SaveControls),
+            Page::Link(LinkPage::Controls) => Err("No cursor or button sets have changed"),
             Page::Link(LinkPage::Vr) if self.vr_desk.dirty() => Ok(Action::SaveVr),
             Page::Link(LinkPage::Vr) => Err("Nothing on the VR page has changed since it was saved"),
 
@@ -1089,8 +1092,12 @@ impl App {
                     "pinned": matches!(page, Page::World | Page::Link(LinkPage::Home)),
                     "front": page == front,
                 });
-                // The cinematic's history, which Cmd-Z steps while the page
-                // is in front (`EditOwner::Cinematic`).
+                // Editors with their own history while their page is in front.
+                if page == Page::Link(LinkPage::Controls) {
+                    v["dirty"] = self.controls.dirty().into();
+                    v["can_undo"] = self.controls.can_undo(false).into();
+                    v["can_redo"] = self.controls.can_undo(true).into();
+                }
                 if page == Page::Cinematics {
                     let (undo, redo) = self.cinematic_can();
                     v["can_undo"] = undo.into();
