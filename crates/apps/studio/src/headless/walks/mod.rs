@@ -14,6 +14,7 @@ use crate::script::{Button, Step};
 mod geometry;
 mod gameplay;
 mod picture;
+mod placement;
 mod world;
 mod workspace;
 
