@@ -64,6 +64,44 @@ fn opening_the_page_plays_nothing() {
 }
 
 #[test]
+fn a_first_run_opens_setups_map_picker_and_only_start_plays_rounds() {
+    use crate::app::map_cards::Kind;
+    page(|h, app, log| {
+        app.set_map_lists_for_test(&[], &[]);
+        app.training.form.maps.clear();
+        frames(h, app, 4);
+        assert!(h.scene.find("Open Games###training-none").is_ok());
+        app.set_map_lists_for_test(&[("lockout", "Lockout", Some(Kind::Multiplayer))], &[]);
+        frames(h, app, 4);
+        press(h, app, "Choose maps…###training-none");
+        assert!(h.scene.find("##training-maps-find").is_ok());
+        press(h, app, "##training-map-lockout");
+        key(h, app, Key::Escape);
+        assert_eq!(app.training.form.maps, ["lockout"]);
+        assert!(log.lock().unwrap().is_empty());
+        press(h, app, "Start training###training-none");
+        assert!(app.training.state.active());
+    });
+}
+
+#[test]
+fn the_comparison_sits_under_the_plot_and_leaves_numbers_full_height() {
+    page(|h, app, _| {
+        app.training_start().unwrap();
+        play_out(app);
+        frames(h, app, 4);
+        let rect = |name| h.scene.find(name).unwrap().0;
+        let plot = rect("screen-training>##training-plot");
+        let compare = rect("win:pane-training-compare");
+        let numbers = rect("win:pane-training-values");
+        assert!(plot[3] <= compare[1] && plot[0] >= compare[0] && plot[2] <= compare[2]);
+        assert!(compare[2] <= numbers[0] && compare[1] < numbers[3]);
+        assert!(rect("###training-did")[3] <= rect("###training-measures-won")[1]);
+        assert!(rect("###training-second-player-value")[2] <= rect("###training-versus-play")[0]);
+    });
+}
+
+#[test]
 fn a_run_is_started_paused_and_gone_on_with() {
     page(|h, app, _| {
         press(h, app, &format!("{TOOLS}##training-go"));

@@ -26,13 +26,14 @@ pub(super) struct Values {
 
 impl Default for Values {
     fn default() -> Self {
-        Self { open: [true, false, true, true], focus: false, drafts: Default::default(), traces: None }
+        Self { open: [true; 4], focus: false, drafts: Default::default(), traces: None }
     }
 }
 
 /// What `scored` did, a bot, beside its rival. `who` names the two.
 pub(super) fn did(ui: &Ui, id: &str, scored: &Scored, who: [&str; 2], focused: bool) {
-    let columns = [("A bot, a round", 0.0), (who[0], 88.0), (who[1], 88.0)].map(|(title, width)| row::Column { title, width, right: width > 0.0 });
+    let columns = [("Per bot per round", 0.0), (who[0], size::FACT_LABEL[0]), (who[1], size::FACT_LABEL[0])]
+        .map(|(title, width)| row::Column { title, width, right: width > 0.0 });
     let _ = row::table_head(ui, id, &columns, None);
     let won = [percent(scored.win), percent(1.0 - scored.win)];
     let line = |key: &str, name: &str, [a, b]: [&str; 2]| {
@@ -40,9 +41,10 @@ pub(super) fn did(ui: &Ui, id: &str, scored: &Scored, who: [&str; 2], focused: b
     };
     line("won", "Rounds won", won.each_ref().map(String::as_str));
     for r in REWARDS.iter().filter(|r| r.key != "win") {
-        let said = |of: &std::collections::BTreeMap<String, f64>| of.get(r.key).map_or_else(|| "not said".to_owned(), |v| measure(r.key, *v));
+        let said = |of: &std::collections::BTreeMap<String, f64>| of.get(r.key).map_or_else(|| "No data".to_owned(), |v| measure(r.key, *v));
         let two = [said(&scored.mine), said(&scored.theirs)];
-        line(r.key, r.name, two.each_ref().map(String::as_str));
+        let name = if r.key == "objective_ticks" { "Objective time" } else { r.name };
+        line(r.key, name, two.each_ref().map(String::as_str));
     }
 }
 
@@ -56,7 +58,10 @@ impl Values {
         let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
         let training = &cx.app.training;
         let (Some(open), Some(step)) = (&training.open, training.shown()) else {
-            feedback::empty(ui, "training-no-values", Icon::Curve, "No step is finished yet", "What a step came to shows here", None, room);
+            if feedback::empty(ui, "training-no-values", Icon::Curve, "Step results", "Compare the bot’s settings and scores after its first step.",
+                Some(("Show setup", "Review the next run")), room) {
+                cx.show_pane("setup");
+            }
             return false;
         };
         let run = &open.run;
@@ -83,11 +88,12 @@ impl Values {
                 on_from = Button::new("training-on-from", "Train on from here", does).icon(Icon::Graph).show(ui);
                 touch::end_at(ui, [x, y + space::WORD + size::BUTTON + space::WORD]);
             }
-            if opens(ui, "training-did", &format!("At the start of step {}", step.n), "", &mut self.open[1]) {
+            let rounds = crate::app::frame::plural(step.start.played.len(), "round", "rounds");
+            if opens(ui, "training-did", &format!("At the start of step {}", step.n), &rounds, &mut self.open[1]) {
                 let rival = if run.setup.itself { "Previous" } else { &run.setup.rival.name };
                 did(ui, "training-measures", &step.start, ["Learner", rival], focused);
             }
-            if opens(ui, "training-keep", "Keep this bot", &run.name, &mut self.open[2]) {
+            if opens(ui, "training-keep", "Keep this bot", "", &mut self.open[2]) {
                 let tip = Tip::new("Name", "Name the bot after this step. Return keeps its numbers on this machine").key(Bound::Own("K"));
                 let name = self.drafts.entry(key.clone()).or_insert_with(|| run.name.chars().take(40).collect());
                 let field = format!("training-save-name-value-{}-{}", open.id, step.n);
@@ -107,10 +113,12 @@ impl Values {
                 });
                 let invalid = Model::check_name(name).err();
                 let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
                 let label = format!("Keep step {}", step.n);
-                let pressed = Button::new("training-save-ok", &label, "Keep these numbers as a bot on this machine")
-                    .tone(Tone::Primary).key(Bound::Own("Return")).off(invalid.as_deref()).show(ui);
+                let save = Button::new("training-save-ok", &label, "Keep these numbers as a bot on this machine")
+                    .icon(Icon::Save).tone(Tone::Primary).key(Bound::Own("Return")).off(invalid.as_deref());
+                let inset = (ui.content_region_avail()[0] - space::EDGE - save.natural(ui)).max(space::EDGE);
+                ui.set_cursor_screen_pos([x + inset, y + space::WORD]);
+                let pressed = save.show(ui);
                 keep = invalid.is_none() && (pressed || entered);
                 touch::end_at(ui, [x, y + size::BUTTON + space::WORD * 2.0]);
                 if let Some(why) = invalid {

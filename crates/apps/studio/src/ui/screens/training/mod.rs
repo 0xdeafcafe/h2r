@@ -30,12 +30,13 @@ use super::model::free;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::training::{KEPT, State, Training as Kept, TrainingAction, View, act};
 use crate::app::{Action, App};
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::drag::{self, Carried, Cargo};
 use crate::ui::kit::touch::Touch;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 use crate::ui::interact;
@@ -86,7 +87,7 @@ const SPOT_KEYS: [(Key, Does); 3] = [(Key::P, Does::Go), (Key::X, Does::Stop), (
 
 /// The views, in the order of [`View::ALL`].
 const VIEWS: [(&str, &str); 3] = [
-    ("Training", "A clanker learns, step by step"),
+    ("Training", "A bot learns, step by step"),
     ("Playtest", "The game's own bots play matches on the open level"),
     ("Superbounce", "Spartans try the level's superbounces one by one"),
 ];
@@ -371,7 +372,9 @@ impl Training {
     fn watch_tool(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let off = step_off(cx.app);
-        if Tool::new("training-watch", Icon::Film, "Watch a round", "Shows a round of the step in the World").key(Bound::Own("W")).off(off).more().show(ui) {
+        let watch = Button::new("training-watch", "Watch a round…", "Choose a round from this step to watch in the World")
+            .icon(Icon::Film).key(Bound::Own("W")).off(off);
+        if bar::centred(ui, size::button(), || watch.show(ui)) {
             menu::open_below(ui, ROUNDS, false);
         }
         let Some(_list) = menu::popup(ui, ROUNDS) else { return };
@@ -443,9 +446,9 @@ impl Screen for Training {
         match app.training.view {
             View::Train => vec![
                 Pane::new("runs", "Runs", Icon::Graph, Place::Left),
-                Pane::new("setup", "Setup", Icon::Settings, Place::Right).size(340.0),
-                Pane::new("values", "Numbers", Icon::Curve, Place::Right).size(340.0),
-                Pane::new("compare", "Test match", Icon::Players, Place::Below).size(196.0),
+                Pane::new("values", "Numbers", Icon::Curve, Place::Right),
+                Pane::new("setup", "Setup", Icon::Settings, Place::Right),
+                Pane::new("compare", "Test match", Icon::Players, Place::Foot),
             ],
             View::Playtest => vec![Pane::new("matches", "Setup", Icon::Settings, Place::Right).size(340.0)],
             View::Superbounce => vec![
@@ -459,15 +462,13 @@ impl Screen for Training {
         match place {
             Place::Left => Some("runs"),
             Place::Right => Some("setup"),
-            Place::Below => Some("compare"),
-            Place::Foot => None,
+            Place::Foot => Some("compare"),
+            Place::Below => None,
         }
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
         match id {
-            "runs" => (!app.training.runs().is_empty()).then(|| app.training.runs().len().to_string()),
-            "setup" => (!app.training.form.problems().is_empty()).then(|| "not ready".to_owned()),
             "compare" => two_play(&app.training).then(|| "playing".to_owned()),
             "spartans" => (!app.sim.spartans.is_empty()).then(|| app.sim.spartans.len().to_string()),
             _ => None,
@@ -500,7 +501,7 @@ impl Screen for Training {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut to = None;
-        bar::ends(ui, cx.room[0], tabs::switch_width(ui, &VIEWS), |end| match end {
+        bar::tools(ui, "training-more", cx.room[0], tabs::switch_width(ui, &VIEWS), |end, _| match end {
             bar::End::Left => match cx.app.training.view {
                 View::Train => self.verbs(cx),
                 View::Playtest => matches::tools(cx),
@@ -519,7 +520,11 @@ impl Screen for Training {
         self.keys(cx);
         match cx.app.training.view {
             View::Train => {
-                self.train.draw(cx);
+                if cx.app.training.open.is_none() {
+                    self.setup.start(cx);
+                } else {
+                    self.train.draw(cx);
+                }
                 if let Some((n, does)) = self.train.action.take() {
                     // A row menu can be opened on an unselected step.
                     cx.app.training.step = Some(n);
@@ -562,7 +567,8 @@ impl Screen for Training {
             cells.push(Cell { id: "pace", words: format!("{pace:.0} rounds an hour"), does: "How fast this session's rounds went", acts: false });
         }
         let hint = match (&training.state, training.shown()) {
-            (State::Idle, _) => "Pick maps and rewards in Setup, then Start. Nothing plays until then.",
+            (State::Idle, _) if two_play(training) => "B stops the test match.",
+            (State::Idle, _) => "P starts training. B plays a test match without training.",
             (_, None) => "The first step shows here once all of its rounds have ended.",
             _ => "Pick a step. C sets up a test, W watches its best try and K names the bot to keep.",
         };

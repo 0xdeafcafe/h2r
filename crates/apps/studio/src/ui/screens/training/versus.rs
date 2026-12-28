@@ -125,6 +125,8 @@ impl Pair {
             if let Some(v) = &training.versus {
                 let include_map = !map_shown || v.setup.maps != draft.setup.maps;
                 self.result(ui, cx.app, v, cx.focused, w, include_map);
+            } else if draft.setup.maps.is_empty() {
+                feedback::message(ui, Level::Info, "Compare two bots over the same rounds from both sides.", w);
             } else {
                 let rounds = draft.setup.maps.len() * VERSUS_ROUNDS as usize * 2;
                 let hint = format!("{} across both sides. Drag a step or a kept bot to either slot.", plural(rounds, "round", "rounds"));
@@ -154,7 +156,7 @@ impl Pair {
         let map_w = ui.calc_text_size(&maps)[0].ceil() + space::EDGE;
         let labels = ui.calc_text_size("Play")[0] + ui.calc_text_size("against")[0] + 4.0 * space::icon() + 16.0;
         let extra = w - labels - button.natural(ui);
-        let right = if extra >= 280.0 + map_w { map_w } else { 0.0 };
+        let right = if !draft.setup.maps.is_empty() && extra >= size::COMBO_MIN * 2.0 + map_w { map_w } else { 0.0 };
         let narrow = extra < 174.0;
         let width = if narrow { (w - labels) * 0.5 } else { (extra - right) * 0.5 }.clamp(48.0, 176.0);
         let mut pressed = false;

@@ -10,17 +10,17 @@ Switch: none.
 ```text
  pause stop new | watch v  keep | test match  put in a game v  undo   [Training|Playtest|Superbounce]
 +------------+------------------------------------------------+------------------+
-| Runs       | i Step 13 of 40: 21 of 96 rounds played, 2 ... | Setup | Numbers  |
-|  Lockout 2 | ============                                   |  What is played  |
+| Runs       | i Step 13 of 40: 21 of 96 rounds played, 2 ... | Numbers | Setup  |
+|  Lockout 2 | ============                                   |  Match           |
 |  Midship   |  [Reward|Wins]       Step 12: +0.31, 3 beat it |   Maps, type     |
 | Kept bots  |   0.4|               .  .  __.--*              |  Who plays       |
 |  Rusty     |   0.0|---.--*--*--.-'---------------- Even     |   Learns, side   |
-|            |  -0.2| *--'   .                                |  What is rewarded|
+|            |  -0.2| *--'   .                                |  Rewards         |
 |            |  Step  Reward  Either way  Won  Tries that ... |   Winning  1.00  |
 |            |   12   +0.31      0.09     64 %      3 of 7    |   Deaths  -0.25  |
+|            +------------------------------------------------+                  |
+|            | Test match   Step 12  against  Rusty   Play     |  Run length      |
 +------------+------------------------------------------------+------------------+
-| Test match   Step 12  against  Rusty   Play   Lockout, both sides              |
-+--------------------------------------------------------------------------------+
 ```
 
 The page has three views, a switch at the right of its bar.
@@ -60,17 +60,23 @@ one read back from disk goes on as it would have.
 ## Setup
 
 Setup is for the next run. Opening a run leaves this draft alone.
+On the first visit, **Choose maps** opens the picker in Setup. If no
+multiplayer levels are available, **Open Games** leads to the disc and
+folder list. **Start training** appears once the settings are ready.
+With saved runs, the centre offers **Open the last run** instead.
+**Test match** sits below the graph and steps. **Numbers** opens on the
+right for a finished step, with its settings and scores expanded.
 Runs lists the original maps, rules and rewards below the kept bots, with
 a level picture when the library has one. A value that is not what a new run starts with has a mark that puts it
 back.
 
 | Part | Holds |
 |---|---|
-| What is played | Name, maps (up to 12), game type, minutes, bots a side |
+| Match | Name, maps (up to 12), game type, minutes, bots per side |
 | Who plays | Who learns, against whom (a skill, a clanker kept, or **itself, a step back**), and the side that learns |
-| What is rewarded | Nine measures, a weight from -10 to 10 each: drag it, or type. 0 leaves it out |
+| Rewards | Nine measures, each with a weight from -10 to 10. Drag or type a value. 0 leaves it out |
 | What may change | The 13 numbers, a switch each |
-| How much is played | Tries, rounds and steps, how many rounds at once, and what that comes to in rounds and hours |
+| Run length | Tries, rounds and steps, how many rounds at once, and what that comes to in rounds and hours |
 
 Rounds are always in teams. A free for all ends at its first tick in the sim,
 so Juggernaut is not offered (Limits).
