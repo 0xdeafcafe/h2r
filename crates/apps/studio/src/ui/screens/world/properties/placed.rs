@@ -38,7 +38,6 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::layout::{self, Area, Len, Stick};
-#[cfg(feature = "native")]
 use crate::ui::screens::world::{items, land, links, parts};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;

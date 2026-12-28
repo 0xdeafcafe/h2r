@@ -826,8 +826,7 @@ impl ViewportView {
             self.picture_marks.set_game_draws(by_game);
             let focus = self.focus(stage, ui.frame_count());
             let focus = picture_marks::Focus {
-                surface_outline: self.tools.structure_hover.is_some()
-                    || stage.live().is_some_and(|live| live.picked().is_some() || live.hovering()),
+                surface_outline: self.tools.structure_hover.is_some() || live_holds_a_surface(stage),
                 ..focus
             };
             self.picture_marks.set_focus(focus);
@@ -1644,6 +1643,19 @@ impl ViewportView {
     pub(crate) fn gizmo_widgets(&self) -> (Option<([f32; 2], f32)>, Option<&([f32; 4], String)>) {
         (self.gizmo_disc, self.selection_chip.as_ref())
     }
+}
+
+/// Whether the running game has a surface picked or asked about, which is
+/// outlined over everything else.
+#[cfg(feature = "native")]
+fn live_holds_a_surface(stage: &dyn Stage) -> bool {
+    stage.live().is_some_and(|live| live.picked().is_some() || live.hovering())
+}
+
+/// The game in a page answers no picks.
+#[cfg(not(feature = "native"))]
+fn live_holds_a_surface(_: &dyn Stage) -> bool {
+    false
 }
 
 /// A linked hit uses the same frame action as an authored placement click.
