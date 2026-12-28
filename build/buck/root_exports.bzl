@@ -986,6 +986,8 @@ def root_exports():
             "web/bench/replay-transfer.ts",
             "web/bench/telemetry.bench.ts",
             "web/bench/viewer.bench.ts",
+            "web/brand/card-dash.html",
+            "web/brand/card-dash.ts",
             "web/brand/card-live.html",
             "web/brand/page.html",
             "web/brand/plan.ts",
