@@ -66,7 +66,7 @@ fn read(job: &Job<'_>) -> Result<PlantsDoc, Failure> {
 /// `base`, a map's file, with the plants of `doc` in it as this item lays them
 /// in a package's build.
 pub fn lay_plants(base: &[u8], doc: &PlantsDoc) -> Result<BuiltMap, String> {
-    lay_one(base, &doc.map, (Kind::Plants, None), file(&doc.map), doc.to_toml()?)
+    lay_one(base, &doc.map, (Kind::Plants, None), file(&doc.map), doc.to_toml()?, None)
 }
 
 /// Whether the document reads, with no map to build it on.
