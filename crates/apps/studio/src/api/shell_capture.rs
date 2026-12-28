@@ -303,9 +303,14 @@ pub(super) fn call(
             h.components(density, frames, &out).map_err(frame_error)?;
             return Ok(settle_timeout.map(|_| json!({"settled": true, "settle_ms": 0, "pending": [], "errors": []})));
         }
-        // Restore focus before opening either popup. A capture creates a
-        // new ImGui context, even when the level itself is already warm.
-        let picker = app.areas.rendered.open_menu.take();
+        // Every serve capture creates a fresh ImGui context. Preserve the
+        // picker seen on the last frame before warm-up clears its open bit.
+        // An explicit area.render {menu:false} still closes it.
+        let picker = app.areas.rendered.open_menu.take().or_else(|| {
+            (menu.is_none() && app.areas.rendered.pictures.open
+                && app.front_page() == crate::app::shell::Page::World)
+                .then_some(true)
+        });
         if settle_timeout.is_none() && app.pairing.level_view.enabled {
             wait_for_level(&mut h, app, settle).map_err(frame_error)?;
         }
