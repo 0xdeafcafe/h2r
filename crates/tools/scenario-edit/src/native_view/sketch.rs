@@ -26,6 +26,25 @@ use super::*;
 use crate::geometry::{Tri, cross, normalize, sub};
 use crate::save::{MapReader, MapSource};
 
+/// The lightmap pages as the fixed pass needs them to draw the level as bright
+/// as the game does. The game doubles what its programs multiply; the fixed
+/// pass, which the debug views share, does not. A texel over half keeps its
+/// colour and stops at full.
+pub(super) fn as_bright(pages: &HashMap<LightmapKey, Image>) -> HashMap<LightmapKey, Image> {
+    let double = |level: &Vec<u8>| {
+        let mut level = level.clone();
+        for texel in level.chunks_exact_mut(4) {
+            let most = u32::from(texel[0].max(texel[1]).max(texel[2])).max(1);
+            for c in &mut texel[..3] {
+                *c = (u32::from(*c) * 2).min(u32::from(*c) * 255 / most) as u8;
+            }
+        }
+        level
+    };
+    let page = |p: &Image| Image::from_rgba(p.width, p.height, double(&p.rgba), p.mips.iter().map(double).collect());
+    pages.iter().map(|(key, p)| (*key, page(p))).collect()
+}
+
 /// What stands for a base map that is not there.
 pub(super) const GREY: [u8; 4] = [128, 128, 128, 255];
 
@@ -173,7 +192,8 @@ impl Shape {
         let grey = Image::solid(GREY);
         let base = self.base.iter().map(|(&m, bitmap)| (m, images.get(bitmap).unwrap_or(&grey).clone())).collect();
         let names = Arc::clone(&self.names);
-        NativeLoad { sketch: true, names, ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), base, self.pages.clone()) }
+        let pages = as_bright(&self.pages);
+        NativeLoad { sketch: true, names, ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), base, pages) }
     }
 }
 

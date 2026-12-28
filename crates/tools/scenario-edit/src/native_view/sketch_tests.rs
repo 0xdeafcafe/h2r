@@ -133,3 +133,14 @@ fn the_view_goes_first_and_the_nearest_of_it() {
     assert!(near.0 < far.0);
     assert!(view.sees(&at(-1.0)).1, "the eye is on its face");
 }
+
+/// The game's programs double the light they multiply; a sketch's pass takes
+/// it as it is, so its pages carry the double.
+#[test]
+fn a_sketchs_pages_are_as_bright_as_the_game_draws_them() {
+    let key = LightmapKey { page: 0, palette: None };
+    let page = Image::from_rgba(2, 1, vec![20, 40, 60, 9, 100, 200, 50, 255], vec![vec![0, 0, 0, 7]]);
+    let bright = as_bright(&HashMap::from([(key, page)])).remove(&key).unwrap();
+    assert_eq!(bright.rgba, [40, 80, 120, 9, 127, 255, 63, 255], "its hue stays where it stops at full");
+    assert_eq!(bright.mips, [[0, 0, 0, 7]]);
+}
