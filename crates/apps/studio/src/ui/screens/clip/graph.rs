@@ -339,7 +339,7 @@ impl Routes {
         }
         area.overlay(cx.ui, |area| {
             let marks = crate::ui::kit::marks::Over::new(area.corners().0, area.size());
-            marks.count(cx.ui, &format!("Zoom {:.0}%", self.view.zoom() * 100.0));
+            marks.count(cx.ui, &format!("{:.0}%", self.view.zoom() * 100.0));
         });
     }
 
