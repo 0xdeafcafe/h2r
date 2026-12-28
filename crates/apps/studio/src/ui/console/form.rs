@@ -50,7 +50,7 @@ impl Form {
     pub fn draw(&mut self, ui: &Ui, app: &mut App) -> Option<u64> {
         let mut shown = std::mem::take(&mut self.opening) || self.active;
         let mut started = None;
-        crate::ui::kit::dialog::Dialog::new(TITLE).show(ui, &mut shown, |d| {
+        crate::ui::kit::dialog::Dialog::new(TITLE).lead("Choose a job and give it the details it needs.").show(ui, &mut shown, |d| {
             d.body(|| {
                 d.form("Job", |w| {
                     let names: Vec<&str> = CATALOG.iter().map(|spec| spec.label).collect();

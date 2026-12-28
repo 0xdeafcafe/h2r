@@ -15,7 +15,7 @@ use crate::ui::kit::dialog::{Body, Dialog, Foot};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::size;
 use ::tags::registry::{Field, Kind};
-use dear_imgui_rs::{Key, ListClipper, Ui};
+use dear_imgui_rs::{ListClipper, Ui};
 use map::{FourCC, TagId};
 
 use super::{PanelState, View, le, row, write_action};
@@ -414,10 +414,11 @@ fn reference(
                 open.cursor = None;
             }
         }
+        let (down, up) = d.arrows();
         let keys = SearchKeys {
             changed: d.search("pick-search", "Search tags", &mut open.query),
-            up: ui.is_key_pressed(Key::UpArrow),
-            down: ui.is_key_pressed(Key::DownArrow),
+            up,
+            down,
             enter: false,
         };
         // The tags visited last that this field takes: one click each.

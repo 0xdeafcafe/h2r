@@ -379,8 +379,14 @@ impl Body<'_> {
 
     /// Move the selection without taking the caret out of the search.
     pub(crate) fn step(&self, at: usize, count: usize) -> usize {
+        let (down, up) = self.arrows();
+        moved(at, count, down, up)
+    }
+
+    /// Lists with an optional cursor can start at either end.
+    pub(crate) fn arrows(&self) -> (bool, bool) {
         let ui = self.ui;
-        if self.blocked() { return moved(at, count, false, false); }
+        if self.blocked() { return (false, false); }
         super::keys::own(false, true);
         let down = ui.is_key_pressed(Key::DownArrow);
         let up = ui.is_key_pressed(Key::UpArrow);
@@ -388,7 +394,7 @@ impl Body<'_> {
             // SAFETY: stop this same arrow moving ImGui's navigation cursor.
             unsafe { sys::igNavMoveRequestCancel() };
         }
-        moved(at, count, down, up)
+        (down, up)
     }
 
     /// Framed scroll area for custom rows (checklists, tiles, previews).

@@ -87,3 +87,72 @@ fn escape_returns_focus_to_the_opener_after_tabbing_in_the_dialog() {
     h.hold(Key::Escape, true);
     assert_eq!(frame(&mut h, false, false), (id, id, false));
 }
+
+#[cfg(feature = "native")]
+#[test]
+fn dismissing_a_nested_picker_keeps_the_decision_dialog_and_its_inset() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::ui::kit;
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([500.0, 360.0], 1.0) else { return };
+    let (mut parent, mut child) = (true, true);
+    let mut picked = None;
+    let mut drew = 0;
+    for frame in 0..8 {
+        match frame {
+            3 => h.hold(Key::DownArrow, true),
+            4 => h.hold(Key::DownArrow, false),
+            5 => h.hold(Key::Enter, true),
+            6 => h.hold(Key::Enter, false),
+            7 => h.hold(Key::Escape, true),
+            _ => {}
+        }
+        h.draw(|ui| {
+            kit::begin_frame(ui);
+            ui.window("Host###nested-test").build(|| {
+                Dialog::new("Edit target###test-target").show(ui, &mut parent, |outer| {
+                    let origin = ui.window_pos();
+                    let font = ui.current_font();
+                    outer.body(|| {
+                        let at = ui.cursor_screen_pos();
+                        if frame >= 3 {
+                            assert_eq!(at, [origin[0] + 16.0, origin[1] + 32.0 + 16.0]);
+                            assert_eq!(ui.window_size(), [468.0, 248.0]);
+                            assert!(ui.scroll_max_y() > 0.0);
+                        }
+                        Dialog::new("Choose###test-picker").show(ui, &mut child, |inner| {
+                            let selected = inner.body(|| {
+                                let at = inner.selection(3);
+                                inner.list("##choices", 3, false, || {
+                                    for (i, label) in ["One", "Two", "Three"].into_iter().enumerate() {
+                                        inner.pick(Row::new(label, label), i == at);
+                                    }
+                                });
+                                at
+                            });
+                            let choice = inner.action("pick", "Pick", false, None);
+                            if choice == Some(true) { picked = Some(selected); }
+                            choice.is_some()
+                        });
+                        assert_eq!(ui.cursor_screen_pos(), at);
+                        assert_eq!(ui.current_font(), font);
+                        ui.dummy([1.0, 800.0]);
+                        drew += 1;
+                    });
+                    if frame >= 3 {
+                        assert_eq!(ui.cursor_screen_pos()[1], origin[1] + 328.0 - 48.0);
+                    }
+                    let action = outer.action("edit", "Save", false, None);
+                    assert_ne!(action, Some(true), "Return belongs to the child");
+                    action.is_some()
+                });
+            });
+            kit::end_frame(ui);
+        }).unwrap();
+        assert_eq!(parent, frame < 7);
+        assert_eq!(child, frame < 5);
+    }
+    assert_eq!(picked, Some(1));
+    assert_eq!(drew, 8);
+}

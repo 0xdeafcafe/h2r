@@ -177,7 +177,7 @@ fn picker_dialog(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut 
         st.query.clear();
         st.listed = None;
     }
-    crate::ui::kit::dialog::Dialog::new(OPEN_POPUP).show(ui, &mut want, |d| {
+    crate::ui::kit::dialog::Dialog::new(OPEN_POPUP).lead("Choose a Forge variant to edit.").show(ui, &mut want, |d| {
         use crate::ui::kit::button::{Button, Tone};
         use crate::ui::kit::dialog::Foot;
         let picked = d.body(|| {

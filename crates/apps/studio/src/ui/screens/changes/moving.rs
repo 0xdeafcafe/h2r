@@ -181,7 +181,7 @@ impl Rename {
         let open = slot.as_mut()?;
         let mut want = true;
         let mut named = None;
-        Dialog::new(RENAME).show(ui, &mut want, |d| {
+        Dialog::new(RENAME).lead("Rename this change in the package history.").show(ui, &mut want, |d| {
             d.body(|| {
                 let tip = Tip::new("Name", "What the change is called in the history");
                 if d.input("Name", "changes-rename-name", tip, "Name", &mut open.name, open.why.as_deref()) {

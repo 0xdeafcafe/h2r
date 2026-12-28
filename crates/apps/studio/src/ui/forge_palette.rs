@@ -230,7 +230,7 @@ impl Palette {
             shown = true;
         }
         tips::says(ui, "Keep the selected things as a prefab of the palette");
-        crate::ui::kit::dialog::Dialog::new(save).show(ui, &mut shown, |d| {
+        crate::ui::kit::dialog::Dialog::new(save).lead("Keep the selected pieces together in the palette.").show(ui, &mut shown, |d| {
             d.body(|| {
                 let tip = crate::ui::kit::tips::Tip::new("Prefab name", "What the group is called in the palette");
                 if d.input("Name", "prefab-name", tip, "", &mut self.prefab_name, self.error.as_deref()) {
