@@ -1,11 +1,11 @@
 //! Short films as files: one text file each, in the data folder's
 //! `studio/short-films`. A film keeps names of what is on the disc, and the
-//! person's own recordings.
+//! person's own recordings. In a browser they are among the files it keeps.
 
-use std::fs;
 use std::path::PathBuf;
 
 use film_desk::Desk;
+use hostfs::{self as fs, PathExt};
 use short_film::Film;
 
 use crate::app::App;
@@ -35,7 +35,7 @@ impl App {
         let Ok(files) = fs::read_dir(self.film_folder()) else { return Vec::new() };
         let mut names: Vec<String> = files
             .filter_map(|file| file.ok().map(|f| f.path()))
-            .filter(|path| path.is_file() && path.extension().is_some_and(|e| e == ENDS))
+            .filter(|path| path.fs_is_file() && path.extension().is_some_and(|e| e == ENDS))
             .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
             .collect();
         names.sort_by_key(|n| n.to_lowercase());

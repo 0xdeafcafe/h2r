@@ -340,6 +340,26 @@ Map labels and editing directly over a Menu or HUD preview are desktop features.
 
 **Animate > New camera track** makes one in the package saves go to, and opens the native page ([camera-tracks.md](../studio/camera-tracks.md#in-the-browser)). It draws in the World round a unit that is picked, and follows no game.
 
+## Short films
+
+**Animate > New short film** is the native page ([short-film.md](../studio/short-film.md#in-the-browser)), with the people, props and sounds of the open level.
+
+### A film's video
+
+Studio draws each picture and mixes the sound. A worker of the page (`filmWorker.ts`) encodes them with WebCodecs and writes the MP4 (`mp4.ts`). No `ffmpeg` is on the page.
+
+```text
+ FilmView::draw_when_whole ─> film_render/page.rs ─ filmStart, filmFrame, filmEnd ─> filmVideo.ts ─> filmWorker.ts
+          ^                                                                                                     │
+          └──────────── one more picture <──── film {ready, took, done, failed} <────────────────────────────────┘
+```
+
+- At most three pictures are on their way at once, so a slow encoder holds the drawing back and memory stays level.
+- The picture is H.264. The sound is AAC, or Opus in a browser that makes no AAC.
+- A size the browser has no encoder for is refused with those words, and another can be picked.
+- The finished video is a blob of the tab. **Play** opens it in a tab of its own and **Download it** saves it. It goes nowhere else, and closing the tab lets go of it.
+- The browser draws nothing in a hidden tab, so the video waits until the tab is in front again.
+
 ## Bones
 
 **Animate > Pose a character** is the native screen ([rig.md](../studio/design/rig.md#in-the-browser)): a character of the open level posed, his bones changed, and a clip of another skeleton matched to him. A pose is kept in the page's files, and a clip made of it goes into the package saves go to.
@@ -440,6 +460,7 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | A sound, once it is saved | over one of the level's, `packages/scratch/sources/sounds/<name>/`; a new one, `packages/scratch/sounds/`; the tracks of a looping one, `packages/scratch/sources/music/<its path>/` |
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
 | A tag, once it is saved | `packages/scratch/patches.yaml` |
+| A short film, once it is saved | `studio/short-films/<name>.film` |
 | A tag, until it is saved | `drafts/<map>.yaml` |
 | The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
 
@@ -672,6 +693,7 @@ Slice 3b, the owner's "non-built maps" direction ([tag-repo.md](../../formats/ta
 - No retail disc has been opened in Studio in a browser; no retail map has been opened, edited or saved there, and no saved copy has been played. The recorded load, the file made of it and the worker's save are proven on a small built map at an offset in an image (`h2-web` `ranges::tests`, `studio` `web::tests`), and the host's events and drop routing in `bun test` (`studio.test.ts`); the host, the worker's `doc.open` and `doc.save` and `page.rs` have not run.
 - `page.rs` and `run.rs` (wasm32 only) and `h2-web`'s exports have not been compiled for wasm32 with these changes: `cargo check -p studio-web --target wasm32-unknown-unknown`, `cargo build -p h2-web --target wasm32-unknown-unknown`.
 - The module's memory with a map open is not measured in a browser.
+- No film has been drawn or written in a browser. AAC encoders start with some milliseconds of silence, and whether the sound sits that much late is not measured.
 
 ## Related
 

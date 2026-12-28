@@ -6,15 +6,21 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(feature = "native")]
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use short_film::{AudioSource, Bus, Film, sound_plan};
 
 use crate::app::App;
+#[cfg(not(feature = "native"))]
+use crate::app::art_reads::is_reading;
 use crate::app::audition::Clip;
 use crate::app::film_render::{AudioClip, AudioKind, Stereo, Stop, recording_pcm};
+#[cfg(feature = "native")]
 use crate::app::tag_browse::Locator;
+#[cfg(feature = "native")]
 use crate::app::voices::MapLines;
+#[cfg(feature = "native")]
 use crate::voice::dataset::{DialogueSound, LineSource};
 
 pub(super) const RATE: u32 = 48_000;
@@ -39,6 +45,10 @@ impl Heard {
         Self { samples: samples.into(), wave: loud.into_iter().map(|v| v / top).collect() }
     }
 
+    fn of(clip: &Clip) -> Self {
+        Self::new(clip.stereo(RATE).chunks_exact(2).map(|s| [s[0], s[1]]).collect())
+    }
+
     pub fn seconds(&self) -> f64 {
         self.samples.len() as f64 / f64::from(RATE)
     }
@@ -49,11 +59,13 @@ impl Heard {
 type Key = (String, usize, usize);
 
 enum State {
+    #[cfg(feature = "native")]
     Asked,
     Ready(Arc<Heard>),
     Not(String),
 }
 
+#[cfg(feature = "native")]
 struct Ask {
     key: Key,
     map: String,
@@ -66,10 +78,16 @@ pub struct Sounds {
     have: HashMap<Key, State>,
     /// The film's own recordings, by their number and how long they are.
     own: HashMap<(short_film::Id, usize), Arc<Heard>>,
+    #[cfg(feature = "native")]
     line: Option<(Sender<Ask>, Receiver<(Key, Result<Heard, String>)>)>,
 }
 
 impl Sounds {
+    /// A page decodes a sound in the frame that asks for it.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn take(&mut self) {}
+
+    #[cfg(feature = "native")]
     pub(super) fn take(&mut self) {
         let Some((_, got)) = &self.line else { return };
         while let Ok((key, heard)) = got.try_recv() {
@@ -80,6 +98,7 @@ impl Sounds {
 
 /// The worker reads one sound after another, and keeps its level open for
 /// the next.
+#[cfg(feature = "native")]
 fn worker(at: Locator, source: Option<PathBuf>) -> std::io::Result<(Sender<Ask>, Receiver<(Key, Result<Heard, String>)>)> {
     let (ask, asked) = mpsc::channel::<Ask>();
     let (send, got) = mpsc::channel();
@@ -90,7 +109,7 @@ fn worker(at: Locator, source: Option<PathBuf>) -> std::io::Result<(Sender<Ask>,
             let read = if key.1 == 0 { lines.decode(&map, &sound, key.2) } else { Err("only a sound's first range of pitch is used in a film".to_owned()) };
             let heard = read.map(|d| {
                 let clip = Clip { rate: d.rate, channels: d.channels, pcm: d.pcm.into() };
-                Heard::new(clip.stereo(RATE).chunks_exact(2).map(|s| [s[0], s[1]]).collect())
+                Heard::of(&clip)
             });
             if send.send((key, heard)).is_err() {
                 return;
@@ -159,36 +178,57 @@ impl App {
                 })
             }
             AudioSource::Game { sound, range, permutation } => {
-                let path = self.source().map(|s| s.path().to_path_buf());
+                let path = self.film_source();
                 if self.film.sounds.source != path {
-                    self.film.sounds = Sounds { source: path.clone(), ..Sounds::default() };
+                    self.film.sounds = Sounds { source: path, ..Sounds::default() };
                 }
                 let key = (sound.clone(), *range, *permutation);
                 match self.film.sounds.have.get(&key) {
                     Some(State::Ready(heard)) => return Some(Ok(heard.clone())),
                     Some(State::Not(why)) => return Some(Err(why.clone())),
+                    #[cfg(feature = "native")]
                     Some(State::Asked) => return None,
                     None => {}
                 }
                 let found = self.film_found();
                 let Some(at) = found.sound(sound) else {
-                    return (!found.reading()).then(|| Err(format!("No level of this disc has {}", super::found::nice(sound))));
+                    return (!found.reading()).then(|| Err(format!("{} {}", super::found::NOT_IN, super::found::nice(sound))));
                 };
-                let ask = Ask { key: key.clone(), map: at.map.clone(), tag: at.tag.0 };
-                if self.film.sounds.line.is_none() {
-                    let from = self.source()?;
-                    let locator = Locator::new(from, &from.map_names());
-                    match worker(locator, path) {
-                        Ok(line) => self.film.sounds.line = Some(line),
-                        Err(why) => return Some(Err(format!("Sounds cannot be read: {why}"))),
-                    }
-                }
-                let sounds = &mut self.film.sounds;
-                let sent = sounds.line.as_ref().is_some_and(|(ask_for, _)| ask_for.send(ask).is_ok());
-                sounds.have.insert(key, if sent { State::Asked } else { State::Not("Sounds are not read any more: open the disc again".to_owned()) });
-                None
+                let at = at.clone();
+                self.film_reads_sound(key, &at)
             }
         }
+    }
+
+    #[cfg(feature = "native")]
+    fn film_reads_sound(&mut self, key: Key, at: &super::found::Sound) -> Option<Result<Arc<Heard>, String>> {
+        let ask = Ask { key: key.clone(), map: at.map.clone(), tag: at.tag.0 };
+        if self.film.sounds.line.is_none() {
+            let from = self.source()?;
+            let (locator, path) = (Locator::new(from, &from.map_names()), from.path().to_path_buf());
+            match worker(locator, Some(path)) {
+                Ok(line) => self.film.sounds.line = Some(line),
+                Err(why) => return Some(Err(format!("Sounds cannot be read: {why}"))),
+            }
+        }
+        let sounds = &mut self.film.sounds;
+        let sent = sounds.line.as_ref().is_some_and(|(ask_for, _)| ask_for.send(ask).is_ok());
+        sounds.have.insert(key, if sent { State::Asked } else { State::Not("Sounds are not read any more: open the disc again".to_owned()) });
+        None
+    }
+
+    /// None while its bytes are on their way.
+    #[cfg(not(feature = "native"))]
+    fn film_reads_sound(&mut self, key: Key, at: &super::found::Sound) -> Option<Result<Arc<Heard>, String>> {
+        let read = self.sound_clip(at.tag, key.1, key.2).map_err(|why| why.to_string());
+        if read.as_ref().is_err_and(|why| is_reading(why)) {
+            crate::perf::keep_drawing("a film's sound");
+            return None;
+        }
+        let heard = read.map(|clip| Arc::new(Heard::of(&clip)));
+        let state = heard.clone().map_or_else(State::Not, State::Ready);
+        self.film.sounds.have.insert(key, state);
+        Some(heard)
     }
 
     /// Every sound of the open film, or what is still missing: `Err(None)`

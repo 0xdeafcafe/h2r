@@ -2,7 +2,7 @@
 
 Status: Partly built. Posing by hand, moods for a typed line, acting a movement out and larger textures are left out, and the pages have not been seen in a window.
 
-Code: `crates/apps/studio/src/ui/screens/film/` (`ShortFilm`), `src/app/film.rs` (`Act`, `Bench`), `src/api/film.rs`. Tests: `src/app/film/tests.rs`, `src/headless/walks/film.rs`.
+Code: `crates/apps/studio/src/ui/screens/film/` (`ShortFilm`), `src/app/film.rs` (`Act`, `Bench`), `src/app/film_render.rs`, `src/api/film.rs`. Tests: `src/app/film/tests.rs`, `src/headless/walks/film.rs`.
 Switch: none.
 
 A person picks where, who and what happens, and has a short video a few minutes later. The pages sit between [film-desk](../../tools/film-desk/film-desk.md), which turns a press into one step of the film's history, and `film-view`, which draws it. One rule holds everywhere: a picture is asked for as a film, a time in seconds and a size in pixels, so the stage, the pictures of the shots and the video are the same film.
@@ -42,6 +42,19 @@ The first three parts of an open film have the timeline at the foot. `Context::S
 
 `App::film_render` takes a copy of the film, waits until its sounds are read, and hands a `Drawer` to `film_render::Exports`. The film can be changed meanwhile. A thing of the disc that cannot be drawn stops the video and says which.
 
+## In the browser
+
+The pages and what they do are the same files (`app/film.rs`, `ui/screens/film/`). What differs is behind them:
+
+| Part | In the browser |
+|---|---|
+| Who and what there is | The open level's, read when the page is first in front (`found.rs`). Somebody from another level is taken from the open one by the same name |
+| A level behind the film | The open level alone, as the World page draws it and read by its reads (`scene_page.rs`). It has no water there. A film that stands in another level says to open that one |
+| Small pictures of people and props | An icon stands for each |
+| A line | A sound of the game. No voice runs (`voice_page.rs`), and the microphone stays off |
+| The video | The browser's encoder writes it, and the tab has it until it closes ([a film's video](../studio-web/web-editor.md#a-films-video)) |
+| A film's file | Among [the files the page keeps](../studio-web/web-editor.md#what-is-kept) |
+
 ## Interfaces
 
 - A film is `studio/short-films/<name>.film` in the data folder, and its videos are in `studio/short-films/videos`. `files.rs` writes a whole file beside the old one and then swaps them.
@@ -52,12 +65,12 @@ The first three parts of an open film have the timeline at the foot. `Context::S
 - A film keeps names, numbers and the person's own recordings. Nothing of the disc is written.
 - A call never turns the microphone on.
 - A film that is not saved is not put away for another.
-- The browser has no short films: the page is gated there.
 
 ## Not verified
 
 - The pages on a screen, against the drawings.
 - The walk from a new film to a saved video, on a disc.
+- Anything of it in a browser.
 - A flight with a controller, and a recording from a real microphone.
 
 ## Related

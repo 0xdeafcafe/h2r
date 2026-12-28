@@ -95,8 +95,41 @@ pub enum Ask {
     /// Let go of the map the browser keeps for the package of this name,
     /// which is gone.
     ForgetMade(String),
+    /// What the video of a short film has for the page's encoder.
+    Film(FilmAsk),
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
+}
+
+/// The page's encoder of videos, and the videos it wrote, which this tab has
+/// until it closes (docs/apps/studio-web/web-editor.md, "A film's video").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilmAsk {
+    /// Begin one, as `ask` has it in JSON (`filmCodec.ts`), with the whole of
+    /// its sound: left and right in turn, as little-endian `f32`.
+    Start { ask: String, sound: Option<Vec<u8>> },
+    /// Picture `n`, as RGBA, the top row first.
+    Frame { n: u64, pixels: Vec<u8> },
+    /// That was the last picture.
+    End,
+    /// Leave it: nothing of it is kept.
+    Stop,
+    /// Show the finished video of this name in a tab of its own.
+    Play(String),
+    /// Download it.
+    Download(String),
+}
+
+/// What the encoder says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilmHeard {
+    /// It takes pictures.
+    Ready,
+    /// The encoder has taken the picture of this number, from 0.
+    Took(u64),
+    /// The video is whole, and this tab has it.
+    Done { name: String, bytes: u64 },
+    Failed(String),
 }
 
 /// A map's saved geometry, which is laid over the disc's map as it opens:

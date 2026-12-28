@@ -142,6 +142,8 @@ pub(crate) mod into_package;
 pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
+pub mod film;
+pub(crate) mod film_render;
 pub mod font_edit;
 pub mod controls;
 pub mod level_fog;
@@ -796,6 +798,8 @@ pub struct App {
     pub hopper_preset: Option<usize>,
     playlists: playlists::Held,
     pub font_edit: font_edit::FontEdit,
+    /// The short film that is open, or the picks for a new one.
+    pub(crate) film: film::Bench,
     pub controls: controls::Desk,
     pub string_drafts: string_drafts::StringDrafts,
     #[cfg(feature = "web-screens")]
@@ -986,6 +990,7 @@ impl App {
             hopper_preset: None,
             playlists: Default::default(),
             font_edit: Default::default(),
+            film: Default::default(),
             controls: controls::Desk::default(),
             string_drafts: Default::default(),
             pairing: Default::default(),
@@ -1126,6 +1131,9 @@ impl App {
         }
         if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) {
             return (self.controls.can_undo(false), self.controls.can_undo(true));
+        }
+        if self.film_in_front() {
+            return self.film.can();
         }
         if self.fonts_in_front() {
             return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
@@ -1408,6 +1416,7 @@ impl App {
             }
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
             Action::Undo | Action::Redo if self.strings_in_front() => self.step_strings(action == Action::Undo),
+            Action::Undo | Action::Redo if self.film_in_front() => self.film_history(action == Action::Undo),
             Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) => {
                 if let Err(why) = self.controls_undo(action == Action::Redo) {

@@ -49,6 +49,11 @@ impl ShownMap {
         Self { painting, ..self }
     }
 
+    /// The same to be opened once more, without what is painted on it.
+    pub(crate) fn unpainted(&self) -> Self {
+        Self { path: self.path.clone(), files: self.files.clone(), patches: self.patches.clone(), painting: Painting::default(), models: self.models.clone(), strings: self.strings.clone() }
+    }
+
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
         let (first, names) = self.strings.clone();

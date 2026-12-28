@@ -7,7 +7,7 @@ pub const NOT_HERE: &str = "Not in the browser: the page has no microphone. Impo
 
 pub(super) struct Listing;
 
-pub(super) fn open(_id: Option<&str>) -> Result<Box<dyn Ear + Send>, String> {
+pub(in crate::app) fn open(_id: Option<&str>) -> Result<Box<dyn Ear + Send>, String> {
     Err(NOT_HERE.to_owned())
 }
 

@@ -499,6 +499,14 @@ impl App {
         matches!(self.level_art.work, Some(Work::Done))
     }
 
+    /// Why there is no more than its grey shape.
+    pub(crate) fn level_art_failed(&self) -> Option<&str> {
+        match &self.level_art.work {
+            Some(Work::Not(why)) => Some(why),
+            _ => None,
+        }
+    }
+
     /// Why the level's plain colours cannot be shown, when they cannot.
     pub(crate) fn level_art_off(&self) -> Option<String> {
         if !self.session.is_open() {

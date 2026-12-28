@@ -18,7 +18,7 @@ use super::files::Files;
 use super::made::Built;
 use super::restart::Workspace;
 use super::shell::{Cut, Tone, Unsaved};
-use super::start::{Lay, Start};
+use super::start::{FilmHeard, Lay, Start};
 use crate::app::environment::level_docs;
 use crate::app::game_setup::{Saved as Setup, SetupAction};
 use crate::app::material::MaterialAction;
@@ -542,6 +542,35 @@ impl Editor {
     /// Every game type there is, in front.
     pub fn show_game_types(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::GameContent));
+    }
+
+    /// New short film, in front. A film that is not saved stays.
+    pub fn new_film(&mut self) {
+        self.app.film_new();
+    }
+
+    /// Whether a short film is in front.
+    pub fn film_in_front(&self) -> bool {
+        self.app.film_in_front()
+    }
+
+    /// Why Save has nothing to do for it.
+    pub fn film_save_off(&self) -> Option<&'static str> {
+        self.app.film_save_off()
+    }
+
+    /// Keep the film in front in this browser. Whether there is one.
+    pub fn save_film(&mut self) -> bool {
+        let front = self.film_in_front();
+        if front && self.film_save_off().is_none() {
+            self.app.film_save_pressed();
+        }
+        front
+    }
+
+    /// What the page's encoder says of a film's video.
+    pub fn film_heard(&mut self, what: FilmHeard) {
+        self.app.film_video_heard(what);
     }
 
     /// The playlists, in front.

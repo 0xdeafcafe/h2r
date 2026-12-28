@@ -248,6 +248,7 @@ impl App {
         match page {
             Page::World => "World".to_owned(),
             Page::Link(LinkPage::Guide) => crate::app::guide::title(self.guide_page()).to_owned(),
+            Page::Link(LinkPage::ShortFilm) => self.film.title(),
             Page::Link(link) => link.title().to_owned(),
             Page::Doc(doc) => self.doc_title(doc),
             Page::Tag => "Tag".to_owned(),
@@ -834,6 +835,16 @@ impl App {
         let address = if page == LinkPage::Guide { crate::app::guide::address(&format!("guide:{}", self.guide_page())) } else { None };
         let link = Link { address: address.unwrap_or_else(|| page.address()), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
         self.frame.chain.open(link);
+    }
+
+    /// [`Self::open_tool_page`], as the native build calls it.
+    pub(crate) fn open_link_page(&mut self, page: LinkPage) {
+        self.open_tool_page(page);
+    }
+
+    /// A short film, or New short film, is in front.
+    pub(crate) fn film_in_front(&self) -> bool {
+        self.front_page() == Page::Link(LinkPage::ShortFilm)
     }
 
     /// Link page `page` is on the strip, and the tab in front keeps its link.

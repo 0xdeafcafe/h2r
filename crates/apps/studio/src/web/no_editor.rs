@@ -346,6 +346,22 @@ impl Editor {
 
     pub fn discard_controls(&mut self) {}
 
+    pub fn new_film(&mut self) {}
+
+    pub fn film_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn film_save_off(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn save_film(&mut self) -> bool {
+        false
+    }
+
+    pub fn film_heard(&mut self, _what: super::start::FilmHeard) {}
+
     pub fn show_playlists(&mut self) {}
 
     pub fn playlists_in_front(&self) -> bool {

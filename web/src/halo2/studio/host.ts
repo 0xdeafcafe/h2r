@@ -20,6 +20,8 @@ import { pick } from "../files";
 import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder, type GameFolder } from "../gameFolder";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
+import { endFilm, filmFile, filmFrame, startFilm, stopFilm } from "./filmVideo";
+import type { FilmAsk } from "./filmCodec";
 import { keep, kept as keptFiles } from "./kept";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
@@ -411,6 +413,12 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** A finished video in a tab of its own, which this browser plays. */
+function playFilm(file: Blob) {
+  const url = URL.createObjectURL(file);
+  if (!window.open(url, "_blank")) throw new Error("The browser did not open a tab for the video. Allow pop-ups for this site, or download it.");
+}
+
 /** A plain file input, where the browser has no File System Access API. */
 function input(accept: string, folder: boolean): Promise<File[]> {
   return new Promise((ok) => {
@@ -557,6 +565,24 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "saveXbox":
       download(xboxFile(), text);
+      break;
+    case "filmStart":
+      startFilm(JSON.parse(text) as FilmAsk, bytes, (what) => push({ kind: "film", ...what }));
+      break;
+    case "filmFrame":
+      filmFrame(Number(text), bytes ?? new Uint8Array());
+      break;
+    case "filmEnd":
+      endFilm();
+      break;
+    case "filmStop":
+      stopFilm();
+      break;
+    case "filmPlay":
+      playFilm(filmFile(text));
+      break;
+    case "filmDownload":
+      download(filmFile(text), text);
       break;
     case "forgetMade":
       await forget(text);

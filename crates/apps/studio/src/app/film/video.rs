@@ -4,20 +4,68 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use film_view::{FilmView, How};
+use film_view::FilmView;
+#[cfg(feature = "native")]
+use film_view::How;
 use serde::{Deserialize, Serialize};
 use short_film::{Film, Shape, evaluate};
+use timeline::host_clock::Instant;
 
 use crate::app::App;
-use crate::app::film_render::{self as job, AudioClip, Exports, FinishedVideo, FrameRequest, FrameSource, Options, Progress, Status};
+use crate::app::film_render::{self as job, AudioClip, Exports, FinishedVideo, Options, Progress, Status};
+#[cfg(feature = "native")]
+use crate::app::film_render::{FrameRequest, FrameSource};
 use crate::app::map_pack::Picture;
 
 /// How many pictures the strip under the video has.
 pub const STRIP: usize = 26;
 const SMALL: u32 = 96;
+
+/// What the pages say of where a film and its videos are.
+pub(crate) struct Where {
+    /// The button of a finished video.
+    pub shows: &'static str,
+    pub drawn: &'static str,
+    pub stays: &'static str,
+    pub voices: &'static str,
+    pub kept: &'static str,
+    pub makes: &'static str,
+    pub working: &'static str,
+    /// Why there is nobody and nothing to put in one.
+    pub empty: &'static str,
+    /// What a line that is typed is good for.
+    pub typed: &'static str,
+}
+
+pub(crate) const WHERE: Where = if cfg!(feature = "native") {
+    Where {
+        shows: if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" },
+        drawn: "The video is drawn and written on this Mac",
+        stays: "Everything stays on this Mac",
+        voices: "A voice you typed for is made on this Mac. It is not the actor.",
+        kept: "It is saved on this Mac. ick does not send it anywhere.",
+        makes: "Draws every frame, mixes the sound and saves an MP4 with the film",
+        working: "You can keep working. The video uses the film as it was when you pressed Make the video.",
+        empty: "Open a Halo 2 disc under Games",
+        typed: "Type the words, and a voice that was taught on this Mac says them",
+    }
+} else {
+    Where {
+        shows: "Download it",
+        drawn: "The video is drawn and written in this tab",
+        stays: "Everything stays in this browser",
+        voices: "No voice runs in the browser: what people say is a sound of the game.",
+        kept: "This tab has it until it closes, and you download it. ick does not send it anywhere.",
+        makes: "Draws every frame, mixes the sound and writes an MP4 for you to download",
+        working: "You can keep working in this tab. The browser draws nothing while the tab is hidden, so the video waits until it is back.",
+        empty: "Open a level first: who and what is in a film comes from it",
+        typed: "Type the words. No voice runs in the browser, so what he says is a sound of the game",
+    }
+};
 /// The longest a frame waits for the levels in it to be read.
+#[cfg(feature = "native")]
 const READS: Duration = Duration::from_secs(120);
 
 /// How the video is made.
@@ -109,9 +157,26 @@ pub struct Making {
     pub ended: Option<Result<Duration, String>>,
 }
 
+impl Making {
+    pub(super) fn begun(path: PathBuf, make: Make, seconds: f64) -> Self {
+        Self {
+            name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            path,
+            make,
+            seconds,
+            started: Instant::now(),
+            progress: None,
+            finishing: false,
+            strip: vec![None; STRIP],
+            picture: None,
+            ended: None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Videos {
-    exports: Exports,
+    pub(super) exports: Exports,
     pub now: Option<Making>,
     /// It starts when every sound is read.
     waits: Option<(Film, Make)>,
@@ -148,14 +213,22 @@ impl Videos {
         if self.exports.stop() { Ok("Stopping the video".to_owned()) } else { Err("It is being written already: it is done in a moment".to_owned()) }
     }
 
-    fn of(&self, n: usize) -> Result<&FinishedVideo, String> {
+    pub(super) fn of(&self, n: usize) -> Result<&FinishedVideo, String> {
         self.finished().get(n).ok_or_else(|| "That video is not in the list".to_owned())
     }
 
+    /// The film whose video waits for what is in it.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn waits_for(&self) -> Option<&Film> {
+        self.waits.as_ref().map(|(film, _)| film)
+    }
+
+    #[cfg(feature = "native")]
     pub(super) fn play(&self, n: usize) -> Result<String, String> {
         host_shell::files::open(&self.of(n)?.path).map(|()| String::new())
     }
 
+    #[cfg(feature = "native")]
     pub(super) fn show(&self, n: usize) -> Result<String, String> {
         host_shell::files::reveal(&self.of(n)?.path).map(|()| String::new())
     }
@@ -177,11 +250,13 @@ fn small(of: &job::Picture) -> Picture {
 }
 
 /// Draws a film on the thread its video is made on.
+#[cfg(feature = "native")]
 struct Drawer {
     view: FilmView,
     clips: Vec<AudioClip>,
 }
 
+#[cfg(feature = "native")]
 impl FrameSource<Film> for Drawer {
     fn frame(&mut self, film: &Film, request: FrameRequest, _stop: &job::Stop) -> anyhow::Result<Vec<u8>> {
         let size = [request.size.0, request.size.1];
@@ -211,12 +286,24 @@ pub(crate) fn captions(film: &Film, at: f64, size: [u32; 2]) -> Option<String> {
 }
 
 /// `folder/name.mp4`, or with the first number that is free.
+#[cfg(feature = "native")]
 fn free(folder: &std::path::Path, name: &str) -> PathBuf {
     let first = folder.join(format!("{name}.mp4"));
     if !first.exists() {
         return first;
     }
     (2..).map(|n| folder.join(format!("{name} {n}.mp4"))).find(|p| !p.exists()).expect("numbers do not end")
+}
+
+#[cfg(feature = "native")]
+impl App {
+    pub(super) fn film_video_play(&self, n: usize) -> Result<String, String> {
+        self.film.videos.play(n)
+    }
+
+    pub(super) fn film_video_show(&self, n: usize) -> Result<String, String> {
+        self.film.videos.show(n)
+    }
 }
 
 impl App {
@@ -239,6 +326,7 @@ impl App {
         }
     }
 
+    #[cfg(feature = "native")]
     fn film_render_now(&mut self, film: Film, make: Make, clips: Vec<AudioClip>) -> Result<(), String> {
         let ctx = self.film.gpu.clone().ok_or("There is no graphics device to draw it with")?;
         let discs = self.film_discs()?;
@@ -246,18 +334,7 @@ impl App {
         std::fs::create_dir_all(&folder).map_err(|why| format!("The videos' folder could not be made: {why}"))?;
         let path = free(&folder, &film.name);
         let seconds = film.range.to - film.range.from;
-        self.film.videos.now = Some(Making {
-            name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-            path: path.clone(),
-            make,
-            seconds,
-            started: Instant::now(),
-            progress: None,
-            finishing: false,
-            strip: vec![None; STRIP],
-            picture: None,
-            ended: None,
-        });
+        self.film.videos.now = Some(Making::begun(path.clone(), make, seconds));
         let source = move || Ok(Drawer { view: FilmView::new(ctx, discs), clips });
         self.film.videos.exports.start(path, film, seconds, make.options(), source).map_err(|why| format!("{why:#}"))
     }
@@ -266,6 +343,8 @@ impl App {
     pub(super) fn film_videos_tick(&mut self) {
         if let Some((film, make)) = self.film.videos.waits.take() {
             let clips = if make.sound { self.film_clips(&film) } else { Ok(Vec::new()) };
+            #[cfg(not(feature = "native"))]
+            let clips = clips.and_then(|clips| self.film_level_in(&film).map(|()| clips));
             let started = match clips {
                 Err(None) => {
                     self.film.videos.waits = Some((film, make));
@@ -283,6 +362,8 @@ impl App {
                 self.film.said = Some(Err(why));
             }
         }
+        #[cfg(not(feature = "native"))]
+        self.film_video_steps();
         let videos = &mut self.film.videos;
         let Some(now) = videos.now.as_mut().filter(|n| n.ended.is_none()) else { return };
         crate::perf::keep_drawing("the video");
@@ -324,7 +405,7 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

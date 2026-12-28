@@ -6,7 +6,9 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
+#[cfg(feature = "native")]
 use std::sync::mpsc::{Receiver, TryRecvError};
+#[cfg(feature = "native")]
 use std::time::Duration;
 
 use dear_imgui_rs::Ui;
@@ -24,6 +26,7 @@ const KEPT: usize = 900;
 /// Small pictures drawn in one frame, so a page of them does not hold it up.
 const AT_ONCE: usize = 1;
 /// The longest a level is waited for.
+#[cfg(feature = "native")]
 const READS: Duration = Duration::from_secs(120);
 
 struct Slot {
@@ -47,6 +50,7 @@ pub(super) struct Pictures {
     frame: usize,
     small: usize,
     /// The level that is read for where a stage stands in it.
+    #[cfg(feature = "native")]
     opening: Option<(String, Receiver<Result<([f32; 3], f32), String>>)>,
     /// Why there are no pictures at all.
     pub why: Option<String>,
@@ -69,10 +73,10 @@ pub(super) fn moment(film: &Film, at: f64, size: [u32; 2]) -> Moment {
 
 impl Pictures {
     /// Once a frame, before any part of the page draws.
-    pub(super) fn begin(&mut self, ui: &Ui, app: &App, gpu: &mut Gpu<'_>) {
+    pub(super) fn begin(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         self.frame = ui.frame_count();
         self.small = 0;
-        let source = app.source().map(|s| s.path().to_path_buf());
+        let source = app.film_source();
         if source != self.source {
             for (_, slot) in std::mem::take(&mut self.slots) {
                 let _ = gpu.renderer.unregister_external_texture(slot.id);
@@ -88,8 +92,14 @@ impl Pictures {
             match (gpu.ctx, app.film_discs()) {
                 (Some(ctx), Ok(discs)) => self.view = Some(FilmView::new(ctx.clone(), discs)),
                 (None, _) => self.why = Some("There is no graphics device to draw it with".to_owned()),
+                // A page has them a few frames after its level.
+                (_, Err(why)) if crate::app::art_reads::is_reading(&why) => crate::perf::keep_drawing("the game's own tables"),
                 (_, Err(why)) => self.why = Some(why),
             }
+        }
+        #[cfg(not(feature = "native"))]
+        if let (Some(view), Some((level, behind))) = (&mut self.view, &app.film.level.behind) {
+            view.behind(level, behind.clone());
         }
     }
 
@@ -173,7 +183,8 @@ impl Pictures {
     /// Where a stage stands in `level`, or why it cannot. None while the
     /// level is read, on a thread of its own: the picture in front may be of
     /// another one.
-    pub(super) fn opening(&mut self, gpu: &Gpu<'_>, app: &App, level: &str) -> Option<Result<Backdrop, String>> {
+    #[cfg(feature = "native")]
+    pub(super) fn opening(&mut self, gpu: &Gpu<'_>, app: &mut App, level: &str) -> Option<Result<Backdrop, String>> {
         if self.opening.as_ref().is_none_or(|(of, _)| of != level) {
             let (Some(ctx), discs) = (gpu.ctx.cloned(), app.film_discs()) else { return Some(Err("There is no graphics device to draw it with".to_owned())) };
             let discs = match discs {
@@ -197,17 +208,46 @@ impl Pictures {
             Ok(found) => found,
         };
         self.opening = None;
-        Some(found.map(|(at, facing)| {
-            let place = Place { position: at.map(f64::from), facing: f64::from(facing).to_radians() };
-            Backdrop::Level { level: level.to_owned(), place }
-        }))
+        Some(found.map(|found| stands(level, found)))
+    }
+
+    /// The same in a page, whose level is the open one: it stands where the
+    /// World page looks.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn opening(&mut self, _gpu: &Gpu<'_>, app: &mut App, level: &str) -> Option<Result<Backdrop, String>> {
+        if let Some(why) = app.film_level_off(level).or_else(|| self.why.clone()) {
+            app.film.level.asked = None;
+            return Some(Err(why));
+        }
+        app.film.level.asked = Some(level.to_owned());
+        let (of, _) = app.film.level.behind.as_ref()?;
+        if of != level {
+            return None;
+        }
+        let found = self.view.as_mut()?.opening(level)?;
+        app.film.level.asked = None;
+        Some(found.map(|found| stands(level, found)))
     }
 }
 
+/// A film in `level`, at a floor of it and turned so many degrees.
+fn stands(level: &str, (at, facing): ([f32; 3], f32)) -> Backdrop {
+    let place = Place { position: at.map(f64::from), facing: f64::from(facing).to_radians() };
+    Backdrop::Level { level: level.to_owned(), place }
+}
+
 /// The disc's own small picture of a person or a thing.
+#[cfg(feature = "native")]
 pub(super) fn thumb(cx: &mut crate::ui::shell::Cx<'_, '_>, map: &str, object: map::TagId) -> Option<Shown> {
     let crate::app::tags_side::Thumb::Ready(picture) = cx.app.pose_thumb(map, object) else { return None };
     let picture = picture.clone();
     let id = cx.studio.map_list.picture(cx.gpu, &format!("film/{map}/{:08x}", object.0), &picture)?;
     Some((id, [picture.width, picture.height]))
+}
+
+/// A page has room for no model of everybody there is: the icon stands for
+/// each until it is in the film.
+#[cfg(not(feature = "native"))]
+pub(super) fn thumb(_cx: &mut crate::ui::shell::Cx<'_, '_>, _map: &str, _object: map::TagId) -> Option<Shown> {
+    None
 }

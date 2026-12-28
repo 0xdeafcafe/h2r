@@ -35,6 +35,11 @@ impl App {
         self.voice_statuses().into_iter().filter(|v| !v.is_announcer()).map(|v| (v.id, v.name)).collect()
     }
 
+    /// Why `voice` says no typed line, or None when it can.
+    pub(super) fn film_voice_off(&self, voice: &str) -> Option<String> {
+        self.voice_status(voice).is_none_or(|v| v.is_announcer()).then(|| format!("There is no voice called {voice} that stays on this Mac"))
+    }
+
     /// The voice `person` has: the one picked for them, or their own.
     pub(crate) fn film_voice_of(&self, person: &Person) -> Option<String> {
         self.film.voices.get(&person.model).cloned().or_else(|| own_voice(person).map(str::to_owned))

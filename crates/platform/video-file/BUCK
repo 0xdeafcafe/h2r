@@ -33,7 +33,10 @@ workspace_library(
     crate = "video_file",
     crate_root = "crates/platform/video-file/src/lib.rs",
     description = "Local SDR MP4 encoding and stereo mixing for rendered films",
-    features = [],
+    features = [
+        "default",
+        "encode",
+    ],
     manifest = "crates/platform/video-file",
     package = "video-file",
     tree = ":lib-tree",
@@ -60,7 +63,10 @@ workspace_test(
     crate = "video_file",
     crate_root = "crates/platform/video-file/src/lib.rs",
     description = "Local SDR MP4 encoding and stereo mixing for rendered films",
-    features = [],
+    features = [
+        "default",
+        "encode",
+    ],
     manifest = "crates/platform/video-file",
     package = "video-file",
     tree = ":test-tree",

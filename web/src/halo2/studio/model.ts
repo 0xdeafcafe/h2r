@@ -36,6 +36,10 @@ export type HostEvent =
   | { kind: "makingXbox"; doing: string; done: number; of: number }
   | { kind: "madeXbox"; check: string; ofDisc: boolean }
   | { kind: "madeXbox"; why: string }
+  | { kind: "film"; state: "ready" }
+  | { kind: "film"; state: "took"; n: number }
+  | { kind: "film"; state: "done"; name: string; bytes: number }
+  | { kind: "film"; state: "failed"; why: string }
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "levelMesh"; name: string; bytes: Uint8Array }
   | { kind: "structureExported"; name: string; notes: string[] }

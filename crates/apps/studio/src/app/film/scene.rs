@@ -2,6 +2,7 @@
 //! and the open one with the edits that are in its file.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use film_view::Discs;
@@ -19,6 +20,12 @@ impl Discs for Levels {
 }
 
 impl App {
+    /// What the lists, the sounds and the pictures of a film are of: another
+    /// disc has its own.
+    pub(crate) fn film_source(&self) -> Option<PathBuf> {
+        self.source().map(|s| s.path().to_path_buf())
+    }
+
     /// The levels of the disc that is open.
     pub(crate) fn film_discs(&self) -> Result<Arc<dyn Discs>, String> {
         let source = self.source().ok_or("Open a Halo 2 disc first: who and what is in a film comes from it")?;

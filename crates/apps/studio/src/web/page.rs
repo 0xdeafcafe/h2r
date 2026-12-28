@@ -23,6 +23,7 @@ use wasm_bindgen::prelude::*;
 
 use super::made::{Built, Own};
 use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
+use super::start::{FilmAsk, FilmHeard};
 
 /// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
 const THEME_KEY: &str = "h2r.studio.theme";
@@ -260,6 +261,12 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             Some(rows) => serde_json::from_str(&rows).map_err(|e| e.to_string()),
             None => Err(string(e, "why")),
         }),
+        "film" => Incoming::Film(match string(e, "state").as_str() {
+            "ready" => FilmHeard::Ready,
+            "took" => FilmHeard::Took(count(e, "n") as u64),
+            "done" => FilmHeard::Done { name: string(e, "name"), bytes: field(e, "bytes").as_f64().unwrap_or(0.0) as u64 },
+            _ => FilmHeard::Failed(string(e, "why")),
+        }),
         "structureExported" => {
             let notes = field(e, "notes").dyn_into::<Array>()
                 .map(|notes| notes.iter().filter_map(|line| line.as_string()).collect())
@@ -350,6 +357,14 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopXbox => host_request("stopXbox", "", None),
         Request::SaveXbox(name) => host_request("saveXbox", &name, None),
         Request::ForgetMade(name) => host_request("forgetMade", &name, None),
+        Request::Film(ask) => match ask {
+            FilmAsk::Start { ask, sound } => host_request("filmStart", &ask, sound.map(|s| Uint8Array::from(&s[..]))),
+            FilmAsk::Frame { n, pixels } => host_request("filmFrame", &n.to_string(), Some(Uint8Array::from(&pixels[..]))),
+            FilmAsk::End => host_request("filmEnd", "", None),
+            FilmAsk::Stop => host_request("filmStop", "", None),
+            FilmAsk::Play(name) => host_request("filmPlay", &name, None),
+            FilmAsk::Download(name) => host_request("filmDownload", &name, None),
+        },
         Request::StopRead => host_request("stopRead", "", None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
