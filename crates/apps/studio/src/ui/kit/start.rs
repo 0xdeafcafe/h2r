@@ -139,7 +139,7 @@ impl<'a> Link<'a> {
 }
 
 /// A photo or illustration, inside a frame.
-pub(super) fn picture(ui: &Ui, dl: &Paint, a: [f32; 2], size: [f32; 2], shown: Option<Shown>, icon: Icon) {
+pub(in crate::ui) fn picture(ui: &Ui, dl: &Paint, a: [f32; 2], size: [f32; 2], shown: Option<Shown>, icon: Icon) {
     let b = [a[0] + size[0], a[1] + size[1]];
     card_picture::preview(ui, dl, a, b, shown, icon);
     line(dl, a, b, t::LINE);
