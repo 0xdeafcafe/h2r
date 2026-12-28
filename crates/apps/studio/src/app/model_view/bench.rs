@@ -74,12 +74,28 @@ pub struct Wearing {
     pub look: Look,
     /// How much brighter the flat picture is shown, once that was said.
     pub bright: Option<f32>,
+    /// Dots to a square of the Wrap checker.
+    each: Option<u32>,
 }
 
 /// The looks by the names the page has for them.
 const LOOKS: [(&str, Look); 3] = [("picture", Look::Own), ("squares", Look::Checker), ("stretch", Look::Stretch)];
 
 impl Wearing {
+    pub(crate) const SQUARE_SIZES: [u32; 4] = [8, 16, 32, 64];
+
+    pub(crate) fn each(self) -> u32 {
+        self.each.unwrap_or(32)
+    }
+
+    pub(crate) fn set_each(&mut self, each: u32) -> Result<(), &'static str> {
+        if !Self::SQUARE_SIZES.contains(&each) {
+            return Err("Each square takes 8, 16, 32 or 64 dots");
+        }
+        self.each = Some(each);
+        Ok(())
+    }
+
     pub fn look_id(self) -> &'static str {
         LOOKS.iter().find(|(_, l)| *l == self.look).map_or("picture", |(id, _)| id)
     }

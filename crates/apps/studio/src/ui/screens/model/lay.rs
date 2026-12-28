@@ -36,10 +36,12 @@ use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Surve
 use crate::app::model_view::wearers::Wearers;
 use crate::app::model_view::wrap_edit::{Done, Fits, Named, PINNED, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
+use crate::app::model_view::bench::Wearing;
 use crate::app::art_reads::{Got, MapKey, is_reading};
 use crate::app::frame::plural;
 use crate::app::shader_users::Graph;
-use crate::app::{Action, App, Doc};
+use crate::app::{Action, App};
+use crate::app::shell::Dest;
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Tool};
@@ -616,8 +618,9 @@ impl Lay {
     /// The same whatever it wears: for the model that is in both.
     pub(super) fn both(&self, cx: &mut Cx<'_, '_>) -> Option<(String, Shown)> {
         let laid = self.shows.as_ref()?.laid.clone();
-        let key = format!("{}|{:?}|{:?}", laid.material, laid.size, laid.tile);
-        let squares = cx.app.bitmap_preview.checker(laid.size);
+        let each = cx.app.model_view.wearing.each();
+        let key = format!("{}|{:?}|{:?}|{each}", laid.material, laid.size, laid.tile);
+        let squares = cx.app.bitmap_preview.checker_each(laid.size, Some(each));
         Some((key, Shown { laid, look: self.ways.look, squares }))
     }
 
@@ -1251,6 +1254,13 @@ impl Lay {
             wear = bar::centred(ui, size::field(), || tabs::switch(ui, "model-lay-wearing-bar", &wearing, on));
             bar::gap(ui);
         }
+        if self.ways.look != Look::Own
+            && has_room(label_width("Each") + size::VALUE_ROW_INLINE + bar::gap_width() + size::TOOL)
+        {
+            bar::word(ui, "Each");
+            Self::checker_field(ui, &mut cx.app.model_view.wearing, size::VALUE_ROW_INLINE, true);
+            bar::gap(ui);
+        }
         let sheets = &made.sheets;
         let mut sheet = None;
         if weapon && self.hands.is_none() && (2..=3).contains(&sheets.len()) {
@@ -1330,6 +1340,9 @@ impl Lay {
         let tip = Tip::new("Wearing", "How the texture is shown on the model");
         let names = wearing_words(sheets.len()).map(|(word, _)| word);
         let wears = rows.show(ui, "Wearing", |width| Combo::new("model-lay-wearing", tip, names[on], width).choose(ui, &names, on));
+        if self.ways.look != Look::Own {
+            rows.show(ui, "Each", |width| Self::checker_field(ui, &mut cx.app.model_view.wearing, width, false));
+        }
         if sheets.len() > 1 {
             let on = place_of(sheets, self.sheet.as_deref());
             let tip = Tip::new("Sheet", "Which of the material's pictures is flat at the right").key(Bound::Own("V"));
@@ -1363,6 +1376,22 @@ impl Lay {
 
     fn diagnostic(&self) -> bool {
         self.compare_model.unwrap_or(self.ways.look == Look::Stretch)
+    }
+
+    pub(super) fn shows_checker(&self) -> bool {
+        self.ways.look != Look::Own
+    }
+
+    fn checker_field(ui: &Ui, wearing: &mut Wearing, width: f32, bar: bool) {
+        let words = ["8", "16", "32", "64"];
+        let on = Wearing::SQUARE_SIZES.iter().position(|&n| n == wearing.each()).unwrap_or(2);
+        let tip = Tip::new("Each", "Dots to a square. [ and ] make the squares smaller or larger");
+        let id = if bar { "model-lay-each-bar" } else { "model-lay-each" };
+        let field = Combo::new(id, tip, words[on], width);
+        let field = if bar { field.bar() } else { field };
+        if let Some(n) = field.choose(ui, &words, on) {
+            let _ = wearing.set_each(Wearing::SQUARE_SIZES[n]);
+        }
     }
 
     fn wear(&mut self, cx: &mut Cx<'_, '_>, look: Look) {
@@ -1399,8 +1428,10 @@ impl Lay {
     }
 
     fn open(&self, cx: &mut Cx<'_, '_>) {
-        if let Some((bitmap, _)) = self.shows.as_ref().and_then(|s| s.flat.bitmap) {
-            cx.actions.push(Action::OpenDoc(Doc::Tag(bitmap)));
+        if let Some((bitmap, _)) = self.shows.as_ref().and_then(|s| s.flat.bitmap)
+            && let Some(tag) = crate::app::edit_lines::tag_ref(cx.app.shown_tags(), bitmap)
+        {
+            cx.actions.push(Action::Go(Dest::Key(format!("tag:{tag}"))));
         }
     }
 
@@ -1428,7 +1459,8 @@ impl Lay {
         let under = self.texture_under(cx);
         let Some(shows) = &self.shows else { return };
         let laid = &shows.laid;
-        let checker = (self.ways.look == Look::Checker).then(|| cx.app.bitmap_preview.checker(laid.size));
+        let each = cx.app.model_view.wearing.each();
+        let checker = (self.ways.look == Look::Checker).then(|| cx.app.bitmap_preview.checker_each(laid.size, Some(each)));
         let checker = checker.and_then(|p| cx.studio.map_list.picture(cx.gpu, "model-lay-squares", &p));
         let of = |n: usize| self.marks[n].as_ref().map_or((&[][..], &[][..]), |m| (&m.round[..], &m.lies[..]));
         let dots = [PICKED, LIT].map(|n| self.marks[n].as_ref().map_or(&[][..], |m| &m.dots[..]));
@@ -1664,6 +1696,15 @@ impl Lay {
         if ui.is_key_pressed(Key::Q) {
             let on = WEARING.iter().position(|w| w.2 == self.ways.look).unwrap_or(0);
             self.wear(cx, WEARING[(on + 1) % WEARING.len()].2);
+        }
+        if self.shows_checker() && !back {
+            let step = i32::from(ui.is_key_pressed(Key::RightBracket)) - i32::from(ui.is_key_pressed(Key::LeftBracket));
+            if step != 0 {
+                let wearing = &mut cx.app.model_view.wearing;
+                let on = Wearing::SQUARE_SIZES.iter().position(|&n| n == wearing.each()).unwrap_or(2);
+                let to = on.saturating_add_signed(step as isize).min(Wearing::SQUARE_SIZES.len() - 1);
+                let _ = wearing.set_each(Wearing::SQUARE_SIZES[to]);
+            }
         }
         if ui.is_key_pressed(Key::V) {
             self.turn_over(back);

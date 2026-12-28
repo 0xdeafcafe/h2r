@@ -1163,15 +1163,15 @@ fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
         w.step("mouse-move-piece", |w| {
             // Clicking a card keeps its piece selected while the position
             // field scrubs. This avoids picking overlapping UV triangles.
-            let card =
+            let (pane, card) =
                 w.h.scene
                     .items
                     .iter()
                     .find(|item| item.label.contains("###lay-piece-"))
-                    .map(|item| item.label.clone())
+                    .map(|item| (item.window.clone(), item.label.clone()))
                     .context("no UV piece cards")?;
-            w.reveal("lay-piece-cards", &card)?;
-            w.click(&card)?;
+            w.reveal(&pane, &card)?;
+            w.click(&format!("{pane}>{card}"))?;
             number_drag(w, "##lay-across", 16.)?;
             ensure!(model_uv(w, id)? != before, "the mouse did not move the piece");
             Ok(())
@@ -1209,6 +1209,22 @@ fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
             Ok(())
         });
         w.step("save", |w| w.shortcut(Key::S, false));
+        w.step("checker-size", |w| {
+            w.click("tools-model>###model-lay-wearing-bar-1")?;
+            w.until("checker on sheet", |w| w.h.scene.find("###model-lay-each-bar").is_ok())?;
+            w.click("###model-lay-each-bar")?;
+            w.click("###model-lay-each-bar-1")?;
+            ensure!(w.app.model_view.wearing.each() == 16, "Each did not choose 16 dots");
+            Ok(())
+        });
+        let checker = w.last.clone();
+        w.step("checker-key", |w| {
+            w.key(Key::RightBracket)?;
+            ensure!(w.app.model_view.wearing.each() == 32, "the right bracket did not enlarge the squares");
+            ensure!(model_uv(w, id)? == saved, "viewing the checker moved the UVs");
+            Ok(())
+        });
+        w.step("checker-picture", |w| stage_change(w, &checker, "###model-lay-easel"));
         drop(w);
 
         let mut w = open_level(run)?;
