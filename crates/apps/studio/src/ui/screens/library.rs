@@ -150,6 +150,7 @@ impl Library {
     fn header(&mut self, cx: &mut Cx<'_, '_>, head: Area) {
         let ui = cx.ui;
         let on = if self.pieces { 0 } else if cx.app.frame.tags_home.objects { 1 } else { 2 };
+        cx.studio.library.objects_shown = on == 1;
         let strip = head.pad(Pad::sides(crate::ui::kit::bar::PANE_INSET, 0.0));
         #[cfg(feature = "native")]
         if self.pieces && strip.width() >= tabs::switch_width(ui, &[SIDES[0], SIDES[2]]) + space::ICON + size::COMBO_MIN {

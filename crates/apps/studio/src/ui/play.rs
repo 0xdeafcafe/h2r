@@ -144,8 +144,73 @@ fn follow_halo1_way(app: &mut App, stem: &str, way: &crate::app::world::Halo1Way
     }
 }
 
+/// **You**: the player at this machine, from the sample the picture has.
+fn you_details(ui: &Ui, you: &play::live_object::LiveObject) {
+    use crate::ui::kit::{field::Shown, form::Property, tips::Tip, tokens};
+    let fact = |id: &str, name: &str, help: &str, text: &str| {
+        let tip = Tip::new(name, help);
+        Property { id, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
+            Shown { ink: tokens::TEXT, ..Shown::new(id, tip, text, width) }.show(ui);
+        });
+    };
+    let leaf = |name: &Option<String>| name.as_deref().map_or("Nothing", |n| n.rsplit('\\').next().unwrap_or(n)).to_owned();
+    let percent = |part: f32| format!("{:.0}%", part * 100.0);
+    fact("you-health", "Health", "What is left of your health", &percent(you.body));
+    fact("you-shield", "Shield", "What is left of your shield", &percent(you.shield));
+    fact("you-holding", "Holding", "The weapon in your hands", &leaf(&you.holds));
+    if let Some([x, y, z]) = you.position {
+        fact("you-position", "Position", "Where you stand in the level", &format!("{x:.2}  {y:.2}  {z:.2}"));
+    }
+    fact("you-riding", "Riding", "The vehicle you are in", &leaf(&you.on));
+    if you.stale {
+        words::muted(ui, "The game has stopped sending. This is the last it said.");
+    }
+}
+
+/// **Try things**: what the game itself can be told while you play. A game
+/// ick did not start keeps its own rules.
+fn try_details(ui: &Ui, app: &mut App, own: bool) {
+    use crate::play::inspect::{Ask, SPEEDS};
+    use crate::ui::kit::{field::Combo, form::Property, tips::Tip};
+    let state = &mut app.pairing.inspect;
+    if state.tries.is_none() && !state.tries_asked && !state.asks.contains(&Ask::Tries) {
+        state.asks.push(Ask::Tries);
+    }
+    let theirs = (!own).then_some("Only a game ick started can be changed");
+    let tries = state.tries.clone();
+    for (i, id, name, does) in [
+        (0, "try-unhurt", "Can\u{2019}t be hurt", "Nothing takes your health or shield"),
+        (1, "try-ammo", "Endless ammo", "Your weapons never run out"),
+    ] {
+        let tried = tries.as_ref().map(|t| &t[i]);
+        let off = theirs
+            .or_else(|| tried.is_none().then_some("Waiting for the game to say"))
+            .or_else(|| tried.and_then(|t| t.refused.as_deref()));
+        let mut on = tried.is_some_and(|t| t.on);
+        if (Property { id, tip: Tip::new(name, does), off, ..Default::default() }).tick(ui, &mut on) {
+            state.asks.push(Ask::Try(i, on));
+        }
+    }
+    let tip = Tip::new("Speed", "How fast the game goes by");
+    let speeds = SPEEDS.map(|(_, speed)| format!("{speed:.2}\u{d7}"));
+    let speeds = speeds.each_ref().map(String::as_str);
+    let now = state.speed.min(SPEEDS.len() - 1);
+    let mut picked = None;
+    Property { id: "try-speed", tip, off: theirs, ..Default::default() }.show(ui, |width, _| {
+        picked = Combo::new("try-speeds", tip, speeds[now], width).off(theirs).choose(ui, &speeds, now);
+    });
+    if let Some(i) = picked.filter(|i| *i != now) {
+        state.asks.push(Ask::Speed(i));
+    }
+    if let Some(why) = &state.tries_note {
+        words::wrapped(ui, why);
+    }
+}
+
 struct GameSections {
     playing: bool,
+    you: bool,
+    tries: bool,
     bots: bool,
     next: bool,
     during: bool,
@@ -184,7 +249,7 @@ impl Default for PlayUi {
     fn default() -> Self {
         Self {
             sections: GameSections {
-                playing: true, bots: true, next: true, during: true, stop: true, player: false, advanced: false,
+                playing: true, you: true, tries: true, bots: true, next: true, during: true, stop: true, player: false, advanced: false,
             },
             play: Play::discovering(),
             step_ticks: 1,
@@ -787,6 +852,23 @@ impl PlayUi {
                     self.playing_details(ui, app, view);
                 }
             });
+            let you = play::live_object::yours(app).filter(|_| view.paired);
+            if let Some(you) = you {
+                pane.put(|_| {
+                    band(ui, "You", "You", "", &mut self.sections.you);
+                    if self.sections.you {
+                        you_details(ui, &you);
+                    }
+                });
+            }
+            if view.paired {
+                pane.put(|_| {
+                    band(ui, "Try things", "Try things", "", &mut self.sections.tries);
+                    if self.sections.tries {
+                        try_details(ui, app, self.play.own_game());
+                    }
+                });
+            }
             pane.put(|_| roster::show(ui, &mut self.play, &mut self.sections.bots));
             pane.put(|width| {
                 band(ui, "Next start", "Next start", "", &mut self.sections.next);
