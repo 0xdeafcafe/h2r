@@ -318,6 +318,59 @@ pub const DIALS: [Dial; 21] = [
     },
 ];
 
+/// Versions of the menu tuning differ in the controls they publish. Use
+/// the same serialised fields as TuningDesk::changed, including for Undo.
+/// No cursor position, tracking, press or focus state lives in Studio.
+pub(crate) struct MenuNumber {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub does: &'static str,
+    pub unit: &'static str,
+    pub ends: [f32; 2],
+    pub decimals: usize,
+    pub value: f32,
+    pub saved: f32,
+}
+
+pub(crate) fn pointing(now: &VrTuning, saved: &VrTuning) -> Vec<MenuNumber> {
+    let (now, saved) = (serde_json::json!(now.menu), serde_json::json!(saved.menu));
+    let fields = [
+        ("cursor_deg", "Cursor size", "How wide the dot looks on the panel", DEG, [0.01, 179.99], 2),
+        ("smooth_ms", "Smoothing", "How long small movements are smoothed. Zero follows the hand directly", "ms", [0.0, 1000.0], 0),
+        ("fast_dps", "Direct tracking", "Above this hand speed the cursor follows without smoothing", "°/s", [0.1, 3600.0], 1),
+        ("press_hold_ms", "Hold while pressing", "How long the aim can stay still during a partial squeeze", "ms", [0.0, 1000.0], 0),
+        ("trigger_press", "Trigger press", "Squeeze this far to click. Must be above release", "", [0.02, 1.0], 2),
+        ("trigger_release", "Trigger release", "Ease back below this point to release", "", [0.01, 0.99], 2),
+        ("stick_threshold", "Stick takes over", "How far the stick moves before it navigates the menu", "", [0.01, 1.0], 2),
+        ("resume_deg", "Return to pointing", "How far the hand moves to take over from the stick", DEG, [0.01, 89.99], 2),
+    ];
+    fields.into_iter().filter_map(|(id, name, does, unit, ends, decimals)| {
+        Some(MenuNumber { id, name, does, unit, ends, decimals, value: now[id].as_f64()? as f32, saved: saved[id].as_f64()? as f32 })
+    }).collect()
+}
+
+/// Apply press and release together so changing both in one call does
+/// not depend on key order. Unknown or absent fields are never added.
+pub(crate) fn set_pointing(t: &mut VrTuning, changes: &[(&str, f32)]) -> Result<(), String> {
+    let mut menu = serde_json::json!(t.menu);
+    let known = pointing(t, t);
+    for &(id, v) in changes {
+        let row = known.iter().find(|r| r.id == id).ok_or("Unknown menu setting")?;
+        if !(row.ends[0]..=row.ends[1]).contains(&v) {
+            return Err(format!("{} must be between {} and {}", row.name, row.ends[0], row.ends[1]));
+        }
+        menu[id] = serde_json::json!(v);
+    }
+    if menu["trigger_release"].as_f64() >= menu["trigger_press"].as_f64() {
+        return Err("Trigger release must be below trigger press".into());
+    }
+    let mut next = *t;
+    next.menu = serde_json::from_value(menu).map_err(|_| "Could not apply the menu settings")?;
+    next.check()?;
+    *t = next;
+    Ok(())
+}
+
 pub fn dial(id: &str) -> Option<&'static Dial> {
     DIALS.iter().find(|d| d.id == id)
 }

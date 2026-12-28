@@ -13,7 +13,7 @@ use workspace::vr_tuning::{Act, Input, Place};
 use super::vr_desk::{flag, invalid, number, object, refused};
 use super::{MethodDef, P, Reply, def, err};
 use crate::App;
-use crate::app::vr_desk::dials::{DIALS, Dial, Kind, STARTS, dial};
+use crate::app::vr_desk::dials::{DIALS, Dial, Kind, STARTS, dial, pointing, set_pointing};
 use crate::app::vr_desk::wear::{Hand, Shows, Sticks};
 use crate::play::pair::Request;
 use crate::play::vr_editor::{EditorOp, KeysOp};
@@ -222,8 +222,12 @@ fn comfort(app: &mut App, p: &P) -> Reply {
             }
             to = d.put(&to, turned(d, v)?).map_err(invalid)?;
         }
-        if let Some(id) = set.keys().find(|id| dial(id).is_none()) {
-            return Err(invalid(format!("no row {id}")));
+        let mut menu = Vec::new();
+        for (id, value) in set.iter().filter(|(id, _)| dial(id).is_none()) {
+            menu.push((id.as_str(), number(id, value)?));
+        }
+        if !menu.is_empty() {
+            set_pointing(&mut to, &menu).map_err(invalid)?;
         }
         desk.settle();
         let name = match set.keys().next().and_then(|id| dial(id)) {
@@ -233,7 +237,7 @@ fn comfort(app: &mut App, p: &P) -> Reply {
         desk.put_tuning(&name, to, false).map_err(invalid)?;
     }
     let (now, saved) = (&desk.tuning.now, &desk.tuning.saved);
-    let rows: Vec<Value> = DIALS
+    let mut rows: Vec<Value> = DIALS
         .iter()
         .map(|d| {
             let (unit, ends, words) = match d.kind {
@@ -246,6 +250,10 @@ fn comfort(app: &mut App, p: &P) -> Reply {
             })
         })
         .collect();
+    rows.extend(pointing(now, saved).into_iter().map(|d| json!({
+        "id": d.id, "group": "menu", "name": d.name, "does": d.does, "unit": d.unit,
+        "ends": d.ends, "words": null, "value": d.value, "saved": d.saved, "off": null,
+    })));
     let starts: Vec<Value> = STARTS.iter().map(|s| json!({"id": s.id, "name": s.name, "does": s.does, "on": s.is(now)})).collect();
     Ok(json!({
         "rows": rows, "starts": starts, "trouble": desk.live_trouble,
@@ -367,6 +375,23 @@ mod tests {
             assert_eq!(api.call(&mut app, m::VR_COMFORT, bad.clone()).unwrap_err().code, code::INVALID_PARAMS, "{bad}");
             assert_eq!(app.vr_desk.tuning, before);
         }
+    }
+
+    #[test]
+    fn both_trigger_thresholds_change_as_one_edit_or_neither_changes() {
+        let (_t, mut app, mut api) = set("vr-menu-press");
+        let before = app.vr_desk.tuning;
+        let play = json!({"set":{"trigger_press":0.85,"trigger_release":0.7}});
+        let v = api.call(&mut app, m::VR_COMFORT, play).unwrap();
+        assert_eq!(app.vr_desk.tuning.now.menu.trigger_release, 0.7);
+        let menu = json!(before.now.menu);
+        for id in ["cursor_deg", "press_hold_ms", "trigger_press", "trigger_release"] {
+            assert_eq!(v["rows"].as_array().unwrap().iter().any(|r| r["id"] == id), menu[id].is_number());
+        }
+        let bad = json!({"set":{"trigger_press":0.65,"turn_rate_deg":90}});
+        assert!(api.call(&mut app, m::VR_COMFORT, bad).is_err());
+        api.call(&mut app, m::VR_UNDO, json!({})).unwrap();
+        assert_eq!(app.vr_desk.tuning, before);
     }
 
     #[test]

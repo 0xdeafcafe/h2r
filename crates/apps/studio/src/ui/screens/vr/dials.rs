@@ -5,7 +5,7 @@
 use dear_imgui_rs::Ui;
 
 use super::{Num, buttons, note, part};
-use crate::app::vr_desk::dials::{DIALS, Dial, Group, Kind, STARTS};
+use crate::app::vr_desk::dials::{DIALS, Dial, Group, Kind, STARTS, pointing, set_pointing};
 use crate::app::vr_desk::wear::Shows;
 use crate::app::vr_desk::{See, View, VrDesk};
 use crate::ui::kit::button::Button;
@@ -51,6 +51,25 @@ pub(super) fn rows(cx: &mut Cx<'_, '_>, group: Group) {
         if let Some(v) = row(cx.ui, dial, &cx.app.vr_desk)
             && let Err(why) = cx.app.vr_desk.turn_dial(dial.id, v, true)
         {
+            cx.app.info(crate::plain::told(&why));
+        }
+    }
+    let ui = cx.ui;
+    if group == Group::Menu && crate::ui::kit::disclosure::fold(ui, "Pointing###vr-pointing", false) {
+        let desk = &mut cx.app.vr_desk;
+        let mut trouble = None;
+        for row in pointing(&desk.tuning.now, &desk.tuning.saved) {
+            let id = format!("vr-dial-{}", row.id);
+            let field = Num { id: &id, name: row.name, does: row.does, unit: row.unit, ends: row.ends,
+                decimals: row.decimals, was: Some(row.saved), ..Num::default() };
+            if let Some(v) = field.show(ui, row.value) {
+                let mut next = desk.tuning.now;
+                let result = set_pointing(&mut next, &[(row.id, v)])
+                    .and_then(|()| desk.put_tuning(&format!("Set {}", row.name.to_lowercase()), next, true));
+                trouble = result.err();
+            }
+        }
+        if let Some(why) = trouble {
             cx.app.info(crate::plain::told(&why));
         }
     }

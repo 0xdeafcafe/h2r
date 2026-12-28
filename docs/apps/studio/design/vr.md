@@ -82,6 +82,12 @@ Every row changes the picture at once and is a step of Undo.
 As shipped, walking goes where the head looks. A seated player needs no mode of
 their own: Menu held down makes the head's place the standing one, which **Sit** and then **Centre** show.
 
+**Menu and HUD → Menu → Pointing** groups the trigger's press and
+release thresholds. Release stays below press. When the menu tuning
+includes them, the same group offers cursor size, smoothing, direct
+tracking speed, hold during a squeeze, the stick threshold and the hand
+movement that resumes pointing. These edit menu settings only.
+
 The rows are `content/vr/tuning.vr.yaml`. A solo game takes each one while it
 runs (`vr.tuning.set`), and Save writes the file. Beneath them are the running
 game's own VR and Video settings, which the game keeps.

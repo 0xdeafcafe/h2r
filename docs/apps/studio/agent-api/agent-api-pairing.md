@@ -214,7 +214,7 @@ One game session per Studio instance, launched or connected locally or through a
   |---|---|
   | `vr.status` | The view, the weapon, the frames shown in a few numbers, what is unsaved |
   | `vr.look {stand?, heading_deg?, head?, walk?, hands?, rest?, sit?, centre?, shows?, both?, hud?}` | The headset that is not there: moves it, its head and its hands in the open level |
-  | `vr.comfort {set?, start?}` | Comfort, the menu, the HUD, the stand-in's lens and the edge detail, with `fixed` reporting movement, turn, arms and centre density. `start` applies a named set |
+  | `vr.comfort {set?, start?}` | Comfort, the menu, the HUD, the stand-in's lens and the edge detail, with `fixed` reporting movement, turn, arms and centre density. `start` applies a named set. Menu rows include `trigger_press`, `trigger_release` and any cursor tuning fields supported by this build |
   | `vr.controls {place?, set?, both?, reset?, listen?, cancel?}` | The buttons on foot, in a vehicle or with two weapons, and the clashes. `listen` needs a game |
   | `vr.trial {stop?}` | Measures what is saved and what is set by one motion, one against the other |
   | `vr.show {view?, see?, weapon?, point?, from?, moves?, place?, run?, against?, frame?, late?, hold?, page?}` | Sets what is shown. A wrong value changes nothing |

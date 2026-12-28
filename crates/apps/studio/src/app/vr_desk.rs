@@ -196,7 +196,8 @@ impl TuningDesk {
 
     /// A dial of one of `groups` is not as the file has it.
     pub fn group_dirty(&self, groups: &[dials::Group]) -> bool {
-        dials::DIALS.iter().any(|d| groups.contains(&d.group) && d.of(&self.now) != d.of(&self.saved))
+        (groups.contains(&dials::Group::Menu) && self.now.menu != self.saved.menu)
+            || dials::DIALS.iter().any(|d| groups.contains(&d.group) && d.of(&self.now) != d.of(&self.saved))
     }
 
     /// Each value that is not as the file has it: its section, its key and

@@ -148,6 +148,22 @@ fn look_has_its_own_keys_and_no_game_is_asked_for() {
 }
 
 #[test]
+fn pointing_expands_without_changing_the_headset() {
+    page("vr-pointing", |h, app| {
+        let before = app.vr_desk.tuning;
+        app.frame.panes.edit("vr").show("placed", Place::Right);
+        frames(h, app, 3);
+        let id = "pane-vr-placed>###vr-dial-trigger_press-name";
+        assert!(h.scene.find(id).is_err());
+        press(h, app, "pane-vr-placed>###vr-pointing");
+        assert_eq!(app.vr_desk.tuning, before);
+        assert!(h.scene.find(id).is_ok());
+        press(h, app, "pane-vr-placed>###vr-pointing");
+        assert!(h.scene.find(id).is_err());
+    });
+}
+
+#[test]
 fn a_starting_set_is_a_step_and_shows_as_not_saved() {
     page("vr-starts", |h, app| {
         press(h, app, "pane-vr-comfort>###vr-from-seated");
