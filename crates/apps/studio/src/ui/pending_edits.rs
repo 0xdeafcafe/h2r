@@ -86,13 +86,13 @@ pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
                     .trail_on_hover(Icon::More, "More", "Shows ways to save or review this change").show(ui);
                 let asked = hit.trail || hit.at.asks_menu(ui);
                 if let Some(_menu) = menu::context_at(ui, &id, hit.at.rect(), asked) {
-                    if edit.saves_here() && MenuRow::new(&format!("pending-save-{i}"), "Save")
+                    if edit.saves_here() && MenuRow::from_label(&format!("Save###pending-save-{i}"))
                         .does("Writes this edit to its file in the package").show(ui)
                     {
                         pick = Some(RowPick::Save(edit.clone()));
                     }
                     let review = edit.saved_by().unwrap_or("Opens this change in its editor");
-                    if MenuRow::new(&format!("pending-review-{i}"), "Review").does(review).show(ui) {
+                    if MenuRow::from_label(&format!("Review###pending-review-{i}")).does(review).show(ui) {
                         pick = Some(RowPick::Review(edit.clone()));
                     }
                 }

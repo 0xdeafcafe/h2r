@@ -182,9 +182,9 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                     row.item(size::TOOL, |ui| {
                         let open = Tool::new("open-more", Icon::More, "More", "Shows other ways to open or close a source").show(ui);
                         button::fly_out(ui, "open-more", open, || {
-                            browse = MenuRow::new("open-browse", "Browse").icon(Icon::FolderOpen).does(browse_tip).show(ui);
+                            browse = MenuRow::from_label("Browse###open-browse").icon(Icon::FolderOpen).does(browse_tip).show(ui);
                             if state.page == 0 && can_close {
-                                close_level = MenuRow::new("here-repository", "Close level").does("Returns to Content").show(ui);
+                                close_level = MenuRow::from_label("Close level###here-repository").does("Returns to Content").show(ui);
                             }
                         });
                     });
