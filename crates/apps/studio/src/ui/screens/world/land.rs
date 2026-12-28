@@ -146,8 +146,8 @@ pub(in crate::ui::screens) fn half(w: f32) -> f32 {
 
 /// Words across the pane, with its inset, on as many lines as they need.
 pub(in crate::ui::screens) fn say(ui: &Ui, level: Level, words: &str) {
-    layout::column(ui, |column| column.inset(Pad::sides(space::ICON, 0.0), |body| {
-        if ui.calc_text_size(words)[0] + size::ICON + space::ICON <= body.width() {
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, 0.0), |body| {
+        if ui.calc_text_size(words)[0] + size::ICON + space::WORD <= body.width() {
             body.put(|width| feedback::message(ui, level, words, width));
         } else {
             body.inset(Pad::sides(0.0, space::GROUP), |lines| lines.put(|w| feedback::explain(ui, level, words, w)));
@@ -222,16 +222,11 @@ impl<T: Clone + PartialEq> Draft<T> {
 
 /// The brush's three numbers in the bar over the picture. `strength` is what
 /// the second is called. Paint uses the compact brush fields.
-pub(super) fn bristles(cx: &mut Cx<'_, '_>, strength: Option<&str>, soft: bool) {
+pub(super) fn bristles(cx: &mut Cx<'_, '_>, [size_w, share_w]: [f32; 2], strength: Option<&str>, soft: bool) {
     let ui = cx.ui;
     let brush: &mut Bristles = cx.app.terrain.bristles_mut();
     bar::word(ui, "Size");
     let tip = Tip::new("Size", "How far the brush reaches from its middle").key(Bound::Own("[ ]"));
-    let [size_w, share_w] = if strength == Some("Flow") {
-        [size::DIALOG_MIN_BUTTON, size::VALUE_ROW_NUMBER]
-    } else {
-        [size::COMBO_MIN, size::DIALOG_BUTTON[0]]
-    };
     let reach = Number::new("land-size", tip, size_w).ends([LEAST, 32.0]).step(0.05, 1).unit("units");
     bar::centred(ui, size::FIELD, || reach.show(ui, &mut brush.size));
     if let Some(name) = strength {

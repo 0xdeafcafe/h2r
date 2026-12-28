@@ -19,6 +19,7 @@ use crate::ui::kit::popup_anchor::{self, AnchoredPopup, Rect};
 const POPUP_INSET: [f32; 2] = [1.0, 3.0];
 const ICON_COLUMN: f32 = 20.0;
 const LABEL_X: f32 = 4.0 + ICON_COLUMN + 8.0;
+pub(super) const RULE_HEIGHT: f32 = 7.0;
 const RULE_X: f32 = 28.0;
 const RULE_COLOUR: [f32; 4] = t::RULE_COLOUR;
 const TRAIL_GAP: f32 = 8.0 + 24.0;
@@ -571,7 +572,7 @@ pub(crate) fn rule(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(LEAST_W);
     fill(&theme::paint(), [x + RULE_X, y + 3.0], [x + w, y + 4.0], RULE_COLOUR);
-    tight(ui, || ui.dummy([1.0, 7.0]));
+    tight(ui, || ui.dummy([1.0, RULE_HEIGHT]));
 }
 
 /// A group's name over its rows.

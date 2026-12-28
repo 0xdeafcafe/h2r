@@ -99,7 +99,7 @@ pub(super) fn options(cx: &mut Cx<'_, '_>) {
     bar::gap(ui);
     bar::word(ui, "Size");
     let tip = Tip::new("Size", "How far the brush reaches from its middle");
-    let reach = Number::new("paint-size", tip, size::COMBO_MIN).ends([0.25, 25.0]).step(0.05, 1).unit("units");
+    let reach = Number::new("paint-size", tip, size::PAINT_BRUSH[0]).ends([0.25, 25.0]).step(0.05, 1).unit("units");
     bar::centred(ui, size::FIELD, || reach.show(ui, &mut cx.app.place_tools.scatter.brush.radius));
 }
 
@@ -400,6 +400,10 @@ mod tests {
         app.paint_hold(Some(false)).unwrap();
         let mut h = Headless::new([1440., 1000.], 1.).unwrap();
         h.frames(&mut app, 4).unwrap();
+        let base = h.scene.find("##paint-layer-0-eye").unwrap().0;
+        let eye = h.scene.find("##paint-layer-1-eye").unwrap().0;
+        assert_eq!(base[0], eye[0]);
+        assert_eq!(base[1] - eye[1], crate::ui::kit::tile::LAYER);
         h.step(&mut app, &Step::Click("##paint-layer-1-eye".into(), Mouse::Left)).unwrap();
         assert!(!app.coat().unwrap().materials[1].shown);
         app.desk_mut().terrain_undo_redo(true);

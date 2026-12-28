@@ -7,7 +7,7 @@ use super::Target;
 use crate::app::map_pack::Picture;
 use crate::app::tag_api;
 use crate::ui::kit::button::{Button, Tool};
-use crate::ui::kit::card::SMALL_PICTURE;
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::tile;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
@@ -110,7 +110,7 @@ impl Looks {
             pictures.push(self.made.show(cx, &look.name, look, picture));
         }
         let selected = looks.iter().position(|look| look.name == has);
-        let hit = swatch::presets(cx.ui, &tiles, selected, SMALL_PICTURE, Icon::Water, |i| pictures[i]);
+        let hit = swatch::presets(cx.ui, &tiles, selected, size::WATER_PICTURE, Icon::Water, |i| pictures[i]);
         hit.map(|n| looks[n].name.as_str())
     }
 }

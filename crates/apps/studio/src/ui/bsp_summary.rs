@@ -10,7 +10,8 @@ use crate::app::bsp_whole::WholeAction;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::kit::bar;
+use crate::ui::kit::{bar, form, layout};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 
@@ -98,26 +99,41 @@ pub(super) fn rows(app: &mut App, key: &TagKey) -> Vec<(&'static str, &'static s
 pub(super) fn draw(ui: &Ui, app: &mut App, key: &TagKey, actions: &mut Vec<Action>) {
     let groups = app.bsp_groups();
     let found = lookup(&groups, key);
-    let read_only = found.ok().filter(|g| !g.clusters.iter().any(|c| c.local));
-    let off = app.world_tool_off(WorldTool::Geometry);
-    let (label, does) = match (found, read_only) {
-        (Err(missing), _) => {
+    layout::column(ui, |column| {
+        column.gap(space::GROUP);
+        let (label, does) = route(ui, found, column);
+        column.put(|_| controls(ui, app, found.ok(), actions, label, does));
+        if found.is_ok() {
+            column.put(|_| facts(ui, app, key));
+        }
+    });
+}
+
+fn route(
+    ui: &Ui, found: Result<&areas::BspGroup, Missing>, column: &mut layout::Column<'_>,
+) -> (&'static str, &'static str) {
+    match found {
+        Err(missing) => {
             let (title, detail) = missing_words(missing);
-            feedback::explain(ui, Level::Warning, &format!("{title}. {detail}"), ui.content_region_avail()[0]);
+            column.put(|width| feedback::explain(ui, Level::Warning, &format!("{title}. {detail}"), width));
             ("Show level structures", "Opens Geometry to choose a structure from the open level")
         }
-        (_, Some(group)) => {
-            feedback::explain(ui, Level::Info, &read_only_words(group.clusters.len()), ui.content_region_avail()[0]);
+        Ok(group) if !group.clusters.iter().any(|c| c.local) => {
+            column.put(|width| feedback::explain(ui, Level::Info, &read_only_words(group.clusters.len()), width));
             ("Show in Geometry", "Shows this structure in the World for inspection")
         }
         _ => ("Edit geometry", "Opens this structure in the World with Geometry selected"),
-    };
-    bar::action_group(ui, |row| {
+    }
+}
+
+fn controls(ui: &Ui, app: &mut App, found: Option<&areas::BspGroup>, actions: &mut Vec<Action>, label: &str, does: &str) {
+    let off = app.world_tool_off(WorldTool::Geometry);
+    bar::action_group_spaced(ui, space::GROUP, |row| {
         if row.show(Button::new("bsp-open-geometry", label, does).tone(Tone::Primary).off(off.as_deref())) {
             match app.open_world().and_then(|()| app.take_world_tool(WorldTool::Geometry)) {
                 Err(why) => app.error(why),
                 Ok(()) => {
-                    if let Ok(group) = found
+                    if let Some(group) = found
                         && app.bsp.whole.as_ref().is_none_or(|whole| whole.tag != group.tag)
                     {
                         actions.push(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: Some(group.tag), instances: false })));
@@ -133,16 +149,21 @@ pub(super) fn draw(ui: &Ui, app: &mut App, key: &TagKey, actions: &mut Vec<Actio
             }
         }
     });
-    if found.is_err() {
-        return;
-    }
+}
+
+fn facts(ui: &Ui, app: &mut App, key: &TagKey) {
     let rows = rows(app, key);
     let labels: Vec<(&str, &str)> = rows.iter().map(|(l, u, _)| (*l, *u)).collect();
-    let column = crate::ui::kit::form::layout::section_column(ui, &labels);
-    for (label, unit, value) in &rows {
-        let unread = value.starts_with("None:");
-        crate::ui::kit::form::layout::fact_row(ui, label, if unread { "" } else { unit }, value, column, unread.then_some(theme::DIM));
-    }
+    let label_width = form::layout::section_column(ui, &labels);
+    layout::column(ui, |column| {
+        column.gap((size::PROPERTY - size::field()).max(0.0));
+        for (label, unit, value) in &rows {
+            let unread = value.starts_with("None:");
+            column.put(|_| {
+                form::layout::fact_row(ui, label, if unread { "" } else { unit }, value, label_width, unread.then_some(theme::DIM));
+            });
+        }
+    });
 }
 
 #[cfg(test)]

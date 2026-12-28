@@ -274,6 +274,11 @@ pub(crate) mod size {
     pub(crate) const MOVE_FIELD: f32 = 56.0;
     pub(crate) const CURVE_HEIGHTS: [f32; 2] = [110.0, 190.0];
     pub(crate) const CHECKS_PANE: f32 = 192.0;
+    pub(crate) const BUILDING_FITS: f32 = 184.0;
+    pub(crate) const BSP_CHOOSER: f32 = 117.0;
+    /// Brush size followed by the width of each percentage field.
+    pub(crate) const GROUND_BRUSH: [f32; 2] = [96.0, 80.0];
+    pub(crate) const PAINT_BRUSH: [f32; 2] = [88.0, 72.0];
     pub(crate) const LEVEL_CHOOSER: f32 = 148.0;
     pub(crate) const OBJECT_CLOCK: f32 = 84.0;
     pub(crate) const OBJECT_BACKDROP: f32 = 82.0;

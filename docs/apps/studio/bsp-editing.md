@@ -277,7 +277,8 @@ drag to pan and double-click empty space to fit the whole level. The
 camera arrow appears only inside the frame. The current structure has
 a thin blue outer edge. Other structures keep their colours at lower
 brightness. Names sit beside the visible floors and match the rows and
-the World bar.
+the World bar. A dot marks the current structure in the list. **Follow me**
+stays above the list as it scrolls.
 
 Hover a row or use the arrow keys to frame its BSP. Each row shows a
 wide crop of its own layer. Hover either side to preview the structure
@@ -379,14 +380,13 @@ view; without it the call reads it.
 
 ## The whole BSP
 
-The BSP summary (`ui/bsp_summary.rs`) is a page header with **Edit
-geometry** and **Frame scenario**, then the clusters, instanced
-geometry, faces and bounds in one label column. **Edit geometry** requires
-a unique match for the full BSP path in the open scenario. A missing or
-ambiguous match, or a structure whose clusters are all in `shared.map` or
-another map's cache, turns it off and shows a state that says why, with
-**Show this scenario's BSPs** or **Show in Geometry**. **Frame scenario**
-frames the whole level.
+The Structure tab (`ui/bsp_summary.rs`) puts its actions above the
+cluster count, instanced geometry, faces and bounds. **Frame level**
+fits the whole level in the World. **Edit geometry** opens the structure
+whose full path matches in the open level. If the path has no unique
+match, **Show level structures** opens Geometry to choose one. If all
+clusters live in `shared.map` or another map's cache, **Show in Geometry**
+opens the structure for inspection.
 
 **Edit whole BSP** (beside **Edit geometry** on a picked area) opens every
 cluster of the structure together as one editable mesh

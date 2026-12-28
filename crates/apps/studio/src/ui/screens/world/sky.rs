@@ -974,7 +974,9 @@ impl Hand for Sky {
         ];
         let n = if picked { names.len() } else { names.len() - 1 };
         bar::next(ui);
-        if let Some(n) = tabs::segmented_all(ui, &names[..n], &tips[..n], &stops[..n], "sky-turns", selected)
+        if let Some(n) = bar::centred(ui, size::field(), || {
+            tabs::segmented_all(ui, &names[..n], &tips[..n], &stops[..n], "sky-turns", selected)
+        })
             && n != selected
         {
             cx.app.sky_list.turns = match n {

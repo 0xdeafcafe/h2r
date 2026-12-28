@@ -208,7 +208,13 @@ mod tests {
             app.areas.rendered.open_menu = Some(true);
             world_bar(&mut head, &mut app, &mut actions);
             world_bar(&mut head, &mut app, &mut actions);
-            assert!(head.scene.find("###bsp-plan").is_ok());
+            let plan = head.scene.find("###bsp-plan").unwrap().0;
+            let follow_row = head.scene.find("###menu-bsp-follow").unwrap().0;
+            let first = head.scene.find("###menu-bsp-pick-0").unwrap().0;
+            let second = head.scene.find("###menu-bsp-pick-1").unwrap().0;
+            assert!(follow_row[0] > plan[2] && first[1] > follow_row[3]);
+            assert_eq!(follow_row[3] - follow_row[1], size::MENU_ROW);
+            assert_eq!(second[1] - first[1], size::MENU_ROW);
             let (_, at) = head.scene.find(row).unwrap();
             for down in [false, true, false] {
                 head.mouse(at, down);

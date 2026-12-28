@@ -10,10 +10,11 @@ use crate::app::rendered_bsp::pictures::{DIM, Layer};
 mod rows;
 
 use super::card::picture;
+use super::layout::{self, Area, Dock, Len, Pad};
 use super::menu;
 use super::tips::Tip;
 use super::tokens as t;
-use super::touch::{end_at, fill, passed_by, scroll, still, text, touch};
+use super::touch::{fill, passed_by, still, text, touch};
 use crate::theme;
 
 pub(crate) struct Region<'a> {
@@ -77,21 +78,39 @@ impl Picker<'_> {
     ) -> Choice {
         // The anchored popup consumes Escape on drop. Clear the preview now.
         if ui.is_key_pressed_with_repeat(Key::Escape, false) { return Choice::default(); }
+        let [w, h] = ui.io().display_size();
+        let longest = self.regions.iter().map(|r| ui.calc_text_size(&r.name)[0]).fold(0., f32::max);
+        let width = (longest + rows::LEADING).clamp(208., (w * 0.46).clamp(208., 348.)).ceil();
+        let side = (SIDE as f32).min(w - width - 36.).min(h - 100.).max(96.).floor();
+        let gap = t::space::GROUP;
+        layout::column_wide(ui, side + width + 3.0 * gap, |column| {
+            column.inset(Pad::sides(gap, gap / 2.0), |body| {
+                let choice = body.band(side, |area| self.panel(ui, area, hits, cycle)).unwrap_or_default();
+                if let Some(reason) = self.error {
+                    body.gap(gap);
+                    body.put(|width| super::words::paragraph(ui, reason, t::WARN, width));
+                }
+                choice
+            })
+        })
+    }
+
+    fn panel(
+        &self, ui: &Ui, area: Area, hits: impl Fn([f32; 2]) -> Vec<u16>, cycle: impl Fn([f32; 2]) -> Option<u16>,
+    ) -> Choice {
         let opening = ui.is_window_appearing();
         let cursor = self.keyboard(ui);
         let _own = passed_by(ui);
         let enter = !opening && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false));
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = ui.io().display_size();
-        let longest = self.regions.iter().map(|r| ui.calc_text_size(&r.name)[0]).fold(0., f32::max);
-        let width = (longest + 106.).clamp(208., (w * 0.46).clamp(208., 348.)).ceil();
-        let side = (SIDE as f32).min(w - width - 36.).min(h - 100.).max(96.).floor();
+        let side = area.height();
+        let panes = area.columns(&[Len::Is(side), Len::REST], t::space::GROUP);
         let mut choice = Choice::default();
         let mut overlap = false;
-        ui.set_cursor_screen_pos([x + 4., y + 2.]);
         let tip = Tip::new("Level from above", "Scroll to zoom, drag to pan")
             .note("Double-click empty space to fit all. Click again to cycle overlapping floors.").beside();
-        let map = touch(ui, "Level from above###bsp-plan", [side; 2], &tip);
+        let Some(map) = panes[0].draw(ui, |plan| touch(ui, "Level from above###bsp-plan", plan.size(), &tip)) else {
+            return choice;
+        };
         let names = self.labels(ui, [map.min, map.max]);
         if map.pressed || opening { DRAGGED.set(false); }
         if map.held && ui.is_mouse_dragging(MouseButton::Left) {
@@ -130,16 +149,16 @@ impl Picker<'_> {
             choice.frame = choice.hover;
         }
         let reveal = if opening { self.current } else { choice.hover.filter(|i| Some(*i) != self.previous) };
-        let header = t::size::MENU_ROW + 7.;
-        ui.set_cursor_screen_pos([x + side + 8., y + 2.]);
-        still(ui, "##bsp-switch", [width, header], || {
-            choice.toggle = rows::follow(ui, self.follow, cursor == Some(0)) || (enter && cursor == Some(0));
-            menu::rule(ui);
+        let mut list = Dock::new(ui, panes[1]);
+        list.top(t::size::MENU_ROW + menu::RULE_HEIGHT, |header| {
+            still(ui, "##bsp-switch", header.size(), || {
+                choice.toggle = rows::follow(ui, self.follow, cursor == Some(0)) || (enter && cursor == Some(0));
+                menu::rule(ui);
+            });
         });
-        ui.set_cursor_screen_pos([x + side + 8., y + 2. + header]);
-        scroll(ui, "##bsp-rows", [width, side - header], || {
+        list.rest().scroll(ui, "##bsp-rows", |column| {
             for row in self.regions {
-                row.show(ui, self.current, cursor.is_none(), &mut choice);
+                column.put(|_| row.show(ui, self.current, cursor.is_none(), &mut choice));
                 if reveal == Some(row.index) { ui.set_scroll_here_y(0.5); }
             }
         });
@@ -149,11 +168,6 @@ impl Picker<'_> {
         }
         for label in &names {
             label.draw(ui, choice.hover, self.current);
-        }
-        end_at(ui, [x + side + width + 12., y + side + 4.]);
-        if let Some(reason) = self.error {
-            ui.set_cursor_screen_pos([x + 4., y + side + 8.]);
-            super::words::paragraph(ui, reason, t::WARN, side + width);
         }
         if enter && !choice.toggle {
             choice.pick = choice.hover.or(self.current);

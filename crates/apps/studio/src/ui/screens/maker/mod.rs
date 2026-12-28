@@ -52,7 +52,7 @@ fn start_choice(ui: &dear_imgui_rs::Ui, selected: Way, width: f32) -> Option<Way
     let words = STARTS.map(|(_, _, name, does)| (name, does));
     if tabs::switch_width(ui, &words) <= width {
         let ids = STARTS.map(|(_, id, ..)| id);
-        return tabs::named(ui, "maker-view", &ids, &words, at).map(|n| STARTS[n].0);
+        return bar::centred(ui, size::field(), || tabs::named(ui, "maker-view", &ids, &words, at)).map(|n| STARTS[n].0);
     }
 
     let current = words[at].0;

@@ -704,7 +704,7 @@ impl Hand for Ground {
             return;
         }
         let strength = (tool.brushes() || tool == ShapeTool::Erode).then_some("Strength");
-        land::bristles(cx, strength, !matches!(tool, ShapeTool::PullUp | ShapeTool::Lock | ShapeTool::CutOut | ShapeTool::Hole));
+        land::bristles(cx, size::GROUND_BRUSH, strength, !matches!(tool, ShapeTool::PullUp | ShapeTool::Lock | ShapeTool::CutOut | ShapeTool::Hole));
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {

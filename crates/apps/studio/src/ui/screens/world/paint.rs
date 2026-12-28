@@ -275,7 +275,7 @@ impl Paint {
                 let share = layer_share(&shares, at);
                 let detail = format!("{note}. {}", material.name);
                 let hint = if at == 0 { "The base layer fills all unpainted ground" } else { "Keeps its strokes and automatic rules" };
-                let hit = Layer {
+                let layer = Layer {
                     id: &format!("paint-layer-{at}"),
                     tip: Tip::new(&name, &detail).note(hint),
                     note: &note,
@@ -284,8 +284,9 @@ impl Paint {
                     icon: Icon::Material,
                     selected: at == picked,
                     focused: cx.focused,
-                    shown: (at > 0).then_some(material.shown),
-                }.show(ui);
+                    shown: Some(at == 0 || material.shown),
+                };
+                let hit = if at == 0 { layer.fixed_layer(ui, hint) } else { layer.show(ui) };
                 if hit.eye && material.shown && ui.io().key_alt() {
                     // The eye's Option action is one edit. The base still fills gaps.
                     let mut paint = coat.clone();
@@ -482,7 +483,7 @@ impl Hand for Paint {
         }
         if matches!(tool.coat, CoatTool::Brush | CoatTool::Eraser) {
             bar::gap(ui);
-            land::bristles(cx, Some("Flow"), true);
+            land::bristles(cx, size::PAINT_BRUSH, Some("Flow"), true);
         }
         bar::gap(ui);
         switch_brush(cx, false);

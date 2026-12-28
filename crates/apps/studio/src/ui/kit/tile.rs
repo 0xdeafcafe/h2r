@@ -393,7 +393,7 @@ impl Strip<'_> {
 /// How tall a layer is, and its picture.
 pub(crate) const LAYER: f32 = 44.0;
 const LAYER_PICTURE: f32 = 32.0;
-const BAKE_QUEUE_ROW: f32 = 56.0;
+pub(crate) const BAKE_QUEUE_ROW: f32 = 56.0;
 const BAKE_QUEUE_PICTURE: [f32; 2] = [76.0, 44.0];
 
 /// What was done to a [`Layer`].
@@ -428,16 +428,21 @@ pub(crate) struct Layer<'a> {
 impl Layer<'_> {
     /// Draw it across `ui`'s width.
     pub(crate) fn show(&self, ui: &Ui) -> LayerHit {
-        self.show_with(ui, LAYER, [LAYER_PICTURE; 2], self.shown)
+        self.show_with(ui, LAYER, [LAYER_PICTURE; 2], self.shown, None)
+    }
+
+    /// Keep a compulsory layer aligned with the editable ones. Its eye
+    /// explains why it must stay visible and the row still selects it.
+    pub(crate) fn fixed_layer(&self, ui: &Ui, why: &str) -> LayerHit {
+        self.show_with(ui, LAYER, [LAYER_PICTURE; 2], Some(true), Some(why))
     }
 
     /// A bake queue entry with a landscape preview and a trailing state.
-    #[allow(dead_code)] // The bake queue opts in without changing Paint layers.
     pub(crate) fn bake_queue(&self, ui: &Ui) -> LayerHit {
-        self.show_with(ui, BAKE_QUEUE_ROW, BAKE_QUEUE_PICTURE, None)
+        self.show_with(ui, BAKE_QUEUE_ROW, BAKE_QUEUE_PICTURE, None, None)
     }
 
-    fn show_with(&self, ui: &Ui, height: f32, photo: [f32; 2], shown: Option<bool>) -> LayerHit {
+    fn show_with(&self, ui: &Ui, height: f32, photo: [f32; 2], shown: Option<bool>, fixed: Option<&str>) -> LayerHit {
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
         if w <= 0.0 { return LayerHit::default(); }
@@ -455,10 +460,11 @@ impl Layer<'_> {
         fill(&dl, [x, y], [x + w, y + height], ground);
         if let Some(shown) = shown {
             let (name, does) = if shown { ("Hide", "Hides the layer. Option hides the others") } else { ("Show", "Shows the layer") };
+            let _off = super::touch::disabled::off(ui, fixed);
             let eye = tight(ui, || touch(ui, &format!("##{}-eye", self.id), [eye_width, height], &Tip::new(name, does)));
             icon::draw_at(ui, Icon::Show, [x + edge, mid(y, height, size::ICON)], size::ICON, if shown { 1.0 } else { 0.3 });
             eye.ring(ui, &dl, false);
-            hit.eye = eye.clicked;
+            hit.eye = eye.clicked && fixed.is_none();
             ui.set_cursor_screen_pos([x + leading, y]);
         }
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [w - leading, height], &self.tip));

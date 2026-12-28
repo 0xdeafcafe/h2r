@@ -227,7 +227,7 @@ impl Geometry {
         if let Some(t) = focused(cx.app) {
             let mode = cx.app.modeling.session.mesh(t).map(|m| m.selection().mode());
             let on = MODES.iter().position(|m| Some(*m) == mode).unwrap_or(2);
-            if let Some(n) = tabs::switch(cx.ui, "geometry-pick", &PICKS[..3], on) {
+            if let Some(n) = bar::centred(cx.ui, size::field(), || tabs::switch(cx.ui, "geometry-pick", &PICKS[..3], on)) {
                 tools::key(cx, Some(t), [ToolKey::Vert, ToolKey::Edge, ToolKey::Face][n]);
             }
             return;
@@ -235,7 +235,7 @@ impl Geometry {
         let build = cx.app.bsp.build;
         let mode = self.now.status.as_ref().and_then(|s| s.mode).unwrap_or(SelectMode::Face);
         let on = if build.piece { PIECE } else { MODES.iter().position(|m| *m == mode).unwrap_or(2) };
-        if let Some(n) = tabs::switch(cx.ui, "geometry-pick", &PICKS, on) {
+        if let Some(n) = bar::centred(cx.ui, size::field(), || tabs::switch(cx.ui, "geometry-pick", &PICKS, on)) {
             cx.actions.push(Action::Bsp(BspAction::BuildTools(BuildTools { piece: n == PIECE, ..build })));
             let mode = MODES.get(n).copied().unwrap_or(SelectMode::Face);
             cx.actions.push(whole(WholeAction::Op { ops: vec![MeshOp::Mode { mode }], merge: None }));
@@ -346,7 +346,7 @@ impl Hand for Geometry {
         if app.bsp.build.piece && app.surgery.last(&app.modeling.session)
             .is_some_and(|cut| self.now.status.as_ref().is_some_and(|s| s.tag == cut.room.tag))
         {
-            panes.push(Pane::new(CUT_CHECKS, "Checks", Icon::Done, Place::Foot).size(size::LEFT.1[0]));
+            panes.push(Pane::new(CUT_CHECKS, "Checks", Icon::Done, Place::Foot).size(size::CHECKS_PANE));
         }
         panes
     }
