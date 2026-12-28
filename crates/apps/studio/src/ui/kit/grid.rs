@@ -991,7 +991,7 @@ impl Grid<'_> {
                 let end = selection::clamp(point, view);
                 let to = grid_point(end, origin, held, state.across);
                 let spot = |[x, y]: [f32; 2]| Spot {
-                    row: (y / size::ROW).floor().max(0.0) as usize,
+                    row: (y / size::row()).floor().max(0.0) as usize,
                     col: lefts.partition_point(|edge| *edge <= x).saturating_sub(1),
                 };
                 let clamp = |p: Spot| Spot { row: p.row.min(self.rows - 1), col: p.col.min(self.heads.len() - 1) };

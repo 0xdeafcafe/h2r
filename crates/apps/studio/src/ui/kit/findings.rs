@@ -6,7 +6,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::feedback::Level;
 use super::icon::{self, Icon};
-use super::row::{Column, RowGrid, cell, row_fill, table_head};
+use super::row::{Column, RowGrid, cell, row_fill, table_head, table_rule};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
@@ -51,27 +51,33 @@ pub(crate) fn levels(ui: &Ui, id: &str, all: &[(Level, usize, bool)]) -> Option<
     hit
 }
 
-/// The columns' widths across `room`: what is wrong takes what is left.
-fn widths(room: f32) -> [f32; 3] {
-    let place = (room * 0.29).clamp(0.0, 380.0).floor();
-    let fix = (room * 0.25).clamp(0.0, 320.0).floor();
-    [room - place - fix, place, fix]
+const SEVERITY_WIDTH: f32 = 32.0;
+const MESSAGE_SHARE: f32 = 0.44;
+const LOCATION_SHARE: f32 = 0.25;
+const FOLD_ICON: f32 = 12.0;
+const FOLD_EDGE: f32 = 2.0;
+
+fn widths(room: f32) -> [f32; 4] {
+    let severity = room.min(SEVERITY_WIDTH);
+    let message = (room * MESSAGE_SHARE).floor().min(room - severity);
+    let location = (room * LOCATION_SHARE).floor().min(room - severity - message);
+    [severity, message, location, room - severity - message - location]
 }
 
-fn columns(room: f32) -> [Column<'static>; 3] {
-    let [what, place, fix] = widths(room);
+fn columns(room: f32) -> [Column<'static>; 4] {
+    let [severity, message, location, fix] = widths(room);
     [
-        Column { title: "What is wrong", width: what, right: false },
-        Column { title: "Where", width: place, right: true },
+        Column { title: "", width: severity, right: false },
+        Column { title: "What is wrong", width: message, right: false },
+        Column { title: "Where", width: location, right: false },
         Column { title: "Put it right", width: fix, right: false },
     ]
 }
 
-/// The list's head. The column pressed, to sort by; `sorted` as for
-/// [`table_head`].
+/// The list's head. Sort indices address the three text columns.
 pub(crate) fn head(ui: &Ui, id: &str, sorted: Option<(usize, bool)>) -> Option<usize> {
     let w = ui.content_region_avail()[0].max(1.0);
-    table_head(ui, id, &columns(w), sorted)
+    table_head(ui, id, &columns(w), sorted.map(|(by, down)| (by + 1, down)))?.checked_sub(1)
 }
 
 /// What was done to a [`Finding`].
@@ -141,19 +147,36 @@ impl<'a> Finding<'a> {
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0].max(1.0);
         let columns = columns(w);
-        let fix_w = columns[2].width;
-        let grid = RowGrid::at(x, x + w, 1 + usize::from(self.inside), fix_w - space::icon());
-        super::audit::row(ui, self.id, grid, y, size::ROW);
-        let fit = grid.fit(ui, self.what, self.place);
+        let [severity, message, location, fix_w] = columns.map(|c| c.width);
+        let what = x + severity;
+        let place = what + message;
+        let from = place + location;
+        let edge = space::edge();
+        let h = size::ROW;
+        let grid = RowGrid {
+            level: usize::from(self.inside),
+            arrow: x + FOLD_EDGE,
+            icon: if self.open.is_some() { x + severity - size::ICON - FOLD_EDGE } else { mid(x, severity, size::ICON) },
+            name: what + edge + if self.inside { size::INDENT } else { 0.0 },
+            value: place + edge,
+            action: from,
+            end: x + w - edge,
+        };
+        super::audit::row(ui, self.id, grid, y, h);
         let lit = self.selected && self.focused;
         let dl = theme::paint();
         let tip = Tip::new(self.what, self.does).note(self.place).key(Bound::Focused("Return"));
-        let on = tight(ui, || touch(ui, &label(self.what, self.id), [grid.action - x, size::ROW], &tip));
+        let on = tight(ui, || touch(ui, &label(self.what, self.id), [from - x, h], &tip));
         fill(&dl, on.min, on.max, row_fill(&on, self.selected, self.focused));
-        icon::draw(ui, self.level.icon(), [grid.icon, mid(y, size::ROW, size::ICON)]);
+        if severity >= SEVERITY_WIDTH {
+            icon::draw(ui, self.level.icon(), [grid.icon, mid(y, h, size::ICON)]);
+        }
         let mut hit = None;
         if let Some(open) = self.open {
-            icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [grid.arrow, mid(y, size::ROW, size::ICON)]);
+            if severity >= SEVERITY_WIDTH {
+                let icon = if open { Icon::Opened } else { Icon::Closed };
+                icon::draw_at(ui, icon, [grid.arrow, mid(y, h, FOLD_ICON)], FOLD_ICON, 1.0);
+            }
             if on.clicked && !on.focused {
                 hit = Some(FindingHit::Fold(!open));
             } else if on.key(ui, Key::RightArrow) && !open {
@@ -163,26 +186,27 @@ impl<'a> Finding<'a> {
             }
         }
         let ink = |ink| if lit { t::ON_SELECTED } else { ink };
-        text(ui, &dl, grid.name, y, size::ROW, fit.room, ink(t::TEXT), self.what);
-        text(ui, &dl, fit.x, y, size::ROW, fit.width, ink(t::LABEL), fit.value);
+        text(ui, &dl, grid.name, y, h, place - edge - grid.name, ink(t::TEXT), self.what);
+        cell(ui, &columns[2], [place, y], location, h, ink(t::LABEL), self.place);
         on.ring(ui, &dl, lit);
 
-        let from = grid.action;
-        let end = [x + w, y + size::ROW];
-        if self.fix.0.is_empty() {
+        let end = [x + w, y + h];
+        if self.fix.0.is_empty() || fix_w <= 0.0 {
             fill(&dl, [from, y], end, if self.selected { row_fill(&on, true, self.focused) } else { theme::FLAT_BUTTON });
         } else {
             ui.set_cursor_screen_pos([from, y]);
-            let link = tight(ui, || touch(ui, &label(self.fix.0, &format!("{}-fix", self.id)), [fix_w, size::ROW], &Tip::new(self.fix.0, self.fix.1)));
+            let link = tight(ui, || touch(ui, &label(self.fix.0, &format!("{}-fix", self.id)), [fix_w, h], &Tip::new(self.fix.0, self.fix.1)));
             fill(&dl, link.min, link.max, row_fill(&link, self.selected, self.focused));
-            cell(ui, &columns[2], [from, y], fix_w, size::ROW, ink(t::LINK), self.fix.0);
+            cell(ui, &columns[3], [from, y], fix_w, h, ink(t::LINK), self.fix.0);
             link.ring(ui, &dl, lit);
             if link.clicked {
                 hit = Some(FindingHit::Fix);
             }
         }
-        if !lit {
-            line(&dl, [x, end[1] - 1.0], end, theme::faded(t::LINE, 0.35));
+        for (start, width) in [(x, severity), (what, message), (place, location)] {
+            if width > 0.0 && start + width < end[0] {
+                table_rule(&dl, [start, y], width, h, t::CELL_LINE);
+            }
         }
         let opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || on.key(ui, Key::Enter);
         if self.open.is_none() && opened {
@@ -204,11 +228,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_is_wrong_takes_what_the_other_columns_leave() {
-        for room in [300.0, 800.0, 1600.0] {
-            let [what, place, fix] = widths(room);
-            assert_eq!(what + place + fix, room);
-            assert!(what >= place && what >= fix, "{room}: {what} {place} {fix}");
+    fn severity_has_its_own_column_and_the_action_takes_the_remainder() {
+        assert_eq!(widths(800.0), [32.0, 352.0, 200.0, 216.0]);
+        for room in [1.0, 32.0, 100.0, 300.0, 1600.0] {
+            let columns = widths(room);
+            assert_eq!(columns.iter().sum::<f32>(), room);
+            assert!(columns.iter().all(|&width| width >= 0.0));
         }
     }
 }
