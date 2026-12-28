@@ -198,7 +198,7 @@ fn sizes(ui: &Ui) {
                 ("Tag form value", "400", size::FORM_W, "Every field, whatever its depth"),
                 ("Tag form label", "180", size::form_label_w(), "Less the depth rails, so values never move"),
                 ("Property label", "92", size::LABEL_W, "Right aligned, 8 to the value"),
-                ("Tree indent", "15", size::INDENT, ""),
+                ("Tree indent", "16", size::INDENT, ""),
                 ("Tick box", "13", size::CHECK, ""),
                 ("Room beside a word", "9 and 7", space::word(), "Buttons, tabs, menus"),
                 ("Room in a field", "5", space::FIELD, ""),

@@ -35,6 +35,9 @@ impl<K: Copy + PartialEq> Links<K> {
 
     /// The bounds are retained even for a row outside the scroll clip.
     pub(crate) fn row(&mut self, ui: &Ui, key: K, id: &str, name: &str, hit: &RowHit) {
+        if self.source.is_none() && !drag::carries(&self.scope) {
+            return;
+        }
         self.rows.push((key, hit.extent));
         if let Some(dot) = &hit.link {
             drag::carry(ui, dot, || Carried {
@@ -87,11 +90,15 @@ impl<K: Copy + PartialEq> Links<K> {
             }
             if (top..=bottom).contains(&source) {
                 endpoint(&dl, pin, source, top, bottom, theme::ink(t::ON_SELECTED));
-            } else if self
-                .rows
-                .iter()
-                .any(|(key, bounds)| targets(*key) && (top..=bottom).contains(&middle(*bounds)))
-            {
+            } else if self.rows.iter().any(|(key, bounds)| {
+                let other = middle(*bounds);
+                targets(*key)
+                    && if source < top {
+                        other >= top
+                    } else {
+                        other <= bottom
+                    }
+            }) {
                 endpoint(&dl, pin, source, top, bottom, ink);
             }
         });

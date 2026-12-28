@@ -84,11 +84,8 @@ fn int(s: &Scenario, (kind, index): Placement, field: &str) -> Option<i64> {
 }
 
 fn teleporter(s: &Scenario, at: Placement) -> Option<(i64, i64)> {
-    if at.0 != BlockKind::NetgameFlags {
-        return None;
-    }
-    let ty = int(s, at, "type")?;
-    matches!(ty, 7 | 8).then(|| (ty, int(s, at, "identifier").unwrap_or(-1)))
+    let ty = super::level::teleporter_kind(s, at)?;
+    Some((ty, int(s, at, "identifier").unwrap_or(-1)))
 }
 
 fn device_group(s: &Scenario, at: Placement, field: &str) -> Option<usize> {
@@ -110,7 +107,14 @@ fn parent(s: &Scenario, index: usize) -> Option<Placement> {
 fn placement(app: &App, at: Placement, icon: Icon, why: impl Into<String>) -> Link {
     Link {
         target: End::Placement(at),
-        name: super::parts::called(app, at.0, at.1).0,
+        name: {
+            let name = super::parts::called(app, at.0, at.1).0;
+            if icon == Icon::Teleporter {
+                format!("{name} #{}", at.1)
+            } else {
+                name
+            }
+        },
         why: why.into(),
         icon,
     }

@@ -58,9 +58,13 @@ fn series(name: &str) -> Option<&str> {
 enum Fold<'a> {
     Series(&'a str),
     Tag(map::TagId),
+    Teleporters,
 }
 
 fn placement_fold(scenario: &Scenario, kind: BlockKind, i: usize) -> Option<Fold<'_>> {
+    if teleporter_kind(scenario, (kind, i)).is_some() {
+        return Some(Fold::Teleporters);
+    }
     if let Some(name) = tag_api::placement_name(scenario, kind, i) {
         // Script names can number several variations of the same model.
         return series(name).map(Fold::Series);
@@ -72,6 +76,7 @@ fn fold_id(key: &str, group: Fold<'_>) -> String {
     match group {
         Fold::Series(name) => format!("{key}-series-{name}"),
         Fold::Tag(tag) => format!("{key}-{}", tag.0),
+        Fold::Teleporters => format!("{key}-teleporters"),
     }
 }
 
@@ -145,11 +150,18 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::Decals, Icon::Decal, "Decals", "Marks on the ground and the walls"),
 ];
 
+pub(super) fn teleporter_kind(scenario: &Scenario, (kind, i): Entry) -> Option<i64> {
+    if kind != BlockKind::NetgameFlags {
+        return None;
+    }
+    scenario.get(kind, i, "type").ok().and_then(scenario_edit::Value::as_int)
+        .filter(|ty| matches!(ty, 7 | 8))
+}
+
 fn placement_icon(scenario: &Scenario, (kind, i): Entry, default: Icon) -> Icon {
     match kind {
         BlockKind::NetgameEquipment => items::Kind::of(scenario, i).icon(),
-        BlockKind::NetgameFlags if scenario.get(kind, i, "type").ok().and_then(scenario_edit::Value::as_int)
-            .is_some_and(|ty| matches!(ty, 7 | 8)) => Icon::Teleporter,
+        BlockKind::NetgameFlags if teleporter_kind(scenario, (kind, i)).is_some() => Icon::Teleporter,
         BlockKind::Scenery => {
             let leaf = scenario.object_tag(kind, i).and_then(|tag| scenario.tag_name(tag.id))
                 .and_then(tag_api::path_leaf).unwrap_or_default();
@@ -232,6 +244,7 @@ pub(in crate::ui) struct Level {
     box_select: bool,
     seen_camera: Option<usize>,
     seen_volume: Option<usize>,
+    seen_squad: Option<usize>,
     seen_tool: WorldTool,
     naming: Option<Draft<Named>>,
     named_world: u64,
@@ -252,7 +265,7 @@ impl Default for Level {
         open.insert("level-cameras".into());
         open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
         Self { classified: None, here: BTreeSet::new(), open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None, linked: None, link_targets: BTreeSet::new(),
-            sweep: None, box_select: false, seen_camera: None, seen_volume: None, seen_tool: WorldTool::Select, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
+            sweep: None, box_select: false, seen_camera: None, seen_volume: None, seen_squad: None, seen_tool: WorldTool::Select, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
     }
 }
 
@@ -451,6 +464,7 @@ impl Tree<'_> {
             let all: Vec<Entry> = rows.iter().map(|&i| (kind, i)).collect();
             let (path, name) = match group {
                 Fold::Series(name) => (name, name),
+                Fold::Teleporters => ("Entrances and exits linked by channel", "Teleporters"),
                 Fold::Tag(tag) => {
                     let path = scenario.tag_name(tag).unwrap_or("?");
                     (path, tag_api::path_leaf(path).unwrap_or(path))
@@ -501,8 +515,19 @@ impl Tree<'_> {
             Some(own) => (own.to_owned(), String::new()),
             None => parts::called(app, kind, i),
         };
-        let words = if item.is_none() && depth > 2 && own().is_empty() { format!("#{i}") } else { name.clone() };
-        let note = if depth > 2 { String::new() } else { what };
+        let channel = app.session.scenario().and_then(|scenario| {
+            teleporter_kind(scenario, entry)?;
+            scenario.get(kind, i, "identifier").ok()?.as_int()
+        });
+        let words = if channel.is_some() {
+            format!("{name} #{i}")
+        } else if item.is_none() && depth > 2 && own().is_empty() {
+            format!("#{i}")
+        } else {
+            name.clone()
+        };
+        let note = if let Some(channel) = channel { format!("Channel {channel}") }
+            else if depth > 2 { String::new() } else { what };
         let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
         let selected = app.session.is_selected(entry);
         let at = links::End::Placement(entry);
@@ -1069,6 +1094,7 @@ impl Tree<'_> {
                 .does("Squad, and how many places it starts from")
                 .show(ui);
             self.links.row(ui, at, &id, &names[i], &hit);
+            self.land(&id);
             if hit.clicked {
                 self.did.push(Did::Squad(i));
             }
@@ -1338,6 +1364,18 @@ impl Level {
                     self.whole.insert("volumes".to_owned());
                 }
                 self.to = Some(format!("volume-{i}"));
+            }
+        }
+        let squad = match links::End::selected(app) {
+            Some(links::End::Squad(i)) => Some(i),
+            _ => None,
+        };
+        if squad != self.seen_squad {
+            self.seen_squad = squad;
+            if let Some(i) = squad {
+                self.open.insert("squads".into());
+                self.whole.insert("squads".into());
+                self.to = Some(format!("squad-{i}"));
             }
         }
         if self.to.is_some() {

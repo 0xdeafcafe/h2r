@@ -150,6 +150,8 @@ and purple in the empty document area or while Home needs the first disc.
 | Nothing open | in the empty document area |
 | The game | one short connection state. The tooltip includes pending edits and reloads. A press opens the session menu |
 
+The empty document area opens the command pane from its large search field. **Carry on** shows the last three levels from the recent work on Home, with their level pictures and an **Everything recent** link. **Open a level** and **New level** sit below.
+
 ### Menus
 
 Every command is one row of the command catalogue

@@ -66,7 +66,7 @@ fn current<T>(f: impl FnOnce(&mut Frame) -> T) -> Option<T> {
     FRAMES.with_borrow_mut(|frames| frames.last_mut().filter(|frame| frame.window == id).map(f))
 }
 
-pub(in crate::ui::kit) fn scope<T>(ui: &Ui, draw: impl FnOnce() -> T) -> T {
+pub(in crate::ui) fn scope<T>(ui: &Ui, draw: impl FnOnce() -> T) -> T {
     let id = window();
     if current(|_| ()).is_some() {
         return draw();
@@ -201,6 +201,9 @@ fn guides(branches: &[Branch]) -> Vec<Guide> {
     let mut guides = vec![Guide::default(); branches.len()];
     let mut ancestors: Vec<usize> = Vec::new();
     for (i, row) in branches.iter().enumerate() {
+        if i > 0 && row.top < branches[i - 1].top {
+            ancestors.clear();
+        }
         while ancestors
             .last()
             .is_some_and(|&a| branches[a].depth >= row.depth)
@@ -242,6 +245,7 @@ fn paint(ui: &Ui, branches: &[Branch]) {
         .io()
         .display_framebuffer_scale()
         .map(|scale| 1.0 / scale.max(1.0));
+    let origin = ui.main_viewport().pos();
     let grey = theme::ink(t::TREE_GUIDE);
     let blue = theme::ink(t::LINK);
     let guides = guides(branches);
@@ -254,7 +258,7 @@ fn paint(ui: &Ui, branches: &[Branch]) {
                 let from = row.bottom.max(top);
                 let to = branches[last].middle().min(bottom);
                 if from <= to {
-                    rule(&dl, row.arrow, from, to, pixel, ink, true);
+                    rule(&dl, row.arrow, from..to, pixel, origin, ink, true);
                 }
             }
             let y = row.middle();
@@ -264,36 +268,36 @@ fn paint(ui: &Ui, branches: &[Branch]) {
             {
                 let x = branches[parent].arrow;
                 let end = row.elbow.max(x + pixel[0]);
-                rule(&dl, y, x.max(left), end.min(right), pixel, ink, false);
+                rule(&dl, y, x.max(left)..end.min(right), pixel, origin, ink, false);
             }
         }
     }
 }
 
-fn snap(point: f32, pixel: f32) -> f32 {
-    (point / pixel).floor() * pixel
+fn snap(point: f32, pixel: f32, origin: f32) -> f32 {
+    ((point - origin) / pixel).floor() * pixel + origin
 }
 
 fn rule(
     dl: &Paint,
     cross: f32,
-    from: f32,
-    to: f32,
+    span: Range<f32>,
     pixel: [f32; 2],
+    origin: [f32; 2],
     ink: [f32; 4],
     vertical: bool,
 ) {
-    if to < from {
+    if span.end < span.start {
         return;
     }
     let across = usize::from(!vertical);
     let along = 1 - across;
     let mut a = [0.0; 2];
     let mut b = a;
-    a[across] = snap(cross, pixel[across]);
+    a[across] = snap(cross, pixel[across], origin[across]);
     b[across] = a[across] + pixel[across];
-    a[along] = snap(from, pixel[along]);
-    b[along] = snap(to, pixel[along]) + pixel[along];
+    a[along] = snap(span.start, pixel[along], origin[along]);
+    b[along] = snap(span.end, pixel[along], origin[along]) + pixel[along];
     dl.add_rect(a, b, ink).filled(true).build();
 }
 
@@ -350,7 +354,8 @@ mod tests {
 
     #[test]
     fn hairlines_land_on_one_device_pixel_at_both_scales() {
-        assert_eq!(snap(34.75, 1.0), 34.0);
-        assert_eq!(snap(34.75, 0.5), 34.5);
+        assert_eq!(snap(34.75, 1.0, 0.0), 34.0);
+        assert_eq!(snap(34.75, 0.5, 0.0), 34.5);
+        assert_eq!(snap(34.7, 0.5, 0.25), 34.25);
     }
 }

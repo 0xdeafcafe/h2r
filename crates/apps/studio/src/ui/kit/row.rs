@@ -504,19 +504,19 @@ impl<'a> Row<'a> {
                 super::audit::list_row(self.words, [x, y, b[0], b[1]], grid, self.open.is_some(),
                     self.icon.is_some() || self.picture_slot || self.swatch.is_some() || self.tick.is_some());
             }
-            // The number stands at the row's end, and makes way for the action
-            // only while that is shown.
+            // Tree notes share one right edge. Tools take that slot while visible.
             let acts = trail && (!self.trail_waits || face.hovered || on.focused);
             if !natural && !acts {
                 grid.value = grid.end;
             }
-            let mut fit = grid.fit(ui, &shown, self.note);
+            let note = if !self.list && acts { "" } else { self.note };
+            let mut fit = grid.fit(ui, &shown, note);
             if let Some(width) = self.role_width {
                 let room = (grid.value - grid.name).max(0.0);
                 fit.width = width.min(room * 0.5);
                 fit.x = grid.value - fit.width;
                 fit.room = (room - fit.width - space::WORD).max(0.0);
-                fit.value = self.note;
+                fit.value = note;
             }
             let at = grid.name;
             let room = fit.room;

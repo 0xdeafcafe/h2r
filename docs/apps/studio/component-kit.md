@@ -919,6 +919,10 @@ Time shows as the screen's own: seconds for Effect, Sound and Cinematic, hours o
 Clip, milliseconds for one frame in the Profiler. The game runs 30 a second and
 everything lands on one of them but there.
 
+## Empty document area
+
+The document area uses a centred column up to 576 points wide. `start::Quick` draws a 36 point command search field and 32 point actions, with their key caps. `Shot::recent` puts a level picture over its name and caption inside one border. Cards and actions wrap in a narrow document or scroll when they are taller than it.
+
 ## The strip of bars
 
 One value a frame, the newest at the right, with named lines across. Code:

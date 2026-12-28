@@ -179,7 +179,7 @@ pub(super) fn part(cx: &mut Cx<'_, '_>, name: &str, r: Area, has: bool, over: Op
         let _popups = crate::ui::kit::popup_anchor::padding(ui);
         cx.room = r.size();
         cx.focused = has;
-        body(cx);
+        crate::ui::kit::row::tree::scope(ui, || body(cx));
     });
 }
 

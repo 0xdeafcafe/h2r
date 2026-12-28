@@ -493,7 +493,7 @@ fn tools(ui: &Ui, width: f32, app: &mut App, view: &mut View, id: TagId, mine: &
         Some(l) if l.back.is_none() => Some("Undo takes this one back, or its package does"),
         Some(_) => None,
     };
-    bar::pane_tools(ui, width, size::TOOL, |end| match end {
+    bar::pane_tools(ui, width, size::PANE_MENU, |end| match end {
         bar::End::Left => {
             if Tool::new("tag-changes-back", Icon::Undo, "Put it back", "Takes the picked change back").off(off).show(ui)
                 && let Some(line) = picked
@@ -503,7 +503,7 @@ fn tools(ui: &Ui, width: f32, app: &mut App, view: &mut View, id: TagId, mine: &
             bar::next(ui);
             let from = holders(mine);
             let off = from.is_empty().then_some("No package holds a change of this tag");
-            if Tool::new("tag-changes-copy", Icon::Copy, "Copy to another package", "Writes this tag's saved changes there as well").off(off).show(ui) {
+            if Tool::new("tag-changes-copy", Icon::Copy, "Copy to another package", "Writes this tag's saved changes there as well").more().off(off).show(ui) {
                 menu::open_below(ui, COPY, false);
             }
             if let Some(_list) = menu::popup(ui, COPY) {
@@ -512,7 +512,7 @@ fn tools(ui: &Ui, width: f32, app: &mut App, view: &mut View, id: TagId, mine: &
         }
         bar::End::Right => {
             let on = view.all || view.only.is_some();
-            if Tool::new("tag-changes-filter", Icon::Filter, "Show", "Lists this tag's changes or every tag's, and which of them").on(on).show(ui) {
+            if Tool::new("tag-changes-filter", Icon::Filter, "Show", "Lists this tag's changes or every tag's, and which of them").more().on(on).show(ui) {
                 menu::open_below(ui, FILTER, false);
             }
             if let Some(_list) = menu::popup(ui, FILTER) {

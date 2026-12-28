@@ -119,7 +119,7 @@ impl RowGrid {
         // Keep space for the label and tools in a narrow pane. Past that
         // point, cap the visual indent while the hierarchy keeps its depth.
         let width = right - left;
-        let room = (width - 96.0).max(0.0);
+        let room = (width - 80.0).max(0.0);
         let pitch = ((width - 100.0) / 8.75).clamp(2.0, size::INDENT);
         let preferred = (level.saturating_sub(1) as f32 * pitch).min(room);
         let base = Self::at(left, right, level.min(1), action);

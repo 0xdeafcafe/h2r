@@ -70,7 +70,9 @@ impl Bones {
                 self.moved = n == 1;
             }
         });
-        search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from"), "Search bones", &mut self.typed, room[0]);
+        crate::ui::kit::layout::pane_search(ui, room[0], |area| {
+            search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from"), "Search bones", &mut self.typed, area.width());
+        });
 
         let Ok(doc) = cx.app.anim_doc(c.doc) else { return };
         let nodes = doc.nodes();

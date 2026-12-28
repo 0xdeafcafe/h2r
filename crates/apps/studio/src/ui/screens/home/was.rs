@@ -743,6 +743,30 @@ fn file(app: &App, item: &Item, read: &Levels) -> Option<String> {
     Some(read.named(&item.map)?.file(app)?.display().to_string())
 }
 
+/// A level on Home's recent list, ready for a picture card.
+pub(in crate::ui) struct RecentLevel {
+    pub id: String,
+    pub title: String,
+    pub caption: String,
+    pub picture: Option<Shown>,
+}
+
+pub(in crate::ui) fn recent_level_cards(cx: &mut Cx<'_, '_>, count: usize) -> Vec<RecentLevel> {
+    let list = cx.app.work_list();
+    let mut levels = list.into_iter().filter(|item| item.kind == Kind::Level).take(count).peekable();
+    if levels.peek().is_none() {
+        return Vec::new();
+    }
+    let read = Levels::read(cx.app);
+    levels.map(|item| {
+        let photo = picture(cx, &item, &read);
+        let package = if item.package.is_empty() { "Unsorted" } else { package_label(&item.package) };
+        let when = when(item.at);
+        let caption = if when.is_empty() { package.to_owned() } else { format!("{package}, {}", when.to_lowercase()) };
+        RecentLevel { id: item.id(), title: item.title, caption, picture: photo }
+    }).collect()
+}
+
 /// The picture of its level, or a package's own.
 fn picture(cx: &mut Cx<'_, '_>, item: &Item, read: &Levels) -> Option<Shown> {
     match item.kind {

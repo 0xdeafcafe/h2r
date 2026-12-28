@@ -66,6 +66,7 @@ palette! {
     0x38383c => 0xe1e1e8, 0xf1f1f1, 0.0; // Section foot
     0x3a3a3e => 0xe7e7ed, 0xf1f1f1, 0.0; // Card head
     0x3a3a3f => 0xececf1, 0xf1f1f1, 0.0; // Node head
+    0x3a3a40 => 0xececf1, 0xf1f1f1, 0.0; // Quick action
     0x46464a => 0xbbbdc6, 0x2d2d30, 0.0; // Tool divider
     0x46464c => 0x777985, 0x1e1e1e, 3.0; // Node edge
     0x4a4a4f => 0xccccd3, 0x252526, 0.0; // Section seam

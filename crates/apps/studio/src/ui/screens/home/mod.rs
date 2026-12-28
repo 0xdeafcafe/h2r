@@ -37,3 +37,5 @@ pub(super) use self::page::Home;
 pub(super) use self::page::every_level;
 #[cfg(feature = "native")]
 pub(in crate::ui) use self::page::has_keys;
+#[cfg(feature = "native")]
+pub(in crate::ui) use self::was::recent_level_cards;

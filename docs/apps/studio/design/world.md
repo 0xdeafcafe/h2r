@@ -169,7 +169,7 @@ The view keeps the way it looks.
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover or keyboard focus | Hides it here. The crossed eye stays visible until it is shown again. The game still has it |
 | Drag a row | Into a group; onto the World, a copy there |
-| Drag a link dot | Sets a teleporter entrance’s channel from its exit, or assigns an existing device group. The drop is one undo step. Properties shows the picked entry’s stored links |
+| Drag a link dot | Sets the channel of an entrance from its exit, or assigns an existing device group. The drop is one undo step. Properties shows the picked entry's stored links |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |
 | Weapons and vehicles | Respawning items appear once, vehicles first, grouped by collection. **Show all** gives the total number of placements. Vehicles, Weapons and Equipment list only things placed directly |
