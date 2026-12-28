@@ -37,7 +37,7 @@ pub enum CrumbKind {
     Element { list: String, index: u32, count: u32 },
     /// The row itself.
     Field,
-    /// The tag itself, alone while nothing is selected.
+    /// The tag itself.
     Tag,
 }
 
@@ -121,10 +121,13 @@ pub fn shown_path(app: &App, st: &TagsUi, id: TagId) -> (String, bool) {
     }
 }
 
-/// The tag stands alone until a row is selected. Its section then leads
+/// The kind and the tag until a row is selected. Its section then leads
 /// the path, leaving the field or entry at the end.
 pub fn trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<Crumb> {
     let mut out = if selected { crumbs(doc, tag, path) } else { Vec::new() };
+    if out.is_empty() && let Some(t) = doc.tag(tag) {
+        out.push(Crumb { text: row::kind_name(doc, t.group), kind: CrumbKind::Section { name: String::new() } });
+    }
     let after_section = usize::from(matches!(out.first().map(|c| &c.kind), Some(CrumbKind::Section { .. })));
     out.insert(after_section, Crumb { text: tag_api::display_name(doc, tag), kind: CrumbKind::Tag });
     out
@@ -389,7 +392,7 @@ mod tests {
         let block = trail(&app.tags, weap, "parts", true);
         assert_eq!(block.last(), Some(&list[1]));
         assert_eq!(current_entry(&app.tags, weap, "parts", 1).as_ref(), Some(&list[2]));
-        assert_eq!(trail(&app.tags, weap, "parts[1].item", false).len(), 1, "nothing picked: the tag alone");
+        assert_eq!(trail(&app.tags, weap, "parts[1].item", false).len(), 2, "nothing picked: kind and tag");
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]

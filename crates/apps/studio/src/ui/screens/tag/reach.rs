@@ -20,13 +20,13 @@ use crate::app::tag_doc::Access;
 use crate::app::tag_tree::leaf;
 use crate::app::{Action, App};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, note, search};
+use crate::ui::kit::field::{Combo, note, search};
 use crate::ui::kit::find::fits;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::size;
 use crate::ui::tags::TagsUi;
 
 pub(in crate::ui::screens) const WORDS: &str = "Edits apply to";
@@ -160,7 +160,7 @@ pub(in crate::ui::screens) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: 
     };
     let map = level.as_deref().map(|m| app.name_of_map(m));
     // Keep room for the scope icon and the list arrow.
-    let text_room = width - space::FIELD - 14.0 - space::ICON - 16.0;
+    let text_room = width - size::DIALOG_FOOT;
     let label = match (at, map.as_deref()) {
         (For::Map, Some(name)) => format!("Only {name}"),
         (For::Every, _) => "Every level".to_owned(),
@@ -174,7 +174,6 @@ pub(in crate::ui::screens) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: 
     Combo::new("tag-reach", tip, shown, width)
         .bar()
         .icon(at.icon())
-        .change(if at == For::Every { Change::None } else { Change::Level })
         .off(off)
         .open(std::mem::take(&mut st.reach.asked))
         .list(ui, || {

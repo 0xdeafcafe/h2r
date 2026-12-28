@@ -206,7 +206,7 @@ the path to the selected row (`path::trail`).
 |---|---|
 | A field selected | The section, tag, lists, entries and field, as in `Vehicle › warthog › Seats › 2 warthog_d › Flags` |
 | A list selected | The path ends with the list name and, when open, the entry being edited |
-| Nothing selected | The tag's name alone: no crumbs, never a place nobody picked |
+| Nothing selected | The kind and the tag’s name stay at the top as the form scrolls |
 
 Earlier steps use the link colour. The last step uses plain text. Press the
 tag's name to return to the top, a list's name to jump to it or an entry to

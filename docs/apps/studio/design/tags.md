@@ -24,8 +24,8 @@ What each field type edits is in [tag-fields.md](../tag-fields.md).
 
 | Part | Click | Else |
 |---|---|---|
-| A step of the path | Follows the link. The last step is plain | Right click: its siblings |
-| Edits apply to | **Only here**, **Everywhere on this map** or **In every map**, with all that uses the tag ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)) | ⌥⌘E. Gold edge while it is not every map |
+| A step of the path | Follows the link. The kind and tag name lead to the selected entry or field. The last step is plain | Right click: its siblings |
+| Edits apply to | **Only here**, **Everywhere on this map** or **In every map**, with all that uses the tag ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)) | ⌥⌘E. The closed choice shows the level when it fits, otherwise **This map** |
 | Find a field | Results at the left of the form, including flag names | ⌘F. Up and Down walk them and the form follows |
 | Form, Bytes | The same field in the other view | ⌘⇧B |
 | Vehicle, Biped, Weapon | Its model and how it is put together | These three open on Form |
