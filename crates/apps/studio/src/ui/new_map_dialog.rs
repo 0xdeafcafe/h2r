@@ -8,7 +8,7 @@ use starter_map::{Kind, Mode, Template};
 use super::kit::{self, button::{Button, Tone}, dialog::{Body, Choice, Dialog, Foot}, field::{Combo, TextField}, icon::Icon, row::Row, tips::Tip};
 use super::map_list::MapListUi;
 use crate::app::new_map::{self, NewMapForm};
-use crate::app::{Action, App, rules_edit, working_package};
+use crate::app::{Action, App, rules_edit};
 use crate::viewport::Gpu;
 
 pub(super) const POPUP: &str = "New###new-map";
@@ -119,18 +119,21 @@ fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut
             }
         }
     }
-    let reviewed = d.form("Name", |width| {
+    let (reviewed, there, replaces, mut reason) = d.form("Name", |width| {
         let tip = Tip::new("Name", "The level name in the game's menus");
         let changed = TextField::new("new-map-name", tip, "Level name", width).select_all().show(ui, &mut form.title);
-        d.reviewed("new-map-name", changed)
+        let reviewed = d.reviewed("new-map-name", changed);
+        let name = starter_map::template::map_name(&form.title);
+        let there = form.look_up(&app.data_root(), name.as_deref().unwrap_or_default()).cloned();
+        let replaces = REPLACES && there.is_some() && form.replace;
+        let taken = there.as_ref().filter(|_| !replaces).map(|t| t.title.as_str());
+        let reason = build_reason(&form.title, name.is_ok(), taken, None)
+            .or_else(|| name.as_deref().ok().filter(|_| replaces).and_then(|n| app.replace_refusal(n)));
+        if reviewed && !(REPLACES && there.is_some()) && let Some(why) = &reason {
+            d.error(why);
+        }
+        (reviewed, there, replaces, reason)
     });
-    let name = starter_map::template::map_name(&form.title);
-    let there = form.look_up(&app.data_root(), name.as_deref().unwrap_or_default()).cloned();
-    let replaces = REPLACES && there.is_some() && form.replace;
-    let taken = there.as_ref().filter(|_| !replaces).map(|t| t.title.as_str());
-    let mut reason = build_reason(&form.title, name.is_ok(), taken, None)
-        .or_else(|| name.as_deref().ok().filter(|_| replaces).and_then(|n| app.replace_refusal(n)));
-    let name_issue = reason.clone();
     d.form("Kind", |width| {
         let at = KINDS.iter().position(|k| k.0 == form.kind).unwrap_or_default();
         let tip = Tip::new("Kind", KINDS[at].2);
@@ -188,8 +191,6 @@ fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut
             kit::button::check(ui, "new-map-replace", &tip, &mut form.replace, false, None);
         });
         d.form("", |_| d.ask(&format!("Replace {}?", there.title), &format!("This replaces {}.", there.holds)));
-    } else if reviewed && let Some(why) = name_issue {
-        d.form("", |_| d.error(&why));
     }
     if form.built && let Some(e) = app.new_map_error() {
         d.form("", |_| super::states::failed(ui, "The level was not built", e));
@@ -265,11 +266,11 @@ fn other(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm) -> Option<Stri
             if std::mem::take(&mut form.suggest_package) && form.package.is_empty() {
                 form.package = super::package_dialogs::suggested_name(&known);
             }
-            let issue = working_package::new_package(&form.package, &known).refusal();
+            let issue = super::package_dialogs::package_name_issue(&form.package, &known);
             let tip = Tip::new("Name", "New changes go to this local package");
             let field = TextField::new("new-package-name", tip, "Package name", d.width()).select_all();
             d.input_field("Name", field, &mut form.package, issue.as_deref());
-            return working_package::new_package(&form.package, &known).refusal();
+            return super::package_dialogs::package_name_issue(&form.package, &known);
         }
         _ => unreachable!(),
     }

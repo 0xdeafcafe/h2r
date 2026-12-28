@@ -34,8 +34,10 @@ The package journal covers changes to `sandbox-mixes.json`. Equivalent
 choices may reopen as inherited when they have the same canonical ID.
 
 On multiplayer maps, choose a primary, secondary and starting grenades
-or leave each to the game mode. Long lists open a grouped picker with
-search. A script can replace these choices on spawn.
+or leave each to the game mode. Long lists open a searchable picker with
+weapons and game settings in groups. The preview names the selection,
+with its stock tag path where Studio knows it. **Use it** stages the
+choice. A script can replace these choices on spawn.
 
 **Apply** ends Studio's game for that map. With live World on, Studio
 prepares the new setup at rest. **Defaults** stages a reset and **Cancel**

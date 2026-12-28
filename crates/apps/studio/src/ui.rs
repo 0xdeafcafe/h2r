@@ -1629,8 +1629,15 @@ impl Studio {
             };
             use crate::ui::kit::button::{Button, ButtonKind};
             use crate::ui::kit::dialog::Foot;
+            let closing_level = matches!(app.pending(), Some(Action::CloseDoc(Doc::Map)));
             let beyond = d.body(|| {
-                d.ask(&format!("{who} has unsaved edits."), &what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?")));
+                let (question, detail) = if closing_level {
+                    (format!("{who} has changes that aren’t saved."), "Save them before closing the level?".to_owned())
+                } else {
+                    let detail = what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?"));
+                    (format!("{who} has unsaved edits."), detail)
+                };
+                d.ask(&question, &detail);
                 let wrap = ui.push_text_wrap_pos(0.0);
                 // The other editors that hold unsaved changes: Discard here
                 // leaves them, and the prompt comes back for each.
@@ -1661,7 +1668,8 @@ impl Studio {
                     && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_)));
             let save = match tool {
                 Surface::Scene | Surface::Playlists => Some(if direct_save {
-                    (format!("{} Save", icon::SAVE), "Saves the changes, then carries on")
+                    let label = if closing_level { "Save and close".to_owned() } else { format!("{} Save", icon::SAVE) };
+                    (label, "Saves the changes, then carries on")
                 } else {
                     (format!("{} Export map...", icon::SAVE), "Writes the whole map to a file you pick, then carries on")
                 }),
@@ -1670,7 +1678,7 @@ impl Studio {
             };
             let cancel = Button::from_label("Cancel", ButtonKind::Ghost)
                 .does("Goes back to your work. Nothing is saved or lost");
-            let discard = Button::from_label("Discard", ButtonKind::Danger)
+            let discard = Button::from_label(if closing_level { "Don’t save" } else { "Discard" }, ButtonKind::Danger)
                 .does("Carries on without these changes, which are lost");
             let picked = if let Some((label, tip)) = &save {
                 let save = Button::from_label(label, ButtonKind::Primary).does(tip);

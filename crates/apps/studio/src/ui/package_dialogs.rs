@@ -115,6 +115,17 @@ pub(super) fn suggested_name(known: &[(String, String, bool)]) -> String {
     }
 }
 
+/// A name collision can name the duplicate directly. A slug collision
+/// between different display names still identifies the conflicting ID.
+pub(super) fn package_name_issue(name: &str, known: &[(String, String, bool)]) -> Option<String> {
+    let check = new_package(name, known);
+    if matches!(&check, NewPackage::Taken { name: taken, .. } if taken.eq_ignore_ascii_case(name.trim())) {
+        Some("There is a package called that already".into())
+    } else {
+        check.refusal()
+    }
+}
+
 /// Both package pickers keep the draft in the first row. Filtering never
 /// moves the keyboard from the search to that row.
 pub(super) fn packages(d: &Body<'_>, app: &App, picker: &mut Picker, from: Option<&str>) {
