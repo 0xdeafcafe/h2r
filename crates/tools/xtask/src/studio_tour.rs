@@ -53,7 +53,7 @@ impl Options {
     fn parse(root: &Path, args: &[String], measure: bool) -> Result<Self> {
         let mut studio = None;
         let mut disc = None;
-        let mut jobs = 3;
+        let mut jobs = if measure { 4 } else { 3 };
         let mut only = pattern("*")?;
         let mut themes: &[_] = &["dark", "light"];
         let mut level = "coagulation".to_owned();
@@ -64,7 +64,7 @@ impl Options {
         while let Some(flag) = args.next() {
             ensure!(
                 matches!(flag.as_str(), "--studio" | "--disc" | "--only" | "--theme" | "--out" | "--drawings")
-                    || (!measure && matches!(flag.as_str(), "--jobs" | "--level")),
+                    || flag == "--jobs" || (!measure && flag == "--level"),
                 "unknown option {flag} (see --help)"
             );
             let value = args
@@ -304,6 +304,10 @@ impl Step {
         self.reference.as_ref().map_or(!matching, |state| state.theme == theme)
     }
 
+    fn captures_match(&self) -> bool {
+        self.reference.as_ref().is_some_and(|state| state.crop.is_none() || state.gaps.is_empty())
+    }
+
     fn reference_stem(&self) -> &str {
         if self.reference.as_ref().is_some_and(|state| state.crop.is_some()) {
             return self.drawing.as_deref().unwrap_or(&self.id);
@@ -402,6 +406,9 @@ struct Record<'a> {
     drawing: Option<PathBuf>,
     comparison: Option<PathBuf>,
     took_ms: u128,
+    startup_ms: u128,
+    replay_ms: u128,
+    capture_ms: u128,
     settle_ms: Option<u64>,
     settled: Option<bool>,
     pending: Vec<Value>,
@@ -445,6 +452,9 @@ impl<'a> Record<'a> {
             drawing: None,
             comparison: None,
             took_ms: 0,
+            startup_ms: 0,
+            replay_ms: 0,
+            capture_ms: 0,
             settle_ms: None,
             settled: None,
             pending: Vec::new(),
@@ -602,7 +612,10 @@ fn save_capture(
     }
     match record.settled {
         Some(true) => {}
-        Some(false) => record.error("settle", "the page did not settle before the deadline"),
+        Some(false) => {
+            let pending = record.pending.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+            record.error("settle", format_args!("the page did not settle before the deadline. Waiting for {pending}"));
+        }
         None => record.error("settle", "this Studio did not return capture readiness"),
     }
     true
@@ -618,8 +631,13 @@ fn photograph(
     step: &Step,
     record: &mut Record<'_>,
     measure: bool,
+    seed: Option<&studio::Seed>,
 ) -> bool {
-    let example = if step.reference.as_ref().is_some_and(|state| !state.no_disc && !state.skip_example) {
+    let example = if let Some(seed) = seed {
+        let example = seed.example_for(session);
+        record.notes.extend(array(&example["issues"]));
+        example
+    } else if !measure && step.reference.as_ref().is_some_and(|state| !state.no_disc && !state.skip_example) {
         match session.call("tour.example", json!({"profile": "workspace"})) {
             Ok(answer) => {
                 record.notes.extend(array(&answer["issues"]));
@@ -644,11 +662,15 @@ fn photograph(
     };
     let previous = before[0]["at"].as_f64().unwrap_or(-1.0);
 
+    let start = Instant::now();
     let mut usable = open_state(session, step, record, &example);
-    if !record.failed {
+    record.replay_ms = start.elapsed().as_millis();
+    if !record.failed || (measure && usable) {
+        let start = Instant::now();
         usable = save_capture(session, out, step, record, measure);
+        record.capture_ms = start.elapsed().as_millis();
     }
-    if usable {
+    if usable && !record.failed {
         for (method, params) in &step.after {
             if let Err(error) = session.call(method, substitute(params, record.level)) {
                 record.call_error("cleanup", method, error);
@@ -695,23 +717,19 @@ fn take_shots<'a>(
             }
             let start = Instant::now();
             let mut record = Record::new(step, theme, &options.level, worker);
-            if options.measure && step.reference.as_ref().is_some_and(|state| !state.gaps.is_empty()) {
-                result.push((index * options.themes.len() + theme_index, record));
-                continue;
-            }
             // Drawing recipes start from empty tabs, focus and history.
             if step.reference.is_some() {
                 session = None;
             }
             if session.is_none() {
                 let no_disc = step.reference.as_ref().is_some_and(|state| state.no_disc);
-                match studio::Studio::start(options, out, worker, theme, no_disc) {
+                match studio::Studio::start(options, out, worker, theme, no_disc, None, None) {
                     Ok(new) => session = Some(new),
                     Err(error) => record.error("start", format_args!("{error:#}")),
                 }
             }
             if let Some(current) = &session
-                && !photograph(current, out, step, &mut record, options.measure)
+                && !photograph(current, out, step, &mut record, false, None)
             {
                 session = None;
             }
@@ -780,11 +798,101 @@ fn run_dir(options: &Options, prefix: &str) -> Result<PathBuf> {
     Ok(tempfile::Builder::new().prefix(prefix).tempdir_in(&options.out)?.keep())
 }
 
+/// Each drawing starts from a clone of the same saved Canyon night workspace.
+/// Replay order is independent of finish order and workers take the next free
+/// recipe, so a slow page cannot idle the rest of the shard.
+fn capture_matches<'a>(options: &'a Options, out: &Path, selected: &[&'a Step]) -> Vec<Record<'a>> {
+    let mut records = Vec::new();
+    let mut queue = Vec::new();
+    for &step in selected {
+        for &theme in options.themes {
+            if step.runs_in(theme, true) {
+                let index = records.len();
+                records.push(Record::new(step, theme, &options.level, 0));
+                if step.captures_match() {
+                    queue.push((index, step, theme));
+                }
+            }
+        }
+    }
+    let total = queue.len();
+    let workers = options.jobs.min(total);
+    println!("{total} captures across {workers} Studios under {}", out.display());
+    let needs_disc = |step: &Step| step.reference.as_ref().is_some_and(|state| !state.no_disc);
+    let common = if queue.iter().any(|(_, step, _)| needs_disc(step)) {
+        let warm_world = queue.iter().any(|(_, step, _)| {
+            step.area == "world" || step.calls.iter().any(|(method, _)| method == "world.tool")
+        });
+        (|| -> Result<_> {
+            let cache = tempfile::Builder::new().prefix("st-cache").tempdir()?;
+            let seed = studio::Seed::build(options, out, cache.path(), warm_world)?;
+            Ok(Some((cache, seed)))
+        })()
+    } else {
+        Ok(None)
+    };
+    let next = AtomicUsize::new(0);
+    let finished = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let mut threads = Vec::new();
+        for worker in 1..=workers {
+            let (queue, common, next, finished) = (&queue, &common, &next, &finished);
+            threads.push(scope.spawn(move || {
+                let mut completed = Vec::new();
+                while let Some(&(index, step, theme)) = queue.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let start = Instant::now();
+                    let mut record = Record::new(step, theme, &options.level, worker);
+                    let no_disc = !needs_disc(step);
+                    let paths = match common {
+                        Ok(Some((cache, _))) if step.reference.as_ref().is_some_and(|state| state.skip_example) => {
+                            Ok((None, Some(cache.path())))
+                        }
+                        Ok(Some((cache, seed))) if !no_disc => Ok((Some(seed), Some(cache.path()))),
+                        Err(error) if !no_disc => Err(anyhow::anyhow!("preparing the shared example: {error:#}")),
+                        _ => Ok((None, None)),
+                    };
+                    let session = paths.and_then(|(seed, cache)| {
+                        studio::Studio::start(options, out, worker, theme, no_disc, seed, cache)
+                            .map(|session| (session, seed))
+                    });
+                    record.startup_ms = start.elapsed().as_millis();
+                    match session {
+                        Ok((session, seed)) => {
+                            photograph(&session, out, step, &mut record, true, seed);
+                        }
+                        Err(error) => record.error("start", format_args!("{error:#}")),
+                    }
+                    record.took_ms = start.elapsed().as_millis();
+                    let done = finished.fetch_add(1, Ordering::Relaxed) + 1;
+                    println!(
+                        "{done:>3}/{total} {} {theme} {} ms (start {}, actions {}, capture {}){}",
+                        step.id, record.took_ms, record.startup_ms, record.replay_ms, record.capture_ms,
+                        if record.failed { " failed" } else { "" },
+                    );
+                    if !record.pending.is_empty() {
+                        println!("    {} waiting for {}", step.id, json!(record.pending));
+                    }
+                    completed.push((index, record));
+                }
+                completed
+            }));
+        }
+        for thread in threads {
+            for (index, record) in thread.join().expect("Studio match worker panicked") {
+                records[index] = record;
+            }
+        }
+    });
+    records
+}
+
 fn capture_all<'a>(options: &'a Options, out: &Path, selected: &[&'a Step]) -> Vec<Record<'a>> {
+    if options.measure {
+        return capture_matches(options, out, selected);
+    }
     let workers = options.jobs.min(selected.len());
     let total: usize = selected.iter().map(|step| {
-        options.themes.iter().filter(|theme| step.runs_in(theme, options.measure) &&
-            (!options.measure || step.reference.as_ref().is_some_and(|state| state.gaps.is_empty()))).count()
+        options.themes.iter().filter(|theme| step.runs_in(theme, false)).count()
     }).sum();
     println!(
         "{} captures across {workers} Studios under {}",

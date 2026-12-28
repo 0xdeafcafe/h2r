@@ -100,6 +100,7 @@ fn readiness(h: &Headless, app: &App, frame_start: Instant, picker: bool) -> Rea
     let mut state = Readiness::default();
     let active = |reason: &&str| !super::tour_state::expected_activity(reason);
     state.pending.extend(h.studio.settling.filter(active).map(str::to_owned));
+    state.pending.extend(crate::probe::pose::pending_scroll());
     // The renderer is driven after the shell lays out the pane. A reply
     // taken there can ask the next frame to lay out textures from it.
     state.pending.extend(crate::perf::take_drawing().settling.filter(active).map(str::to_owned));

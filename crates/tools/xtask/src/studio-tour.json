@@ -10,7 +10,7 @@
       ["chain.layout",{"library":{"open":true,"scope":"scenario"}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"clips"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"clips"}},
     "reference": {"theme":"dark","gaps":["The Clips page has no selectable transition row, transition Properties or transition preview. The graph API can read and edit transitions."]},
     "width": 1440,
     "height": 900
@@ -30,7 +30,7 @@
       ["shell.panel",{"panel":"assistant"}],
       ["tour.stand_in",{"game":"running","assistant":"conversation","assistant_scene":true}]
     ],
-    "capture": {"pose":{"lights":true,"folds":[{"target":"coagulation","open":true},{"target":"Scenery","open":true}]}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"folds":[{"target":"coagulation","open":true},{"target":"Scenery","open":true}]}},
     "reference": {"theme":"dark","gaps":["The conversation can stage three selected rocks as one undoable edit. Its level comparison remains stand-in imagery and the separate drafts still need authoring."]},
     "width": 1440,
     "height": 900
@@ -49,7 +49,7 @@
       ["controls.set",{"view":"buttons","set":"Xbox (stand-in)","unit":2,"edit":{"physical":1}}],
       ["tour.stand_in",{"game":"none","buttons":true}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -76,7 +76,7 @@
       ["campaign.edit",{"mission":1}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[],"omissions":[{"kind":"drag","reason":"The held mission card is transient; the mission order and selected mission replay.","selector":"div.a.glass[style*=\"top:350px\"]"},{"kind":"drag","reason":"The insertion marker only appears while dragging.","selector":"div.a[style*=\"top:380px;border-top\"]"},{"kind":"drag","reason":"The drawing includes the drag pointer.","selector":"svg.a[style*=\"left:88px;top:378px\"]"}]},
     "width": 1440,
     "height": 900
@@ -91,7 +91,7 @@
       ["shell.open",{"page":"films"}],
       ["tour.stand_in",{"game":"none","captures":true}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": []
@@ -112,7 +112,7 @@
       ["cinematic.stage",{"see":"shot","time":"seconds"}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -129,7 +129,7 @@
       ["cinematic.stage",{"see":"shot","time":"seconds"}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -147,7 +147,7 @@
       ["clip.view",{"frame":0,"hands":{"key_as_i_go":true}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -169,7 +169,7 @@
       ["clip.view",{"frame":28,"bones":[0]}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -189,7 +189,7 @@
       ["level_sky.do",{"ops":[{"op":"colour","name":"sky.top","value":{"keys":[{"at":0,"value":[0.08,0.11,0.2]},{"at":5,"value":[0.2,0.29,0.52]},{"at":11,"value":[0.46,0.61,0.77]},{"at":17,"value":[0.37,0.47,0.6]},{"at":22,"value":[0.14,0.19,0.33]}]}}]}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"colour":{"target":"sky-sky-top-day","mode":"popup","stop":3},"folds":[{"target":"sky-behind","open":true}]}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"colour":{"target":"sky-sky-top-day","mode":"popup","stop":3},"folds":[{"target":"sky-behind","open":true}]}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -209,7 +209,7 @@
       ["colour.together",{"shows":"both","brightness":-0.14,"recipe":{"tint":{"colour":[0.87843,0.43922,0.22745],"how_far":0.62,"keep_brightness":true}}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -228,7 +228,7 @@
       ["level_sky.do",{"ops":[{"op":"day","day":{"clock":{"still":{"hour":17.5}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"colour":{"target":"sky-sun-colour","mode":"pinned"},"folds":[{"target":"sky-sun","open":true}]}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"colour":{"target":"sky-sun-colour","mode":"pinned"},"folds":[{"target":"sky-sun","open":true}]}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -247,7 +247,7 @@
       ["level_sky.do",{"ops":[{"op":"day","day":{"clock":{"still":{"hour":17.5}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"colour":{"target":"sky-sun-colour","mode":"popup"},"folds":[{"target":"sky-sun","open":true}]}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"colour":{"target":"sky-sun-colour","mode":"popup"},"folds":[{"target":"sky-sun","open":true}]}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -267,7 +267,7 @@
       ["controls.open",{"view":"headset","set":"Violet","both":false}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -286,7 +286,7 @@
       ["controls.open",{"view":"screen","set":"Violet","pressed":false}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -305,7 +305,7 @@
       ["device.target",{"device":"tv"}],
       ["device.target",{"device":"tv","view":"performance"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -322,7 +322,7 @@
       ["shell.open",{"page":"devices"}],
       ["tour.stand_in",{"devices":"setup"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"setup-log"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"setup-log"}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -341,7 +341,7 @@
       ["device.target",{"device":"tv"}],
       ["device.target",{"device":"tv","view":"game"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -359,7 +359,7 @@
       ["model.render",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","view":"ground","backdrop":"grid","camera":{"yaw":35,"pitch":16},"size":[960,540],"out":"$tour_drive_frame"}],
       ["tour.stand_in",{"game":"drive","drive_frame":"$tour_drive_frame"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -380,7 +380,7 @@
       ["chain.layout",{"library":{"open":true,"scope":"all"}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -397,7 +397,7 @@
       ["chain.layout",{"library":{"open":true,"scope":"scenario"},"tags":{"text":"effects impacts"}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The In the game effect mode needs a paired level, with the selected particle system and an active effect timeline."]},
     "width": 1440,
     "height": 900
@@ -415,7 +415,7 @@
       ["tag.view",{"tag":"effe:objects\\weapons\\rifle\\battle_rifle\\fire_bullet","preview":"local"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The local effect opens, but the timeline requires a selected particle row with its emitter controls."]},
     "width": 1440,
     "height": 900
@@ -433,7 +433,7 @@
       ["shell.open",{"page":"extract"}],
       ["tour.stand_in",{"extract":true,"extract_file":"warthog.glb"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -459,7 +459,7 @@
       ["fog.place",{"name":"Over the pit"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -483,7 +483,7 @@
       ["fog.view",{"way":"air"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -502,7 +502,7 @@
       ["font.glyph.set",{"font":"fixedsys-9","unit":"A","advance":9}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -523,7 +523,7 @@
       ["forge.variant.place",{"block":"vehicles","item":"vehi:objects\\vehicles\\warthog\\warthog","at":[12.1,-4,0.05]}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -541,7 +541,7 @@
       ["game_content.open",{"objects":true,"object":"Warthog","angle":32}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -560,7 +560,7 @@
       ["rules.scenarios.run",{"name":"ctf_capture"}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -578,7 +578,7 @@
       ["rules.set",{"line":239,"was":"score(p, flag_points)","source":"score(p, 2)"}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -634,7 +634,7 @@
       ["shell.open",{"page":"world"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"geometry-structure"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"geometry-structure"}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -689,7 +689,7 @@
       ["review.add",{"kind":"tag","title":"Blue base lights (stand-in)","note":"Check the evening light before keeping it.","target":{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}}],
       ["change.timeline",{"pick":"change:studio-tour-history/c-0005","comparison":"line"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -744,7 +744,7 @@
       ["hud.select",{"hud":"ui\\hud\\masterchief","widget":"bitmap:0"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -762,7 +762,7 @@
       ["hud.select",{"hud":"ui\\hud\\masterchief","widget":"bitmap:0"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
     "height": 900
@@ -783,7 +783,7 @@
     "after": [
       ["world.tool",{"tool":"select"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["Inspect needs a paused pixel-pick sample. The current tool only has a Face foot pane and cannot show the drawing’s Passes at this pixel pane."]},
     "width": 1440,
     "height": 900
@@ -804,7 +804,7 @@
     "after": [
       ["world.tool",{"tool":"select"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The Face lens shows Neighbours, but has no Pixel colour band. Its Other hits also needs a second hit from a paused pick."]},
     "width": 1440,
     "height": 900
@@ -823,7 +823,7 @@
       ["script.source",{"name":"e1_main"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"calls"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"calls"}},
     "reference": {"theme":"dark","gaps":["Studio can select the script and show Calls. The live pane groups sampled threads and globals, but has no Watch group for selected expressions."]},
     "width": 1440,
     "height": 900
@@ -849,7 +849,7 @@
     "after": [
       ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"library"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"library"}},
     "reference": {"theme":"dark","gaps":[],"omissions":[{"kind":"drag","reason":"The floating Sniper rifle drag card is omitted. The actual rifle remains selected and expanded in Objects.","selector":".tip"}]},
     "width": 1440,
     "height": 900
@@ -870,7 +870,7 @@
     "after": [
       ["world.tool",{"tool":"select"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["Properties can list compatible openings from a local structure pack, but Studio has no standalone Matching doorways pane or active snap-to-opening mode."],"omissions":[{"kind":"drag","reason":"The pointer-held structure piece is omitted. Its Matching doorways pane remains required."}]},
     "width": 1440,
     "height": 900
@@ -889,7 +889,7 @@
     "after": [
       ["shell.dialog",{"id":"generate-lightmaps","open":false}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The Lightmaps Queue needs an active multi-level bake and a selected room-progress row."]},
     "width": 1440,
     "height": 900
@@ -906,7 +906,7 @@
       ["lips.do",{"tag":"snd!:sound\\dialog\\levels\\05_deltatemple\\cinematics\\x05_0110_mir","do":"open","at":46,"open":0.55}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -923,7 +923,7 @@
       ["shell.open",{"page":"make"}],
       ["make.stage",{"file":"$example_picture","kind":"texture","package":"canyon-night"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -944,7 +944,7 @@
       ["shader.graph.select",{"graph":1,"node":4}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The editable material graph cannot replace the retail shader in the running-game preview. The selected Tint node has no In the running game inspector band."]},
     "width": 1440,
     "height": 900
@@ -966,7 +966,7 @@
       ["shader.graph.select",{"graph":1,"node":1,"problems":true}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -984,7 +984,7 @@
       ["menus.type",{"piece":"caption","words":"Only the host can change these settings."}],
       ["ui.select",{"id":"caption"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -999,7 +999,7 @@
       ["menus.set",{"view":"flow","screen":"menu:ui\\screens\\game_shell\\settings_screen\\settings","button":"row.1","size":"480p","players":1,"language":"en","words":"text","all_sizes":false,"moment":"rest"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1014,7 +1014,7 @@
       ["menus.set",{"view":"flow","screen":"menu:ui\\screens\\game_shell\\settings_screen\\settings","button":"row.1","size":"480p","players":1,"language":"en","words":"text","all_sizes":false,"moment":"rest"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1028,7 +1028,7 @@
       ["package.target",{"id":"canyon-night"}],
       ["menus.set",{"view":"design","screen":"ours:variant-quick","kit":"icons:crown","pane":"views","size":"480p","players":1,"safe":false,"all_sizes":false,"measure":false,"layers_apart":false,"moment":"rest","language":"en","words":"text"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","omissions":[{"kind":"drag","reason":"The Crown drag ghost is hidden in the drawing while the Kit selection stays visible.","selector":".menupic > .glass.chip"},{"kind":"drag","reason":"The active banner drop target highlight depends on the same held drag.","selector":".menupic > [style*=\"outline:2px solid var(--ok)\"]","outline_only":true}],"gaps":[]},
     "width": 1440,
     "height": 900
@@ -1043,7 +1043,7 @@
       ["menus.set",{"view":"screens","screen":"ours:variant-quick","size":"480p","players":1,"safe":false,"all_sizes":false,"language":"en","words":"text","pane":"animation","moment":"open","at":0.2,"speed":0.5,"loop":true,"playing":false}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1062,7 +1062,7 @@
       ["model.setup.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","new":"patrol"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"looks"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"looks"}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1085,7 +1085,7 @@
     "after": [
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"damage"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"damage"}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1104,7 +1104,7 @@
       ["model.view",{"tag":"vehi:objects\\tour\\supply_cart","bench":"looks"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1127,7 +1127,7 @@
     "after": [
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1142,7 +1142,7 @@
       ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"shape"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["Studio has no model request and candidate comparison page with the New model, Choose a model and selected candidate Properties panes."]},
     "width": 1440,
     "height": 900
@@ -1167,7 +1167,7 @@
     "after": [
       ["shell.dialog",{"id":"new-map","open":false}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1192,7 +1192,7 @@
     "after": [
       ["shell.dialog",{"id":"new-map","open":false}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1217,7 +1217,7 @@
     "after": [
       ["shell.dialog",{"id":"scenarios","open":false}]
     ],
-    "capture": {"pose":{"lights":true,"pick":{"target":"Zanzibar"}}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"pick":{"target":"Zanzibar"}}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1234,7 +1234,7 @@
       ["shell.open",{"asset":"package:canyon-night"}],
       ["change.page",{"package":"canyon-night","view":"changes","comparison":"beside","list":false,"thing":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1251,7 +1251,7 @@
       ["shell.open",{"asset":"package:canyon-night"}],
       ["change.page",{"package":"canyon-night","view":"changes","comparison":"beside","list":false,"thing":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1268,7 +1268,7 @@
       ["shell.open",{"asset":"package:canyon-night"}],
       ["change.page",{"package":"canyon-night","view":"sharing"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The share-ready branch requires a signed-in, publishable package fixture."]},
     "width": 1440,
     "height": 900
@@ -1285,7 +1285,7 @@
       ["shell.open",{"asset":"package:canyon-night"}],
       ["change.page",{"package":"canyon-night","view":"sharing","list":true}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1311,7 +1311,7 @@
       ["chain.layout",{"drawer":""}],
       ["tour.console",{"on":false}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1332,7 +1332,7 @@
     "after": [
       ["chain.layout",{"drawer":""}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The Output pane needs an active bake job selected with running/waiting step rows."]},
     "width": 1440,
     "height": 900
@@ -1358,7 +1358,7 @@
     "after": [
       ["chain.layout",{"drawer":""}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1384,7 +1384,7 @@
     "after": [
       ["chain.layout",{"drawer":""}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1400,7 +1400,7 @@
       ["tour.stand_in",{"picture":"draft"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1415,7 +1415,7 @@
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
       ["tour.stand_in",{"game":"running","picture":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -1433,7 +1433,7 @@
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
       ["tour.stand_in",{"game":"running","picture":"paint"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -1447,7 +1447,7 @@
       ["tour.stand_in",{"dirty":"world"}],
       ["tour.stand_in",{"game":"running","picture":"results"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -1461,7 +1461,7 @@
       ["tour.stand_in",{"dirty":"world"}],
       ["tour.stand_in",{"game":"running","picture":"results"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -1477,7 +1477,7 @@
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":["The isolated picture is empty. The Lake temple level tab and its authored material preview still need a Lake temple draft."]},
     "width": 1440,
@@ -1497,7 +1497,7 @@
       ["tour.playlists",{"mode":"compare"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "page": "playlists",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
@@ -1525,7 +1525,7 @@
       ["pose.background",{"kind":"studio"}],
       ["pose.light",{"preset":"studio"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "page": "pose",
     "level": "03a_oldmombasa",
     "reference": {"theme":"dark","gaps":[]},
@@ -1542,7 +1542,7 @@
       ["shell.open",{"page":"profiler"}],
       ["tour.stand_in",{"game":"running","profiler":true}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "page": "profiler",
     "level": "coagulation",
     "reference": {
@@ -1572,7 +1572,7 @@
       ["pose.light",{"preset":"studio"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "03a_oldmombasa",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -1592,7 +1592,7 @@
       ["pose.camera",{"view":"three_quarter","frame":"character"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "03a_oldmombasa",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -1608,7 +1608,7 @@
       ["shell.open",{"page":"objects"}],
       ["tour.stand_in",{"game":"running","memory":"data-arrays"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"memory"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"memory"}},
     "page": "objects",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
@@ -1623,7 +1623,7 @@
       ["shell.open",{"page":"ui"}],
       ["sandbox.mixer",{"mode":"multiplayer"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -1638,7 +1638,7 @@
       ["shell.open",{"page":"ui"}],
       ["tour.hud_compare",{"piece":"shield","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1}}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":["The three HUD sessions open in Compare, but Studio folds Sandbox, Menus and HUD, and Compare HUDs into one tab. The drawing shows them as three separate tabs."]},
     "width": 1440,
@@ -1654,7 +1654,7 @@
       ["hud.design",{"game":"halo2","view":"design","piece":"shield","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1},"playback":"hit","at":0.95}],
       ["hud.design.set",{"piece":"shield","field":"x0","value":"-4"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -1670,7 +1670,7 @@
       ["hud.design",{"game":"halo2","view":"design","piece":"shield","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1},"playback":"recharge","at":0.95}],
       ["hud.design.set",{"piece":"shield","field":"x0","value":"-4"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -1686,7 +1686,7 @@
       ["hud.design",{"game":"halo2","view":"weapons","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1}}],
       ["hud.design.picture",{"fit":{"size":92,"lines":50}}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -1708,7 +1708,7 @@
       ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","open":["seats","camera_tracks","predicted_resources"],"element":{"path":"seats","index":0,"picked":[0,1]}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
@@ -1730,7 +1730,7 @@
       ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","open":["seats","camera_tracks","predicted_resources"],"element":{"path":"seats","index":0,"picked":[0,1]}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
@@ -1752,7 +1752,7 @@
       ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","open":["seats","camera_tracks","predicted_resources"],"element":{"path":"seats","index":0,"picked":[0,1]}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
@@ -1774,7 +1774,7 @@
       ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","open":["seats","camera_tracks","predicted_resources"],"element":{"path":"seats","index":0,"picked":[0,1],"search":""}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
@@ -1789,7 +1789,7 @@
       ["shell.open",{"page":"settings"}],
       ["tour.stand_in",{"game":"running","assistant":"settings","upscale":"building"}]
     ],
-    "capture": {"pose":{"lights":true,"scroll":{"target":"settings-assistant","align":"top"}}},
+    "capture": {"pose":{"lights":true,"home_tab":false,"scroll":{"target":"settings-assistant","window":"##settings","align":"top"}}},
     "page": "settings",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
@@ -1805,7 +1805,7 @@
       ["shell.open",{"page":"settings"}],
       ["tour.stand_in",{"game":"running","assistant":"settings","upscale":"building"}]
     ],
-    "capture": {"pose":{"lights":true,"scroll":{"target":"settings-appearance","align":"top"}}},
+    "capture": {"pose":{"lights":true,"home_tab":false,"scroll":{"target":"settings-appearance","window":"##settings","align":"top"}}},
     "page": "settings",
     "level": "coagulation",
     "reference": {"theme":"light","gaps":[]},
@@ -1824,7 +1824,7 @@
       ["shader.graph.select",{"graph":1,"node":3}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":["The Pulse node, its inspector and the two local previews can be opened. The native graph inspector has no In the game band for a live material replacement."]},
     "width": 1440,
@@ -1848,7 +1848,7 @@
       ["shell.panel",{"panel":"problems"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"level"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"level"}},
     "page": "world",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
@@ -1888,7 +1888,7 @@
       ["shell.panel",{"panel":"problems"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"level","options":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"level","options":true}},
     "page": "world",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
@@ -1913,7 +1913,7 @@
       ["shell.panel",{"panel":"problems"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"level"},"menu":"game"},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"level"},"menu":"game"},
     "page": "world",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[],"omissions":[{"kind":"popup","reason":"The Warthog context menu is omitted while the Game menu stays open. Studio cannot hold both menus on the same frame.","selector":".pop[style^=\"left:640px;top:300px;\"]"}]},
@@ -1936,7 +1936,7 @@
       ["chain.layout",{"here":75,"library":{"open":false},"level_tab":"outliner"}],
       ["tour.stand_in",{"game":"playing"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "page": "world",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":["The playing mode’s In the game pane needs per-player state for its You, Match, Try things and When you stop bands. The existing stand-in supplies the playing shell state only."]},
@@ -1961,7 +1961,7 @@
       ["shell.panel",{"panel":"problems"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"level"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"level"}},
     "page": "world",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
@@ -1977,7 +1977,7 @@
       ["shell.open",{"page":"shortcuts"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"shortcut":{"context":"scene","key":"G","conflict":"F5"}}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"shortcut":{"context":"scene","key":"G","conflict":"F5"}}},
     "page": "shortcuts",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
@@ -1999,7 +1999,7 @@
       ["shell.open",{"page":"campaigns"}],
       ["shell.open",{"page":"skulls"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "page": "skulls",
     "level": "03a_oldmombasa",
     "reference": {"theme":"dark","gaps":[]},
@@ -2016,7 +2016,7 @@
       ["skybox.select",{"ids":["moon"],"show":true}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "page": "sky",
     "reference": {"theme":"dark","gaps":[]},
@@ -2033,7 +2033,7 @@
       ["skybox.turn",{"what":"sun"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "page": "sky",
     "reference": {"theme":"dark","gaps":[]},
@@ -2049,7 +2049,7 @@
       ["skybox.view",{"from":"level","pane":"pieces","hand":"pick","window":"beavercreek"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "page": "sky",
     "reference": {"theme":"dark","gaps":[]},
@@ -2070,7 +2070,7 @@
       ["skybox.view",{"from":"level","look":[182,16.6],"hand":"move","pane":"pieces","day_below":true}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "page": "sky",
     "reference": {"theme":"dark","gaps":[],"omissions":[{"kind":"drag","reason":"The held drag preview is omitted. Move stays active with a real disc sky mesh piece selected at the drawing’s final angles and distance."}]},
@@ -2090,7 +2090,7 @@
       ["mix.open",{"tag":"snd!:sound\\weapons\\plasma_pistol\\fire","wait":true}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "beavercreek",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -2105,7 +2105,7 @@
       ["mix.open",{}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -2120,7 +2120,7 @@
       ["mix.pick",{"head":24000}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "level": "05a_deltaapproach",
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
@@ -2169,7 +2169,7 @@
       ["strings.set",{"stage":true,"language":"en","text":"Hold  to pick up the battle rifle","package":"canyon-night"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2193,7 +2193,7 @@
       ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle","field":"maximum_forward_speed"}],
       ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","element":{"path":"seats","index":0,"picked":[0,1]}}]
     ],
-    "capture": {"pose":{"lights":true,"folds":[{"target":"Object","open":false},{"target":"Vehicle","open":true},{"target":"Seats","open":true}]}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"folds":[{"target":"Object","open":false},{"target":"Vehicle","open":true},{"target":"Seats","open":true}]}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2212,7 +2212,7 @@
       ["chain.layout",{"library":{"open":true,"scope":"scenario"}}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2231,7 +2231,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2255,7 +2255,7 @@
       ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle","field":"maximum_forward_speed"}],
       ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","element":{"path":"seats","index":0,"picked":[0,1]}}]
     ],
-    "capture": {"pose":{"lights":true,"folds":[{"target":"Object","open":false},{"target":"Vehicle","open":true},{"target":"Seats","open":true}]}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"folds":[{"target":"Object","open":false},{"target":"Vehicle","open":true},{"target":"Seats","open":true}]}},
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2272,7 +2272,7 @@
       ["world.tool",{"textures":"both"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The Recolour inspector requires a nonempty selection of texture rows with batch controls; the Before and Now lens alone leaves that selection unset."]},
     "width": 1440,
     "height": 900
@@ -2289,7 +2289,7 @@
       ["shell.focus",{"doc":"training","at":2}],
       ["tour.stand_in",{"training":true}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {
       "theme": "dark",
       "gaps": []
@@ -2308,7 +2308,7 @@
       ["tour.stand_in",{"game":"running","upscale":"building"}],
       ["upscale.compare",{"view":"flat","line":0.3333333333333333,"zoom":2}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2328,7 +2328,7 @@
     "after": [
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["Wrap has to hold a selected UV piece so the piece inspector and selection controls are visible."]},
     "width": 1440,
     "height": 900
@@ -2350,7 +2350,7 @@
     "after": [
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks","wrap":"picture"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2370,7 +2370,7 @@
     "after": [
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks","wrap":"picture"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["Wrap has to hold a selected UV piece so the piece inspector and selection controls are visible."]},
     "width": 1440,
     "height": 900
@@ -2389,7 +2389,7 @@
       ["voice.newline.start",{"character":"cortana","context":"A scout arrives at the bridge.","text":"The bridge is clear."}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2406,7 +2406,7 @@
       ["voice.view",{"voice":"cortana","pane":"setup"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The Setup pane must show a transcription job in progress with its step status."]},
     "width": 1440,
     "height": 900
@@ -2422,7 +2422,7 @@
       ["shell.open",{"page":"vr"}],
       ["tour.stand_in",{"devices":"list","vr":"hold"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"hold"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"hold"}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2438,7 +2438,7 @@
       ["shell.open",{"page":"vr"}],
       ["tour.stand_in",{"devices":"list","vr":"comfort"}]
     ],
-    "capture": {"pose":{"lights":true,"focus":"comfort"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"comfort"}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2459,7 +2459,7 @@
       ["pixels.stroke",{"op":"brush","points":[[4,4],[12,7],[20,12]],"size":6,"hardness":0.6,"color":"#4e6374"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2476,7 +2476,7 @@
       ["model.view",{"tag":"hlmt:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","bench":"wrap","wrap":"picture","shows":"held"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The held model’s Wrap view must keep a UV piece selected and show its piece controls."]},
     "width": 1440,
     "height": 900
@@ -2497,7 +2497,7 @@
       ["pixels.stroke",{"op":"brush","points":[[4,4],[12,7],[20,12]],"size":6,"hardness":0.6,"color":"#4e6374"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2514,7 +2514,7 @@
       ["model.view",{"tag":"hlmt:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","bench":"wrap","wrap":"picture","shows":"held"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The held model’s Wrap view must keep a UV piece selected and show its piece controls."]},
     "width": 1440,
     "height": 900
@@ -2530,7 +2530,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The Building tool needs a building in hand with an open fit chooser. The shared project lacks a reusable prepared building and fit results."]},
     "width": 1440,
     "height": 900
@@ -2553,7 +2553,7 @@
     "after": [
       ["world.tool",{"through":false}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2574,7 +2574,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2594,7 +2594,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The Event inspector needs a selected Spawn action, including its squad and order rows. The draft event currently selects a Message action."]},
     "width": 1440,
     "height": 900
@@ -2613,7 +2613,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true,"focus":"level"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"level"}},
     "reference": {"theme":"dark","gaps":["The Geometry inspector requires a picked surface and a pending Pull out operation with its preview controls."]},
     "width": 1440,
     "height": 900
@@ -2634,7 +2634,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2654,7 +2654,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true,"focus":"level"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"level"}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2674,7 +2674,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2694,7 +2694,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2714,7 +2714,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2732,7 +2732,7 @@
       ["layout.set",{"world_mode":"playtest"}],
       ["tour.stand_in",{"game":"playing","dirty":"world"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The play fixture includes the active bot roster, player, tick and two change receipts. The authored High Walk level and bridge lamp draft are still needed."]},
     "width": 1440,
     "height": 900
@@ -2752,7 +2752,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true,"focus":"level","folds":[{"target":"Scenery","window":"pane-world-level","open":true},{"target":"Crates","window":"pane-world-level","open":false},{"target":"Multiplayer items","window":"pane-world-level","open":true},{"target":"Player starts","window":"pane-world-level","open":false},{"target":"Flags and goals","window":"pane-world-level","open":false},{"target":"Lights","window":"pane-world-level","open":false},{"target":"Sounds","window":"pane-world-level","open":false},{"target":"Place","window":"pane-world-properties","open":true},{"target":"Comes back","window":"pane-world-properties","open":true},{"target":"Game types","window":"pane-world-properties","open":true},{"target":"Every field","window":"pane-world-properties","open":false}]}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"level","folds":[{"target":"Scenery","window":"pane-world-level","open":true},{"target":"Crates","window":"pane-world-level","open":false},{"target":"Multiplayer items","window":"pane-world-level","open":true},{"target":"Player starts","window":"pane-world-level","open":false},{"target":"Flags and goals","window":"pane-world-level","open":false},{"target":"Lights","window":"pane-world-level","open":false},{"target":"Sounds","window":"pane-world-level","open":false},{"target":"Place","window":"pane-world-properties","open":true},{"target":"Comes back","window":"pane-world-properties","open":true},{"target":"Game types","window":"pane-world-properties","open":true},{"target":"Every field","window":"pane-world-properties","open":false}]}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2771,7 +2771,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2789,7 +2789,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2807,7 +2807,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"light","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2825,7 +2825,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2844,7 +2844,7 @@
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2865,7 +2865,7 @@
     "after": [
       ["shell.dialog",{"id":"export-level","open":false}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -2886,7 +2886,7 @@
     "after": [
       ["shell.dialog",{"id":"export-level","open":false}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The Xbox preview must include a blocking Has to change group with a disabled export action. The prepared level does not deliberately introduce an export blocker."]},
     "width": 1440,
     "height": 900

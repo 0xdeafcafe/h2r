@@ -20,9 +20,11 @@ code { font-size: .9em; }
 small { display: block; }
 tr:target { outline: 2px solid Highlight; outline-offset: -2px; scroll-margin-top: 3rem; }
 .comparison { max-width: 90rem; }
+.comparison.unpaired { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 48rem) { .comparison.unpaired { grid-template-columns: 1fr; } }
 .geometry { position: relative; }
 .geometry .frame { filter: grayscale(1) brightness(.65); }
-.frame { display: block; width: 100%; aspect-ratio: var(--aspect); }
+.frame { display: block; width: 100%; aspect-ratio: var(--aspect); object-fit: contain; object-position: top left; }
 p.frame { box-sizing: border-box; margin: 0; padding: 1rem; border: 1px solid GrayText; }
 .outlines, .measurement { position: absolute; inset: 0; pointer-events: none; }
 .outline { position: absolute; box-sizing: border-box; min-width: 1px; min-height: 1px;
@@ -115,17 +117,20 @@ fn sorted(page: &Page) -> Vec<&Difference> {
 fn page_html(out: &mut impl Write, page: &Page) -> io::Result<()> {
     start(out, &format!("{} · {}", page.id, page.theme))?;
     let [width, height] = page.size;
-    writeln!(
+    write!(
         out,
-        "<p><a href='index.html'>All pages</a> · {width} × {height} pt</p>",
+        "<p><a href='index.html'>All pages</a> · {width} × {height} pt",
     )?;
+    if let Some(ms) = page.took_ms {
+        write!(out, " · {:.1} s", ms as f64 / 1000.0)?;
+    }
+    writeln!(out, "</p>")?;
     if !page.not_comparable.is_empty() {
         writeln!(out, "<h2>NOT COMPARABLE</h2><ul>")?;
         for reason in &page.not_comparable {
             writeln!(out, "<li>{}</li>", escape(reason))?;
         }
         writeln!(out, "</ul>")?;
-        return end(out);
     }
     if !page.notes.is_empty() {
         writeln!(out, "<ul>")?;
@@ -136,6 +141,9 @@ fn page_html(out: &mut impl Write, page: &Page) -> io::Result<()> {
     }
     let differences = sorted(page);
     comparison(out, page, &differences)?;
+    if !page.not_comparable.is_empty() {
+        return end(out);
+    }
 
     writeln!(out, "<h2>Measurements</h2>")?;
     if differences.is_empty() {
@@ -184,16 +192,23 @@ fn page_html(out: &mut impl Write, page: &Page) -> io::Result<()> {
 
 fn comparison(out: &mut impl Write, page: &Page, differences: &[&Difference]) -> io::Result<()> {
     let [width, height] = page.size;
+    let unpaired = !page.not_comparable.is_empty();
+    let class = if unpaired {
+        "comparison unpaired"
+    } else {
+        "comparison"
+    };
     writeln!(
         out,
-        "<div class='comparison' style='--aspect:{width}/{height}'>"
+        "<div class='{class}' style='--aspect:{width}/{height}'>"
     )?;
-    writeln!(out, "<h2>Drawing</h2>")?;
+    writeln!(out, "<div><h2>Drawing</h2>")?;
     picture(out, "Drawing", page.drawing.as_deref())?;
-    writeln!(out, "<h2>Studio</h2>")?;
+    writeln!(out, "</div><div><h2>Studio</h2>")?;
     picture(out, "Studio capture", page.built.as_deref())?;
+    writeln!(out, "</div>")?;
 
-    if page.built.is_some() {
+    if !unpaired && page.built.is_some() {
         writeln!(
             out,
             "<h2>Geometry overlay</h2><p>Cyan outlines show the drawing's text and boxes. Gold outlines show shifted Studio bounds.</p>\
@@ -480,6 +495,7 @@ mod tests {
             size: [100, 50],
             drawing: Some("two words/drawing #1.png".into()),
             built: Some("studio.png".into()),
+            took_ms: Some(1423),
             differences,
             notes: vec!["Read <details> & check".into()],
             not_comparable: Vec::new(),
@@ -542,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn studio_match_report_excludes_incomparable_pages_from_images_and_faults() {
+    fn studio_match_report_shows_incomparable_pictures_without_measurements() {
         let mut page = page("world-select", "dark", vec![difference(9.0, None)]);
         page.not_comparable.push("Missing band <Properties>".into());
         let mut bytes = Vec::new();
@@ -550,8 +566,27 @@ mod tests {
         let html = String::from_utf8(bytes).unwrap();
         assert!(html.contains("NOT COMPARABLE"));
         assert!(html.contains("Missing band &lt;Properties&gt;"));
-        assert!(!html.contains("<img"));
+        assert!(html.contains("1.4 s"));
+        assert!(html.contains("class='comparison unpaired'"));
+        assert!(html.find("Missing band").unwrap() < html.find("<img").unwrap());
+        assert!(html.contains("src='two%20words/drawing%20%231.png'"));
+        assert!(html.contains("src='studio.png'"));
+        assert!(!html.contains("Geometry overlay"));
+        assert!(!html.contains("<h2>Measurements</h2>"));
         assert!(!html.contains("<table"));
         assert!(grouped_faults(&[page]).is_empty());
+    }
+
+    #[test]
+    fn studio_match_report_shows_the_available_picture_when_replay_fails() {
+        let mut page = page("world-select", "dark", Vec::new());
+        page.not_comparable.push("Studio call timed out".into());
+        page.built = None;
+        let mut bytes = Vec::new();
+        page_html(&mut bytes, &page).unwrap();
+        let html = String::from_utf8(bytes).unwrap();
+        assert!(html.contains("src='two%20words/drawing%20%231.png'"));
+        assert!(html.contains("Studio capture unavailable."));
+        assert_eq!(html.matches("<img").count(), 1);
     }
 }

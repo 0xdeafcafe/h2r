@@ -14,6 +14,7 @@ use crate::app::shortcuts::{self, Chord, bindings};
 pub(crate) struct Pose {
     focus: Option<String>,
     scroll: Option<Scroll>,
+    home_tab: Option<bool>,
     #[serde(default)]
     folds: Vec<Fold>,
     #[serde(default)]
@@ -227,6 +228,7 @@ struct Shot {
     now: Frame,
     before: Frame,
     scroll_problem: Option<String>,
+    scroll_reading: Option<ScrollReading>,
     layouts: BTreeMap<&'static str, crate::app::panes::Layout>,
     shortcut_before: Option<Option<(usize, Option<Chord>)>>,
     shortcut_problem: Option<String>,
@@ -299,6 +301,7 @@ impl Capture {
             let shot = slot.as_ref().expect("active capture");
             json!({
                 "tabs": shot.now.tabs,
+                "scroll": shot.scroll_reading,
                 "panes": panes.iter().filter_map(|p| {
                     let [x, y, w, h] = p.rect?;
                     Some(json!({"id": p.id, "title": p.words, "place": p.place.id(), "rect": [x, y, x + w, y + h]}))
@@ -403,6 +406,19 @@ fn shortcut_index(wanted: &Shortcut, rows: &[shortcuts::Row]) -> Result<usize, S
     first
         .filter(|&index| bindings::editable(index))
         .ok_or_else(|| format!("no editable shortcut {}/{}", wanted.context, wanted.key))
+}
+
+/// The pinned Home tab is visible unless an isolated capture hides it.
+pub(crate) fn home_tab() -> bool {
+    SHOT.with_borrow(|slot| slot.as_ref().is_none_or(|shot| shot.pose.home_tab != Some(false)))
+}
+
+pub(crate) fn scrolling_to(prefix: &str, target: &str) -> bool {
+    SHOT.with_borrow(|slot| {
+        slot.as_ref()
+            .and_then(|shot| shot.pose.scroll.as_ref())
+            .is_some_and(|scroll| scroll.target.strip_prefix(prefix) == Some(target))
+    })
 }
 
 pub(crate) fn options() -> bool {
@@ -620,19 +636,48 @@ pub(crate) fn menu(words: &str) {
     });
 }
 
+#[derive(Serialize)]
+struct ScrollReading {
+    target: String,
+    window: String,
+    offset: f32,
+    max: f32,
+    delta: f32,
+    queued: bool,
+}
+
 /// After the frame has laid out every candidate, queue its container's
 /// scroll for the next frame. ImGui limits it to the real range.
 pub(crate) fn scroll() {
     SHOT.with_borrow_mut(|slot| {
         let Some(shot) = slot else { return };
-        let Some(scroll) = &shot.pose.scroll else {
-            return;
-        };
-        shot.scroll_problem = scroll_to(&shot.now.anchors, scroll).err();
+        let Some(scroll) = &shot.pose.scroll else { return };
+        match scroll_to(&shot.now.anchors, scroll) {
+            Ok(reading) => {
+                shot.scroll_problem = (reading.delta.abs() > 1.0).then(|| {
+                    format!(
+                        "row or band {:?} is {:.1} pt away from its requested position",
+                        reading.target, reading.delta,
+                    )
+                });
+                shot.scroll_reading = Some(reading);
+            }
+            Err(problem) => {
+                shot.scroll_problem = Some(problem);
+                shot.scroll_reading = None;
+            }
+        }
     });
 }
 
-fn scroll_to(anchors: &[Anchor], scroll: &Scroll) -> Result<(), String> {
+pub(crate) fn pending_scroll() -> Option<String> {
+    SHOT.with_borrow(|slot| {
+        let reading = slot.as_ref()?.scroll_reading.as_ref()?;
+        reading.queued.then(|| format!("Scroll to {}", reading.target))
+    })
+}
+
+fn scroll_to(anchors: &[Anchor], scroll: &Scroll) -> Result<ScrollReading, String> {
     let a = resolve(anchors, &scroll.target, scroll.window.as_deref())?;
     let name = CString::new(a.window.as_str()).map_err(|_| "invalid scroll window name")?;
     // SAFETY: this is the current headless context and the named window
@@ -647,18 +692,21 @@ fn scroll_to(anchors: &[Anchor], scroll: &Scroll) -> Result<(), String> {
             Align::Middle => (a.y[0] + a.y[1] - w.InnerRect.Min.y - w.InnerRect.Max.y) * 0.5,
             Align::Bottom => a.y[1] - w.InnerRect.Max.y,
         };
-        if delta.abs() <= 1.0 {
-            return Ok(());
-        }
-        let next = w.Scroll.y + delta;
-        let clamped = next.clamp(0.0, w.ScrollMax.y.max(0.0));
-        if (w.Scroll.y - clamped).abs() > 0.5 {
+        let offset = w.Scroll.y;
+        let max = w.ScrollMax.y.max(0.0);
+        let clamped = (offset + delta).clamp(0.0, max);
+        let queued = delta.abs() > 1.0 && (offset - clamped).abs() > 0.5;
+        if queued {
             sys::igSetScrollY_WindowPtr(raw, clamped);
         }
-        Err(format!(
-            "row or band {:?} is {:.1} pt away from its requested position",
-            scroll.target, delta
-        ))
+        Ok(ScrollReading {
+            target: scroll.target.clone(),
+            window: a.window.clone(),
+            offset,
+            max,
+            delta,
+            queued,
+        })
     }
 }
 
@@ -796,6 +844,17 @@ mod tests {
             let pose: Pose = serde_json::from_value(request).unwrap();
             assert_eq!(pose.validate().is_ok(), valid);
         }
+    }
+
+    #[test]
+    fn tour_pose_hides_home_only_inside_the_capture() {
+        assert!(home_tab());
+        {
+            let pose = serde_json::from_value(json!({"home_tab": false})).unwrap();
+            let _shot = Capture::start(pose);
+            assert!(!home_tab());
+        }
+        assert!(home_tab());
     }
 
     #[test]

@@ -442,6 +442,7 @@ An isolated serve capture accepts `pose`.
 | `scroll` | Bring a `target` (exact kit caption or ID) to `align` (`top`, `middle` or `bottom`). An optional `window` name substring narrows the target. |
 | `folds` | Apply each `{target, window?, open}` to its band or row. |
 | `lights: true` | Draw the stand-in for the three resting window controls. |
+| `home_tab: false` | Leave the pinned Home tab out of the picture when another document is in front. The open tabs in Studio stay as they are. |
 | `options: true` | Draw the shortcut labels and menu mnemonics shown while Option is held. |
 | `pick` | Preview a `target` by exact choice ID or caption in the `picker` (`open` by default, or `weapon`). The choice stays unconfirmed. |
 | `weapon` | Open the `field` (`primary` or `secondary`) weapon picker in the Play setup popup, with an optional `query`. Open the parent with `shell.dialog {id: "play-setup"}`. |
@@ -455,7 +456,9 @@ Missing, ambiguous or unreachable targets appear in `pose.problems`.
 A request with `paint` or `pose` answers `state` with visible tabs and
 their front and dirty flags, visible panes with point rectangles
 `[left, top, right, bottom]`, focused pane, selection, menu, popups, level,
-tool, lights and the observed pose controls. An isolated capture also
+tool, lights and the observed pose controls. `state.scroll` describes the
+observed target, scroll offset and alignment error in points when a
+named scroll is requested. An isolated capture also
 adds its game stand-in status.
 
 In the window `shell.capture` waits for the window to draw three frames after the call (`app/window_capture.rs`, `SETTLE`) before the one it writes, so a dialog or window a call just opened, or a menu item it just ran, is in the picture.
