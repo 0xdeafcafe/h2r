@@ -8,7 +8,7 @@ use crate::app::games::Row;
 use crate::app::imports::{LogLine, stamp};
 use crate::app::store_levels::label;
 use crate::ui::kit::bar::{self, End};
-use crate::ui::kit::button::{Tool, check};
+use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
@@ -74,19 +74,20 @@ impl Games {
 
         let text: Vec<&str> = shown.iter().map(|n| all[*n].words.as_str()).collect();
         let copy = log.pick.copy_words(text.len(), "Copy it all");
+        let copy_button = Button::new("games-copy-log", "Copy", &copy).item_label("##games-copy-log").key(Bound::Own("Cmd+C"));
         let mut take = log.pick.keys(ui, cx.focused);
         let of = when.map_or_else(|| label(*game).to_owned(), |ms| format!("{}, {}", label(*game), stamp(ms)));
         let mut only = log.only;
         let only_w = ui.calc_text_size(ONLY)[0].ceil() + size::CHECK + size::ICON;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        dock.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), only_w + bar::NEXT + size::TOOL, |end| match end {
+        dock.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), only_w + bar::NEXT + copy_button.natural(ui), |end| match end {
             End::Left => bar::said(ui, now.as_deref().unwrap_or(&of)),
             End::Right => {
                 bar::centred(ui, size::FIELD, || {
                     check(ui, "games-only-errors", &Tip::new(ONLY, "Hides the lines of what went well").key(Bound::Own("E")), &mut only, false, None)
                 });
                 bar::next(ui);
-                take |= Tool::new("games-copy-log", Icon::Copy, &copy, "Copies the log, or the lines picked").key(Bound::Own("Cmd+C")).show(ui);
+                take |= copy_button.show(ui);
             }
         }));
         log.only = only;

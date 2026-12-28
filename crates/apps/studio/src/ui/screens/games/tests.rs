@@ -236,6 +236,7 @@ fn a_box_offers_to_convert_the_picked_levels_together() {
 fn a_level_is_started_from_another_once_it_has_a_name() {
     page("games-start-page", three(), |h, app, _| {
         key(h, app, K::RightArrow);
+        assert!(!has(h, "games-level-file"), "picking a level does not open its menu");
         assert!(has(h, "###games-level-start"), "its details offer it");
         press(h, app, "###games-level-start", Button::Left);
         assert!(has(h, "###games-start-ok"));
@@ -265,7 +266,11 @@ fn a_level_that_lacks_a_file_can_have_it_copied_in() {
         press(h, app, &format!("###games-row-{halo2}"), Button::Left);
         assert!(!has(h, "###games-copy-in"), "Halo 2 lacks nothing");
         press(h, app, &format!("###games-row-{id}"), Button::Left);
+        assert!(has(h, "###games-copy-in") && !has(h, "###games-retry"), "the banner offers to find the file");
+        press(h, app, &format!("###games-row-{id}"), Button::Right);
         assert!(has(h, "###games-copy-in") && has(h, "###games-retry"));
+        assert!(has(h, "###games-show-log"));
+        key(h, app, K::Escape);
         app.games.said = Some(crate::app::games::Said::NotCopied("There is no bitmaps.map at /halo".to_owned()));
         frames(h, app, 3);
         press(h, app, "###games-heard", Button::Left);

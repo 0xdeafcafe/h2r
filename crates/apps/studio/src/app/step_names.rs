@@ -176,10 +176,7 @@ impl App {
             Doc::Map if self.scripts_in_front() => self.compiles(undo, most),
             Doc::Map if self.geometry_takes_undo() => self.mesh_steps(undo, most),
             Doc::Map => self.map_steps(undo, false, most),
-            Doc::Rules if self.game_setup.game_type.lens == Lens::Presets => {
-                differ(self.game_setup.presets.changes(&self.rules.text, undo), most, |a, b| text_change(a, b))
-            }
-            Doc::Rules => differ(self.rules.form.changes(&self.rules.text, undo), most, |a, b| text_change(a, b)),
+            Doc::Rules => self.game_type_steps(undo, most),
             Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.picture_doc_steps(undo, most),
             Doc::SourceAsset(_) => match self.camera_track_tab(doc) {
                 Some(asset) => camera_track::with(|e| match &e.open {
@@ -213,6 +210,17 @@ impl App {
             Doc::Ui => self.ui_steps(undo, most),
             Doc::Hud => self.tool_steps(ToolKind::Hud, undo, most),
             Doc::Voice | Doc::Package | Doc::GameContent => Vec::new(),
+        }
+    }
+
+    /// The form changes of the open Game type tab, even when its text
+    /// widget owns the window's Undo command.
+    pub(crate) fn game_type_steps(&self, undo: bool, most: usize) -> Vec<String> {
+        let text = &self.rules.text;
+        if self.game_setup.game_type.lens == Lens::Presets {
+            differ(self.game_setup.presets.changes(text, undo), most, |a, b| text_change(a, b))
+        } else {
+            differ(self.rules.form.changes(text, undo), most, |a, b| text_change(a, b))
         }
     }
 

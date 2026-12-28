@@ -10,7 +10,7 @@ use crate::app::games::{Level, LevelState, Row, State, What};
 use crate::app::imports_titles::Group;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Button;
-use crate::ui::kit::card::Shown;
+use crate::ui::kit::card::{Shot, Shown};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Pad};
@@ -20,6 +20,7 @@ use crate::ui::kit::tabs;
 use crate::ui::kit::things::{self, Dot, Grid};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::screens::parts::facts::fact;
 use crate::ui::shell::{Cx, level_drag};
 
 /// Whose levels are shown, all or those of one way to play.
@@ -351,6 +352,16 @@ impl Games {
                     ask = Some(Ask::Delete(row.id.clone(), vec![level.stem.clone()]));
                 }
             }
+            menu::sub(ui, "games-level-details-more", "Level details", "Shows its map file and preview", None, || {
+                fact(ui, "games-level-file", "Map file", "What the game calls it", &level.file);
+                if let Some(picture) = picture {
+                    let shot = Shot { id: "games-level-picture", tip: Tip::new(&level.title, "Opens it"), note: "", picture: Some(picture), icon: Icon::Level, off: None };
+                    if shot.alone(ui, size::LEVEL_DETAILS).clicked {
+                        ui.close_current_popup();
+                        ask = Some(open());
+                    }
+                }
+            });
         }
         ask
     }

@@ -17,6 +17,7 @@ use crate::app::rules_edit::definition_at;
 pub(crate) struct ScoreFix {
     pub line: u32,
     pub byte: usize,
+    award: std::ops::Range<usize>,
     pub before: String,
     pub after: String,
     pub player: u8,
@@ -28,6 +29,11 @@ pub(crate) struct ScoreFix {
 }
 
 impl ScoreFix {
+    /// The literal flagged by this replay, only in the source it checked.
+    pub(crate) fn award_in(&self, source: &str) -> Option<(usize, usize)> {
+        (source == self.source.as_ref()).then_some((self.award.start, self.award.end))
+    }
+
     fn patched(&self) -> String {
         let mut text = self.source.to_string();
         text.replace_range(self.byte..self.byte + self.before.len(), &self.after);
@@ -101,6 +107,7 @@ pub(super) fn propose(src: &str, case: &Case, scenario: &Arc<Scenario>, tested: 
     let fix = ScoreFix {
         line: call[0].pos.line,
         byte,
+        award: literal..literal + digits.len(),
         before,
         after,
         player,

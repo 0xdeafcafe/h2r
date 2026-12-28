@@ -1,12 +1,12 @@
 use super::*;
 
 use crate::app::live_account::LiveAction;
+use crate::app::forge_variants::parse_target;
 use crate::theme;
-use crate::ui::kit::touch::disabled;
-use crate::ui::kit::{bar as kit_bar, button, disclosure, feedback, overlay, tips, words};
+use crate::ui::kit::{bar as kit_bar, button, feedback, overlay, tips, words};
 
-pub(super) fn budget(ui: &Ui, app: &App, open: &Open) {
-    if !disclosure::fold(ui, "Budget##forge-budget", true) {
+pub(super) fn budget(ui: &Ui, app: &App, open: &Open, state: &mut ForgeVariantUi) {
+    if !band(ui, state, "forge-budget", "Budget", "This variant", true) {
         return;
     }
     let counts = crate::app::forge_mode::budget(&open.doc);
@@ -14,19 +14,25 @@ pub(super) fn budget(ui: &Ui, app: &App, open: &Open) {
     meter(ui, "Added", counts.adds as u64, counts.max_adds as u64);
 
     if app.session.map_name().is_some_and(|map| open.map == map) {
-        if disclosure::fold(ui, "By kind##forge-budget-kind", false) {
-            limits(ui, app);
+        let limits = app.forge_blocks();
+        if let Some((block, count)) = limits.iter().find(|(block, _)| *block == forge_doc::BlockKind::Vehicles)
+            && count.binds == forge::Binds::Block(*block)
+        {
+            meter(ui, "Vehicles", count.limit.saturating_sub(count.left) as u64, count.limit as u64);
         }
         if let Some((used, limit)) = app.forge_variants.live.pool.filter(|_| app.forge_game()) {
             meter(ui, "Object pool", u64::from(used), u64::from(limit));
         }
+        if band(ui, state, "forge-budget-kind", "By kind", "", false) {
+            kinds(ui, limits);
+        }
     }
 }
 
-fn limits(ui: &Ui, app: &App) {
-    for (block, budget) in app.forge_blocks() {
+fn kinds(ui: &Ui, limits: Vec<(forge_doc::BlockKind, forge::Budget)>) {
+    for (block, budget) in limits {
         // A shared session limit is shown once in the pool meter.
-        if budget.binds != forge::Binds::Block(block) {
+        if block == forge_doc::BlockKind::Vehicles || budget.binds != forge::Binds::Block(block) {
             continue;
         }
         let used = budget.limit.saturating_sub(budget.left);
@@ -56,8 +62,14 @@ fn meter(ui: &Ui, label: &str, used: u64, limit: u64) {
     });
 }
 
-pub(super) fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+pub(super) fn live(ui: &Ui, app: &App, view: &mut ForgeVariantUi, actions: &mut Vec<Action>) {
+    if !band(ui, view, "forge-live", "Live upload", "", false) {
+        return;
+    }
     if app.forge_game() {
+        if button::Tool::new("forge-live-refresh", Icon::Refresh, "Refresh placements", "Reads the game's placements and object pool again").show(ui) {
+            actions.push(Action::Forge(ForgeAction::Refresh));
+        }
         let state = &app.forge_variants.live;
         match &state.things {
             Some(things) => words::muted(
@@ -71,8 +83,49 @@ pub(super) fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         crate::ui::states::failed(ui, "The Forge session refused the request", error);
     }
 
-    if disclosure::fold(ui, "Live upload##forge-live", false) {
-        live_account(ui, app, actions);
+    live_account(ui, app, actions);
+}
+
+pub(super) fn placement_tools(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let open = cx.app.forge_variants.open.as_ref();
+    let key = open.filter(|open| open.selection.len() <= 1).and_then(|open| open.selected.as_deref());
+    let target = key.and_then(|key| parse_target(key).ok());
+    let shown = cx.app.session.selected().and_then(|(block, index)| cx.app.forge_target_at(block, index));
+    let position = (target.is_some() && target == shown).then(|| cx.app.session.selected_transform()).flatten();
+    let entry = open.zip(target).and_then(|(open, target)| {
+        things(&open.doc).into_iter().find(|entry| entry.target == target)
+    });
+    let copyable = entry.as_ref().is_some_and(Thing::can_duplicate);
+    let removed = entry.as_ref().is_some_and(|entry| entry.removed);
+
+    let drop = button::Tool::new("forge-place-drop", Icon::Drop, "Drop to the ground", "Moves this placement onto the level surface beneath it");
+    if drop.off(position.is_none().then_some("Pick one placement shown in the level")).show(ui)
+        && let (Some(key), Some(at)) = (key, position)
+    {
+        if let Some(ground) = cx.app.session.ground_below(at.position) {
+            if (ground[2] - at.position[2]).abs() > f32::EPSILON {
+                cx.actions.push(Action::Forge(ForgeAction::Move { target: key.to_owned(), at: ground }));
+            }
+        } else {
+            cx.app.info("There is no level surface below the placement");
+        }
+    }
+    kit_bar::next(ui);
+    let duplicate = button::Tool::new("forge-place-duplicate", Icon::Duplicate, "Duplicate", "Copies an added placement beside the original");
+    if duplicate.off((!copyable).then_some("Pick one ordinary placement added by this variant")).show(ui)
+        && let Some(key) = key
+    {
+        let snap = &cx.studio.viewport.snap;
+        let offset = if snap.grid { snap.grid_step } else { 1.0 };
+        cx.actions.push(Action::Forge(ForgeAction::Duplicate { target: key.to_owned(), offset }));
+    }
+    kit_bar::next(ui);
+    let delete = button::Tool::new("forge-place-delete", Icon::Delete, "Delete", "Removes the picked placement from the variant");
+    if delete.off((target.is_none() || removed).then_some("Pick one placement to remove")).show(ui)
+        && let Some(key) = key
+    {
+        cx.actions.push(Action::Forge(ForgeAction::Delete { target: key.to_owned() }));
     }
 }
 
@@ -134,34 +187,21 @@ pub(super) fn tools(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         None
     };
 
-    let rows = [
-        [
-            ("Objects", "forge-tool-objects", "Open the variant's object editor in Studio", objects_off),
-            ("Links", "forge-tool-links", "Connect placed objects", Some("Choose Links in the game's Forge tools")),
-            ("Nav", "forge-tool-nav", "Build and inspect the navigation mesh", Some("Choose Nav in the game's Forge tools")),
-            ("AI", "forge-tool-ai", "Set up AI encounters", Some("Choose AI in the game's Forge tools")),
-        ],
-        [
-            ("Volumes", "forge-tool-volumes", "Place barriers and triggers", Some("Forge variants cannot store editable barriers or triggers")),
-            ("Emitters", "forge-tool-emitters", "Place projectile emitters", Some("Forge variants cannot store projectile emitters")),
-            ("Shape", "forge-tool-shape", "Edit level geometry", Some("Forge variants cannot store mesh or collision edits")),
-            ("Paint", "forge-tool-paint", "Paint level surfaces", Some("Forge variants cannot store surface paint")),
-        ],
+    let kinds = [
+        (Icon::Crate, "Objects", "forge-tool-objects", "Open the variant's object editor in Studio", objects_off),
+        (Icon::Link, "Links", "forge-tool-links", "Connect placed objects", Some("Choose Links in the game's Forge tools")),
+        (Icon::Path, "Nav", "forge-tool-nav", "Build and inspect the navigation mesh", Some("Choose Nav in the game's Forge tools")),
+        (Icon::Encounter, "AI", "forge-tool-ai", "Set up AI encounters", Some("Choose AI in the game's Forge tools")),
+        (Icon::Volume, "Volumes", "forge-tool-volumes", "Place barriers and triggers", Some("Forge variants cannot store editable barriers or triggers")),
+        (Icon::Effect, "Emitters", "forge-tool-emitters", "Place projectile emitters", Some("Forge variants cannot store projectile emitters")),
+        (Icon::Mesh, "Shape", "forge-tool-shape", "Edit level geometry", Some("Forge variants cannot store mesh or collision edits")),
+        (Icon::Paint, "Paint", "forge-tool-paint", "Paint level surfaces", Some("Forge variants cannot store surface paint")),
     ];
-    for tools in rows {
-        kit_bar::action_group(ui, |row| {
-            for (name, id, does, why) in tools {
-                let objects = id == "forge-tool-objects";
-                let width = kit_bar::action_width(row.ui(), name, button::ButtonKind::Ghost);
-                let pressed = row.item(width, |ui| {
-                    let _off = disabled::off(ui, why);
-                    tips::told(ui, button::named_tool(ui, name, id, objects && editing), does)
-                });
-                if pressed && objects {
-                    actions.push(Action::OpenForge);
-                }
-            }
-        });
+    let tiles = kinds.map(|(icon, name, id, does, off)| crate::ui::kit::tile::Tile {
+        id, icon, tip: tips::Tip::new(name, does), on: id == "forge-tool-objects" && editing, off,
+    });
+    if crate::ui::kit::tile::grid(ui, 4, &tiles) == Some(0) {
+        actions.push(Action::OpenForge);
     }
 }
 
@@ -177,14 +217,15 @@ mod tests {
         let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else { return };
         let mut app = App::new();
         let mut actions = Vec::new();
-        let draw = |h: &mut Headless, app: &App, actions: &mut Vec<Action>| {
+        let mut state = ForgeVariantUi::default();
+        let mut draw = |h: &mut Headless, app: &App, actions: &mut Vec<Action>| {
             h.draw(|ui| {
                 ui.window("Forge session###forge-session-test")
                     .position([0.0, 0.0], Condition::Always)
                     .size([600.0, 400.0], Condition::Always)
                     .build(|| {
                         tools(ui, app, actions);
-                        live(ui, app, actions);
+                        live(ui, app, &mut state, actions);
                     });
             }).unwrap();
         };

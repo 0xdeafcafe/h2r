@@ -130,11 +130,11 @@ in a campaign on one console; co-op keeps the defaults.
 
 #### Where a set or a campaign saves
 
-Each page's **Properties** says under the name which file Save writes and
-in which package (`App::skulls_destination`, `App::campaign_destination`).
-The Skulls status bar shows how many skulls are on and opens **Properties**.
-The Campaigns status bar shows the destination. Why Save can't work is said there in words
-(`ui::screens::setup::saves`).
+The Skulls status bar shows how many skulls are on and opens **Properties**,
+where the destination line gives the file and package Save writes
+(`App::skulls_destination`). The Campaigns status bar shows the destination
+and opens **Mission > Campaign folder** (`App::campaign_destination`). The
+destination tells you why Save is unavailable (`ui::screens::setup::saves`).
 With no edit target Save goes to Unsorted (`scratch`), as every other Save
 does (`App::save_package`), and the place names Unsorted.
 
@@ -145,7 +145,7 @@ Save overwrites only the set or campaign opened from, or last saved to,
 that file in that package. Two names can give one skull set file
 (`Winter Storm` and `Winter-Storm`), and a new campaign can reuse a saved
 one's key. When the file holds a different one, Save refuses and
-**Properties** offers **Save as** a copy under a free name (`Winter-Storm 2`, key
+the destination offers **Save as** a copy under a free name (`Winter-Storm 2`, key
 `tour_2`) or **Replace** naming the one it overwrites (`SaveAs`).
 `skulls.save` and `campaign.save` refuse with that name, unless
 `replace` makes the page's choice: `true` is Replace, `false` the copy.
@@ -178,17 +178,24 @@ the missions, the level states, Add mission and the mission inspector.
 switches between **Objects** and **Game types**. The catalogue has no Save
 or dirty mark. Without an open level it starts on Game types.
 
-**Content** groups the displayed map's object tags by kind. Search matches
-names, kinds and tag paths. The **Objects** shelf offers a picture grid and
-a compact list, sorted by kind or name. Choose an object to turn its model,
-change its lighting, try a look or preview damage. Return opens its tag.
-**Edit model…** opens the referenced model where available.
+**Content** groups the displayed map's object tags by kind and lists game
+types by package, Built in and Examples. Skull sets and campaigns link to
+their editors. Search matches object names, kinds and tag paths as well as
+the collections' names. **In these levels** shows the open level's picture
+when it places the picked object.
+
+The **Objects** shelf offers a picture grid and a compact list, sorted by
+kind or name. Choose an object to turn its model and see its angle. Reset
+restores the original view and Fit keeps the current angle. Use Look and
+Damage above the model and the lighting controls on the picture. Return
+opens its tag. **Edit model…** opens the referenced model where available.
 
 **Placements** lists positions in the open scenario, including collection
 spawn points where a particular object is one possible outcome. Step through
-them beside the picture to see each one's coordinates, facing and camera view.
-Return or **Show in level**
-frames the actual scenario row. A separate map browsed in Tags has no
+them beneath the picture to see each one's coordinates, facing and camera
+view. Return or **Show in level** frames the actual scenario row.
+**Select in Forge** opens Forge on that placement in desktop Studio.
+A separate map browsed in Tags has no
 open scenario. Its objects show no placements from the other map.
 See `app/game_setup/objects.rs` and `game_content.list` with `objects` true.
 
@@ -280,10 +287,12 @@ is written back into that text (`Preset` → `rules::preset::render` →
 | Area | Holds |
 |---|---|
 | Bar | Start from a preset or import a variant, export the picked preset and show only changed values |
-| Presets | Search, add, duplicate and delete above the list. F2 renames the focused row. Delete removes it and Undo brings it back. F7 or the row menu plays the preset on the open level. The file holds up to 32 presets. |
+| Presets | Each row shows the game type's icon, the preset's name and its description. Search, add, duplicate and delete above the list. F2 renames the focused row. Delete removes it and Undo brings it back. F7 or the row menu plays the preset on the open level. The file holds up to 32 presets. |
 | Test level | Filter multiplayer levels and open one from the person's disc. Pictures come from the level catalogue. |
 | Centre | Drag or use arrows to turn, scroll or use + and - to zoom, pick a marker or press Return for the next one, and press F to fit. A menu picture without a camera has no markers or relighting. Drag the clock or use Left and Right for whole hours. Use level light clears the starting hour. Sun moves and day length control the cycle. These edit the script defaults, even with no preset selected. Each drag is one Match undo step. |
-| Options | Name and description, a search and the game variant settings by section, followed by the script options. |
+| Options | Search across the game variant settings and script options. A selected preset shows its name, description and editable values. With no preset, the pane shows the game type's own values and **New preset** creates one with those values. |
+| Changes | Compares the selected preset's settings and script options with the game type's own values. |
+| History | Lists changes made from Match and offers Undo and Redo for those changes. |
 
 Numeric time limits show minutes, converted back to whole seconds in the
 variant record. Disc choices retain their labels and values.
@@ -313,9 +322,9 @@ Each setting gets the control its values call for (`presets/lines.rs`,
 | rounds | a list: **1 round**, **2 rounds**, **4 rounds**, **6 rounds**, **First to 2**, **First to 3**, **First to 4** (`presets::ROUNDS`, from the round resolution: [notes/2026-11-27-next-round.md](../../formats/rules/notes/2026-11-27-next-round.md)) | the disc's choices; else this |
 | a real number | a number that is dragged or typed, held to what the setting stores (`presets::setting_bounds`), the unit in its name (**Respawn time (seconds)**), and in the box what the value means (`presets::number_meaning`): **No limit** for a score or time limit of 0, **Unlimited** lives at 0, **Off** for another setting whose 0 is none (a hill that never moves), a time of a minute or more in words (**8 minutes**) | the rest |
 
-Without the disc's definitions the sections are the built-in model's
-(`variants::schema::FALLBACK_SECTIONS`, one per setting:
-`fallback_section`), and the settings note says how they were read
+Without the disc's definitions the sections draw on the built-in model
+(`variants::schema::FALLBACK_SECTIONS` and `fallback_section`), and the
+settings note says how they were read
 (`editor_core::variant_sources::NO_DISC`). A setting no source names
 (`Setting <n>`, `presets::unidentified`) has no row: the form leaves its
 value as the preset has it, and the Rules lens shows a line that sets one.

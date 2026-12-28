@@ -302,6 +302,17 @@ impl MatchView {
         };
         studio.picture.draw(gpu, &app.desk(), app.level, &land, &camera, size)
     }
+
+    /// The browser's shared World target only holds the current frame.
+    pub(crate) fn stills(
+        &mut self,
+        _app: &App,
+        _gpu: &mut crate::viewport::Gpu<'_>,
+        _camera: scenario_edit::geometry::Camera,
+        _size: [u32; 2],
+    ) -> [Option<dear_imgui_rs::TextureId>; 4] {
+        [None; 4]
+    }
 }
 
 impl App {

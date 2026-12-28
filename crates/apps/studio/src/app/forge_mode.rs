@@ -368,6 +368,17 @@ impl App {
                 self.forge_run_shown(place);
                 return None;
             }
+            Action::Forge(copy @ ForgeAction::Duplicate { target, .. }) => {
+                let source = self.forge_variants.open.as_ref().and_then(|open| {
+                    super::forge_variants::duplicate_source(&open.doc, parse_target(target).ok()?)
+                });
+                if let Some(full) = source.and_then(|thing| self.forge_full(thing.block)) {
+                    self.error(full);
+                    return None;
+                }
+                self.forge_run_shown(copy.clone());
+                return None;
+            }
             Action::Forge(edit @ (ForgeAction::Move { .. } | ForgeAction::Rotate { .. } | ForgeAction::Delete { .. } | ForgeAction::Reset { .. })) => {
                 // A move, a turn or a delete from the panel or the API is
                 // shown as a drag is.
@@ -522,8 +533,10 @@ impl App {
         self.run_forge(action);
         let after = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
         if after > before {
-            self.forge_show_op(after - 1);
-            if let Some(op) = self.forge_variants.open.as_ref().and_then(|o| o.doc.ops.last())
+            for i in before..after {
+                self.forge_show_op(i);
+            }
+            if let Some(op) = self.forge_variants.open.as_ref().and_then(|o| o.doc.ops.get(before))
                 && matches!(&op.edit, Edit::Placement(Placement::Add { .. }))
             {
                 let target = Endpoint::Added(op.id);

@@ -7,6 +7,7 @@ use super::outline::{Outline, Projection};
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use crate::app::rules_edit::{self, LensAction, MenuKind, RulesEditor};
+use crate::app::rules_edit::cases::ScoreFix;
 use crate::app::{Action, App, Doc};
 use crate::theme::{self, Fonts};
 use crate::ui::interact;
@@ -18,7 +19,7 @@ use crate::ui::kit::code::{
 /// The script's text alone, `height` tall, for the World's Events pane: the
 /// same text, cursor and undo as this screen's.
 pub(in crate::ui) fn text_alone(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
-    if text(ui, app, fonts, height, &mut Outline::default()) == Some(LensAction::Check) {
+    if text(ui, app, fonts, height, &mut Outline::default(), None) == Some(LensAction::Check) {
         app.rules.ask_pane = Some("check");
         app.dispatch(Action::FocusDoc(Doc::Rules));
     }
@@ -26,14 +27,14 @@ pub(in crate::ui) fn text_alone(ui: &Ui, app: &mut App, fonts: &Fonts, height: f
 
 /// The text, `height` tall. **Run in game** on the header reloads it; the
 /// check asked for there is the caller's to show.
-pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32, outline: &mut Outline) -> Option<LensAction> {
+pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32, outline: &mut Outline, score: Option<&ScoreFix>) -> Option<LensAction> {
     sync_tags(app);
     let mut said = (Vec::new(), None);
     crate::ui::kit::pane::window::code(ui, "##rules-body", height, || {
         if let Some(view) = outline.project(&app.rules) {
-            folded(ui, &mut app.rules, fonts, view, std::mem::take(&mut outline.changed));
+            folded(ui, &mut app.rules, fonts, view, std::mem::take(&mut outline.changed), score);
         } else {
-            said = editor(ui, &mut app.rules, fonts);
+            said = editor(ui, &mut app.rules, fonts, score);
         }
     });
     for note in said.0 {
@@ -49,7 +50,7 @@ pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32, outline: 
 /// to the text widget: doing so would make undo and a selection crossing
 /// a fold operate on different bytes. Enter or a press resumes the one
 /// editor at the original position.
-fn folded(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, view: Projection, changed: bool) {
+fn folded(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, view: Projection, changed: bool, score: Option<&ScoreFix>) {
     use crate::ui::kit::{code::numbered, tips::Tip, touch::touch};
 
     r.typing = false;
@@ -75,19 +76,25 @@ fn folded(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, view: Projection, changed
     let origin = [left[0] + gutter + pad[0], left[1]];
     r.drawn = Some([origin[0] - pad[0], hit.min[1], width - gutter, height]);
     let cursor = view.shown_byte(&r.text, r.cursor);
-    let marked: Vec<_> = r.analysis.diagnostics.iter().map(|d| {
+    let mut marked: Vec<_> = r.analysis.diagnostics.iter().map(|d| {
         (view.row(d.range.start.line as usize), rules_edit::severity_name(d.severity))
     }).collect();
     let spans: Vec<_> = rules_edit::spans(&r.text, &r.analysis.tokens).into_iter().filter_map(|mut s| {
         s.line = view.visible(s.line)?;
         Some(s)
     }).collect();
-    let problems: Vec<_> = r.analysis.diagnostics.iter().filter_map(|d| {
+    let mut problems: Vec<_> = r.analysis.diagnostics.iter().filter_map(|d| {
         view.visible(d.range.start.line as usize)?;
         let from = view.shown_byte(&r.text, rules_edit::byte_at(&r.text, d.range.start));
         let to = view.shown_byte(&r.text, rules_edit::byte_at(&r.text, d.range.end));
         Some((from, to, rules_edit::severity_name(d.severity)))
     }).collect();
+    if let Some((line, from, to)) = score_award(r, score) {
+        marked.push((view.row(line), "error"));
+        if view.visible(line).is_some() {
+            problems.push((view.shown_byte(&r.text, from), view.shown_byte(&r.text, to), "error"));
+        }
+    }
     frame(ui, hit.min, hit.max);
     current_line(ui, &view.text, cursor, left, hit.max[0], lh);
     numbered(ui, &view.text, cursor, &marked, left, gutter, pad[0], lh, &view.original);
@@ -155,7 +162,7 @@ const OBJECT_GROUPS: &[&str] = &["weap", "vehi", "eqip", "scen", "bloc", "mach",
 /// The text widget, what is drawn under it, its shortcuts, its hover and
 /// the list at the caret. Returns notes for the status line (no quick
 /// fix here, no declaration found) and the lens link clicked.
-fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<rules_edit::LensAction>) {
+fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>) -> (Vec<String>, Option<rules_edit::LensAction>) {
     let mut notes = Vec::new();
     // The text, its measures and the hit tests are in the code font; the
     // popups (the list, the hover) are drawn after it is popped.
@@ -288,18 +295,22 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
     r.refresh();
     frame(ui, [min[0] - gutter, min[1]], max);
     current_line(ui, &r.text, r.cursor, [min[0] - gutter, origin[1]], max[0], lh);
-    let marked: Vec<(usize, &str)> = r
+    let mut marked: Vec<(usize, &str)> = r
         .analysis
         .diagnostics
         .iter()
         .map(|d| (d.range.start.line as usize, rules_edit::severity_name(d.severity)))
         .collect();
+    let award = score_award(r, score);
+    if let Some((line, _, _)) = award {
+        marked.push((line, "error"));
+    }
     line_numbers(ui, &r.text, r.cursor, &marked, [min[0] - gutter, origin[1]], gutter, pad[0], lh);
     let marks = if r.typing { r.marks().to_vec() } else { Vec::new() };
     highlight(ui, &r.text, &marks, origin, lh);
     let spans = rules_edit::spans(&r.text, &r.analysis.tokens);
     paint(ui, &r.text, &spans, origin, lh);
-    let under_lines: Vec<(usize, usize, &str)> = r
+    let mut under_lines: Vec<(usize, usize, &str)> = r
         .analysis
         .diagnostics
         .iter()
@@ -309,6 +320,9 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
             (at, end, rules_edit::severity_name(d.severity))
         })
         .collect();
+    if let Some((_, from, to)) = award {
+        under_lines.push((from, to, "error"));
+    }
     underline(ui, &r.text, &under_lines, origin, lh);
     let notes_now = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses);
     let lens = draw_notes(ui, &r.text, &notes_now, origin, lh, hovered);
@@ -340,6 +354,12 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
         hover(ui, r, fonts, byte);
     }
     (notes, lens)
+}
+
+fn score_award(r: &RulesEditor, score: Option<&ScoreFix>) -> Option<(usize, usize, usize)> {
+    let score = score?;
+    let (from, to) = score.award_in(&r.text)?;
+    Some((score.line.saturating_sub(1) as usize, from, to))
 }
 
 /// The rules editor's list: Up and Down move it, Enter or Tab takes the

@@ -714,6 +714,15 @@ impl Screen for Games {
         (id == LEVELS && !row.levels.is_empty()).then(|| format!("in {}", row.name))
     }
 
+    fn pane_title(&self, _app: &App, id: &str) -> Option<String> {
+        let row = self.picked()?;
+        match id {
+            DETAILS => Some(row.name.clone()),
+            LEVELS if !row.levels.is_empty() => Some(format!("Levels in {}", row.name)),
+            _ => None,
+        }
+    }
+
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
         self.keys(cx, id);
@@ -766,7 +775,12 @@ impl Screen for Games {
             let words = format!("{}, {}", plural(games, "game", "games"), plural(levels, "level", "levels"));
             cells.push(Cell { id: "games", words, does: "Every game in the list, and the levels in them", acts: false });
         }
-        Status { hint: "Drop a disc, a folder or a .map anywhere here to add it.".to_owned(), cells }
+        let hint = if self.picked().is_some_and(|row| row.state == State::Failed) {
+            "Try again does only what failed."
+        } else {
+            "Drop a disc, a folder or a .map anywhere here to add it."
+        };
+        Status { hint: hint.to_owned(), cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

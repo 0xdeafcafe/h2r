@@ -3,7 +3,8 @@
 //! and what the game type has.
 
 use rules::preset::Preset;
-use variants::panel::{OptionKind, script_view};
+use rules::form::Holds;
+use variants::panel::script_view;
 use variants::record::SettingId;
 
 use crate::app::App;
@@ -50,6 +51,8 @@ pub(super) struct Line {
     pub own: Option<i32>,
     /// The preset sets it.
     pub set: bool,
+    /// What a number counts.
+    pub unit: &'static str,
     /// What the number means, where the number does not say: `8 minutes`.
     pub meaning: String,
 }
@@ -72,6 +75,7 @@ impl Line {
             Control::Switch(_, on) => if value == *on { "On" } else { "Off" }.to_owned(),
             Control::Choice(names) => names.iter().find(|(v, _)| *v == value).map_or_else(|| value.to_string(), |(_, name)| name.clone()),
             Control::Number(_) if self.minutes() => format!("{} min", format!("{:.2}", value as f64 / 60.0).trim_end_matches('0').trim_end_matches('.')),
+            Control::Number(_) if !self.unit.is_empty() => format!("{value} {}", self.unit),
             Control::Number(_) => value.to_string(),
         }
     }
@@ -93,7 +97,10 @@ impl Line {
             Control::Number(_) if self.minutes() && words.ends_with(" min") => {
                 words.trim_end_matches(" min").parse::<f32>().ok().filter(|v| v.is_finite()).map(|m| self.held(m * 60.0))
             }
-            Control::Number(_) => words.trim().parse::<i32>().ok().map(|n| self.held(n as f32)),
+            Control::Number(_) => {
+                let words = words.trim().strip_suffix(self.unit).unwrap_or(words).trim();
+                words.parse::<i32>().ok().map(|n| self.held(n as f32))
+            }
         }
     }
 }
@@ -181,22 +188,73 @@ fn number_name(title: &str, row: Option<&rules::settings::Row>) -> String {
     if seconds && !title.to_lowercase().contains("second") { format!("{title} (seconds)") } else { title.to_owned() }
 }
 
-/// The form of preset `p`, which is the one shown: every value a source
-/// names. One none names (`Setting <n>`) is not in it: the form leaves its
-/// value as the preset has it, and the Script tab shows the line that sets
-/// one.
-pub(super) fn sections(app: &mut App, p: &Preset) -> Vec<Section> {
+/// The Match inspector's order for the known pages. Unknown pages keep
+/// their source order after the named sections.
+fn page_heading(id: u32, title: &str) -> (u8, &str) {
+    match id {
+        31..=40 => (0, "Teams"),
+        0..=8 | 10 => (1, "Match"),
+        13..=21 => (2, title.strip_suffix(" options").unwrap_or(title)),
+        9 => (4, "Players"),
+        11 => (5, "Vehicles"),
+        12 => (6, "Weapons on the map"),
+        _ => (7, title),
+    }
+}
+
+/// Every named value of the selected preset or the underlying game type.
+pub(super) fn sections(app: &mut App, p: Option<&Preset>) -> Vec<Section> {
     let own = app.preset_defaults().cloned();
     let ir = app.presets_parsed().ir.clone();
     let Some(e) = app.game_setup.presets.editor() else { return Vec::new() };
-    let Some(v) = e.current() else { return Vec::new() };
-    let carrier = v.game_type().engine() as u8;
-    let set = presets::preset_setting_ids(p, carrier);
+    let record = if p.is_some() { e.current() } else { own.as_ref() };
     let mut out = Vec::new();
-    for page in e.schema().pages_for(v.game_type()) {
+    if let Some(v) = record {
+        setting_sections(e, v, own.as_ref(), p, &mut out);
+    }
+    if let Some(ir) = ir {
+        let picked = record.filter(|_| p.is_some()).map(|v| script_view(&ir, v));
+        let lines: Vec<Line> = rules::form::declared(&ir).into_iter().enumerate().map(|(index, o)| {
+            let unit = o.unit();
+            let value = picked.as_ref().and_then(|view| view.options.get(index)).map_or(o.default, |o| o.value);
+            Line {
+                id: format!("preset-option-{index}"),
+                target: Target::Option(index),
+                set: p.is_some_and(|p| p.options.iter().any(|(name, _)| *name == o.name)),
+                name: if o.label.is_empty() { o.name } else { o.label },
+                help: o.about,
+                control: match o.holds {
+                    Holds::Switch => Control::Switch(0, 1),
+                    Holds::Number | Holds::Time => Control::Number(Some((o.lo, o.hi))),
+                    Holds::Choice => listed((o.lo..).zip(o.names).collect()),
+                },
+                value,
+                own: Some(o.default),
+                unit,
+                meaning: String::new(),
+            }
+        }).collect();
+        if !lines.is_empty() {
+            out.push((3, Section { id: "preset-options".into(), name: "Script options".into(), lines }));
+        }
+    }
+    out.sort_by_key(|(order, _)| *order);
+    out.into_iter().map(|(_, section)| section).collect()
+}
+
+fn setting_sections(
+    editor: &variants::VariantEditor,
+    record: &variants::GameVariant,
+    own: Option<&variants::GameVariant>,
+    preset: Option<&Preset>,
+    out: &mut Vec<(u8, Section)>,
+) {
+    let carrier = record.game_type().engine() as u8;
+    let set = preset.map(|p| presets::preset_setting_ids(p, carrier)).unwrap_or_default();
+    for page in editor.schema().pages_for(record.game_type()) {
         let mut lines = Vec::new();
         for id in page.settings.iter().copied() {
-            let (Some(def), Some(value)) = (e.schema().settings.get(&id), v.get(id)) else { continue };
+            let (Some(def), Some(value)) = (editor.schema().settings.get(&id), record.get(id)) else { continue };
             if presets::unidentified(id, &def.title) {
                 continue;
             }
@@ -209,39 +267,18 @@ pub(super) fn sections(app: &mut App, p: &Preset) -> Vec<Section> {
                 name: if number { number_name(&def.title, presets::table_row(id, carrier)) } else { def.title.to_string() },
                 help: def.help.to_string(),
                 value,
-                own: own.as_ref().and_then(|d| d.get(id)),
+                own: own.and_then(|d| d.get(id)),
                 set: set.contains(&id.0),
+                unit: "",
                 meaning: if number { presets::number_meaning(id, carrier, value).unwrap_or_default() } else { String::new() },
                 control,
             });
         }
         if !lines.is_empty() {
-            out.push(Section { id: format!("preset-page-{}", page.id), name: page.title.to_string(), lines });
+            let (order, title) = page_heading(page.id, &page.title);
+            out.push((order, Section { id: format!("preset-page-{}", page.id), name: title.to_owned(), lines }));
         }
     }
-    let options = ir.map(|ir| script_view(&ir, v).options).unwrap_or_default();
-    let lines: Vec<Line> = options
-        .into_iter()
-        .map(|o| Line {
-            id: format!("preset-option-{}", o.index),
-            target: Target::Option(o.index),
-            set: p.options.iter().any(|(name, _)| *name == o.name),
-            name: if o.label.is_empty() { o.name } else { o.label },
-            help: o.description,
-            control: match o.kind {
-                OptionKind::Bool => Control::Switch(0, 1),
-                OptionKind::Int { lo, hi } => Control::Number(Some((lo, hi))),
-                OptionKind::Enum { lo, values } => listed((lo..).zip(values).collect()),
-            },
-            value: o.value,
-            own: Some(o.default),
-            meaning: String::new(),
-        })
-        .collect();
-    if !lines.is_empty() {
-        out.push(Section { id: "preset-options".into(), name: "The script's options".into(), lines });
-    }
-    out
 }
 
 /// How many of a preset's values the form shows, and how many it has that
@@ -278,7 +315,7 @@ pub(super) fn counts(app: &mut App) -> Option<Vec<Count>> {
     let all = app.presets_parsed().presets.clone();
     let first = all.first()?.clone();
     app.game_setup.presets.editor()?.current()?;
-    let form: Vec<Line> = sections(app, &first).into_iter().flat_map(|s| s.lines).collect();
+    let form: Vec<Line> = sections(app, Some(&first)).into_iter().flat_map(|s| s.lines).collect();
     let engine = app.game_setup.presets.editor()?.current()?.game_type().engine() as u8;
     let ir = app.presets_parsed().ir.clone();
     let options: Vec<String> = ir.map(|ir| (0..ir.options.len()).map(|n| ir.option_name(n).to_string()).collect()).unwrap_or_default();
@@ -374,7 +411,7 @@ mod tests {
         let line = Line {
             id: "time".into(), target: Target::Setting(SettingId(10)), name: "Time limit".into(),
             help: String::new(), control: Control::Number(None), value: 720, own: None,
-            set: true, meaning: String::new(),
+            set: true, unit: "", meaning: String::new(),
         };
         assert_eq!(line.words(720), "12 min");
         for seconds in 0..=3600 {

@@ -30,11 +30,19 @@ Switch: none.
 A game type is one `.rules` file. It opens here from **Game > Game types**, from
 a package and from **Open**. **Match** and **Script** share the open file and Save. The API and saved
 workspaces call them `presets` and `rules`. Match puts the preset list and
-test levels on the left, the picked preset's options on the right, and
-the level and starting light between them. Preset rows show the name and
-description. Test level rows show a 64 × 36 point picture when available.
-**Flags** toggles the match
-markers. **View** frames the level or an objective. **Map setup** keeps the level's
+test levels on the left, options on the right, and the level and starting
+light between them. Preset rows show the game type's icon, the name and
+the description. With no preset, Options shows the game type's own values
+and offers **New preset**. The test level list starts with **Find a level** and
+its rows show a 64 × 36 point picture when available.
+**Flags** toggles the match markers. **View** frames the level or an objective.
+Capture the Flag opens close behind a team's flag stand, looking across the
+level to the other team's flag. The base chip jumps to the other stand and the
+camera chip switches between perspective and overhead.
+The desktop clock shows the same area at midnight, dawn, noon and dusk, with
+midnight at both ends. Drag the clock or use Left and Right when focused to set
+the whole starting hour. The starting hour uses Evolve light in the preview.
+**Map setup** keeps the level's
 own settings separate ([game-setup.md](../game-setup.md#game-type-page)).
 
 ## The bar
@@ -113,7 +121,8 @@ A change rewrites that one value of the text, so the script, its comments and
 its layout stay. A drag is one step of Undo. A changed row has the mark of a
 change and what the saved file has, which a press puts back. The mark drags to
 another option, which takes the value when it can. A press on a name goes to its
-line.
+line. **History** lists the steps made through these controls and offers
+Undo and Redo for them. The text editor handles its own typing history.
 
 ## Check
 
@@ -155,6 +164,7 @@ source location links back to the script. The pictures describe the
 simulation, not a recording of play.
 
 When a single wrong score is resolved by a unique points option, the
+editor marks the award's line and underlines the incorrect number. The
 strip under the editor shows the call and its exact replacement.
 **Use option** (Option+Return) checks the source, scenario, type and
 binding again and reruns the scenario. It changes one award in one undo

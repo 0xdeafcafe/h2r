@@ -45,7 +45,7 @@ fn pro_says(app: &App, line: &str) -> bool {
 /// The form's row that `score_limit` is.
 fn score(app: &mut App) -> Line {
     let p = app.preset_selected().unwrap();
-    lines::sections(app, &p).into_iter().flat_map(|s| s.lines).find(|l| l.set && l.value == 50).expect("Pro sets it to 50")
+    lines::sections(app, Some(&p)).into_iter().flat_map(|s| s.lines).find(|l| l.set && l.value == 50).expect("Pro sets it to 50")
 }
 
 #[test]
@@ -139,4 +139,27 @@ fn a_script_that_does_not_build_says_where_and_goes_there() {
         press(h, app, &format!("{PAGE}###presets-error"));
         assert_eq!(app.game_setup.game_type.lens, Lens::Rules);
     });
+}
+
+#[test]
+fn with_no_preset_options_show_the_script_defaults_and_offer_a_new_preset() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let mut app = App::new();
+    app.rules.set_text("rules \"Defaults\" 1\ntype slayer\nsettings { score_limit = 47 }\n".into());
+    app.dispatch(Action::OpenDoc(Doc::Rules));
+    app.dispatch(Action::GameSetup(SetupAction::Lens(Lens::Presets)));
+    h.frames(&mut app, 4).unwrap();
+
+    assert!(app.preset_selected().is_none());
+    let defaults = lines::sections(&mut app, None);
+    let score = defaults.iter().flat_map(|s| &s.lines).find(|l| l.name == "Score to win").unwrap();
+    assert_eq!(score.value, 47);
+    assert!(!score.changed());
+    assert!(h.scene.find(&format!("{PAGE}##preset-option-find")).is_ok());
+    press(&mut h, &mut app, &format!("{PAGE}###preset-none"));
+    let preset = app.preset_selected().expect("a new preset is selected");
+    let score = lines::sections(&mut app, Some(&preset)).into_iter().flat_map(|s| s.lines).find(|l| l.name == "Score to win").unwrap();
+    assert_eq!(score.value, 47);
+    assert!(!score.set);
 }

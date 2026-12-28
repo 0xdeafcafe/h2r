@@ -20,9 +20,9 @@ use crate::theme;
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tool, tick};
+use crate::ui::kit::button::{Button, Tone, Tool, tick};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Boxed, Change, Combo, Number, search};
+use crate::ui::kit::field::{Boxed, Change, Combo, Number, Shown, search};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
@@ -154,6 +154,7 @@ impl Presets {
         let ui = cx.ui;
         let parsed = cx.app.presets_parsed();
         let wrong = parsed.problem.is_some().then_some(FIX_SCRIPT);
+        let icon = crate::ui::screens::game_content::type_icon(parsed.ir.as_ref().map(|ir| ir.header.game_type));
         let listed = parsed.presets.clone();
         let mut dock = Dock::new(ui, area);
         dock.top(size::PANE_TOOLS, |area| self.list_tools(cx, area, wrong, listed.len()));
@@ -188,7 +189,7 @@ impl Presets {
                 let on = selected.as_ref() == Some(&p.name);
                 let id = format!("preset-{}", p.name);
                 let tip = Tip::new(&p.name, "Shows this preset's options").note(&details).key(Bound::Focused("Return"));
-                let row = Row::new(&id, &p.name).subtitle(description).icon(Icon::Rules).selected(on, cx.focused).show(ui);
+                let row = Row::new(&id, &p.name).subtitle(description).icon(icon).selected(on, cx.focused).show(ui);
                 tips::last(ui, &tip);
                 let hit = row.at;
                 let mut rename = row.rename;
@@ -223,16 +224,11 @@ impl Presets {
         if let Some((message, at)) = cx.app.presets_parsed().error.clone() {
             return script_error(cx, &message, at);
         }
-        let Some(p) = cx.app.preset_selected() else {
-            let hint = "It is a set of this game type's values with a name. Players pick it like a game variant";
-            let act = Some(("New preset", "Adds one with the game type's own values"));
-            if feedback::empty(ui, "preset-none", Icon::Settings, "No preset yet", hint, act, cx.room) {
-                edit(cx, PresetEdit::New);
-            }
-            return;
-        };
-        let sections = lines::sections(cx.app, &p);
-        let at = cx.app.presets_parsed().presets.iter().position(|q| q.name == p.name);
+        let preset = cx.app.preset_selected();
+        let sections = lines::sections(cx.app, preset.as_ref());
+        let listed = &cx.app.presets_parsed().presets;
+        let at = preset.as_ref().and_then(|p| listed.iter().position(|q| q.name == p.name));
+        let full = (listed.len() >= MAX_PRESETS).then(|| format!("A game type holds at most {MAX_PRESETS} presets"));
         let count = at.and_then(|n| self.counts.as_ref()?.get(n).copied()).unwrap_or_default();
         let tip = Tip::new("Search options", "Looks in section names, options and their descriptions");
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
@@ -240,36 +236,34 @@ impl Presets {
             self.reset_scroll = true;
             self.folds.retain(|id, _| !id.ends_with("-search"));
         }
+        if preset.is_none() {
+            let new = Button::new("preset-none", "New preset", "Adds a preset with the game type's own values")
+                .icon(Icon::Add).tone(Tone::Primary).off(full.as_deref());
+            dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "preset-default-tools", area.width(), 0.0, |end, _| {
+                if end == bar::End::Left && bar::centred(ui, size::button(), || new.show(ui)) {
+                    self.find_preset.clear();
+                    edit(cx, PresetEdit::New);
+                }
+            }));
+        }
+        let editable = preset.is_some();
+        let changed = editable && self.changed;
         let query = self.find_option.trim().to_lowercase();
         dock.rest().scroll(ui, "##presets-form", |col| col.put(|_| {
             if std::mem::take(&mut self.reset_scroll) {
                 ui.set_scroll_y(0.0);
             }
-            if query.is_empty() {
-                self.head(cx, &p);
+            if query.is_empty() && let Some(p) = &preset {
+                self.head(cx, p);
             }
             if let Some(why) = cx.app.game_setup.presets.refused.clone() {
                 let tip = Tip::new("Cannot use these values", "Check the preset in Script").note(&why);
                 return feedback::state(ui, "preset-refused", Some(Level::Error), &tip);
             }
-            match cx.app.game_setup.presets.note {
-                Some(note) if note == editor_core::variant_sources::NO_DISC => {
-                    says(ui, Level::Info, BUILT_IN);
-                    #[cfg(feature = "native")]
-                    {
-                        let open = Button::new("preset-open-disc", "Open a disc or a map\u{2026}", "Reads the game's own settings from it");
-                        if button(ui, open.icon(Icon::Disc)) {
-                            crate::ui::states::press_fix(Fix::OpenSource);
-                        }
-                    }
-                }
-                Some(note) => says(ui, Level::Info, note),
-                None => {}
-            }
-            if let Some(rest) = count.rest().filter(|_| self.changed) {
+            if let Some(rest) = count.rest().filter(|_| changed) {
                 says(ui, Level::Info, &format!("{rest}."));
             }
-            if self.changed && count.changed == 0 {
+            if changed && count.changed == 0 {
                 words_in(ui, "Every value here is the game type's own.");
                 if button(ui, Button::new("preset-show-all", "Show every value", "Shows what the preset leaves as it is too")) {
                     self.changed = false;
@@ -278,12 +272,67 @@ impl Presets {
             }
             let mut found = false;
             for (n, section) in sections.iter().enumerate() {
-                found |= self.section(cx, section, n < 4, &query);
+                found |= self.section(cx, section, n < 5, &query, editable);
             }
             if !found && !query.is_empty() {
                 words_in(ui, "No options match this search.");
             }
+            if !editable && cx.app.preset_defaults().is_none() {
+                words_in(ui, "The script could not supply a game variant's settings.");
+            }
+            if query.is_empty() {
+                self.sources(cx);
+            }
         }));
+    }
+
+    pub(super) fn changes(&self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if cx.app.presets_parsed().problem.is_some() {
+            return words_in(ui, FIX_SCRIPT);
+        }
+        let Some(preset) = cx.app.preset_selected() else {
+            return words_in(ui, "Choose a preset to see what it changes.");
+        };
+        if let Some(why) = &cx.app.game_setup.presets.refused {
+            return says(ui, Level::Error, why);
+        }
+        let sections = lines::sections(cx.app, Some(&preset));
+        let count = cx.app.presets_parsed().presets.iter().position(|p| p.name == preset.name)
+            .and_then(|n| self.counts.as_ref()?.get(n).copied()).unwrap_or_default();
+        Area::here(ui, cx.room).scroll(ui, "##preset-changes", |col| col.put(|_| {
+            let mut shown = false;
+            for line in sections.iter().flat_map(|section| &section.lines).filter(|line| line.changed()) {
+                let id = format!("{}-change", line.id);
+                let current = line.words(line.value);
+                let words = line.own.map_or(current.clone(), |value| format!("{} → {current}", line.words(value)));
+                Row::new(&id, &line.name).icon(Icon::Settings).subtitle(&words).does(&line.help).show(ui);
+                shown = true;
+            }
+            if let Some(rest) = count.rest() {
+                words_in(ui, &rest);
+            } else if !shown {
+                words_in(ui, "Every value is the game type's own.");
+            }
+        }));
+    }
+
+    fn sources(&self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        match cx.app.game_setup.presets.note {
+            Some(note) if note == editor_core::variant_sources::NO_DISC => {
+                says(ui, Level::Info, BUILT_IN);
+                #[cfg(feature = "native")]
+                {
+                    let open = Button::new("preset-open-disc", "Open a disc or a map\u{2026}", "Reads the game's own settings from it");
+                    if button(ui, open.icon(Icon::Disc)) {
+                        crate::ui::states::press_fix(Fix::OpenSource);
+                    }
+                }
+            }
+            Some(note) => says(ui, Level::Info, note),
+            None => {}
+        }
     }
 
     /// Its name and what players read under it.
@@ -314,11 +363,12 @@ impl Presets {
         }
     }
 
-    fn section(&mut self, cx: &mut Cx<'_, '_>, section: &Section, expanded: bool, query: &str) -> bool {
+    fn section(&mut self, cx: &mut Cx<'_, '_>, section: &Section, expanded: bool, query: &str, editable: bool) -> bool {
         let ui = cx.ui;
+        let changed = editable && self.changed;
         let entire = query.is_empty() || section.name.to_lowercase().contains(query);
         let lines: Vec<&Line> = section.lines.iter()
-            .filter(|l| !self.changed || l.set)
+            .filter(|l| !changed || l.set)
             .filter(|l| entire || l.name.to_lowercase().contains(query) || l.help.to_lowercase().contains(query))
             .collect();
         if lines.is_empty() {
@@ -327,7 +377,7 @@ impl Presets {
         let sets = lines.iter().filter(|l| l.set).count();
         // Looking for a value must not fold the sections left open before the search.
         let mut key = section.id.clone();
-        if self.changed {
+        if changed {
             key.push_str("-changed");
         }
         if !query.is_empty() {
@@ -339,7 +389,7 @@ impl Presets {
         form::band(ui, &section.id, &section.name, &note, &mut open);
         if open {
             for line in &lines {
-                if let Some(to) = row(ui, line) {
+                if let Some(to) = row(ui, line, editable) {
                     edit(cx, line.target.edit(to));
                 }
             }
@@ -352,12 +402,20 @@ impl Presets {
 }
 
 /// A value's row, and what it was set to.
-fn row(ui: &Ui, line: &Line) -> Option<i32> {
-    let tip = Tip::new(&line.name, if line.help.is_empty() { "What the preset plays with" } else { &line.help });
+fn row(ui: &Ui, line: &Line, editable: bool) -> Option<i32> {
+    let help = if editable { "What the preset plays with" } else { "The game type's own value" };
+    let tip = Tip::new(&line.name, if line.help.is_empty() { help } else { &line.help });
     let changed = line.changed();
     let change = if changed { Change::Everywhere } else { Change::None };
     let was = line.own.map(|own| line.words(own)).unwrap_or_default();
     let words = line.words(line.value);
+    if !editable {
+        let shown = if line.meaning.is_empty() || line.minutes() { &words } else { &line.meaning };
+        Property { id: &line.id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+            Shown { ink: t::TEXT, ..Shown::new(&line.id, tip, shown, w) }.show(ui);
+        });
+        return None;
+    }
     let mut to = None;
     let hit = Property { id: &line.id, tip, change, was: &was, value: &words, ..Property::default() }.show(ui, |w, _| match &line.control {
         Control::Switch(off, on) => {
@@ -380,7 +438,8 @@ fn row(ui: &Ui, line: &Line) -> Option<i32> {
         }
         Control::Number(bounds) => {
             let mut now = line.value as f32;
-            let mut number = Number::new(&line.id, tip, w).step(0.2, 0).unit(&line.meaning).change(change);
+            let unit = if line.unit.is_empty() { &line.meaning } else { line.unit };
+            let mut number = Number::new(&line.id, tip, w).step(0.2, 0).unit(unit).change(change);
             // Fit a range to the field only if one point of drag still moves at most one step.
             if let Some((lo, hi)) = bounds.filter(|(lo, hi)| hi > lo && hi.saturating_sub(*lo) <= w as i32) {
                 number = number.ends([lo as f32, hi as f32]);

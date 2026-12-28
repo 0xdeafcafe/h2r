@@ -13,13 +13,15 @@ use crate::app::{
     forge_variants::ForgeAction,
     kept::Kept,
 };
-use crate::theme;
 use crate::ui::kit::{
-    button,
+    button::Tool,
+    card::{Shown, Shot},
     drag::{self, Cargo, Carried},
-    field,
+    field, form,
     icon::Icon,
-    pane, row::Row, tips, tokens::size, words,
+    layout::{self, Pad},
+    menu::{self, MenuRow},
+    pane, row::{Row, Rows}, tips::{self, Bound, Tip}, tokens::{size, space}, touch::Touch, words,
 };
 use crate::viewport::Gpu;
 
@@ -85,6 +87,12 @@ pub(super) struct Palette {
     library: Option<Library>,
     context: Option<(PathBuf, String, u64)>,
     matches: Matches,
+    choices_open: bool,
+    grid: bool,
+    scroll_to_top: bool,
+    picked: Option<String>,
+    problem_details: bool,
+    save_prefab: bool,
     prefab_name: String,
     error: Option<String>,
     thumbnails: Thumbnails,
@@ -98,6 +106,12 @@ impl Default for Palette {
             library: None,
             context: None,
             matches: Matches::default(),
+            choices_open: true,
+            grid: false,
+            scroll_to_top: false,
+            picked: None,
+            problem_details: false,
+            save_prefab: false,
             prefab_name: String::new(),
             error: None,
             thumbnails: Thumbnails::default(),
@@ -230,7 +244,9 @@ fn kind_icon(key: &str) -> Icon {
         "scenery" | "natural" => Icon::Scenery,
         "spawns" => Icon::Players,
         "goals" => Icon::Flag,
-        "blockout" | "crates" => Icon::Crate,
+        "equipment" | "crates" => Icon::Crate,
+        "machines" => Icon::Door,
+        "blockout" => Icon::Building,
         "prefabs" => Icon::Package,
         "" => Icon::Layers,
         _ => Icon::Mesh,
@@ -238,13 +254,14 @@ fn kind_icon(key: &str) -> Icon {
 }
 
 fn kind_row(ui: &Ui, key: &str, name: &str, count: usize, selected: bool) -> bool {
-    let id = format!("forge-palette-{name}");
+    let id_name = if key == "spawns" { "Spawns" } else { name };
+    let id = format!("forge-palette-{id_name}");
     let count = count.to_string();
     Row::new(&id, name)
-        .list()
+        .tree(0, None)
         .icon(kind_icon(key))
         .note(&count)
-        .selected(selected, true)
+        .selected(selected, false)
         .does("Shows the pieces in this list")
         .show(ui)
         .clicked
@@ -254,7 +271,6 @@ fn model_row(
     ui: &Ui,
     row: &Value,
     variant: &str,
-    picture: Option<TextureId>,
     selected: bool,
     favourite: bool,
 ) -> (bool, bool) {
@@ -262,18 +278,13 @@ fn model_row(
     let id = piece_id(row).unwrap_or("");
     let label = format!("{name}##{id}");
     let icon = kind_icon(row["category"].as_str().unwrap_or(""));
-    let off = row_off(row);
-    let does = row["path"].as_str().map_or_else(
-        || "Pick this piece, then choose a surface".to_owned(),
-        |path| format!("Pick this piece, then choose a surface\n{path}"),
-    );
+    let does = piece_use(row);
     let model = Row::from_label(&label)
         .list()
-        .selected(selected, true)
+        .selected(selected, false)
         .icon(icon)
-        .picture(picture)
         .does(&does)
-        .off(off);
+        .off(row_off(row));
     let model = if favourite {
         model.trail(Icon::Star, "Remove from favourites", "Takes this piece out of Favourites")
     } else if !id.is_empty() {
@@ -282,24 +293,72 @@ fn model_row(
         model
     };
     let hit = model.show(ui);
-    if off.is_none() && !id.is_empty() && crate::ui::kit::touch::disabled::off_now().is_none() {
-        drag::carry(ui, &hit.at, || Carried {
+    carry_piece(ui, &hit.at, row, variant, None);
+    (hit.clicked && !drag::carrying(), hit.trail)
+}
+
+fn piece_use(row: &Value) -> String {
+    const PICK: &str = "Pick this piece, then choose a surface";
+    row["path"].as_str().map_or_else(|| PICK.into(), |path| format!("{PICK}\n{path}"))
+}
+
+fn carry_piece(
+    ui: &Ui,
+    on: &Touch,
+    row: &Value,
+    variant: &str,
+    picture: Option<TextureId>,
+) {
+    if row_off(row).is_none() && piece_id(row).is_some() && crate::ui::kit::touch::disabled::off_now().is_none() {
+        drag::carry(ui, on, || Carried {
             what: Cargo::Entry {
                 of: DRAG_SOURCE.into(),
                 key: serde_json::json!([variant, row]).to_string(),
             },
-            name: name.into(),
-            icon,
+            name: row["label"].as_str().unwrap_or("").into(),
+            icon: kind_icon(row["category"].as_str().unwrap_or("")),
             picture,
             count: 1,
         });
     }
-    (hit.clicked && !drag::carrying(), hit.trail)
+}
+
+fn model_tile(
+    ui: &Ui,
+    row: &Value,
+    variant: &str,
+    width: f32,
+    shown: Option<Shown>,
+    selected: bool,
+    favourite: bool,
+) -> (bool, bool) {
+    let id = piece_id(row).unwrap_or("");
+    let name = row["label"].as_str().unwrap_or("");
+    let does = piece_use(row);
+    let picture = shown.map(|(texture, _)| texture);
+    let _off = crate::ui::kit::touch::disabled::off(ui, row_off(row));
+    let on = crate::ui::kit::tile::Plate {
+        id,
+        tip: Tip::new(name, &does).key(Bound::Focused("Return")),
+        picture,
+        nothing: "No preview",
+        mark: favourite.then_some((Icon::Star, "")),
+        selected,
+    }.show_as(ui, width, shown.map_or([1; 2], |(_, pixels)| pixels));
+    carry_piece(ui, &on, row, variant, picture);
+    let star = !id.is_empty() && menu::context(ui, id, &on).is_some_and(|_popup| {
+        let (words, does) = if favourite {
+            ("Remove from favourites", "Takes this piece out of Favourites")
+        } else {
+            ("Add to favourites", "Keeps this piece in Favourites")
+        };
+        MenuRow::new("forge-grid-favourite", words).does(does).icon(Icon::Star).show(ui)
+    });
+    ((on.clicked || on.return_pressed(ui)) && !drag::carrying(), star)
 }
 
 impl Palette {
-    /// The left pane's search, kinds and clipped list of models. The caller
-    /// provides the pane and keeps the variant's budget in its own space.
+    /// The search, category tree, piece choices and preview above the budget.
     pub(super) fn inline(
         &mut self,
         ui: &Ui,
@@ -315,136 +374,186 @@ impl Palette {
         };
         let asset = open.asset();
         let map_ready = app.loaded_map() == Some(open.map.as_str()) && (app.forge_mode_on() || app.forge_game());
-        let width = ui.content_region_avail()[0];
+        let not_ready = (!map_ready).then(|| format!("Open {} in Forge to place pieces.", open.map));
+        self.prefab_dialog(ui, app);
+        let rebuild_matches = field::Search::new("forge-palette-search", "Search the palette", ui.content_region_avail()[0])
+            .show(ui, &mut self.query, &mut false).0;
+        self.scroll_to_top |= rebuild_matches;
+        let context = (app.tags_root(), asset.clone(), app.package_document.revision);
+        if self.library.is_none() || self.context.as_ref() != Some(&context) {
+            let library = match app.forge_library() {
+                Ok(library) => library,
+                Err(e) => return crate::ui::states::failed(ui, "The Forge palette could not be read", e),
+            };
+            if self.context.as_ref().is_some_and(|(_, shown, _)| shown != &asset) {
+                self.picked = None;
+            }
+            self.matches = Matches::new(&library.rows, library.matching(None, &self.query));
+            self.library = Some(library);
+            self.context = Some(context);
+            self.thumbnails.clear(gpu, pictures);
+            self.scroll_to_top = true;
+        } else if rebuild_matches && let Some(library) = &self.library {
+            self.matches = Matches::new(&library.rows, library.matching(None, &self.query));
+        }
+        let Some(library) = &self.library else { return };
         if let Some((owner, row)) = &app.forge_variants.armed
             && *owner == asset
         {
-            let line = format!("Place {} on a surface", row["label"].as_str().unwrap_or("item"));
-            words::body(ui, crate::ui::kit::overlay::fit_text(ui, &line, width));
-            words::muted(ui, host_shell::words::say("Cmd-click to repeat · Esc to cancel"));
+            self.picked = piece_id(row).map(str::to_owned);
             if !ui.is_popup_open(PREFAB_DIALOG) && crate::ui::interact::page_escape(ui) {
                 app.forge_variants.armed = None;
-            }
-        }
-        if !map_ready {
-            words::wrapped(ui, format!("Open {} in Forge to place pieces.", open.map));
-        }
-        let mut reset_scroll = field::Search::new("forge-palette-search", "Search the palette", width)
-            .show(ui, &mut self.query, &mut false).0;
-        let mut rebuild_matches = reset_scroll;
-        let context = (app.tags_root(), asset.clone(), app.package_document.revision);
-        if self.library.is_none() || self.context.as_ref() != Some(&context) {
-            match app.forge_library() {
-                Ok(library) => {
-                    self.library = Some(library);
-                    self.context = Some(context);
-                    rebuild_matches = true;
-                }
-                Err(e) => {
-                    crate::ui::states::failed(ui, "The Forge palette could not be read", e);
-                    self.actions(ui, app);
-                    return;
-                }
-            }
-        }
-        let Some(library) = &self.library else { return };
-        if rebuild_matches {
-            self.matches = Matches::new(&library.rows, library.matching(None, &self.query));
-        }
-
-        let problems: Vec<_> = library.problems.as_array().into_iter().flatten()
-            .filter_map(Value::as_str).collect();
-        if !problems.is_empty() {
-            words::note(ui, problem_summary(&problems), Some(theme::WARN));
-            if crate::ui::kit::disclosure::fold(ui, "Details###forge-palette-problems", false) {
-                for problem in problems {
-                    words::muted(ui, "An item could not be loaded");
-                    tips::says(ui, tips::tooltip(problem));
-                }
             }
         }
 
         let shelf = with_shelf(app, |shelf| shelf.now().clone());
         let favourites = self.matches.kept(&shelf.favourites);
         let recent = self.matches.kept(&shelf.recent);
-        let mut rows = &[][..];
-        let mut title = "";
-        let kinds = [(FAVOURITES, "Favourites"), (RECENT, "Placed last"), ("", "All")];
-        for (key, name) in kinds.into_iter().chain(categories()) {
-            let list = match key {
-                FAVOURITES => favourites.as_slice(),
-                RECENT => recent.as_slice(),
-                "" => self.matches.all.as_slice(),
-                _ => self.matches.kinds.get(key).map_or(&[][..], Vec::as_slice),
-            };
-            if kind_row(ui, key, name, list.len(), self.category == key) && self.category != key {
-                self.category = key;
-                reset_scroll = true;
+        let kinds = [(FAVOURITES, "Favourites"), (RECENT, "Placed last")];
+        let choices = |key| match key {
+            FAVOURITES => favourites.as_slice(),
+            RECENT => recent.as_slice(),
+            "" => self.matches.all.as_slice(),
+            _ => self.matches.kinds.get(key).map_or(&[][..], Vec::as_slice),
+        };
+        let rows = Rows::default().within(ui, || {
+            let mut title = if self.category.is_empty() { "All" } else { "Natural" };
+            for (key, name) in kinds.into_iter().chain(categories()).filter(|(key, _)| *key != "natural") {
+                let words = if key == "spawns" { "Player starts" } else { name };
+                if kind_row(ui, key, words, choices(key).len(), self.category == key) {
+                    self.category = key;
+                    self.choices_open = true;
+                    self.scroll_to_top = true;
+                }
+                if self.category == key {
+                    title = words;
+                }
             }
-            if self.category == key {
-                rows = list;
-                title = name;
-            }
-        }
-
-        words::section(ui, title);
-        if rows.is_empty() {
+            let rows = choices(self.category);
+            let grid = self.grid;
+            form::band_with(ui, "forge-palette-pieces", title, &rows.len().to_string(),
+                &mut self.choices_open, 2.0 * size::TOOL, || {
+                    crate::ui::kit::touch::tight(ui, || {
+                        if Tool::new("forge-palette-list", Icon::List, "List", "Shows the pieces in a list").switch(!grid).show(ui) {
+                            self.grid = false;
+                        }
+                        ui.same_line();
+                        if Tool::new("forge-palette-grid", Icon::Grid, "Grid", "Shows the pieces by picture").switch(grid).show(ui) {
+                            self.grid = true;
+                        }
+                    });
+                }
+            );
+            self.scroll_to_top |= grid != self.grid;
+            rows
+        });
+        if self.choices_open && rows.is_empty() {
             let message = match (self.category, self.query.trim().is_empty()) {
                 (FAVOURITES, true) => "Star a piece to keep it here.",
                 (RECENT, true) => "Pieces you place appear here.",
                 _ => "Nothing in the palette matches.",
             };
             words::muted(ui, message);
-        } else {
-            let pitch = size::row();
-            let reserve = 2.0 * (size::button() + crate::ui::kit::tokens::density::space().item_spacing[1]);
-            let room = (ui.content_region_avail()[1] - reserve).max(pitch);
-            let height = room.min(rows.len() as f32 * pitch);
-            pane::window::fixed(ui, "##forge-choices", [width, height], || {
-                if reset_scroll {
-                    ui.set_scroll_y(0.0);
+        } else if self.choices_open {
+            let reset_scroll = std::mem::take(&mut self.scroll_to_top);
+            show_choices(ui, self.grid, rows.len(), reset_scroll, |i, tile_width| {
+                let row = &library.rows[rows[i]];
+                let id = piece_id(row).unwrap_or("");
+                let selected = self.picked.as_deref() == Some(id);
+                let favourite = shelf.is_favourite(id);
+                let (pick, star) = {
+                    let _off = crate::ui::kit::touch::disabled::off_if(ui, !map_ready, "Open this variant's level in Forge first");
+                    if let Some(width) = tile_width {
+                        let shown = self.thumbnails.shown(ui, app, row, gpu, pictures, false);
+                        model_tile(ui, row, &asset, width, shown, selected, favourite)
+                    } else {
+                        model_row(ui, row, &asset, selected, favourite)
+                    }
+                };
+                if pick && let Some(id) = piece_id(row) {
+                    self.picked = Some(id.to_owned());
+                    app.forge_variants.armed = Some((asset.clone(), row.clone()));
                 }
-                for i in ListClipper::new(rows.len()).items_height(pitch).begin(ui).iter() {
-                    let row = &library.rows[rows[i]];
-                    let picture = self.thumbnails.texture(ui, app, row, gpu, pictures);
-                    let id = piece_id(row).unwrap_or("");
-                    let selected = app.forge_variants.armed.as_ref().is_some_and(|(owner, armed)| {
-                        owner == &asset && piece_id(armed) == piece_id(row)
-                    });
-                    let favourite = shelf.is_favourite(id);
-                    let (pick, star) = {
-                        let _off = crate::ui::kit::touch::disabled::off_if(ui, !map_ready, "Open this variant's level in Forge first");
-                        model_row(ui, row, &asset, picture, selected, favourite)
-                    };
-                    if pick {
-                        app.forge_variants.armed = Some((asset.clone(), row.clone()));
-                    }
-                    if star
-                        && let Err(error) = with_shelf(app, |shelf| {
-                            shelf.change(|shelf| shelf.favour(id, !favourite))
-                        })
-                    {
-                        app.error(format!("The Forge favourites could not be saved: {error}"));
-                    }
+                if star && let Err(error) = with_shelf(app, |shelf| {
+                    shelf.change(|shelf| shelf.favour(id, !favourite))
+                }) {
+                    app.error(format!("The Forge favourites could not be saved: {error}"));
                 }
             });
         }
-        self.actions(ui, app);
+        if self.choices_open
+            && let Some(picked) = self.picked.as_ref().and_then(|id| self.matches.pieces.get(id))
+            && rows.contains(picked)
+        {
+            let row = &library.rows[*picked];
+            if let Some(shown) = self.thumbnails.shown(ui, app, row, gpu, pictures, true) {
+                layout::column(ui, |column| column.inset(Pad::all(space::edge()), |column| {
+                    column.put(|width| {
+                        let [w, h] = size::FORGE_PREVIEW;
+                        Shot {
+                            id: "forge-picked-piece",
+                            tip: Tip::new(row["label"].as_str().unwrap_or("Piece"), "Preview of the picked piece"),
+                            note: "",
+                            picture: Some(shown),
+                            icon: kind_icon(self.category),
+                            off: None,
+                        }.alone(ui, [width.min(w), h]);
+                    });
+                }));
+            }
+        }
+        if let Some(not_ready) = not_ready {
+            words::wrapped(ui, not_ready);
+        }
     }
 
-    fn actions(&mut self, ui: &Ui, app: &mut App) {
-        if tips::told(ui, button::ghost(ui, "Refresh palette", "forge-palette-refresh"), "Reads the pieces and the saved prefabs again") {
+    pub(super) fn menu(&mut self, ui: &Ui) {
+        if MenuRow::from_label("Refresh palette###forge-palette-refresh")
+            .does("Reads the pieces and the saved prefabs again").show(ui)
+        {
             self.library = None;
         }
-        let save = PREFAB_DIALOG;
-        let mut shown = ui.is_popup_open(save);
-        if crate::ui::kit::button::ghost(ui, "Save selection as prefab", "forge-prefab-save") {
+        if MenuRow::from_label("Save selection as prefab###forge-prefab-save")
+            .does("Keep the selected things as a prefab of the palette").show(ui)
+        {
             self.prefab_name.clear();
             self.error = None;
-            shown = true;
+            self.save_prefab = true;
         }
-        tips::says(ui, "Keep the selected things as a prefab of the palette");
-        crate::ui::kit::dialog::Dialog::new(save).lead("Keep the selected pieces together in the palette.").show(ui, &mut shown, |d| {
+        for (key, name) in [("", "All"), ("natural", "Natural")] {
+            let count = if key.is_empty() { self.matches.all.len() } else { self.matches.kinds.get(key).map_or(0, Vec::len) };
+            if MenuRow::from_label(&format!("{name}###forge-palette-{name}"))
+                .does("Shows the pieces in this list").icon(kind_icon(key)).note(&count.to_string())
+                .radio(self.category == key).show(ui)
+            {
+                self.category = key;
+                self.choices_open = true;
+                self.scroll_to_top = true;
+            }
+        }
+        let problems: Vec<_> = self.library.as_ref()
+            .and_then(|library| library.problems.as_array()).into_iter().flatten()
+            .filter_map(Value::as_str).collect();
+        if !problems.is_empty() {
+            menu::rule(ui);
+            if MenuRow::from_label("Details###forge-palette-problems")
+                .does(problem_summary(&problems)).icon(Icon::Warning).check(self.problem_details).show(ui)
+            {
+                self.problem_details = !self.problem_details;
+            }
+            if self.problem_details {
+                words::muted(ui, problem_summary(&problems));
+                for problem in problems {
+                    words::muted(ui, "An item could not be loaded");
+                    tips::says(ui, tips::tooltip(problem));
+                }
+            }
+        }
+    }
+
+    fn prefab_dialog(&mut self, ui: &Ui, app: &mut App) {
+        let mut shown = std::mem::take(&mut self.save_prefab) || ui.is_popup_open(PREFAB_DIALOG);
+        crate::ui::kit::dialog::Dialog::new(PREFAB_DIALOG).lead("Keep the selected pieces together in the palette.").show(ui, &mut shown, |d| {
             d.body(|| {
                 let tip = crate::ui::kit::tips::Tip::new("Prefab name", "What the group is called in the palette");
                 if d.input("Name", "prefab-name", tip, "", &mut self.prefab_name, self.error.as_deref()) {
@@ -458,6 +567,49 @@ impl Palette {
                     Err(e) => { self.error = Some(e); false }
                 }
                 hit => hit.is_some(),
+            }
+        });
+    }
+}
+
+fn show_choices(
+    ui: &Ui,
+    grid: bool,
+    count: usize,
+    reset_scroll: bool,
+    mut choice: impl FnMut(usize, Option<f32>),
+) {
+    let width = ui.content_region_avail()[0];
+    if width <= 0.0 {
+        return;
+    }
+    if grid {
+        let gap = space::edge();
+        let tile = size::PLACE_PREVIEW[0].min(width);
+        let pitch = crate::ui::kit::tile::Plate::height(tile) + gap;
+        let columns = layout::tile_columns(width, tile, gap, count);
+        let lines = count.div_ceil(columns);
+        pane::window::bounded(ui, "##forge-grid", width, pitch, lines, 2, || {
+            if reset_scroll {
+                ui.set_scroll_y(0.0);
+            }
+            let width = ui.content_region_avail()[0];
+            let tile = tile.min((width - gap * (columns - 1) as f32) / columns as f32);
+            let sizes = vec![[tile, pitch]; columns];
+            for line in ListClipper::new(lines).items_height(pitch).begin(ui).iter() {
+                let first = line * columns;
+                let n = (count - first).min(columns);
+                layout::flow(ui, width, [gap, 0.0], &sizes[..n], |i, area| choice(first + i, Some(area.width())));
+            }
+        });
+    } else {
+        let pitch = size::row();
+        pane::window::bounded(ui, "##forge-choices", width, pitch, count, 6, || {
+            if reset_scroll {
+                ui.set_scroll_y(0.0);
+            }
+            for i in ListClipper::new(count).items_height(pitch).begin(ui).iter() {
+                choice(i, None);
             }
         });
     }
@@ -537,7 +689,7 @@ mod tests {
                         }
                         if category == "vehicles" {
                             let favourite = shelf.is_favourite(id);
-                            let (pick, star) = model_row(ui, &row, "test-variant", None, armed, favourite);
+                            let (pick, star) = model_row(ui, &row, "test-variant", armed, favourite);
                             armed |= pick;
                             if star {
                                 shelf.favour(id, !favourite);

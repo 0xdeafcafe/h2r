@@ -3,13 +3,13 @@ use super::*;
 use crate::app::forge_variants::{ForgeAction, Open, Thing, target_text, things, value_from_text, value_text};
 use crate::app::{Action, App};
 use crate::ui::kit::{
-    self, disclosure, menu, row::Row, tips::{self, Tip}, words,
+    self, disclosure, layout::{self, Len}, menu, row::Row, tips::{self, Tip}, words,
 };
 use dear_imgui_rs::Ui;
 use forge_doc::{BlockKind, Endpoint, Value as FieldValue, games::{ENGINES, GameSet}};
 use std::collections::BTreeMap;
 
-pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut Vec<Action>) {
+pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut Vec<Action>, turn_degrees: f32) {
     let Some(open) = &app.forge_variants.open else { return };
     let rows = things(&open.doc);
     let world = if app.forge_mode_on() && app.session.map_name() == Some(open.map.as_str()) {
@@ -38,36 +38,48 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mu
             .map(|(_, block, index, scenario)| crate::app::props::title(scenario, block, index).name)
             .unwrap_or_else(|| placement_name(thing));
         let target = target_text(thing.target);
-        words::section(ui, name);
-        words::muted(ui, placement_status(thing));
-        let names: Vec<_> = thing.fields.iter().map(|(field, _)| field_name(field)).collect();
-        let labels: Vec<_> = names.iter().map(String::as_str).collect();
-        let settings = kit::form::Settings::new(ui, &labels);
-        for ((field, value), name) in thing.fields.iter().zip(&names) {
-            field_control(ui, st, &settings, &target, field, name, value, actions);
+        let transform = world.filter(|(target, ..)| *target == thing.target)
+            .and_then(|_| app.session.selected_transform());
+        let original = transform.as_ref().map_or([0.0; 3], |at| at.ypr());
+        let status = if thing.added() && !thing.removed { "Added here" } else { placement_status(thing) };
+        if band(ui, st, "forge-picked", &name, status, true) {
+            let (rotation, facing) = crate::app::forge_variants::rotation_field(thing.block);
+            let mut fields = thing.fields.clone();
+            if !thing.removed && !facing && !fields.iter().any(|(field, _)| field == rotation)
+                && (thing.added() || transform.is_some())
+                && let [Ok(yaw), Ok(pitch), Ok(roll)] = original.map(forge_doc::F32::new)
+            {
+                fields.push((rotation.to_owned(), FieldValue::Vec3([yaw, pitch, roll])));
+            }
+            for (field, value) in &fields {
+                field_control(ui, st, &target, field, &field_name(field), value, actions);
+            }
+            if !thing.removed {
+                kit::bar::action_group(ui, |row| turn(row, thing, &target, original, turn_degrees, actions));
+            }
+            for note in &thing.notes {
+                if note.starts_with("Area ") || note.starts_with("Shown in a match:") {
+                    words::note(ui, note, None);
+                }
+            }
         }
         if !thing.removed {
-            let original = world
-                .filter(|(target, ..)| *target == thing.target)
-                .and_then(|_| app.session.selected_transform())
-                .map_or([0.0; 3], |transform| transform.ypr());
-            kit::bar::action_group(ui, |row| turn(row, thing, &target, original, actions));
-            properties(ui, &open.doc, thing.block, &target, actions);
-        }
-        for note in &thing.notes {
-            // The controls above already show typed properties.
-            if note.starts_with("Area ") || note.starts_with("Shown in a match:") {
-                words::note(ui, note, None);
-            }
+            properties(ui, st, &open.doc, thing.block, &target, actions);
         }
     } else if let Some((target, block, index, scenario)) = world {
         let title = crate::app::props::title(scenario, block, index);
-        words::section(ui, title.name);
-        words::muted(ui, title.detail);
-        properties(ui, &open.doc, block, &target_text(target), actions);
+        band(ui, st, "forge-picked", &title.name, &title.detail, true);
+        properties(ui, st, &open.doc, block, &target_text(target), actions);
     }
     commit_pending(ui, app, st, actions);
     placements(ui, open, st, &rows, selected.map(|thing| thing.target), actions);
+    if let Some(tag) = st.open_tag.take() {
+        if let Some(id) = app.tag_named(&tag.path, tag.group.as_bytes().try_into().ok()) {
+            actions.push(Action::OpenDoc(Doc::Tag(id)));
+        } else {
+            app.info("This tag is not in the open level");
+        }
+    }
 }
 
 fn group_name(block: BlockKind) -> &'static str {
@@ -91,6 +103,19 @@ fn group_name(block: BlockKind) -> &'static str {
     }
 }
 
+fn block_icon(block: BlockKind) -> Icon {
+    match block {
+        BlockKind::Vehicles => Icon::Vehicle,
+        BlockKind::Weapons | BlockKind::NetgameEquipment => Icon::Weapon,
+        BlockKind::StartingLocations => Icon::Players,
+        BlockKind::NetgameFlags => Icon::Flag,
+        BlockKind::Scenery => Icon::Scenery,
+        BlockKind::SoundScenery => Icon::Sound,
+        BlockKind::LightFixtures => Icon::Light,
+        _ => Icon::Crate,
+    }
+}
+
 fn placement_name(thing: &Thing) -> String {
     let name = thing.item().map_or_else(
         || field_name(thing.block.noun()),
@@ -107,6 +132,8 @@ fn placement_status(thing: &Thing) -> &'static str {
         "Removed"
     } else if thing.added() {
         "Added"
+    } else if thing.fields.iter().any(|(field, _)| field == "position") {
+        "Moved"
     } else {
         "Edited"
     }
@@ -130,11 +157,27 @@ fn placements(
     selected: Option<Endpoint>,
     actions: &mut Vec<Action>,
 ) {
-    if !disclosure::fold_count(ui, "Objects###Placements", rows.len(), true) {
+    let count = format!("{} changed", rows.len());
+    let deletable = selected.filter(|target| rows.iter().any(|thing| thing.target == *target && !thing.removed));
+    let opened = st.bands.entry("Placements").or_insert(true);
+    form::band_with(ui, "Placements", "Objects", &count, opened, 2.0 * size::TOOL + bar::NEXT, || {
+        let locate = crate::ui::kit::button::Tool::new("forge-placement-focus", Icon::Target, "Frame selection", "Brings the picked placement to the middle of the level picture");
+        if locate.off(deletable.is_none().then_some("Pick a placement shown in the level")).show(ui) {
+            actions.push(Action::FocusSelected);
+        }
+        bar::next(ui);
+        let delete = crate::ui::kit::button::Tool::new("forge-placement-delete", Icon::Delete, "Delete", "Removes the picked placement from the variant");
+        if delete.off(deletable.is_none().then_some("Pick a placement to remove")).show(ui)
+            && let Some(target) = deletable
+        {
+            actions.push(Action::Forge(ForgeAction::Delete { target: target_text(target) }));
+        }
+    });
+    if !*opened {
         return;
     }
     let width = ui.content_region_avail()[0];
-    kit::field::Search::new("forge-placement-search", "Find a placement", width)
+    kit::field::Search::new("forge-placement-search", "Search placed objects", width)
         .show(ui, &mut st.placement_query, &mut false);
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for thing in rows.iter().filter(|thing| placement_matches(thing, &st.placement_query)) {
@@ -158,6 +201,7 @@ fn placement_row(ui: &Ui, open: &Open, thing: &Thing, focused: bool, actions: &m
     let id = format!("forge-thing-{target}");
     let label = format!("{}###{id}", placement_name(thing));
     let hit = Row::from_label(&label).list()
+        .icon(block_icon(thing.block))
         .note(placement_status(thing))
         .selected(focused || open.selection.contains(&target), true)
         .does("Shows this entry's properties. Open its menu for placement actions.")
@@ -189,6 +233,8 @@ fn placement_row(ui: &Ui, open: &Open, thing: &Thing, focused: bool, actions: &m
 }
 
 fn field_name(field: &str) -> String {
+    if matches!(field, "palette index" | "item") { return "Object".into(); }
+    if matches!(field, "orientation" | "rotation") { return "Rotation".into(); }
     let words = field.replace('_', " ");
     let mut chars = words.chars();
     chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
@@ -212,7 +258,6 @@ fn numbers_of(value: &FieldValue) -> Option<Vec<f32>> {
 fn field_control(
     ui: &Ui,
     st: &mut ForgeVariantUi,
-    settings: &kit::form::Settings,
     target: &str,
     field: &str,
     name: &str,
@@ -231,8 +276,14 @@ fn field_control(
         }
         return;
     }
-    settings.show(ui, name, |width| {
-        if let Some(now) = numbers_of(value) {
+    form::Property { id: &id, tip: Tip::new(name, "A field of the picked placement"), fixed: true, ..Default::default() }.show(ui, |width, _| {
+        if let Some(mut now) = numbers_of(value) {
+            let angles = angle_field(field);
+            if angles {
+                now.iter_mut().for_each(|angle| *angle = angle.to_degrees());
+            }
+            let step = if angles { 1.0 } else { 0.05 };
+            let precision = if angles { 0 } else { 3 };
             let entry = st.numbers.entry(key.clone()).or_insert_with(|| (now.clone(), now.clone()));
             if entry.0 != now {
                 *entry = (now.clone(), now.clone());
@@ -244,8 +295,8 @@ fn field_control(
                     entry.1[0] = i as f32;
                     changed
                 }
-                FieldValue::Float(_) => tips::told(ui, crate::ui::kit::number::number_f32(ui, &id, &mut entry.1[0], width, 0.05, 3), format!("{name}: drag, or type a number")),
-                _ => tips::told(ui, crate::ui::kit::number::number_row_f32(ui, &id, &mut entry.1, width, 0.05, 3, true), format!("{name}: drag a number, or type it")),
+                FieldValue::Float(_) => tips::told(ui, crate::ui::kit::number::number_f32(ui, &id, &mut entry.1[0], width, step, precision), format!("{name}: drag, or type a number")),
+                _ => tips::told(ui, crate::ui::kit::number::number_row_f32(ui, &id, &mut entry.1, width, step, precision, true), format!("{name}: drag a number, or type it")),
             };
             if changed {
                 st.pending = Some(Pending {
@@ -276,11 +327,24 @@ fn field_control(
             FieldValue::Tag(tag) => {
                 let leaf = tag.as_ref().map_or_else(|| "None".into(), forge::palette::tag_label);
                 let path = tag.as_ref().map_or("", |tag| tag.path.as_str());
-                kit::field::Shown::new(&id, Tip::new(name, "Chosen from the Forge palette").note(path), &leaf, width).show(ui);
+                let slot = if tag.is_some() && width >= 2.0 * size::TOOL { size::TOOL } else { 0.0 };
+                layout::across(ui, [width, size::FIELD], &[Len::REST, Len::Is(slot)], 0.0, |n, cell| {
+                    if n == 0 {
+                        kit::field::Shown::new(&id, Tip::new(name, "Chosen from the Forge palette").note(path), &leaf, cell.width()).show(ui);
+                    } else if let Some(tag) = tag
+                        && crate::ui::kit::button::Tool::new(&format!("{id}-open"), Icon::Open, "Open object tag", "Opens the tag of this placement").show(ui)
+                    {
+                        st.open_tag = Some(tag.clone());
+                    }
+                });
             }
             _ => {}
         }
     });
+}
+
+fn angle_field(field: &str) -> bool {
+    matches!(field, "facing" | "orientation" | "rotation")
 }
 
 /// Set the field of the number control that was let go: its numbers as
@@ -291,7 +355,7 @@ fn commit_pending(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec
     }
     let Some(p) = st.pending.take() else { return };
     let Some((_, held)) = st.numbers.get(&p.key) else { return };
-    let text = held.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+    let text = held.iter().map(|n| if angle_field(&p.field) { n.to_radians() } else { *n }).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
     match value_from_text(&p.like, &text) {
         // With the own game in Forge a new position is a move, which the
         // game is sent.
@@ -299,9 +363,13 @@ fn commit_pending(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec
             st.error = None;
             actions.push(Action::Forge(ForgeAction::Move { target: p.target, at: at.map(|f| f.get()) }));
         }
-        Ok(FieldValue::Vec3(angles)) if matches!(p.field.as_str(), "orientation" | "rotation") && app.forge_mode_on() => {
+        Ok(FieldValue::Vec3(angles)) if angle_field(&p.field) => {
             st.error = None;
             actions.push(Action::Forge(ForgeAction::Rotate { target: p.target, ypr: angles.map(|f| f.get()) }));
+        }
+        Ok(FieldValue::Float(angle)) if p.field == "facing" => {
+            st.error = None;
+            actions.push(Action::Forge(ForgeAction::Rotate { target: p.target, ypr: [angle.get(), 0.0, 0.0] }));
         }
         Ok(value) => {
             st.error = None;
@@ -314,8 +382,9 @@ fn commit_pending(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec
 /// The same properties for a variant row and a selection from the picture.
 /// Spawners get team, spare clips and placement at start, starting points
 /// get spawn weight, and objects get game types.
-pub(crate) fn properties(
+fn properties(
     ui: &Ui,
+    state: &mut ForgeVariantUi,
     doc: &forge_doc::ForgeDoc,
     block: forge_doc::BlockKind,
     target: &str,
@@ -365,8 +434,13 @@ pub(crate) fn properties(
             }
         }
         b if OBJECT_BLOCKS.contains(&b) => {
-            if let Some(next) = game_checks(ui, target, now.games.unwrap_or(GameSet::ALL)) {
+            if let Some(next) = game_checks(ui, state, target, now.games.unwrap_or(GameSet::ALL)) {
                 set(Property::Games((next != GameSet::ALL).then_some(next)));
+            }
+        }
+        BlockKind::Vehicles => {
+            if band(ui, state, "forge-game-types", "Game types", "From the level", true) {
+                words::note(ui, "Vehicle availability follows the level and the game type.", None);
             }
         }
         _ => {}
@@ -374,29 +448,34 @@ pub(crate) fn properties(
 }
 
 /// Draw all seven game types for an object. Item spawners use their slot fields.
-fn game_checks(ui: &Ui, target: &str, games: GameSet) -> Option<GameSet> {
+fn game_checks(ui: &Ui, state: &mut ForgeVariantUi, target: &str, games: GameSet) -> Option<GameSet> {
     let mut enabled = games.engines();
-    words::section(ui, "Game types");
-    words::readout(ui, &format!("{} of {}", enabled.len(), ENGINES.len()), None);
     let count = enabled.len();
-    let mut changed = false;
-    for (index, label) in ENGINES {
-        let on = games.has(index);
-        let id = format!("forge-prop-game-{target}-{index}");
-        let last = on && count == 1;
-        let hit = Row::new(&id, label).list().tick(on)
-            .does("Press Space or click to use the piece in this game type")
-            .off(last.then_some("Keep at least one game type ticked"))
-            .show(ui);
-        if hit.clicked {
-            if on {
-                enabled.retain(|&engine| engine != index);
-            } else {
-                enabled.push(index);
-            }
-            changed = true;
-        }
+    let note = format!("{count} of {}", ENGINES.len());
+    if !band(ui, state, "forge-game-types", "Game types", &note, true) {
+        return None;
     }
+    let mut changed = false;
+    layout::column(ui, |column| {
+        for engines in ENGINES.chunks(2) {
+            column.band(size::ROW, |row| {
+                layout::across(ui, row.size(), &[Len::REST; 2], space::WORD, |n, cell| {
+                    let Some(&(index, label)) = engines.get(n) else { return };
+                    let on = games.has(index);
+                    let id = format!("forge-prop-game-{target}-{index}");
+                    let hit = Row::new(&id, label).list().tick(on)
+                        .does("Press Space or click to use the piece in this game type")
+                        .off((on && count == 1).then_some("Keep at least one game type ticked"))
+                        .show_width(ui, cell.width());
+                    if hit.clicked {
+                        enabled.retain(|&engine| engine != index);
+                        if !on { enabled.push(index); }
+                        changed = true;
+                    }
+                });
+            });
+        }
+    });
     let next = GameSet::of(&enabled);
     (changed && !next.is_empty()).then_some(next)
 }
@@ -407,10 +486,10 @@ fn turn(
     thing: &Thing,
     target: &str,
     original: [f32; 3],
+    degrees: f32,
     actions: &mut Vec<Action>,
 ) {
     use crate::app::forge_variants::rotation_field;
-    const STEP: f32 = std::f32::consts::PI / 12.0;
     let (field, _) = rotation_field(thing.block);
     let now = thing
         .fields
@@ -423,12 +502,14 @@ fn turn(
         })
         .unwrap_or(original);
     for (label, sign) in [("Turn left", -1.0), ("Turn right", 1.0)] {
-        if row.ghost(label, &format!("forge-turn-{sign}-{target}")) {
+        let id = format!("forge-turn-{sign}-{target}");
+        let words = format!("{label} {degrees}°");
+        let does = format!("Turns the placement by {degrees} degrees");
+        if row.show(Button::new(&id, &words, &does)) {
             let mut ypr = now;
-            ypr[0] += sign * STEP;
+            ypr[0] += sign * degrees.to_radians();
             actions.push(Action::Forge(ForgeAction::Rotate { target: target.to_owned(), ypr }));
         }
-        tips::says(row.ui(), "Turn the entry by 15 degrees");
     }
 }
 
@@ -466,7 +547,7 @@ mod tests {
             ui.window("Forge objects")
                 .position([20.0, 20.0], dear_imgui_rs::Condition::Always)
                 .size([360.0, 660.0], dear_imgui_rs::Condition::Always)
-                .build(|| draw(ui, app, st, &mut actions));
+                .build(|| draw(ui, app, st, &mut actions, 15.0));
         }).unwrap();
         for action in actions {
             app.dispatch(action);

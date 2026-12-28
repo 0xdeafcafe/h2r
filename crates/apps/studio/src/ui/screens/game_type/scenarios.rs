@@ -27,6 +27,10 @@ use crate::ui::interact;
 use ::rules::ide::Position;
 
 const KEEP: &str = "Keep a match###rules-keep-match";
+/// The scenario list and the event picture in the document dock.
+const CASE_LIST_W: f32 = 224.0;
+const EVENT_H: f32 = 60.0;
+const EVENT_MIN_W: f32 = 88.0;
 /// The seeds a match is played from.
 const SEEDS: [f32; 2] = [1.0, 99_999.0];
 
@@ -215,11 +219,19 @@ fn printout(ui: &Ui, r: &RulesEditor, side: &mut Side, focused: bool, area: Area
     let mut lit = None;
     if let Some(strip) = &mut side.strip {
         let n = strip.events.len();
-        let need = n as f32 * (size::DIALOG_MIN_BUTTON + space::ICON);
-        if n > 0 && area.width() >= need + size::LEFT.1[0] + space::ICON && area.height() >= 2.0 * size::PANE_TOOLS {
-            let events = dock.gap(space::ICON).cut(Edge::Left, Len::Part { share: 0.6, least: need, most: n as f32 * size::FACT_LABEL[1] });
-            let events = events.stick(Stick::Top, [events.width(), size::DIALOG_MIN_BUTTON]);
-            if let Some(i) = events.draw(ui, |area| event_strip::show(ui, "case-event", area.size(), &strip.events, strip.picked)).flatten() {
+        let need = n as f32 * (EVENT_MIN_W + space::ICON) - space::ICON;
+        if n > 0 && area.width() >= need + size::RIGHT.1[0] + space::ICON && area.height() >= size::PANE_TOOLS + EVENT_H {
+            let overflow = area.width() - size::RIGHT.1[0] - space::ICON;
+            let events = dock.gap(space::ICON).cut(Edge::Left, Len::Is(overflow));
+            let mut events = Dock::new(ui, events);
+            events.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "rules-case-event-head", area.width(), 0.0, |end, _| {
+                if end == bar::End::Left && let Some(event) = strip.picked.and_then(|i| strip.events.get(i)) {
+                    bar::word(ui, &event.detail);
+                }
+            }));
+            let area = events.rest();
+            let pictures = area.stick(Stick::Top, [area.width(), EVENT_H]);
+            if let Some(i) = pictures.draw(ui, |area| event_strip::show(ui, "case-event", area.size(), &strip.events, strip.picked)).flatten() {
                 strip.picked = Some(i);
                 side.lines.clear();
                 reveal = strip.line();
@@ -234,7 +246,14 @@ fn printout(ui: &Ui, r: &RulesEditor, side: &mut Side, focused: bool, area: Area
         let copy = lines.copy_words(all.len(), "Copy the trace");
         let pressed = Tool::new("rules-case-copy", Icon::Copy, &copy, "Copies the selected lines or the whole trace").key(Bound::Own("Cmd+C")).show(ui);
         bar::next(ui);
-        let words = if current { format!("{} calls", run.calls) } else { "Earlier run".into() };
+        let event = side.strip.as_ref().and_then(|strip| strip.picked.and_then(|i| strip.events.get(i)));
+        let words = if !current {
+            "Earlier run".into()
+        } else if let Some(event) = event {
+            format!("Tick {} of {}", event.tick, run.ticks)
+        } else {
+            format!("{} calls", run.calls)
+        };
         bar::word(ui, &words);
         pressed
     }).unwrap_or(false);
@@ -316,18 +335,19 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
         }
     } else {
         let mut dock = Dock::new(ui, area);
-        dock.top(size::PANE_TOOLS, |area| tools(ui, cx.app, area, cases.len(), &mut asked));
         let beside = dock.rest().width() >= size::RIGHT.0 + size::LEFT.1[0];
         let r = &cx.app.rules;
         let split = side.picked.is_some() && dock.rest().height() >= 5.0 * size::ROW;
         let case_list = if beside {
-            dock.gap(space::ICON).cut(Edge::Left, Len::Part { share: 0.45, least: 0.0, most: size::RIGHT.0 })
+            dock.gap(space::ICON).cut(Edge::Left, Len::Is(CASE_LIST_W))
         } else if split {
             dock.cut(Edge::Top, Len::Part { share: 0.42, least: 0.0, most: size::LABEL_W })
         } else {
             dock.rest()
         };
-        case_list.scroll(ui, "##rules-cases", |col| col.put(|_| list(ui, r, &cases, side, cx.focused, &mut asked)));
+        let mut case_list = Dock::new(ui, case_list);
+        case_list.top(size::PANE_TOOLS, |area| tools(ui, cx.app, area, cases.len(), &mut asked));
+        case_list.rest().scroll(ui, "##rules-cases", |col| col.put(|_| list(ui, r, &cases, side, cx.focused, &mut asked)));
         if beside || split {
             dock.fill(|area| printout(ui, r, side, cx.focused, area));
         }

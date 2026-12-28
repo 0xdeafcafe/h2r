@@ -37,7 +37,9 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const OBJECTS_PANE: &str = "objects";
 /// The object shelf leaves the preview visible above it.
-const OBJECTS_H: f32 = size::RIGHT.0;
+const OBJECTS_H: f32 = size::OBJECT_SHELF;
+/// The Kind and Look selectors share the same width in the drawing.
+const CHOICE_FIELD: f32 = 112.0;
 
 /// The author's own first.
 const ORIGINS: [Origin; 3] = [Origin::Package, Origin::BuiltIn, Origin::Example];
@@ -98,7 +100,11 @@ fn icon(row: &Row) -> Icon {
     if !row.ok {
         return Icon::Warning;
     }
-    match row.kind {
+    type_icon(row.kind)
+}
+
+pub(super) fn type_icon(kind: Option<Type>) -> Icon {
+    match kind {
         Some(Type::Slayer) => Icon::Weapon,
         Some(Type::Ctf) => Icon::Flag,
         Some(Type::Assault) => Icon::Target,

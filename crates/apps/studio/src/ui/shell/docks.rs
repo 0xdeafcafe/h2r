@@ -959,6 +959,10 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
         None => {}
     }
     let Some(_menu) = menu::popup(ui, &list) else { return };
+    if p.id == "forge-palette" {
+        cx.studio.forge_palette.menu(ui);
+        menu::rule(ui);
+    }
     let fixed = match (item.fixed(), locked) {
         (true, _) => Some("It is the window's own, and stays at the bottom of every page"),
         (_, true) => Some("The layout is locked: unlock it in View, Layout first"),

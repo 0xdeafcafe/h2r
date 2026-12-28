@@ -27,11 +27,16 @@ one nearest to opening decides:
 | unsupported | its source is one Studio cannot open, for the catalogue's reason | **Can't open** | none |
 | missing | no game file Studio has holds it | **Missing** | **A disc or a map…** |
 
-**Add mission…** (or N) focuses the level search below the saved
-campaigns. Search matches level, map and game. The dock groups levels by
-game, with each picture and its availability. Return adds the first match
-that is not already in the campaign. Escape clears the search. Below
-the levels are the disc, map and folder pickers and, on desktop, **Games**.
+The **Campaigns** dock groups saved campaigns by package. Search matches
+campaign names. Each row shows the first mission's picture and the number
+of missions.
+
+**Add mission…** (or N) focuses the level search in the lower dock.
+Search matches level, map and game. Available levels are grouped by game,
+with a picture, availability and an add icon. Return adds the first
+available match. Escape clears the search. Levels already in the campaign
+have their own section below the disc, map and folder pickers.
+On desktop, the **Add a mission** pane menu opens **Games**.
 
 A level is in a campaign once, by its map name: the list and
 `CampaignEdit::Add` share the check (`campaign::mission_taken`). The
@@ -55,16 +60,19 @@ in the mission order.
 Halo 2 level is open and the location has a position.
 
 The toolbar holds the campaign name and mission count. The **Mission** pane
-holds the difficulty, player limit, level, searchable skulls and campaign
-folder. A reset mark returns a setting to the player's or level's choice.
-**Choose a set** copies the selected skull keys
-in one undo step. The saved set can change independently. For a level that
-cannot open, the play button explains why and offers the relevant source
-action below.
-**Show in editor** opens the level the mission is played in; once it is
-open the button is **Start the mission**, which starts the
+holds the difficulty, player limit, level and campaign folder. A reset mark
+returns a setting to the player's or level's choice. Click the save
+destination in the status bar to see its package and path.
+**Find a skull** searches names and effects across the **Skulls** and
+**Extra skulls** sections. **Clear selection** takes all the mission's skulls
+out. **Choose a set…** copies a saved set's selected skull keys in one undo
+step. The saved set can change independently.
+**Show in editor**, on the **Level** row, opens the level the mission is
+played in. When the level is open, **Start the mission** starts the
 editor's own game on it with the settings above
 ([Play from Studio](#play-from-studio)).
+When a level cannot open, the pane gives the reason and offers the relevant
+source action.
 
 **Take out** keeps the whole mission. **Put back** and `campaign.edit`'s
 `undo_remove` put it back in its place with its settings and the
