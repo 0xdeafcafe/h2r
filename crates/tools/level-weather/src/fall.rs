@@ -165,61 +165,62 @@ fn put(bytes: &mut [u8], at: usize, v: f32) {
     bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
 
-fn scale(bytes: &mut [u8], at: usize, by: f32, within: [f32; 2]) {
-    let v = float(bytes, at) * by;
-    put(bytes, at, v.clamp(within[0], within[1]));
+fn scale(disc: &[u8], to: &mut [u8], at: usize, by: f32, within: [f32; 2]) {
+    let v = float(disc, at) * by;
+    put(to, at, v.clamp(within[0], within[1]));
 }
 
 const ANY: [f32; 2] = [f32::MIN, f32::MAX];
 const PART: [f32; 2] = [0.0, 1.0];
 
 impl Falling {
-    /// Scales the tag's root: its wind. `false` when it is cut short.
-    pub fn blow(&self, tag: &mut [u8]) -> bool {
-        let Some(tag) = tag.get_mut(..root::SIZE) else { return false };
+    /// Writes the wind of the tag's root: that of `disc`, the same part as
+    /// the disc has it, scaled. `false` when either is cut short.
+    pub fn blow(&self, disc: &[u8], tag: &mut [u8]) -> bool {
+        let (Some(disc), Some(tag)) = (disc.get(..root::SIZE), tag.get_mut(..root::SIZE)) else { return false };
         for (i, v) in self.wind.into_iter().enumerate() {
             put(tag, root::WIND + 4 * i, v);
         }
-        scale(tag, root::MOST, self.blows, ANY);
+        scale(disc, tag, root::MOST, self.blows, ANY);
         put(tag, root::LEAST, float(tag, root::MOST) * self.even);
-        scale(tag, root::GUST, self.gusts, ANY);
+        scale(disc, tag, root::GUST, self.gusts, ANY);
         true
     }
 
-    /// Scales the particle systems, one after another.
-    pub fn drops(&self, systems: &mut [u8]) -> bool {
-        for one in systems.chunks_exact_mut(drops::SIZE) {
-            scale(one, drops::FASTEST, self.speed, ANY);
+    /// The same of the particle systems, one after another.
+    pub fn drops(&self, disc: &[u8], systems: &mut [u8]) -> bool {
+        for (disc, one) in disc.chunks_exact(drops::SIZE).zip(systems.chunks_exact_mut(drops::SIZE)) {
+            scale(disc, one, drops::FASTEST, self.speed, ANY);
             for axis in 0..3 {
-                scale(one, drops::VELOCITY + 4 * axis, self.speed, ANY);
+                scale(disc, one, drops::VELOCITY + 4 * axis, self.speed, ANY);
             }
             for at in drops::SIZES {
-                scale(one, at, self.size, ANY);
+                scale(disc, one, at, self.size, ANY);
             }
             if self.tag.kind == Kind::Rain {
-                scale(one, drops::STREAK, self.size, ANY);
+                scale(disc, one, drops::STREAK, self.size, ANY);
             }
             for at in drops::OPACITY {
-                scale(one, at, self.opacity, PART);
+                scale(disc, one, at, self.opacity, PART);
             }
         }
-        systems.len().is_multiple_of(drops::SIZE)
+        disc.len() == systems.len() && systems.len().is_multiple_of(drops::SIZE)
     }
 
-    /// Scales the plates, one element after another.
-    pub fn plates(&self, elements: &mut [u8]) -> bool {
-        for one in elements.chunks_exact_mut(plates::SIZE) {
+    /// The same of the plates, one element after another.
+    pub fn plates(&self, disc: &[u8], elements: &mut [u8]) -> bool {
+        for (disc, one) in disc.chunks_exact(plates::SIZE).zip(elements.chunks_exact_mut(plates::SIZE)) {
             for layer in 0..3 {
                 for axis in 0..3 {
-                    scale(one, plates::SPEED + 12 * layer + 4 * axis, self.speed, ANY);
-                    scale(one, plates::TINT + 12 * layer + 4 * axis, self.tint[axis], PART);
+                    scale(disc, one, plates::SPEED + 12 * layer + 4 * axis, self.speed, ANY);
+                    scale(disc, one, plates::TINT + 12 * layer + 4 * axis, self.tint[axis], PART);
                 }
                 // The more often a picture repeats, the smaller it is.
-                scale(one, plates::SCALE + 4 * layer, 1.0 / self.size, ANY);
-                scale(one, plates::OPACITY + 4 * layer, self.opacity, PART);
+                scale(disc, one, plates::SCALE + 4 * layer, 1.0 / self.size, ANY);
+                scale(disc, one, plates::OPACITY + 4 * layer, self.opacity, PART);
             }
         }
-        elements.len().is_multiple_of(plates::SIZE)
+        disc.len() == elements.len() && elements.len().is_multiple_of(plates::SIZE)
     }
 }
 

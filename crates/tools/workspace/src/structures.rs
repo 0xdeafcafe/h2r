@@ -14,6 +14,8 @@ pub const DESCRIPTORS: u32 = 0x210;
 pub const DESCRIPTOR: usize = 0x44;
 /// A descriptor's reference to its BSP.
 pub const STRUCTURE: usize = 0x10;
+/// `sbsp`: its weather palette and its weather polyhedra.
+pub const WEATHER: [usize; 2] = [0x84, 0x8c];
 /// `sbsp`: the planes its planar fogs end at.
 pub const FOG_PLANES: usize = 0x64;
 
@@ -180,7 +182,7 @@ fn with_metadata(cx: &Cx<'_>, own: &[u8], base: u32) -> Result<Vec<u8>, String> 
     let past = |field: usize| -> Result<bool, String> {
         Ok(word(own, field)? > 0 && u64::from(word(own, field + 4)?) >= end)
     };
-    let past = past(CACHE_BLOCK)? || past(FOG_PLANES)? || first_moved(own, base).is_some();
+    let past = past(CACHE_BLOCK)? || past(FOG_PLANES)? || past(WEATHER[0])? || past(WEATHER[1])? || first_moved(own, base).is_some();
     let pin = cx.set.pinned.as_ref().filter(|_| past);
     for (at, bytes) in pin.iter().flat_map(|p| &p.unowned) {
         let Some(from) = at.checked_sub(base).map(|n| n as usize).filter(|n| *n >= own.len()) else {

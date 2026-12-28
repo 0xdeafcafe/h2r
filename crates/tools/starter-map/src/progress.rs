@@ -10,7 +10,7 @@ use content_kit::stage::timing;
 pub(crate) const DISC: &str = "disc";
 /// Drawing the map's own sky, and cutting its pieces.
 pub(crate) const SKY: &str = "sky";
-/// Laying the clouds with depth.
+/// Laying the clouds with depth, and what falls.
 pub(crate) const CLOUDS: &str = "clouds";
 /// Placing the spawns and what the pieces bring.
 pub(crate) const PLACE: &str = "placements";

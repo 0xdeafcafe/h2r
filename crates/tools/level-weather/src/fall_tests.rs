@@ -58,7 +58,7 @@ fn a_document_as_it_starts_keeps_the_tags_numbers() {
     assert_eq!((f.opacity, f.speed, f.size, f.blows, f.gusts), (1.0, 1.0, 1.0, 1.0, 1.0));
     let was = floats(drops::SIZE, &[(0x18, 4.0), (0x24, 0.005), (0x28, 0.007), (0x70, 0.03), (0x74, 0.05), (0x78, 0.5)]);
     let mut now = was.clone();
-    assert!(f.drops(&mut now));
+    assert!(f.drops(&was, &mut now));
     assert_eq!(now, was);
 }
 
@@ -74,11 +74,13 @@ fn speed_size_wind_and_colour_go_into_the_tag() {
     let (f, _) = falling(&sky, 12.0, [0.5, 0.4, 0.0]);
     let f = f.unwrap();
     let mut root = floats(root::SIZE, &[(0x14, 1.0), (0x28, 3.0), (0x54, 2.0)]);
-    assert!(f.blow(&mut root));
+    let disc = root.clone();
+    assert!(f.blow(&disc, &mut root) && f.blow(&disc, &mut root), "twice is once");
     assert!(float(&root, 0x14).abs() < 1e-6 && (float(&root, 0x18) - 1.0).abs() < 1e-6, "it blows west");
     assert_eq!([0x24, 0x28, 0x54].map(|at| float(&root, at)), [9.0, 9.0, 0.0], "even, three times as strong");
     let mut plate = floats(plates::SIZE, &[(0x2c, -7.0), (0x48, 0.3), (0x88, 0.5), (0x98, 0.8), (0x9c, 0.8), (0xa0, 0.8)]);
-    assert!(f.plates(&mut plate));
+    let disc = plate.clone();
+    assert!(f.plates(&disc, &mut plate) && f.plates(&disc, &mut plate));
     assert_eq!([0x2c, 0x48, 0x88].map(|at| float(&plate, at)), [-14.0, 0.15, 0.5]);
     assert_eq!(float(&plate, 0x98), 0.4);
     assert!(float(&plate, 0xa0) > 0.0, "it never goes out");
@@ -90,5 +92,5 @@ fn speed_size_wind_and_colour_go_into_the_tag() {
 #[test]
 fn a_tag_cut_short_is_not_written() {
     let f = one(&raining(0.5));
-    assert!(!f.blow(&mut [0; 8]) && !f.drops(&mut [0; 0x90]) && !f.plates(&mut [0; 0x90]));
+    assert!(!f.blow(&[0; 0xb0], &mut [0; 8]) && !f.drops(&[0; 0x90], &mut [0; 0x90]) && !f.plates(&[0; 0x3a8], &mut [0; 0x90]));
 }

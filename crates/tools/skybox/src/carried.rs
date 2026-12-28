@@ -1,6 +1,7 @@
 //! Tags on their way from one map to another: what they reach and every byte
 //! they name, held so that a map can be built with no other open.
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 use map::{FourCC, TagGroup};
@@ -99,6 +100,11 @@ impl Carried {
     pub fn source(&self) -> impl TagSource + '_ {
         Taken(self)
     }
+
+    /// The same of it whole, for what must outlive it.
+    pub fn into_source(self) -> impl TagSource + 'static {
+        Taken(self)
+    }
 }
 
 /// Clears where a bitmap's small pictures are in its own map's one region of
@@ -122,23 +128,23 @@ fn leave_low_detail(tree: &mut Tree) {
     }
 }
 
-struct Taken<'a>(&'a Carried);
+struct Taken<C>(C);
 
-impl TagSource for Taken<'_> {
+impl<C: Borrow<Carried>> TagSource for Taken<C> {
     fn keys(&self) -> Vec<TagKey> {
-        self.0.tags.keys().cloned().collect()
+        self.0.borrow().tags.keys().cloned().collect()
     }
 
     fn read(&mut self, key: &TagKey) -> tags::repo::Result<Option<LooseTag>> {
-        Ok(self.0.tags.get(key).cloned())
+        Ok(self.0.borrow().tags.get(key).cloned())
     }
 
     fn raw(&mut self, raw: &RawRes) -> tags::repo::Result<Vec<u8>> {
-        let bytes = self.0.raws.get(&raw.hash).cloned();
+        let bytes = self.0.borrow().raws.get(&raw.hash).cloned();
         bytes.ok_or_else(|| Error::Invalid(format!("raw resource {} was not taken along", tags::repo::hex(&raw.hash))))
     }
 
     fn groups(&self) -> Vec<TagGroup> {
-        self.0.groups.clone()
+        self.0.borrow().groups.clone()
     }
 }

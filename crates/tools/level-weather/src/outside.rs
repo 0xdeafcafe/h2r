@@ -14,11 +14,33 @@
 /// A surface of the level's collision that rain would stop at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Face {
-    /// Its corners in order. A surface is flat and bulges nowhere inwards.
-    pub ring: Vec<[f32; 3]>,
+    /// Its corners, counter-clockwise seen from the side it faces. A surface
+    /// is flat and bulges nowhere inwards.
+    ring: Vec<[f32; 3]>,
     /// The height of its normal: over 0 for a floor and the top of a roof,
     /// under 0 for a ceiling.
-    pub up: f32,
+    up: f32,
+}
+
+impl Face {
+    /// The surface that faces the way its corners go round it.
+    pub fn of(ring: Vec<[f32; 3]>) -> Face {
+        let up = normal(&ring).map_or(0.0, |n| n[2]);
+        Face { ring, up }
+    }
+
+    /// The surface that faces along `way`, its corners either way round.
+    pub fn new(mut ring: Vec<[f32; 3]>, way: [f32; 3]) -> Face {
+        if normal(&ring).is_some_and(|n| n[0] * way[0] + n[1] * way[1] + n[2] * way[2] < 0.0) {
+            ring.reverse();
+        }
+        Face::of(ring)
+    }
+
+    /// It moved and turned.
+    pub fn placed(&self, to: impl Fn([f32; 3]) -> [f32; 3]) -> Face {
+        Face::of(self.ring.iter().map(|&p| to(p)).collect())
+    }
 }
 
 /// A room of the level, as its structure has it.
@@ -103,7 +125,7 @@ impl Level {
     fn hits(&self, faces: &[Face]) -> Vec<Vec<(f32, bool)>> {
         let mut out = vec![Vec::new(); self.size[0] * self.size[1]];
         for face in faces.iter().filter(|f| f.up.abs() > WALL) {
-            let Some((normal, d)) = plane(&face.ring) else { continue };
+            let (Some(n), Some(on)) = (normal(&face.ring), face.ring.first()) else { continue };
             let side = |axis: usize| {
                 let of = face.ring.iter().map(|p| p[axis]);
                 let (lo, hi) = of.fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
@@ -113,10 +135,11 @@ impl Level {
             };
             for j in side(1) {
                 for i in side(0) {
-                    let n = j * self.size[0] + i;
-                    let at = self.at(n);
+                    let point = j * self.size[0] + i;
+                    let at = self.at(point);
                     if inside(&face.ring, at) {
-                        out[n].push(((d - normal[0] * at[0] - normal[1] * at[1]) / normal[2], face.up > 0.0));
+                        let z = on[2] - (n[0] * (at[0] - on[0]) + n[1] * (at[1] - on[1])) / n[2];
+                        out[point].push((z, face.up > 0.0));
                     }
                 }
             }
@@ -178,8 +201,8 @@ impl Level {
     }
 }
 
-/// The plane of a ring: its normal and how far along it it is.
-fn plane(ring: &[[f32; 3]]) -> Option<([f32; 3], f32)> {
+/// The normal of a ring that goes round it counter-clockwise.
+fn normal(ring: &[[f32; 3]]) -> Option<[f32; 3]> {
     let first = *ring.first()?;
     let mut n = [0.0f32; 3];
     // About its first corner, so a ring far off loses nothing.
@@ -192,11 +215,7 @@ fn plane(ring: &[[f32; 3]]) -> Option<([f32; 3], f32)> {
         }
     }
     let long = n.iter().map(|v| v * v).sum::<f32>().sqrt();
-    if !(long > 1e-9) || (n[2] / long).abs() <= WALL / 2.0 {
-        return None;
-    }
-    let n = n.map(|v| v / long);
-    Some((n, n[0] * first[0] + n[1] * first[1] + n[2] * first[2]))
+    (long > 1e-9).then(|| n.map(|v| v / long))
 }
 
 /// Whether a place is over or under a ring, whichever way round it goes.

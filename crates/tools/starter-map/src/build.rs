@@ -641,6 +641,7 @@ pub fn build_over_with(
 
     let (bytes, fog_notes) = crate::fog::lay(bytes, template, &req.name, &scenario)?;
     let bytes = crate::sky::lay_clouds(bytes, template, &req.name)?;
+    let (bytes, weather_notes) = crate::sky::lay_weather(bytes, template, &req.name)?;
 
     // The pictures of its ground are the disc's, and its mesh may be.
     let of_the_disc = template.land.is_some() || mesh.is_some_and(|m| m.of_the_disc);
@@ -671,6 +672,7 @@ pub fn build_over_with(
             let mut notes = placed.notes;
             notes.extend(mesh_notes);
             notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| format!("sky: {n}"))));
+            notes.extend(weather_notes);
             notes.extend(fog_notes);
             notes
         },
@@ -1408,6 +1410,7 @@ fn rebuild<D: Disc>(
     let of_the_disc = !structures.is_empty() || template.land.is_some() || mesh_is;
     let (floor_bytes, fog_notes) = crate::fog::lay(floor.bytes, &template, name, &base.scenario.path)?;
     let floor_bytes = crate::sky::lay_clouds(floor_bytes, &template, name)?;
+    let (floor_bytes, weather_notes) = crate::sky::lay_weather(floor_bytes, &template, name)?;
     let floor_bytes = if of_the_disc { placed::marked(&floor_bytes)? } else { floor_bytes };
 
     timing::starts(progress::PLACE);
@@ -1472,7 +1475,7 @@ fn rebuild<D: Disc>(
         }
         let again = ["sky: ", "ground: ", crate::fog::SAID];
         notes.retain(|n| !n.as_str().is_some_and(|n| again.iter().any(|a| n.starts_with(a))));
-        notes.extend(fog_notes.into_iter().map(serde_json::Value::from));
+        notes.extend(weather_notes.into_iter().chain(fog_notes).map(serde_json::Value::from));
         notes.extend(ground.map(|g| serde_json::Value::from(g.note())));
         notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| serde_json::Value::from(format!("sky: {n}")))));
     }

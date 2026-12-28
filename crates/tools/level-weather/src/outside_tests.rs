@@ -6,7 +6,7 @@ pub(crate) fn flat([x0, x1, y0, y1]: [f32; 4], z: f32, up: bool) -> Face {
     if !up {
         ring.reverse();
     }
-    Face { ring, up: if up { 1.0 } else { -1.0 } }
+    Face::of(ring)
 }
 
 /// A slab: its top and its underside.
@@ -61,4 +61,14 @@ fn a_room_with_a_sky_and_a_roof_is_inside() {
 fn a_level_with_no_sky_has_nothing_outside() {
     let level = Level::new(&[flat(GROUND, 0.0, true)], &[Cluster { bounds: FIELD, sky: false }]);
     assert_eq!((level.outside(), level.dry(&[]).places.len()), (vec![false], 0));
+}
+
+#[test]
+fn a_surface_faces_the_way_it_is_said_to() {
+    let ring = vec![[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0]];
+    let back: Vec<_> = ring.iter().rev().copied().collect();
+    assert_eq!(Face::new(back, [0.0, 0.0, 1.0]), Face::new(ring.clone(), [0.0, 0.0, 1.0]));
+    assert_eq!(Face::new(ring.clone(), [0.0, 0.0, -1.0]).up, -1.0);
+    // Turned over about x.
+    assert_eq!(Face::of(ring).placed(|[x, y, z]| [x, -y, -z]).up, -1.0);
 }

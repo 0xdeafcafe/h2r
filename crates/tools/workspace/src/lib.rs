@@ -182,6 +182,7 @@ pub mod stored_colours;
 mod fog_item;
 mod baked_light;
 mod skybox_item;
+mod weather;
 pub mod stored_picture;
 mod plants_item;
 mod structure_edit;
@@ -295,6 +296,7 @@ pub use delta::{image, unimage};
 pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, hex_bytes, hex_text, parse_edits};
 pub use firefight_sets::sets as wave_sets;
 pub use fog_item::{lay_clouds, lay_fog};
+pub use weather::{falling, lay_weather, weather_source};
 pub use game::{
     CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,
     read_loose,

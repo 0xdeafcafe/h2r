@@ -33,7 +33,7 @@ fn a_roof_is_one_box_from_the_floor_to_its_underside() {
 #[test]
 fn a_sloped_roof_is_dry_all_the_way_up() {
     let ring = vec![[-6.0, -6.0, 2.0], [6.0, -6.0, 6.0], [6.0, 6.0, 6.0], [-6.0, 6.0, 2.0]];
-    let dry = field([Face { ring, up: -1.0 }]).dry(&[]);
+    let dry = field([Face::new(ring, [0.0, 0.0, -1.0])]).dry(&[]);
     for k in 0..=20 {
         let x = -5.9 + 11.8 * k as f32 / 20.0;
         let under = 4.0 + x / 3.0 - 0.05;
