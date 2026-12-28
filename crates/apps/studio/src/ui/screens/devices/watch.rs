@@ -1,7 +1,4 @@
-//! The pane at the right: the game that runs on the device. Its picture,
-//! pause, step and stop, how long its frames take and what memory it has,
-//! and its log. With nothing running it says what comes here, and how the
-//! last game there ended.
+//! The game's picture and transport in the document, its log below.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -26,11 +23,9 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, fill, text};
 use crate::ui::shell::Cx;
 
-/// How tall the chart of frame times and the plot of memory are, and the
-/// least the log keeps under them: with less room they are a line of words.
+/// Height of the two histories below the picture.
 const CHART: f32 = 48.0;
 const PLOT: f32 = 64.0;
-const LOG: f32 = 160.0;
 /// The least the log's search is wide.
 const SEARCH: f32 = 120.0;
 /// A frame at 60 a second, and at 30.
@@ -93,21 +88,10 @@ impl Devices {
     }
 
     /// Nothing runs there: what will be here, and how the last game ended.
-    fn quiet(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
+    pub(super) fn quiet(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let hub = &cx.app.devices;
-        let on_its_way = hub.under_way(&device.id).is_some();
-        let crash = hub.board.crashes(&device.id).first().map(|c| (c.what.clone(), c.at.map(told::ago)));
-        let foot = if crash.is_some() { 3.0 * size::ROW + size::BUTTON + 3.0 * space::EDGE } else { 0.0 };
-        let (words, hint) = if on_its_way {
-            (format!("It is on its way to {}", device.name), "Its picture comes when the game answers")
-        } else {
-            (format!("Nothing runs on {}", device.name), "Its picture, log, frame times and memory show here while it does")
-        };
-        feedback::empty(ui, "device-watch-quiet", Icon::Play, &words, hint, None, [cx.room[0], cx.room[1] - foot]);
-        let Some((what, when)) = crash else { return };
-        end_at(ui, [x, y + cx.room[1] - foot]);
+        let Some((what, when)) = hub.board.crashes(&device.id).first().map(|c| (c.what.clone(), c.at.map(told::ago))) else { return };
         let when = when.map(|w| format!(", {w}")).unwrap_or_default();
         said(ui, Some(feedback::Level::Warning), &format!("The last game there ended by itself{when}. {}.", what.trim_end_matches('.')));
         let at = ui.cursor_screen_pos();
@@ -122,13 +106,11 @@ impl Devices {
         let [width, height] = cx.room;
         let top = ui.cursor_screen_pos()[1];
         self.acts(cx, device, live, width);
-        // The picture has the shape it comes in, and at most half the pane.
-        let [w, h] = live.shot.size.map(|v| v.max(1) as f32);
-        let shape = if live.shot.size[0] == 0 { 9.0 / 16.0 } else { h / w };
-        let tall = (width * shape).min(height * 0.5).round();
-        self.picture(cx, live, [width, tall]);
-        let left = top + height - ui.cursor_screen_pos()[1];
-        if left >= CHART + PLOT + 2.0 * size::ROW + LOG {
+        let room = top + height - ui.cursor_screen_pos()[1] - size::ROW;
+        let charts = width >= 440.0 && room > 180.0;
+        let reserve = if charts { size::ROW + PLOT + space::ICON } else { size::ROW * 2.0 };
+        self.picture(cx, live, [width, (room - reserve).max(1.0)]);
+        if charts {
             times(ui, live, width);
         } else {
             for words in [frames_words(live), memory_words(live)] {
@@ -137,8 +119,13 @@ impl Devices {
                 end_at(ui, [x, y + size::ROW]);
             }
         }
-        let left = top + height - ui.cursor_screen_pos()[1];
-        self.game_log(cx, live, [width, left]);
+    }
+
+    pub(super) fn log_of_game(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(id) = cx.app.devices.shown().map(|d| d.id.clone()) else { return };
+        let Some(live) = held(&mut cx.app.devices.board, &id) else { return };
+        self.game_log(cx, &live, cx.room);
+        give_back(&mut cx.app.devices.board, live);
     }
 
     /// Pause, step, stop and the debugger.
@@ -147,7 +134,8 @@ impl Devices {
         let mut ask = None;
         let id = || device.id.clone();
         let debugger = Button::new("device-debugger", "Open in the debugger", "Stops the game at the next place the debugger holds it, with the code of the game beside it");
-        let running = if live.paused { "Paused".to_owned() } else { format!("Running for {}", told::clock(live.for_s)) };
+        let state = if live.paused { "Paused" } else { "Running" };
+        let running = format!("{state} {} · {}", told::clock(live.for_s), live.plays);
         bar::pane_tools(ui, width, debugger.natural(ui) + space::ICON, |end| match end {
             End::Left => {
                 let (icon, words, does) = if live.paused {
@@ -288,7 +276,7 @@ fn give_back(board: &mut Board, mut drawn: Live) {
 fn times(ui: &Ui, live: &Live, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = crate::theme::paint();
-    let room = width - 2.0 * space::EDGE;
+    let room = width * 0.5 - 2.0 * space::EDGE;
     text(ui, &dl, x + space::EDGE, y, size::ROW, room, t::LABEL, &frames_words(live));
     ui.set_cursor_screen_pos([x + space::EDGE, y + size::ROW]);
     let bars: Vec<Bar> = live.frame_ms.iter().enumerate().map(|(n, ms)| Bar { id: n as u64, value: *ms, marked: false, gap: false }).collect();
@@ -296,7 +284,8 @@ fn times(ui: &Ui, live: &Live, width: f32) {
     let does = "How long a frame took, a bar a second. A line is that many frames a second. The bars can't be picked";
     let top = live.frame_ms.iter().copied().fold(THIRTY * 1.2, f32::max).min(100.0);
     Chart { id: "device-frames", name: "Frame times", does, bars: &bars, rules: &rules, top, colour: t::ACCENT, picks: false }.show(ui, [room, CHART], None);
-    let y = y + size::ROW + CHART + space::ICON;
+    let left = x;
+    let x = x + width * 0.5;
     text(ui, &dl, x + space::EDGE, y, size::ROW, room, t::LABEL, &memory_words(live));
     ui.set_cursor_screen_pos([x + space::EDGE, y + size::ROW]);
     let points: Vec<Point> = live.memory_mb.iter().enumerate().map(|(n, mb)| Point { x: n as f32, y: *mb, within: None, marked: false }).collect();
@@ -312,10 +301,10 @@ fn times(ui: &Ui, live: &Live, width: f32) {
         ends: Some([0.0, live.memory_most.unwrap_or(most * 1.2).max(1.0)]),
         value: &|mb| format!("{mb:.0} MB"),
         said: &|n| format!("{:.0} MB, {} s ago", points[n].y, last - n),
-        feet: ["2 min ago", "This second"],
+        feet: ["Earlier", "Latest"],
     };
     plot.show(ui, [room, PLOT], None);
-    end_at(ui, [x, y + size::ROW + PLOT + space::ICON]);
+    end_at(ui, [left, y + size::ROW + PLOT + space::ICON]);
 }
 
 #[cfg(test)]

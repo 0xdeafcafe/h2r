@@ -1,10 +1,8 @@
 //! Tools > Devices (docs/apps/studio/design/devices.md): the devices a person
 //! has, by their own names, and the game on them. The pane at the left lists
 //! them ([`list`]); the document has the one that is picked ([`front`]): the
-//! button that plays there, how far that is, what is on it ([`holds`]) and
-//! Details ([`details`]), or the set-up of another ([`setup`]). The pane at
-//! the right is the game that runs there ([`watch`]) and the times it ended
-//! by itself ([`crashes`]).
+//! button that plays there, its progress, Details or the live game.
+//! At right are the contents and crash reports. The log docks below.
 //!
 //! What is known and what can be asked is the app's (`app::device_hub`),
 //! which the toolbar and `device.*` read and ask too, so a page that is left
@@ -47,7 +45,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How wide the pane of devices starts, and the one of the game.
 const LIST_W: f32 = 264.0;
-const GAME_W: f32 = 400.0;
+const GAME_W: f32 = 344.0;
 /// Round what is not a list in the document.
 const PAD: f32 = 16.0;
 
@@ -244,6 +242,8 @@ impl Devices {
         let picked = nth.and_then(|n| list::ordered(&cx.app.devices.board).nth(n).map(|d| d.id.clone()));
         if let Some(id) = picked {
             self.pick(cx.app, &id);
+        } else if nth == Some(cx.app.devices.board.devices.len()) && cx.studio.play.play.over_lab() {
+            list::other_computer(cx);
         }
         if pressed(Key::A) {
             self.adding = !self.adding;
@@ -284,9 +284,12 @@ impl Screen for Devices {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![
             Pane::new("devices", "Devices", Icon::Device, Place::Left).size(LIST_W),
-            Pane::new("running", "The game on it", Icon::Play, Place::Right).size(GAME_W),
+            Pane::new("running", "What is on it", Icon::Play, Place::Right).size(GAME_W),
             Pane::new("crashes", "Crashes", Icon::Warning, Place::Right).size(GAME_W),
         ];
+        if !self.adding && app.devices.shown().is_some_and(|d| app.devices.board.live(&d.id).is_some()) {
+            panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot));
+        }
         if app.device_build.state != State::Idle {
             panes.push(Pane::new("log", "Command", Icon::Console, Place::Foot));
         }
@@ -297,7 +300,7 @@ impl Screen for Devices {
         match place {
             Place::Left => Some("devices"),
             Place::Right => Some("running"),
-            Place::Foot => Some("log"),
+            Place::Foot => Some("game-log"),
             Place::Below => None,
         }
     }
@@ -317,7 +320,8 @@ impl Screen for Devices {
         self.keys(cx);
         match id {
             "devices" => self.list_pane(cx),
-            "running" => self.watch_pane(cx),
+            "running" => scroll(cx.ui, "##device-contents", cx.room, || self.contents(cx)),
+            "game-log" => self.log_of_game(cx),
             "crashes" => self.crashes_pane(cx),
             _ => self.log_pane(cx),
         }
@@ -360,6 +364,7 @@ impl Screen for Devices {
         let room = cx.room;
         match shown {
             _ if self.adding => scroll(cx.ui, "##device-setup", room, || self.setup_page(cx)),
+            Some(device) if self.watching(cx.app, &device) => self.watch_pane(cx),
             Some(device) => scroll(cx.ui, "##device-front", room, || self.front(cx, &device)),
             None => self.nothing(cx),
         }

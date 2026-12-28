@@ -5,22 +5,18 @@ A person's own devices by name, the game on each, and the one button that plays 
 Code: `crates/apps/studio/src/ui/screens/devices/` (the page), `crates/apps/studio/src/ui/play_on.rs` (the choice beside Play), `crates/apps/studio/src/ui/kit/device.rs` (their pictures), `crates/apps/studio/src/app/device_hub.rs` (`Hub`, `Machine`), `crates/apps/device-play/src/board.rs` (`Board`, `Ask`), `crates/apps/studio/src/api/devices.rs`.
 Tests: `ui::screens::devices`, `app::device_hub`, `api::tests::devices_tests`, `ui::kit::device`.
 
-```text
- | + add  look again
-+--------------+----------------------------------+--------------------+
-| Here         | [photo]  Living Room             | The game on it     |
-| [] Living R. |          Apple TV 4K, tvOS 27.1  | || |> []  Debugger |
-| [] Sam's iPh.|          o On the network        | +----------------+ |
-| [] Quest 3   |          Older than here         | | its picture    | |
-| Not here     | [> Play on Living Room]          | +----------------+ |
-| [] Den Xbox  | Coagulation, Slayer              | 15.4 ms  ||||:|||| |
-|              | v--v--v--(o)-----o-----o         | 1390 MB  ----~---- |
-|              | Coagulation, 54 of 180 MB   58 s | [find] All Info .. |
-| [+ Add a     | What is on it        41 GB left  | 0:03 boot: ready   |
-|    device]   | [ ] Coagulation   Older, 180 MB  | 0:07 net: ...      |
-|              | > Details                        | [Crashes 2]        |
-+--------------+----------------------------------+--------------------+
-```
+| Devices | Game | What is on it |
+|---|---|---|
+| Name, model and connection | Transport, current game and live picture | Play latest, Details and free space |
+| Other computers | Frame times and memory | Maps, packages and saves |
+| Connection | Game log and Command | Crashes |
+
+When the game stops the document shows the device, Play and the stages of
+the last command. Details opens in that space too. The game log has its own
+search and level filter. Switching tabs or hiding a pane leaves the game alone.
+Each stage shows its last measured duration on that device when available.
+Those measurements can come from different runs. The installation date comes
+from the last app the computer actually put there.
 
 **Tools > Devices** opens it, and so do **A console, phone or headset** on Home,
 the box beside Play and `shell.open {page: "devices"}`. It is one page of the
@@ -58,7 +54,9 @@ can't reach devices here.
 ## A device's picture
 
 `kit::device::Model` draws every device, on one lighter plate, since many are
-black. It never draws a device by hand and never shows another model's picture.
+black. A linked computer has a plain frame. Studio never substitutes another
+model's picture. Other computers opens the remote game chooser or the linked
+game. It cannot install a build or change where Play goes.
 
 | Device | Picture |
 |---|---|

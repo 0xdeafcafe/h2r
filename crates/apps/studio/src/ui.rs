@@ -871,6 +871,9 @@ impl Studio {
         if app.front_page() == Page::Link(LinkPage::Guide) {
             return Context::Guide;
         }
+        if app.front_page() == Page::Link(LinkPage::Devices) {
+            return Context::Devices;
+        }
         if screens::games::has_keys(app) {
             return Context::Games;
         }

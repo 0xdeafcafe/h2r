@@ -1,95 +1,266 @@
-//! The pane at the left: every device by the name its owner gave it, whether
-//! it is here, and what it does.
+//! Install targets and their connection. A game on another computer uses
+//! the session chooser and can never become an install or Play target.
+
+use dear_imgui_rs::Ui;
 
 use super::{Devices, PICKS, said};
 use crate::app::device_hub::{Hub, told};
-use crate::devices::{Board, Device, Reach};
-use crate::ui::kit::button::Button;
-use crate::ui::kit::card::Card;
-use crate::ui::kit::device::Model;
-use crate::ui::kit::feedback::{self, Level};
+use crate::app::panel_state::Fix;
+use crate::app::shell::LinkPage;
+use crate::app::Action;
+use crate::device_build::State;
+use crate::devices::{Board, Device, Holds, Met, Need, Reach, Stage};
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::device::{DeviceRow, Model};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::{self, facts};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::{end_at, scroll, tight};
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
-/// How wide a card's picture is.
-const ART: f32 = 52.0;
-/// How tall the line of a run is at a card's foot.
-const BAR: f32 = 3.0;
-
-/// A device nothing can be played on now, whatever is asked of it.
 fn away(device: &Device) -> bool {
     device.never.is_some() || matches!(device.reach, Reach::Away(_))
 }
 
-/// The devices as they are listed: those that are here, then the others.
+/// Keyboard and mouse use the same order, including unavailable devices.
 pub(super) fn ordered(board: &Board) -> impl Iterator<Item = &Device> {
     let (here, others) = (board.devices.iter().filter(|d| !away(d)), board.devices.iter().filter(|d| away(d)));
     here.chain(others)
 }
 
-/// What a card says of its device: what it does, else how it is; and how far
-/// that is.
+fn model(device: &Device) -> &str {
+    if device.model.is_empty() { device.kind.words() } else { &device.model }
+}
+
+fn connection(reach: Reach) -> String {
+    match reach {
+        Reach::Usb => "USB".into(),
+        Reach::Network => "Network".into(),
+        _ => told::reach(reach),
+    }
+}
+
 fn says(hub: &Hub, device: &Device) -> (String, Option<f32>) {
     match (hub.board.run(&device.id), hub.board.live(&device.id)) {
-        (Some(run), _) if run.failed() => ("It did not get there".to_owned(), None),
+        (Some(run), _) if run.failed() => ("Couldn't start".into(), None),
         (Some(run), _) => (told::doing(run), Some(told::share(run))),
-        (_, Some(live)) if live.paused => ("Paused".to_owned(), None),
+        (_, Some(live)) if live.paused => (format!("Paused at {}", told::clock(live.for_s)), None),
+        (_, Some(live)) if !live.plays.is_empty() => (format!("Playing {}", live.plays), None),
         (_, Some(live)) => (format!("Running for {}", told::clock(live.for_s)), None),
-        _ => (told::line(device), None),
+        _ if device.never.is_some() => ("Unavailable".into(), None),
+        _ => (connection(device.reach), None),
     }
+}
+
+fn numbered(tip: Tip<'_>, n: usize) -> Tip<'_> {
+    match PICKS.get(n) {
+        Some((_, key)) => tip.key(Bound::Own(key)),
+        None => tip,
+    }
+}
+
+/// A lost session retains its address. Never open a local game in its place.
+pub(super) fn other_computer(cx: &mut Cx<'_, '_>) {
+    let play = &cx.studio.play.play;
+    if play.is_paired() && play.over_lab() {
+        cx.actions.push(Action::OpenPage(LinkPage::Objects.key().into()));
+    } else {
+        cx.studio.run_fix(cx.ui, cx.app, Fix::PairGame, cx.actions);
+    }
+}
+
+fn computers(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let play = &cx.studio.play.play;
+    row::group(ui, "Other computers");
+    if let Some(agent_proto::Endpoint::Lab { host, target, .. }) = play.endpoint() {
+        let status = if !play.is_paired() { "Not connected" } else if play.lab_read_only() { "Connected, read only" } else { "Connected" };
+        let does = if play.is_paired() { "Opens the running game on this computer" } else { "Opens the game chooser to reconnect" };
+        let row = DeviceRow {
+            id: "devices-computer",
+            tip: numbered(Tip::new(host, does), cx.app.devices.board.devices.len()),
+            picture: None,
+            model: if target == "player" { "Player's game" } else { "Lab game" },
+            status,
+            selected: false,
+            away: !play.is_paired(),
+            progress: None,
+        };
+        if row.show(ui, &cx.studio.fonts, cx.focused).clicked {
+            other_computer(cx);
+        }
+    } else {
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let does = "Opens the game menu to pair a game on another Mac, or disconnect the current game";
+        let words = if play.is_paired() { "Manage connection…" } else { "Choose a game…" };
+        if Button::new("devices-choose-game", words, does).show(ui) {
+            other_computer(cx);
+        }
+        end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+    }
+}
+
+enum Pick {
+    Show,
+    Play,
+    Stop,
+    Details,
+}
+
+fn commands(ui: &Ui, hub: &Hub, device: &Device) -> Option<Pick> {
+    let off = hub.play_off(device);
+    if MenuRow::new("device-menu-play", "Play latest")
+        .does("Builds changes, sends missing files and starts this device's game")
+        .icon(Icon::Play)
+        .key(Bound::Own("P"))
+        .off(off.as_deref())
+        .show(ui)
+    {
+        return Some(Pick::Play);
+    }
+    let busy = hub.under_way(&device.id).is_some() || hub.board.live(&device.id).is_some();
+    if MenuRow::new("device-menu-stop", "Stop")
+        .does("Stops the game or its installation on this device")
+        .icon(Icon::Stop)
+        .key(Bound::Own("S"))
+        .off((!busy).then_some("Nothing is running on this device"))
+        .show(ui)
+    {
+        return Some(Pick::Stop);
+    }
+    menu::rule(ui);
+    MenuRow::new("device-menu-details", "Details…")
+        .does("Shows or hides the build and install options for this device")
+        .key(Bound::Own("D"))
+        .show(ui)
+        .then_some(Pick::Details)
 }
 
 impl Devices {
     pub(super) fn list_pane(&mut self, cx: &mut Cx<'_, '_>) {
-        let room = cx.room;
-        scroll(cx.ui, "##devices-list", room, || {
-            self.cards(cx);
-            self.blind(cx);
+        let [w, h] = cx.room;
+        let has_connection = if self.adding { cx.app.devices.board.set_up.is_some() } else { cx.app.devices.shown().is_some() };
+        let height = if has_connection { (h * 0.56).round() } else { h };
+        scroll(cx.ui, "##devices-list", [w, height], || {
             self.add(cx);
+            self.cards(cx);
+            computers(cx);
+            self.blind(cx);
         });
+        if has_connection {
+            scroll(cx.ui, "##devices-connection", [w, 0.0], || self.connection(cx));
+        }
     }
 
     fn cards(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let hub = &cx.app.devices;
-        let shown = hub.shown().map(|d| d.id.as_str()).filter(|_| !self.adding);
-        let width = ui.content_region_avail()[0] - 2.0 * space::ICON;
-        let (mut group, mut picked) = ("", None);
+        let shown = if self.adding {
+            hub.board.set_up.as_ref().and_then(|setup| setup.device.as_deref())
+        } else {
+            hub.shown().map(|d| d.id.as_str())
+        };
+        let here = hub.board.devices.iter().filter(|d| !away(d)).count();
+        let mut picked = None;
         for (n, device) in ordered(&hub.board).enumerate() {
-            let of = if away(device) { "Not here" } else { "Here" };
-            if of != group {
-                row::group(ui, of);
-                group = of;
+            if n == here {
+                row::group(ui, &format!("Not here   {}", hub.board.devices.len() - here));
+            } else if n == 0 {
+                row::group(ui, &format!("Devices here   {here}"));
             }
-            let (note, share) = says(hub, device);
-            let does = format!("{}. {}. {}", told::model(device), told::reach(device.reach), told::holds(&device.holds));
-            let mut tip = Tip::new(&device.name, &does);
-            if let Some((_, key)) = PICKS.get(n) {
-                tip = tip.key(Bound::Own(key));
-            }
+            let (status, progress) = says(hub, device);
+            let note = format!("{}. {}. {}. {}", told::model(device), told::reach(device.reach), told::holds(&device.holds), status);
+            let tip = Tip::new(&device.name, "Shows the game and files on this device").note(&note);
             let id = format!("device-{}", device.id);
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::ICON, y]);
-            let card = Card { id: &id, tip, note: &note, picture: None, icon: Icon::Device, selected: shown == Some(device.id.as_str()), off: None };
-            let bright = if away(device) { 0.55 } else { 1.0 };
-            let model = Model::new(device.kind, &device.code);
-            let on = card.drawn(ui, width, ART, |at, [w, h]| model.plate(ui, &cx.studio.fonts, [at[0] - w * 0.5, at[1] - h * 0.5], [w, h], bright));
-            if let Some(share) = share {
-                ui.set_cursor_screen_pos([on.min[0], on.max[1] - BAR]);
-                feedback::progress(ui, width, Some(share));
-            }
-            end_at(ui, [x, on.max[1] + space::ICON]);
+            let row = DeviceRow {
+                id: &id,
+                tip: numbered(tip, n),
+                picture: Some(Model::new(device.kind, &device.code)),
+                model: model(device),
+                status: &status,
+                selected: shown == Some(device.id.as_str()),
+                away: away(device),
+                progress,
+            };
+            let on = row.show(ui, &cx.studio.fonts, cx.focused);
             if on.clicked {
-                picked = Some(device.id.clone());
+                picked = Some((device.clone(), Pick::Show));
+            }
+            if let Some(_menu) = menu::context(ui, &id, &on)
+                && let Some(action) = commands(ui, hub, device)
+            {
+                picked = Some((device.clone(), action));
             }
         }
-        if let Some(id) = picked {
-            self.pick(cx.app, &id);
+        if let Some((device, action)) = picked {
+            self.pick(cx.app, &device.id);
+            match action {
+                Pick::Show => {}
+                Pick::Play => self.play(cx.app, &device),
+                Pick::Stop => self.stop(cx.app, &device),
+                Pick::Details => self.details.toggle(),
+            }
         }
+    }
+
+    fn connection(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let hub = &cx.app.devices;
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        ui.group(|| {
+            words::group_header(ui, "Connection");
+            if self.adding {
+                if let Some(setup) = &hub.board.set_up {
+                    let device = setup.device.as_deref().and_then(|id| hub.board.device(id));
+                    words::body(ui, device.map_or(setup.kind.words(), |d| d.name.as_str()));
+                    if let Some(device) = device {
+                        facts_of(ui, device);
+                    }
+                    // Use the check's outcome only. Its text may be private.
+                    for (need, met) in &setup.needs {
+                        let label = match need {
+                            Need::Trust => "Trusted",
+                            Need::DeveloperMode => "Developer Mode",
+                            Need::Connect if device.is_none() => "Connected",
+                            Need::Signing => "Team chosen",
+                            _ => continue,
+                        };
+                        let value = match met {
+                            Met::Looking | Met::Doing(_) => "Checking",
+                            Met::Yes(_) => "Yes",
+                            Met::No => "No",
+                            Met::Unseen => "Not confirmed",
+                            Met::Never(_) => "Unavailable",
+                        };
+                        facts::kv(ui, label, value);
+                    }
+                }
+            } else if let Some(device) = hub.shown() {
+                words::body(ui, &device.name);
+                facts_of(ui, device);
+                previous_times(ui, &hub.board, &device.id);
+            }
+        });
+        if self.adding {
+            return;
+        }
+        ui.set_cursor_screen_pos([x + space::EDGE, ui.cursor_screen_pos()[1]]);
+        bar::action_group(ui, |bar| {
+            if bar.show(Button::new("devices-details", "Details…", "Shows or hides build and install options").key(Bound::Own("D"))) {
+                self.details.toggle();
+            }
+            let off = (cx.app.device_build.state == State::Idle).then_some("Run a command in Details to see its output");
+            if bar.show(Button::new("devices-command", "Command", "Shows what the last build command said").off(off)) {
+                cx.show_pane("log");
+            }
+        });
     }
 
     /// The devices that can't be found, and what would find them.
@@ -114,23 +285,71 @@ impl Devices {
 
     fn add(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let half = cx.app.devices.board.set_up.as_ref().filter(|s| s.device.is_none()).map(|s| s.kind.words());
-        let words = half.map_or_else(|| "Add a device".to_owned(), |kind| format!("Go on with the {kind}"));
-        let does = "Shows how a phone, an Apple TV, a Quest or an Xbox is set up, step by step";
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
-        let width = ui.content_region_avail()[0] - space::ICON;
-        if Button::new("devices-add", &words, does).icon(Icon::Add).key(Bound::Own("A")).width(width).show(ui) {
-            self.adding = true;
+        let words = if self.adding { "Back to devices" } else { "Add a device…" };
+        let does = if self.adding { "Leaves setup for later" } else { "Shows how to set up a device, one step at a time" };
+        let off = if cx.app.devices.has_machine() { cx.app.devices.board.looks.then_some("Looking for devices") } else { Some("Device discovery is unavailable here") };
+        if Tool::new("devices-look", Icon::Refresh, "Look again", "Looks for devices on cables and the network").key(Bound::Own("R")).off(off).show(ui) {
+            self.look(cx.app);
+        }
+        bar::next(ui);
+        let width = (ui.content_region_avail()[0] - space::ICON).max(1.0);
+        if Button::new("devices-add", words, does).icon(Icon::Add).key(Bound::Own("A")).width(width).show(ui) {
+            self.adding = !self.adding;
         }
         end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+    }
+}
+
+fn facts_of(ui: &Ui, device: &Device) {
+    tight(ui, || {
+        facts::kv(ui, "Model", model(device));
+        if !device.os.is_empty() {
+            facts::kv(ui, "System", &device.os);
+        }
+        facts::kv(ui, "Connection", &connection(device.reach));
+        let game = match &device.holds {
+            Holds::Unknown => "Not checked",
+            Holds::Nothing => "Not installed",
+            Holds::Game { current: true, .. } => "Up to date",
+            Holds::Game { .. } => "Older than here",
+        };
+        facts::kv(ui, "Game", game);
+        if let Holds::Game { at: Some(at), .. } = &device.holds {
+            facts::kv(ui, "Last install", &told::ago(*at));
+        }
+    });
+}
+
+/// A step remembers the last time it ran, which need not have been on the
+/// last successful install. Only total a group if every step was measured.
+fn previous_times(ui: &Ui, board: &Board, id: &str) {
+    let seconds = |stage| {
+        let kept = board.timings.get(id).and_then(|times| times.iter().find(|(of, _)| *of == stage).map(|(_, time)| *time));
+        kept.or_else(|| board.run(id)?.steps.iter().find(|step| step.stage == stage)?.last_s)
+    };
+    let others: Option<f32> = Stage::ALL.into_iter().filter(|stage| !matches!(stage, Stage::Build | Stage::Install)).map(seconds).sum();
+    let rows = [("Build", seconds(Stage::Build)), ("Install", seconds(Stage::Install)), ("Other steps", others)];
+    if rows.iter().any(|(_, time)| time.is_some()) {
+        words::group_header(ui, "Previous timings");
+        tight(ui, || {
+            for (name, time) in rows {
+                if let Some(s) = time {
+                    facts::kv(ui, name, &format!("{s:.1} s"));
+                }
+            }
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::tests::state;
     use crate::app::device_hub::stand_in;
+    use crate::devices::Ask;
+    use crate::script::{Button as Mouse, Step};
 
     #[test]
     fn those_that_are_here_come_first() {
@@ -139,5 +358,18 @@ mod tests {
         assert_eq!(names.len(), board.devices.len());
         assert_eq!(names.last(), Some(&"xbox"), "the one that is away");
         assert_eq!(names.first(), Some(&"tv"));
+    }
+
+    #[test]
+    fn a_device_menu_plays_on_its_own_device() {
+        state("list-menu", stand_in::board, |h, app, asked| {
+            h.step(app, &Step::Click("###device-phone".into(), Mouse::Right)).unwrap();
+            h.step(app, &Step::Click("###menu-device-menu-play".into(), Mouse::Left)).unwrap();
+            h.frames(app, 2).unwrap();
+            assert_eq!(app.devices.picked.as_deref(), Some("phone"));
+            assert!(asked.borrow().iter().any(|ask| matches!(ask, Ask::Play { device, .. } if device == "phone")));
+            assert!(app.devices.board.run("phone").is_some());
+            assert!(h.scene.find("###device-stop-run").is_ok());
+        });
     }
 }

@@ -149,9 +149,9 @@ pub const GATED: &[Gated] = &[
         instead: "none",
     },
     Gated {
-        name: "The game on a phone, a television, a headset or an Xbox",
-        why: "a page cannot build and sign a program, install one or find the devices near you",
-        instead: "h2studio has it under Tools > Devices",
+        name: "Devices",
+        why: "the browser cannot pair your devices, sign the game or install it",
+        instead: "open Tools > Devices in the desktop app to set up a device, send the game and see its picture and log",
     },
     Gated {
         name: "VR",
@@ -236,7 +236,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
     find(match page {
         LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler => "What a running game is doing",
         LinkPage::Vr => "VR",
-        LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
+        LinkPage::Devices => "Devices",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
         LinkPage::Make => "Make pictures, materials and sounds",

@@ -30,7 +30,7 @@ use crate::ui::shell::Cx;
 pub(super) struct Details {
     /// Why the last thing done here failed.
     pub(super) error: Option<String>,
-    open: bool,
+    pub(super) open: bool,
     /// The next frame scrolls to who signs the game.
     to_signing: bool,
     /// The kind whose choices are held here.

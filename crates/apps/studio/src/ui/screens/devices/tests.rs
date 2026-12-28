@@ -45,7 +45,7 @@ fn page(h: &mut Headless, temp: &crate::app::map_cards_tests::Temp) -> App {
 
 /// The page with `board`, at each of [`SIZES`]: `then` uses it, and what it
 /// leaves is captured.
-fn state(name: &str, board: impl Fn() -> Board, then: impl Fn(&mut Headless, &mut App, &Rc<RefCell<Vec<Ask>>>)) {
+pub(super) fn state(name: &str, board: impl Fn() -> Board, then: impl Fn(&mut Headless, &mut App, &Rc<RefCell<Vec<Ask>>>)) {
     let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     for size in SIZES {
         let Ok(mut h) = Headless::new(size, 1.0) else { return };
@@ -67,13 +67,14 @@ fn on(app: &mut App, id: &str) {
 
 /// Scrolls the document until `label` is in it, and presses it.
 fn press(h: &mut Headless, app: &mut App, label: &str) {
+    let window = if label.contains("device-item") || label.contains("device-remove") { "win:##device-contents" } else { "win:##device-front" };
     for _ in 0..40 {
-        let ([_, top, _, foot], _) = h.scene.find("win:##device-front").unwrap();
+        let ([_, top, _, foot], _) = h.scene.find(window).unwrap();
         let ([_, a, _, b], _) = h.scene.find(label).unwrap();
         if a >= top && b <= foot {
             return h.step(app, &click(label)).unwrap();
         }
-        h.step(app, &Step::Move("win:##device-front".into())).unwrap();
+        h.step(app, &Step::Move(window.into())).unwrap();
         h.step(app, &Step::Wheel(if a < top { 1.0 } else { -1.0 })).unwrap();
     }
     panic!("{label} never came into the page");
@@ -126,18 +127,38 @@ fn a_run_that_stopped_says_what_to_do_with_the_button_that_does_it() {
 }
 
 #[test]
-fn the_game_that_runs_is_at_the_right_with_its_picture_and_log() {
+fn the_running_game_has_transport_above_the_log_and_contents_alongside() {
     let board = || Board { live: vec![stand_in::live("tv", stand_in::LIVE)], ..stand_in::board() };
     state("live", board, |h, app, asked| {
         assert!(has(h, "###status-device"), "the status bar says which game is edited");
         assert!(has(h, "##device-log-find"));
+        assert!(has(h, "win:pane-devices-game-log"));
+        assert!(has(h, "Play latest###device-play"));
+        assert!(has(h, "###device-item-m1"));
         h.capture(app, 2).unwrap();
         h.step(app, &click("##device-pause")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::Pause { device: "tv".into() }));
         h.frames(app, 2).unwrap();
+        assert!(app.devices.board.live("tv").unwrap().paused);
+        assert!(has(h, "##device-step"));
         h.step(app, &click("##device-step")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::Step { device: "tv".into() }));
         h.step(app, &click("###device-log-level-2")).unwrap();
+    });
+}
+
+#[test]
+fn details_replaces_the_picture_without_stopping_or_restarting_the_game() {
+    let board = || Board { live: vec![stand_in::live("tv", stand_in::LIVE)], ..stand_in::board() };
+    state("live-details", board, |h, app, asked| {
+        h.step(app, &click("###device-open-details")).unwrap();
+        h.frames(app, 3).unwrap();
+        assert!(app.devices.board.live("tv").is_some());
+        assert!(has(h, "device-team") && has(h, "##device-log-find"));
+        h.step(app, &Step::Key(Key::D, 1)).unwrap();
+        h.frames(app, 3).unwrap();
+        assert!(has(h, "##device-pause") && !has(h, "device-team"));
+        assert!(!asked.borrow().iter().any(|a| matches!(a, Ask::Stop { .. } | Ask::Play { .. })));
     });
 }
 

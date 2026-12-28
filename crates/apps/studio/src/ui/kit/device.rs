@@ -19,7 +19,11 @@ use dear_imgui_rs::Ui;
 
 #[cfg(feature = "native")]
 use super::card::Shown;
-use super::tokens as t;
+use super::feedback::{self, badge};
+use super::row::{row_fill, row_lit};
+use super::tips::{Bound, Tip};
+use super::tokens::{self as t, size, space};
+use super::touch::{Touch, fill, label, line, mid, text, tight, touch};
 #[cfg(feature = "native")]
 use crate::app::map_pack::Picture;
 use crate::devices::Kind;
@@ -35,6 +39,67 @@ pub(crate) struct Model<'a> {
 
 /// The code of the first Xbox, which says none itself.
 pub(crate) const ORIGINAL_XBOX: &str = "Original Xbox";
+
+/// A destination. A remote computer has no model code and uses a plain frame.
+pub(crate) struct DeviceRow<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    pub picture: Option<Model<'a>>,
+    pub model: &'a str,
+    pub status: &'a str,
+    pub selected: bool,
+    pub away: bool,
+    pub progress: Option<f32>,
+}
+
+impl DeviceRow<'_> {
+    pub(crate) fn show(&self, ui: &Ui, fonts: &Fonts, focused: bool) -> Touch {
+        const SIDE: f32 = 52.0;
+        let w = ui.content_region_avail()[0].max(1.0);
+        let line_h = ui.text_line_height().max(16.0);
+        let h = (3.0 * line_h).max(SIDE) + 12.0;
+        let tip = if self.tip.key == Bound::None { self.tip.key(Bound::Focused("Return")) } else { self.tip };
+        let on = tight(ui, || touch(ui, &label(tip.name, self.id), [w, h], &tip));
+        super::focus::row(ui);
+        let dl = theme::paint();
+        let lit = row_lit(&on, self.selected, focused);
+        let ink = if lit { t::ON_SELECTED } else { t::TEXT };
+        let muted = if lit { ink } else { t::DIM };
+        fill(&dl, on.min, on.max, row_fill(&on, self.selected, focused));
+        let gap = space::edge();
+        let at = [on.min[0] + gap, mid(on.min[1], h, SIDE)];
+        if let Some(model) = self.picture {
+            model.plate(ui, fonts, at, [SIDE; 2], if self.away { 0.55 } else { 1.0 });
+        } else {
+            let [x, y] = at;
+            line(&dl, [x + 5.0, y + 10.0], [x + 47.0, y + 39.0], muted);
+            fill(&dl, [x, y + 40.0], [x + SIDE, y + 42.0], muted);
+        }
+        let x = at[0] + SIDE + gap;
+        let mut room = (on.max[0] - x - gap).max(0.0);
+        if let Bound::Own(key) = self.tip.key {
+            let width = badge::width(ui, key);
+            if room > width + gap {
+                badge::at(ui, [on.max[0] - gap - width, mid(on.min[1], h, size::BADGE)], muted, key);
+                room -= width + gap;
+            }
+        }
+        let y = mid(on.min[1], h, line_h * 3.0);
+        {
+            let _weight = super::words::push_medium(ui);
+            text(ui, &dl, x, y, line_h, room, ink, tip.name);
+        }
+        text(ui, &dl, x, y + line_h, line_h, room, muted, self.model);
+        text(ui, &dl, x, y + 2.0 * line_h, line_h, room, muted, self.status);
+        if let Some(done) = self.progress {
+            let top = [on.min[0], on.max[1] - feedback::PROGRESS_HEIGHT];
+            let end = [top[0] + w * done.clamp(0.0, 1.0), on.max[1]];
+            fill(&dl, top, end, if lit { ink } else { t::ACCENT });
+        }
+        on.ring(ui, &dl, lit);
+        on
+    }
+}
 
 impl<'a> Model<'a> {
     pub(crate) fn new(kind: Kind, code: &'a str) -> Self {

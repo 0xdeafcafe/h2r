@@ -44,6 +44,8 @@ pub enum Context {
     Guide,
     /// Games: the discs and folders of maps, and the levels of one.
     Games,
+    /// Devices and the game on the selected device.
+    Devices,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
     /// The Skybox screen: the sky's pieces, its paint and its day.
@@ -94,11 +96,12 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 34] = [
+    pub const ALL: [Context; 35] = [
         Context::Global,
         Context::Home,
         Context::Guide,
         Context::Games,
+        Context::Devices,
         Context::Scene,
         Context::Viewport,
         Context::Fog,
@@ -145,6 +148,7 @@ impl Context {
             | Context::Home
             | Context::Guide
             | Context::Games
+            | Context::Devices
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
@@ -204,6 +208,7 @@ impl Context {
             Context::Home => "home",
             Context::Guide => "guide",
             Context::Games => "games",
+            Context::Devices => "devices",
             Context::Cinematic => "cinematic",
             Context::Skybox => "skybox",
             Context::Sound => "sound",
@@ -244,6 +249,7 @@ impl Context {
             Context::Home => "Home",
             Context::Guide => "Guide",
             Context::Games => "Games",
+            Context::Devices => "Devices",
             Context::Cinematic => "Cinematic",
             Context::Skybox => "Skybox",
             Context::Sound => "Sound",
@@ -845,6 +851,23 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Z"), X::Games, "Have deleted levels back"),
     panel(key("Delete"), X::Games, "Take the game off the list, or delete the level that is picked"),
     panel(key("Escape"), X::Games, "Back to the games, or show every one"),
+    // The Devices screen (`ui::screens::devices`).
+    panel(key("1"), X::Devices, "Select the first device"),
+    panel(key("2"), X::Devices, "Select the second device"),
+    panel(key("3"), X::Devices, "Select the third device"),
+    panel(key("4"), X::Devices, "Select the fourth device"),
+    panel(key("5"), X::Devices, "Select the fifth device"),
+    panel(key("6"), X::Devices, "Select the sixth device"),
+    panel(key("7"), X::Devices, "Select the seventh device"),
+    panel(key("8"), X::Devices, "Select the eighth device"),
+    panel(key("9"), X::Devices, "Select the ninth device"),
+    panel(key("A"), X::Devices, "Add a device or go back to the selected device"),
+    panel(key("R"), X::Devices, "Look for devices again"),
+    panel(key("D"), X::Devices, "Show or hide device details"),
+    panel(key("P"), X::Devices, "Play on the selected device"),
+    panel(key("S"), X::Devices, "Stop the game or cancel the build on this device"),
+    panel(key("K"), X::Devices, "Pause or resume the game on this device"),
+    panel(key("."), X::Devices, "Advance the paused game on this device by one tick"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     over(panel(key("Delete"), X::Package, "Take the item out")),
@@ -1408,6 +1431,12 @@ mod tests {
         let level = here(X::Viewport, Typing::No, |_, _| true);
         assert_eq!(level.iter().map(|(c, _)| *c).collect::<Vec<_>>(), [X::Viewport, X::Scene, X::Global]);
         assert!(has(&level, X::Scene, "Cmd+D") && has(&level, X::Global, "Cmd+S"));
+        let devices = here(X::Devices, Typing::No, |_, _| true);
+        for key in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "R", "D", "P", "S", "K", "."] {
+            assert!(has(&devices, X::Devices, key), "{key} is missing from Devices");
+        }
+        let field = here(X::Devices, Typing::Field, |_, _| true);
+        assert!(!field.iter().any(|(place, _)| *place == X::Devices));
         // The script's own Save hides the window's.
         let script = here(X::Script, Typing::No, |_, _| true);
         assert!(has(&script, X::Script, "Cmd+S") && !has(&script, X::Global, "Cmd+S"));

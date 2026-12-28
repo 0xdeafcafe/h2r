@@ -546,6 +546,9 @@ impl Machine {
                 self.looks = false;
                 board.looked = true;
                 board.devices.clone_from(&found.devices);
+                board.timings = found.devices.iter()
+                    .map(|d| (d.id.clone(), self.timings(&d.id)))
+                    .collect();
                 board.blind.clone_from(&found.blind);
                 self.found = Arc::new(found);
             }
@@ -652,8 +655,15 @@ impl Machine {
         }
     }
 
+    fn timings(&self, id: &str) -> Vec<(Stage, f32)> {
+        Stage::ALL.into_iter().filter_map(|stage| {
+            self.inner.memory.took(id, stage).map(|seconds| (stage, seconds))
+        }).collect()
+    }
+
     /// The device has the app that was built last.
     fn has(&mut self, id: &str, board: &mut Board) {
+        board.timings.insert(id.to_owned(), self.timings(id));
         let of = self.inner.memory.of(id);
         let current = of.put.as_ref().map(|p| p.app.clone());
         let holds = of.holds(current.as_deref());

@@ -540,6 +540,8 @@ impl SetUp {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Board {
     pub devices: Vec<Device>,
+    /// Last measured duration per stage, when there was work to do.
+    pub timings: std::collections::BTreeMap<String, Vec<(Stage, f32)>>,
     /// They are being looked for.
     pub looks: bool,
     /// At least one look has ended.
