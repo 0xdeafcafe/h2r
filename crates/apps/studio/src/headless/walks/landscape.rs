@@ -166,6 +166,9 @@ fn save_level(w: &mut Walk<'_>) -> Result<()> {
 fn build_ground(w: &mut Walk<'_>) -> Result<()> {
     save_level(w)?;
     take(w, WorldTool::Ground)?;
+    if w.h.scene.find(&format!("{GROUND}>###ground-build")).is_err() {
+        action(w, GROUND, "###ground-built")?;
+    }
     action(w, GROUND, "###ground-build")?;
     w.until("ground in the built map", |w| {
         w.app.new_map_error().is_some() || (w.app.new_map_running().is_none() && w.app.terrain.as_built())
