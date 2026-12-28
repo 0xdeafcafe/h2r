@@ -369,6 +369,7 @@ pub mod ui_screens;
 pub mod voice_batch;
 pub mod voice_cast;
 pub mod voice_lines;
+pub mod voice_teach;
 pub mod voice_made;
 pub mod voice_setup;
 pub mod voice_takes;

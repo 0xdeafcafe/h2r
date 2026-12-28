@@ -37,7 +37,7 @@ const VOICES: MethodDef = def(
 const SETUP: MethodDef = def(
     m::VOICE_NEWLINE_SETUP,
     "The one-time setup of a voice, all on this Mac: build its dataset from the user's disc, write out the text of the clips the Whisper must hear, install the local model, fine-tune. One chain of jobs (each ends before the next starts); `voice.newline.voices` or `status` shows its line; with `wait` the call returns when it ends. A chain that did work ends with a first line said in the new voice (`sample`: another of its dataset lines, from the clone's reference clip); voice.newline.cancel stops it. A chain that failed starts again from the top (a built dataset is kept). A failed or cancelled chain gives `reached`, the step it stopped at. `train` false stops after the model is installed; `min_minutes` lowers the least speech a fine-tune needs (default 10). Needs a disc open (source.open) for the dataset. Disc audio, datasets and weights stay under <data root>/voices and the caches dir",
-    r#"{"character":"string","train?":"boolean (default true)","min_minutes?":"number","backend?":"string (f5-mlx or qwen3-tts)","wait?":"boolean (default false)"}"#,
+    r#"{"character":"string","train?":"boolean (default true)","min_minutes?":"number","backend?":"string (f5)","wait?":"boolean (default false)"}"#,
     r#"{"character":"string","setup":"{step:queued|dataset|transcribe|install|train|ready|failed|cancelled,number,of,line,why?,reached?,sample?:{text,state:queued|running|done|failed,why?,file?,duration_ms?}}","voice":"{id,name,state,detail,minutes,tuned,dataset}"}"#,
     r#"{"character":"cortana","train":false,"wait":true}"#,
 );
@@ -79,7 +79,7 @@ const PICK: MethodDef = def(
 const GENERATE: MethodDef = def(
     m::VOICE_NEWLINE_GENERATE,
     "Make takes of the draft's text in its voice (as many as the draft asks for, 3 at first; each from another real line of the voice at its own pace, or all like the one line the draft names; cached like voice.clone.say, brought to the voice's loudness, never played). They are said one at a time on a thread of their own; with `wait` the call returns when all are done, and voice.stop ends them. Asked again over takes that were said, they are new ones. Every take that is made goes on the voice's list (voice.lines), kept or not. The voice needs its lines (voice.read), the announcer a Fish Audio key; REFUSED says what is missing, and no other voice stands in. A take that fails (the model out of memory, say) fails alone with why. `retake` says one take again, another way",
-    r#"{"draft":"integer","text?":"string","takes?":"integer (1 to 6)","retake?":"integer (a take to say again)","backend?":"string (f5-mlx or qwen3-tts)","wait?":"boolean (default false)"}"#,
+    r#"{"draft":"integer","text?":"string","takes?":"integer (1 to 6)","retake?":"integer (a take to say again)","backend?":"string (f5)","wait?":"boolean (default false)"}"#,
     DRAFT,
     r#"{"draft":1,"takes":1,"wait":true}"#,
 );

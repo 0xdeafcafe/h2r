@@ -24,11 +24,11 @@ use serde_json::{Value, json};
 use super::App;
 pub use super::audition::envelope;
 use super::shell::Doc;
-use crate::voice::clone::{CloneVoice, TRAINED};
+use crate::voice::clone::CloneVoice;
 use crate::voice::dataset::{
     self, CHARACTERS, Decoded, DialogueSound, LineSource, Options, Rules, TextFrom,
 };
-use crate::voice::maker::{Lesson, NEEDS_MINUTES};
+use crate::voice::maker::NEEDS_MINUTES;
 use crate::voice::sidecar::{Backend, Launcher, Progress};
 use crate::voice::{Engine, VoiceError, write_atomic};
 
@@ -70,6 +70,8 @@ pub struct Feed {
     pub per_epoch: u64,
     /// The clips a dataset build has kept so far.
     pub found: u64,
+    /// The line it says now to be heard, and of how many, while it learns.
+    pub saying: Option<(u64, u64)>,
     /// The first count of this stage and when it came: the rate's start.
     pub first: Option<(Instant, u64)>,
 }
@@ -140,6 +142,11 @@ impl JobCtl {
                 *l = kept;
             }
         });
+    }
+
+    /// The line it says to be heard, or that it learns again.
+    pub(crate) fn saying(&self, line: Option<(u64, u64)>) {
+        self.with(|s| s.feed.saying = line);
     }
 
     pub(crate) fn per_epoch(&self, lines: u64) {
@@ -281,6 +288,8 @@ pub const ANNOUNCER: &str = "announcer";
 pub enum Pane {
     /// The dataset, the model, the fine-tune and the jobs' progress.
     Setup,
+    /// What it learns from, and what it learnt.
+    Teach,
     /// The lines the voice says.
     #[default]
     Lines,
@@ -378,6 +387,8 @@ pub struct Voices {
     pub view: super::voice_lines::View,
     /// How the voices stand, as last looked at.
     pub(super) facts: super::voice_setup::FactsKept,
+    /// The voice that is taught.
+    pub(super) teach: super::voice_teach::Teaching,
 }
 
 impl Default for Voices {
@@ -414,6 +425,7 @@ impl Voices {
             level: Default::default(),
             view: Default::default(),
             facts: Default::default(),
+            teach: Default::default(),
         }
     }
 
@@ -466,7 +478,7 @@ impl Voices {
     }
 
     /// Starts `work` on a thread as job `kind`. One job runs at a time.
-    fn start<F>(
+    pub(super) fn start<F>(
         &mut self,
         kind: &'static str,
         character: Option<&str>,
@@ -642,7 +654,8 @@ impl Voices {
                 "missing"
             },
             "dir": self.launcher.dir(b).display().to_string(),
-            "trains": b.trains(),
+            "speaks": self.launcher.speaks(b).is_ok(),
+            "needs_model": self.launcher.needs_base(),
         })
     }
 }
@@ -1413,86 +1426,16 @@ impl App {
         self.voices.job(id).map(Job::json)
     }
 
-    /// Starts fine-tuning `character`'s clone on its dataset. `steps`
-    /// overrides the sidecar's default; `min_minutes` the least speech.
+    /// Teaches `character` from the start, and says its lines with what that
+    /// ends with, with nobody asked ([`App::voice_teach_start`]). `steps` and
+    /// `min_minutes`, the least speech, go over what is chosen.
     pub fn voice_clone_train(
         &mut self,
         character: &str,
         steps: Option<u64>,
         min_minutes: Option<f64>,
     ) -> Result<Value, VoiceError> {
-        dataset::check_id(character)?;
-        let b = self.voices.backend();
-        if !b.trains() {
-            return Err(VoiceError::Invalid(format!(
-                "backend {} has no fine-tune here: it clones from a reference only",
-                b.id()
-            )));
-        }
-        self.voices.launcher.speaks(b)?;
-        if let Some(j) = self.voices.busy() {
-            return Err(VoiceError::Busy(format!(
-                "job {} ({}) is still running: voice.dataset.status shows it",
-                j.id, j.kind
-            )));
-        }
-        let dir = self.voices_dir().join(character);
-        let lines = dataset::read_manifest(&dir.join(dataset::MANIFEST)).map_err(|_| {
-            VoiceError::Setup(format!(
-                "{character} has no dataset yet: build it first (voice.dataset.build)"
-            ))
-        })?;
-        let s = dataset::summarize(&lines);
-        let need = min_minutes.unwrap_or(MIN_TRAIN_MINUTES);
-        if s.minutes() < need {
-            return Err(VoiceError::Setup(format!(
-                "{character}'s dataset has {} minutes of speech with text ({} lines, {} waiting for transcription); a fine-tune needs {need}",
-                s.minutes(),
-                s.usable,
-                s.pending_asr
-            )));
-        }
-        // The lines it trains on, as their own manifest.
-        let usable: Vec<_> = lines.into_iter().filter(|l| l.usable()).collect();
-        let train = dir.join("model").join("train.jsonl");
-        dataset::write_manifest(&train, &usable)?;
-        let out = dir.join("model");
-        let maker = self.voice_maker(Engine::Clone);
-        let lesson = Lesson { voice: character.to_owned(), manifest: train, out: out.clone(), steps };
-        let (minutes, count) = (s.minutes(), s.usable);
-        let id = self.voices.start("train", Some(character), move |on, ctl| {
-            ctl.per_epoch(count as u64);
-            // The progress text carries the mean loss.
-            let mut heard = |p: &Progress| {
-                if p.stage == "train"
-                    && let Some(loss) = loss_of(p)
-                {
-                    ctl.loss(p.done, loss);
-                }
-                on(p)
-            };
-            let learnt = maker.train(&lesson, &mut heard, &|stop| ctl.stop_with(stop))?;
-            if ctl.cancelled() {
-                return Err(VoiceError::Model(CANCELLED.into()));
-            }
-            let record = json!({
-                "backend": b.id(),
-                "checkpoint": learnt.weights.display().to_string(),
-                "steps": learnt.steps,
-                "lines": count,
-                "minutes": minutes,
-            });
-            write_atomic(&out.join(TRAINED), record.to_string().as_bytes())?;
-            Ok(record)
-        })?;
-        Ok(json!({
-            "job": id,
-            "state": "running",
-            "character": character,
-            "backend": b.id(),
-            "lines": count,
-            "minutes": minutes,
-        }))
+        self.voice_teach_start(character, super::voice_teach::How { again: true, steps, min_minutes, use_it: true })
     }
 
     /// Before the clone says a line that is not cached: installed (else
@@ -1501,7 +1444,7 @@ impl App {
     pub(crate) fn voice_clone_ready(&mut self) -> Result<(), VoiceError> {
         self.voices.clone.voices_dir = self.voices_dir();
         self.voices.launcher.speaks(self.voices.backend())?;
-        if self.voices.launcher.installed(self.voices.backend()) {
+        if self.voices.launcher.says(self.voices.backend()) {
             return Ok(());
         }
         let job = self.voices.start_install()?;

@@ -193,7 +193,7 @@ pub fn time_left(took: Duration, done: u64, left: u64) -> Option<String> {
     })
 }
 
-fn left_of(job: &JobView) -> Option<String> {
+pub(super) fn left_of(job: &JobView) -> Option<String> {
     let (at, first) = job.feed.first?;
     let p = &job.progress;
     time_left(at.elapsed(), p.done.saturating_sub(first), p.total.saturating_sub(p.done))

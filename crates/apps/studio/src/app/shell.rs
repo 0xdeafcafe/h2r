@@ -880,7 +880,8 @@ impl App {
             // The skull set's and the campaign's own histories.
             Doc::Skulls => self.open_one_can(Saved::Skulls),
             Doc::Campaigns => self.open_one_can(Saved::Campaign),
-            // A voice's lines are rows: Remove takes one away.
+            // What a voice is taught with. Its lines are rows: Remove takes one away.
+            Doc::Voice if self.voices.pane == super::voices::Pane::Teach => self.teach_can(),
             Doc::Voice | Doc::Package | Doc::GameContent => (false, false),
             // Each field edit is a step of the variant's own stack.
             Doc::Forge => self
@@ -1714,6 +1715,12 @@ impl App {
             }
             if !self.rules.form_step(undo) {
                 self.info(host_shell::words::fixed("What you typed is undone in the text: click in it and press Cmd+Z"));
+            }
+            return;
+        }
+        if doc == Doc::Voice {
+            if self.voices.pane != super::voices::Pane::Teach || !self.teach_step(undo) {
+                self.edit_nothing(undo);
             }
             return;
         }

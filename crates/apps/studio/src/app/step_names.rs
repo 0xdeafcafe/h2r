@@ -208,6 +208,7 @@ impl App {
             Doc::Playlists => self.tool_steps(ToolKind::Playlists, undo, most),
             Doc::Ui => self.ui_steps(undo, most),
             Doc::Hud => self.tool_steps(ToolKind::Hud, undo, most),
+            Doc::Voice if self.voices.pane == super::voices::Pane::Teach => self.teach_steps(undo, most),
             Doc::Voice | Doc::Package | Doc::GameContent => Vec::new(),
         }
     }
