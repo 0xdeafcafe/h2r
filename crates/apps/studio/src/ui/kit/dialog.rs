@@ -68,11 +68,17 @@ pub(crate) struct Dialog<'a> {
     title: &'a str,
     lead: &'a str,
     wide: bool,
+    close_id: &'a str,
 }
 
 impl<'a> Dialog<'a> {
     pub(crate) fn new(id: &'a str) -> Self {
-        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", wide: false }
+        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", wide: false, close_id: "##dialog-close" }
+    }
+
+    pub(crate) fn close_id(mut self, id: &'a str) -> Self {
+        self.close_id = id;
+        self
     }
 
     pub(crate) fn title(mut self, title: &'a str) -> Self {
@@ -138,10 +144,10 @@ impl<'a> Dialog<'a> {
         let _density = theme::density(ui, theme::Density::Comfortable);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         let under = covered(ui);
-        let close = head(ui, self.title, &bounds);
+        let close = head(ui, self.title, self.close_id, &bounds);
         let d = Body {
             ui, id, bounds, lead: self.lead, under, close, appearing: ui.is_window_appearing(),
-            foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
+            escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
         };
         let done = draw(&d);
         let cancel = if !d.foot.get() { d.dismiss() } else { d.cancelled() };
@@ -157,7 +163,7 @@ fn covered(ui: &Ui) -> bool {
     ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID)
 }
 
-fn head(ui: &Ui, title: &str, bounds: &Layout) -> bool {
+fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
     let [x, y] = ui.window_pos();
     let (w, h) = (bounds.width, bounds.head);
     let inset = size::dialog_inset();
@@ -171,7 +177,7 @@ fn head(ui: &Ui, title: &str, bounds: &Layout) -> bool {
     let top = mid(y, h, side);
     ui.set_cursor_screen_pos([x + w - side - (top - y), top]);
     let tip = Tip::new("Close", "Dismisses this dialog").key(Bound::Own("Escape"));
-    let on = touch(ui, "##dialog-close", [side; 2], &tip);
+    let on = touch(ui, close_id, [side; 2], &tip);
     if on.hovered || on.held {
         fill(&dl, on.min, on.max, t::BUTTON);
     }
@@ -190,6 +196,7 @@ pub(crate) struct Body<'a> {
     under: bool,
     close: bool,
     appearing: bool,
+    escaped: Cell<bool>,
     foot: Cell<bool>,
     accept: Cell<bool>,
     note: std::cell::RefCell<String>,
@@ -420,8 +427,13 @@ impl Body<'_> {
         self.under || covered(self.ui) || self.appearing || theme::posed().is_some()
     }
 
+    /// A nested page can take Escape to leave just that page.
+    pub(crate) fn take_escape(&self) -> bool {
+        !self.close && !self.blocked() && self.ui.is_key_pressed_with_repeat(Key::Escape, false) && !self.escaped.replace(true)
+    }
+
     fn cancelled(&self) -> bool {
-        self.close || (!self.blocked() && self.ui.is_key_pressed_with_repeat(Key::Escape, false))
+        self.close || (!self.escaped.get() && !self.blocked() && self.ui.is_key_pressed_with_repeat(Key::Escape, false))
     }
 
     pub(crate) fn background(&self, stop: Option<Button<'_>>) -> Option<Foot> {
@@ -451,6 +463,11 @@ impl Body<'_> {
     }
 
     pub(crate) fn buttons(&self, buttons: &[(Foot, Button<'_>)]) -> Option<Foot> {
+        self.button_index(buttons).map(|i| buttons[i].0).or_else(|| self.cancelled().then_some(Foot::Leaves))
+    }
+
+    /// Keep multiple secondary actions distinct.
+    pub(crate) fn button_index(&self, buttons: &[(Foot, Button<'_>)]) -> Option<usize> {
         let ui = self.ui;
         self.foot.set(true);
         let [x, y] = ui.cursor_screen_pos();
@@ -469,7 +486,7 @@ impl Body<'_> {
         text(ui, &dl, x + inset, y, h, (at - x - inset - gap).max(0.0), t::DIM, &self.note.borrow());
         let mut chosen = None;
         let mut main = false;
-        for (answer, mut button, width) in measured {
+        for (i, (answer, mut button, width)) in measured.enumerate() {
             if answer == Foot::Does {
                 main = button.enabled();
                 button = button.key(Bound::Own("Return"));
@@ -479,7 +496,7 @@ impl Body<'_> {
             ui.set_cursor_screen_pos([at, mid(y, h, size::dialog_control())]);
             let width = (width * scale).max(1.0);
             if button.width(width).show(ui) && button.enabled() {
-                chosen = Some(answer);
+                chosen = Some(i);
             }
             at += width + gap;
         }
@@ -487,7 +504,9 @@ impl Body<'_> {
         let io = ui.io();
         let enter = !io.key_super() && !io.key_ctrl() && !io.key_alt()
             && [Key::Enter, Key::KeypadEnter].into_iter().any(|k| ui.is_key_pressed_with_repeat(k, false));
-        answer(self.cancelled(), chosen, main, self.accept.get() || enter, self.blocked())
+        let hit = chosen.map(|i| buttons[i].0);
+        let role = answer(self.cancelled(), hit, main, self.accept.get() || enter, self.blocked())?;
+        chosen.filter(|&i| buttons[i].0 == role).or_else(|| buttons.iter().position(|(r, _)| *r == role))
     }
 }
 

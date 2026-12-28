@@ -17,26 +17,25 @@ use crate::app::sky_place::{self, Bring, TakeTo};
 use crate::app::sky_screen::FAR;
 use crate::app::sky_shelf::{Looked, Place, picture_of};
 use crate::app::{App, pools};
-use crate::theme;
-use crate::ui::kit::button::{self, Button, Tone, Tool};
+use crate::ui::kit::dialog::{Body, Dialog, Foot};
+use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::Shot;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{self, TextField};
+use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, past_tab, scroll};
-use crate::ui::kit::{bar, find, form, tabs};
+use crate::ui::kit::touch::{end_at, past_tab, scroll};
+use crate::ui::kit::{bar, form, tabs};
 use crate::ui::screens::world::land;
 use crate::ui::screens::world::sky::layers;
 use crate::ui::shell::Cx;
 
 const POPUP: &str = "###skybox-open-window";
-const SIZE: [f32; 2] = [1040.0, 680.0];
 /// How wide the side with what a sky is made of is, and how far it goes.
 const SIDE: f32 = 360.0;
 const SIDES: [f32; 2] = [280.0, 520.0];
@@ -44,8 +43,6 @@ const SIDES: [f32; 2] = [280.0, 520.0];
 const HIGH: f32 = 208.0;
 /// The widest and the narrowest a level's card is.
 const CARD: [f32; 2] = [180.0, 260.0];
-const FIND_W: f32 = 200.0;
-const NAME_W: f32 = 220.0;
 /// How high the foot with the buttons is.
 
 const ALL: usize = 0;
@@ -179,83 +176,72 @@ impl Open {
             Some(false) => self.leave = true,
             None => {}
         }
-        if std::mem::take(&mut self.wanted) {
+        let opening = std::mem::take(&mut self.wanted);
+        if opening {
             cx.app.sky_mine_again();
             cx.app.sky_look_again();
             // How many pieces each has, as the shelf has them.
             self.trouble = cx.app.sky_shelve().err();
             self.name = None;
-            ui.open_popup(POPUP);
         }
-        let opened = find::window(ui, POPUP, SIZE, || self.window(cx));
+        let mut opened = (opening || ui.is_popup_open(POPUP)) && !self.leave && !drag::carrying();
+        Dialog::new(POPUP).title("Open a sky").close_id("skybox-open-close").preview()
+            .lead("Choose a sky for this level or add pieces to its sky.").show(ui, &mut opened, |d| self.window(cx, d));
         (self.leave, cx.app.sky_screen.window) = (false, opened);
         if !opened {
             self.over = None;
         }
     }
 
-    fn close(&mut self, ui: &Ui) {
-        self.over = None;
-        ui.close_current_popup();
-    }
-
-    fn window(&mut self, cx: &mut Cx<'_, '_>) {
+    fn window(&mut self, cx: &mut Cx<'_, '_>, d: &Body<'_>) -> bool {
         let ui = cx.ui;
-        // A piece that is carried goes out of the window into the picture.
-        if drag::carrying() || self.leave {
-            self.close(ui);
-            return;
-        }
-        if ui.is_key_pressed_with_repeat(Key::Escape, false) {
-            if self.name.take().is_none() {
-                self.close(ui);
-                return;
-            }
+        if self.name.is_some() && d.take_escape() {
+            self.name = None;
             self.trouble = None;
         }
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = ui.content_region_avail();
-        find::title(ui, Icon::Sky, "Open one of the game's skies");
-        let top = ui.cursor_screen_pos()[1];
-        ui.set_cursor_screen_pos([x + w - size::TOOL - space::ICON, mid(y, top - y, size::TOOL)]);
-        if Tool::new("skybox-open-close", Icon::Close, "Close", "Nothing has changed").key(Bound::Own("Esc")).show(ui) {
-            self.close(ui);
-            return;
-        }
-        let places = cx.app.sky_places();
-        self.head(ui, [x, top], places.len());
-        let top = top + size::TOOL + 2.0 * space::ICON;
-        let foot = (y + h - size::dialog_button_height() - 2.0 * space::word()).max(top + 1.0);
-        let high = foot - top;
-        let list = (w - self.side - size::PANE_GAP).max(1.0);
-        ui.set_cursor_screen_pos([x, top]);
-        let mut does = None;
-        self.over = None;
-        scroll(ui, "##skybox-open-list", [list, high], || {
-            does = if self.tab == MINE { self.own(cx) } else { self.levels(cx, &places, [list, high]) };
-        });
-        ui.set_cursor_screen_pos([x + list, top]);
-        Splitter { id: "skybox-open-line", upright: true, length: high, after: true, usual: &[SIDE], ends: SIDES }.show(ui, &mut self.side);
-        ui.set_cursor_screen_pos([x + w - self.side, top]);
-        let looked = self.look(cx);
-        scroll(ui, "##skybox-open-side", [self.side, high], || match (&looked, self.tab) {
-            (_, MINE) => self.own_side(cx),
-            (Some(Ok(looked)), _) => self.made_of(cx, looked),
-            (Some(Err(why)), _) => {
-                feedback::empty(ui, "skybox-open-none", Icon::Sky, "This sky does not open", why, None, [self.side, high]);
+        let (looked, does) = d.body(|| {
+            let places = cx.app.sky_places();
+            self.head(ui, places.len());
+            let [x, top] = ui.cursor_screen_pos();
+            let w = d.width();
+            let high = d.preview_height();
+            let side = self.side.min(w * 0.5);
+            let list = (w - side - size::PANE_GAP).max(1.0);
+            let mut does = None;
+            self.over = None;
+            scroll(ui, "##skybox-open-list", [list, high], || {
+                does = if self.tab == MINE { self.own(cx) } else { self.levels(cx, &places, [list, high]) };
+            });
+            ui.set_cursor_screen_pos([x + list, top]);
+            Splitter { id: "skybox-open-line", upright: true, length: high, after: true, usual: &[SIDE], ends: SIDES }.show(ui, &mut self.side);
+            ui.set_cursor_screen_pos([x + w - side, top]);
+            let looked = self.look(cx);
+            scroll(ui, "##skybox-open-side", [side, high], || match (&looked, self.tab) {
+                (_, MINE) => self.own_side(cx),
+                (Some(Ok(looked)), _) => self.made_of(cx, looked),
+                (Some(Err(why)), _) => {
+                    feedback::empty(ui, "skybox-open-none", Icon::Sky, "This sky does not open", why, None, [side, high]);
+                }
+                (None, _) => {
+                    let (words, hint) = if self.picked.is_some() { ("It is being read", "") } else { ("No sky is picked", "Press a level to see what its sky is made of") };
+                    feedback::empty(ui, "skybox-open-none", Icon::Sky, words, hint, None, [side, high]);
+                }
+            });
+            end_at(ui, [x, top + high + space::edge()]);
+            if let Some(name) = &mut self.name {
+                let tip = Tip::new("Its name", "What it is called among your skies");
+                if d.input("Name", "skybox-open-name", tip, "A name for it", name, self.trouble.as_deref()) {
+                    self.trouble = None;
+                }
+            } else if let Some(why) = &self.trouble {
+                d.error(why);
             }
-            (None, _) => {
-                let (words, hint) = if self.picked.is_some() { ("It is being read", "") } else { ("No sky is picked", "Press a level to see what its sky is made of") };
-                feedback::empty(ui, "skybox-open-none", Icon::Sky, words, hint, None, [self.side, high]);
-            }
+            (looked.and_then(Result::ok), does)
         });
-        let looked = looked.and_then(Result::ok);
-        self.foot(cx, [x, foot], w, looked.as_deref(), does);
-        end_at(ui, [x, y + h]);
+        self.foot(cx, d, looked.as_deref(), does)
     }
 
-    fn head(&mut self, ui: &Ui, [x, y]: [f32; 2], count: usize) {
-        ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
+    fn head(&mut self, ui: &Ui, count: usize) {
         let all = format!("All {count}");
         let words = [
             (&*all, "Every level of the disc"),
@@ -267,11 +253,8 @@ impl Open {
             self.tab = tab;
             (self.trouble, self.name) = (None, None);
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        let at = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([at[0], y + space::ICON + mid(0.0, size::TOOL, size::SEARCH)]);
         let (hint, does) = if self.tab == MINE { ("Search my skies", "Shows only what has this in its name") } else { ("Search levels", "Shows only the levels with this in their name") };
-        field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, FIND_W);
+        field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, ui.content_region_avail()[0]);
     }
 
     /// The sky of the picked level; the one the pointer is on is read as well.
@@ -472,8 +455,7 @@ impl Open {
     }
 
     /// What will come, and the ways to take it.
-    fn foot(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], w: f32, looked: Option<&Looked>, mut does: Option<Does>) {
-        let ui = cx.ui;
+    fn foot(&mut self, cx: &mut Cx<'_, '_>, d: &Body<'_>, looked: Option<&Looked>, mut does: Option<Does>) -> bool {
         let mine = self.tab == MINE;
         let of = looked.map_or(0, |l| l.opened.sky.layers.len());
         let left = of - self.without.iter().filter(|n| **n < of).count();
@@ -483,63 +465,34 @@ impl Open {
             _ => (left == 0).then_some("Tick a piece of it first"),
         };
         let on_top = none.or(cx.app.level_sky().is_none().then_some("This level has no sky of its own yet. Use this one for the level instead"));
-        let cancel = Button::new("skybox-open-cancel", "Cancel", "Closes the window. Nothing changes").key(Bound::Own("Esc")).dialog(ui);
-        let words = if self.name.is_some() { "Keep it" } else { "Add to my skies" };
-        let keep = Button::new("skybox-open-keep", words, "Keeps it under a name, for any level. Nothing changes here").off(none).dialog(ui);
-        let add = Button::new("skybox-open-add", "Add these pieces", "Keeps the sky there is, and puts the ticked pieces before it").off(on_top).dialog(ui);
-        let go = Button::new("skybox-open-use", "Use for this level", "Takes the place of the sky there is, one step of Undo").tone(Tone::Primary).key(Bound::Own("Return")).off(none).dialog(ui);
-        let row: Vec<(&Button<'_>, Option<Does>)> =
-            if mine { vec![(&cancel, None), (&go, Some(Does::Use))] } else { vec![(&cancel, None), (&keep, Some(Does::Keep)), (&add, Some(Does::Add)), (&go, Some(Does::Use))] };
-        let wide: f32 = row.iter().map(|(b, _)| b.natural(ui).max(size::DIALOG_BUTTON[0]) + space::WORD).sum();
-        let line = y + space::WORD;
-        self.said(ui, [x + space::WORD, line], (w - wide - 2.0 * space::WORD).max(1.0), [left, of], mine);
-        let mut at = x + w - wide;
-        let mut ringed = false;
-        for (button, what) in row {
-            ui.set_cursor_screen_pos([at, line]);
-            let hit = button.show(ui);
-            ringed |= theme::keyboard_focus(ui);
-            if hit && what.is_none() {
-                self.close(ui);
-                return;
-            }
-            does = what.filter(|_| hit).or(does);
-            at += button.natural(ui).max(size::DIALOG_BUTTON[0]) + space::WORD;
+        let cancel = Button::new("skybox-open-cancel", "Cancel", "Closes the window. Nothing changes");
+        let naming = self.name.is_some();
+        let words = if naming { "Keep it" } else { "Add to my skies" };
+        let keep = Button::new("skybox-open-keep", words, "Keeps it under a name, for any level. Nothing changes here").off(none);
+        let add = Button::new("skybox-open-add", "Add these pieces", "Puts the ticked pieces before the current sky").off(on_top);
+        let go = Button::new("skybox-open-use", "Use for this level", "Replaces this level's sky in one undo step").tone(Tone::Primary).off(none);
+        if !mine { d.note(format!("{left} of {of} pieces")); }
+        let mut choices = vec![(Foot::Does, go, Some(Does::Use))];
+        if naming {
+            let empty = self.name.as_ref().is_some_and(|s| s.trim().is_empty());
+            choices = vec![(Foot::Does, keep.tone(Tone::Primary).off(none.or(empty.then_some("Type a name first"))), Some(Does::Keep))];
+        } else if !mine {
+            choices.extend([(Foot::Other, add, Some(Does::Add)), (Foot::Other, keep, Some(Does::Keep))]);
         }
-        if !ringed && crate::ui::kit::popup_anchor::enter_pressed(ui) {
-            does = Some(Does::Use);
-        } else if self.name.is_some() && ui.io().want_text_input() && ui.is_key_pressed_with_repeat(Key::Enter, false) {
-            // Return in the name keeps it.
-            does = Some(Does::Keep);
+        choices.push((Foot::Leaves, cancel, None));
+        let buttons: Vec<_> = choices.iter().map(|&(role, button, _)| (role, button)).collect();
+        if let Some(i) = d.button_index(&buttons) {
+            let Some(chosen) = choices[i].2 else { return true };
+            does = Some(chosen);
         }
         if let Some(does) = does.filter(|_| none.is_none()) {
-            let done = if mine { self.wear(cx) } else { looked.map_or(Ok(false), |l| self.take(cx, l, does)) };
-            match done {
-                Ok(true) => self.close(ui),
-                Ok(false) => {}
+            let result = if mine { self.wear(cx) } else { looked.map_or(Ok(false), |l| self.take(cx, l, does)) };
+            match result {
+                Ok(done) => return done,
                 Err(why) => self.trouble = Some(why),
             }
         }
-    }
-
-    /// At the left of the foot: the name it is kept under, what went wrong, or
-    /// how much of it comes.
-    fn said(&mut self, ui: &Ui, [x, y]: [f32; 2], room: f32, [left, of]: [usize; 2], mine: bool) {
-        ui.set_cursor_screen_pos([x, mid(y, size::dialog_button_height(), size::field())]);
-        let mut from = x;
-        if let Some(name) = &mut self.name {
-            let tip = Tip::new("Its name", "What it is called among your skies");
-            TextField::new("skybox-open-name", tip, "A name for it", NAME_W.min(room)).show(ui, name);
-            from += NAME_W.min(room) + space::WORD;
-        }
-        ui.set_cursor_screen_pos([from, mid(y, size::dialog_button_height(), size::row())]);
-        let room = (x + room - from).max(1.0);
-        if let Some(why) = &self.trouble {
-            feedback::message(ui, Level::Warning, why, room);
-        } else if self.name.is_none() && (mine || of > 0) {
-            let much = if mine { String::new() } else { format!("{left} of {of} pieces. ") };
-            feedback::message(ui, Level::Info, &format!("{much}Undo brings this level's sky back."), room);
-        }
+        false
     }
 
     /// Gives the level one of the maker's own. Whether the window is done.
