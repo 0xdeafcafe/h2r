@@ -31,6 +31,8 @@ use crate::{
 
 pub(super) const METHOD: &str = "tour.stand_in";
 pub(crate) use game::{advance_drive, selected_object};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use jobs::history_pictures;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -146,6 +148,7 @@ impl Request {
 pub(super) struct Pose {
     game: Game,
     memory: Option<Memory>,
+    history: bool,
     upscale: bool,
     profiler: bool,
     vr: bool,
@@ -256,6 +259,7 @@ impl StandIns {
             if request.memory.is_some() {
                 pose.memory = request.memory;
             }
+            pose.history = self.history.is_some();
             pose.upscale = self.upscale.is_some();
             pose.profiler = self.profiler.is_some();
             pose.vr = self.vr.is_some();
@@ -452,7 +456,7 @@ fn dirty_world(app: &mut App) -> Result<(), agent_proto::RpcError> {
 }
 
 thread_local! {
-    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
+    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, history: false, upscale: false, profiler: false, vr: false, making: false, film: false }) };
 }
 
 struct Restore(Pose);

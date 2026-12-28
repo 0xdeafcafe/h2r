@@ -42,6 +42,28 @@ pub(super) fn activity(root: &Path) -> Result<(crate::app::jobs::Jobs, tempfile:
 
 const HISTORY: &str = "studio-tour-history";
 
+/// A pair of local stand-in pictures for the Evening light entry.
+pub(crate) fn history_pictures(key: &str) -> Option<crate::app::past::Sides> {
+    use crate::app::map_pack::Picture;
+    if !super::CAPTURE.get().history || key != "change:studio-tour-history/c-0005" {
+        return None;
+    }
+    let picture = |seed| {
+        let (width, height) = (640, 360);
+        std::sync::Arc::new(Picture {
+            width,
+            height,
+            rgba: super::captures::scene_rgba(width, height, seed),
+        })
+    };
+    Some(crate::app::past::Sides::Pictures {
+        before: Some(picture(0.0)),
+        after: Some(picture(1.0)),
+        pixels: false,
+        moved: Vec::new(),
+    })
+}
+
 pub(super) fn add_history(
     app: &mut App,
     history: &mut Option<std::path::PathBuf>,
@@ -130,6 +152,20 @@ pub(super) fn remove_history(
         app.packages_changed();
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn history_pictures_belong_to_one_isolated_entry() {
+    assert!(history_pictures("change:studio-tour-history/c-0005").is_none());
+    let _scope = super::Restore(super::CAPTURE.replace(super::Pose {
+        history: true,
+        ..super::Pose::default()
+    }));
+    assert!(history_pictures("change:studio-tour-history/c-0004").is_none());
+    let Some(crate::app::past::Sides::Pictures { before: Some(before), after: Some(after), .. }) =
+        history_pictures("change:studio-tour-history/c-0005") else { panic!("missing comparison") };
+    assert_ne!(before.rgba, after.rgba);
 }
 
 const HITCH: u64 = 48_211;

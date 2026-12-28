@@ -202,6 +202,13 @@ impl App {
             return;
         }
         let thing = thing.clone();
+        if let Some(sides) = crate::api::tour_state::history_pictures(key) {
+            self.past_thing(shown, &thing.id, |thing| {
+                thing.sides = sides;
+                thing.drawing = Drawing::Done;
+            });
+            return;
+        }
         let drawing = match self.past_ask(key, shown, &thing, true) {
             Some(Ok(())) => Drawing::Coming,
             Some(Err(why)) => Drawing::Failed(why),
