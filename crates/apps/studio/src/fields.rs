@@ -2244,6 +2244,61 @@ group weap 0x10
         }
 
         #[test]
+        fn typing_an_entry_number_previews_it_and_escape_keeps_the_pick() {
+            use dear_imgui_rs::Key;
+            let Some((_turn, mut h)) = headless() else { return };
+            let mut picked = crate::ui::kit::list::Picked::one(2);
+            for _ in 0..3 {
+                list_frame(&mut h, &mut picked, 5000, 640.0);
+            }
+            let [x, y, r, b] = part(&h, "seats-pick");
+            for down in [false, true, false, false, false] {
+                h.mouse([(x + r) / 2.0, (y + b) / 2.0], down);
+                list_frame(&mut h, &mut picked, 5000, 640.0);
+            }
+            h.type_text("4999");
+            for _ in 0..3 {
+                list_frame(&mut h, &mut picked, 5000, 640.0);
+            }
+            rect(&h, "###seats-4999");
+            assert!(h.scene.find("###seats-2").is_err());
+            for down in [true, false] {
+                h.hold(Key::Escape, down);
+                list_frame(&mut h, &mut picked, 5000, 640.0);
+            }
+            assert_eq!(picked.on, 2);
+            assert!(h.scene.find("###seats-4999").is_err());
+        }
+
+        #[test]
+        fn down_on_the_side_shows_the_next_entry_and_tab_enters_its_first_field() {
+            use dear_imgui_rs::Key;
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = crate::app::shell_tests::Temp::new("side-keys");
+            let (mut app, ..) = tag_tests::app(&dir.0);
+            let mut st = PanelState::default();
+            for _ in 0..3 {
+                frame(&mut h, &mut app, &mut st);
+            }
+            click(&mut h, &mut app, &mut st, "Parts###list-");
+            let tag = tag_tests::weap_id();
+            let pair = tag_tests::WEAP + 8;
+            rect(&h, &format!("###list-{:x}-{pair:x}-1", tag.0));
+            let press = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState, key| {
+                for down in [true, false] {
+                    h.hold(key, down);
+                    frame(h, app, st);
+                }
+            };
+            press(&mut h, &mut app, &mut st, Key::DownArrow);
+            assert_eq!(st.settings.form.element(tag, "parts"), 1);
+            assert!(st.cursor_on(pair));
+            assert!(st.drawn.iter().any(|d| d.path == "parts[1].item"));
+            press(&mut h, &mut app, &mut st, Key::Tab);
+            assert!(st.cursor_on(tag_tests::PARTS + 0xc));
+        }
+
+        #[test]
         fn the_side_scrolls_to_the_pick_and_keeps_it_across_a_resize() {
             let Some((_turn, mut h)) = headless() else { return };
             let mut picked = crate::ui::kit::list::Picked::one(0);

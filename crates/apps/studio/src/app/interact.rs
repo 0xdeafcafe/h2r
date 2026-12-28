@@ -1656,6 +1656,7 @@ impl App {
         let r = match action {
             ClipAction::Copy(source) => self.clip_copy(&source),
             ClipAction::CopyInto { from, path, indices, tag, list, at } => {
+                self.sync_tags();
                 self.copy_elements(from, &path, &indices).and_then(|clip| match clip {
                     Clip::Block(block) => self.paste_elements(tag, &list, at, block),
                     _ => Err("Only list entries can be dropped here".to_owned()),

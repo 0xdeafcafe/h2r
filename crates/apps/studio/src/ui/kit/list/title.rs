@@ -14,6 +14,9 @@ pub(crate) struct Title<'a> {
     pub entry_id: &'a str,
     pub open_picker: bool,
     pub search: Option<String>,
+    /// Additional page commands while a modified click has left the
+    /// picker open and the search no longer owns text editing.
+    pub row_command: Option<&'a dyn Fn() -> bool>,
     pub open_menu: bool,
     pub nested: bool,
     pub table: bool,
@@ -122,6 +125,7 @@ impl BlockList<'_> {
         let context = title.open_menu || (over && ui.is_mouse_clicked(MouseButton::Right));
         let state = RefCell::new((picked, None));
         let header = std::cell::Cell::new(Touch::default());
+        let mut fold = false;
         head.list(ui, &current, open, |on| {
             header.set(*on);
             if let Some(head) = self.head {
@@ -141,7 +145,7 @@ impl BlockList<'_> {
             let tip = Tip::new(&current, "Finds an entry by name, fact or number").note(&entry.facts).key(Bound::Focused("Return"));
             let on = if side {
                 let count = if picked.all.len() > 1 { shown.clone() } else { words::thousands(self.count) };
-                let tip = Tip::new(&current, "Shows the picked entry beside the list").note(&entry.facts);
+                let tip = Tip::new(&current, "Folds and opens the list").note(&entry.facts);
                 let width = (ui.calc_text_size(&count)[0] + 8.0).min(widths.choice);
                 let on = touch(ui, &label, [width, size::field()], &tip);
                 text(ui, &theme::paint(), left, top, size::field(), width, t::DIM, &count);
@@ -150,11 +154,12 @@ impl BlockList<'_> {
                 let fact = if picked.all.len() > 1 { "" } else { &entry.facts };
                 field::Combo::new(&id, tip, &shown, widths.choice).item_label(&label).face_with(ui, fact)
             } else {
-                let tip = Tip::new(&shown, if self.count == 0 { "The list is empty" } else { "The only entry in this list" }).note(&entry.facts);
+                let tip = Tip::new(&shown, if self.count == 0 { "The list is empty" } else { "Folds and opens this entry" }).note(&entry.facts);
                 let on = touch(ui, &label, [widths.choice, size::field()], &tip);
                 text(ui, &theme::paint(), left, top, size::field(), widths.choice, t::DIM, &shown);
                 on
             };
+            fold = (side || self.count == 1) && on.clicked;
             let keys_here = (self.form_keys && !self.keyed) || (!self.form_keys && (on.focused || header.get().focused || self.here[0]));
             let down = ui.io().key_alt() && !ui.io().key_shift() && !ui.io().key_ctrl() && !ui.io().key_super()
                 && ui.is_key_pressed_with_repeat(Key::DownArrow, false);
@@ -165,8 +170,14 @@ impl BlockList<'_> {
                 picked.sweep = None;
                 popup_anchor::open_popup_from(ui, &popup, popup_anchor::Rect { min: on.min, max: [on.max[0], bar.max[1]] });
             }
-            if !side && ui.is_popup_open(&popup) {
-                hit = self.popup(ui, &popup, widths.choice, picked);
+            let in_picker = ui.is_popup_open(&popup);
+            if in_picker && (side || self.count < 2) {
+                // A window resize can replace an open combo with a side.
+                if let Some(_popup) = menu::popup(ui, &popup) {
+                    ui.close_current_popup();
+                }
+            } else if in_picker {
+                hit = self.popup(ui, &popup, widths.choice, picked, title.row_command);
             } else if keys_here && !ui.io().want_text_input() && !ui.is_any_item_active()
                 && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP) && !drag::carrying()
             {
@@ -212,6 +223,10 @@ impl BlockList<'_> {
                 Tool::new(&format!("{}-more", self.id), Icon::More, "More", "Opens the list menu").key(Bound::Focused("Alt+Enter")).show(ui)
             } else { false };
             let anchor = popup_anchor::Rect { min: [end - SIDE, y], max: bar.max };
+            // The picker normally blocks the window behind it. Let a
+            // single press on More switch directly to the picked rows' menu.
+            let more = more || (self.count > 0 && in_picker && ui.is_mouse_clicked(MouseButton::Left)
+                && ui.is_mouse_hovering_rect(anchor.min, anchor.max));
             if let Some(_menu) = menu::context_at(ui, self.id, anchor, context || more || on.menu_key(ui) || header.get().menu_key(ui)) {
                 hit = self.menu_at(ui, picked, None, n, n).or(hit);
             }
@@ -225,6 +240,9 @@ impl BlockList<'_> {
             }
         });
         let (picked, hit) = state.into_inner();
+        if fold {
+            *open = !*open;
+        }
         if !*open {
             picked.side.short = None;
             picked.side.shown = None;
@@ -237,9 +255,11 @@ impl BlockList<'_> {
 
     fn beside(&self, ui: &Ui, picked: &mut Picked, body: impl FnOnce()) -> Option<ListHit> {
         let [x, y] = ui.cursor_screen_pos();
-        let max = (ui.content_region_avail()[0] - 400.0).min(360.0).max(160.0);
+        let max = (ui.content_region_avail()[0] - 400.0).clamp(160.0, 360.0);
         let w = picked.side.width.unwrap_or(226.0).clamp(160.0, max);
-        let h = self.count.min(SIDE_ROWS) as f32 * size::row();
+        let room = ((ui.window_size()[1] - size::BLOCK) / size::row()).floor().max(1.0) as usize;
+        let rows = self.count.min(SIDE_ROWS).min(room);
+        let h = rows as f32 * size::row();
         let inset = w + size::PANE_GAP;
         ui.indent_by(inset);
         body();
@@ -259,12 +279,15 @@ impl BlockList<'_> {
         ui.set_cursor_screen_pos([x, top]);
         let mut hit = None;
         let mut page = 0.0;
-        if picked.side.shown != Some(picked.on) || picked.go.is_some() {
-            reveal(self.count, picked.on, SIDE_ROWS);
-            picked.side.shown = Some(picked.on);
-            picked.go = None;
+        let changed = picked.side.shown != Some(picked.on) || picked.go.is_some();
+        let top = picked.on as f32 * size::row();
+        let last = picked.side.last_scroll;
+        if picked.side.shown.is_none() || (changed && (top < last || top + size::row() > last + h)) {
+            reveal(self.count, picked.on, rows);
         }
         scroll(ui, &format!("##{}-rows", self.id), [w, h], || {
+            picked.side.shown = Some(picked.on);
+            picked.go = None;
             page = picked.side.wheel(ui);
             hit = self.in_sight(ui, picked, None, self.count, h, false);
         });
@@ -275,8 +298,11 @@ impl BlockList<'_> {
         hit
     }
 
-    fn popup(&self, ui: &Ui, popup: &str, width: f32, picked: &mut Picked) -> Option<ListHit> {
+    fn popup(
+        &self, ui: &Ui, popup: &str, width: f32, picked: &mut Picked, row_command: Option<&dyn Fn() -> bool>,
+    ) -> Option<ListHit> {
         let w = width.max(440.0).min((ui.io().display_size()[0] - 32.0).max(1.0));
+        popup_anchor::next_popup_size([w, 0.0], ui.io().display_size());
         let tip = Tip::new("Find in list", "Type a name, fact or entry number").key(Bound::Focused("Return"));
         let _popup = field::search_popup(ui, popup, self.id, tip, &mut picked.search.typed, w)?;
         popup_anchor::accent_edge();
@@ -316,6 +342,9 @@ impl BlockList<'_> {
             let commands = BlockList { form_keys: false, ..*self };
             if !ui.io().key_alt() {
                 hit = commands.keyed(ui, picked, found, h);
+            }
+            if hit.is_none() && row_command.is_some_and(|run| run()) {
+                close = true;
             }
         }
         if enter && let Some(n) = preview {
@@ -388,20 +417,21 @@ impl Side {
     fn wheel(&mut self, ui: &Ui) -> f32 {
         let delta = ui.io().mouse_wheel();
         let max = ui.scroll_max_y();
-        let forward = delta != 0.0 && max > 0.0 && ui.is_window_hovered();
-        if forward {
-            let now = ui.time();
-            if self.last_wheel.is_none_or(|last| now - last > 0.20) {
-                self.to_page = if delta > 0.0 { self.last_scroll <= 0.0 } else { self.last_scroll >= max };
-            }
-            self.last_wheel = Some(now);
-            if self.to_page {
-                ui.set_scroll_y(self.last_scroll);
-                return delta * ui.text_line_height() * 5.0;
-            }
+        if delta != 0.0 && max > 0.0 && ui.is_window_hovered() && self.forward(ui.time(), delta, max) {
+            ui.set_scroll_y(self.last_scroll);
+            return delta * ui.text_line_height() * 5.0;
         }
         self.last_scroll = ui.scroll_y();
         0.0
+    }
+
+    fn forward(&mut self, now: f64, delta: f32, max: f32) -> bool {
+        // ImGui supplies wheel deltas without trackpad gesture phases.
+        if self.last_wheel.is_none_or(|last| now - last > 0.20) {
+            self.to_page = if delta > 0.0 { self.last_scroll <= 0.0 } else { self.last_scroll >= max };
+        }
+        self.last_wheel = Some(now);
+        self.to_page
     }
 }
 
@@ -440,6 +470,19 @@ mod tests {
         assert!(!side.choose(true, 40, 720.0, false));
         side.choose(false, 40, 720.0, false);
         assert!(side.choose(true, 40, 720.0, false));
+    }
+
+    #[test]
+    fn only_a_new_wheel_gesture_at_an_end_scrolls_the_page() {
+        let mut side = Side { last_scroll: 80.0, ..Side::default() };
+        assert!(!side.forward(1.0, -1.0, 100.0));
+        side.last_scroll = 100.0;
+        assert!(!side.forward(1.04, -1.0, 100.0));
+        assert!(side.forward(1.4, -1.0, 100.0));
+        assert!(!side.forward(1.8, 1.0, 100.0));
+        side.last_scroll = 0.0;
+        assert!(!side.forward(1.84, 1.0, 100.0));
+        assert!(side.forward(2.4, 1.0, 100.0));
     }
 
     #[test]

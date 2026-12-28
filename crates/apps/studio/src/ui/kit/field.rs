@@ -496,6 +496,7 @@ impl<'a> Combo<'a> {
     fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
         let w = self.width.max(200.0);
         if !ui.is_popup_open(list) {
+            super::popup_anchor::forget(ui, list);
             return None;
         }
         let mut typed = TYPED.take().unwrap_or_default();

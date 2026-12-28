@@ -7,7 +7,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, MouseButton};
 use scenario_edit::Role;
 use serde_json::Value;
-use tags::registry::Layout;
+use tags::registry::{Kind, Layout};
 
 use super::{Cx, Element, Place, Row, form, row, table, titles};
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
@@ -129,12 +129,29 @@ impl Cx<'_, '_> {
             self.list_keys(&bar, key);
         }
 
-        let columns = table::choosable(child);
+        // Choices such as a seat's role make better short facts than a
+        // string of switches. This order needs only the definition.
+        let mut columns = table::choosable(child);
+        columns.retain(|f| !f.reserved);
+        columns.sort_by_key(|f| match f.kind {
+            Kind::Enum { .. } => 0,
+            Kind::Flags { .. } => 1,
+            _ => 2,
+        });
         let entry = |i: usize| {
             let i = i as u32;
             let at = list.address + i * child.size;
             let name = row::element_title(doc, tag, at, child).unwrap_or_default();
-            let cells = columns.iter().map(|f| titles::cell(doc, tag, at, f));
+            let cells = columns.iter().map(|f| {
+                let value = titles::cell(doc, tag, at, f);
+                match (&f.kind, &value) {
+                    (Kind::Enum { .. }, Value::String(word)) if word == "none" => Value::Null,
+                    (Kind::Enum { .. }, Value::String(word)) => Value::String(row::words(word)),
+                    (Kind::Flags { .. }, Value::Array(bits)) => bits.first().and_then(Value::as_str)
+                        .map_or(Value::Null, |bit| Value::String(row::words(bit))),
+                    _ => value,
+                }
+            });
             Entry { facts: facts(&name, cells), name }
         };
         let change = self.change(r);
@@ -162,7 +179,11 @@ impl Cx<'_, '_> {
                 self.st.settings_changed = true;
             }
         }
-        let elements = pick::picked_elements(tag, &r.path);
+        let mut elements = pick::picked_elements(tag, &r.path);
+        if head && n > 0 && elements.is_empty() && self.st.cursor.moved {
+            elements.push(shown);
+            pick::set_elements(tag, &r.path, elements.clone());
+        }
         picked.follow(shown as usize, elements.iter().filter(|i| **i < n).map(|i| *i as usize));
         let clip = pick::elements_clip();
         let paste_off = match &clip {
@@ -186,14 +207,7 @@ impl Cx<'_, '_> {
         }
         let form = self.form;
         let keyed = self.st.block_keys || (form && !head);
-        let title = Title {
-            entry_id: &format!("entry-{pair:x}-{shown}"),
-            open_picker: head && matches!(key, Some("edit" | "list_open")),
-            search,
-            open_menu: head && menu_key,
-            nested: self.depth > 0 || r.path.contains('['),
-            table,
-        };
+        let nested = self.depth > 0 || r.path.contains('[');
         let carry = |i: usize| {
             let mut chunk = pick::picked_elements(tag, &r.path);
             if !chunk.contains(&(i as u32)) {
@@ -205,6 +219,35 @@ impl Cx<'_, '_> {
             let cell = RefCell::new(&mut *self);
             let on_head = |on: &Touch| cell.borrow_mut().list_head(&bar, &id, on, head && menu_key);
             let more = |i: usize, from: usize| cell.borrow_mut().list_menu(&bar, i as u32, from as u32);
+            let row_command = || {
+                let key = keys::pressed(ui);
+                let mut cx = cell.borrow_mut();
+                match key {
+                    Some("cut") if b.delete.is_none() && n > 0 => {
+                        let mut chunk = pick::picked_elements(tag, &r.path);
+                        if chunk.is_empty() {
+                            chunk.push(shown);
+                        }
+                        let source = cx.chunk_source(r, chunk);
+                        cx.clipboard(ClipAction::Cut(source));
+                        pick::clear_elements();
+                    }
+                    Some("list_table" | "list_sort") => cx.table_view(r, key == Some("list_sort")),
+                    Some("list_copy" | "list_paste" | "list_over" | "list_clear" | "list_alone" | "list_bytes"
+                        | "move_up" | "move_down" | "add") => cx.list_keys(&bar, key),
+                    _ => return false,
+                }
+                true
+            };
+            let title = Title {
+                entry_id: &format!("entry-{pair:x}-{shown}"),
+                open_picker: head && matches!(key, Some("edit" | "list_open")),
+                search,
+                row_command: form.then_some(&row_command),
+                open_menu: head && menu_key,
+                nested,
+                table,
+            };
             let parts = BlockList {
                 rev: doc.rev(),
                 paste_off,
@@ -282,7 +325,10 @@ impl Cx<'_, '_> {
                 pick::set_elements(tag, &r.path, vec![bar.shown]);
             }
         }
-        if self.form {
+        if self.form && drag::carrying() && ui.is_window_hovered_with_flags(
+            dear_imgui_rs::WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM
+                | dear_imgui_rs::WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_POPUP,
+        ) {
             let target = Target::List { tag, path: r.path.clone() };
             let landed = drag::land(ui, on.min, on.max, |c| {
                 if let Some(payload) = tag_of(c) {
