@@ -895,7 +895,7 @@ impl Lay {
         let map = loose.map(|l| l.ends).or(self.held.as_ref().map(|h| h.ends)).and_then(|ends| op.map(ends));
         let alone = loose.zip(map).map(|(l, map)| (l.points.clone(), map));
         // Some of a piece can be laid out again without the rest of it.
-        let faces = if matches!(op, WrapOp::Flat | WrapOp::Lay(_)) { picked.or(whole) } else { whole }.unwrap_or_default();
+        let faces = if matches!(op, WrapOp::Flat { .. } | WrapOp::Lay(_)) { picked.or(whole) } else { whole }.unwrap_or_default();
         let faces = if op == WrapOp::Even && plan.is_some_and(|(_, _, all)| all) { Vec::new() } else { faces };
         let several = matches!(self.picked, Some(What::Several(_)));
         let along = matches!(op, WrapOp::Cut | WrapOp::Join | WrapOp::Pin);
@@ -1745,7 +1745,7 @@ impl Lay {
         if back && ui.is_key_pressed_with_repeat(Key::E, false) {
             self.change_wrap(cx, WrapOp::Even, true);
         }
-        for (key, op) in [(Key::U, WrapOp::Flat), (Key::P, WrapOp::Pack), (Key::E, WrapOp::Even)] {
+        for (key, op) in [(Key::U, cx.app.model_view.wearing.flat()), (Key::P, WrapOp::Pack), (Key::E, WrapOp::Even)] {
             if ui.is_key_pressed(key) && !back {
                 self.change(cx, op);
             }

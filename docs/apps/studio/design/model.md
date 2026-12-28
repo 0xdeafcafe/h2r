@@ -192,7 +192,7 @@ picked or under the pointer in any view is lit in all of them.
 | Size it | Drag a corner of its box, or a side for one way. `Alt` lets a corner stretch |
 | Turn it | Drag beside a corner. `Shift` goes by 15 degrees |
 | **Mirror**, **Straighten** | The whole piece, left to right; the least turn that lines the edge that is picked up, or else its longest side |
-| **Lay flat**, `U` | The picked faces again from the model, as sharp as the rest, cut where they bend past 66 degrees |
+| **Lay flat**, `U` | The picked faces again from the model, as sharp as the rest, cut where they bend past **Bends over** |
 | **Cut here**, `C` | Cuts the piece along the edges that are picked, or round the faces. Nothing moves: what is cut off is a piece of its own, and **Lay flat** opens a cut that goes only part of the way |
 | **Join**, `Shift+C` | The smaller piece comes to lie along the larger where they are one edge of the model, turned, sized and turned over as that needs. The edge it goes to is lit, dashed |
 | **From ahead**, **From six sides**, **Round it** | The picked faces as one, seen from where they look to; each from the side it looks to; or as a label goes round a tin, cut open once. As sharp as the rest, and where there is room |
@@ -214,6 +214,8 @@ picked or under the pointer in any view is lit in all of them.
   pinned, and a join leaves the pinned piece where it is.
 - **Lay flat** round pins fits each piece it makes to them by a move, a turn
   and a size, and with one pin by a move alone (`app/model_view/wrap_pins.rs`).
+- **Bends over** starts at 66 degrees and **Gap** asks for four dots between
+  the pieces Lay flat makes. The size of their square limits the gap.
 - What finds room on the picture (**Pack**, **Even out**, **Lay flat**, **Give
   this its own**, **From six sides**) takes none that other materials of the
   model lie on, nor versions that are not shown

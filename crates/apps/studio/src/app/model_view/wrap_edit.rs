@@ -30,9 +30,6 @@ const NOWHERE: &str = "These faces are not in a part that can be changed";
 pub(crate) const PINNED: &str = "It has pinned points, which stay where they are. Unpin them first";
 /// Why nothing is cut or joined.
 pub(crate) const NO_EDGE: &str = "Pick an edge first, with Edge at the top or Shift+2";
-/// Faces that bend further than this from each other are cut apart when
-/// they are laid flat, in degrees.
-const BENDS: f32 = 66.0;
 /// How much of a square pieces that were laid flat fill, as a rule.
 const FILLS: f32 = 0.7;
 
@@ -53,7 +50,7 @@ pub(crate) enum WrapOp {
     /// The least turn that lines their longest side up with the picture.
     Straighten,
     /// Laid out again from the model, as sharp as the rest.
-    Flat,
+    Flat { angle: f32, gap: f32 },
     /// To where nothing lies, off a place they share.
     Own,
     /// Every piece of the material, beside each other. Refused when they
@@ -367,7 +364,7 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
         return moved(&held, map);
     }
     let middle = held.middle();
-    if op != WrapOp::Flat && laid.pins.iter().any(|(n, _)| faces.contains(n)) {
+    if !matches!(op, WrapOp::Flat { .. }) && laid.pins.iter().any(|(n, _)| faces.contains(n)) {
         return Err(PINNED.to_owned());
     }
     let map = match op {
@@ -377,9 +374,9 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
             _ => return Err("Its longest side is straight already".to_owned()),
         },
         WrapOp::Own => laid.own_place(&held).ok_or("There is no room for it on the picture. Make it or others smaller first")?,
-        WrapOp::Flat => {
+        WrapOp::Flat { angle, gap } => {
             let (square, at) = laid.flat_place(&held, FILLS);
-            let lay = MeshOp::UvUnwrap { angle: BENDS, margin: (held::GAP * 0.5 / square).clamp(0.002, 0.1) };
+            let lay = MeshOp::UvUnwrap { angle, margin: (gap * 0.5 / square).clamp(0.0, 0.1) };
             let to = MeshOp::UvTransform { matrix: laid.from_square(square, at) };
             return Ok(vec![(faces.to_vec(), vec![lay, to])]);
         }
@@ -533,7 +530,8 @@ impl App {
     /// the copies of its parts that are drawn from further away.
     pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp, paint: Paint) -> Result<Done, String> {
         // These look for room on the picture.
-        let finds = matches!(op, WrapOp::Pack | WrapOp::PackSmall | WrapOp::Even | WrapOp::Own | WrapOp::Flat);
+        let flat = matches!(op, WrapOp::Flat { .. });
+        let finds = flat || matches!(op, WrapOp::Pack | WrapOp::PackSmall | WrapOp::Even | WrapOp::Own);
         let wider = if finds { self.laid_by_hidden(tag, laid)? } else { None };
         let laid = wider.as_ref().unwrap_or(laid);
         // Pinned points stay, and the rest of it stretches after what moves.
@@ -562,7 +560,7 @@ impl App {
             if by.is_empty() {
                 return Err(NOWHERE.to_owned());
             }
-            if op == WrapOp::Flat && by.len() > 1 {
+            if flat && by.len() > 1 {
                 return Err("They are in several parts of the model. Lay the faces of one part flat at a time".to_owned());
             }
             for (target, mut ids) in by {
@@ -570,7 +568,7 @@ impl App {
                 ids.dedup();
                 // What is laid out again comes to its pins.
                 if pinned
-                    && op == WrapOp::Flat
+                    && flat
                     && let Some((_, mesh)) = meshes.iter().find(|(t, _)| *t == target)
                     && let Some(corners) = wrap_pins::round_pins(laid, mesh, &ids, &ops)?
                 {
@@ -793,6 +791,23 @@ mod tests {
     }
 
     #[test]
+    fn laying_flat_uses_the_bend_angle_and_the_size_of_the_gap() {
+        let (_, laid, ..) = hand(fixtures::grid(2, 1, 1.0));
+        let faces: Vec<_> = (0..laid.faces() as u32).collect();
+        let flat = |angle, gap| {
+            let steps = plan(&laid, &faces, WrapOp::Flat { angle, gap }).unwrap();
+            match steps[0].1[0] {
+                MeshOp::UvUnwrap { angle, margin } => (angle, margin),
+                _ => panic!("Lay flat must unwrap before it places the islands"),
+            }
+        };
+        assert_eq!(flat(23.0, 0.0), (23.0, 0.0));
+        let (angle, margin) = flat(90.0, 8.0);
+        assert_eq!(angle, 90.0);
+        assert!(margin > flat(90.0, 4.0).1);
+    }
+
+    #[test]
     fn a_face_that_is_drawn_is_found_in_its_mesh_and_back() {
         let (names, laid, target, mesh) = hand(fixtures::grid(2, 1, 1.0));
         let faces: Vec<FaceId> = mesh.face_ids().collect();
@@ -843,7 +858,7 @@ mod tests {
         assert_eq!(laid.pinned().into_iter().collect::<Vec<_>>(), laid.points().near([64.0, 0.0], 0.5));
         let faces: Vec<u32> = (0..laid.faces() as u32).collect();
         assert!(plan(&laid, &faces, WrapOp::Mirror).is_err() && plan(&laid, &faces, WrapOp::Pack).is_err(), "they would leave it behind");
-        assert!(plan(&laid, &faces, WrapOp::Flat).is_ok());
+        assert!(plan(&laid, &faces, super::super::bench::Wearing::default().flat()).is_ok());
     }
 
     #[test]
@@ -890,7 +905,7 @@ mod tests {
         let (names, laid, _, mut mesh) = hand(mesh);
         let faces = laid.survey().nowhere;
         assert_eq!(faces.len(), 4);
-        done(&mut mesh, &names, plan(&laid, &faces, WrapOp::Flat).unwrap());
+        done(&mut mesh, &names, plan(&laid, &faces, super::super::bench::Wearing::default().flat()).unwrap());
         let uv: Vec<[f32; 2]> = mesh.face_ids().flat_map(|f| mesh.face_corners(f)).map(|c| c.uv).collect();
         assert!(uv.iter().flatten().all(|v| (-1e-4..=1.0001).contains(v)), "{uv:?}");
         let wide = uv.iter().map(|p| p[0]).fold(f32::MIN, f32::max) - uv.iter().map(|p| p[0]).fold(f32::MAX, f32::min);

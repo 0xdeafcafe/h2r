@@ -567,7 +567,11 @@ Code: `api/anim/player.rs`.
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?, two}` |
 | `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, smaller?, paint?, room?}` | `{faces, said}` |
-| `model.view` | `{tag, bench?, wrap?, brighter?, shows?, selection?: {part?, damage_step?}, shape_tool?}` | `{tag, bench, benches, wrap, brighter, shows}` |
+| `model.view` | `{tag, bench?, wrap?, each?, bends?, gap?, brighter?, shows?, selection?: {part?, damage_step?}, shape_tool?}` | `{tag, bench, benches, wrap, each, bends, gap, brighter, shows}` |
+
+`model.view` sets the bend angle (`bends`, 1 to 180 degrees) and requested
+spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
+`flat` operation.
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
 | `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |

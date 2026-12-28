@@ -1286,6 +1286,60 @@ fn wrap(w: &mut Walk<'_>, id: TagId) -> Result<()> {
     Ok(())
 }
 
+fn pick_wrap_piece(w: &mut Walk<'_>) -> Result<()> {
+    let (pane, card) = w.h.scene.items.iter().find(|item| item.label.contains("###lay-piece-"))
+        .map(|item| (item.window.clone(), item.label.clone())).context("no UV piece cards")?;
+    w.reveal(&pane, &card)?;
+    w.click(&format!("{pane}>{card}"))
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn model_uv_lays_flat_at_the_chosen_bend_and_gap() -> Result<()> {
+    walk("assets-wrap-flat", |run| {
+        let mut w = open_level(run)?;
+        let mut saved = None;
+        w.step("lay-flat", |w| {
+            let id = tag(w, *b"mode", GRENADE)?;
+            wrap(w, id)?;
+            pick_wrap_piece(w)?;
+            let before = model_uv(w, id)?;
+            for (field, value) in [("##lay-bends", "57"), ("##lay-gap", "7")] {
+                w.reveal("pane-model-properties", field)?;
+                number_type(w, field, value)?;
+            }
+            let wearing = w.app.model_view.wearing;
+            ensure!((wearing.bends(), wearing.gap()) == (57.0, 7.0), "the new angle and gap did not take");
+            ensure!(model_uv(w, id)? == before, "changing the tool settings moved the UVs");
+            w.reveal("pane-model-properties", "###lay-flat")?;
+            w.click("###lay-flat")?;
+            let after = model_uv(w, id)?;
+            ensure!(after != before && after.len() == before.len(), "Lay flat did not move the selected UVs");
+            w.shortcut(Key::Z, false)?;
+            ensure!(model_uv(w, id)? == before, "Undo did not restore the UVs");
+            w.shortcut(Key::Z, true)?;
+            ensure!(model_uv(w, id)? == after, "Redo did not recover the flattened UVs");
+            saved = Some(after);
+            command(w, ">Allow unverified geometry writes")?;
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+
+        let mut w = open_level(run)?;
+        w.step("reopened", |w| {
+            let id = tag(w, *b"mode", GRENADE)?;
+            wrap(w, id)?;
+            let reopened = model_uv(w, id)?;
+            let saved = saved.as_ref().context("no flattened UVs")?;
+            ensure!(reopened.len() == saved.len() && reopened.iter().zip(saved).all(|(a, b)| {
+                (0..2).all(|i| (a[i] - b[i]).abs() < 0.001)
+            }), "the flattened UVs did not reopen");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
@@ -1300,15 +1354,7 @@ fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
         w.step("mouse-move-piece", |w| {
             // Clicking a card keeps its piece selected while the position
             // field scrubs. This avoids picking overlapping UV triangles.
-            let (pane, card) =
-                w.h.scene
-                    .items
-                    .iter()
-                    .find(|item| item.label.contains("###lay-piece-"))
-                    .map(|item| (item.window.clone(), item.label.clone()))
-                    .context("no UV piece cards")?;
-            w.reveal(&pane, &card)?;
-            w.click(&format!("{pane}>{card}"))?;
+            pick_wrap_piece(w)?;
             number_drag(w, "##lay-across", 16.)?;
             ensure!(model_uv(w, id)? != before, "the mouse did not move the piece");
             Ok(())

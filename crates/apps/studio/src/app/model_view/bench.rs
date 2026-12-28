@@ -5,6 +5,8 @@
 use bitmap_edit::unwrap::Look;
 
 use super::ViewState;
+use super::laid::held::GAP;
+use super::wrap_edit::WrapOp;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Bench {
@@ -76,6 +78,9 @@ pub struct Wearing {
     pub bright: Option<f32>,
     /// Dots to a square of the Wrap checker.
     each: Option<u32>,
+    /// What Lay flat uses to cut and space its new pieces.
+    bends: Option<f32>,
+    gap: Option<f32>,
 }
 
 /// The looks by the names the page has for them.
@@ -83,6 +88,9 @@ const LOOKS: [(&str, Look); 3] = [("picture", Look::Own), ("squares", Look::Chec
 
 impl Wearing {
     pub(crate) const SQUARE_SIZES: [u32; 4] = [8, 16, 32, 64];
+    pub(crate) const BEND_RANGE: [f32; 2] = [1.0, 180.0];
+    pub(crate) const GAP_RANGE: [f32; 2] = [0.0, 40.0];
+    const BEND_USUAL: f32 = 66.0;
 
     pub(crate) fn each(self) -> u32 {
         self.each.unwrap_or(32)
@@ -94,6 +102,36 @@ impl Wearing {
         }
         self.each = Some(each);
         Ok(())
+    }
+
+    pub(crate) fn bends(self) -> f32 {
+        self.bends.unwrap_or(Self::BEND_USUAL)
+    }
+
+    pub(crate) fn gap(self) -> f32 {
+        self.gap.unwrap_or(GAP)
+    }
+
+    pub(crate) fn set_bends(&mut self, angle: f32) -> Result<(), &'static str> {
+        let [min, max] = Self::BEND_RANGE;
+        if !(min..=max).contains(&angle) {
+            return Err("Bends over takes 1 to 180 degrees");
+        }
+        self.bends = Some(angle);
+        Ok(())
+    }
+
+    pub(crate) fn set_gap(&mut self, gap: f32) -> Result<(), &'static str> {
+        let [min, max] = Self::GAP_RANGE;
+        if !(min..=max).contains(&gap) {
+            return Err("Gap takes 0 to 40 dots");
+        }
+        self.gap = Some(gap);
+        Ok(())
+    }
+
+    pub(crate) fn flat(self) -> WrapOp {
+        WrapOp::Flat { angle: self.bends(), gap: self.gap() }
     }
 
     pub fn look_id(self) -> &'static str {
