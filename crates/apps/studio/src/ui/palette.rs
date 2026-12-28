@@ -395,7 +395,17 @@ impl PaletteUi {
         let tag = tag_parts(text(row, "id")).map(|(_, group, path)| TagKey::new(group, path));
         match (how, tag) {
             (Go::Open, _) => match fields(row).len() {
-                0 => self.run(app, api, n, json!({})),
+                0 => {
+                    let tag = wells::here(app, row).map(|(_, id)| id);
+                    self.run(app, api, n, json!({}));
+                    // Picking a tag opens it. A level's own tag is the level.
+                    if self.pane.wrong.is_empty()
+                        && let Some(id) = tag
+                        && app.tags.tag(id).is_some_and(|t| &t.group.0 != b"scnr")
+                    {
+                        app.dispatch(Action::OpenDoc(crate::app::Doc::Tag(id)));
+                    }
+                }
                 count => {
                     self.pane.wrong.clear();
                     self.form = Some(Form::new(n, count));
