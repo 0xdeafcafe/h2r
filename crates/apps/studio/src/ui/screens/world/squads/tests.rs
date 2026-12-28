@@ -49,7 +49,8 @@ fn a_squad_picked_in_the_list_shows_its_members_and_the_one_picked_its_rows() {
     let mut app = level(&t, fixture::fixture_with_encounters_at_end());
     let mut h = window(&mut app, WorldTool::Squad);
     assert!(app.desk().encounters_open(), "the picture shows the squads");
-    assert_eq!(app.encounters.placing, Some(Placing::Squad));
+    assert_eq!(app.encounters.selected, Some(Target::Squad(0)));
+    assert_eq!(app.encounters.placing, Some(Placing::Start));
     click(&mut h, &mut app, "pane-world-squads>###squads-0");
     assert_eq!(app.encounters.selected, Some(Target::Squad(0)));
     assert_eq!(app.encounters.placing, Some(Placing::Start), "the next press adds to it");
@@ -58,8 +59,10 @@ fn a_squad_picked_in_the_list_shows_its_members_and_the_one_picked_its_rows() {
     click(&mut h, &mut app, "pane-world-squad>###squad-start-1");
     assert_eq!(app.encounters.selected, Some(Target::Start(0, 1)));
     assert!(h.scene.find("pane-world-squad>###start-character").is_ok());
-    // Pressed again it gives the squad back.
+    // A repeat pick follows the member again. The squad row returns to its parent.
     click(&mut h, &mut app, "pane-world-squad>###squad-start-1");
+    assert_eq!(app.encounters.selected, Some(Target::Start(0, 1)));
+    click(&mut h, &mut app, "pane-world-squads>###squads-0");
     assert_eq!(app.encounters.selected, Some(Target::Squad(0)));
     // Escape: what is picked, then the tool.
     app.dispatch(Action::StepOut);

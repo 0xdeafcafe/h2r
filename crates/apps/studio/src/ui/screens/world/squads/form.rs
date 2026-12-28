@@ -175,7 +175,7 @@ impl Form {
             })
             .collect();
         let add = ("squad-add-member", "Add a member", "Then press on the ground where it stands", Placing::Start);
-        if self.parts(about, "squad-members", "Members", &parts, whole, picked, add) && parts.is_empty() {
+        if self.parts(about, "squad-members", "Members", &parts, picked, add) && parts.is_empty() {
             lines(ui, Icon::Info, t::LABEL, "Nobody is in it yet. Press on the ground to put someone there.");
         }
         if let Some(target @ Target::Start(_, i)) = picked
@@ -237,7 +237,6 @@ impl Form {
 
     fn area(&mut self, about: &mut About<'_>, z: usize, a: usize, picked: Option<Target>) {
         let ui = about.ui;
-        let whole = Target::Area(z, a);
         let Some(zone) = about.state.now.zones.get(z) else { return };
         let points = zone.area_positions(a);
         let parts: Vec<Part> = points
@@ -254,7 +253,7 @@ impl Form {
             })
             .collect();
         let add = ("squad-add-point", "Add a firing point", "Then press on the ground where someone can stand", Placing::Position);
-        if self.parts(about, "squad-points", "Firing points", &parts, whole, picked, add) && parts.is_empty() {
+        if self.parts(about, "squad-points", "Firing points", &parts, picked, add) && parts.is_empty() {
             lines(ui, Icon::Info, t::LABEL, "Nobody can stand here yet. Press on the ground for a point, or fill the area.");
         }
         if let Some(target) = picked
@@ -287,7 +286,7 @@ impl Form {
                     does: "An area of the zone, which orders send squads to",
                 })
                 .collect();
-            rows(about, &parts, None, None, &mut self.row_name);
+            rows(about, &parts, None, &mut self.row_name);
         }
         let does = "Gives each firing point of the zone the piece of walkable ground it stands on";
         if wide(ui, &Button::new("squad-bind", "Bind to the walkable ground", does).icon(Icon::Link)) {
@@ -309,7 +308,7 @@ impl Form {
             })
             .collect();
         if self.band(about.ui, "squad-in-group", "Squads", &parts.len().to_string()) {
-            rows(about, &parts, None, None, &mut self.row_name);
+            rows(about, &parts, None, &mut self.row_name);
         }
     }
 
@@ -367,7 +366,6 @@ impl Form {
         id: &'static str,
         words: &str,
         parts: &[Part],
-        whole: Target,
         picked: Option<Target>,
         (add, name, does, placing): (&str, &str, &str, Placing),
     ) -> bool {
@@ -380,7 +378,7 @@ impl Form {
             about.acts.push(Do::Arm((!on).then_some(placing)));
         }
         if open {
-            rows(about, parts, Some(whole), picked, &mut self.row_name);
+            rows(about, parts, picked, &mut self.row_name);
         }
         open
     }
@@ -424,9 +422,8 @@ fn main(f: &Field) -> bool {
     !f.folded && f.name != "name"
 }
 
-/// Rows of things. One pressed is picked, and one picked, pressed again,
-/// gives `whole` back.
-fn rows(about: &mut About<'_>, parts: &[Part], whole: Option<Target>, picked: Option<Target>, naming: &mut Option<Draft<Target>>) {
+/// Repeat picks bring the current BSP back to this start or point.
+fn rows(about: &mut About<'_>, parts: &[Part], picked: Option<Target>, naming: &mut Option<Draft<Target>>) {
     let ui = about.ui;
     for (n, part) in parts.iter().enumerate() {
         let on = picked == Some(part.target);
@@ -447,7 +444,7 @@ fn rows(about: &mut About<'_>, parts: &[Part], whole: Option<Target>, picked: Op
         } else if hit.opened {
             about.acts.extend([Do::Select(Some(part.target)), Do::Frame(part.target)]);
         } else if hit.clicked {
-            about.acts.push(Do::Select(if on { whole } else { Some(part.target) }));
+            about.acts.push(Do::Select(Some(part.target)));
         }
         let can_rename = names::can_rename(part.target);
         let mut rename = can_rename && hit.rename;

@@ -903,9 +903,8 @@ impl Tree<'_> {
         for &i in self.few("squads", &found) {
             let on = app.encounters.selected == Some(SquadTarget::Squad(i));
             let starts = state.now.squads[i].starts.len();
-            let note = if app.areas.rendered.cached().is_some_and(|l| l.len() > 1) && here(i) {
-                format!("Here · {starts}")
-            } else { starts.to_string() };
+            let note = super::squads::structure(app, SquadTarget::Squad(i))
+                .map_or_else(|| starts.to_string(), |name| format!("{name} · {starts}"));
             let id = format!("squad-{i}");
             let named = Named::Squad(i);
             if self.name_row(named, &id) {

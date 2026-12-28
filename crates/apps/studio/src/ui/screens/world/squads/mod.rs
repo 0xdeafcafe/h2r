@@ -55,6 +55,18 @@ fn readable(app: &App) -> Option<&EncounterState> {
     app.session.encounters().filter(|state| state.error.is_none())
 }
 
+/// Use the same structure names and current selection as the World bar.
+pub(super) fn structure(app: &App, target: Target) -> Option<String> {
+    let bsps = app.areas.rendered.cached().filter(|l| l.len() > 1)?;
+    let Some(index) = app.encounter_bsp(target) else { return Some("Unassigned".into()) };
+    let name = bsps.iter().find(|b| b.index == index).map(|b| b.plain()).unwrap_or_else(|| format!("BSP {index}"));
+    Some(if app.bsp_now() == Some(index) { format!("{name} · Here") } else { name })
+}
+
+fn visible(app: &App, target: Target) -> bool {
+    !app.bsp_only() || app.bsp_now().is_some() && app.encounter_bsp(target) == app.bsp_now()
+}
+
 /// Why nothing can be put there of one kind, beside a full map.
 fn put_off(app: &App, put: Placing) -> Option<&'static str> {
     let picked = app.desk().encounter_selected();
@@ -186,10 +198,20 @@ impl Hand for Squads {
         cx.studio.viewport.op = GizmoOp::Translate;
         cx.show_pane("squad");
         cx.show_pane("squads");
+        // Reopening is a fresh pick, even if the camera has crossed a border.
+        let _ = cx.app.scenario_bsps();
+        let target = cx.app.desk().encounter_selected().filter(|&t| visible(cx.app, t)).or_else(|| {
+            (0..readable(cx.app)?.now.squads.len()).map(Target::Squad).find(|&t| visible(cx.app, t))
+        });
+        if let Some(target) = target
+            && !cx.actions.iter().any(|a| matches!(a, Action::Encounter(EncounterAction::Select(_))))
+        {
+            cx.actions.push(Action::Encounter(EncounterAction::Select(Some(target))));
+        }
         // What is picked already says what goes with it.
         let put = if put_off(cx.app, Placing::Position).is_none() {
             Placing::Position
-        } else if put_off(cx.app, Placing::Start).is_none() {
+        } else if squad_of(target).is_some() {
             Placing::Start
         } else {
             Placing::Squad
@@ -306,6 +328,7 @@ impl Squads {
         let mut take = None;
         if let Some(state) = readable(cx.app) {
             let mut shown = Shown {
+                app: cx.app,
                 ui: cx.ui,
                 state,
                 names: &Names::read(cx.app, state),

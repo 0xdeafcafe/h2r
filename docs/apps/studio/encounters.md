@@ -20,6 +20,12 @@ a firing position of its zone's. The socket and the checks use those names.
 
 ### The tool
 
+Opening Squad selects the previous target or the first visible squad. Picking
+the same row again lets **Follow me** return to its BSP after flying away.
+On levels with several BSPs, the Squads list and Level tree show the BSP
+name and mark the current one. Level’s **Only this BSP** also filters the
+squads and areas in the tool. Use the World bar to change BSP.
+
 Member numbers match the starts in the picture. The initial order links to
 its primary and secondary areas. Editing a shared order affects every squad
 that uses it. Secondary areas alone do not cause a retreat.
@@ -49,7 +55,7 @@ scripts or calls the event reader cannot understand.
 | **Move**, **Turn** | the handles on the picked member or firing point. Only a member turns |
 | **Drop to the ground** | lowers it onto the ground under it. End does the same |
 | **In the game** | reads the running game's AI ([Live AI](#live-ai)). Grey with no paired game |
-| The Squad pane | what is picked. A member keeps its squad over it and a firing point its area, and has its own rows in a band under theirs. Pressed again, its row gives the squad or the area back |
+| The Squad pane | what is picked. A member keeps its squad over it and a firing point its area, and has its own rows in a band under theirs. Pick its squad or area in the list to return to the parent |
 | The square at the right of a value | filled when the value is not the map's own. A press puts it back. Members and firing points have none: their place in the map moves as others come and go |
 | **Fill the area** | adds firing points round an area, by count, room and ground ([below](#on-the-picture)) |
 | **Primary areas**, **Secondary areas** | an order's areas. Add picks from every zone's areas, and Delete takes one off |
@@ -96,7 +102,7 @@ With the Squad tool in hand (`viewport/encounters.rs`):
 | A `char` tag dropped on it | a squad of that character where it is dropped, facing you, and the Squad tool in hand |
 
 What is picked says what the next press adds: a squad or a member, one
-member; an area or a point, one point. The tool starts at **New squad**
+member; an area or a point, one point. With no visible squad the tool starts at **New squad**
 with nothing picked.
 
 A new squad is like the selected one: its character, weapons, team, group
