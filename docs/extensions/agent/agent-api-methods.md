@@ -121,6 +121,7 @@ connection to hold `session.claim`.
 | `audio.meter` | read | [`audio.meter`](agent-api-input.md#audiometer) |
 | `audio.pcm` | act | [`audio.pcm`](agent-api-input.md#audiopcm) |
 | `audio.play` | act | [`audio.play`](agent-api-input.md#audioplay) |
+| `effect.play` | act | [`effect.play`](agent-api-input.md#effectplay) |
 | `recording.play` | act | [`recording.play`](agent-api-input.md#recordingplay) |
 | `cinematic.list` | read | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
 | `cinematic.play`, `cinematic.stop`, `cinematic.skip`, `cinematic.point.set` | act | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |

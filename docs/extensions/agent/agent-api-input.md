@@ -253,6 +253,32 @@ h2 agent audio.play '{"sound": "sound\\pogo\\spring"}'
   table) is `UNAVAILABLE` with the game's reason. Audio time is logical,
   so a paused game answers when it runs.
 
+### `effect.play`
+
+Starts an effect tag (`effe`) at a point of the world, so a changed effect
+can be seen without waiting for the level to fire it. A game method of the
+sim provider (`Sim::effect_play`; the call is
+`crates/extensions/agent/src/sim/calls/effect_at.rs`).
+
+```sh
+h2 agent effect.play '{"effect": "effects\\bang", "at": [80, -110, 1]}'
+```
+
+| Params | Result |
+|---|---|
+| `{effect, at: [x, y, z], forward?}`: an `effe` tag by datum or name (as `edit.tags` lists them), the point, and where it points (default straight up) | `{effect: {tag, group, name}, at, forward}` |
+
+- **The call.** The six locations of `0x1763a0` and the spawn `0x175fa0`
+  from a descriptor, as a projectile's burst makes its own, at the start
+  of the next tick like `sim.give`. The game answers nothing that names the
+  effect: read [`world.effect_systems`](agent-api-world.md#worldeffect_systems)
+  for its `tag_name` on the ticks after, or `audio.requests` for its sound.
+- **Host only.** An effect can make an object or do damage, so it is
+  refused where `sim.spawn` is.
+- **Errors.** A tag that is not an `effe` or is not found, a point that is
+  not finite and a `forward` of no length are `INVALID_PARAMS`.
+- It plays the effect once. It has no loop and no stop.
+
 ### `world.object.animate`
 
 Plays a named animation of an object's own graph, so an animation can be

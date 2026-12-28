@@ -712,6 +712,7 @@ struct FakeTags;
 const WEAP_TAG: u32 = 0xe100_0010;
 const VEHI_TAG: u32 = 0xe200_0020;
 const SND_TAG: u32 = 0xe400_0040;
+const EFFE_TAG: u32 = 0xe500_0050;
 const ELITE_TAG: u32 = 0xe500_0050;
 
 impl super::calls::Tags for FakeTags {
@@ -731,6 +732,7 @@ impl super::calls::Tags for FakeTags {
             (0xe200_0021, "mode", HOG),
             (0xe300_0030, "shad", "shaders\\metal"),
             (SND_TAG, "snd!", "sound\\pogo\\spring"),
+            (EFFE_TAG, "effe", "effects\\pogo\\bang"),
             (ELITE_TAG, "bipd", r"objects\characters\elite\elite"),
         ];
         let (group, name) = match tag.split_once(':') {
@@ -2243,6 +2245,29 @@ fn audio_play_queues_the_sound_start_at_the_players_unit_and_refuses_what_is_no_
     ] {
         let e = h.err(&mut game, method::AUDIO_PLAY, p.clone());
         assert_eq!(e["code"], want, "{p}: {e}");
+    }
+}
+
+#[test]
+fn effect_play_queues_the_effects_start_at_a_point_and_refuses_what_is_no_effect() {
+    let (h, q) = with_calls();
+    let mut game = game();
+    h.deferred(&mut game, method::EFFECT_PLAY, json!({"effect": "effects\\pogo\\bang", "at": [1.5, -2.0, 0.5], "forward": [0, 4, 0]}));
+    let calls = the_game_makes(&q, |c| {
+        assert_eq!(*c, super::calls::Call::Effect { effect: EFFE_TAG, at: [1.5, -2.0, 0.5], forward: [0.0, 1.0, 0.0] });
+        Ok(json!({"at": [1.5, -2.0, 0.5]}))
+    });
+    assert_eq!(calls.len(), 1);
+    h.agent.on_tick(&mut game);
+    let r = h.reply();
+    assert_eq!(r["result"]["effect"]["name"], "effects\\pogo\\bang", "{r}");
+    for p in [
+        json!({"effect": "sound\\pogo\\spring", "at": [0, 0, 0]}),
+        json!({"effect": "effects\\pogo\\bang", "at": [0, 0, 0], "forward": [0, 0, 0]}),
+        json!({"effect": "effects\\pogo\\bang"}),
+    ] {
+        let e = h.err(&mut game, method::EFFECT_PLAY, p.clone());
+        assert_eq!(e["code"], code::INVALID_PARAMS, "{p}: {e}");
     }
 }
 
