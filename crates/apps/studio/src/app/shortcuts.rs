@@ -1346,6 +1346,12 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                 lines.push(("Enter".into(), "Visit a ground sample".into()));
                 lines.push(("Shift+F10".into(), "Pin or reset a ground sample".into()));
             }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Material: frame a node or picture, choose a model, part or light".into()));
+                lines.push(("F".into(), "Fit the focused material preview".into()));
+                lines.push(("Shift+F10".into(), "Material preview: fit, show all parts or change model".into()));
+                lines.push(("Arrows".into(), "Inspect a Pulse sample and stop the previews at its time".into()));
+            }
             (!lines.is_empty()).then_some((context, lines))
         })
         .collect()
