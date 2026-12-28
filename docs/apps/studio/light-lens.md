@@ -416,8 +416,8 @@ Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps
 Drag the divider beside **Bake lightmaps** to resize the inspector. **Quality**
 shows detail, memory and the option to skip finished levels above **Levels**.
 During a bake these settings stay visible above **Queue**. Choose a level
-in the toolbar or press its queue row to inspect it. The picture reports
-finished sheets for the area, since several rooms can share a sheet.
+in the toolbar or press its queue row to inspect it. The picture counts baked and waiting rooms with assigned sheets and reports
+finished sheets for the area. Several rooms can share a sheet.
 The **Rooms** list shows the sheet for each room. Click a
 room or use the arrow keys on the picture. **Frame room** centres it.
 Each room is a structure cluster. Its sheet follows the baker's sorted

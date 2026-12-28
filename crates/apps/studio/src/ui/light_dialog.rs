@@ -16,6 +16,7 @@ use crate::app::light_queue::{Dialog, ItemState, Scope, Section};
 use crate::theme;
 use crate::ui::kit::selection::{self, Drag, Follow};
 use crate::ui::kit::tips;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 
 pub(super) type MapSweep = Option<Drag<BTreeSet<String>>>;
 
@@ -114,35 +115,43 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
     let map = view.inspect.as_deref().or(active).or(current.as_deref()).unwrap_or_default().to_owned();
     let here = current.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(&map)) && app.session.is_open();
     let job = app.light_bake.run_for(&map).map(|r| r.job);
-    let [w,h] = ui.content_region_avail();
-    let ends = [size::RIGHT.0, (w * 0.52).clamp(size::EMPTY_WIDTH, size::RIGHT.1[1])];
-    let usual = 400.0_f32.clamp(ends[0], ends[1]);
-    let side = if view.width == 0.0 { usual } else { view.width }.clamp(ends[0], ends[1]).min(w);
-    let stacked = w < size::EMPTY_WIDTH + ends[0] + size::PANE_GAP;
-    let width = if stacked { w } else { w-side-size::PANE_GAP };
-    let height = if stacked { h*0.44 } else { h };
-    touch::still(ui, "##bake-scene", [width,height], || {
-        scene(ui, app, studio, gpu, &mut view, &map, here, job);
-    });
-    if !stacked {
-        ui.same_line_with_spacing(0.0, 0.0);
-        let mut next = side;
-        pane::Splitter { id: "lq-divider", upright: true, length: h, after: true, usual: &[usual], ends }
-            .show(ui, &mut next);
-        if next != side { view.width = if next == usual { 0.0 } else { next }; }
-        ui.same_line_with_spacing(0.0, 0.0);
-    }
-    touch::still(ui, "##lq-inspector", ui.content_region_avail(), || {
-        pane::ground(ui, ui.content_region_avail(), false);
-        pane::Title {
-            id: "lq-title", words: "Bake lightmaps", focused: ui.is_window_focused(),
-            pin: pane::Pin::None, menu: false, closes: false, moves: false, fills: false,
-            key: tips::Bound::None,
-        }.show(ui, ui.content_region_avail()[0]);
-        touch::scroll(ui, "##bake-settings", ui.content_region_avail(), || {
-            settings(ui, app, studio, gpu, &mut view, &map, here);
+    let area = Area::here(ui, ui.content_region_avail());
+    let mut dock = Dock::new(ui, area);
+    let inspector = if area.width() < size::EMPTY_WIDTH + size::RIGHT.0 + size::PANE_GAP {
+        dock.cut(Edge::Bottom, Len::Part { share: 0.56, least: size::PANE_TITLE, most: area.height() })
+    } else {
+        let ends = [size::RIGHT.0, (area.width() * 0.52).clamp(size::EMPTY_WIDTH, size::RIGHT.1[1])];
+        // The drawing gives the inspector five eighteenths of the page.
+        let usual = (area.width() * 5.0 / 18.0).round().clamp(ends[0], ends[1]);
+        let side = if view.width == 0.0 { usual } else { view.width.clamp(ends[0], ends[1]) };
+        let right = dock.cut(Edge::Right, Len::Is(side));
+        dock.right(Len::Is(size::PANE_GAP), |rail| {
+            let splitter = pane::Splitter { id: "lq-divider", upright: true, length: rail.height(), after: true, usual: &[usual], ends };
+            let mut next = side;
+            if splitter.show(ui, &mut next) {
+                view.width = if next == usual { 0.0 } else { next };
+            }
         });
-    });
+        right
+    };
+    dock.fill(|stage| touch::still(ui, "##bake-scene", stage.size(), || {
+        scene(ui, app, studio, gpu, &mut view, &map, here, job);
+    }));
+    inspector.draw(ui, |right| touch::still(ui, "##lq-inspector", right.size(), || {
+        let pane = Area::here(ui, ui.content_region_avail());
+        let mut dock = Dock::new(ui, pane);
+        pane::ground(ui, pane.size(), false);
+        dock.top(size::PANE_TITLE, |title| {
+            pane::Title {
+                id: "lq-title", words: "Bake lightmaps", focused: ui.is_window_focused(),
+                pin: pane::Pin::None, menu: false, closes: false, moves: false, fills: false,
+                key: tips::Bound::None,
+            }.show(ui, title.width());
+        });
+        dock.rest().scroll(ui, "##bake-settings", |column| {
+            column.put(|_| settings(ui, app, studio, gpu, &mut view, &map, here));
+        });
+    }));
     if ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input()
         && !ui.is_popup_open_with_flags("",dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
         view.sweep = None;
@@ -204,13 +213,17 @@ fn property(ui: &Ui, id: &str, label: &str, help: &str, draw: impl FnOnce(f32)) 
         .show(ui, |width, _| draw(width));
 }
 
+fn inset(ui: &Ui, draw: impl FnOnce(f32)) {
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| body.put(draw)));
+}
+
 fn quality(ui: &Ui, view: &mut View, name: &str, tier: &mut usize, memory: &mut usize, skip: &mut bool) {
     let mut open = !view.hide_quality;
     let note = if open { name } else { TIER_LABELS[*tier] };
     form::band(ui, "lq-quality", "Quality", note, &mut open);
     view.hide_quality = !open;
     if !open { return; }
-    pane::inset(ui, ui.content_region_avail()[0], |width| {
+    inset(ui, |width| {
         *tier = options(ui, "Quality", "lq-tier", &TIER_LABELS, &TIER_DOES, *tier, width);
     });
     property(ui, "lq-memory", "Memory", MEMORY_DOES[*memory], |width| {
@@ -242,7 +255,7 @@ fn setup(ui: &Ui, app: &mut App, view: &mut View) -> bool {
     if levels {
         let help = ["Bake the open level", "Bake the levels you pick below", "Bake every custom level"];
         let mut scope = d.scope;
-        pane::inset(ui, ui.content_region_avail()[0], |width| {
+        inset(ui, |width| {
             let at = options(ui, "Include", "lq-scope", &SCOPE_LABELS, &help, d.scope as usize, width);
             scope = [Scope::Current, Scope::Maps, Scope::All][at];
         });
@@ -359,7 +372,7 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep)
     let rows: usize = sections.iter().map(|s| s.maps.len() + 1).sum();
     let width = ui.content_region_avail()[0];
     crate::ui::kit::pane::window::bounded(ui, "##lq-maps", width, row, rows, 12, || {
-        let origin = ui.cursor_screen_pos();
+        let (origin, _) = Area::here(ui, ui.content_region_avail()).corners();
         let view = selection::window(ui);
         let drag = sweep.take().map(|mut drag| {
             let state = drag.follow(ui);
@@ -491,7 +504,7 @@ fn queue_view(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, vi
         format!("About {seconds:.0} s left")
     };
     let percent = format!("{}%", q.percent());
-    pane::inset(ui, ui.content_region_avail()[0], |width| {
+    inset(ui, |width| {
         bar::ends(ui, width, ui.calc_text_size(&percent)[0], |end| match end {
             bar::End::Left => words::body(ui, &remaining),
             bar::End::Right => words::body(ui, &percent),
@@ -597,10 +610,14 @@ fn light(studio: &mut Studio, app: &mut App, gpu: &mut Gpu<'_>, map: &str,
 #[allow(clippy::too_many_arguments)]
 fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View,
     map: &str, here: bool, job: Option<u64>) {
+    let mut dock = Dock::new(ui, Area::here(ui, ui.content_region_avail()));
+    dock.top(size::PANE_TOOLS, |bar| scene_tools(ui, app, studio, view, map, here, bar.width()));
+    dock.fill(|stage| scene_picture(ui, app, studio, gpu, view, map, here, job, stage));
+}
+
+fn scene_tools(ui: &Ui, app: &mut App, studio: &mut Studio, view: &mut View, map: &str, here: bool, width: f32) {
     let selected = view.rooms.iter().find(|r| here && Some(r.target) == view.selected);
-    let area = selected.map(|r| r.area);
     let game = here && matches!(app.game_at(),crate::app::world::GameAt::Here);
-    let width = ui.content_region_avail()[0];
     let show_names = !view.light && here && view.has_camera;
     let names = if show_names { ui.calc_text_size("Room names")[0] + size::CHECK + space::tab() } else { 0.0 };
     bar::pane_bar(ui, "lq-tools", width, names, |end, room| {
@@ -616,7 +633,7 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
         if !map.is_empty() {
             let name = app.name_of_map(map);
             let tip = tips::Tip::new("Level", "Inspect a level in the queue");
-            Combo::new("lq-map", tip, &name, 148.0_f32.min(room)).icon(Icon::Level).bar().list(ui, || {
+            Combo::new("lq-map", tip, &name, size::LIST_SIDE_MIN.min(room)).icon(Icon::Level).bar().list(ui, || {
                 for (i, item) in app.light_bake.queue.items.iter().enumerate() {
                     let name = app.name_of_map(&item.map);
                     if MenuRow::new(&format!("lq-map-{i}"), &name).radio(item.map == map).does("Shows this level").show(ui) {
@@ -649,8 +666,13 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
                 && let Some(r) = selected { frame(app,studio,r.target); }
         }
     });
-    let size = ui.content_region_avail().map(|side| side.max(1.0));
-    let w = size[0];
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View,
+    map: &str, here: bool, job: Option<u64>, frame_area: Area) {
+    let size = frame_area.size();
+    let area = view.rooms.iter().find(|r| here && Some(r.target) == view.selected).map(|r| r.area);
     let picture = if view.light {
         light(studio,app,gpu,map,job,area).map(|p| (p,None))
     } else { level(ui,studio,app,gpu,map,here,size) };
@@ -666,7 +688,7 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
         id:"lq-scene", icon:Icon::Light, picture:picture.map(|p| p.0.0),
         tip:tips::Tip::new("Lightmaps",help), words:if picture.is_some() { "" } else { empty }, busy:false,
     };
-    let [x,y] = ui.cursor_screen_pos();
+    let ([x, y], _) = frame_area.corners();
     let hit = if let Some(((_,dims),camera)) = picture {
         if camera.is_none() && !view.light {
             let (from, to) = kit::card::cover_uv(dims, size, [0.5; 2]);
@@ -674,13 +696,14 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
         } else if camera.is_none() {
             let scale = (size[0]/dims[0].max(1) as f32).min(size[1]/dims[1].max(1) as f32);
             let draw = dims.map(|d| (scale*d as f32).max(1.0));
-            ui.set_cursor_screen_pos([x+(w-draw[0])*0.5,y+(size[1]-draw[1])*0.5]);
-            stage.show(ui,draw)
+            frame_area.stick(Stick::Centre, draw).draw(ui, |sheet| stage.show(ui, sheet.size())).unwrap_or_default()
         } else {
             let [l,t,r,b] = crate::play::pane_size::crop(size,dims,1.0);
             stage.show_part(ui,size,&[],[[l,t],[r,b]])
         }
     } else { stage.show(ui,size) };
+    let mut finished = 0;
+    let mut pending = 0;
     if here && !view.light {
         if hit.touch.key(ui,Key::RightArrow) || hit.touch.key(ui,Key::DownArrow) { view.step(1); }
         if hit.touch.key(ui,Key::LeftArrow) || hit.touch.key(ui,Key::UpArrow) { view.step(-1); }
@@ -708,6 +731,8 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
                         crate::app::light_bake::Bsps::One(n) => n == r.area,
                         crate::app::light_bake::Bsps::All => true,
                     });
+                if r.sheet.is_some() && done { finished += 1; }
+                if waiting { pending += 1; }
                 if !picked && view.hide_names && !waiting && !done { continue; }
                 let Some(g) = geoms.iter().find(|g| g.target == r.target) else { continue };
                 let at = |s: [f32;2]| [x+s[0]*size[0],y+s[1]*size[1]];
@@ -742,8 +767,17 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
         "Level preview. Choose a room from the list.".to_owned()
     } else if !here { format!("Open {level} to select rooms") } else { String::new() };
     if !map.is_empty() {
-        let inset = space::edge();
-        bar::facts(ui, [x + inset, y + size[1] - inset], w - 2.0 * inset, &name, &facts);
+        let inner = frame_area.pad(Pad::all(space::edge()));
+        let chip = [inner.width(), size::CHIP];
+        let show = |place, name: &str, facts: &str| {
+            let area = inner.stick(place, chip);
+            let ([left, _], [_, foot]) = area.corners();
+            bar::facts(ui, [left, foot], area.width(), name, facts);
+        };
+        if finished + pending > 0 && inner.height() >= 2.0 * size::CHIP {
+            show(Stick::TopLeft, &format!("{finished} baked"), &format!("{pending} waiting"));
+        }
+        show(Stick::BottomLeft, &name, &facts);
     }
 }
 
