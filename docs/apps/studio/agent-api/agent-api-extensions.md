@@ -515,7 +515,8 @@ the window and the API stay one path.
   at the top level for the first failure or cache warning. The game's
   `rendered` flag is independent of these pictures.
   `area.map {"out":"…/plan.png"}` writes the 360 × 360 picture with the
-  camera arrow and hover to a PNG outside Git. Use `shell.capture` for
+  camera arrow and hover to a PNG outside Git and returns `picture_error`
+  with the path and dimensions. Use `shell.capture` for
   the menu's clickable names and rows. Both structure calls
   (`area.rendered`, `area.render`) accept `{"at":{"point":[x,y,z]}}` to look up
   `at` without moving. `area.render {"bsp":1}` frames and holds by

@@ -286,5 +286,6 @@ fn area_rendered_names_the_failure_while_the_plan_stays_available() {
     assert_eq!(state["bsps"][0]["map"], "failed");
     assert_eq!(state["bsps"][0]["picture_error"], "Could not read the structure mesh");
     assert_eq!(state["picture_error"], state["bsps"][0]["picture_error"]);
-    assert!(app.bsp_map_picture().is_some());
+    let saved = call(&mut api, &mut app, m::AREA_MAP, json!({"out": t.path("wall-plan.png")}));
+    assert_eq!(saved["picture_error"], state["picture_error"]);
 }
