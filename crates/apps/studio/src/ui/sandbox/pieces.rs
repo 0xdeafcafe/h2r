@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 
 use dear_imgui_rs::Ui;
+use h1_convert::health_hud::SEGMENTS;
 use hud_edit::layout::{self, Field, Kind};
 use hud_edit::place::Frame;
 use hud_edit::shapes::{Anchor, held_by};
@@ -147,7 +148,7 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
         let _widget = ui.push_id(&piece_id(widget.key));
         Area::here(ui, cx.room).scroll(ui, "##piece-detail", |column| {
             column.put(|_| properties(ui, session, &widget, cx.app.hud.state.mode, view));
-            column.put(|_| behaviour(ui, session, &widget, &frame, view));
+            column.put(|_| behaviour(ui, session, &widget, &frame, view, game));
             if let Some(error) = &view.error {
                 column.put(|_| words::warning(ui, error));
             }
@@ -609,7 +610,7 @@ fn inputs(widget: &Widget) -> Vec<u8> {
     reads
 }
 
-fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, view: &mut View) {
+fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, view: &mut View, game: usize) {
     form::band(ui, "piece-behaviour", "Behaviour", "", &mut view.behaviour);
     if view.behaviour {
         for read in inputs(widget) {
@@ -626,6 +627,10 @@ fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, 
                 Source::Unknown => "The game's source for this input is unknown. The preview uses 1",
             };
             shown(ui, &format!("reads-{read}"), "Reads", &value, explanation);
+        }
+        if halo_health(game, widget) {
+            shown(ui, "piece-empty", "When empty", "No segments lit", "An empty meter has no lit segments");
+            shown(ui, "piece-recovery", "Recovery", "Health packs", "Halo restores this health with health packs");
         }
         let display = match (st.gate, passes_gate(widget, st)) {
             (false, _) => "Show all pieces",
@@ -658,10 +663,17 @@ fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, 
     }
 }
 
-pub(super) fn selected_vital(app: &App) -> Option<u8> {
+fn selected_widget(app: &App) -> Option<&Widget> {
     let desk = &app.sandbox_design;
-    let widget = desk.sessions[desk.game].as_ref()?.hud()?.widget(desk.pick?)?;
-    let reads = inputs(widget);
+    desk.sessions[desk.game].as_ref()?.hud()?.widget(desk.pick?)
+}
+
+fn halo_health(game: usize, widget: &Widget) -> bool {
+    game == 0 && widget.name == "h1_health_meter" && widget.inputs().contains(&17)
+}
+
+pub(super) fn selected_vital(app: &App) -> Option<u8> {
+    let reads = inputs(selected_widget(app)?);
     [17, 16].into_iter().find(|read| reads.contains(read))
 }
 
@@ -711,7 +723,11 @@ fn samples(cx: &mut Cx<'_, '_>) {
     };
     let base = cx.app.hud.state.clone();
     let health = input == 17;
-    let examples = if health {
+    let segmented = selected_widget(cx.app).is_some_and(|widget| halo_health(cx.app.sandbox_design.game, widget));
+    let examples = if segmented {
+        let whole = SEGMENTS as f32;
+        [("Full", 1.0), ("6 segments", 6.0 / whole), ("4 segments", 4.0 / whole), ("2 segments", 2.0 / whole)]
+    } else if health {
         [("Full", 1.0), ("75%", 0.75), ("50%", 0.5), ("25%", 0.25)]
     } else {
         [("Full", 1.0), ("Hit", 0.40), ("Empty", 0.0), ("Recharging", 0.40)]
@@ -749,6 +765,7 @@ fn samples(cx: &mut Cx<'_, '_>) {
                     caption.stick(Stick::Top, [width, size::row()]).draw(ui, |_| words::muted(ui, label));
                 });
                 if hit.is_some_and(|hit| hit.clicked) {
+                    cx.app.sandbox_design.follow_player = false;
                     if is_recharge {
                         if let Ok(playback) = cx.app.sandbox_design.playback.request(Some("recharge"), None) {
                             cx.app.sandbox_design.playback = playback;
@@ -764,6 +781,7 @@ fn samples(cx: &mut Cx<'_, '_>) {
             let open = Tool::new("sandbox-sample-menu", Icon::More, "Preview options", "Set an exact level or play an example").show(ui);
             button::fly_out(ui, "sandbox-vital-options", open, || {
                 if let Some(next) = vital_presets(ui, input, &base) {
+                    cx.app.sandbox_design.follow_player = false;
                     cx.app.sandbox_design.playback = Default::default();
                     cx.actions.push(Action::HudState(Box::new(next)));
                 }

@@ -121,7 +121,8 @@ readout. It checks that shield and health follow the sample and that
 the hand-set values return when Follow is turned off. With a test game socket,
 it also clicks Hold in game and Release and checks the renderer inputs
 sent on the connection. Game and Difference share one test capture. Now
-returns to the local drawing.
+returns to the local drawing. The Halo walk also picks its health meter and
+clicks each of the four segment samples.
 
 Playlists uses the offline Live fixture for admin access. The walk opens
 and saves through the editor, then reopens the file from the command pane's

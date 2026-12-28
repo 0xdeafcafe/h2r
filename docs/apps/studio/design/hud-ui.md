@@ -106,7 +106,7 @@ open level's source has no squads to recast.
 |---|---|
 | Halo, Halo 2, Halo 3 | Open the player and current weapon panels from the imported level. Each HUD has its own editing session. |
 | Pieces | Select a widget in the list or picture. Drag or use arrows to move it. Shift moves ten pixels. Properties edits the selected widget. |
-| State and Behaviour | Hit and Recharge play on all three HUDs. Pause or drag the playhead to inspect a piece's visibility and values. Stop restores the manual inputs. |
+| State and Behaviour | Hit and Recharge play on all three HUDs. Pause or drag the playhead to inspect a piece's visibility and values. Stop restores the manual inputs. For Halo's original health meter, the samples show Full or six, four or two lit segments. |
 | Follow | In Design, read shield and health as they change in the paired game. Turn Follow off or leave Design to return to the hand-set values. Rounds and grenades stay editable. |
 | Hold in game | Show the State preview values in the paired game's HUD. Release or leave Design to restore the game's values. The player's state stays unchanged. |
 | View | Choose the window size, one, two or four players, language, word treatment and panel. On a wide screen, Edges follows the window sides and Centred keeps the HUD in a central 4:3 frame. |

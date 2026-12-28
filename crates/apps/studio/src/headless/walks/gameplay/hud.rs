@@ -216,6 +216,9 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             );
             Ok(())
         });
+        if game == 0 {
+            w.step("health-samples", health_samples);
+        }
         w.step("follow-player", |w| {
             use agent_proto::live::{Object, Player};
             use crate::ui::sandbox::playback;
@@ -273,6 +276,26 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
         });
         Ok(())
     })
+}
+
+fn health_samples(w: &mut Walk<'_>) -> Result<()> {
+    use crate::ui::{sandbox::playback, shell::Place};
+
+    let key = w.app.sandbox_design.sessions[0].as_ref().and_then(|session| session.hud())
+        .and_then(|hud| hud.widgets.iter().find(|widget| widget.name == "h1_health_meter"))
+        .context("No Halo health meter")?.key;
+    w.app.frame.panes.edit("sandbox-design").show("behaviour", Place::Foot);
+    w.click(&format!("###bitmap-{}", key.index))?;
+    ensure!(w.app.sandbox_design.pick == Some(key), "The health meter was not picked");
+    let position = offset(w, 0, key)?;
+    for (sample, health) in [1.0, 0.75, 0.5, 0.25].into_iter().enumerate() {
+        w.click(&format!("###sandbox-vital-sample-{sample}"))?;
+        ensure!(playback::state(&w.app).body == health, "Sample did not set the expected health");
+        ensure!(offset(w, 0, key)? == position, "Sample moved the meter");
+    }
+    ensure!(!w.app.sandbox_design.sessions[0].as_ref().is_some_and(|session| session.is_dirty()),
+        "Choosing a health sample did not keep the saved HUD clean");
+    Ok(())
 }
 
 fn paired_game_hud(w: &mut Walk<'_>, index: usize) -> Result<()> {
