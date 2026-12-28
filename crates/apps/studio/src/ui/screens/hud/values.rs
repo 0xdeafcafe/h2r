@@ -24,7 +24,8 @@ use crate::app::string_ids::{Ask, Field};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App, TagAction, TagDoc, tag_api};
 use crate::fields::string_id::find;
-use crate::ui::kit::{bar, pane};
+use crate::ui::kit::bar;
+use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::feedback;
@@ -195,11 +196,10 @@ pub(super) fn pair(ui: &Ui, id: &str, w: f32, v: &mut [f32; 2], look: Look<'_>) 
 pub(super) fn offset_head(ui: &Ui) {
     let tip = Tip::new("Offsets", "Distance in pixels from the point the piece is held to. Negative values go left or up");
     Property { id: "hud-offsets", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-        let half = ((w - space::FIELD) * 0.5).max(1.0);
-        let [x, y] = ui.cursor_screen_pos();
-        crate::ui::kit::words::muted(ui, "Across");
-        ui.set_cursor_screen_pos([x + half + space::FIELD, y]);
-        crate::ui::kit::words::muted(ui, "Down");
+        layout::across(ui, [w, size::field()], &[Len::REST; 2], space::FIELD, |n, cell| {
+            let words = crate::ui::kit::words::fit(ui, ["Across", "Down"][n], cell.width());
+            note(ui, &words);
+        });
     });
 }
 
@@ -765,18 +765,18 @@ impl Values {
         let hit = Property { id: "hud-words", tip, change, was: &was, value: &shown, selected: desk.type_it, ..Property::default() }.show(ui, |w, _| {
             note(ui, &crate::ui::kit::words::fit(ui, &piece.name, w));
         });
-        pane::inset(ui, ui.content_region_avail()[0], |w| {
+        layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| column.put(|w| {
             let field = cx.app.ui_screens.edit.text_field(&on, &piece.id, &shown);
             let id = format!("hud-words-{}", field.generation);
             if desk.type_it || hit.edit {
                 ui.set_keyboard_focus_here();
             }
             let flags = InputTextMultilineFlags::WORD_WRAP | InputTextMultilineFlags::CTRL_ENTER_FOR_NEW_LINE;
-            area_flags(ui, &id, tip, &mut field.text, [w, 48.0], flags);
+            area_flags(ui, &id, tip, &mut field.text, [w, size::DIALOG_FOOT], flags);
             if ui.is_item_deactivated() {
                 done = Some(if ui.is_key_pressed(Key::Escape) { EditAction::DropText } else { EditAction::CommitText });
             }
-        });
+        })));
         cx.actions.extend(done.map(Action::UiEdit));
         if hit.reset && change != Change::None {
             cx.actions.extend([EditAction::DropText, EditAction::SetText { id: piece.id.clone(), text: was }].map(Action::UiEdit));

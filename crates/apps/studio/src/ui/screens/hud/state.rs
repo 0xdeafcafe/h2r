@@ -16,14 +16,14 @@ use crate::app::pieces::Front;
 use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::App;
 use crate::app::{Action, Pick};
-use crate::ui::kit::{bar, pane};
+use crate::ui::kit::bar;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::tabs;
 use crate::ui::screens::parts::{leaf, opens, words_in};
 use crate::ui::shell::Cx;
@@ -122,10 +122,11 @@ fn count(ui: &Ui, id: &str, name: &str, does: &str, most: u16, value: &mut u16) 
 /// Keep the checks and actions together, even when the pane is narrow
 /// enough that the last one has to go on a line of its own.
 fn controls(ui: &Ui, draw: impl FnOnce(&mut bar::ActionGroup<'_>)) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::edge(), y + space::icon()]);
-    bar::action_group_spaced(ui, space::tab(), draw);
-    end_at(ui, [x, ui.cursor_screen_pos()[1] + space::icon()]);
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+            inner.put(|_| bar::action_group_spaced(ui, space::TAB, draw));
+        });
+    });
 }
 
 fn check(row: &mut bar::ActionGroup<'_>, id: &str, name: &str, does: &str, on: &mut bool, off: Option<&str>) {
@@ -166,14 +167,14 @@ impl State {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
-        scroll(ui, "##hud-state", cx.room, || {
+        Area::here(ui, cx.room).scroll(ui, "##hud-state", |column| column.put(|_| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             match &f.front {
                 Front::Hud(_) => self.hud(cx),
                 Front::Package(name) => super::package::state(cx, name),
                 _ => menu(cx),
             }
-        });
+        }));
     }
 
     fn hud(&mut self, cx: &mut Cx<'_, '_>) {
@@ -351,19 +352,19 @@ fn menu(cx: &mut Cx<'_, '_>) {
     if !ours {
         return words_in(ui, "The game's own code fills this menu, so a pad does nothing here");
     }
-    pane::inset(ui, cx.room[0], |room| {
-        let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0, space::FIELD]));
-        let wide = ((room - space::FIELD) * 0.5).max(1.0);
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |pad| {
+        pad.gap(space::FIELD);
         for pair in PAD {
-            bar::action_group_spaced(ui, space::FIELD, |row| {
-                for (input, words, does) in pair {
-                    if row.show(Button::new(&format!("pad-{words}"), words, does).width(wide)) {
+            pad.band(size::button(), |row| {
+                layout::across(ui, row.size(), &[Len::REST; 2], space::FIELD, |n, cell| {
+                    let (input, words, does) = pair[n];
+                    if Button::new(&format!("pad-{words}"), words, does).width(cell.width()).show(ui) {
                         cx.actions.push(Action::UiPress(input));
                     }
-                }
+                });
             });
         }
-    });
+    }));
     if let Some(last) = cx.app.ui_screens.last.clone() {
         words_in(ui, &last);
     }

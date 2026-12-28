@@ -51,6 +51,7 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
@@ -59,10 +60,10 @@ use crate::ui::kit::bar;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How tall the state is under the values, and the checks at the foot.
-const HUD_STATE_H: f32 = 364.0;
-const MENU_STATE_H: f32 = 232.0;
-const PLACEMENT_H: f32 = 164.0;
-const CHECKS_H: f32 = 120.0;
+const HUD_STATE_H: f32 = size::EMPTY_WIDTH;
+const MENU_STATE_H: f32 = size::LEFT.0;
+const PLACEMENT_H: f32 = size::SCREEN_STRIP[0];
+const CHECKS_H: f32 = size::FORM_INLINE_MIN;
 /// How wide the end of the bar with Save map as is.
 const SAVE_W: f32 = bar::GAP + size::TOOL;
 /// What Copy and Delete do.
@@ -801,7 +802,8 @@ impl Screen for Hud {
                 if !self.canvas.view.drags() && cx.app.menus_look(&f.front) {
                     crate::perf::keep_drawing("other sizes and languages");
                 }
-                self.canvas.draw(cx, f, &mut self.desk);
+                let area = Area::here(cx.ui, cx.room);
+                area.draw(cx.ui, |area| self.canvas.draw(cx, f, &mut self.desk, area));
             }
             Err(why) => self.unread(cx, why),
         }

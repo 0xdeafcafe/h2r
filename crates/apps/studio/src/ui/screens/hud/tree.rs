@@ -14,11 +14,11 @@ use crate::app::pieces::{Front, Piece, Sort};
 use crate::ui::kit::{bar, feedback};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
 fn icon(sort: Sort) -> Icon {
@@ -89,24 +89,24 @@ impl Tree {
             }
         }
         let layers = cx.app.menus.by_layer;
-        bar::pane_tools(ui, room[0], 0.0, |end| {
+        let mut pane = Dock::new(ui, Area::here(ui, room));
+        pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
             if end == bar::End::Left
                 && let Some(n) = tabs::switch(ui, "hud-pieces-by", &BY, usize::from(layers))
             {
                 cx.actions.push(Action::Menus(MenusAction::ByLayer(n == 1)));
             }
-        });
-        bar::pane_tools(ui, room[0], 0.0, |end| {
+        }));
+        pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
             if end == bar::End::Left {
-                let wide = (room[0] - space::edge()).max(size::SEARCH);
+                let wide = (bar.width() - space::FIELD).max(1.0);
                 bar::centred(ui, size::SEARCH, || {
                     let tip = Tip::new("Search the pieces", "Shows only the pieces with these words");
                     search(ui, "hud-find", tip, "Search the pieces", &mut self.typed, wide);
                 });
             }
-        });
-        let h = (room[1] - 2.0 * size::PANE_TOOLS).max(size::ROW);
-        scroll(ui, "##hud-pieces", [room[0], h], || {
+        }));
+        pane.rest().scroll(ui, "##hud-pieces", |column| column.put(|_| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let open = !self.shut || !self.typed.trim().is_empty();
             let root = Row::new("hud-piece-root", &name_of(&f.front)).tree(0, Some(open)).icon(Icon::Layers)
@@ -146,7 +146,7 @@ impl Tree {
             } else if shown == 0 {
                 feedback::empty(ui, "hud-find-none", Icon::Search, "Nothing by that name", "Search for part of a name, or of the words it draws", None, [room[0], 5.0 * size::ROW]);
             }
-        });
+        }));
         self.at = f.piece().map(|p| p.id.clone());
     }
 
