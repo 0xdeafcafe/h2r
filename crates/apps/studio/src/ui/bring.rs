@@ -1,6 +1,6 @@
 //! New from this and Bring into (docs/tools/workspace/tag-workspace.md).
 //! The menu and shell.dialog share the draft. Count changes only the
-//! preview. Write is offered only for the exact text that passed Count.
+//! preview. Write is offered only for the text and package that passed Count.
 use dear_imgui_rs::Ui;
 
 use super::kit::dialog::{Body, Dialog, close_popup_unshown};
@@ -64,9 +64,14 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
         if d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, error) {
             b.preview = None;
         }
+        let target = b.package.get_or_insert_with(|| {
+            b.preview.as_ref().and_then(|p| p.as_ref().ok())
+                .map_or_else(|| app.patch_package(None), |p| p.destination().to_owned())
+        });
+        if b.destination.draw_for_edits(ui, app, d, target) {
+            b.preview = None;
+        }
         let counted = b.preview.as_ref().and_then(|p| p.as_ref().ok());
-        let target = counted.map_or_else(|| app.patch_package(None), |p| p.destination().to_owned());
-        d.form("Saves to", |w| words::paragraph(ui, &app.package_name(&target), t::TEXT, w));
         if let Some(p) = counted {
             let problems = p.problems();
             let (level, state) = if problems.is_empty() {
@@ -92,7 +97,8 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
     });
     let ready = b.preview.as_ref().and_then(|p| p.as_ref().ok()).filter(|p| p.ok());
     let saved_to = ready.map(|p| app.package_name(p.destination()));
-    let off = (b.copy && b.text.trim().is_empty()).then_some("Type a path first");
+    let off = (b.copy && b.text.trim().is_empty()).then_some("Type a path first")
+        .or_else(|| b.destination.blocked(b.package.as_deref().unwrap_or_default()));
     app.patch_state.bring = Some(b);
     let primary = if saved_to.is_some() { "Write" } else { "Count" };
     match d.action("bring", primary, false, off) {
